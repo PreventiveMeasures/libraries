@@ -224,7 +224,9 @@ export async function getCached(userContent, opts, { validate } = {}) {
 // Returns the entry's cache key (the on-disk basename), mirroring the `key` getCached stamps on a
 // hit -- so a caller can name the entry it just wrote, so a caller that later scans the cache can
 // recognise its own requests by exact key -- fresh writes as well as hits).
-export async function setCache(userContent, result, history, opts) {
+// `fallback` is the record of why another model gave `result` (setFallback), written beside it; without
+// one, a record from before is stale and goes.
+export async function setCache(userContent, result, history, opts, { fallback } = {}) {
   // Serialise (same slimming + overflow recovery as the partial) before touching disk, so an
   // unrecoverable overflow throws before we write a dangling `.md` -- preserving the all-or-nothing
   // behaviour from when the caller stringified the history itself.
@@ -240,6 +242,7 @@ export async function setCache(userContent, result, history, opts) {
   // stale one is worse than none, since it invites debugging something already fixed. Best-effort:
   // the entry above is written and valid either way.
   await removeBestEffort(join(dir, `${key}${INVALID_SUFFIX}`))
+  await (fallback ? writeFallback(dir, key, fallback) : removeBestEffort(join(dir, `${key}${FALLBACK_SUFFIX}`)))
   return key
 }
 
@@ -285,8 +288,32 @@ export async function setPartial(userContent, history, opts) {
 // serves.
 const INVALID_SUFFIX = '.invalid.json'
 
-export function isInvalidEntry(fileName) {
-  return fileName.endsWith(INVALID_SUFFIX)
+// Why another model answered this request instead (`{ retries, reason | error }`), kept beside its
+// entry: by setFallback for an entry the answer went elsewhere, by setCache for one it is in.
+const FALLBACK_SUFFIX = '.fallback.json'
+
+// The files kept beside an entry that are not one.
+export function isSidecar(fileName) {
+  return fileName.endsWith(INVALID_SUFFIX) || fileName.endsWith(FALLBACK_SUFFIX)
+}
+
+const writeFallback = async (dir, key, record) => await writeAtomic(join(dir, `${key}${FALLBACK_SUFFIX}`), `${JSON.stringify(record)}\n`)
+
+export async function setFallback(userContent, opts, record) {
+  const { dir, key } = await resolveCachePaths(userContent, opts)
+  await ensureDir(dir)
+  await writeFallback(dir, key, record)
+}
+
+// The record, while the entry holds no answer of its own; null otherwise.
+export async function getFallback(userContent, opts) {
+  const { dir, key } = await resolveCachePaths(userContent, opts)
+  if (await tryRead(join(dir, `${key}.md`))) return null
+  try {
+    return JSON.parse(await tryRead(join(dir, `${key}${FALLBACK_SUFFIX}`)) ?? 'null')
+  } catch {
+    return null
+  }
 }
 
 // Keep a response the run couldn't use, for a person to read: a truncation that stopped mid-answer,

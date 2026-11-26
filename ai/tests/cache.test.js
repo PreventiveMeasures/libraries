@@ -7,7 +7,7 @@ import { mkdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { buildCacheOpts, cacheDir, cacheKey, dropRequestsAfterFirst, getCacheStats, getCached, getPartial, invalidateCacheEntry, isInvalidEntry, isMaxStringLengthError, setCache, setCacheDir, setInvalid, setPartial, stripThinkingSignatures } from '../src/cache.js'
+import { buildCacheOpts, cacheDir, cacheKey, dropRequestsAfterFirst, getCacheStats, getCached, getFallback, getPartial, invalidateCacheEntry, isMaxStringLengthError, isSidecar, setCache, setCacheDir, setFallback, setInvalid, setPartial, stripThinkingSignatures } from '../src/cache.js'
 import { listCacheEntries, rehashCache } from '../src/cache-scan.js'
 
 // Somewhere of this run's own. The layer has no default — the caller says
@@ -516,8 +516,36 @@ suite('setInvalid / .invalid.json', () => {
     await setInvalid('inv-G', HISTORY, opts, { reason: 'malformed', text: 'x' })
     const entries = await listCacheEntries(opts.type, opts.model, opts.systemPrompt, { think: false })
     assert.deepEqual(entries, [])
-    assert.equal(isInvalidEntry('abc.invalid.json'), true)
-    assert.equal(isInvalidEntry('abc.json'), false)
+    assert.equal(isSidecar('abc.invalid.json'), true)
+    assert.equal(isSidecar('abc.fallback.json'), true)
+    assert.equal(isSidecar('abc.json'), false)
+  })
+})
+
+// Why another model answered: read back only while the entry has no answer of
+// its own, and cleared by the next one it gets.
+suite('setFallback / .fallback.json', () => {
+  const RECORD = { retries: 3, reason: 'Empty response' }
+
+  it('reads back beside an entry with no answer, as a partial leaves it', async () => {
+    const opts = uniqueCacheOpts()
+    assert.equal(await getFallback('fb-A', opts), null)
+    await setPartial('fb-A', [{ request: {}, response: {} }], opts)
+    await setFallback('fb-A', opts, RECORD)
+    assert.deepEqual(JSON.parse(await readFile(await entryPath(opts, 'fb-A', '.fallback.json'), 'utf8')), RECORD)
+    assert.deepEqual(await getFallback('fb-A', opts), RECORD)
+  })
+
+  it('is not read while the entry holds an answer, and setCache clears it', async () => {
+    const opts = uniqueCacheOpts()
+    await setFallback('fb-B', opts, RECORD)
+    await setCache('fb-B', '# answer', [], opts)
+    assert.equal(await getFallback('fb-B', opts), null)
+    await assert.rejects(readFile(await entryPath(opts, 'fb-B', '.fallback.json'), 'utf8'), { code: 'ENOENT' })
+    // Beside an answer a fallback gave: kept, and still not read.
+    await setCache('fb-B', '# answer', [], opts, { fallback: RECORD })
+    assert.deepEqual(JSON.parse(await readFile(await entryPath(opts, 'fb-B', '.fallback.json'), 'utf8')), RECORD)
+    assert.equal(await getFallback('fb-B', opts), null)
   })
 })
 

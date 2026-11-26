@@ -261,9 +261,14 @@ export declare function rehashCache(model: string, opts?: {
   skipType?: ((type: string) => boolean) | undefined
 }): Promise<{ scanned: number, renamed: number, unchanged: number, skipped: number, errors: number }>
 // Returns the entry's cache key, so a caller can name what it just wrote.
-export declare function setCache(userContent: string, result: string, history: HistoryEntry[], opts: CacheOpts): Promise<string>
+export declare function setCache(userContent: string, result: string, history: HistoryEntry[], opts: CacheOpts, extra?: { fallback?: FallbackRecord | undefined }): Promise<string>
 // Diagnostic only, and never throws: a failed write warns and returns.
 export declare function setInvalid(userContent: string, history: HistoryEntry[], opts: CacheOpts, info: { reason: string, text?: string | undefined }): Promise<void>
+// Why another model answered a request instead, kept beside its entry as
+// `<key>.fallback.json`. getFallback reads it only while the entry has no `.md`.
+export interface FallbackRecord { retries: number, reason?: string | undefined, error?: string | undefined }
+export declare function setFallback(userContent: string, opts: CacheOpts, record: FallbackRecord): Promise<void>
+export declare function getFallback(userContent: string, opts: CacheOpts): Promise<FallbackRecord | null>
 // Folds an extra key into every cache key for this process, so a run can be
 // repeated without reading what the last one wrote.
 export declare function setUniqueRerun(key: string): void

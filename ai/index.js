@@ -39,9 +39,9 @@ export { RETRIES, setFetchConcurrency } from './src/fetch-json.js'
 // writes over it: final entries, rejected responses kept for a person to
 // read, and the retiring of one no run should pick up again...
 export {
-  buildCacheOpts, cacheDir, cacheKey, getCacheStats, getCached, invalidResponseError,
+  buildCacheOpts, cacheDir, cacheKey, getCacheStats, getCached, getFallback, invalidResponseError,
   invalidateCacheEntry, recordCacheHit, recordCacheMiss, setCache, setCacheDir,
-  setInvalid, setUniqueRerun,
+  setFallback, setInvalid, setUniqueRerun,
 } from './src/cache.js'
 // ...and the two scans that walk what it has accumulated.
 export { listCacheEntries, rehashCache } from './src/cache-scan.js'

@@ -1,6 +1,6 @@
 import { Queue } from '@chalker/queue'
 
-import { cacheDir, cacheKey, isInvalidEntry, modelDirName, modelSubdir, readCachedJSON, runTypeMigrations } from './cache.js'
+import { cacheDir, cacheKey, isSidecar, modelDirName, modelSubdir, readCachedJSON, runTypeMigrations } from './cache.js'
 import { join, move, moveIfExists, readDirOrEmpty, readText } from '#fs'
 import { canAdaptive } from './models.js'
 
@@ -88,9 +88,9 @@ export async function listCacheEntries(type, model, systemPrompt, { think = fals
   const queue = new Queue(concurrency)
   const out = []
   await Promise.all(dirents.map(async (dirent) => {
-    // `.invalid.json` is a dump of a response that never parsed, not an entry -- reading it here
-    // would cost a parse only to reject it.
-    if (!dirent.isFile() || !dirent.name.endsWith('.json') || isInvalidEntry(dirent.name)) return
+    // A sidecar (`.invalid.json`, `.fallback.json`) is not an entry -- reading it here would cost a
+    // parse only to reject it.
+    if (!dirent.isFile() || !dirent.name.endsWith('.json') || isSidecar(dirent.name)) return
     await queue.claim()
     try {
       const key = dirent.name.slice(0, -'.json'.length)
@@ -128,9 +128,9 @@ export async function rehashCache(model, { skipType = () => false } = {}) {
     const dir = join(modelDir, entry.name)
     const files = await readDirOrEmpty(dir)
     for (const file of files) {
-      // Never rehash a rejected-response dump: renaming it to a recomputed key would turn it into
-      // `<key>.json`, which every later run then loads as a real cached result.
-      if (!file.isFile() || !file.name.endsWith('.json') || isInvalidEntry(file.name)) continue
+      // Never rehash a sidecar: renaming a rejected-response dump to a recomputed key would turn it
+      // into `<key>.json`, which every later run then loads as a real cached result.
+      if (!file.isFile() || !file.name.endsWith('.json') || isSidecar(file.name)) continue
       result.scanned += 1
       const oldKey = file.name.slice(0, -'.json'.length)
       const jsonPath = join(dir, `${oldKey}.json`)
