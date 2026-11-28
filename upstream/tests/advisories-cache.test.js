@@ -57,14 +57,17 @@ const LIST = [
 // Answers each URL in `answers`, a Response as is and anything else as
 // JSON, and refuses any other; `calls` is every URL asked.
 // OSV, asked of GitHub Actions alone, has no record of them unless given,
-// and isn't counted among the calls.
+// and github.com serves every repository to anyone (its ref advertisement,
+// asked before OSV is): neither is counted among the calls.
 const OSV_BATCH = 'https://api.osv.dev/v1/querybatch'
 const actionsOnly = (init) => JSON.parse(init?.body ?? '{}').queries?.every((query) => query.package.ecosystem === 'GitHub Actions')
+const REFS = /^https:\/\/github\.com\/[^/]+\/[^/]+\.git\/info\/refs\?service=git-upload-pack$/u
 
 function stubUrls(answers) {
   const calls = []
   globalThis.fetch = (url, init) => {
     if (String(url) === OSV_BATCH && !Object.hasOwn(answers, OSV_BATCH) && actionsOnly(init)) return Promise.resolve(Response.json({ results: JSON.parse(init.body).queries.map(() => ({})) }))
+    if (REFS.test(String(url)) && !Object.hasOwn(answers, String(url))) return Promise.resolve(new Response('000eversion 2\n0000'))
     calls.push(String(url))
     const answer = answers[String(url)]
     if (answer === undefined) return Promise.reject(new Error(`unexpected request: ${url}`))
@@ -176,7 +179,8 @@ describe("a repository's listing, through the cache", () => {
     assert.equal((await audit()).length, 1)
     await assert.rejects(audit(undefined, { details: true }), /advisories: malformed details in GHSA-aaaa-aaaa-aaaa/u)
     assert.deepEqual(calls, [OZ, OZ])
-    assert.deepEqual(await readdir(dir).catch(() => []), [])
+    assert.deepEqual(await readdir(dir).catch(() => []), ['github'])
+    assert.deepEqual(await readdir(join(dir, 'github')), ['public'], 'no listing: only that the repository is public')
   })
 
   it('with cache false, is read from the directory as ever, and nothing is written', async () => {
@@ -236,7 +240,12 @@ describe("a caller's store", () => {
     let calls = stubUrls({ [OZ]: LIST })
     const fresh = await audit(undefined, { cache: store, details: true })
     assert.deepEqual(calls, [OZ])
-    assert.deepEqual(store.log, [['read', TYPE, KEY], ['write', TYPE, KEY]])
+    // Beside the listing, and asked at once: that the repository is public, under its name in lowercase too.
+    const logOf = (type) => store.log.filter((entry) => entry[1] === type)
+    assert.deepEqual(logOf(TYPE), [['read', TYPE, KEY], ['write', TYPE, KEY]])
+    assert.deepEqual(logOf('github/public'), [['read', 'github/public', KEY], ['write', 'github/public', KEY]])
+    assert.equal(store.log.length, 4)
+    assert.equal(store.get('github/public', KEY).public, true)
     const entry = store.get(TYPE, KEY)
     assert.deepEqual([entry.name, entry.v, entry.advisories.map(({ ghsa }) => ghsa)], ['openzeppelin/openzeppelin-contracts', 3, ['GHSA-aaaa-aaaa-aaaa']])
     calls = stubUrls({})

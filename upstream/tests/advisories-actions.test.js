@@ -3,6 +3,7 @@ import { afterEach, describe, it } from 'node:test'
 
 import { advisories } from '../advisories.js'
 import { createClient } from '../github.js'
+import { mapStore } from './cache-store.js'
 
 const BATCH = 'https://api.osv.dev/v1/querybatch'
 const VULN = 'https://api.osv.dev/v1/vulns/'
@@ -17,14 +18,27 @@ const github = createClient({ token: 'test-token' })
 const listing = (repo) => `https://api.github.com/repos/${repo}/security-advisories?state=published&per_page=100`
 const repo = (name, versions) => ({ ecosystem: 'github', name, versions })
 
-// OSV, answering a package-only query with `records`' ids for that name, and
-// GitHub, each repo's `listings`. `calls` is every request, bodies parsed.
-function stubAll({ records = {}, listings = {} } = {}) {
+const REFS = /^https:\/\/github\.com\/([^/]+\/[^/]+)\.git\/info\/refs\?service=git-upload-pack$/u
+const refsOf = (name) => `https://github.com/${name}.git/info/refs?service=git-upload-pack`
+const queried = (calls) => calls.filter(({ url }) => url === BATCH).flatMap(({ body }) => body.queries.map(({ package: { name } }) => name))
+
+// OSV, answering a package-only query with `records`' ids for that name;
+// GitHub, each repo's `listings`; and github.com, each repo's ref
+// advertisement, served to anyone (200) but where `refs` answers otherwise,
+// with a status or an Error to fail with. `calls` is every request, bodies
+// parsed, with its headers.
+function stubAll({ records = {}, listings = {}, refs = {} } = {}) {
   const calls = []
   globalThis.fetch = (url, init = {}) => {
     url = String(url)
     const body = init.body && JSON.parse(init.body)
-    calls.push({ url, body })
+    calls.push({ url, body, headers: init.headers })
+    const advertised = REFS.exec(url)?.[1]
+    if (advertised !== undefined) {
+      const answer = refs[advertised] ?? 200
+      if (answer instanceof Error) return Promise.reject(answer)
+      return Promise.resolve(new Response(answer === 200 ? '000eversion 2\n0000' : null, { status: answer }))
+    }
     if (url === BATCH) {
       const ids = (name) => Object.values(records).filter((record) => record.affected.some((entry) => entry.package.name === name)).map(({ id }) => ({ id }))
       return Promise.resolve(Response.json({ results: body.queries.map(({ package: { name } }) => ({ vulns: ids(name) })) }))
@@ -150,5 +164,58 @@ describe('github, internal', () => {
     assert.deepEqual(calls.filter(({ url }) => url === BATCH).flatMap(({ body }) => body.queries.map(({ package: { name } }) => name)), ['acme/other'])
     await assert.rejects(advisories([{ ecosystem: 'npm', name: 'left-pad', versions: ['1.3.0'], internal: true }]), /only a github package takes package\.internal/u)
     await assert.rejects(advisories([{ ...repo('acme/x', ['v1']), internal: 'yes' }], { github }), /package\.internal must be a boolean/u)
+  })
+})
+
+describe('github, public or not', () => {
+  it('asks OSV only of a repository github.com serves to anyone, asked with no credentials', async () => {
+    const calls = stubAll({ records: { 'GHSA-mrrh-fwg8-r2c3': record('GHSA-mrrh-fwg8-r2c3', 'acme/open', fixedIn('2.0.0')) }, listings: { 'acme/open': [], 'acme/secret': [] }, refs: { 'acme/secret': 401 } })
+    const found = await advisories([repo('acme/open', ['v1.0.0']), repo('acme/secret', ['v1.0.0'])], { github })
+    assert.deepEqual(queried(calls), ['acme/open'], 'the one github.com serves to no one without credentials: its repository alone')
+    const advertised = calls.filter(({ url }) => REFS.test(url))
+    assert.deepEqual(advertised.map(({ url }) => url), [refsOf('acme/open'), refsOf('acme/secret')])
+    for (const { headers } of advertised) assert.deepEqual(headers, { 'Git-Protocol': 'version=2' }, "no credentials, though the client has a token: the client's are never sent")
+    assert.ok(calls.some(({ url }) => url === listing('acme/secret')), 'its own advisories asked all the same')
+    assert.deepEqual(found.map(({ name, id }) => [name, id]), [['acme/open', 'GHSA-mrrh-fwg8-r2c3']])
+  })
+
+  it('takes 401, 404 and a redirect as not public, and throws on any other answer, OSV asked nothing', async () => {
+    const hidden = { 'acme/private': 401, 'acme/missing': 404, 'acme/moved': 301, 'acme/moved-too': 308 }
+    const calls = stubAll({ listings: Object.fromEntries(['acme/open', ...Object.keys(hidden)].map((name) => [name, []])), refs: hidden })
+    await advisories(['acme/open', ...Object.keys(hidden)].map((name) => repo(name, ['v1'])), { github })
+    assert.deepEqual(queried(calls), ['acme/open'])
+    for (const answer of [403, 429, 500, 503, new TypeError('fetch failed')]) {
+      const failed = stubAll({ listings: { 'acme/x': [] }, refs: { 'acme/x': answer } })
+      // eslint-disable-next-line no-await-in-loop -- one stub at a time
+      await assert.rejects(advisories([repo('acme/x', ['v1'])], { github }), answer instanceof Error ? /fetch failed/u : { name: 'HttpError', status: answer }, String(answer))
+      assert.deepEqual(queried(failed), [], `${answer}: OSV asked nothing`)
+    }
+  })
+
+  it('never asks github.com of a repository given `internal: true`', async () => {
+    const calls = stubAll({ listings: { 'acme/secret': [] } })
+    await advisories([{ ...repo('acme/secret', ['v1']), internal: true }], { github })
+    assert.deepEqual(calls.map(({ url }) => url), [listing('acme/secret')])
+  })
+
+  it('keeps that a repository is public a month, by its name in lowercase, and asks again of one not public', async () => {
+    const store = mapStore()
+    const listings = { 'Acme/Open': [], 'acme/OPEN': [], 'acme/secret': [] }
+    const twice = [repo('Acme/Open', ['v1']), repo('acme/secret', ['v1'])]
+    stubAll({ listings, refs: { 'acme/secret': 401 } })
+    await advisories(twice, { github, cache: store })
+    assert.deepEqual(store.get('github/public', 'acme/open'), { at: store.get('github/public', 'acme/open').at, name: 'acme/open', public: true })
+    assert.equal(store.get('github/public', 'acme/secret'), undefined, 'one not public is not kept')
+
+    let calls = stubAll({ listings, refs: { 'acme/secret': 401 } })
+    await advisories([repo('acme/OPEN', ['v1']), repo('acme/secret', ['v1'])], { github, cache: store })
+    assert.deepEqual(calls.filter(({ url }) => REFS.test(url)).map(({ url }) => url), [refsOf('acme/secret')], 'kept, in any spelling')
+    assert.deepEqual(queried(calls), ['acme/OPEN'])
+
+    store.set('github/public', 'acme/open', { ...store.get('github/public', 'acme/open'), at: Date.now() - 31 * 24 * 60 * 60 * 1000 })
+    calls = stubAll({ listings, refs: { 'Acme/Open': 401, 'acme/secret': 401 } })
+    await advisories(twice, { github, cache: store })
+    assert.deepEqual(calls.filter(({ url }) => REFS.test(url)).map(({ url }) => url), [refsOf('Acme/Open'), refsOf('acme/secret')], 'a month on, asked again')
+    assert.deepEqual(queried(calls), [], 'and, no longer served to anyone, asked of OSV no more')
   })
 })

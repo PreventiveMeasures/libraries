@@ -21,7 +21,12 @@ export interface Package {
   versions: string[]
   // A `github` package: true to ask its repository alone, its name sent to
   // no other source (OSV), as for one not everyone may read. Any spelling
-  // saying so holds for all. Not for other ecosystems.
+  // saying so holds for all. Not for other ecosystems. Without it, a
+  // `github` package is asked of OSV only where github.com serves it to
+  // anyone, its git ref advertisement asked with no credentials answering
+  // 200; a private or internal repository, or one gone or moved, is asked
+  // of its repository alone too, and any other answer (a rate limit, an
+  // error) throws, before OSV is asked. A public one is cached a month.
   internal?: boolean
 }
 
