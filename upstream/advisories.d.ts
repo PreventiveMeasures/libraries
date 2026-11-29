@@ -60,6 +60,11 @@ export interface Advisory {
   url?: string
   // Its other ids.
   aliases: string[]
+  // Those of other advisories OSV joins with a GHSA, its GitHub record telling
+  // them apart: another GHSA, and its CVE, as GHSA-37ch-88jc-xwx2 (of
+  // CVE-2026-4867 alone) has GHSA-9wv6-86v2-598j and its CVE-2024-45296.
+  // Each is an advisory of its own, which these versions may not be of.
+  related?: string[]
   title?: string
   // With `details`: its full text, in Markdown.
   details?: string

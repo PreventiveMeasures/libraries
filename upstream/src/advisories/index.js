@@ -56,9 +56,11 @@ function joinRows(rows, asked) {
   const joined = {
     ...head,
     aliases: [...new Set(all.flatMap((row) => row.aliases))].filter((id) => id !== head.id),
+    related: [...new Set(all.flatMap((row) => row.related ?? []))].filter((id) => id !== head.id && !all.some((row) => row.aliases.includes(id))),
     cwe: [...new Set(all.flatMap((row) => row.cwe))],
     versions: asked.filter((version) => versions.has(version)),
   }
+  if (joined.related.length === 0) delete joined.related
   if (rest.some((row) => row.informational !== head.informational)) delete joined.informational
   for (const key of ['title', 'details']) {
     const from = joined[key] === undefined && rest.find((row) => row[key] !== undefined)

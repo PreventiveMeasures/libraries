@@ -4,7 +4,7 @@ import { allows, normalize } from '@preventive/lockfile/composer-semver.js'
 
 import { assertCrateName, assertCrateVersion, assertGemName, assertGemVersion, assertion, isGhsa, isRepo, isStrings, matches, show } from '../args.js'
 import { readJSON, writeJSON } from '../cache.js'
-import { OSV_API, OSV_EXPORTS, buildUrl, request } from '../http.js'
+import { GITHUB_RAW, OSV_API, OSV_EXPORTS, buildUrl, isNotFound, recover, request } from '../http.js'
 import { chunks, pool } from '../pool.js'
 import { assertPypiName, assertPypiVersion, compareVersions as comparePypiVersions, isVersion as isPypiVersion, normalName, readRange as readPypiRange } from '../pypi/version.js'
 import { compareVersions as compareGemVersions, isVersion as isGemVersion, readRange as readGemRange } from '../rubygems/version.js'
@@ -28,6 +28,12 @@ const INFORMATIONAL = new Set(['unmaintained', 'unsound', 'notice'])
 const rank = (id) => (id.startsWith('RUSTSEC-') ? 0 : (isGhsa(id) ? 1 : 2))
 const first = (a, b) => rank(a.id) - rank(b.id) || order(a.id, b.id)
 const named = (a, b) => a.aliases.includes(b.id) || b.aliases.includes(a.id)
+const isCve = matches(/^CVE-\d{4}-\d{4,}$/u)
+// GitHub's advisory database, its records by whether GitHub reviewed them,
+// then the year and month each was published:
+// advisories/github-reviewed/2026/03/GHSA-37ch-88jc-xwx2/GHSA-37ch-88jc-xwx2.json.
+const GITHUB_ADVISORIES = ['github', 'advisory-database', 'main', 'advisories']
+const PUBLISHED = /^(?<year>\d{4})-(?<month>\d{2})-\d{2}T/u
 
 export const CARGO = {
   osv: 'crates.io',
@@ -182,6 +188,41 @@ export async function getVuln(id) {
   return { ...record, aliases: (record.aliases ?? []).filter(isOsvId) }
 }
 
+// The ids GitHub's own record of a GHSA names, as its advisory database
+// keeps it, where OSV's record of it says where that is (`published`,
+// `database_specific.github_reviewed`): kept by the record's `modified`;
+// undefined where GitHub has no such file.
+async function githubAliases(record, cache) {
+  const published = PUBLISHED.exec(record.published ?? '')?.groups
+  if (!published || typeof record.modified !== 'string') return undefined
+  const kept = await readJSON('osv/github-aliases', record.id, cache)
+  if (kept?.modified === record.modified && isStrings(kept.aliases)) return kept.aliases
+  const reviewed = record.database_specific?.github_reviewed === true ? 'github-reviewed' : 'unreviewed'
+  const url = buildUrl(GITHUB_RAW, [...GITHUB_ADVISORIES, reviewed, published.year, published.month, record.id, `${record.id}.json`])
+  const github = await request(url, { as: 'json' }).catch(recover(isNotFound, undefined))
+  if (github === undefined) return undefined
+  assert.ok(github?.id === record.id && (github.aliases === undefined || isStrings(github.aliases)), `advisories: malformed GitHub record of ${record.id}`)
+  const aliases = github.aliases ?? []
+  await writeJSON('osv/github-aliases', record.id, { modified: record.modified, aliases }, cache)
+  return aliases
+}
+
+// A GHSA's record as OSV tells it, its ids those of every record OSV joins
+// it with: another GHSA's among them, and that one's CVE, as
+// GHSA-37ch-88jc-xwx2 (CVE-2026-4867 on GitHub) has GHSA-9wv6-86v2-598j's
+// CVE-2024-45296. Where it names another GHSA, the GHSAs and CVEs GitHub's
+// own record of it doesn't name are those it is `related` to, not its
+// aliases; any other id (MAL-, PYSEC-...) stays one. As OSV tells it where
+// GitHub has no record of it.
+async function apart(record, cache) {
+  if (!isGhsa(record.id) || !record.aliases.some((id) => isGhsa(id))) return record
+  const own = await githubAliases(record, cache)
+  if (own === undefined) return record
+  const isRelated = (id) => (isGhsa(id) || isCve(id)) && !own.includes(id)
+  const related = record.aliases.filter(isRelated)
+  return related.length > 0 ? { ...record, aliases: record.aliases.filter((id) => !isRelated(id)), related } : record
+}
+
 // Whether a version is `>=`, `<` or `<=` a bound, as an ecosystem orders
 // them; undefined where it can't read either.
 const MEETS = { '>=': (cmp) => cmp >= 0, '<': (cmp) => cmp < 0, '<=': (cmp) => cmp <= 0 }
@@ -271,6 +312,7 @@ export function toAdvisory(ecosystem, name, versions, record, details) {
     ...(ghsa && { ghsa }),
     url: ghsa ? advisoryUrl(ghsa) : osvPage(record.id),
     aliases,
+    ...(record.related && { related: record.related }),
     ...(record.summary && { title: record.summary }),
     ...(details && detailsOf(record.details, record.id)),
     ...metrics({ severity: record.database_specific?.severity, vector, cwe: record.database_specific?.cwe_ids }),
@@ -280,10 +322,11 @@ export function toAdvisory(ecosystem, name, versions, record, details) {
   }
 }
 
-// OSV's batch query answers ids only, each record fetched after. Records
-// of one advisory, naming each other as aliases, are one group: each
-// version is reported under its first, the rest its aliases.
-export async function osvRows({ osv }, asked, { details }) {
+// OSV's batch query answers ids only, each record fetched after, a GHSA's
+// told apart from those OSV joins it with (apart). Records of one advisory,
+// naming each other as aliases, are one group: each version is reported
+// under its first, the rest its aliases.
+export async function osvRows({ osv }, asked, { details, cache }) {
   const list = [...asked].flatMap(([name, versions]) => versions.map((version) => ({ name, version })))
   const hits = new Map() // id -> name -> versions, in `list` order
   const found = await idsOf(list.map(({ name, version }) => ({ package: { name, ecosystem: osv }, version })), (j) => `${list[j].name}@${list[j].version}`)
@@ -294,7 +337,8 @@ export async function osvRows({ osv }, asked, { details }) {
       byName.set(name, (byName.get(name) ?? new Set()).add(version))
     }
   }
-  const records = (await pool([...hits.keys()], RECORDS_AT_ONCE, getVuln)).filter((record) => !record.withdrawn)
+  const fetched = (await pool([...hits.keys()], RECORDS_AT_ONCE, getVuln)).filter((record) => !record.withdrawn)
+  const records = await pool(fetched, RECORDS_AT_ONCE, (record) => apart(record, cache))
   const groups = new Map()
   for (const record of records) {
     if (groups.has(record)) continue

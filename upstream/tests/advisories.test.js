@@ -304,9 +304,10 @@ describe('npm, with osv', () => {
   // The registry answering `registry` (name → rows), and each name's latest
   // version's document, or 404 for `hidden` names and those `untagged` (no
   // `latest`), a HEAD of the package's 200 but for `hidden` names; OSV
-  // answering `hits` (`name@version` → ids) and `records` (id → record).
-  // `calls` lists every URL, a HEAD's as `HEAD <url>`.
-  function stubBoth(registry, hits, records, hidden = [], untagged = []) {
+  // answering `hits` (`name@version` → ids) and `records` (id → record);
+  // and GitHub's advisory database answering `database` (URL → record), 404
+  // for any other. `calls` lists every URL, a HEAD's as `HEAD <url>`.
+  function stubBoth(registry, hits, records, hidden = [], untagged = [], database = {}) {
     const calls = []
     globalThis.fetch = (url, init = {}) => {
       if (init.method === 'HEAD') {
@@ -326,6 +327,7 @@ describe('npm, with osv', () => {
         })
         return Promise.resolve(Response.json({ results }))
       }
+      if (String(url).startsWith(GITHUB_ADVISORIES)) return Promise.resolve(Object.hasOwn(database, String(url)) ? Response.json(database[url]) : new Response('404: Not Found', { status: 404 }))
       const id = String(url).slice(VULN.length)
       return Promise.resolve(Object.hasOwn(records, id) ? Response.json(records[id]) : Response.json({ code: 5, message: 'Bug not found.' }, { status: 404 }))
     }
@@ -394,6 +396,62 @@ describe('npm, with osv', () => {
       ['GHSA-35jh-r3h4-6jhm', 'Command Injection in lodash', 7.2, ['4.17.20']],
       ['GHSA-r5fr-rjxr-66jc', 'Code Injection via _.template', 8.1, ['4.17.20', '4.17.23']],
     ])
+  })
+
+  // path-to-regexp's: GHSA-37ch-88jc-xwx2 of CVE-2026-4867 (< 0.1.13), and
+  // GHSA-9wv6-86v2-598j of CVE-2024-45296 (< 0.1.10), which OSV tells as
+  // one, each's record naming every id of both.
+  const GITHUB_ADVISORIES = 'https://raw.githubusercontent.com/github/advisory-database/main/advisories/'
+  const pathToRegexp = {
+    'GHSA-37ch-88jc-xwx2': { ...record('GHSA-37ch-88jc-xwx2', 'path-to-regexp', 'path-to-regexp vulnerable to Regular Expression Denial of Service via multiple route parameters',
+      ['CVE-2024-45296', 'CVE-2026-4867', 'GHSA-9wv6-86v2-598j']), published: '2026-03-27T20:04:53Z', modified: '2026-09-10T03:50:36Z', database_specific: { github_reviewed: true } },
+    'GHSA-9wv6-86v2-598j': { ...record('GHSA-9wv6-86v2-598j', 'path-to-regexp', 'path-to-regexp outputs backtracking regular expressions',
+      ['CVE-2024-45296', 'CVE-2026-4867', 'GHSA-37ch-88jc-xwx2']), published: '2024-09-09T20:19:15Z', modified: '2026-09-10T03:50:36Z', database_specific: { github_reviewed: true } },
+  }
+  const pathToRegexpOnGithub = {
+    [`${GITHUB_ADVISORIES}github-reviewed/2026/03/GHSA-37ch-88jc-xwx2/GHSA-37ch-88jc-xwx2.json`]: { id: 'GHSA-37ch-88jc-xwx2', aliases: ['CVE-2026-4867'] },
+    [`${GITHUB_ADVISORIES}github-reviewed/2024/09/GHSA-9wv6-86v2-598j/GHSA-9wv6-86v2-598j.json`]: { id: 'GHSA-9wv6-86v2-598j', aliases: ['CVE-2024-45296'] },
+  }
+  const ids = ({ source, id, aliases, related, versions }) => ({ source, id, aliases, related, versions })
+
+  it('tells a GHSA\'s own ids apart from those of another OSV joins it with, as GitHub\'s record of it tells them, read once a change of the record', async () => {
+    const calls = stubBoth({ 'path-to-regexp': [row({ id: 1, url: 'https://github.com/advisories/GHSA-37ch-88jc-xwx2', title: pathToRegexp['GHSA-37ch-88jc-xwx2'].summary, severity: 'high',
+      vulnerable_versions: '<0.1.13' })] }, { 'path-to-regexp@0.1.12': ['GHSA-37ch-88jc-xwx2'] }, pathToRegexp, [], [], pathToRegexpOnGithub)
+    const cache = mapStore()
+    const asked = [{ ecosystem: 'npm', name: 'path-to-regexp', versions: ['0.1.12'] }]
+    const found = await advisories(asked, { osv: true, cache })
+    assert.deepEqual(found.map(ids), [
+      { source: 'registry', id: 'GHSA-37ch-88jc-xwx2', aliases: ['CVE-2026-4867'], related: ['CVE-2024-45296', 'GHSA-9wv6-86v2-598j'], versions: ['0.1.12'] },
+    ], 'its own CVE its alias alone, the 2024 advisory and its CVE related')
+    const ofDatabase = url => url.startsWith(GITHUB_ADVISORIES)
+    assert.deepEqual(calls.filter(ofDatabase), [`${GITHUB_ADVISORIES}github-reviewed/2026/03/GHSA-37ch-88jc-xwx2/GHSA-37ch-88jc-xwx2.json`], 'as reviewed, by the month it was published')
+    await advisories(asked, { osv: true, cache })
+    assert.equal(calls.filter(ofDatabase).length, 1, 'kept while the record is as it was')
+    pathToRegexp['GHSA-37ch-88jc-xwx2'].modified = '2026-10-01T00:00:00Z'
+    try { await advisories(asked, { osv: true, cache }) } finally { pathToRegexp['GHSA-37ch-88jc-xwx2'].modified = '2026-09-10T03:50:36Z' }
+    assert.equal(calls.filter(ofDatabase).length, 2, 'read again once it changes')
+  })
+
+  it('reports a version of advisories OSV joins as one, GitHub\'s records telling them apart, under each, each with its own ids', async () => {
+    stubBoth({}, { 'path-to-regexp@0.1.7': ['GHSA-37ch-88jc-xwx2', 'GHSA-9wv6-86v2-598j'] }, pathToRegexp, [], [], pathToRegexpOnGithub)
+    const found = await advisories([{ ecosystem: 'npm', name: 'path-to-regexp', versions: ['0.1.7'] }], { osv: true })
+    assert.deepEqual(found.map(ids), [
+      { source: 'osv', id: 'GHSA-37ch-88jc-xwx2', aliases: ['CVE-2026-4867'], related: ['CVE-2024-45296', 'GHSA-9wv6-86v2-598j'], versions: ['0.1.7'] },
+      { source: 'osv', id: 'GHSA-9wv6-86v2-598j', aliases: ['CVE-2024-45296'], related: ['CVE-2026-4867', 'GHSA-37ch-88jc-xwx2'], versions: ['0.1.7'] },
+    ], 'as `npm audit` tells them, rather than one of both')
+  })
+
+  it('keeps OSV\'s ids of a GHSA where GitHub has no record of it, and any not a GHSA\'s or a CVE among its aliases', async () => {
+    stubBoth({}, { 'path-to-regexp@0.1.12': ['GHSA-37ch-88jc-xwx2'] }, pathToRegexp)
+    const unread = await advisories([{ ecosystem: 'npm', name: 'path-to-regexp', versions: ['0.1.12'] }], { osv: true })
+    assert.deepEqual(unread.map(ids), [{ source: 'osv', id: 'GHSA-37ch-88jc-xwx2', aliases: ['CVE-2024-45296', 'CVE-2026-4867', 'GHSA-9wv6-86v2-598j'], related: undefined, versions: ['0.1.12'] }])
+    // A malicious package's GHSA, OSV joining it with its MAL- record and another GHSA: malware still.
+    const evil = { ...record('GHSA-aaaa-bbbb-cccc', 'evil', 'Malicious code in evil', ['MAL-2026-1', 'GHSA-dddd-eeee-ffff', 'CVE-2026-0001']), published: '2026-01-02T00:00:00Z',
+      modified: '2026-01-03T00:00:00Z', database_specific: { github_reviewed: false } }
+    stubBoth({}, { 'evil@1.0.0': ['GHSA-aaaa-bbbb-cccc'] }, { 'GHSA-aaaa-bbbb-cccc': evil }, [], [],
+      { [`${GITHUB_ADVISORIES}unreviewed/2026/01/GHSA-aaaa-bbbb-cccc/GHSA-aaaa-bbbb-cccc.json`]: { id: 'GHSA-aaaa-bbbb-cccc', aliases: [] } })
+    const [malicious] = await advisories([{ ecosystem: 'npm', name: 'evil', versions: ['1.0.0'] }], { osv: true })
+    assert.deepEqual([malicious.aliases, malicious.related, malicious.malware], [['MAL-2026-1'], ['GHSA-dddd-eeee-ffff', 'CVE-2026-0001'], true], 'an unreviewed one\'s too')
   })
 
   it('with details, gives a registry row the text of OSV\'s record of its GHSA read once, and asks OSV for the rest', async () => {

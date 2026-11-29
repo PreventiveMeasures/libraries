@@ -65,7 +65,7 @@ async function withDetails(rows) {
 
 // With `osv`, OSV's records too, malware's among them. A version a registry
 // row reports under the same advisory is left to that row, which takes the
-// record's ids as aliases.
+// record's ids as aliases, and those it is related to (osv.js apart).
 function withOsv(registry, osv) {
   const rows = registry.map((row) => ({ ...row }))
   const added = []
@@ -74,6 +74,8 @@ function withOsv(registry, osv) {
     const same = rows.filter((row) => row.name === record.name && ids.includes(row.id) && row.versions.some((version) => record.versions.includes(version)))
     for (const row of same) {
       row.aliases = [...new Set([...row.aliases, ...ids])].filter((id) => id !== row.id)
+      const related = [...new Set([...row.related ?? [], ...record.related ?? []])].filter((id) => id !== row.id && !row.aliases.includes(id))
+      if (related.length > 0) row.related = related
       if (record.id === row.id && record.details !== undefined) row.details = record.details
     }
     const versions = record.versions.filter((version) => !same.some((row) => row.versions.includes(version)))
