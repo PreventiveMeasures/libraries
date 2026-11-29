@@ -23,7 +23,7 @@ import { checkLinks, checkOptional } from './checks.js'
 import { createDirectoryCheck } from './directories.js'
 import { listExtensions } from './extensions.js'
 import { createHook } from './hook.js'
-import { productionLockfile } from './production.js'
+import { productionLockfile, unwalkedEdges } from './production.js'
 import { listOverrides } from './overrides.js'
 import { checkHost, inputsOf, manifestsOf, patchesOf, readLockfile } from './inputs.js'
 import { checkProjects, pinsPnpm, workspaceNames } from './projects.js'
@@ -122,14 +122,17 @@ function linkTarget(path, target) {
   return relative(`${root}/${dirname(path)}`, `${root}/${target}`) || '.'
 }
 
-// What no project's dependencies or optionalDependencies reach is dev-only.
-function reachedInProd(importers, nodes, byDir) {
+// What no project's dependencies or optionalDependencies reach is dev-only, `unwalked` by snapshot the
+// aliases of the edges --prod does not walk.
+function reachedInProd(importers, nodes, byDir, unwalked) {
   const reached = new Set(Object.values(importers)
     .flatMap(({ dependencies, optionalDependencies }) => [...Object.values(dependencies), ...Object.values(optionalDependencies)])
     .map((target) => nodes.get(target)?.dir)
     .filter((dir) => byDir.has(dir)))
   for (const dir of reached) {
-    for (const child of byDir.get(dir).children.values()) if (byDir.has(child)) reached.add(child)
+    const { key, children } = byDir.get(dir)
+    const aliases = unwalked.get(key)
+    for (const [alias, child] of children) if (byDir.has(child) && !aliases?.has(alias)) reached.add(child)
   }
   return reached
 }
@@ -173,7 +176,7 @@ const COPYING = new Set(['copy', 'clone', 'clone-or-copy'])
 // The hoisted layout of pnpm 10 and 11 (hoisted.js), each copy a parent before what lands in its
 // node_modules. `fixes` are what linking bins and the build pass do to the files, read once every
 // package's are at hand; `builds` what the build pass builds; `checks` hold the lockfile to the whole one.
-async function buildHoisted({ lockfile, checks, settings, host, project, installed, manifests, names, patched, skipped, fetching }) {
+async function buildHoisted({ lockfile, checks, settings, host, project, installed, manifests, names, patched, skipped, unwalked, fetching }) {
   const { major } = host
   const since = (version) => compareVersions(host.pnpm, version) >= 0
   if (!COPYING.has(settings.packageImportMethod)) {
@@ -191,7 +194,7 @@ async function buildHoisted({ lockfile, checks, settings, host, project, install
   if (fetching.sizeEstimateOnly) checkNoneDropped(dropping, host.pnpm)
   const { byDir, tarballs } = await fetchNodes(placed, checks, project, host, fetching)
   const linked = readLinked(links, byDir, manifests, project)
-  const prod = prodPackages(lockfile, skipped, directories)
+  const prod = prodPackages(lockfile, skipped, directories, unwalked)
   const dev = (node) => !prod.has(packageIdOf(node.key, node.pkg, directories))
   const builds = building ? (node) => node.pkg.patchHash !== undefined || requiresBuild(node.manifest, node.files, major) : undefined
   const idOf = since('11.23.0') ? (key) => packageIdOf(key, lockfile.packages[key], directories) : (key) => key
@@ -209,14 +212,14 @@ async function buildHoisted({ lockfile, checks, settings, host, project, install
 
 // The isolated layout: each package in node_modules/.pnpm, linked from what needs it and where it is
 // hoisted; `reads` are the packages `fixes` read the files of (binReads)
-async function buildIsolated({ lockfile, checks, settings, host, project, installed, manifests, names, skipped, fetching }) {
+async function buildIsolated({ lockfile, checks, settings, host, project, installed, manifests, names, skipped, unwalked, fetching }) {
   const { major } = host
   const { nodes, direct, hoisting } = await buildGraph(lockfile, skipped, settings.virtualStoreDirMaxLength, major)
   for (const node of nodes.values()) checkSource(node, installed)
   const { byDir, tarballs } = await fetchNodes(nodes, checks, project, host, fetching)
   const links = linksOf(byDir, direct, settings, names, major, hoisting)
   const linked = readLinked(links, byDir, manifests, project)
-  const prod = reachedInProd(lockfile.importers, nodes, byDir)
+  const prod = reachedInProd(lockfile.importers, nodes, byDir, unwalked)
   const dev = (node) => !prod.has(node.dir)
   const linking = {
     nodes: byDir,
@@ -276,10 +279,13 @@ export async function buildPnpmTree(options) {
   checkOptional(lockfile)
   const names = settings.hoistWorkspacePackages ? workspaceNames(manifests) : new Map()
   const skippedOf = (walked) => skippedSnapshots(walked, { host, settings })
-  const { installing, skipped, incompatible } = production ? productionLockfile(lockfile, { ...host, resolvePeersFromWorkspaceRoot: settings.resolvePeersFromWorkspaceRoot }, skippedOf) : { installing: lockfile, ...skippedOf(lockfile) }
+  const peers = { ...host, resolvePeersFromWorkspaceRoot: settings.resolvePeersFromWorkspaceRoot }
+  const { installing, skipped, incompatible } = production ? productionLockfile(lockfile, peers, skippedOf) : { installing: lockfile, ...skippedOf(lockfile) }
+  // `dev` in the whole tree is what --prod leaves out, which walks no edge of these; its own tree, all walked.
+  const unwalked = production ? new Map() : unwalkedEdges(lockfile, peers)
   const hoisted = settings.nodeLinker === 'hoisted'
   const checks = { lockfile, hook, fresh, drops }
-  const { byDir, links, fixes, reads, builds, early, tarballs, dev } = await (hoisted ? buildHoisted : buildIsolated)({ lockfile: installing, checks, settings, host, project, installed, manifests, names, patched, skipped, fetching })
+  const { byDir, links, fixes, reads, builds, early, tarballs, dev } = await (hoisted ? buildHoisted : buildIsolated)({ lockfile: installing, checks, settings, host, project, installed, manifests, names, patched, skipped, unwalked, fetching })
   const laidOut = fetching.sizeEstimateOnly || fetching.lazy
   const { targets, executable } = laidOut ? { targets: new Map(), executable: new Map() } : fixes()
 

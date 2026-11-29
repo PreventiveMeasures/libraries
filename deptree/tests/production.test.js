@@ -28,12 +28,14 @@ function layout(vfs) {
 
 const PNPM_TARBALLS = await Promise.all([
   tarball('debug', '4.3.7', {}, { manifest: { dependencies: { ms: '^2.1.3' }, peerDependenciesMeta: { 'supports-color': { optional: true } } } }),
+  tarball('debug', '4.4.3', {}, { manifest: { dependencies: { ms: '^2.1.3' }, peerDependenciesMeta: { 'supports-color': { optional: true } } } }),
   tarball('has-flag', '4.0.0'),
   tarball('is-number', '6.0.0'),
   tarball('is-number', '7.0.0'),
   tarball('is-odd', '3.0.1', {}, { manifest: { dependencies: { 'is-number': '^6.0.0' } } }),
   tarball('ms', '2.1.3'),
   tarball('supports-color', '8.1.1', {}, { manifest: { dependencies: { 'has-flag': '^4.0.0' } } }),
+  tarball('supports-color', '10.2.2'),
   tarball('ajv', '8.17.1'),
   tarball('ajv-formats', '3.0.1', {}, { manifest: { dependencies: { ajv: '^8.0.0' }, peerDependencies: { ajv: '^8.0.0' }, peerDependenciesMeta: { ajv: { optional: true } } } }),
 ])
@@ -46,7 +48,8 @@ describe('buildPnpmTree with production', () => {
   // debug's optional peer supports-color is the root's devDependency, as is
   // a version of is-number that is-odd needs another of.
   const DEBUG_ROOT = '    dependencies:\n      debug:\n        specifier: 4.3.7\n        version: 4.3.7(supports-color@8.1.1)\n      is-odd:\n        specifier: 3.0.1\n        version: 3.0.1\n    devDependencies:\n      is-number:\n        specifier: 7.0.0\n        version: 7.0.0\n      supports-color:\n        specifier: 8.1.1\n        version: 8.1.1\n'
-  const DEBUG_PACKAGES = `packages:\n\n${packages(['debug@4.3.7', 'has-flag@4.0.0', 'is-number@6.0.0', 'is-number@7.0.0', 'is-odd@3.0.1', 'ms@2.1.3', 'supports-color@8.1.1'], { 'debug@4.3.7': "    peerDependencies:\n      supports-color: '*'\n    peerDependenciesMeta:\n      supports-color:\n        optional: true\n" })}`
+  const DEBUG_PEER = "    peerDependencies:\n      supports-color: '*'\n    peerDependenciesMeta:\n      supports-color:\n        optional: true\n"
+  const DEBUG_PACKAGES = `packages:\n\n${packages(['debug@4.3.7', 'has-flag@4.0.0', 'is-number@6.0.0', 'is-number@7.0.0', 'is-odd@3.0.1', 'ms@2.1.3', 'supports-color@8.1.1'], { 'debug@4.3.7': DEBUG_PEER })}`
   const DEBUG_SNAPSHOTS = 'snapshots:\n\n  debug@4.3.7(supports-color@8.1.1):\n    dependencies:\n      ms: 2.1.3\n    optionalDependencies:\n      supports-color: 8.1.1\n\n  has-flag@4.0.0: {}\n\n  is-number@6.0.0: {}\n\n  is-number@7.0.0: {}\n\n  is-odd@3.0.1:\n    dependencies:\n      is-number: 6.0.0\n\n  ms@2.1.3: {}\n\n  supports-color@8.1.1:\n    dependencies:\n      has-flag: 4.0.0\n'
   const DEBUG = `${head}  .:\n${DEBUG_ROOT}\n${DEBUG_PACKAGES}\n${DEBUG_SNAPSHOTS}`
   const ROOT = JSON.stringify({ name: 'root', version: '1.0.0', dependencies: { debug: '4.3.7', 'is-odd': '3.0.1' }, devDependencies: { 'is-number': '7.0.0', 'supports-color': '8.1.1' } })
@@ -163,6 +166,45 @@ describe('buildPnpmTree with production', () => {
       const { vfs } = await buildPnpmTree({ lockfile, manifests, workspace, host: { ...HOST, pnpm }, production: true })
       assert.deepEqual(layout(vfs), expected)
       assert.equal(JSON.parse(vfs.readText('/node_modules/is-number/package.json')).version, '6.0.0')
+    }
+  })
+
+  // pnpm 11.27.1, 11.28.13 and 11.29.0 hoisted, and 11.27.1, 11.28.13 and 12.23.0 isolated: the root's
+  // debug takes supports-color from its devDependencies, 8.1.1, packages/b's from its own, 10.2.2. --prod
+  // hoists 10.2.2 where the whole tree has 8.1.1, and from 11.28 leaves 8.1.1 out, as `dev` says.
+  it('says as `dev` of the whole tree what --prod leaves out, which may hoist the rest otherwise', async () => {
+    const snapshot = (key, deps) => `  ${key}:${deps.length === 0 ? ' {}' : ''}\n${deps.join('')}`
+    const debugOf = (color) => snapshot(`debug@4.4.3(supports-color@${color})`, ['    dependencies:\n      ms: 2.1.3\n', `    optionalDependencies:\n      supports-color: ${color}\n`])
+    const lockfile = `${head}  .:\n    dependencies:\n      debug:\n        specifier: 4.4.3\n        version: 4.4.3(supports-color@8.1.1)\n    devDependencies:\n      supports-color:\n        specifier: 8.1.1\n        version: 8.1.1\n\n  packages/b:\n    dependencies:\n      debug:\n        specifier: 4.4.3\n        version: 4.4.3(supports-color@10.2.2)\n      supports-color:\n        specifier: 10.2.2\n        version: 10.2.2\n\npackages:\n\n${packages(['debug@4.4.3', 'has-flag@4.0.0', 'ms@2.1.3', 'supports-color@10.2.2', 'supports-color@8.1.1'], { 'debug@4.4.3': DEBUG_PEER })}\nsnapshots:\n\n${[debugOf('10.2.2'), debugOf('8.1.1'), snapshot('has-flag@4.0.0', []), snapshot('ms@2.1.3', []), snapshot('supports-color@10.2.2', []), snapshot('supports-color@8.1.1', ['    dependencies:\n      has-flag: 4.0.0\n'])].join('\n')}`
+    const manifests = { '.': JSON.stringify({ name: 'root', version: '1.0.0', private: true, dependencies: { debug: '4.4.3' }, devDependencies: { 'supports-color': '8.1.1' } }), 'packages/b': JSON.stringify({ name: 'b', version: '1.0.0', dependencies: { debug: '4.4.3', 'supports-color': '10.2.2' } }) }
+    const tree = (pnpm, linker, production) => {
+      stubRegistry(PNPM_TARBALLS)
+      return buildPnpmTree({ lockfile, manifests, workspace: `nodeLinker: ${linker}\npackageImportMethod: copy\npackages:\n  - packages/*\n`, host: { ...HOST, pnpm }, production })
+    }
+    const top = (...names) => names.map((name) => `node_modules/${name}/`)
+    const color = (vfs, dir) => JSON.parse(vfs.readText(`/${dir}/supports-color/package.json`)).version
+    const b = ['node_modules/b -> ../packages/b']
+    const cases = [
+      ['11.27.1', [], [], top('debug', 'debug/node_modules/supports-color', 'has-flag', 'ms', 'supports-color')],
+      ['11.28.13', b, ['node_modules/supports-color', 'node_modules/has-flag'], [...b, ...top('debug', 'ms', 'supports-color')]],
+      ['11.29.0', b, ['node_modules/supports-color', 'node_modules/has-flag'], [...b, ...top('debug', 'ms', 'supports-color')]],
+    ]
+    for (const [pnpm, linked, dev, prod] of cases) {
+      const full = await tree(pnpm, 'hoisted', false)
+      assert.deepEqual(layout(full.vfs), [...linked, ...top('debug', 'has-flag', 'ms', 'supports-color'), 'packages/b/node_modules/supports-color/'], pnpm)
+      assert.deepEqual([color(full.vfs, 'node_modules'), color(full.vfs, 'packages/b/node_modules')], ['8.1.1', '10.2.2'], pnpm)
+      assert.deepEqual(full.installed.filter((node) => node.dev).map(({ path }) => path), dev, pnpm)
+      const { vfs, installed } = await tree(pnpm, 'hoisted', true)
+      assert.deepEqual(layout(vfs), prod, pnpm)
+      assert.equal(color(vfs, 'node_modules'), '10.2.2', pnpm)
+      assert.ok(installed.every((node) => !node.dev), pnpm)
+    }
+    for (const pnpm of ['11.27.1', '11.28.13', '12.23.0']) {
+      const full = await tree(pnpm, 'isolated', false)
+      const { installed } = await tree(pnpm, 'isolated', true)
+      const dev = full.installed.filter((node) => node.dev).map(({ key }) => key)
+      assert.deepEqual(dev, pnpm === '11.27.1' ? [] : ['has-flag@4.0.0', 'supports-color@8.1.1'], pnpm)
+      assert.deepEqual(installed.map(({ key }) => key), full.installed.map(({ key }) => key).filter((key) => !dev.includes(key)), pnpm)
     }
   })
 
