@@ -219,6 +219,10 @@ export class Names {
         const end = this.#resolve(next, { nodes, names }, what)
         hops += end.hops + 1
         if (hops > MAX_HOPS) throw new ArchiveError(`${what} leads through more than ${MAX_HOPS} symlinks`)
+        // A link may end at a file, but no step, `..` included, goes on from one
+        if (!end.outside && end.nodes.at(-1).kind === 'entry' && i < steps.length - 1) {
+          throw new ArchiveError(`the target of ${what} passes through ${quote([...names, step].join('/'))}, which leads to ${quote(end.names.join('/'))}, not a directory`)
+        }
         depth = end.depth
         outside = end.outside
         nodes = [...end.nodes]

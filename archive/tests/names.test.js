@@ -354,7 +354,12 @@ describe('symlink chains, where a caller takes them', () => {
   it('refuses a chain through a file, wherever the file is named', () => {
     assert.throws(() => settled([entry('l', 'symlink', 'a/x'), entry('a')]), /^ArchiveError: the target of symlink "l" passes through "a", which is not a directory$/u)
     assert.throws(() => settled([entry('d/f'), entry('s', 'symlink', 'd'), entry('l', 'symlink', 's/f/x')]), /the target of symlink "l" passes through "d\/f", which is not a directory/u)
+    // No step goes on from a link to a file, as the OS refuses it (ENOTDIR).
+    for (const target of ['s/x', 's/..', 's/../f', 'd/t/x']) {
+      assert.throws(() => settled([entry('f'), entry('s', 'symlink', 'f'), entry('d/t', 'symlink', '../s'), entry('l', 'symlink', target)]), (error) => error.message === `the target of symlink "l" passes through ${JSON.stringify(target.split('/').slice(0, target.startsWith('d/') ? 2 : 1).join('/'))}, which leads to "f", not a directory`, target)
+    }
     settled([entry('d/f'), entry('s', 'symlink', 'd'), entry('l', 'symlink', 's/f'), entry('n', 'symlink', 's/none/deeper/../x')])
+    settled([entry('f'), entry('s', 'symlink', 'f'), entry('d/t', 'symlink', '../s'), entry('l', 'symlink', 's'), entry('m', 'symlink', 'd/t')])
   })
   it('refuses a loop, and a chain of more than 40 links', () => {
     assert.throws(() => settled([entry('a', 'symlink', 'b'), entry('b', 'symlink', 'a')]), /symlink "a" leads through a loop of symlinks/u)
