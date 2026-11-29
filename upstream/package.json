@@ -1,7 +1,7 @@
 {
   "name": "@preventive/upstream",
   "version": "1.10.0",
-  "description": "Minimal npm, crates.io, RubyGems, Soldeer, CocoaPods trunk, GitHub and git checkout clients",
+  "description": "Minimal npm, crates.io, RubyGems, Soldeer, CocoaPods trunk, GitHub, Electron release and git checkout clients",
   "type": "module",
   "exports": {
     "./advisories.js": {
@@ -15,6 +15,10 @@
     "./cocoapods.js": {
       "types": "./cocoapods.d.ts",
       "default": "./cocoapods.js"
+    },
+    "./electron.js": {
+      "types": "./electron.d.ts",
+      "default": "./electron.js"
     },
     "./github.js": {
       "types": "./github.d.ts",
@@ -62,6 +66,8 @@
     "cargo.js",
     "cocoapods.d.ts",
     "cocoapods.js",
+    "electron.d.ts",
+    "electron.js",
     "github.d.ts",
     "github.js",
     "git.d.ts",
@@ -97,6 +103,7 @@
     "src/cargo/repos.js",
     "src/cocoapods.js",
     "src/download.js",
+    "src/electron.js",
     "src/git.js",
     "src/github/client.js",
     "src/github/commit.js",
