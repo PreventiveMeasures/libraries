@@ -824,6 +824,122 @@ describe('the env document is held to what pnpm writes', () => {
   })
 })
 
+// pnpm's current lockfile, node_modules/.pnpm/lock.yaml, as pnpm 12.15 to
+// 12.23 write it of `pnpm install --prod` where t, a devDependency, is an
+// optional peer of a, b and n: t's and n's snapshots dropped, and each
+// edge to them, but not the peers in the keys, nor w's, which resolves t
+// for a, as of @types/react beside @radix-ui/react-* and cmdk.
+const CURRENT = `lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+
+importers:
+
+  .:
+    dependencies:
+      a:
+        specifier: ^1.0.0
+        version: 1.0.0(t@1.0.0)
+      b:
+        specifier: ^1.0.0
+        version: 1.0.0(n@1.0.0(t@1.0.0))(t@1.0.0)
+      w:
+        specifier: ^1.0.0
+        version: 1.0.0(t@1.0.0)
+
+packages:
+
+  a@1.0.0:
+    resolution: {integrity: ${I}}
+    peerDependencies:
+      t: ^1.0.0
+    peerDependenciesMeta:
+      t:
+        optional: true
+
+  b@1.0.0:
+    resolution: {integrity: ${I}}
+    peerDependencies:
+      n: ^1.0.0
+      t: ^1.0.0
+    peerDependenciesMeta:
+      n:
+        optional: true
+      t:
+        optional: true
+
+  w@1.0.0:
+    resolution: {integrity: ${I}}
+
+snapshots:
+
+  a@1.0.0(t@1.0.0): {}
+
+  b@1.0.0(n@1.0.0(t@1.0.0))(t@1.0.0): {}
+
+  w@1.0.0(t@1.0.0):
+    dependencies:
+      a: 1.0.0(t@1.0.0)
+    transitivePeerDependencies:
+      - t
+`
+
+describe("pnpm's current lockfile, with `current`", () => {
+  const editCurrent = (...edits) => {
+    let text = CURRENT
+    for (const [from, to] of edits) {
+      assert.ok(text.includes(from), `CURRENT has no ${JSON.stringify(from)}`)
+      text = text.replace(from, to)
+    }
+    return text
+  }
+  const refusesCurrent = (text, message) => assert.throws(() => parsePnpmLockfile(text, { current: true }), (error) => {
+    assert.ok(error instanceof LockfileError, error.stack)
+    assert.equal(error.message, message)
+    return true
+  })
+  const unexplained = (key, peer) => `snapshots[${JSON.stringify(key)}]: the peer ${JSON.stringify(peer)} is not one of its dependencies, nor a peer of theirs it resolves`
+
+  it('reads an optional peer an install left out, which its key and the keys of what resolves it still name', () => {
+    const lock = parsePnpmLockfile(CURRENT, { current: true }).lockfile
+    assert.deepEqual(Object.keys(lock.packages), ['a@1.0.0(t@1.0.0)', 'b@1.0.0(n@1.0.0(t@1.0.0))(t@1.0.0)', 'w@1.0.0(t@1.0.0)'])
+    assert.deepEqual(plain(lock.packages['a@1.0.0(t@1.0.0)'].optionalDependencies), {})
+    assert.deepEqual(plain(lock.packages['w@1.0.0(t@1.0.0)'].dependencies), { a: 'a@1.0.0(t@1.0.0)' })
+    // The env document before it is read as it is anywhere.
+    assert.deepEqual(Object.keys(parsePnpmLockfile(ENV + CURRENT, { current: true }).lockfile.packages), Object.keys(lock.packages))
+    // A pnpm-lock.yaml is read as before.
+    assert.deepEqual(plain(parsePnpmLockfile(BASE, { current: true })), plain(parsePnpmLockfile(BASE)))
+  })
+
+  it('is refused without it, as a pnpm-lock.yaml has every edge', () => {
+    refuses(CURRENT, unexplained('a@1.0.0(t@1.0.0)', 't@1.0.0'))
+    assert.throws(() => parsePnpmLockfile(CURRENT, { current: false }), LockfileError)
+  })
+
+  it('refuses a peer the package does not have as optional, nor says it resolves', () => {
+    refusesCurrent(editCurrent(['    peerDependenciesMeta:\n      t:\n        optional: true\n\n  b@1.0.0', '\n  b@1.0.0']), unexplained('a@1.0.0(t@1.0.0)', 't@1.0.0'))
+    refusesCurrent(editCurrent(['    peerDependencies:\n      t: ^1.0.0\n    peerDependenciesMeta:\n      t:\n        optional: true\n\n  b@1.0.0', '    peerDependenciesMeta:\n      t:\n        optional: true\n\n  b@1.0.0']), unexplained('a@1.0.0(t@1.0.0)', 't@1.0.0'))
+    refusesCurrent(editCurrent(['      n:\n        optional: true\n', '']), unexplained('b@1.0.0(n@1.0.0(t@1.0.0))(t@1.0.0)', 'n@1.0.0(t@1.0.0)'))
+    refusesCurrent(editCurrent(['    transitivePeerDependencies:\n      - t\n', '']), unexplained('w@1.0.0(t@1.0.0)', 't@1.0.0'))
+  })
+
+  it('refuses a peer of an edge of its name, or that names what the lockfile holds', () => {
+    // An edge to another t: the key names one it does not lead to.
+    const other = ['\n  w@1.0.0:', `\n  t@2.0.0:\n    resolution: {integrity: ${I}}\n\n  w@1.0.0:`]
+    refusesCurrent(editCurrent(other, ['  a@1.0.0(t@1.0.0): {}', '  a@1.0.0(t@1.0.0):\n    optionalDependencies:\n      t: 2.0.0\n\n  t@2.0.0: {}']), unexplained('a@1.0.0(t@1.0.0)', 't@1.0.0'))
+    // t installed, as w's dependency: no install left it out.
+    const installed = ['\n  w@1.0.0:', `\n  t@1.0.0:\n    resolution: {integrity: ${I}}\n\n  w@1.0.0:`]
+    refusesCurrent(editCurrent(installed, ['      a: 1.0.0(t@1.0.0)\n', '      a: 1.0.0(t@1.0.0)\n      t: 1.0.0\n'], ['  w@1.0.0(t@1.0.0):', '  t@1.0.0: {}\n\n  w@1.0.0(t@1.0.0):']), unexplained('a@1.0.0(t@1.0.0)', 't@1.0.0'))
+  })
+
+  it('is an option of a boolean, among no others', () => {
+    assert.throws(() => parsePnpmLockfile(CURRENT, { current: 1 }), { name: 'TypeError', message: 'current: expected a boolean' })
+    assert.throws(() => parsePnpmLockfile(CURRENT, { prod: true }), { name: 'TypeError', message: 'unknown option "prod", of current' })
+    assert.throws(() => parsePnpmLockfile(CURRENT, null), { name: 'TypeError', message: 'expected an options object' })
+  })
+})
+
 describe('messages quote what they show', () => {
   it('controls and bidirectional marks are escaped, and length cut', () => {
     refuses(edit(['  b@1.0.0:\n', '  "b\\e[2J\\u202E@1.0.0":\n']), 'packages["b\\u001b[2J\\u202e@1.0.0"]: "b\\u001b[2J\\u202e" is not a package name')

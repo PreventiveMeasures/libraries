@@ -191,14 +191,15 @@ function mergedInto(key, into, packages, depth = 0) {
 // is among the transitivePeerDependencies, into any snapshot of its
 // package, which is held so in `merges` once every snapshot is read.
 // Whatever else the key would say it was resolved with, the lockfile does
-// not have.
-function checkPeers(groups, snapshot, infos, known, merges, where) {
+// not have, but for, with `current`, a peer the install left out.
+function checkPeers(groups, snapshot, pkg, infos, known, merges, where, current) {
   if (groups.length === 0 || (groups.length === 1 && isPeersHash(groups[0]))) return
+  const edges = { ...snapshot.dependencies, ...snapshot.optionalDependencies }
   // A dependency in a group: by its key, or name and version; by a name
   // alone, with no peers of its own, a link or a package of no version.
   const keys = new Set()
   const bare = new Set()
-  for (const [alias, to] of Object.entries({ ...snapshot.dependencies, ...snapshot.optionalDependencies })) {
+  for (const [alias, to] of Object.entries(edges)) {
     if (to.startsWith('link:')) {
       bare.add(alias)
       continue
@@ -211,6 +212,15 @@ function checkPeers(groups, snapshot, infos, known, merges, where) {
     else keys.add(`${info.name}@${info.version}`)
   }
   const transitive = snapshot.transitivePeerDependencies
+  // In pnpm's current lockfile, of an install that left devDependencies
+  // out, pnpm 11.28 and 12.7.0 on walk no edge to an optional peer that
+  // only the projects reaching it list, and drop the edge where nothing
+  // else installs its snapshot, but keep the key, of the snapshot and of
+  // each that resolves the peer for it. Such a peer is one the package has
+  // as an optional peer, or one it says it resolves for its dependencies,
+  // of no edge of its name, and names nothing the lockfile holds.
+  const leftOut = (group, name) => current && !Object.hasOwn(edges, name) && !known().has(group)
+    && ((Object.hasOwn(pkg.peerDependencies, name) && pkg.peerDependenciesMeta[name]?.optional === true) || transitive.includes(name))
   for (const group of groups) {
     const name = nameOf(group)
     if (name === '') throw new LockfileError(`${quote(group)} is not a peer, as pnpm writes one in a key`, where)
@@ -218,8 +228,9 @@ function checkPeers(groups, snapshot, infos, known, merges, where) {
     if (keys.has(group) || (plain && bare.has(name))) continue
     const linked = plain && transitive.includes(name) && !isVersion(group.slice(name.length + 1))
     if (transitive.length > 0 && (known().has(group) || linked)) continue
+    if (plain && leftOut(group, name)) continue
     if (plain) throw unexplained(group, where)
-    merges.push({ group, snapshot, where })
+    merges.push({ group, snapshot, where, leftOut: leftOut(group, name) })
   }
 }
 
@@ -228,18 +239,18 @@ const unexplained = (group, where) => new LockfileError(`the peer ${quote(group)
 // Each peer checkPeers left for a snapshot it was merged into: a dependency,
 // or, as a peer resolved for the dependencies may be named by any snapshot
 // key, where the snapshot lists its name so, any snapshot of its package
-// and patch.
+// and patch; else one checkPeers found the install left out.
 function checkMerges(merges, packages) {
   // The snapshots by package and patch; made where first asked for.
   let byPackage
-  for (const { group, snapshot, where } of merges) {
+  for (const { group, snapshot, where, leftOut } of merges) {
     const into = Object.values({ ...snapshot.dependencies, ...snapshot.optionalDependencies }).filter((to) => !to.startsWith('link:'))
     const unpeered = variantOf(group)?.unpeered
     if (snapshot.transitivePeerDependencies.includes(nameOf(group)) && unpeered !== undefined) {
       byPackage ??= Map.groupBy(Object.keys(packages), (key) => variantOf(key)?.unpeered)
       into.push(...(byPackage.get(unpeered) ?? []))
     }
-    if (!into.some((to) => mergedInto(group, to, packages))) throw unexplained(group, where)
+    if (!into.some((to) => mergedInto(group, to, packages)) && !leftOut) throw unexplained(group, where)
   }
 }
 
@@ -257,8 +268,9 @@ function patchOf(info, patches, where) {
 
 // `prefix` is where the document is, for messages; `patches` its
 // patchedDependencies, by selector, each of which patches a package, and
-// a package with a patch hash is patched by one.
-export function readPackages(doc, prefix, patches) {
+// a package with a patch hash is patched by one. `current` is as
+// parsePnpmLockfile's.
+export function readPackages(doc, prefix, patches, current) {
   const infos = new Map()
   // Where a registry package has its version in a field too, until a
   // snapshot of it is found with a source in its peers: a registry package
@@ -293,7 +305,7 @@ export function readPackages(doc, prefix, patches) {
     seen.add(base)
     if (key.includes(':')) versioned.delete(base)
     const snapshot = readSnapshot(entry, where, snapshots)
-    checkPeers(peers, snapshot, infos, known, merges, where)
+    checkPeers(peers, snapshot, info, infos, known, merges, where, current)
     return { ...info, patchHash, ...snapshot }
   })
   checkMerges(merges, packages)

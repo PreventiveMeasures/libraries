@@ -8,13 +8,18 @@
 // the same way; the project's lockfile second. Before anything is installed
 // the second may be missing, and the file ends at the `---` after the env
 // document.
+//
+// With `current`, it is the copy pnpm keeps of what it installed, its
+// current lockfile, node_modules/.pnpm/lock.yaml: of an install that left
+// devDependencies out, a snapshot there keeps in its key an optional peer
+// only they install, and loses its edge to it (packages.js).
 
 import { parseYamlStream } from '../yaml/parse.js'
 import { fromHex } from '@exodus/bytes/hex.js'
 import { LockfileError, at, quote } from '../error.js'
 import { KINDS, flagsOf, unreached } from '../graph.js'
 import { checkIntegrity, checkName, checkRelative, isVersion } from '../names.js'
-import { boolean, count, field, kind, mapping, orEmpty, record, string, text, textMap, texts } from '../shape.js'
+import { boolean, checkOptions, count, field, kind, mapping, orEmpty, record, string, text, textMap, texts } from '../shape.js'
 import { ENV_KINDS, readImporters } from './importers.js'
 import { fromBase32Bare, isHash, splitPackageKey } from './key.js'
 import { byName, readPackages } from './packages.js'
@@ -25,6 +30,7 @@ const FIELDS = [
   'importers', 'packages', 'snapshots',
 ]
 const ENV_FIELDS = ['lockfileVersion', 'importers', 'packages', 'snapshots']
+const OPTIONS = ['current']
 
 const SETTINGS = {
   __proto__: null,
@@ -108,13 +114,13 @@ function setFlags(importers, packages, env) {
   }
 }
 
-function readDocument(doc, prefix, env) {
+function readDocument(doc, prefix, env, current) {
   const where = prefix === '' ? undefined : prefix
   const version = record(doc, where).lockfileVersion
   if (version !== '9.0') throw new LockfileError(`unsupported version: expected "9.0", found ${kind(version)}`, at(prefix, 'lockfileVersion'))
   record(doc, where, env ? ENV_FIELDS : FIELDS)
   const patchedDependencies = readPatches(doc.patchedDependencies, at(prefix, 'patchedDependencies'))
-  const { packages, snapshots } = readPackages(doc, prefix, new Map(Object.entries(patchedDependencies)))
+  const { packages, snapshots } = readPackages(doc, prefix, new Map(Object.entries(patchedDependencies)), current)
   const importers = readImporters(doc.importers, at(prefix, 'importers'), snapshots, env)
   checkReached(importers, packages, prefix, env ? ENV_KINDS : KINDS)
   setFlags(importers, packages, env)
@@ -140,13 +146,15 @@ function readDocument(doc, prefix, env) {
 // that is the project's lockfile, unless it is blank, when there is none.
 // The YAML is still read as one stream, so a line number counts from the
 // top of the file, and has to hold the documents the split does.
-export function parsePnpmLockfile(source) {
+export function parsePnpmLockfile(source, options = {}) {
   if (typeof source !== 'string') throw new TypeError('expected a string')
+  const { current = false } = checkOptions(options, OPTIONS)
+  if (typeof current !== 'boolean') throw new TypeError('current: expected a boolean')
   const lead = /^---\r?\n/u.exec(source)?.[0]
   if (lead === undefined) {
     const docs = parseYamlStream(source)
     if (docs.length !== 1) throw new LockfileError(`expected one document, found ${docs.length}`)
-    return { lockfile: readDocument(docs[0], '', false), env: undefined }
+    return { lockfile: readDocument(docs[0], '', false, current), env: undefined }
   }
   const separator = /\n---\r?\n/gu
   separator.lastIndex = lead.length
@@ -158,5 +166,6 @@ export function parsePnpmLockfile(source) {
   if (docs.length !== (alone ? 1 : 2)) {
     throw new LockfileError(`expected the env document${alone ? '' : ' and the lockfile'} between lines of "---" alone, found ${docs.length} documents`)
   }
-  return { lockfile: alone ? undefined : readDocument(docs[1], '', false), env: readDocument(docs[0], 'env', true) }
+  // What the env document locks, all required, no install leaves out.
+  return { lockfile: alone ? undefined : readDocument(docs[1], '', false, current), env: readDocument(docs[0], 'env', true, false) }
 }

@@ -3,8 +3,20 @@ export { YamlError } from './yaml.js'
 // Reads a pnpm-lock.yaml of `lockfileVersion: '9.0'`, as pnpm 9 to 12 write
 // it. Throws a YamlError for YAML pnpm would not write, a LockfileError for
 // anything this reader does not know or a lockfile that contradicts itself,
-// and a TypeError for anything but a string.
-export function parsePnpmLockfile(text: string): PnpmLockfileFile
+// and a TypeError for anything but a string or bad options.
+export function parsePnpmLockfile(text: string, options?: PnpmOptions): PnpmLockfileFile
+
+export interface PnpmOptions {
+  // The text is pnpm's current lockfile, the copy of what it installed it
+  // keeps in node_modules/.pnpm/lock.yaml, rather than a pnpm-lock.yaml.
+  // Of an install that left devDependencies out (`--prod`), from pnpm
+  // 11.28 and 12.7.0, a snapshot there can keep in its key an optional peer
+  // that only they install, with its edge to it and the peer's snapshot
+  // dropped. Such a peer is taken where the package has it as an optional
+  // peer or lists it among its transitivePeerDependencies, has no edge of
+  // its name, and names nothing in the lockfile. Off by default.
+  current?: boolean
+}
 
 // The key in `packages` of a snapshot key, its patch hash and peers dropped:
 // `react-dom@18.2.0(react@18.2.0)` to `react-dom@18.2.0`.
