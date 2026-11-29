@@ -91,7 +91,7 @@
   },
   "dependencies": {
     "@chalker/queue": "^1.0.1",
-    "undici": "^8.0.3"
+    "undici": "^8.12.4"
   },
   "peerDependencies": {
     "playwright-core": "^1.58.2"
