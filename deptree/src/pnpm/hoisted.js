@@ -218,8 +218,7 @@ export function hoistedModules(byDir, links, projects, manifests, lockfile) {
   return all
 }
 
-// The snapshots `pnpm install --prod` would install, by pnpm's name@version, which it may hoist elsewhere
-// than the whole tree has them; `unwalked` by snapshot the aliases of the edges it does not walk.
+// The snapshots `pnpm install --prod` would install, by pnpm's name@version.
 export function prodPackages(lockfile, skipped, directories, unwalked = new Map()) {
   const edges = ({ dependencies, optionalDependencies }, aliases) => [...Object.entries(dependencies), ...Object.entries(optionalDependencies)].flatMap(([alias, target]) => (aliases?.has(alias) ? [] : [target]))
   const reached = reachable(Object.values(lockfile.importers).flatMap((importer) => edges(importer)), (key) => edges(lockfile.packages[key], unwalked.get(key)), (key) => key.startsWith('link:') || skipped.has(key))

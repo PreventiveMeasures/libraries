@@ -122,8 +122,7 @@ function linkTarget(path, target) {
   return relative(`${root}/${dirname(path)}`, `${root}/${target}`) || '.'
 }
 
-// What no project's dependencies or optionalDependencies reach is dev-only, `unwalked` by snapshot the
-// aliases of the edges --prod does not walk.
+// What no project's dependencies or optionalDependencies reach, by the edges --prod walks, is dev-only.
 function reachedInProd(importers, nodes, byDir, unwalked) {
   const reached = new Set(Object.values(importers)
     .flatMap(({ dependencies, optionalDependencies }) => [...Object.values(dependencies), ...Object.values(optionalDependencies)])
@@ -281,7 +280,6 @@ export async function buildPnpmTree(options) {
   const skippedOf = (walked) => skippedSnapshots(walked, { host, settings })
   const peers = { ...host, resolvePeersFromWorkspaceRoot: settings.resolvePeersFromWorkspaceRoot }
   const { installing, skipped, incompatible } = production ? productionLockfile(lockfile, peers, skippedOf) : { installing: lockfile, ...skippedOf(lockfile) }
-  // `dev` in the whole tree is what --prod leaves out, which walks no edge of these; its own tree, all walked.
   const unwalked = production ? new Map() : unwalkedEdges(lockfile, peers)
   const hoisted = settings.nodeLinker === 'hoisted'
   const checks = { lockfile, hook, fresh, drops }

@@ -169,9 +169,7 @@ describe('buildPnpmTree with production', () => {
     }
   })
 
-  // pnpm 11.27.1, 11.28.13 and 11.29.0 hoisted, and 11.27.1, 11.28.13 and 12.23.0 isolated: the root's
-  // debug takes supports-color from its devDependencies, 8.1.1, packages/b's from its own, 10.2.2. --prod
-  // hoists 10.2.2 where the whole tree has 8.1.1, and from 11.28 leaves 8.1.1 out, as `dev` says.
+  // As pnpm 11.27.1, 11.28.13 and 11.29.0 hoisted, and 11.27.1, 11.28.13 and 12.23.0 isolated, installed.
   it('says as `dev` of the whole tree what --prod leaves out, which may hoist the rest otherwise', async () => {
     const snapshot = (key, deps) => `  ${key}:${deps.length === 0 ? ' {}' : ''}\n${deps.join('')}`
     const debugOf = (color) => snapshot(`debug@4.4.3(supports-color@${color})`, ['    dependencies:\n      ms: 2.1.3\n', `    optionalDependencies:\n      supports-color: ${color}\n`])

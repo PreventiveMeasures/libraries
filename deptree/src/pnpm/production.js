@@ -94,8 +94,7 @@ function satisfactionEdges(lockfile, rule, fromRoot) {
   return edges
 }
 
-// By snapshot, the aliases of the edges `--prod` does not walk, which decide `dev` in the whole tree:
-// none where pnpm 12 before 12.7.0 walks them all, which productionLockfile refuses where that tells.
+// By snapshot, the aliases --prod does not walk; pnpm 12 before 12.7.0 walks them all.
 export function unwalkedEdges(lockfile, { pnpm, major, resolvePeersFromWorkspaceRoot }) {
   const rule = ruleOf(pnpm, major)
   return rule === undefined || rule.refused ? new Map() : satisfactionEdges(lockfile, rule, resolvePeersFromWorkspaceRoot)
