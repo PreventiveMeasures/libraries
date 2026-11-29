@@ -288,7 +288,7 @@ export async function setPartial(userContent, history, opts) {
 // serves.
 const INVALID_SUFFIX = '.invalid.json'
 
-// Why another model answered this request instead (`{ retries, reason | error }`), kept beside its
+// Why another model answered this request instead (`{ retries, reason }`), kept beside its
 // entry: by setFallback for an entry the answer went elsewhere, by setCache for one it is in.
 const FALLBACK_SUFFIX = '.fallback.json'
 

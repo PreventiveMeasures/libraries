@@ -266,7 +266,7 @@ export declare function setCache(userContent: string, result: string, history: H
 export declare function setInvalid(userContent: string, history: HistoryEntry[], opts: CacheOpts, info: { reason: string, text?: string | undefined }): Promise<void>
 // Why another model answered a request instead, kept beside its entry as
 // `<key>.fallback.json`. getFallback reads it only while the entry has no `.md`.
-export interface FallbackRecord { retries: number, reason?: string | undefined, error?: string | undefined }
+export interface FallbackRecord { retries: number, reason: string }
 export declare function setFallback(userContent: string, opts: CacheOpts, record: FallbackRecord): Promise<void>
 export declare function getFallback(userContent: string, opts: CacheOpts): Promise<FallbackRecord | null>
 // Folds an extra key into every cache key for this process, so a run can be
