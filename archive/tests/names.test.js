@@ -307,3 +307,67 @@ describe('the names seen so far', () => {
     assert.deepEqual(cleanNames('./d/', 'directory', ''), { name: 'd', linkname: '' })
   })
 })
+
+describe('symlink chains, where a caller takes them', () => {
+  const entry = (name, type = 'file', linkname = '') => ({
+    name, type, linkname, mode: 0o644, uid: 0, gid: 0, mtime: 0, uname: '', gname: '', devmajor: 0, devminor: 0, data: new Uint8Array(0),
+  })
+  const settled = (entries, above = 0) => {
+    const names = new Names(true, above, true)
+    for (const e of entries) names.add(e)
+    names.settle()
+  }
+  it("takes a macOS framework's links, which pass through a link, in the order a zip of one holds them", () => {
+    const framework = [
+      entry('F.framework', 'directory'),
+      entry('F.framework/F', 'symlink', 'Versions/Current/F'),
+      entry('F.framework/Resources', 'symlink', 'Versions/Current/Resources'),
+      entry('F.framework/Versions', 'directory'),
+      entry('F.framework/Versions/A/F'),
+      entry('F.framework/Versions/A/Resources/Info.plist'),
+      entry('F.framework/Versions/Current', 'symlink', 'A'),
+    ]
+    settled(framework)
+    settled(framework.toReversed())
+    // Without chains, a target implies what it walks is a directory.
+    const strict = new Names(true)
+    assert.throws(() => framework.forEach((e) => strict.add(e)), /"F\.framework\/Versions\/Current" is already a directory, so it cannot be a symlink/u)
+  })
+  it('settles nothing at all without chains', () => {
+    const names = new Names(true)
+    names.add(entry('a', 'symlink', 'b'))
+    names.settle()
+  })
+  it('follows every link to its end, refusing one that leads out through another', () => {
+    // a/b/c lands at the root's x; from there, two levels up is above the archive, though `l` spells it inside.
+    assert.throws(() => settled([entry('a/b/c', 'symlink', '../../x'), entry('l', 'symlink', 'a/b/c/../..')]), /^ArchiveError: symlink "l" leads outside the archive through the symlinks it passes$/u)
+    settled([entry('a/b/c', 'symlink', '../../x'), entry('l', 'symlink', 'a/b/c/..')])
+    // The link it ends at, too: reading l reads where m leads.
+    assert.throws(() => settled([entry('d/m', 'symlink', '../x'), entry('d/n', 'symlink', '../d/m/../..'), entry('l', 'symlink', 'd/n')]), /symlink "d\/n" leads outside the archive/u)
+    settled([entry('a/b/c', 'symlink', '../../x'), entry('l', 'symlink', 'a/b/c/../..')], 1)
+    assert.throws(() => settled([entry('a/b/c', 'symlink', '../../x'), entry('l', 'symlink', 'a/b/c/../../..')], 1), /symlink "l" leads more than 1 level above the archive through the symlinks it passes/u)
+    settled([entry('f'), entry('o', 'symlink', '../f'), entry('l', 'symlink', 'o/x')], 1)
+  })
+  it('still holds each target to its own levels, as written', () => {
+    assert.throws(() => new Names(true, 0, true).add(entry('l', 'symlink', '../x')), /symlink "l" points outside the archive/u)
+  })
+  it('refuses a chain through a file, wherever the file is named', () => {
+    assert.throws(() => settled([entry('l', 'symlink', 'a/x'), entry('a')]), /^ArchiveError: the target of symlink "l" passes through "a", which is not a directory$/u)
+    assert.throws(() => settled([entry('d/f'), entry('s', 'symlink', 'd'), entry('l', 'symlink', 's/f/x')]), /the target of symlink "l" passes through "d\/f", which is not a directory/u)
+    settled([entry('d/f'), entry('s', 'symlink', 'd'), entry('l', 'symlink', 's/f'), entry('n', 'symlink', 's/none/deeper/../x')])
+  })
+  it('refuses a loop, and a chain of more than 40 links', () => {
+    assert.throws(() => settled([entry('a', 'symlink', 'b'), entry('b', 'symlink', 'a')]), /symlink "a" leads through a loop of symlinks/u)
+    assert.throws(() => settled([entry('l', 'symlink', 'l/x')]), /symlink "l" leads through a loop of symlinks/u)
+    const chain = (n) => Array.from({ length: n }, (_, i) => entry(`l${i}`, 'symlink', i === n - 1 ? 'end' : `l${i + 1}`))
+    settled(chain(41))
+    assert.throws(() => settled(chain(42)), /symlink "l0" leads through more than 40 symlinks/u)
+    // Refused before the stack runs out.
+    const took = cpuMs(() => assert.throws(() => settled(chain(20_000)), /leads through more than 40 symlinks/u))
+    assert.ok(took < 1000, 'a chain of twenty thousand links took a second or more')
+  })
+  it('follows a hard link to a symlink from its own name', () => {
+    assert.throws(() => settled([entry('a/b/s', 'symlink', '../x'), entry('x', 'symlink', 'a/b'), entry('h', 'hardlink', 'a/b/s')]), /symlink "h" points outside the archive/u)
+    settled([entry('a/s', 'symlink', 'b'), entry('a/b', 'symlink', '../c'), entry('h', 'hardlink', 'a/s'), entry('b', 'symlink', 'c'), entry('c', 'directory')])
+  })
+})

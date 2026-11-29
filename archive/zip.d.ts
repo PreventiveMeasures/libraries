@@ -5,8 +5,8 @@
  * import { unzip, unzipStream, zip } from '@preventive/archive/zip.js'
  * ```
  *
- * Names and symlinks are held to the rules of `@preventive/archive/tar.js`. Neither writing nor reading
- * takes zip64, so an archive holds at most 65534 entries and stays under 4 GiB.
+ * Names and symlinks are held to the rules of `@preventive/archive/tar.js`, but for `UnzipOptions.symlinkChains`.
+ * Neither writing nor reading takes zip64, so an archive holds at most 65534 entries and stays under 4 GiB.
  *
  * @module @preventive/archive/zip.js
  */
@@ -88,6 +88,13 @@ export interface UnzipOptions extends SymlinkOptions {
    * past it, rejects with `limited` set.
    */
   limit?: number;
+  /**
+   * Whether a symlink's target may pass through other symlinks, as a macOS framework's do (default: false)
+   *
+   * Each is then followed once every entry is read, and refused where it climbs past `symlinksAbove`, passes
+   * through a non-directory, loops or passes more than 40 symlinks. `unzipStream()` refuses it.
+   */
+  symlinkChains?: boolean;
 }
 
 /**

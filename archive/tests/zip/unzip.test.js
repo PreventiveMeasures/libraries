@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { ArchiveError, unzip, zip } from '../../zip.js'
+import { ArchiveError, unzip, unzipStream, zip } from '../../zip.js'
 import { concat } from '../../src/bytes.js'
 import { deflate, record } from '../../src/zip/format.js'
 import { crc32 } from '@exodus/bytes/crc.js'
@@ -191,6 +191,42 @@ describe('what it reads', () => {
   it('stored data as a view over the archive', async () => {
     const bytes = archive([entry('a', utf8('x'))])
     assert.equal((await unzip(bytes))[0].data.buffer, bytes.buffer)
+  })
+})
+
+describe('symlink chains, where asked for', () => {
+  const link = (name, target) => entry(name, utf8(target), { attributes: 0o120777 * 0x10000 })
+  const dir = (name) => entry(`${name}/`, new Uint8Array(0), { attributes: 0o40755 * 0x10000 })
+  // As Electron's macOS zip holds its framework: links through Versions/Current before it is one.
+  const framework = archive([
+    dir('F.framework'),
+    link('F.framework/F', 'Versions/Current/F'),
+    link('F.framework/Resources', 'Versions/Current/Resources'),
+    dir('F.framework/Versions'),
+    dir('F.framework/Versions/A'),
+    entry('F.framework/Versions/A/F', utf8('binary'), { attributes: 0o100755 * 0x10000 }),
+    entry('F.framework/Versions/A/Resources/Info.plist', utf8('<plist/>')),
+    link('F.framework/Versions/Current', 'A'),
+  ])
+  it("takes a macOS framework's links with symlinkChains, as stored, and refuses them without", async () => {
+    await assert.rejects(unzip(framework), /"F\.framework\/Versions\/Current" is already a directory, so it cannot be a symlink/u)
+    const entries = await unzip(framework, { symlinkChains: true })
+    assert.deepEqual(entries.filter((e) => e.type === 'symlink').map((e) => [e.name, e.linkname]), [
+      ['F.framework/F', 'Versions/Current/F'], ['F.framework/Resources', 'Versions/Current/Resources'], ['F.framework/Versions/Current', 'A'],
+    ])
+    assert.equal(entries.length, 8)
+  })
+  it('refuses, once every entry is read, a chain that leads out, through a file, or round', async () => {
+    await assert.rejects(unzip(archive([link('a/b/c', '../../x'), link('l', 'a/b/c/../..')]), { symlinkChains: true }), /^ArchiveError: symlink "l" leads outside the archive through the symlinks it passes$/u)
+    await assert.rejects(unzip(archive([link('l', 'f/x'), entry('f', utf8('x'))]), { symlinkChains: true }), /the target of symlink "l" passes through "f", which is not a directory/u)
+    await assert.rejects(unzip(archive([link('a', 'b'), link('b', 'a')]), { symlinkChains: true }), /symlink "a" leads through a loop of symlinks/u)
+    await assert.rejects(unzip(archive([link('d', 'e'), entry('d/x', utf8('x'))]), { symlinkChains: true }), /"d\/x" is inside "d", which is not a directory/u)
+    await assert.rejects(unzip(archive([entry('d/x', utf8('x')), link('d', 'e')]), { symlinkChains: true }), /"d" is already a directory, so it cannot be a symlink/u)
+  })
+  it('takes symlinkChains as a boolean, and from unzip() alone', async () => {
+    await assert.rejects(unzip(framework, { symlinkChains: 'yes' }), /symlinkChains yes is not a boolean/u)
+    await assert.rejects(Array.fromAsync(unzipStream(framework, { symlinkChains: true })), /symlinkChains is taken by unzip\(\) alone, which answers no entry before every one is read/u)
+    await assert.rejects(Array.fromAsync(unzipStream(framework, { symlinkChains: false })), /cannot be a symlink/u)
   })
 })
 

@@ -200,9 +200,12 @@ async function entryOf(source, entry, names) {
 }
 
 // The layout is checked whole before the first entry is read
-async function* entries(source, { limit = Infinity, symlinksAbove } = {}, keep = false) {
+async function* entries(source, { limit = Infinity, symlinksAbove, symlinkChains = false } = {}, keep = false) {
   if (limit !== Infinity && !(Number.isSafeInteger(limit) && limit >= 0)) throw new ArchiveError(`limit ${String(limit)} is not a whole number of bytes`)
-  const names = new Names(keep, symlinksAbove)
+  if (typeof symlinkChains !== 'boolean') throw new ArchiveError(`symlinkChains ${String(symlinkChains)} is not a boolean`)
+  // Settled once every entry is in, before unzip() answers any; a stream has answered each by then
+  if (symlinkChains && !keep) throw new ArchiveError('symlinkChains is taken by unzip() alone, which answers no entry before every one is read')
+  const names = new Names(keep, symlinksAbove, symlinkChains)
   const { end, r } = await findEnd(source)
   const count = r.u16(end + 8)
   if (r.u16(end + 4) !== 0 || r.u16(end + 6) !== 0 || count !== r.u16(end + 10)) throw new ArchiveError('the archive spans several disks', end)
@@ -239,6 +242,7 @@ async function* entries(source, { limit = Infinity, symlinksAbove } = {}, keep =
   }
   if (expected !== start) throw new ArchiveError('bytes belong to no entry', expected)
   for (const entry of list) yield await entryOf(source, entry, names)
+  names.settle()
 }
 
 export async function unzip(bytes, options) {

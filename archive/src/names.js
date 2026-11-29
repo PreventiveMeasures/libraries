@@ -82,17 +82,28 @@ function child(parent, segment, make = true) {
 
 const FIELDS = ['type', 'mode', 'uid', 'gid', 'mtime', 'uname', 'gname', 'linkname', 'devmajor', 'devminor']
 
+// Linux's ELOOP bound
+const MAX_HOPS = 40
+const RESOLVING = Symbol('resolving')
+const stepsOf = (target) => target.split('/').filter((segment) => segment !== '' && segment !== '.')
+
 // Each path seen is an 'entry', a 'directory', or a directory 'implied' by a path or symlink target through it.
 // Nothing may sit or be walked through inside a non-directory, so no chain of links leads out of the archive.
 // A name repeats only as the same entry; `keep` keeps data to compare a repeat with, else it is refused.
+// With `chains`, a symlink target may pass through symlinks, as a macOS framework's do, and implies nothing:
+// settle() follows each once every entry is in. A name still never may.
 export class Names {
   #root = node()
   #keep
   #above
+  #links
+  #resolved = new Map()
+  #resolving = 0
 
-  constructor(keep = false, symlinksAbove = 0) {
+  constructor(keep = false, symlinksAbove = 0, chains = false) {
     this.#keep = keep
     this.#above = levelsAbove(symlinksAbove)
+    this.#links = chains ? [] : null
   }
 
   get above() {
@@ -135,6 +146,10 @@ export class Names {
   // Past the root nothing it passes is the archive's.
   #symlink(at, target, what) {
     const steps = checkSymlinkTarget(at, target, this.#above)
+    if (this.#links !== null) {
+      this.#links.push({ at, what })
+      return
+    }
     const path = at.split('/').slice(0, -1)
     const nodes = this.#walk(path)
     for (const [i, step] of steps.entries()) {
@@ -148,6 +163,73 @@ export class Names {
       }
       if (i < steps.length - 1 && path.length) this.#directory(nodes.at(-1), () => `the target of ${what} passes through ${quote(path.join('/'))}, which is not a directory`)
     }
+  }
+
+  settle() {
+    for (const { at, what } of this.#links ?? []) {
+      const names = at.split('/')
+      const nodes = this.#walk(names)
+      this.#resolve(nodes.pop(), { nodes, names: names.slice(0, -1) }, what)
+    }
+  }
+
+  // Memoized by link: no name passes through one, so each sits at one place
+  #resolve(link, dir, what) {
+    const known = this.#resolved.get(link)
+    if (known === RESOLVING) throw new ArchiveError(`${what} leads through a loop of symlinks`)
+    if (known !== undefined) return known
+    // Each nested resolve is a link the outermost passes: refused before the stack is spent
+    if (this.#resolving > MAX_HOPS) throw new ArchiveError(`${what} leads through more than ${MAX_HOPS} symlinks`)
+    this.#resolved.set(link, RESOLVING)
+    this.#resolving++
+    try {
+      const end = this.#follow(dir, stepsOf(link.symlink), what)
+      this.#resolved.set(link, end)
+      return end
+    } finally {
+      this.#resolving--
+    }
+  }
+
+  // Levels counted as checkSymlinkTarget counts them; past the root nothing is the archive's
+  #follow(from, steps, what) {
+    let nodes = [...from.nodes]
+    let names = [...from.names]
+    let depth = names.length
+    let outside = false
+    let hops = 0
+    for (const [i, step] of steps.entries()) {
+      if (step === '..') {
+        depth -= 1
+        if (depth < -this.#above) {
+          const how = this.#above === 0 ? 'outside the archive' : `more than ${this.#above} level${this.#above === 1 ? '' : 's'} above the archive`
+          throw new ArchiveError(`${what} leads ${how} through the symlinks it passes`)
+        }
+        if (outside || depth < 0) outside = true
+        else {
+          nodes.pop()
+          names.pop()
+        }
+        continue
+      }
+      depth += 1
+      if (outside) continue
+      const next = child(nodes.at(-1), step, false)
+      if (next?.symlink !== undefined) {
+        const end = this.#resolve(next, { nodes, names }, what)
+        hops += end.hops + 1
+        if (hops > MAX_HOPS) throw new ArchiveError(`${what} leads through more than ${MAX_HOPS} symlinks`)
+        depth = end.depth
+        outside = end.outside
+        nodes = [...end.nodes]
+        names = [...end.names]
+        continue
+      }
+      if (next?.kind === 'entry' && i < steps.length - 1) throw new ArchiveError(`the target of ${what} passes through ${quote([...names, step].join('/'))}, which is not a directory`)
+      nodes.push(next ?? node())
+      names.push(step)
+    }
+    return { nodes, names, depth, outside, hops }
   }
 
   // `refusal` spells the path out only when it has to
