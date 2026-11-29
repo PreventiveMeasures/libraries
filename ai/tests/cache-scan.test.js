@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 
-import { setCache, setCacheDir } from '../src/cache.js'
+import { getFallback, setCacheDir, setCache, setFallback, setPartial } from '../src/cache.js'
 import { listCacheEntries, rehashCache } from '../src/cache-scan.js'
 
 // Somewhere of this run's own: the layer has no default, and a scan that
@@ -140,6 +140,19 @@ suite('rehashCache: skipType', () => {
     await setCache('keep-me', 'result', TURN, opts)
     assert.equal((await rehashCache(opts.model)).scanned, 1)
     assert.equal((await rehashCache(opts.model, {})).scanned, 1)
+  })
+})
+
+suite('rehashCache: a fallback record', () => {
+  it('moves with the entry it is beside', async () => {
+    const opts = uniqueCacheOpts({ model: `test/rehash-fallback-${randomBytes(8).toString('hex')}` })
+    // Stored under a key its own request no longer hashes to, as a stale key is.
+    const request = { system: [{ type: 'text', text: opts.systemPrompt }], messages: [{ role: 'user', content: 'current' }] }
+    await setPartial('stale', [{ request, response: { content: [] }, toolCalls: [], results: [] }], opts)
+    await setFallback('stale', opts, { retries: 5, reason: 'Empty response' })
+    assert.equal((await rehashCache(opts.model)).renamed, 1)
+    assert.deepEqual(await getFallback('current', opts), { retries: 5, reason: 'Empty response' })
+    assert.equal(await getFallback('stale', opts), null)
   })
 })
 

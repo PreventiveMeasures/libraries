@@ -1,6 +1,6 @@
 import { Queue } from '@chalker/queue'
 
-import { cacheDir, cacheKey, isSidecar, modelDirName, modelSubdir, readCachedJSON, runTypeMigrations } from './cache.js'
+import { FALLBACK_SUFFIX, cacheDir, cacheKey, isSidecar, modelDirName, modelSubdir, readCachedJSON, runTypeMigrations } from './cache.js'
 import { join, move, moveIfExists, readDirOrEmpty, readText } from '#fs'
 import { canAdaptive } from './models.js'
 
@@ -158,6 +158,8 @@ export async function rehashCache(model, { skipType = () => false } = {}) {
       try {
         await move(jsonPath, join(dir, `${newKey}.json`))
         await moveIfExists(join(dir, `${oldKey}.md`), join(dir, `${newKey}.md`))
+        // The record of which model answered goes with it, or a partial loses where its answer is.
+        await moveIfExists(join(dir, `${oldKey}${FALLBACK_SUFFIX}`), join(dir, `${newKey}${FALLBACK_SUFFIX}`))
         result.renamed += 1
         console.log(`[rehash] ${dir}: ${oldKey} -> ${newKey}`)
       } catch (err) {
