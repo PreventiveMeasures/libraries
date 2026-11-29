@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 
-import { getFallback, setCacheDir, setCache, setFallback, setPartial } from '../src/cache.js'
+import { getFallback, setCache, setCacheDir, setFallback, setPartial } from '../src/cache.js'
 import { listCacheEntries, rehashCache } from '../src/cache-scan.js'
 
 // Somewhere of this run's own: the layer has no default, and a scan that
