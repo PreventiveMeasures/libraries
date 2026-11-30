@@ -9,6 +9,8 @@ import { loadCssTree, loadFormatter } from './peers.js'
 // So files alike but for layout print alike: objects by width alone, not kept broken after `{`; lists broken
 // over lines end in a comma, so an added item changes one line.
 const PRETTY_OPTIONS = { quoteProps: 'preserve', trailingComma: 'all', singleQuote: true, arrowParens: 'avoid', embeddedLanguageFormatting: 'off', objectWrap: 'collapse' }
+// A custom property's value is compared as written, its quotes too.
+const CSS_OPTIONS = { ...PRETTY_OPTIONS, singleQuote: false }
 
 export const SCRIPTS = new Set(['js', 'mjs', 'cjs', 'jsx', 'ts', 'mts', 'cts', 'tsx'])
 const NUMBER = /(?<![\p{L}\p{N}_$])(?:0[box][\d_a-f]+n?|\d[\d_]*(?:\.[\d_]*)?(?:e[+-]?\d+)?n?)|(?<![\p{N}.])\.\d[\d_]*(?:e[+-]?\d+)?/giu
@@ -398,7 +400,7 @@ export async function format(text, extension) {
   // The file formatted from `input`: oxfmt's copy as it is, or where the check refuses it, as the file
   // writes what oxfmt respelled: a copy the check takes respelled nothing so, as its text would differ.
   const printed = async (input) => {
-    const result = await oxfmt(`pretty.${extension}`, input, PRETTY_OPTIONS).catch(() => null)
+    const result = await oxfmt(`pretty.${extension}`, input, extension === 'css' ? CSS_OPTIONS : PRETTY_OPTIONS).catch(() => null)
     if (result === null || result.errors.length > 0) return { error: 'unformattable' }
     const checked = (code) => (sameCode(text, code, extension, csstree, tree) ? { code } : null)
     try {

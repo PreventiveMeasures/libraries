@@ -300,10 +300,11 @@ describe('format', () => {
     assert.deepEqual(await format('const a = [1, 2]', 'js'), { code: 'const a = [1, 2];\n' }, 'none on one line')
   })
 
-  it('writes a string in single quotes, but where double ones escape less, and JSON\'s in double', async () => {
+  it('writes a script\'s strings in single quotes, but where double ones escape less', async () => {
     assert.deepEqual(await format('a="x";b="it\'s";c=\'y\'', 'js'), { code: 'a = \'x\';\nb = "it\'s";\nc = \'y\';\n' })
-    assert.deepEqual(await format('{"a": "b"}', 'json'), { code: '{ "a": "b" }\n' }, 'JSON as JSON has it')
-    assert.deepEqual(await format('a{content:"x"}', 'css'), { code: 'a {\n  content: \'x\';\n}\n' }, 'and a style sheet\'s')
+    assert.deepEqual(await format('{"a": "b"}', 'json'), { code: '{ "a": "b" }\n' }, 'JSON\'s as JSON has them')
+    assert.deepEqual(await format(':root{--font:"Arial"}a{content:"y"}', 'css'), { code: ':root {\n  --font: "Arial";\n}\na {\n  content: "y";\n}\n' },
+      'a style sheet\'s as written, as a custom property\'s value is compared so')
   })
 
   it('formats CSS where css-tree is there to check it', async () => {
