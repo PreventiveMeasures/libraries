@@ -153,6 +153,21 @@ describe('sameCode', () => {
     assert.ok(cpuMs(start) < 5000)
   })
 
+  it('takes an import\'s empty braces after its default dropped, only where the copy has that import without them', () => {
+    const text = 'import a, {} from "x"\nimport b, { } from "y"\na(b)\n'
+    for (const [copy, what] of [['import a from "x";\nimport b from "y";\na(b);\n', 'both dropped'],
+      ['import a, {} from "x";\nimport b from "y";\na(b);\n', 'one kept, one dropped'], ['import a, {} from "x";\nimport b, {} from "y";\na(b);\n', 'both kept']]) {
+      assert.equal(sameCode(text, copy), true, what)
+    }
+    assert.equal(sameCode('import a, {\n} from "x" with { type: "json" }\n', 'import a from "x" with { type: "json" };\n'), true, 'over lines, with attributes')
+    assert.equal(sameCode('import a, {} from "x"\nexport const b: number = a\n', 'import a from "x";\nexport const b: number = a;\n', 'ts'), true, 'in TypeScript')
+    for (const [before, after, what] of [['import a from "x"\na()\n', 'import a, {} from "x";\na();\n', 'braces the file hasn\'t, added'],
+      [text, 'import b from "y";\na(b);\n', 'an import missed'], [text, 'import a from "z";\nimport b from "y";\na(b);\n', 'another module'],
+      [text, 'import c from "x";\nimport b from "y";\na(b);\n', 'another default'], ['import a, { /* c */ } from "x"\n', 'import a from "x";\n', 'a comment between them'],
+      // TypeScript drops `import {} from "x"` and keeps `import "x"`.
+      ['import {} from "x"\n', 'import "x";\n', 'braces alone']]) assert.equal(sameCode(before, after), false, what)
+  })
+
   it('takes no other kind of file', () => {
     assert.equal(sameCode('a', 'a', 'md'), false)
     assert.equal(sameCode('a: 1', 'a: 1', 'yaml'), false)
@@ -235,6 +250,23 @@ describe('format', () => {
     for (const sign of ['+', '-']) {
       assert.deepEqual(await format(`var ${esc('0061')}=1;x=y${sign}/* c */${sign}z`, 'js'), { code: `var ${esc('0061')} = 1;\nx = y ${sign} /* c */ ${sign}z;\n` }, sign)
     }
+  })
+
+  it('lays an object out by its width alone, not kept over lines where the file breaks one after its `{`', async () => {
+    for (const [text, code] of [['f.y("/a/b", {\n  a: true,\n  b: g(parameters)\n})', 'f.y("/a/b", { a: true, b: g(parameters) });\n'],
+      ['const o = { a: {\n  b: 1 } }', 'const o = { a: { b: 1 } };\n']]) assert.deepEqual(await format(text, 'js'), { code }, text)
+    assert.deepEqual(await format('type T = {\n  a: string; b: number }', 'ts'), { code: 'type T = { a: string; b: number };\n' }, 'an object type')
+    const wide = 'x({ alpha: alphaAlphaAlphaAlpha, beta: betaBetaBetaBeta, gamma: gammaGammaGammaGamma, delta: deltaDeltaDelta })'
+    const { code } = await format(wide, 'js')
+    assert.ok(code.split('\n').length > 3)
+    assert.deepEqual(await format(wide.replace('{ ', '{\n'), 'js'), { code }, 'one too wide for a line wraps alike')
+  })
+
+  it('drops an import\'s empty braces after its default, as TypeScript leaves `import a, { type B } from "x"`', async () => {
+    for (const [text, extension] of [['import a, {} from "x"', 'js'], ['import a, { } from "x"', 'mjs'], ['import a, {} from "x"', 'ts']]) {
+      assert.deepEqual(await format(text, extension), { code: 'import a from "x";\n' }, text)
+    }
+    assert.deepEqual(await format('import {} from "x"', 'js'), { code: 'import {} from "x";\n' }, 'braces alone kept')
   })
 
   it('formats CSS where css-tree is there to check it', async () => {
