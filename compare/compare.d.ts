@@ -87,11 +87,14 @@ export interface FileChange extends FileStatus {
 // 'trailing') and `ignoreCase` (-i) say which lines are the same, so that a
 // file changed in nothing else has no blocks. Ignoring blanks or case never
 // shows more lines than minding them, and where it shows no fewer, its blocks
-// are those minding them: it does nothing there.
+// are those minding them: it does nothing there. `shortest` searches for the
+// shortest change set (diff's --minimal) where its cost allows, else as git does,
+// whose search stops early and may change more lines; false, git's, unless given.
 export interface LineOptions {
   horizon?: number
   whitespace?: 'none' | 'all' | 'change' | 'trailing'
   ignoreCase?: boolean
+  shortest?: boolean
 }
 
 // `paths: 'keys'` takes names as keys, as a source map spells them
@@ -188,6 +191,11 @@ export function pairLines(olds: readonly string[], news: readonly string[]): [nu
 // too where `blocks` don't carry `before` to `after` under -w, as such blocks
 // may hide anything.
 export function hidesMixedWhitespace(before: string, after: string, blocks: readonly Pick<Block, 'a0' | 'a1' | 'b0' | 'b1'>[]): boolean
+
+// The blocks two texts' lines change in as a view shows them, each `a[a0..a1)`
+// replaced by `b[b0..b1)`: the shortest where its cost allows, as `shortest`
+// finds them unless given false, under the line options given.
+export function lineBlocks(before: string, after: string, options?: LineOptions): Pick<Block, 'a0' | 'a1' | 'b0' | 'b1'>[]
 
 // A rename as `git diff --stat` writes one, in parts for a view to color: the
 // directories both share (`head`), what changed (`from`, `to`), down to the

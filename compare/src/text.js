@@ -27,13 +27,15 @@ const WHITESPACE = new Set(['none', 'all', 'change', 'trailing'])
 
 // diff's options for a change set: how far into the lines the two files share
 // at either end a run free to move may go (`horizon`: without limit, as git
-// has it, unless given -- 0 as diff -U0 has it, the context as -u does); and
-// which lines are the same (-w, -b, -Z as `whitespace`; -i).
-export function checkLineOptions({ horizon = Infinity, whitespace = 'none', ignoreCase = false } = {}) {
+// has it, unless given -- 0 as diff -U0 has it, the context as -u does); which
+// lines are the same (-w, -b, -Z as `whitespace`; -i); and whether to search
+// for the shortest change set where its cost allows (`shortest`) over git's.
+export function checkLineOptions({ horizon = Infinity, whitespace = 'none', ignoreCase = false, shortest = false } = {}) {
   if (horizon !== Infinity && !(Number.isSafeInteger(horizon) && horizon >= 0)) throw new RangeError(`horizon must be a whole number or Infinity, not ${horizon}`)
   if (!WHITESPACE.has(whitespace)) throw new RangeError(`whitespace must be 'none', 'all', 'change' or 'trailing', not ${whitespace}`)
   if (typeof ignoreCase !== 'boolean') throw new TypeError(`ignoreCase must be a boolean, not ${typeof ignoreCase}`)
-  return { horizon, whitespace, ignoreCase }
+  if (typeof shortest !== 'boolean') throw new TypeError(`shortest must be a boolean, not ${typeof shortest}`)
+  return { horizon, whitespace, ignoreCase, shortest }
 }
 
 const changes = (blocks) => blocks.reduce((n, { a0, a1, b0, b1 }) => n + a1 - a0 + b1 - b0, 0)
@@ -68,8 +70,9 @@ function noLonger(a, b, options, blocks, minded) {
   return changes(best) < changes(minded) ? best : minded
 }
 
-// The diff as diff finds it, ignoring blanks or case never showing more.
+// The diff as diff finds it, or the shortest where `shortest` asks; ignoring blanks or case never showing more.
 export function lineChangeSet(a, b, options) {
+  if (options.shortest) return shownChangeSet(a, b, options)
   const blocks = changeSet(a, b, options)
   return ignoring(options) ? noLonger(a, b, options, blocks, changeSet(a, b, minding(options))) : blocks
 }
@@ -82,7 +85,7 @@ export function lineChangeSet(a, b, options) {
 // line of the two texts, as their lines cost already to read.
 const SHORTEST_A_LINE = 1e4, SHORTEST_COST = 2e8
 const lineCount = (text) => text.split('\n').length
-function shortest(a, b, options, lines, bound) {
+function shortestWithin(a, b, options, lines, bound) {
   const budget = Math.max(SHORTEST_COST, SHORTEST_A_LINE * lines), quick = changeSet(a, b, options)
   let changed = changes(quick)
   if (changed ** 2 > budget) changed = Math.min(changed, bound())
@@ -91,14 +94,17 @@ function shortest(a, b, options, lines, bound) {
 // For lines read, as names are paired by: ignoring blanks or case, what it
 // finds, its lines alike kept where minding them ties.
 export function shortestChangeSet(a, b, options, lines = lineCount(a) + lineCount(b)) {
-  return shortest(a, b, options, lines, () => (ignoring(options) ? changes(changeSet(a, b, minding(options))) : Infinity))
+  return shortestWithin(a, b, options, lines, () => (ignoring(options) ? changes(changeSet(a, b, minding(options))) : Infinity))
 }
 // For lines shown: ignoring blanks or case, never more than minding them.
 export function shownChangeSet(a, b, options, lines = lineCount(a) + lineCount(b)) {
   if (!ignoring(options)) return shortestChangeSet(a, b, options, lines)
   const minded = shortestChangeSet(a, b, minding(options), lines)
-  return noLonger(a, b, options, shortest(a, b, options, lines, () => changes(minded)), minded)
+  return noLonger(a, b, options, shortestWithin(a, b, options, lines, () => changes(minded)), minded)
 }
+
+// The blocks two texts' lines change in as a view shows them: the shortest where its cost allows, unless `shortest` is false.
+export const lineBlocks = (a, b, options) => lineChangeSet(a, b, checkLineOptions({ shortest: true, ...options })).map(({ a0, a1, b0, b1 }) => ({ a0, a1, b0, b1 }))
 
 // Binary content has no blocks and no counts, as --numstat prints `-` for it.
 export function contentOf(old, fresh, options) {

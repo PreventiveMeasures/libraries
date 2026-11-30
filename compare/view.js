@@ -10,5 +10,6 @@
 export { pairLines } from './src/pairs.js'
 export { wordRanges } from './src/words.js'
 export { hidesMixedWhitespace } from './src/whitespace.js'
+export { lineBlocks } from './src/text.js'
 export { renameParts } from './src/paths.js'
 export { layoutDir, rootLabel } from './src/root.js'

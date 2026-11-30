@@ -134,10 +134,10 @@ function renamePairs(deleted, added, { group, ...options }) {
   return pairs
 }
 
-export function compareTrees(a, b, { renames = true, renamesByPath = true, renameLimit = DEFAULT_RENAME_LIMIT, renameGroup = null, paths = 'tree', lines = true, horizon, whitespace, ignoreCase } = {}) {
+export function compareTrees(a, b, { renames = true, renamesByPath = true, renameLimit = DEFAULT_RENAME_LIMIT, renameGroup = null, paths = 'tree', lines = true, horizon, whitespace, ignoreCase, shortest } = {}) {
   const minimum = minimumScore(renames)
   checkOptions({ renamesByPath, renameLimit, renameGroup, paths, lines })
-  const lineOptions = checkLineOptions({ horizon, whitespace, ignoreCase })
+  const lineOptions = checkLineOptions({ horizon, whitespace, ignoreCase, shortest })
   const keys = paths === 'keys'
   const { changes, deleted, added } = pathChanges(readTree(a, 'old', keys), readTree(b, 'new', keys))
   const pairs = minimum === null ? new Map() : renamePairs(deleted, added, { minimum, limit: renameLimit, byPath: renamesByPath, group: renameGroup })

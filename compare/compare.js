@@ -12,11 +12,12 @@ export { compareTrees } from './src/changes.js'
 export { formatPatch } from './src/patch.js'
 
 // Changed lines read word by word: what changed within a line and which removed
-// line was edited into which added one; and whether diff -w hides blanks of
-// more than one kind changing.
+// line was edited into which added one; whether diff -w hides blanks of more
+// than one kind changing; and two texts' lines diffed as a view shows them.
 export { pairLines } from './src/pairs.js'
 export { wordRanges } from './src/words.js'
 export { hidesMixedWhitespace } from './src/whitespace.js'
+export { lineBlocks } from './src/text.js'
 
 // A rename written as `git diff --stat` writes one.
 export { renameParts } from './src/paths.js'

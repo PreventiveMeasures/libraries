@@ -9,10 +9,10 @@ describe('entry points', () => {
   it('export what their callers use alone', async () => {
     const names = async (entry) => Object.keys(await import(`../${entry}`)).toSorted()
     assert.deepEqual(await names('compare.js'), ['CompareError', 'compareTrees', 'formatPatch', 'hidesMixedWhitespace', 'layoutDir',
-      'layoutPackageDirs', 'pairLines', 'proveTypeOnly', 'renameParts', 'rootLabel', 'treeLayout', 'wordRanges'])
+      'layoutPackageDirs', 'lineBlocks', 'pairLines', 'proveTypeOnly', 'renameParts', 'rootLabel', 'treeLayout', 'wordRanges'])
     assert.deepEqual(await names('names.js'), ['renamedDiff', 'renamedDiffs'])
     assert.deepEqual(await names('pretty.js'), ['format', 'layoutBlankLines'])
-    assert.deepEqual(await names('view.js'), ['hidesMixedWhitespace', 'layoutDir', 'pairLines', 'renameParts', 'rootLabel', 'wordRanges'])
+    assert.deepEqual(await names('view.js'), ['hidesMixedWhitespace', 'layoutDir', 'lineBlocks', 'pairLines', 'renameParts', 'rootLabel', 'wordRanges'])
   })
 
   // A view given its files paired loads none of what pairs them: compareTrees,
