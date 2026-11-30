@@ -11,6 +11,9 @@ import { decodeUtf8 } from './project.js'
 const HEADER = 'diff --git a/'
 const MODE = /^(?:new|deleted) file mode (100644|100755)$/u
 const INDEX = /^index [\da-f]+\.\.[\da-f]+(?: 100644| 100755)?$/u
+const SIMILARITY = /^similarity index (?:100|[1-9]?\d)%$/u
+const RENAME_FROM = 'rename from '
+const RENAME_TO = 'rename to '
 const HUNK_LINE = /^(?:@@ |[ +\\-]|$)/u
 
 function pathOf(header) {
@@ -21,18 +24,38 @@ function pathOf(header) {
 
 // git quotes a path with a control or by default any non-ASCII character; of what it leaves unquoted,
 // what the lockfile reader refuses in a path is refused too
-function checkPath(path, where) {
-  if (path === undefined || path.startsWith('"') || UNSAFE.test(path) || !isInside(path)) {
-    throw new DeptreeError('expected a header naming one relative path on both sides', where)
-  }
+function checkPath(path, where, message = 'expected a header naming one relative path on both sides') {
+  if (path === undefined || path.startsWith('"') || UNSAFE.test(path) || !isInside(path)) throw new DeptreeError(message, where)
   return path
 }
 
-// The `---`/`+++` pair may be left out where the file has no hunks.
-function readHeader(lines, path, where) {
-  let change = 'modify'
+// A rename's paths are its `rename from` and `rename to` lines', which the header names too, though
+// ambiguously where one holds " b/". pnpm 11 trims each, pnpm 12 does not.
+function renameOf(lines, where) {
+  const from = lines.find((line) => line.startsWith(RENAME_FROM))?.slice(RENAME_FROM.length)
+  const to = lines.find((line) => line.startsWith(RENAME_TO))?.slice(RENAME_TO.length)
+  if (from === undefined && to === undefined) return undefined
+  const message = 'expected a header naming the two relative paths its rename lines do'
+  if (from === undefined || to === undefined || lines[0] !== `${HEADER}${from} b/${to}`) throw new DeptreeError(message, where)
+  for (const path of [from, to]) {
+    checkPath(path, where, message)
+    if (path.trim() !== path) throw new DeptreeError(`${quote(path)} begins or ends in whitespace, which pnpm 11 trims and pnpm 12 keeps, which is not supported`, where)
+  }
+  return { from, path: to }
+}
+
+// The `---`/`+++` pair may be left out where the file has no hunks. A
+// rename's own lines come first, and with no mode change.
+function readHeader(lines, from, path, where) {
+  let change = from === undefined ? 'modify' : 'rename'
   let mode = 0o644
   let i = 1
+  if (from !== undefined) {
+    if (!SIMILARITY.test(lines[1]) || lines[2] !== `${RENAME_FROM}${from}` || lines[3] !== `${RENAME_TO}${path}`) {
+      throw new DeptreeError('expected the similarity index, rename from and rename to lines right after the header, as git writes a rename that keeps the mode', where)
+    }
+    i = 4
+  }
   for (; i < lines.length && !lines[i].startsWith('--- ') && !lines[i].startsWith('@@ '); i++) {
     const m = MODE.exec(lines[i])
     if (m !== null && change === 'modify') {
@@ -41,7 +64,7 @@ function readHeader(lines, path, where) {
     } else if (!INDEX.test(lines[i])) throw new DeptreeError(`${quote(lines[i])} is not supported`, where)
   }
   if (lines[i]?.startsWith('--- ')) {
-    const old = change === 'create' ? '/dev/null' : `a/${path}`
+    const old = change === 'create' ? '/dev/null' : `a/${from ?? path}`
     const fresh = change === 'delete' ? '/dev/null' : `b/${path}`
     if (lines[i] !== `--- ${old}` || lines[i + 1] !== `+++ ${fresh}`) throw new DeptreeError(`expected "--- ${old}" and "+++ ${fresh}"`, where)
     i += 2
@@ -84,11 +107,12 @@ export function parsePatch(text, where) {
     const lines = section.split('\n')
     if (lines.at(-1) === '') lines.pop()
     checkReturns(lines.slice(0, 1), where)
-    const path = checkPath(pathOf(lines[0]), `${where}: ${quote(lines[0])}`)
-    const here = `${where}: ${quote(path)}`
+    const rename = renameOf(lines, `${where}: ${quote(lines[0])}`)
+    const path = rename?.path ?? checkPath(pathOf(lines[0]), `${where}: ${quote(lines[0])}`)
+    const here = rename === undefined ? `${where}: ${quote(path)}` : `${where}: ${quote(rename.from)} to ${quote(path)}`
     checkReturns(lines.slice(1), here)
-    const { change, mode, body } = readHeader(lines, path, here)
-    return { path, change, mode, ...readHunks(lines.slice(body), here), where: here }
+    const { change, mode, body } = readHeader(lines, rename?.from, path, here)
+    return { path, ...(rename && { from: rename.from }), change, mode, ...readHunks(lines.slice(body), here), where: here }
   })
 }
 
@@ -113,17 +137,30 @@ function bytesOf(text, where) {
 
 const parentsOf = (path) => path.split('/').slice(0, -1).map((_, index, names) => names.slice(0, index + 1).join('/'))
 
-// `files` maps each path to `{ data, mode }` or `{ directory: true }`; a created file has the patch's mode. A deleted
-// one leaves its directories, emptied or not, before pnpm 12. pnpm 12 leaves them on the install that patches, then
-// takes the package from its side-effects cache as its files alone: a directory left with no file is not there.
+// Something at `path`, under it, or a file where a directory above it would be.
+const isTaken = (files, path) => files.has(path) || files.keys().some((other) => other.startsWith(`${path}/`)) || parentsOf(path).some((dir) => files.get(dir)?.data !== undefined)
+
+// `files` maps each path to `{ data, mode }` or `{ directory: true }`; a created file has the patch's mode, a renamed
+// one its own. A deleted one leaves its directories, emptied or not, before pnpm 12. pnpm 12 leaves them on the install
+// that patches, then takes the package from its side-effects cache as its files alone: a directory left with no file is not there.
 export function applyPatch(files, patch, major) {
   const next = new Map(files)
+  const renamed = []
   for (const file of patch) {
     const current = next.get(file.path)
     if (file.change === 'create') {
-      const taken = current !== undefined || next.keys().some((path) => path.startsWith(`${file.path}/`)) || parentsOf(file.path).some((dir) => next.get(dir)?.data !== undefined)
-      if (taken) throw new DeptreeError('creates a file that is there', file.where)
+      if (isTaken(next, file.path)) throw new DeptreeError('creates a file that is there', file.where)
       next.set(file.path, { data: bytesOf(applyTo('', file), file.where), mode: file.mode })
+      continue
+    }
+    if (file.change === 'rename') {
+      const source = next.get(file.from)
+      if (source?.data === undefined) throw new DeptreeError('renames a file that is not there', file.where)
+      if (isTaken(next, file.path)) throw new DeptreeError('renames a file onto one that is there', file.where)
+      const data = file.hunks.length === 0 ? source.data : bytesOf(applyTo(decodeUtf8(source.data, 'changes a file that is not UTF-8', file.where), file), file.where)
+      next.delete(file.from)
+      next.set(file.path, { data, mode: source.mode })
+      renamed.push(file)
       continue
     }
     if (current?.data === undefined) throw new DeptreeError('changes a file that is not there', file.where)
@@ -136,6 +173,13 @@ export function applyPatch(files, patch, major) {
       for (const dir of major < 12 ? parentsOf(file.path) : []) if (!next.has(dir)) next.set(dir, { directory: true })
     } else {
       next.set(file.path, { data: bytesOf(result, file.where), mode: current.mode })
+    }
+  }
+  // pnpm 11 keeps a directory a rename leaves with no file; pnpm 12 drops it from its side-effects cache, as for a deletion.
+  for (const file of renamed) {
+    const dir = parentsOf(file.from).at(-1)
+    if (dir !== undefined && !next.entries().some(([path, { data }]) => data !== undefined && path.startsWith(`${dir}/`))) {
+      throw new DeptreeError(`leaves ${quote(dir)} with no file, which pnpm 11 keeps and pnpm 12 drops from its side-effects cache, which is not supported`, file.where)
     }
   }
   return next

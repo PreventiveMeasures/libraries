@@ -441,6 +441,14 @@ index 0000000..0000000
 `
 const HD = createHash('sha256').update(DELETE).digest('hex')
 
+// Renames ms@2.0.0's index.js.
+const RENAME = `diff --git a/index.js b/main.js
+similarity index 100%
+rename from index.js
+rename to main.js
+`
+const HR = createHash('sha256').update(RENAME).digest('hex')
+
 describe('buildPnpmTree with pnpm 11\'s hoisted linker', () => {
   // packages/ms and packages/Debug are named as packages in the root's
   // node_modules, and b as a dependency of the root.
@@ -510,6 +518,20 @@ describe('buildPnpmTree with pnpm 11\'s hoisted linker', () => {
     const one = { ...leaves, projects: { '.': { dependencies: { ms: `ms@2.0.0(patch_hash=${HD})` } } }, snapshots: { [`ms@2.0.0(patch_hash=${HD})`]: {} } }
     const { vfs } = await build11(one)
     assert.deepEqual(vfs.readdir('/node_modules/ms'), ['package.json'])
+  })
+
+  it('refuses a patch that renames a file of a package in two places, as the copy it does not build keeps the old name', async () => {
+    const twice = {
+      projects: { '.': { dependencies: { ms: 'ms@2.1.3' } }, 'packages/a': { dependencies: { ms: `ms@2.0.0(patch_hash=${HR})` } }, 'packages/b': { dependencies: { ms: `ms@2.0.0(patch_hash=${HR})` } } },
+      snapshots: { 'ms@2.1.3': {}, [`ms@2.0.0(patch_hash=${HR})`]: {} },
+      patched: 'ms@2.0.0',
+      patch: RENAME,
+    }
+    await assert.rejects(build11(twice), /^DeptreeError: "ms@2\.0\.0\(patch_hash=[\da-f]+\)": pnpm 11\.28\.4 patches one of its copies, and links its files into the others, which keep "index\.js" the patch renames, which is not supported$/u)
+    const once = { ...twice, projects: { '.': { dependencies: { ms: `ms@2.0.0(patch_hash=${HR})` } } }, snapshots: { [`ms@2.0.0(patch_hash=${HR})`]: {} } }
+    const { vfs } = await build11(once)
+    assert.deepEqual(vfs.readdir('/node_modules/ms'), ['main.js', 'package.json'])
+    assert.equal(vfs.readText('/node_modules/ms/main.js'), 'module.exports = 1\n')
   })
 })
 

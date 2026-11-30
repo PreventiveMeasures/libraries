@@ -48,6 +48,20 @@ index 4444444444444444444444444444444444444444..00000000000000000000000000000000
 -b
 `
 
+// As git writes a rename: its own lines after the header, then any hunks,
+// against the old path's lines, between a `---` of it and a `+++` of the new.
+const RENAME = MODIFY
+  .replace('diff --git a/lib/x.js b/lib/x.js\n', 'diff --git a/lib/x.js b/lib/y.js\nsimilarity index 85%\nrename from lib/x.js\nrename to lib/y.js\n')
+  .replace('+++ b/lib/x.js', '+++ b/lib/y.js')
+
+// A rename with no change, and so no `index` line or hunks, into a new
+// directory, git leaving the space in a name unquoted.
+const MOVE = `diff --git a/gone.js b/docs/gone b.js
+similarity index 100%
+rename from gone.js
+rename to docs/gone b.js
+`
+
 // As git writes it for a CRLF file: each of the hunk's lines ends in a
 // carriage return, the headers and the `@@` line do not.
 const MODIFY_CRLF = MODIFY.replace(/(?<=@@ one\n)[^]*/u, (hunk) => hunk.replaceAll('\n', '\r\n'))
@@ -118,11 +132,62 @@ describe('applyPatch', () => {
     assert.equal(apply(files, MODIFY).get('lib/x.js').mode, 0o755)
   })
 
+  it('renames files, applying hunks to the old lines, keeping the mode, and leaves what it is given', () => {
+    const before = pkg()
+    before.set('lib/x.js', { ...before.get('lib/x.js'), mode: 0o755 })
+    before.set('lib/z.js', { data: encoder.encode('z\n'), mode: 0o644 })
+    const files = apply(before, `${RENAME}${MOVE}`)
+    assert.equal(text(files, 'lib/y.js'), FILE.replace('four', 'FOUR'))
+    assert.equal(files.get('lib/y.js').mode, 0o755)
+    assert.equal(text(files, 'docs/gone b.js'), 'a\nb\n')
+    assert.deepEqual([...files.keys()].sort(), ['docs/gone b.js', 'lib/y.js', 'lib/z.js', 'package.json'])
+    assert.equal(text(before, 'lib/x.js'), FILE)
+    assert.equal(before.has('gone.js'), true)
+  })
+
+  it('renames a file that is not UTF-8 where no hunk changes it', () => {
+    const files = pkg()
+    files.set('gone.js', { data: new Uint8Array([0xFF, 0xFE]), mode: 0o644 })
+    assert.deepEqual(apply(files, MOVE).get('docs/gone b.js').data, new Uint8Array([0xFF, 0xFE]))
+  })
+
+  it('renames a file out of a directory that a later file of the patch is in', () => {
+    const files = apply(pkg(), `${RENAME.replaceAll('lib/y.js', 'y.js')}${CREATE.replaceAll('new.js', 'lib/new.js')}`)
+    assert.equal(text(files, 'y.js'), FILE.replace('four', 'FOUR'))
+    assert.equal(files.has('lib/x.js'), false)
+  })
+
+  it('renames alike on every pnpm, and refuses one leaving a directory with no file on each', () => {
+    const files = pkg()
+    files.set('lib/z.js', { data: encoder.encode('z\n'), mode: 0o644 })
+    const [ten, ...rest] = [10, 11, 12].map((major) => apply(files, `${RENAME}${MOVE}`, major))
+    for (const other of rest) assert.deepEqual(other, ten)
+    for (const major of [10, 11, 12]) assert.throws(() => apply(pkg(), RENAME.replaceAll('lib/y.js', 'y.js'), major), /: leaves "lib" with no file, which pnpm 11 keeps/u)
+  })
+
   const refused = [
     ['context that differs', MODIFY.replace(' three\n', ' THREE\n'), /"lib\/x\.js": the hunk at line 2 does not apply/u],
     ['context that differs only in trailing space', MODIFY.replace(' three\n', ' three \n'), /the hunk at line 2 does not apply/u],
     ['a hunk that would need to move', MODIFY.replace('@@ -2,5 +2,5 @@', '@@ -3,5 +3,5 @@'), /the hunk at line 3 does not apply/u],
-    ['a rename', MODIFY.replace('diff --git a/lib/x.js b/lib/x.js', 'diff --git a/lib/x.js b/lib/y.js'), /expected a header naming one relative path/u],
+    ['a header of two paths with no rename lines', MODIFY.replace('diff --git a/lib/x.js b/lib/x.js', 'diff --git a/lib/x.js b/lib/y.js'), /expected a header naming one relative path/u],
+    // pnpm 11 keeps a directory a rename leaves with no file, and pnpm 12 drops it from its side-effects cache.
+    ['a rename that leaves its directory with no file', RENAME.replaceAll('lib/y.js', 'y.js'), /^x\.patch: "lib\/x\.js" to "y\.js": leaves "lib" with no file, which pnpm 11 keeps and pnpm 12 drops from its side-effects cache, which is not supported$/u],
+    // pnpm 11 takes these as applied, unapplied, where pnpm 12 fails.
+    ...[['a file', 'package.json'], ['a directory', 'lib'], ['itself', 'gone.js']].map(([what, path]) => [`a rename onto ${what}`, MOVE.replaceAll('docs/gone b.js', path), /^x\.patch: "gone\.js" to "[^"]+": renames a file onto one that is there$/u]),
+    // pnpm 11 trims each name, and pnpm 12 does not.
+    ...['gone.js ', ' gone.js', 'docs/gone.js\u00A0'].map((path) => [`a rename to ${JSON.stringify(path)}`, MOVE.replaceAll('docs/gone b.js', path), /: "[^"]+" begins or ends in whitespace, which pnpm 11 trims and pnpm 12 keeps, which is not supported$/u]),
+    ['a rename into a file', MOVE.replaceAll('docs/gone b.js', 'package.json/gone.js'), /renames a file onto one that is there/u],
+    ['a rename of a file that is not there', MOVE.replaceAll('gone.js', 'missing.js'), /^x\.patch: "missing\.js" to "docs\/gone b\.js": renames a file that is not there$/u],
+    ['a rename whose hunk does not apply', RENAME.replace(' three\n', ' THREE\n'), /^x\.patch: "lib\/x\.js" to "lib\/y\.js": the hunk at line 2 does not apply$/u],
+    ['a rename whose header names other paths', MOVE.replace('rename to docs/gone b.js', 'rename to docs/other.js'), /^x\.patch: "diff --git a\/gone\.js b\/docs\/gone b\.js": expected a header naming the two relative paths its rename lines do$/u],
+    ['a rename with no rename to', MOVE.replace('rename to docs/gone b.js\n', ''), /expected a header naming the two relative paths its rename lines do/u],
+    ['a rename from a path that climbs', MOVE.replaceAll('gone.js', '../gone.js'), /expected a header naming the two relative paths its rename lines do/u],
+    ['a rename to a quoted path', MOVE.replaceAll('docs/gone b.js', '"d\\303\\266cs.js"'), /expected a header naming the two relative paths its rename lines do/u],
+    ['a rename with no similarity index', MOVE.replace('similarity index 100%\n', ''), /^x\.patch: "gone\.js" to "docs\/gone b\.js": expected the similarity index, rename from and rename to lines right after the header/u],
+    ['a rename with a mode change', MOVE.replace('similarity', 'old mode 100644\nnew mode 100755\nsimilarity'), /expected the similarity index, rename from and rename to lines right after the header, as git writes a rename that keeps the mode/u],
+    ['a rename and a new file mode', `${MOVE}new file mode 100644\n`, /"new file mode 100644" is not supported/u],
+    ['a rename whose --- names the new path', RENAME.replace('--- a/lib/x.js', '--- a/lib/y.js'), /expected "--- a\/lib\/x\.js" and "\+\+\+ b\/lib\/y\.js"/u],
+    ['a copy', MOVE.replace('rename from', 'copy from').replace('rename to', 'copy to'), /expected a header naming one relative path/u],
     ['a mode change', MODIFY.replace('index 1111', 'old mode 100644\nnew mode 100755\nindex 1111'), /"old mode 100644" is not supported/u],
     ['a binary patch', `diff --git a/b.bin b/b.bin\nindex 1..2 100644\nGIT binary patch\nliteral 1\n`, /"GIT binary patch" is not supported/u],
     ['a path that climbs', MODIFY.replaceAll('lib/x.js', '../x.js'), /expected a header naming one relative path/u],
