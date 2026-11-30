@@ -705,6 +705,11 @@ describe('buildPnpmTree refuses', () => {
     const vfs = await build({ lockfile: both })
     assert.deepEqual(vfs.readdir('/node_modules/.pnpm/b@1.0.0/node_modules/b'), ['Index.js', 'index.js', 'package.json'])
     await refuses({ lockfile: both, host: { ...HOST, os: 'darwin', libc: 'unknown' } }, /"Index\.js" and "index\.js" are one name on macOS$/u)
+    // By Unicode's case folding, as macOS's, beyond lower case.
+    for (const [a, b] of [['µ.js', 'μ.js'], ['ς.js', 'σ.js'], ['ẞ.js', 'ß.js']]) {
+      const folded = serving(await tarball('b', '1.0.0', { [a]: 'a', [b]: 'b' }))
+      await refuses({ lockfile: folded, host: { ...HOST, os: 'darwin', libc: 'unknown' } }, /" are one name on macOS$/u)
+    }
   })
 
   it('a package from anywhere but the registry, before fetching anything', async () => {

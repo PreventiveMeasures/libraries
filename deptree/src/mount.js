@@ -5,8 +5,10 @@ import { VfsError } from '@preventive/vfs'
 import { basename, dirname } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from './error.js'
 
-// As macOS takes a name, whatever its case and normalization.
-export const fold = (name) => name.normalize('NFD').toLowerCase()
+// As macOS takes a name, whatever its case and normalization: by Unicode's case folding, which lower case
+// alone falls short of (a micro sign is a mu, a final sigma a sigma), as upper case then lower reaches it,
+// with lower case first for a capital sharp s.
+export const fold = (name) => name.normalize('NFD').toLowerCase().toUpperCase().toLowerCase()
 
 const where = (path) => `vfs[${quote(path)}]`
 

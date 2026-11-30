@@ -5,7 +5,7 @@
 import { utf8fromString } from '@exodus/bytes/utf8.js'
 import { applyChangeSet, parseDiff } from '@preventive/diff'
 import { DeptreeError, quote } from './error.js'
-import { UNSAFE, isInside } from './mount.js'
+import { UNSAFE, fold, isInside } from './mount.js'
 import { decodeUtf8 } from './project.js'
 
 const HEADER = 'diff --git a/'
@@ -187,8 +187,6 @@ function bytesOf(text, where) {
 }
 
 const parentsOf = (path) => path.split('/').slice(0, -1).map((_, index, names) => names.slice(0, index + 1).join('/'))
-
-const fold = (path) => path.normalize('NFC').toUpperCase().toLowerCase()
 
 // A file is created or renamed only where nothing is, under it or as a file above it, nor anything a file
 // system blind to case and Unicode normalization, as macOS's, takes it or a directory above it for.

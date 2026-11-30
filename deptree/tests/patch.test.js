@@ -171,6 +171,15 @@ describe('applyPatch', () => {
     assert.throws(() => apply(files, MOVE.replaceAll('docs/gone b.js', 'café.js')), /: renames a file to a path that a file system blind to case and Unicode normalization, as macOS's, takes for "café\.js", which is not supported$/u)
   })
 
+  // Unicode's case folding, as macOS's: `ẞ` lower is `ß`, whose upper is `SS`; `µ` and `ς` upper are `Μ` and `Σ`.
+  it('refuses a rename to a path macOS takes for one there by case folding', () => {
+    for (const [there, path] of [['ß.js', 'ẞ.js'], ['µ.js', 'μ.js'], ['σ.js', 'ς.js'], ['s.js', 'ſ.js']]) {
+      const files = pkg()
+      files.set(there, { data: encoder.encode('x\n'), mode: 0o644 })
+      assert.throws(() => apply(files, MOVE.replaceAll('docs/gone b.js', path)), respelling('renames', there), path)
+    }
+  })
+
   // pnpm 11 and 12 rename to these alike, from a cold store and a warm one.
   it('renames a file to a name that is not ASCII, or a dot file', () => {
     for (const path of ['docs/licença.txt', '.DS_Store']) assert.equal(text(apply(pkg(), MOVE.replaceAll('docs/gone b.js', path)), path), 'a\nb\n')
