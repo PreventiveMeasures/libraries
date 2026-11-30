@@ -4,7 +4,9 @@
 // template literals stay; an object laid out by its width alone, not kept over lines
 // where the file breaks one after its `{`; an import's empty braces after its
 // default, as TypeScript leaves `import a, { type B }`, dropped where the checks find
-// the copy has that import without them), but for what an untyped script (`js`, `mjs`, `cjs`, `jsx`)
+// the copy has that import without them; a property written out in full whose value
+// is its key's name written as its shorthand, `{ x: x }` as `{ x }`, but for
+// `__proto__`), but for what an untyped script (`js`, `mjs`, `cjs`, `jsx`)
 // writes as a minifier may write a literal, written as the literal, as TypeScript
 // types them otherwise: `!0` and `!1` as `true` and `false`, and a template without
 // substitutions on one line, but for a tagged one's text or a statement, as a string

@@ -96,7 +96,32 @@ function literal(node, reads, held) {
   if (raw !== null) return BOOLEAN_LITERALS.get(raw)
   return reads.templates && !held && plainTemplate(node) ? { type: 'Literal', value: node.quasis[0].value.cooked } : node
 }
-const fields = (node) => Object.keys(node).filter((key) => !POSITION.has(key) && !(node.type === 'Literal' && (key === 'raw' || key === 'regex' || (key === 'value' && node.regex))))
+// A property keyed `__proto__`, which written out in full in an object sets its prototype, and as a shorthand
+// doesn't: whether a property is a shorthand is compared of it alone (longhand).
+const protoKey = (node) => !node.computed && (node.key?.name === '__proto__' || node.key?.value === '__proto__')
+const fields = (node) => Object.keys(node).filter((key) => !POSITION.has(key) && !(node.type === 'Literal' && (key === 'raw' || key === 'regex' || (key === 'value' && node.regex)))
+  && !(node.type === 'Property' && key === 'shorthand' && !protoKey(node)))
+
+// A property written out in full whose value is the name its key is (`{ x: x }`, or `{ x: x = 1 }` in a
+// pattern), as its shorthand reads (`{ x }`, `{ x = 1 }`): `[start, end]` from its key to that name's end,
+// the two written alike with blanks and a `:` alone between; null for any other, `__proto__` among them.
+function longhand(text, node) {
+  if (node.type !== 'Property' || node.shorthand || node.method || node.kind !== 'init' || node.key?.type !== 'Identifier' || protoKey(node)) return null
+  const name = node.value?.type === 'AssignmentPattern' ? node.value.left : node.value
+  if (name?.type !== 'Identifier' || name.name !== node.key.name) return null
+  const key = text.slice(node.key.start, node.key.end)
+  return text.slice(name.start, name.end) === key && /^\s*:\s*$/u.test(text.slice(node.key.end, name.start)) ? [node.key.start, name.end] : null
+}
+
+// Each property of a script written out in full that reads as its shorthand (longhand), as an edit to write it so.
+function shorthands(text, program) {
+  const edits = []
+  visit(program, (node) => {
+    const full = longhand(text, node)
+    if (full) edits.push([...full, text.slice(node.key.start, node.key.end)])
+  })
+  return edits
+}
 
 function sameTree(a, b, reads) {
   const work = [[a, b, false]]
@@ -168,7 +193,8 @@ function readings(program, reads, also = () => {}) {
 }
 
 // A script as the formatter may write it, read off its syntax tree: each regular expression's flags
-// sorted (`/x/yu` as `/x/uy`), what reads as a literal written so where `reads` says (readings), and
+// sorted (`/x/yu` as `/x/uy`), a property written out in full that reads as its shorthand written so
+// (`{ x: x }` as `{ x }`: longhand), what reads as a literal written so where `reads` says (readings), and
 // where it has `types`, a member's separator `;` where it was `,` (`{ a: string, b: number }`), and
 // no `|` or `&` before a union's or an intersection's first type (`type P =\n  | A\n  | B`,
 // `[K in\n  | A\n  | B]`). oxc reads a member with the separator ending it and a union from the mark
@@ -178,6 +204,8 @@ function respelled(text, program, types, reads, dropped = []) {
   const edits = []
   const found = readings(program, reads, (node) => {
     if (node.regex) edits.push([node.end - node.regex.flags.length, node.end, sorted(node.regex.flags)])
+    const full = longhand(text, node)
+    if (full) edits.push([...full, text.slice(node.key.start, node.key.end)])
     if (!types) return
     const members = node.type === 'TSTypeLiteral' ? node.members : node.type === 'TSInterfaceBody' ? node.body : []
     for (const member of members) if (text[member.end - 1] === ',') edits.push([member.end - 1, member.end, ';'])
@@ -312,10 +340,10 @@ function asWritten(text, code, extension, tree) {
 // A script's `!0` and `!1`, where it writes them so, and templates written as the literals they read as
 // (readings), from its syntax tree as parsed (`tree`): a word set apart from a word it follows, as a
 // minifier writes `return!0`.
-function asLiterals(text, tree) {
+function asLiterals(text, tree, extra = []) {
   const reads = { booleans: /![01]/u.test(text), templates: text.includes('`') }
-  if (tree === null || !(reads.booleans || reads.templates)) return text
-  const edits = []
+  if (tree === null || !(reads.booleans || reads.templates)) return extra.length > 0 ? edited(text, extra) : text
+  const edits = [...extra]
   for (const [node, put] of readings(tree.program, reads)) {
     if (node.type === 'UnaryExpression' && text.slice(node.start, node.end) !== `!${node.argument.raw}`) continue
     edits.push([node.start, node.end, `${put.startsWith('"') || !NAME_PART.test(text[node.start - 1] ?? '') ? '' : ' '}${put}`])
@@ -359,14 +387,22 @@ export async function format(text, extension) {
   } catch {
     return { error: 'pretty-mismatch' }
   }
-  const result = await oxfmt(`pretty.${extension}`, asLiterals(text, typed(extension) ? null : tree), PRETTY_OPTIONS).catch(() => null)
-  if (result === null || result.errors.length > 0) return { error: 'unformattable' }
-  // oxfmt's copy as it is, or where the check refuses it, as the file writes what oxfmt respelled: a
-  // copy the check takes respelled nothing so, as its text would differ.
-  const checked = (code) => (sameCode(text, code, extension, csstree, tree) ? { code } : null)
-  try {
-    return checked(breakAfterComments(result.code, extension)) ?? checked(breakAfterComments(asWritten(text, result.code, extension, tree), extension)) ?? { error: 'pretty-mismatch' }
-  } catch {
-    return { error: 'pretty-mismatch' }
+  // The file formatted from `input`: oxfmt's copy as it is, or where the check refuses it, as the file
+  // writes what oxfmt respelled: a copy the check takes respelled nothing so, as its text would differ.
+  const printed = async (input) => {
+    const result = await oxfmt(`pretty.${extension}`, input, PRETTY_OPTIONS).catch(() => null)
+    if (result === null || result.errors.length > 0) return { error: 'unformattable' }
+    const checked = (code) => (sameCode(text, code, extension, csstree, tree) ? { code } : null)
+    try {
+      return checked(breakAfterComments(result.code, extension)) ?? checked(breakAfterComments(asWritten(text, result.code, extension, tree), extension)) ?? { error: 'pretty-mismatch' }
+    } catch {
+      return { error: 'pretty-mismatch' }
+    }
   }
+  // Its properties written out in full that read as their shorthand written so first (shorthands), as oxfmt
+  // keeps `{ x: x }`, and a file that writes `{ x }` would print apart; else as it was, where that fails.
+  const literals = typed(extension) ? null : tree
+  const short = tree === null ? [] : shorthands(text, tree.program)
+  const result = short.length > 0 ? await printed(asLiterals(text, literals, short)) : null
+  return result !== null && 'code' in result ? result : printed(asLiterals(text, literals))
 }

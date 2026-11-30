@@ -168,6 +168,16 @@ describe('sameCode', () => {
       ['import {} from "x"\n', 'import "x";\n', 'braces alone']]) assert.equal(sameCode(before, after), false, what)
   })
 
+  it('takes a property written out in full whose value is its key\'s name as its shorthand, either way, but for `__proto__`', () => {
+    for (const [before, after, what] of [['o={x:x,y}', 'o = { x, y };\n', 'in an object'], ['o={x,y}', 'o = { x: x, y: y };\n', 'written out'],
+      ['const{x:x,y:y=1}=o', 'const { x, y = 1 } = o;\n', 'in a pattern, a default its own'], ['o={x:\nx}', 'o = { x };\n', 'over lines']]) {
+      assert.equal(sameCode(before, after), true, what)
+    }
+    for (const [before, after, what] of [['o={__proto__:__proto__}', 'o = { __proto__ };\n', '`__proto__`, which sets the prototype written out'],
+      ['o={"__proto__":__proto__}', 'o = { __proto__ };\n', 'and quoted'], ['o={x:y}', 'o = { y };\n', 'another name'], ['o={x:x.y}', 'o = { x };\n', 'no name'],
+      ['o={x(){}}', 'o = { x };\n', 'a method']]) assert.equal(sameCode(before, after), false, what)
+  })
+
   it('takes no other kind of file', () => {
     assert.equal(sameCode('a', 'a', 'md'), false)
     assert.equal(sameCode('a: 1', 'a: 1', 'yaml'), false)
@@ -267,6 +277,15 @@ describe('format', () => {
       assert.deepEqual(await format(text, extension), { code: 'import a from "x";\n' }, text)
     }
     assert.deepEqual(await format('import {} from "x"', 'js'), { code: 'import {} from "x";\n' }, 'braces alone kept')
+  })
+
+  it('writes a property written out in full whose value is its key\'s name as its shorthand', async () => {
+    for (const [text, code] of [['const o={x:x,y}', 'const o = { x, y };\n'], ['const{x:x,y:y=1}=o', 'const { x, y = 1 } = o;\n'],
+      ['f({x:x,y:!0,z:`a`})', 'f({ x, y: true, z: "a" });\n'], ['f({x:x});g({a:a})', 'f({ x });\ng({ a });\n']]) assert.deepEqual(await format(text, 'js'), { code }, text)
+    assert.deepEqual(await format('const o: T = { x: x }', 'ts'), { code: 'const o: T = { x };\n' }, 'in TypeScript')
+    for (const [text, code, what] of [['o={__proto__:__proto__}', 'o = { __proto__: __proto__ };\n', '`__proto__` as it is'],
+      ['o={x:/* c */x}', 'o = { x: /* c */ x };\n', 'a comment between them'], ['o={"x":x}', 'o = { "x": x };\n', 'a quoted key'],
+      ['o={x:\\u0078}', 'o = { x: \\u0078 };\n', 'the name written otherwise']]) assert.deepEqual(await format(text, 'js'), { code }, what)
   })
 
   it('formats CSS where css-tree is there to check it', async () => {
