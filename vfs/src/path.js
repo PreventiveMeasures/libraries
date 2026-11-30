@@ -1,11 +1,6 @@
-// POSIX paths as node:path.posix reads them -- the same names, the same
-// answers -- without node. There is no working directory: `resolve` starts
-// from `/`. Everything here is lexical; `normalize` and what builds on it
-// fold `.` and `..` by spelling alone, which is right for a declaration and
-// wrong for a lookup, where a link on the way changes what `..` means. A Vfs
-// walks the spelling it is given and never calls them, so a caller with a
-// working directory puts it in front (`${cwd}/${path}`) rather than folding
-// the two together.
+// POSIX paths as node:path.posix reads them, without node or a working directory: `resolve` starts from `/`. All is
+// lexical, right for a declaration and wrong for a lookup, where a link on the way changes what `..` means: a Vfs
+// never calls these, so a caller with a working directory puts it in front, `${cwd}/${path}`, rather than folding.
 
 import { wrongType } from './error.js'
 

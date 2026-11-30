@@ -1,11 +1,6 @@
-// A tree of inodes taken whole: walked depth first, siblings in code point
-// order, and merged into another as Vfs.mount does it -- copied, then judged
-// entry by entry in that order, a directory into one there under the same
-// name and anything else beside what is there, and put in place once all
-// is judged, so a refusal changes nothing. Links are names here like any
-// other, never followed in either tree, so nothing lands outside the
-// directory merged into. Only a directory's entries are read here: what
-// any inode holds besides is the Vfs's own, and so is a copy of it.
+// A tree of inodes taken whole: walked depth first, siblings in code point order, and merged into another as
+// Vfs.mount does it. Links are names like any other, never followed in either tree, so nothing lands outside the
+// directory merged into. Only a directory's entries are read here: the rest of an inode, or its copy, is the Vfs's.
 
 import { VfsError, wrongType } from './error.js'
 import { compareNames } from './path.js'
@@ -15,10 +10,9 @@ export const namesOf = (dir) => [...dir.entries.keys()].sort(compareNames)
 // A path as walk spells it: `name` the way down from `base`, '' for it.
 export const spell = (base, name) => (name === '' ? base : base === '/' ? `/${name}` : `${base}/${name}`)
 
-// Every inode at or under `top`, depth first, siblings in name order, a
-// link named but not crossed, as `shape` has it: `name` is the way down
-// from `top`, '' for it, and `leaf` the last name on it, in `parent`. A
-// directory is gone into if `within` says so once what it yielded is taken.
+// Every inode at or under `top`, depth first, siblings in name order, a link named but not crossed, as `shape` has
+// it: `name` is the way down from `top`, '' for it, and `leaf` the last name on it, in `parent`. A directory is gone
+// into if `within` says so once what it yielded is taken.
 export function* descend(top, shape = (entry) => entry, within = () => true) {
   const stack = [{ name: '', node: top, depth: 0 }]
   while (stack.length > 0) {
@@ -41,20 +35,16 @@ function settled(clash, what, expected = "'error', 'keep' or 'replace'") {
   return clash
 }
 
-// The options of a mount, checked, and `settle`, which says how a clash is
-// settled.
+// The options of a mount, checked; `settle` says how a clash is settled.
 export function checkMount({ clash = 'error', fold }) {
   if (typeof clash !== 'function') settled(clash, 'clash', "'error', 'keep', 'replace' or a function")
   if (fold !== undefined && typeof fold !== 'function') throw wrongType('fold', fold, 'a function')
   return { fold, settle: typeof clash === 'function' ? (path, there) => settled(clash(path, there), 'what clash returns') : () => clash }
 }
 
-// Merges a copy of the directory `from` into the directory `into`, which
-// is at `base`. `inodes` copies an inode, its entries yet to be filled,
-// and numbers a copy once all is judged, as it is put in place. The copy
-// is made before anything is judged, so it is the tree as it was, whatever
-// a function given does to it, a tree merged into itself among them, and
-// no one else holds what is put in place.
+// Merges a copy of the directory `from` into `into`, at `base`, put in place, each inode numbered by `inodes`, once
+// all is judged, so a refusal changes nothing. The copy is made first: it is the tree as it was whatever a function
+// given does to it, a tree merged into itself among them, and no one else holds what is put in place.
 export function merge(into, from, base, { settle, fold }, inodes) {
   const tree = copy(from, inodes.copy)
   // Each directory of the tree merged into one there, the only ones the
@@ -85,10 +75,8 @@ export function merge(into, from, base, { settle, fold }, inodes) {
   }
 }
 
-// Each set of two or more names in one directory at or under `top`, which
-// is at `base`, that `fold` takes to one key: the directory, as walk spells
-// it, and the names, in code point order, a directory's sets in the order
-// of their first names.
+// Each set of two or more names in one directory at or under `top`, at `base`, that `fold` takes to one key: the
+// directory, as walk spells it, and the names, in code point order, a directory's sets in order of their first names.
 export function* collisionsIn(top, base, fold) {
   for (const { name, node } of descend(top)) {
     if (node.type !== 'directory') continue

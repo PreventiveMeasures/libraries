@@ -1,27 +1,6 @@
-// A Vfs from a description of its tree, in either of two shapes: a flat map
-// of paths to contents, or tar entries -- the shape `Vfs.entries()` yields,
-// so an archive unpacks into a Vfs and a Vfs packs into one.
-//
-// A description is untrusted, and is read by tar's rules for a name: a
-// relative path with `.` segments and a directory's trailing slash dropped,
-// and no empty or `..` segment, no control, line separator or bidirectional
-// character, no backslash, no drive letter in front, and at most PATH_MAX
-// bytes of UTF-8 in all, as spelled and as stored with a directory's slash
-// -- what a tar entry may carry, so the names of a tree built here pack back
-// as they are. A symlink's target is any spelling the Vfs takes, and tar's
-// to judge when packing. `.` names the root, which only a directory may.
-// Every spelling of one path is one name, and a name may repeat only as the
-// same entry again, field for field with the type as declared, and byte for
-// byte: `d/f` and `d/./f` both is what some packagers write, while two
-// different entries under one name would leave the winner to declaration
-// order. A link declared earlier is never followed on the way to a later
-// entry, and a hard link names an entry declared before it, for the same
-// reason tar defers making its links until the end; it has no mode or mtime
-// of its own, so those it declares must be its target's. An entry carries
-// only what its type can, data for a file and a target for a link of either
-// kind: anything else given is refused rather than dropped, so a tree holds
-// every field it was declared with. A flat map's key is a path, and may
-// start from `/`, as may the path a hard link in one names.
+// A Vfs from a flat map of paths to contents, or from tar entries, the shape `Vfs.entries()` yields, so an archive
+// unpacks into a Vfs and a Vfs packs into one. A description is untrusted, and its names are held to tar's rules, so
+// a tree built here packs back as it is; a symlink's target is any spelling the Vfs takes, and tar's to judge.
 
 import { VfsError, wrongType } from './error.js'
 import { dirname } from './path.js'
@@ -47,16 +26,9 @@ function sourceEntry([key, value]) {
   return { name, type: value.type, data: value.data, mode: value.mode, mtime: value.mtime, linkname }
 }
 
-// Entries are placed in order, each under the directories it needs, which
-// are made when missing; a directory an earlier entry implied takes the mode
-// and mtime a later entry declares for it. `declared` holds the type each
-// name was declared with, which the tree alone cannot tell: a hard link's
-// name and its target's name are one inode there. A mode or mtime given is
-// checked as given, whatever it is then compared with, so null is no more
-// "not given" for a repeat or a hard link than for a first declaration.
-// `parent` is the directory the last entry was placed in, which stays one:
-// no entry takes a name away, so entries side by side, as an archive lists
-// them, have it made and checked once.
+// Entries are placed in order, under directories made when missing; one an earlier entry implied takes the mode and
+// mtime a later entry declares for it. `declared` holds the type each name was declared with, which the tree alone
+// cannot tell: a hard link's name and its target's are one inode there.
 export function vfsFromEntries(entries) {
   const vfs = new Vfs()
   const placed = { declared: new Map(), parent: undefined }
@@ -67,7 +39,9 @@ export function vfsFromEntries(entries) {
 function place(vfs, placed, { name, type = 'file', data, mode, mtime, linkname = '' }) {
   const path = `/${checkName(name, type === 'directory')}`
   const file = type === 'file' || type === 'contiguous-file'
+  // Refused rather than dropped, so a tree holds every field it was declared with
   if ((!file && !noData(data)) || (linkname !== '' && type !== 'hardlink' && type !== 'symlink')) throw new VfsError('EINVAL', name)
+  // As given, whatever it is then compared with: null is no more "not given" for a repeat or a hard link
   if (mode !== undefined) checkMode(mode)
   if (mtime !== undefined) checkTime(mtime)
   const source = type === 'hardlink' ? `/${checkName(linkname, false)}` : linkname
@@ -77,8 +51,10 @@ function place(vfs, placed, { name, type = 'file', data, mode, mtime, linkname =
   if (before !== undefined) throw new VfsError('EEXIST', name)
   placed.declared.set(path, type)
   const parent = dirname(path)
+  // The last entry's directory stays one, as no entry takes a name away: entries side by side have it checked once
   if (parent !== placed.parent) {
     vfs.mkdir(parent, { recursive: true })
+    // A link declared earlier is never followed to a later entry, for the reason tar makes its links last
     if (vfs.realpath(parent) !== parent) throw new VfsError('ENOTDIR', name)
     placed.parent = parent
   }
@@ -128,11 +104,9 @@ function checkName(name, directory) {
 // Whether a hard link's declared mode and mtime, if any, are its target's.
 const fits = (target, mode, mtime) => (mode ?? target.mode) === target.mode && (mtime ?? target.mtime) === target.mtime
 
-// Whether a repeated name declares what is already there, field for field
-// and byte for byte; a hard link has no mode or mtime but its target's. The
-// name was declared with this type before, so what is there is of its kind.
-// A file's data is read as writing it would, so what the first declaration
-// would refuse is refused again, not taken for bytes that look the same.
+// Whether a repeated name, declared with this type before, declares what is there, field for field and byte for
+// byte: `d/f` and `d/./f` is what some packagers write; two different entries would leave the winner to their order.
+// Data is read as writing it would, so what the first declaration would refuse is refused again.
 function same(vfs, path, type, data, mode, mtime, source) {
   const stat = vfs.lstat(path)
   if (type === 'hardlink') return stat.ino === vfs.lstat(source).ino && fits(stat, mode, mtime)

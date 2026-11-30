@@ -1,20 +1,6 @@
-// An in-memory filesystem: a tree of inodes under one root -- files holding
-// bytes, directories holding named entries, symbolic links holding a target
-// -- reached by POSIX's rules. A path is resolved from the root, component by
-// component: a link on the way is replaced by its target as read from the
-// directory the link sits in, `..` steps up the real path, and forty links
-// in one resolution is a loop. A relative path is resolved from `/`; a caller
-// with a working directory puts it in front, `${cwd}/${path}`, and never
-// folds the two, so every component is checked where it stands. Nothing here
-// reads a clock: `mtime` is what a caller set, in whole seconds, and 0 until
-// then. A file's bytes are returned as they are stored, never copied, and
-// stored as a copy of what was written, or as written where the writer
-// hands them over (writeFile's `adopt`): hold them, do not write into them.
-// A name is what a filesystem holds: text with an encoding, of at most 255
-// bytes of UTF-8, with no `/` and no NUL. A link's target is text with an
-// encoding too, of at most PATH_MAX bytes, as a filesystem and an archive
-// hold it: a lookup reads every target on its way, forty at most, so a
-// target's length is what a lookup can be made to cost.
+// An in-memory filesystem by POSIX's rules: a link on the way is replaced by its target, read from the link's
+// directory, `..` steps up the real path, and forty links is a loop. Nothing reads a clock: `mtime` is 0 until set.
+// A target is at most PATH_MAX bytes, as a filesystem and an archive hold it: a lookup can be made to read forty.
 
 import { VfsError, wrongType } from './error.js'
 import { checkMount, collisionsIn, descend, merge, namesOf, spell } from './tree.js'
@@ -42,20 +28,9 @@ export class Vfs {
   #inode(type, contents, mode = MODE[type], mtime = 0) { return { ino: ++this.#inodes, type, mode: checkMode(mode), mtime: checkTime(mtime), ...contents } }
   #directory(mode, mtime) { return this.#inode('directory', { entries: new Map() }, mode, mtime) }
 
-  // Where `path` leads: `dir`, the directory its last name is in; `name`; and
-  // `node`, the inode there -- undefined when the name is not taken, so a
-  // creation knows where to go. A spelling that ends on `.` or `..` names a
-  // place and no entry, so `dir` is undefined for it as for the root. The
-  // last link is followed unless `follow` is false, as lstat does not; a
-  // trailing slash asserts a directory. `chain` is every directory from the
-  // root down to `dir`, and `linked` whether the last name was a link's
-  // target's rather than the caller's. `mkdirs` makes the directories
-  // missing on the way, as mkdir -p does, but only those the caller
-  // spelled: a link leading to a missing one is a dangling link, and
-  // ENOENT. `create` says the caller is about to make the last name and
-  // judges what is there itself, so a trailing slash asserts nothing of it:
-  // mkdir(2), symlink(2) and link(2) say EEXIST of any name taken, whatever
-  // it is.
+  // Where `path` leads: `node`, in `dir` under `name`, undefined if not taken. `dir` is undefined at the root and for
+  // a spelling ending on `.` or `..`, a place and no entry. `chain` is every directory down to `dir`, and `linked`
+  // whether a target spelled the last name. `mkdirs` makes missing directories the caller spelled, as mkdir -p does.
   #locate(path, { follow = true, mkdirs = false, create = false } = {}) {
     if (typeof path !== 'string') throw wrongType('a path', path)
     if (path.includes('\0')) throw new VfsError('EINVAL', path)
@@ -100,6 +75,7 @@ export class Vfs {
         continue
       }
       if (last) {
+        // A maker judges the name itself: mkdir(2), symlink(2) and link(2) say EEXIST of any name taken
         if (trailing && !create && node.type !== 'directory') throw new VfsError('ENOTDIR', path)
         break
       }
@@ -109,8 +85,6 @@ export class Vfs {
     return { dir, name, node, trailing, chain, linked }
   }
 
-  // What is at `path`, which has to be there; `follow` false takes the name
-  // itself, never what a link there leads to.
   #found(path, follow = true) {
     const found = this.#locate(path, { follow })
     if (found.node === undefined) throw new VfsError('ENOENT', path)
@@ -175,11 +149,9 @@ export class Vfs {
     return namesOf(node)
   }
 
-  // Where a write lands: through a link, the file the link names, made of
-  // the bytes if it is not there and handed to `update` if it is. A
-  // trailing slash, the caller's or on the target of a link followed last,
-  // asks for a directory, which open(2) neither makes nor writes: once the
-  // way there is walked, EISDIR whatever the last name holds, unfollowed.
+  // Through a link, to the file it names, made of the bytes if not there and handed to `update` if it is. A trailing
+  // slash, the caller's or on the target of a link followed last, asks for a directory, which open(2) neither makes
+  // nor writes: once the way there is walked, EISDIR whatever the last name holds, unfollowed.
   #write(path, data, update, mode, mtime, adopt = false) {
     const bytes = adopt && data instanceof Uint8Array ? plain(data) : encode(data, path)
     const found = this.#locate(path, { follow: !slashed(path), create: true })
@@ -201,11 +173,9 @@ export class Vfs {
 
   appendFile(path, data) { this.#write(path, data, append) }
 
-  // mkdir(2) never follows the last link, so a link there is a name taken,
-  // and a trailing slash changes nothing: any name taken is EEXIST. With
-  // `recursive` the link is followed and a directory where it leads is
-  // enough, but nothing is ever made where a dangling link points: a name
-  // its target spelled is not the caller's to make.
+  // mkdir(2) never follows the last link, so a link there is a name taken, and any name taken is EEXIST, trailing
+  // slash or not. With `recursive` the link is followed and a directory where it leads is enough, but nothing is made
+  // where a dangling link points: a name its target spelled is not the caller's to make.
   mkdir(path, { recursive = false, mode, mtime } = {}) {
     const found = this.#locate(path, { follow: recursive, mkdirs: recursive, create: !recursive })
     if (found.node === undefined) {
@@ -259,11 +229,9 @@ export class Vfs {
     this.#dirOf(found, path).entries.delete(found.name)
   }
 
-  // rename(2): the name moves, replacing a file with a file or an empty
-  // directory with a directory; two names of one inode leave both as they
-  // are. Both ways are walked before either name is judged, and a name
-  // before what it holds, as Linux has it: a directory into itself is
-  // EINVAL, onto one of its own parents ENOTEMPTY.
+  // rename(2): the name moves, a file onto a file or a directory onto an empty one; two names of one inode stay as
+  // they are. Both ways are walked before either name is judged, and a name before what it holds, as Linux has it: a
+  // directory into itself is EINVAL, onto one of its own parents ENOTEMPTY.
   rename(from, to) {
     const source = this.#locate(from, { follow: false, create: true })
     const target = this.#locate(to, { follow: false, create: true })
@@ -285,19 +253,9 @@ export class Vfs {
   chmod(path, mode) { this.#node(path, true).mode = checkMode(mode) }
   utimes(path, mtime) { this.#node(path, true).mtime = checkTime(mtime) }
 
-  // Merges a copy of `tree` into the directory `path` leads to: a directory
-  // of the tree into one there under the same name, which keeps its own
-  // mode and mtime, and anything else beside what is there. Anything else
-  // under a name taken is a clash, and `clash` settles it: 'error' refuses
-  // it, 'keep' leaves the tree's entry out, and 'replace' takes away what
-  // is there, a directory with all under it, for the tree's entry; a
-  // function says which of those for each clash, given where the tree's
-  // entry would go and what is there, before anything changes. `fold`
-  // takes a name to the key a filesystem knows it by, as one that ignores
-  // case does: a name of the tree there under no spelling of its own is one
-  // with every name there of its key that the tree does not spell too.
-  // Names side by side in one tree are that tree's to judge. What is copied
-  // is the tree as it was when called, which is left as it is.
+  // Merges a copy of `tree` into the directory `path` leads to, a directory into one there of its name. Anything else
+  // under a name taken is a clash, which `clash` settles, 'error', 'keep', 'replace' or a function saying which, and
+  // `fold` takes a name to the key a filesystem knows it by. Names side by side in one tree are that tree's to judge.
   mount(tree, path = '/', options = {}) {
     if (tree === null || typeof tree !== 'object' || !(#root in tree)) throw wrongType('a tree', tree, 'a Vfs')
     const checked = checkMount(options)
@@ -314,10 +272,7 @@ export class Vfs {
     return descend(found.node, ({ name, node, depth }) => ({ path: spell(base, name), type: node.type, depth }))
   }
 
-  // Each set of two or more names in one directory, at or under what `path`
-  // leads to, that `fold` takes to one key, as a filesystem that ignores
-  // case takes them for one name. Directories come in walk order, links
-  // named but not crossed, and `path` is resolved when called, as walk's.
+  // Names `fold` takes to one key, as a filesystem that ignores case does; `path` is resolved when called, as walk's.
   collisions(fold, path = '/') {
     if (typeof fold !== 'function') throw wrongType('fold', fold, 'a function')
     const found = this.#found(path)
@@ -344,10 +299,8 @@ export class Vfs {
   }
 }
 
-// A spelling read a name at a time, slashes skipped, holding no more than
-// where it is. A link's target that ends in a slash reads as a final `.`,
-// so what it leads to has to be a directory, as a caller's trailing slash
-// asks.
+// A spelling read a name at a time, slashes skipped, holding no more than where it is. A link's target that ends in
+// a slash reads as a final `.`, so what it leads to has to be a directory, as a caller's trailing slash asks.
 const reader = (text, target = false) => ({ text, at: skip(text, 0), dot: target && text.endsWith('/') })
 const spent = (r) => r.at === r.text.length
 const done = (r) => spent(r) && !r.dot
@@ -416,11 +369,9 @@ export function encode(data, path) {
   throw wrongType('file contents', data, 'a string or a Uint8Array')
 }
 
-// A copy of an inode, numbered 0 until a mount puts it in place, so one
-// refused takes no number, and its entries left to fill if it is a
-// directory. A file's bytes are shared, as nothing writes into bytes once
-// stored but an append, into room its own inode was given (append below),
-// which the copy is not.
+// A copy of an inode, numbered 0 until a mount puts it in place, so one refused takes no number, and its entries
+// left to fill if it is a directory. A file's bytes are shared, as nothing writes into bytes once stored but an
+// append, into room its own inode was given (append below), which the copy is not.
 function copyOf({ type, mode, mtime, bytes, target, size }) {
   const copy = { ino: 0, type, mode, mtime }
   if (type === 'directory') copy.entries = new Map()
@@ -429,12 +380,9 @@ function copyOf({ type, mode, mtime, bytes, target, size }) {
   return copy
 }
 
-// Appends in amortized linear time: a file that grows gets a buffer with
-// room to spare and a view over the part in use, and `grows` while it holds
-// it. Only such room is written into: a buffer bytes were handed over in, or
-// shared from another inode, may hold what is past them, and is left as it
-// is. A view handed out earlier covers only its own length, which an append
-// past its end leaves as it was.
+// In amortized linear time: a file that grows gets a buffer with room to spare, a view over the part in use, and
+// `grows` while it holds it. Only such room is written into: bytes handed over or shared may have more past them in
+// their buffer. A view handed out earlier covers only its own length, which an append past its end leaves as it was.
 function append(node, more) {
   const current = node.bytes
   const length = current.length + more.length
