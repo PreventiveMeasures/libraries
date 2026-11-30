@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { DeptreeError } from '../pnpm.js'
 import { applyPatch, parsePatch } from '../src/patch.js'
+import { compose } from '../src/pnpm/write.js'
 
 // Patches as `pnpm patch-commit` writes them: git's headers with full
 // hashes, a/ and b/ in front of each path, and three lines of context.
@@ -51,10 +52,16 @@ index 4444444444444444444444444444444444444444..00000000000000000000000000000000
 // carriage return, the headers and the `@@` line do not.
 const MODIFY_CRLF = MODIFY.replace(/(?<=@@ one\n)[^]*/u, (hunk) => hunk.replaceAll('\n', '\r\n'))
 
+// A deletion of `path` as `pnpm patch-commit` writes one, with git's --irreversible-delete.
+const deletion = (path) => DELETE.replaceAll('gone.js', path)
+
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 const pkg = () => new Map(Object.entries({ 'lib/x.js': FILE, 'gone.js': 'a\nb\n', 'package.json': '{}' }).map(([path, text]) => [path, { data: encoder.encode(text), mode: 0o644 }]))
-const apply = (files, text) => applyPatch(files, parsePatch(text, 'x.patch'))
+// `a` holds a directory alone, and `d` a file beside one.
+const nested = () => new Map(['package.json', 'a/b/c.js', 'd/e.js', 'd/f/g.js'].map((path) => [path, { data: encoder.encode('{}'), mode: 0o644 }]))
+const apply = (files, text, major = 11) => applyPatch(files, parsePatch(text, 'x.patch'), major)
+const directories = (files) => [...files].filter(([, file]) => file.directory).map(([path]) => path).sort()
 const text = (files, path) => decoder.decode(files.get(path).data)
 const crlf = () => new Map([...pkg(), ['lib/x.js', { data: encoder.encode(FILE.replaceAll('\n', '\r\n')), mode: 0o644 }]])
 
@@ -70,10 +77,28 @@ describe('applyPatch', () => {
     assert.equal(before.has('gone.js'), true)
   })
 
-  it('deletes a file whose whole content it names, and leaves its directory', () => {
-    const files = apply(pkg(), DELETE_FULL.replaceAll('gone.js', 'lib/x.js').replace('@@ -1,2 +0,0 @@\n-a\n-b\n', `@@ -1,7 +0,0 @@\n${FILE.replace(/^/gmu, '-').slice(0, -1)}`))
-    assert.equal(files.has('lib/x.js'), false)
-    assert.deepEqual(files.get('lib'), { directory: true })
+  it('deletes a file whose whole content it names, and before pnpm 12 leaves its directory', () => {
+    const patch = DELETE_FULL.replaceAll('gone.js', 'lib/x.js').replace('@@ -1,2 +0,0 @@\n-a\n-b\n', `@@ -1,7 +0,0 @@\n${FILE.replace(/^/gmu, '-').slice(0, -1)}`)
+    for (const major of [10, 11]) {
+      const files = apply(pkg(), patch, major)
+      assert.equal(files.has('lib/x.js'), false)
+      assert.deepEqual(files.get('lib'), { directory: true })
+    }
+    assert.deepEqual([...apply(pkg(), patch, 12).keys()].sort(), ['gone.js', 'package.json'])
+  })
+
+  // As real installs leave them: pnpm 12.17.0 and 12.23.0 from a store that holds the patched package, and
+  // pnpm 10.34.9 and 11.29.0 from any store. pnpm 12 leaves them only on the install that patches.
+  it('leaves each directory a deletion empties, and those above, before pnpm 12, and on pnpm 12 none of them', () => {
+    const patch = `${deletion('a/b/c.js')}${deletion('d/f/g.js')}`
+    for (const major of [10, 11]) assert.deepEqual(directories(apply(nested(), patch, major)), ['a', 'a/b', 'd', 'd/f'])
+    assert.deepEqual([...apply(nested(), patch, 12).keys()].sort(), ['d/e.js', 'package.json'])
+  })
+
+  it('on pnpm 12, keeps a directory a deletion empties where the patch creates a file in it, before or after', () => {
+    const create = (path) => CREATE.replaceAll('new.js', path)
+    assert.deepEqual([...apply(nested(), `${create('a/b/a.js')}${deletion('a/b/c.js')}`, 12).keys()].sort(), ['a/b/a.js', 'd/e.js', 'd/f/g.js', 'package.json'])
+    assert.deepEqual([...apply(nested(), `${deletion('a/b/c.js')}${create('a/b/d.js')}`, 12).keys()].sort(), ['a/b/d.js', 'd/e.js', 'd/f/g.js', 'package.json'])
   })
 
   it('takes a carriage return in a hunk\'s lines as the file\'s own', () => {
@@ -119,4 +144,19 @@ describe('applyPatch', () => {
       assert.throws(() => apply(pkg(), patch), (error) => error instanceof DeptreeError && pattern.test(error.message))
     })
   }
+})
+
+describe('compose', () => {
+  it('applies a patch once for each package\'s files and pnpm major, whose deletions differ', () => {
+    const node = { key: 'p@1.0.0', name: 'p', dir: 'node_modules/.pnpm/p@1.0.0/node_modules/p', files: nested(), manifest: { name: 'p', version: '1.0.0' }, pkg: { patchHash: 'h' } }
+    const patches = new Map([['h', { text: deletion('a/b/c.js'), path: 'patches/p.patch' }]])
+    const composed = (major) => compose(node, patches, { targets: new Set(), executable: new Set() }, { major })
+    const eleven = composed(11)
+    const twelve = composed(12)
+    assert.deepEqual(directories(eleven), ['a', 'a/b'])
+    assert.deepEqual(directories(twelve), [])
+    assert.equal(composed(11), eleven)
+    assert.equal(composed(12), twelve)
+    assert.notEqual(compose({ ...node, files: nested() }, patches, { targets: new Set(), executable: new Set() }, { major: 12 }), twelve)
+  })
 })

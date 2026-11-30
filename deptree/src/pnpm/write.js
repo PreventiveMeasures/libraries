@@ -22,9 +22,12 @@ export function compose(node, patches, { targets, executable }, { major, checkPa
   const { patchHash } = node.pkg
   if (patchHash !== undefined) {
     const patch = parsedPatch(patches, patchHash)
-    patch.applied ??= new WeakMap()
-    if (!patch.applied.has(files)) patch.applied.set(files, applyPatch(files, patch.parsed))
-    files = patch.applied.get(files)
+    // Applied once for each package's files and pnpm major, whose deletions differ (applyPatch).
+    patch.applied ??= new Map()
+    if (!patch.applied.has(major)) patch.applied.set(major, new WeakMap())
+    const applied = patch.applied.get(major)
+    if (!applied.has(files)) applied.set(files, applyPatch(files, patch.parsed, major))
+    files = applied.get(files)
     const manifest = checkPatchOfBins(node, files, targets, where, major)
     checkPatched?.(manifest, where)
   }

@@ -113,10 +113,10 @@ function bytesOf(text, where) {
 
 const parentsOf = (path) => path.split('/').slice(0, -1).map((_, index, names) => names.slice(0, index + 1).join('/'))
 
-// `files` maps each path to `{ data, mode }` or `{ directory: true }`. A
-// deleted file leaves its directory, empty or not, as pnpm does; a created
-// one has the mode the patch gives it.
-export function applyPatch(files, patch) {
+// `files` maps each path to `{ data, mode }` or `{ directory: true }`; a created file has the patch's mode. A deleted
+// one leaves its directories, emptied or not, before pnpm 12. pnpm 12 leaves them on the install that patches, then
+// takes the package from its side-effects cache as its files alone: a directory left with no file is not there.
+export function applyPatch(files, patch, major) {
   const next = new Map(files)
   for (const file of patch) {
     const current = next.get(file.path)
@@ -133,7 +133,7 @@ export function applyPatch(files, patch) {
     if (file.change === 'delete') {
       if (result !== '') throw new DeptreeError('deletes a file it does not remove all of', file.where)
       next.delete(file.path)
-      for (const dir of parentsOf(file.path)) if (!next.has(dir)) next.set(dir, { directory: true })
+      for (const dir of major < 12 ? parentsOf(file.path) : []) if (!next.has(dir)) next.set(dir, { directory: true })
     } else {
       next.set(file.path, { data: bytesOf(result, file.where), mode: current.mode })
     }
