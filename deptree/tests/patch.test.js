@@ -151,6 +151,17 @@ describe('applyPatch', () => {
     assert.deepEqual(apply(files, MOVE).get('docs/gone b.js').data, new Uint8Array([0xFF, 0xFE]))
   })
 
+  it('refuses a rename to a path macOS takes for one there, spelled in another Unicode normalization', () => {
+    const files = pkg()
+    files.set('café.js', { data: encoder.encode('x\n'), mode: 0o644 })
+    assert.throws(() => apply(files, MOVE.replaceAll('docs/gone b.js', 'café.js')), /: renames a file to a path that a file system blind to case and Unicode normalization, as macOS's, takes for "café\.js", which is not supported$/u)
+  })
+
+  // pnpm 11 and 12 rename to these alike, from a cold store and a warm one.
+  it('renames a file to a name that is not ASCII, or a dot file', () => {
+    for (const path of ['docs/licença.txt', '.DS_Store']) assert.equal(text(apply(pkg(), MOVE.replaceAll('docs/gone b.js', path)), path), 'a\nb\n')
+  })
+
   it('renames a file out of a directory that a later file of the patch is in', () => {
     const files = apply(pkg(), `${RENAME.replaceAll('lib/y.js', 'y.js')}${CREATE.replaceAll('new.js', 'lib/new.js')}`)
     assert.equal(text(files, 'y.js'), FILE.replace('four', 'FOUR'))
@@ -177,6 +188,10 @@ describe('applyPatch', () => {
     // pnpm 11 trims each name, and pnpm 12 does not.
     ...['gone.js ', ' gone.js', 'docs/gone.js\u00A0'].map((path) => [`a rename to ${JSON.stringify(path)}`, MOVE.replaceAll('docs/gone b.js', path), /: "[^"]+" begins or ends in whitespace, which pnpm 11 trims and pnpm 12 keeps, which is not supported$/u]),
     ['a rename into a file', MOVE.replaceAll('docs/gone b.js', 'package.json/gone.js'), /renames a file onto one that is there/u],
+    // pnpm 12 loses a file renamed into a node_modules from its side-effects cache, and pnpm 11 keeps it.
+    ...[['to', MOVE.replaceAll('docs/gone b.js', 'node_modules/x/gone.js')], ['from', MOVE.replaceAll('gone.js', 'node_modules/gone.js')]].map(([side, patch]) => [`a rename ${side} a node_modules`, patch, /: "node_modules\/[^"]+" goes through a node_modules, which is not supported: pnpm 12 loses a file renamed into one from its side-effects cache, and pnpm 11 keeps it$/u]),
+    // macOS's file system takes these for what is there: the file itself, a file, a directory.
+    ...[['GONE.js', 'gone.js'], ['Package.json', 'package.json'], ['LIB/y.js', 'lib'], ['lib/X.js/y.js', 'lib/x.js']].map(([path, other]) => [`a rename to ${path}, as macOS takes it for ${other}`, MOVE.replaceAll('docs/gone b.js', path), new RegExp(`^x\\.patch: "gone\\.js" to "${path.replaceAll('.', '\\.')}": renames a file to a path that a file system blind to case and Unicode normalization, as macOS's, takes for "${other.replaceAll('.', '\\.')}", which is not supported$`, 'u')]),
     ['a rename of a file that is not there', MOVE.replaceAll('gone.js', 'missing.js'), /^x\.patch: "missing\.js" to "docs\/gone b\.js": renames a file that is not there$/u],
     ['a rename whose hunk does not apply', RENAME.replace(' three\n', ' THREE\n'), /^x\.patch: "lib\/x\.js" to "lib\/y\.js": the hunk at line 2 does not apply$/u],
     ['a rename whose header names other paths', MOVE.replace('rename to docs/gone b.js', 'rename to docs/other.js'), /^x\.patch: "diff --git a\/gone\.js b\/docs\/gone b\.js": expected a header naming the two relative paths its rename lines do$/u],

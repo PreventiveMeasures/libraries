@@ -30,7 +30,8 @@ function checkPath(path, where, message = 'expected a header naming one relative
 }
 
 // A rename's paths are its `rename from` and `rename to` lines', which the header names too, though
-// ambiguously where one holds " b/". pnpm 11 trims each, pnpm 12 does not.
+// ambiguously where one holds " b/". pnpm 11 trims each, pnpm 12 does not; and pnpm 12 loses a file renamed
+// into a node_modules from its side-effects cache, where pnpm 11 keeps it.
 function renameOf(lines, where) {
   const from = lines.find((line) => line.startsWith(RENAME_FROM))?.slice(RENAME_FROM.length)
   const to = lines.find((line) => line.startsWith(RENAME_TO))?.slice(RENAME_TO.length)
@@ -40,6 +41,7 @@ function renameOf(lines, where) {
   for (const path of [from, to]) {
     checkPath(path, where, message)
     if (path.trim() !== path) throw new DeptreeError(`${quote(path)} begins or ends in whitespace, which pnpm 11 trims and pnpm 12 keeps, which is not supported`, where)
+    if (path.split('/').includes('node_modules')) throw new DeptreeError(`${quote(path)} goes through a node_modules, which is not supported: pnpm 12 loses a file renamed into one from its side-effects cache, and pnpm 11 keeps it`, where)
   }
   return { from, path: to }
 }
@@ -140,6 +142,21 @@ const parentsOf = (path) => path.split('/').slice(0, -1).map((_, index, names) =
 // Something at `path`, under it, or a file where a directory above it would be.
 const isTaken = (files, path) => files.has(path) || files.keys().some((other) => other.startsWith(`${path}/`)) || parentsOf(path).some((dir) => files.get(dir)?.data !== undefined)
 
+const fold = (path) => path.normalize('NFC').toUpperCase().toLowerCase()
+
+// What is there that a file system blind to case and Unicode normalization, as macOS's, takes `path` or a
+// directory above it for, though spelled otherwise: there pnpm would rename onto it or into it.
+function respelled(files, path) {
+  const wanted = new Map([...parentsOf(path), path].map((at) => [fold(at), at]))
+  for (const key of files.keys()) {
+    for (const at of [...parentsOf(key), key]) {
+      const spelled = wanted.get(fold(at))
+      if (spelled !== undefined && spelled !== at) return at
+    }
+  }
+  return undefined
+}
+
 // `files` maps each path to `{ data, mode }` or `{ directory: true }`; a created file has the patch's mode, a renamed
 // one its own. A deleted one leaves its directories, emptied or not, before pnpm 12. pnpm 12 leaves them on the install
 // that patches, then takes the package from its side-effects cache as its files alone: a directory left with no file is not there.
@@ -157,6 +174,8 @@ export function applyPatch(files, patch, major) {
       const source = next.get(file.from)
       if (source?.data === undefined) throw new DeptreeError('renames a file that is not there', file.where)
       if (isTaken(next, file.path)) throw new DeptreeError('renames a file onto one that is there', file.where)
+      const other = respelled(next, file.path)
+      if (other !== undefined) throw new DeptreeError(`renames a file to a path that a file system blind to case and Unicode normalization, as macOS's, takes for ${quote(other)}, which is not supported`, file.where)
       const data = file.hunks.length === 0 ? source.data : bytesOf(applyTo(decodeUtf8(source.data, 'changes a file that is not UTF-8', file.where), file), file.where)
       next.delete(file.from)
       next.set(file.path, { data, mode: source.mode })
