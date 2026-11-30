@@ -972,6 +972,17 @@ describe('buildPnpmTree for pnpm 12', () => {
     for (const pnpm of ['12.0.0', '12.6.0', '12.8.0']) assert.equal((await built({ host: { ...HOST, pnpm } })).vfs.readText('/node_modules/p/index.js'), 'module.exports = 2\n', pnpm)
   })
 
+  // pnpm 10 from 10.2.1 keeps a directory a patch's deletion empties in its side-effects cache, as pnpm 11 does;
+  // 10.0 to 10.2.0 drop it there, as pnpm 12 does.
+  it('keeps a directory a patch\'s deletion empties on pnpm 10 from 10.2.1 alone', async () => {
+    const nested = await tarball('p', '1.0.0', { 'index.js': 'module.exports = 1\n', 'lib/x.js': 'x\n' })
+    stubRegistry([...TARBALLS.filter((t) => t.name !== 'p'), nested])
+    const patch = 'diff --git a/lib/x.js b/lib/x.js\ndeleted file mode 100644\nindex 1111111..0000000\n'
+    const listing = async (pnpm) => (await buildPnpmTree({ lockfile: lockfile({ patchHash: hex(patch) }).replaceAll(I.p, nested.integrity), manifests: { '.': root() }, patches: { 'patches/p.patch': patch }, host: { ...HOST, pnpm } })).vfs.readdir('/node_modules/p')
+    assert.deepEqual(await listing('10.2.0'), ['index.js', 'package.json'])
+    assert.deepEqual(await listing('10.2.1'), ['index.js', 'lib', 'package.json'])
+  })
+
   // A file a patch creates has the mode the patch gives it, as pnpm 11.x and
   // 12.21.0 install it; pnpm 12 before 12.11.0 writes it at 0o644, its bug, so
   // an executable created is refused there.

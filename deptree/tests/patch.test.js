@@ -74,7 +74,7 @@ const decoder = new TextDecoder()
 const pkg = () => new Map(Object.entries({ 'lib/x.js': FILE, 'gone.js': 'a\nb\n', 'package.json': '{}' }).map(([path, text]) => [path, { data: encoder.encode(text), mode: 0o644 }]))
 // `a` holds a directory alone, and `d` a file beside one.
 const nested = () => new Map(['package.json', 'a/b/c.js', 'd/e.js', 'd/f/g.js'].map((path) => [path, { data: encoder.encode('{}'), mode: 0o644 }]))
-const apply = (files, text, major = 11) => applyPatch(files, parsePatch(text, 'x.patch'), major)
+const apply = (files, text, major = 11) => applyPatch(files, parsePatch(text, 'x.patch'), major < 12)
 const directories = (files) => [...files].filter(([, file]) => file.directory).map(([path]) => path).sort()
 const text = (files, path) => decoder.decode(files.get(path).data)
 const crlf = () => new Map([...pkg(), ['lib/x.js', { data: encoder.encode(FILE.replaceAll('\n', '\r\n')), mode: 0o644 }]])
@@ -148,6 +148,17 @@ describe('applyPatch', () => {
     assert.equal(before.has('gone.js'), true)
   })
 
+  // git ends a name holding a space with a tab on its --- and +++ lines, which every pnpm reads past.
+  it('reads a name holding a space with the tab git ends it with, or none', () => {
+    const files = pkg()
+    files.set('sp ace.js', { data: encoder.encode('a\n'), mode: 0o644 })
+    for (const tab of ['\t', '']) {
+      assert.equal(text(apply(files, `diff --git a/sp ace.js b/sp ace.js\n--- a/sp ace.js${tab}\n+++ b/sp ace.js${tab}\n@@ -1 +1 @@\n-a\n+b\n`), 'sp ace.js'), 'b\n')
+      assert.equal(text(apply(pkg(), CREATE.replaceAll('new.js', 'new file.js').replace('+++ b/new file.js', `+++ b/new file.js${tab}`)), 'new file.js'), '#!/usr/bin/env node\nx')
+    }
+    assert.throws(() => apply(pkg(), MODIFY.replace('--- a/lib/x.js', '--- a/lib/x.js\t')), /expected "--- a\/lib\/x\.js" and "\+\+\+ b\/lib\/x\.js"$/u)
+  })
+
   it('renames a file that is not UTF-8 where no hunk changes it', () => {
     const files = pkg()
     files.set('gone.js', { data: new Uint8Array([0xFF, 0xFE]), mode: 0o644 })
@@ -178,7 +189,7 @@ describe('applyPatch', () => {
     const hunks = apply(pkg(), MODIFY.replace('index 1111', 'old mode 100644\nnew mode 100755\nindex 1111').replace(' 100644\n--- ', '\n--- '))
     assert.equal(text(hunks, 'lib/x.js'), FILE.replace('four', 'FOUR'))
     assert.equal(hunks.get('lib/x.js').mode, 0o755)
-    assert.equal(applyPatch(alone, parsePatch(modeOnly.replace('100644\nnew mode 100755', '100755\nnew mode 100644'), 'x.patch'), 11).get('lib/x.js').mode, 0o644)
+    assert.equal(applyPatch(alone, parsePatch(modeOnly.replace('100644\nnew mode 100755', '100755\nnew mode 100644'), 'x.patch'), true).get('lib/x.js').mode, 0o644)
     const renamed = apply(pkg(), MOVE.replace('similarity', 'old mode 100644\nnew mode 100755\nsimilarity'))
     assert.deepEqual(renamed.get('docs/gone b.js'), { ...pkg().get('gone.js'), mode: 0o755 })
     const binary = pkg()
@@ -204,7 +215,7 @@ describe('applyPatch', () => {
     // pnpm 11 takes these as applied, unapplied, where pnpm 12 fails.
     ...[['a file', 'package.json'], ['a directory', 'lib'], ['itself', 'gone.js']].map(([what, path]) => [`a rename onto ${what}`, MOVE.replaceAll('docs/gone b.js', path), /^x\.patch: "gone\.js" to "[^"]+": renames a file onto one that is there$/u]),
     // pnpm 11 trims each name, and pnpm 12 does not.
-    ...['gone.js ', ' gone.js', 'docs/gone.js\u00A0'].map((path) => [`a rename to ${JSON.stringify(path)}`, MOVE.replaceAll('docs/gone b.js', path), /: "[^"]+" begins or ends in whitespace, which pnpm 11 trims and pnpm 12 keeps, which is not supported$/u]),
+    ...['gone.js ', ' gone.js', 'docs/gone.js\u00A0'].map((path) => [`a rename to ${JSON.stringify(path)}`, MOVE.replaceAll('docs/gone b.js', path), /: "[^"]+" begins or ends in whitespace, which pnpm 10 and 11 trim and pnpm 12 keeps, which is not supported$/u]),
     ['a rename into a file', MOVE.replaceAll('docs/gone b.js', 'package.json/gone.js'), /renames a file onto one that is there/u],
     // pnpm 12 loses a file a patch adds in a node_modules from its side-effects cache where the patch also
     // deletes one, and pnpm 11 keeps it.
@@ -239,7 +250,7 @@ describe('applyPatch', () => {
     ['an empty line in a hunk, which git writes as a space', MODIFY.replace(' five\n', '\n'), /^x\.patch: "lib\/x\.js": expected only hunks after the header$/u],
     // pnpm drops the file's last newline for a line with none the hunk makes away from the file's end.
     ...[['the last of a hunk away from the file\'s end', MODIFY.replace(/@@[^]*$/u, '@@ -2 +2 @@ one\n-two\n+TWO\n\\ No newline at end of file\n')], ['one in a hunk\'s middle', MODIFY.replace('+FOUR\n', '+FOUR\n\\ No newline at end of file\n')]].map(([what, patch]) => [`a line with no newline made ${what}`, patch, /^x\.patch: "lib\/x\.js": the hunk at line 2 ends a line with no newline away from the file's end, where pnpm drops the file's last newline instead, which is not supported$/u]),
-    ['a file created in two hunks', CREATE.replace('+x\n\\ No newline at end of file\n', '+x\n@@ -0,0 +1 @@\n+y\n'), /^x\.patch: "new\.js": creates a file in more than one hunk, which pnpm 10 and 11 write the first of alone and pnpm 12 fails on, which is not supported$/u],
+    ['a file created in two hunks', CREATE.replace('+x\n\\ No newline at end of file\n', '+x\n@@ -0,0 +3 @@\n+y\n'), /^x\.patch: "new\.js": creates a file in more than one hunk, which pnpm 10 and 11 write the first of alone and pnpm 12 fails on, which is not supported$/u],
     ['a line past a hunk\'s count', `${MODIFY} extra\n`, /expected unified hunks and nothing between them/u],
     ['a preamble', `From: someone\n${MODIFY}`, /expected "diff --git a\/" first/u],
     ['a carriage return on every line', MODIFY.replaceAll('\n', '\r\n'), /^x\.patch: "diff --git a\/lib\/x\.js b\/lib\/x\.js\\r": a carriage return is not supported$/u],
@@ -250,6 +261,15 @@ describe('applyPatch', () => {
     ['a change to a file that is not there', MODIFY.replaceAll('lib/x.js', 'lib/z.js'), /changes a file that is not there/u],
     ['a deletion that leaves some of the file', DELETE_FULL.replace('@@ -1,2 +0,0 @@\n-a\n-b\n', '@@ -1 +0,0 @@\n-a\n'), /deletes a file it does not remove all of/u],
     ['an insertion with no context past the start', MODIFY.replace(/@@[^]*$/u, '@@ -3,0 +4 @@\n+x\n'), /one with no context/u],
+    // Each read otherwise by some pnpm, found with real installs of pnpm 10.34.9, 11.29.0 and 12.23.0, or their patch code.
+    ...[['ending in a space', 'new.js '], ['beginning with one', ' new.js']].map(([what, path]) => [`a path ${what}`, CREATE.replaceAll('new.js', path), /: "[^"]+" begins or ends in whitespace, which pnpm 10 and 11 trim and pnpm 12 keeps, which is not supported$/u]),
+    ['a path holding " b/"', CREATE.replaceAll('new.js', 'x b/new.js'), /: "x b\/new\.js" holds " b\/", where pnpm 10 splits a `diff --git` line, which is not supported$/u],
+    ['an empty line between two parts', `${MODIFY}\n${CREATE}`, /^x\.patch: "lib\/x\.js": expected only hunks after the header$/u],
+    ['no newline at its end', MODIFY.slice(0, -1), /^x\.patch: expected a newline at the end, as git writes one, without which pnpm 12 drops the patched file's last newline$/u],
+    ['a backslash line other than the no-newline mark', MODIFY.replace(' six\n', ' six\n\\ Something else\n'), /expected only hunks after the header/u],
+    ...[['twice', '-b\n+B\n\\ No newline at end of file\n\\ No newline at end of file\n'], ['before any line', '\\ No newline at end of file\n-b\n+B\n']].map(([where, hunk]) => [`the no-newline mark ${where}`, `diff --git a/gone.js b/gone.js\n--- a/gone.js\n+++ b/gone.js\n@@ -2 +2 @@\n${hunk}`, /: expected a no-newline mark only right after a line of a hunk, once, as git writes it, where pnpm 12 fails on another$/u]),
+    ['an addition before its deletion', MODIFY.replace('-four\n+FOUR\n', '+FOUR\n-four\n'), /^x\.patch: "lib\/x\.js": expected a change's deletions before its additions, as git writes them$/u],
+    ['a hunk\'s new start other than git\'s', MODIFY.replace('@@ -2,5 +2,5 @@', '@@ -2,5 +3,5 @@'), /^x\.patch: "lib\/x\.js": expected the hunk at line 2 to start on the new side where git puts it$/u],
   ]
   for (const [what, patch, pattern] of refused) {
     it(`refuses ${what}`, () => {
@@ -270,6 +290,10 @@ describe('compose', () => {
     assert.equal(composed(11), eleven)
     assert.equal(composed(12), twelve)
     assert.notEqual(compose({ ...node, files: nested() }, patches, { targets: new Set(), executable: new Set() }, { major: 12 }), twelve)
+    // pnpm 10 before 10.2.1 drops them from its side-effects cache too.
+    const early = compose(node, patches, { targets: new Set(), executable: new Set() }, { major: 10, keepsEmptied: false })
+    assert.deepEqual(directories(early), [])
+    assert.equal(early, twelve)
   })
 
   it('refuses a patch that sets a mode where pnpm 12 before 12.11 does not: a mode change, or an executable created', () => {

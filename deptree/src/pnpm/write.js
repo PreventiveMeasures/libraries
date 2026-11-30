@@ -16,7 +16,7 @@ export function parsedPatch(patches, hash) {
   return patch
 }
 
-export function compose(node, patches, { targets, executable }, { major, renames = true, modes = true, checkPatched }) {
+export function compose(node, patches, { targets, executable }, { major, keepsEmptied = major < 12, renames = true, modes = true, checkPatched }) {
   const where = quote(node.key)
   let files = node.files
   const { patchHash } = node.pkg
@@ -25,11 +25,11 @@ export function compose(node, patches, { targets, executable }, { major, renames
     // pnpm 12 fails a rename before 12.15; before 12.11 it makes a created file 644, and leaves a changed one's mode.
     if (!renames && patch.parsed.some((file) => file.from !== undefined)) throw new DeptreeError(`the patch ${quote(patch.path)} renames a file, which pnpm 12 before 12.15 fails, which is not supported`, where)
     if (!modes && patch.parsed.some((file) => file.mode === 0o755 || file.oldMode !== undefined)) throw new DeptreeError(`the patch ${quote(patch.path)} sets a file's mode, which pnpm 12 before 12.11 does not, which is not supported`, where)
-    // Applied once for each package's files and pnpm major, whose deletions differ (applyPatch).
+    // Applied once for each package's files and whether a directory a deletion empties stays (applyPatch).
     patch.applied ??= new Map()
-    if (!patch.applied.has(major)) patch.applied.set(major, new WeakMap())
-    const applied = patch.applied.get(major)
-    if (!applied.has(files)) applied.set(files, applyPatch(files, patch.parsed, major))
+    if (!patch.applied.has(keepsEmptied)) patch.applied.set(keepsEmptied, new WeakMap())
+    const applied = patch.applied.get(keepsEmptied)
+    if (!applied.has(files)) applied.set(files, applyPatch(files, patch.parsed, keepsEmptied))
     files = applied.get(files)
     const manifest = checkPatchOfBins(node, files, targets, where, major)
     checkPatched?.(manifest, where)

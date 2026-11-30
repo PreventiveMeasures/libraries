@@ -18,7 +18,7 @@ const SIMILARITY = /^similarity index ((?:100|[1-9]?\d)%)$/u
 const RENAME_FROM = /^rename from (.*)$/u
 const RENAME_TO = /^rename to (.*)$/u
 const INDEX = /^index [\da-f]+\.\.[\da-f]+(?: 100644| 100755)?$/u
-const HUNK_LINE = /^(?:@@ |[ +\\-])/u
+const HUNK_LINE = /^(?:@@ |[ +-]|\\ No newline at end of file$)/u
 
 const modeOf = (bits) => (bits === undefined ? undefined : bits === '100755' ? 0o755 : 0o644)
 
@@ -55,24 +55,22 @@ function pathOf(header) {
   return rest === `${path} b/${path}` ? path : undefined
 }
 
-// git quotes a path with a control or by default any non-ASCII character; of what it leaves unquoted,
-// what the lockfile reader refuses in a path is refused too
+// git quotes a path with a control or by default any non-ASCII character; of what it leaves unquoted, what the
+// lockfile reader refuses in a path is refused too. pnpm 10 and 11 trim a path, and pnpm 10 splits a `diff --git`
+// line at its first " b/", so neither is in one.
 function checkPath(path, where, message = 'expected a header naming one relative path on both sides') {
   if (path === undefined || path.startsWith('"') || UNSAFE.test(path) || !isInside(path)) throw new DeptreeError(message, where)
+  if (path.trim() !== path) throw new DeptreeError(`${quote(path)} begins or ends in whitespace, which pnpm 10 and 11 trim and pnpm 12 keeps, which is not supported`, where)
+  if (path.includes(' b/')) throw new DeptreeError(`${quote(path)} holds " b/", where pnpm 10 splits a \`diff --git\` line, which is not supported`, where)
   return path
 }
 
-// A rename's paths are its own lines', which the header names too, though ambiguously where one holds " b/";
-// pnpm 11 trims each, pnpm 12 does not.
+// A rename's paths are its own lines', which the header names too.
 function pathsOf(header, { from, to }, where) {
   if (from === undefined) return { path: checkPath(pathOf(header), where) }
   const message = 'expected a header naming the two relative paths its rename lines do'
   if (header !== `${HEADER}${from} b/${to}`) throw new DeptreeError(message, where)
-  for (const path of [from, to]) {
-    checkPath(path, where, message)
-    if (path.trim() !== path) throw new DeptreeError(`${quote(path)} begins or ends in whitespace, which pnpm 11 trims and pnpm 12 keeps, which is not supported`, where)
-  }
-  return { from, path: to }
+  return { from: checkPath(from, where, message), path: checkPath(to, where, message) }
 }
 
 // Where a patch also deletes a file, pnpm 12 loses from its side-effects cache a file it adds in a node_modules,
@@ -83,20 +81,23 @@ function checkAdded({ change, from, path, where }) {
   }
 }
 
-// The `---`/`+++` pair, left out where there are no hunks, names the old path and the new, or /dev/null.
+// The `---`/`+++` pair, left out where there are no hunks, names the old path and the new, or /dev/null. git
+// ends a name that holds a space with a tab, which pnpm 10 and 11 trim and pnpm 12 ends the name at.
+const namesSide = (line, side) => line === side || (side.slice('--- '.length).includes(' ') && line === `${side}\t`)
 function skipNames(lines, at, { change, from, path, where }) {
   if (!lines[at]?.startsWith('--- ')) return at
   const old = change === 'create' ? '/dev/null' : `a/${from ?? path}`
   const fresh = change === 'delete' ? '/dev/null' : `b/${path}`
-  if (lines[at] !== `--- ${old}` || lines[at + 1] !== `+++ ${fresh}`) throw new DeptreeError(`expected "--- ${old}" and "+++ ${fresh}"`, where)
+  if (!namesSide(lines[at], `--- ${old}`) || !namesSide(lines[at + 1], `+++ ${fresh}`)) throw new DeptreeError(`expected "--- ${old}" and "+++ ${fresh}"`, where)
   return at + 2
 }
 
 // parseDiff passes over what it does not read, so every line is checked to be one a hunk holds, and every
-// one of those to be in a hunk. git writes a hunk's empty line as a space: one with none is refused.
+// one of those to be in a hunk. git writes a hunk's empty line as a space, and no `\` line but its one mark.
 function readHunks(lines, where) {
   if (lines.length === 0) return { hunks: [], blocks: [] }
   if (!lines.every((line) => HUNK_LINE.test(line))) throw new DeptreeError('expected only hunks after the header', where)
+  if (lines.some((line, i) => line.startsWith('\\') && !/^[ +-]/u.test(lines[i - 1] ?? ''))) throw new DeptreeError('expected a no-newline mark only right after a line of a hunk, once, as git writes it, where pnpm 12 fails on another', where)
   const files = parseDiff(`${lines.join('\n')}\n`)
   const hunks = files.flatMap((file) => file.hunks)
   let heads = 0
@@ -107,6 +108,16 @@ function readHunks(lines, where) {
   }
   if (files.length !== 1 || files[0].format !== 'unified' || hunks.length !== heads || hunks.reduce((sum, hunk) => sum + hunk.lines.length, 0) !== held) {
     throw new DeptreeError('expected unified hunks and nothing between them', where)
+  }
+  // git writes a change's deletions before its additions, and each hunk's new start as its old one moved by what
+  // the hunks before it add and delete. pnpm 12 refuses hunks out of order on the new side, and every pnpm applies
+  // a deletion after an addition at the file's end otherwise.
+  const before = (i) => (lines[i - 1]?.startsWith('\\') ? lines[i - 2] : lines[i - 1]) ?? ''
+  if (lines.some((line, i) => line.startsWith('-') && before(i).startsWith('+'))) throw new DeptreeError('expected a change\'s deletions before its additions, as git writes them', where)
+  let moved = 0
+  for (const hunk of hunks) {
+    if (hunk.newStart !== hunk.oldStart + moved) throw new DeptreeError(`expected the hunk at line ${hunk.oldStart + 1} to start on the new side where git puts it`, where)
+    for (const line of hunk.lines) moved += line.tag === '+' ? 1 : line.tag === '-' ? -1 : 0
   }
   return { hunks, blocks: files[0].blocks }
 }
@@ -125,10 +136,12 @@ function checkReturns(lines, where) {
 // created file has or a mode change makes, `from` a rename's old path. git names a path in one part alone.
 export function parsePatch(text, where) {
   if (!text.startsWith(HEADER)) throw new DeptreeError(`expected ${quote(HEADER)} first`, where)
+  // git ends a patch's last line, as every other, with a newline; where it has none, pnpm 12 takes it as having the
+  // file's own last newline dropped. An empty line is one pnpm 10 and 11 read into a hunk.
+  if (!text.endsWith('\n')) throw new DeptreeError('expected a newline at the end, as git writes one, without which pnpm 12 drops the patched file\'s last newline', where)
   const named = new Set()
-  return text.split(/\n(?=diff --git )/u).map((section) => {
+  return text.slice(0, -1).split(/\n(?=diff --git )/u).map((section) => {
     const lines = section.split('\n')
-    if (lines.at(-1) === '') lines.pop()
     checkReturns(lines.slice(0, 1), where)
     const at = `${where}: ${quote(lines[0])}`
     checkReturns(lines.slice(1), at)
@@ -196,10 +209,10 @@ function modeAfter(current, { mode, oldMode, where }) {
   return mode
 }
 
-// `files` maps each path to `{ data, mode }` or `{ directory: true }`. A deleted file leaves its directories,
-// emptied or not, before pnpm 12. pnpm 12 leaves them on the install that patches, then takes the package
-// from its side-effects cache as its files alone: a directory left with no file is not there.
-export function applyPatch(files, patch, major) {
+// `files` maps each path to `{ data, mode }` or `{ directory: true }`. A deleted file leaves its directories, emptied or
+// not, where `keepsEmptied`, as pnpm 11 and 10 from 10.2.1 do. pnpm 12, and 10 before 10.2.1, leave them on the install
+// that patches, then take the package from its side-effects cache as its files alone, a directory with no file gone.
+export function applyPatch(files, patch, keepsEmptied) {
   const next = new Map(files)
   for (const file of patch) {
     const current = file.change === 'create' ? { data: new Uint8Array() } : next.get(file.from ?? file.path)
@@ -210,7 +223,7 @@ export function applyPatch(files, patch, major) {
     if (file.change === 'delete') {
       if (file.hunks.length > 0 && text() !== '') throw new DeptreeError('deletes a file it does not remove all of', file.where)
       next.delete(file.path)
-      for (const dir of major < 12 ? parentsOf(file.path) : []) if (!next.has(dir)) next.set(dir, { directory: true })
+      for (const dir of keepsEmptied ? parentsOf(file.path) : []) if (!next.has(dir)) next.set(dir, { directory: true })
       continue
     }
     if (file.change === 'create' || file.change === 'rename') checkFree(next, file)
