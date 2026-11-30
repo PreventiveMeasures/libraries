@@ -44,17 +44,17 @@ export function levelsAbove(above = 0) {
   return above
 }
 
+const isStep = (segment) => segment !== '' && segment !== '.'
+const beyond = (above) => above === 0 ? 'outside the archive' : `more than ${above} level${above === 1 ? '' : 's'} above the archive`
+
 // The target's steps from the link's directory, each a segment or `..`, climbing at most `above` levels
 // above the root. Counted rather than spelled out, which would cost a deep walk its depth squared.
 export function checkSymlinkTarget(name, target, above = 0) {
-  const steps = checkText(target, `symlink target of ${quote(name)}`).filter((segment) => segment !== '' && segment !== '.')
+  const steps = checkText(target, `symlink target of ${quote(name)}`).filter(isStep)
   let depth = name.split('/').length - 1
   for (const step of steps) {
     depth += step === '..' ? -1 : 1
-    if (depth < -above) {
-      const how = above === 0 ? 'outside the archive' : `more than ${above} level${above === 1 ? '' : 's'} above the archive`
-      throw new ArchiveError(`symlink ${quote(name)} points ${how}, to ${quote(target)}`)
-    }
+    if (depth < -above) throw new ArchiveError(`symlink ${quote(name)} points ${beyond(above)}, to ${quote(target)}`)
   }
   return steps
 }
@@ -85,13 +85,25 @@ const FIELDS = ['type', 'mode', 'uid', 'gid', 'mtime', 'uname', 'gname', 'linkna
 // Linux's ELOOP bound
 const MAX_HOPS = 40
 const RESOLVING = Symbol('resolving')
-const stepsOf = (target) => target.split('/').filter((segment) => segment !== '' && segment !== '.')
+
+// Where a walk through symlinks stands: never changed, so a link's memoized end serves every walk through it
+const place = (here, name, up) => ({ node: here, name, up, depth: up === undefined ? 0 : up.depth + 1 })
+
+function pathOf(at) {
+  const names = []
+  for (let p = at; p.up !== undefined; p = p.up) names.push(p.name)
+  return names.toReversed().join('/')
+}
+
+// `through` is a non-directory, or a symlink that leads `to` one
+function notDirectory(what, through, to) {
+  const which = to === undefined ? 'is' : `leads to ${quote(pathOf(to))},`
+  return new ArchiveError(`the target of ${what} passes through ${quote(pathOf(through))}, which ${which} not a directory`)
+}
 
 // Each path seen is an 'entry', a 'directory', or a directory 'implied' by a path or symlink target through it.
-// Nothing may sit or be walked through inside a non-directory, so no chain of links leads out of the archive.
-// A name repeats only as the same entry; `keep` keeps data to compare a repeat with, else it is refused.
-// With `chains`, a symlink target may pass through symlinks, as a macOS framework's do, and implies nothing:
-// settle() follows each once every entry is in. A name still never may.
+// Nothing may sit or be walked through inside a non-directory, so no chain of links leads out of the archive. With
+// `chains` a target may pass through symlinks, as a macOS framework's do, and implies nothing: settle() follows it.
 export class Names {
   #root = node()
   #keep
@@ -124,6 +136,7 @@ export class Names {
     const segments = name.split('/')
     const nodes = this.#walk(segments)
     const seen = nodes.at(-1)
+    // A name repeats only as the same entry; `keep` keeps data to compare a repeat with
     if (seen.kind !== undefined && seen.kind !== 'implied') {
       const differs = FIELDS.find((field) => seen.entry[field] !== entry[field])
       if (differs !== undefined) throw new ArchiveError(`duplicate entry ${quote(name)} differs in ${differs}`)
@@ -167,73 +180,59 @@ export class Names {
 
   settle() {
     for (const { at, what } of this.#links ?? []) {
-      const names = at.split('/')
-      const nodes = this.#walk(names)
-      this.#resolve(nodes.pop(), { nodes, names: names.slice(0, -1) }, what)
+      let link = place(this.#root)
+      for (const name of at.split('/')) link = place(child(link.node, name), name, link)
+      this.#resolve(link, what)
     }
   }
 
   // Memoized by link: no name passes through one, so each sits at one place
-  #resolve(link, dir, what) {
-    const known = this.#resolved.get(link)
+  #resolve(link, what) {
+    const known = this.#resolved.get(link.node)
     if (known === RESOLVING) throw new ArchiveError(`${what} leads through a loop of symlinks`)
     if (known !== undefined) return known
     // Each nested resolve is a link the outermost passes: refused before the stack is spent
     if (this.#resolving > MAX_HOPS) throw new ArchiveError(`${what} leads through more than ${MAX_HOPS} symlinks`)
-    this.#resolved.set(link, RESOLVING)
+    this.#resolved.set(link.node, RESOLVING)
     this.#resolving++
     try {
-      const end = this.#follow(dir, stepsOf(link.symlink), what)
-      this.#resolved.set(link, end)
+      const end = this.#follow(link.up, link.node.symlink.split('/').filter(isStep), what)
+      this.#resolved.set(link.node, end)
       return end
     } finally {
       this.#resolving--
     }
   }
 
-  // Levels counted as checkSymlinkTarget counts them; past the root nothing is the archive's
+  // Levels counted as checkSymlinkTarget counts them; past the root nothing is the archive's, and `at` is undefined
   #follow(from, steps, what) {
-    let nodes = [...from.nodes]
-    let names = [...from.names]
-    let depth = names.length
-    let outside = false
+    let at = from
+    let depth = from.depth
     let hops = 0
     for (const [i, step] of steps.entries()) {
       if (step === '..') {
         depth -= 1
-        if (depth < -this.#above) {
-          const how = this.#above === 0 ? 'outside the archive' : `more than ${this.#above} level${this.#above === 1 ? '' : 's'} above the archive`
-          throw new ArchiveError(`${what} leads ${how} through the symlinks it passes`)
-        }
-        if (outside || depth < 0) outside = true
-        else {
-          nodes.pop()
-          names.pop()
-        }
+        if (depth < -this.#above) throw new ArchiveError(`${what} leads ${beyond(this.#above)} through the symlinks it passes`)
+        at = at?.up
         continue
       }
       depth += 1
-      if (outside) continue
-      const next = child(nodes.at(-1), step, false)
-      if (next?.symlink !== undefined) {
-        const end = this.#resolve(next, { nodes, names }, what)
-        hops += end.hops + 1
-        if (hops > MAX_HOPS) throw new ArchiveError(`${what} leads through more than ${MAX_HOPS} symlinks`)
-        // A link may end at a file, but no step, `..` included, goes on from one
-        if (!end.outside && end.nodes.at(-1).kind === 'entry' && i < steps.length - 1) {
-          throw new ArchiveError(`the target of ${what} passes through ${quote([...names, step].join('/'))}, which leads to ${quote(end.names.join('/'))}, not a directory`)
-        }
-        depth = end.depth
-        outside = end.outside
-        nodes = [...end.nodes]
-        names = [...end.names]
+      if (at === undefined) continue
+      const next = place(child(at.node, step, false) ?? node(), step, at)
+      if (next.node.symlink === undefined) {
+        if (next.node.kind === 'entry' && i < steps.length - 1) throw notDirectory(what, next)
+        at = next
         continue
       }
-      if (next?.kind === 'entry' && i < steps.length - 1) throw new ArchiveError(`the target of ${what} passes through ${quote([...names, step].join('/'))}, which is not a directory`)
-      nodes.push(next ?? node())
-      names.push(step)
+      const end = this.#resolve(next, what)
+      hops += end.hops + 1
+      if (hops > MAX_HOPS) throw new ArchiveError(`${what} leads through more than ${MAX_HOPS} symlinks`)
+      // A link may end at a file, but no step, `..` included, goes on from one
+      if (end.at?.node.kind === 'entry' && i < steps.length - 1) throw notDirectory(what, next, end.at)
+      at = end.at
+      depth = end.depth
     }
-    return { nodes, names, depth, outside, hops }
+    return { at, depth, hops }
   }
 
   // `refusal` spells the path out only when it has to
