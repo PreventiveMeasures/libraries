@@ -5,9 +5,10 @@ import { PodError, quote } from './error.js'
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const isName = (value) => typeof value === 'string' && value !== ''
+const objectOf = (valid) => (value) => isObject(value) && Object.values(value).every(valid)
 const names = [(value) => Array.isArray(value) && value.every(isName), 'a list of names']
 const boolean = [(value) => typeof value === 'boolean', 'true or false']
-const settings = [(value) => isObject(value) && Object.values(value).every((one) => typeof one === 'string'), 'an object of build settings, each a string']
+const settings = [objectOf((one) => typeof one === 'string'), 'an object of build settings, each a string']
 
 // Each option: [valid, description, nested options].
 const POD = { modularHeaders: boolean, inhibitWarnings: boolean, buildSettings: settings }
@@ -25,16 +26,16 @@ const OPTIONS = {
   modularHeaders: boolean,
   inhibitWarnings: boolean,
   // What `pod '<name>', ...` said of a pod, and the build settings a post_install hook set on its target.
-  pods: [(value) => isObject(value) && Object.values(value).every(isObject), 'an object of pods by name', POD],
+  pods: [objectOf(isObject), 'an object of pods by name', POD],
   // The pods of each app target that takes fewer than all.
-  targets: [(value) => isObject(value) && Object.values(value).every(isObject), "an object of the app's targets by name", TARGET],
+  targets: [objectOf(isObject), "an object of the app's targets by name", TARGET],
   // Build settings a post_install hook set on every target.
   buildSettings: settings,
   // The downloaded pods whose prepare_command may be run; a pod by :path with one is refused.
   prepareCommands: names,
   // The environment podspecs are read in, as it was after the Podfile ran; null for unset. What React Native
   // sets itself (podspec/rn.js) need not be given, nor USE_FRAMEWORKS, which `frameworks` sets.
-  env: [(value) => isObject(value) && Object.values(value).every((one) => one === null || typeof one === 'string'), 'an object of variables of the environment, each a string, or null for one that is not set'],
+  env: [objectOf((one) => one === null || typeof one === 'string'), 'an object of variables of the environment, each a string, or null for one that is not set'],
   // The globals the Podfile set, without the `$`: `$RNFirebaseAsStaticFramework = true` is
   // { "RNFirebaseAsStaticFramework": true }.
   globals: [(value) => isObject(value) && Object.keys(value).every((name) => /^[A-Za-z_]\w*$/u.test(name)), 'an object of globals by name, without the `$`'],

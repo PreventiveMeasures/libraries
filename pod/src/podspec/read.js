@@ -8,7 +8,7 @@ import { PodError } from '../error.js'
 import { PROXIES, expression, interpolate, list, sum } from './expr.js'
 import { addDependency, newSpec, setAttribute, specJson } from './json.js'
 import { plus } from './methods.js'
-import { changed, expect, fail, is, next, peek, skipLines, text, truthy } from './parse.js'
+import { accept, changed, expect, fail, is, next, peek, skipLines, text, truthy } from './parse.js'
 import { tokenize } from './tokens.js'
 
 const SPECS = { subspec: 'library', test_spec: 'test', app_spec: 'app' }
@@ -41,8 +41,7 @@ function another(p) {
 // What follows `=` or a call's name: one value, or several, which are a list.
 function values(p) {
   const items = [expression(p)]
-  while (is(p, ',')) {
-    next(p)
+  while (accept(p, ',')) {
     skipLines(p)
     items.push(another(p))
   }
@@ -80,9 +79,7 @@ function ofSpec(p, token, refuse) {
     member = expect(p, 'name').value
   }
   if (member === 'dependency') {
-    const parenthesized = is(p, '(')
-    if (parenthesized) next(p)
-    addDependency(spec, parenthesized ? list(p, ')') : values(p), platform, refuse)
+    addDependency(spec, accept(p, '(') ? list(p, ')') : values(p), platform, refuse)
   } else if (Object.hasOwn(SPECS, member) && platform === undefined) {
     const kind = SPECS[member]
     const name = is(p, 'name', 'do') ? DEFAULT_NAMES[kind] ?? refuse('a subspec without a name') : expression(p)
@@ -103,10 +100,7 @@ function each(p, value, refuse) {
   expect(p, braces ? '{' : 'name', braces ? undefined : 'do')
   expect(p, '|')
   const names = [expect(p, 'name').value]
-  while (is(p, ',')) {
-    next(p)
-    names.push(expect(p, 'name').value)
-  }
+  while (accept(p, ',')) names.push(expect(p, 'name').value)
   expect(p, '|')
   const items = Array.isArray(value) && names.length === 1 ? value.map((item) => [item]) : value instanceof Map && names.length === 2 ? [...value] : refuse('an `each` of what is no list, or no hash by its keys and values')
   const start = p.at
@@ -174,19 +168,13 @@ function simple(p) {
   if (ui || (local === undefined && OUTPUT.has(token.value))) {
     // What is printed is nothing of the podspec, but is read all the same.
     if (ui) p.at += 4
-    if (is(p, '(')) {
-      next(p)
-      list(p, ')')
-    } else if (!is(p, 'newline') && !is(p, ';')) values(p)
+    if (accept(p, '(')) list(p, ')')
+    else if (!is(p, 'newline') && !is(p, ';')) values(p)
   } else if (p.specs.has(token.value) && is(p, '.')) ofSpec(p, token, refuse)
   else if (token.value === 'require' && is(p, 'string') && interpolate(p, peek(p).parts) === 'json') next(p)
-  else if (is(p, '=')) {
-    next(p)
-    p.locals.set(token.value, one(values(p)))
-  } else if (is(p, '+=')) {
-    next(p)
-    p.locals.set(token.value, plus(p, local ?? refuse(`\`${token.value}\``), expression(p), { ...token, type: '+' }))
-  } else if (is(p, '<<')) append(p, token, refuse)
+  else if (accept(p, '=')) p.locals.set(token.value, one(values(p)))
+  else if (accept(p, '+=')) p.locals.set(token.value, plus(p, local ?? refuse(`\`${token.value}\``), expression(p), { ...token, type: '+' }))
+  else if (is(p, '<<')) append(p, token, refuse)
   else if (is(p, '[') && local instanceof Map) {
     next(p)
     const key = text(p, expression(p))
@@ -222,7 +210,7 @@ function pass(p, braces = false) {
 function conditional(p) {
   let holds = (next(p).value === 'if') === truthy(expression(p))
   for (let done = false; ; ) {
-    if (is(p, 'name', 'then')) next(p)
+    accept(p, 'name', 'then')
     if (holds && !done) {
       for (skipLines(p); !branchEnds(p); skipLines(p)) statement(p)
       done = true

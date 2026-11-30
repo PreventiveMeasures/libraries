@@ -5,7 +5,7 @@ import { dirname, isAbsolute, resolve } from 'node:path'
 
 import { PodError } from '../error.js'
 import { toMaps } from './json.js'
-import { changed, expect, fail, is, next } from './parse.js'
+import { accept, changed, expect, fail, is, next } from './parse.js'
 import { HELPERS, KNOWN, reactNative } from './rn.js'
 
 function readFile(p, path) {
@@ -95,8 +95,7 @@ export function helper(p, token, args, options) {
 // global, whether it is set; and of CocoaPods' `Pod::UI`, which is there.
 export function defined(p, token) {
   const responds = token.value === 'respond_to?'
-  const parenthesized = is(p, '(')
-  if (parenthesized) next(p)
+  const parenthesized = accept(p, '(')
   const ui = is(p, 'name', 'Pod') && p.tokens[p.at + 1].type === '::' && p.tokens[p.at + 2].value === 'UI'
   if (!responds && (ui || is(p, 'global'))) {
     const of = next(p)
@@ -112,10 +111,7 @@ export function defined(p, token) {
     // A helper is a private method, which respond_to? has only where told to.
     expect(p, ',')
     expect(p, 'name', 'true')
-  } else if (is(p, '(')) {
-    next(p)
-    expect(p, ')')
-  }
+  } else if (accept(p, '(')) expect(p, ')')
   if (parenthesized) expect(p, ')')
   if (!isHelper(name)) fail(p, `\`${token.value}\` of \`${name}\``, token)
   const has = p.context.reactNative !== undefined && helperOf(p, token, name) !== undefined

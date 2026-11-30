@@ -4,7 +4,7 @@
 import { call, defined, environment, global, helper, isHelper } from './calls.js'
 import { PLATFORMS, SYMBOL } from './json.js'
 import { METHODS, ordered, plus } from './methods.js'
-import { expect, fail, is, next, peek, skipLines, text, truthy, untaken } from './parse.js'
+import { accept, expect, fail, is, next, peek, skipLines, text, truthy, untaken } from './parse.js'
 import { tokenize } from './tokens.js'
 
 export const PROXIES = new Set([...PLATFORMS, 'macos'])
@@ -107,8 +107,7 @@ function named(p, token) {
   if (!isHelper(of.value)) return fail(p, `\`${name}\``, token)
   if (of !== token) p.at += 2
   const args = []
-  const parenthesized = is(p, '(')
-  if (parenthesized) next(p)
+  const parenthesized = accept(p, '(')
   return helper(p, of, args, parenthesized ? pairs(p, ')', args) : new Map())
 }
 
@@ -145,18 +144,14 @@ function postfix(p) {
       // `&.` calls nothing on nil, but its arguments are read all the same.
       const safe = next(p).type === '&.'
       const method = next(p)
-      const parenthesized = is(p, '(')
-      if (parenthesized) next(p)
-      const args = parenthesized ? list(p, ')') : []
+      const args = accept(p, '(') ? list(p, ')') : []
       if (!safe || value !== null) value = METHODS[method.value](p, value, args) ?? fail(p, `\`${method.value}\` of what it is not of, or with what it does not take`, method)
     } else return value
   }
 }
 
 function unary(p) {
-  if (!is(p, '!')) return postfix(p)
-  next(p)
-  return !truthy(unary(p))
+  return accept(p, '!') ? !truthy(unary(p)) : postfix(p)
 }
 
 export function sum(p) {

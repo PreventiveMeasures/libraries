@@ -1,16 +1,15 @@
 // The tokens of a podspec in read.js's form: names, literals, punctuation and the operators of a
 // condition. Anything else of Ruby is refused, with its line.
 
-import { PodError } from '../error.js'
+import { fail as refuse } from './parse.js'
 
 const ESCAPES = { n: '\n', t: '\t', r: '\r', s: ' ', e: '\u001B', 0: '\0', a: '\u0007', b: '\b', f: '\f', v: '\v' }
 const CLOSERS = { '(': ')', '[': ']', '{': '}', '<': '>' }
 const PUNCTUATION = ['=>', '==', '!=', '&&', '&.', '||', '<<', '<=', '>=', '+=', '::', '=', ',', '.', '(', ')', '[', ']', '{', '}', '|', '+', '-', ';', ':', '!', '?', '<', '>']
 const REFUSED = /^(?:===|=~|!~|-=|->|\|\|=|&&=|<<=|<=>|>>)/u
 
-function fail(t, what) {
-  throw new PodError(`line ${t.line}: ${what}, which is not in the form of a podspec that is read without Ruby`, t.where)
-}
+// Refused as the reader refuses, at the line `t` is on.
+const fail = (t, what) => refuse(t, what, t)
 const push = (t, type, value, extra) => t.tokens.push({ type, value, line: t.line, ...extra })
 const lineEnd = (t) => (t.source.indexOf('\n', t.at) === -1 ? t.source.length : t.source.indexOf('\n', t.at))
 

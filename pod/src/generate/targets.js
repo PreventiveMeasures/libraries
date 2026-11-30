@@ -112,13 +112,14 @@ export function analyze(pods, user, config) {
   wire(podTargets)
   const byName = new Map(podTargets.map((target) => [target.name, target]))
   const aggregates = integrated.map((userTarget) => {
+    const where = `targets[${quote(userTarget.name)}]`
     const names = config.targets[userTarget.name]?.pods
-    const roots = names === undefined ? podTargets : names.map((name) => byName.get(name) ?? fail(`takes the pod ${quote(name)}, which the lockfile does not install`, `targets[${quote(userTarget.name)}]`))
+    const roots = names === undefined ? podTargets : names.map((name) => byName.get(name) ?? fail(`takes the pod ${quote(name)}, which the lockfile does not install`, where))
     const taken = new Set(roots.flatMap((target) => [target, ...target.recursiveDependencies]))
     const moduleName = userTarget.label.replace(/^(\d)/u, '_$1').replaceAll(/[^a-zA-Z0-9_]/gu, '_')
     const framework = config.frameworks !== false
     return {
-      label: userTarget.label, userTarget, framework, moduleName,
+      label: userTarget.label, userTarget, where, framework, moduleName,
       podTargets: podTargets.filter((target) => taken.has(target)),
       platform: { name: platformName, target: config.platform.target ?? userTarget.deploymentTarget },
       productName: framework ? `${moduleName}.framework` : `lib${userTarget.label}.a`,

@@ -70,7 +70,7 @@ function checkStaticDependencies(aggregates) {
     ])
     const built = [...new Set(dynamic.flatMap((target) => target.recursiveDependencies))].filter((target) => target.static).map((target) => target.name)
     const found = binaries.length > 0 ? binaries : built
-    if (found.length > 0) throw new PodError(`has transitive dependencies that include statically linked binaries: ${found.join(', ')}`, `targets[${JSON.stringify(aggregate.userTarget.name)}]`)
+    if (found.length > 0) throw new PodError(`has transitive dependencies that include statically linked binaries: ${found.join(', ')}`, aggregate.where)
   }
 }
 
@@ -80,8 +80,7 @@ const EMBEDS = new Set(['application', 'unit_test_bundle', 'ui_test_bundle', 'wa
 // The app's project is not changed, so its phases must already be as CocoaPods would integrate them: none runs a
 // resources or frameworks script that is not written, and each written one runs where CocoaPods adds its phase.
 function checkIntegration(aggregates, files) {
-  for (const { label, userTarget } of aggregates) {
-    const where = `targets[${JSON.stringify(userTarget.name)}]`
+  for (const { label, userTarget, where } of aggregates) {
     const again = 'the project is integrated for other pods than the lockfile has, and has to be integrated again'
     const phased = { resources: userTarget.productType !== 'static_library', frameworks: EMBEDS.has(userTarget.productType) }
     for (const [kind, what] of [['resources', 'resources to copy'], ['frameworks', 'frameworks to embed']]) {

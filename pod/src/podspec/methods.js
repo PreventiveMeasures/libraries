@@ -1,6 +1,7 @@
 // The operators and the few methods of a value that a podspec read without Ruby may use.
 
 import { byBytes, compareVersions } from '../order.js'
+import { strip } from './json.js'
 import { changed, fail, text } from './parse.js'
 
 const isList = Array.isArray
@@ -46,7 +47,7 @@ export const METHODS = {
   'nil?': (p, value, args) => (args.length === 0 ? value === null : undefined),
   'empty?': (p, value, args) => (args.length === 0 && (isText(value) || isList(value) || isHash(value)) ? (value.length ?? value.size) === 0 : undefined),
   'include?': (p, value, args) => (args.length === 1 && (isList(value) || (isText(value) && isText(args[0]))) ? value.includes(args[0]) : undefined),
-  strip: (p, value, args) => (isText(value) && args.length === 0 ? value.replace(/^[\t\n\v\f\r ]+/u, '').replace(/[\t\n\v\f\r \0]+$/u, '') : undefined),
+  strip: (p, value, args) => (isText(value) && args.length === 0 ? strip(value) : undefined),
   sort: (p, value, args) => (isList(value) && value.every(isText) && args.length === 0 ? [...value].sort(byBytes) : undefined),
   compact: (p, value, args) => (isList(value) && args.length === 0 ? value.filter((item) => item !== null) : undefined),
   join: (p, value, args) => (isList(value) && args.length <= 1 && isText(args[0] ?? '') ? joined(p, value, args[0] ?? '') : undefined),

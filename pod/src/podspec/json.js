@@ -30,11 +30,14 @@ export function toMaps(value, refuse) {
   return new Map(Object.entries(value).map(([key, item]) => [key, toMaps(item, refuse)]))
 }
 
+// String#strip, which takes NULs too off the end.
+export const strip = (text) => text.replace(/^[\t\n\v\f\r ]+/u, '').replace(/[\t\n\v\f\r \0]+$/u, '')
+
 // Specification#store_attribute's strip_heredoc and strip of a string.
 function stripped(text) {
   const indents = [...text.matchAll(/^[ \t]*(?=\S)/gmu)].map((match) => match[0]).sort()
   const dedented = indents.length === 0 || indents[0] === '' ? text : text.replaceAll(new RegExp(`^${indents[0]}`, 'gmu'), '')
-  return dedented.replace(/^[\t\n\v\f\r ]+/u, '').replace(/[\t\n\v\f\r \0]+$/u, '')
+  return strip(dedented)
 }
 
 // `s.<writer> = value`, or with `platform`, `s.<platform>.<writer> = value`.

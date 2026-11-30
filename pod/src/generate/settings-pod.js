@@ -69,7 +69,7 @@ export function podSettings(target, targets) {
     dynamicFrameworksToImport: (my) => [
       ...my.vendored.dynamicFrameworks.map(stem),
       ...xcframeworkNames(my.xcframeworks, true, true),
-      ...(target.shouldBuild && target.framework && !target.static ? [target.productBasename] : []),
+      ...(builtDynamic ? [target.productBasename] : []),
       ...frameworksOf(target),
     ],
     frameworksToImport: (my) => uniqueSorted([
