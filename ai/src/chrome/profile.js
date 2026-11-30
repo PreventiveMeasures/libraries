@@ -13,10 +13,8 @@ import { localStateFor } from './model.js'
 // following it.
 const profiles = new Set()
 
-// One directory of our own inside the temp dir, so the sweep reads it rather than everything the
-// machine has put there. Per user, because the temp dir is not always: a shared /tmp takes the mode
-// of whichever account made the root, and every other account gets EACCES inside it. Recomputed per
-// call, so it follows TMPDIR.
+// Our own directory in the temp dir, for the sweep to read alone. Per user, as a shared /tmp would
+// give every other account EACCES in it. Recomputed per call, so it follows TMPDIR.
 const PROFILE_ROOT = `preventive-ai${process.getuid ? `-${process.getuid()}` : ''}`
 const PROFILE_PREFIX = 'chrome-'
 const profileRoot = () => join(tmpdir(), PROFILE_ROOT)
@@ -104,11 +102,9 @@ function removeAllProfiles() {
 // A crash, or a bare `node script.js`, never reaches closeProvider.
 const EXIT_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP']
 
-// Ctrl+C reaches no 'exit' handler on its own: with nothing listening, the default disposition ends
-// the process and 'exit' is never emitted. Listening suppresses that, so the signal is handed back
-// once the profiles are gone -- an application listener then decides, and with none the default ends
-// the process as it always would. Registered only while a profile of ours exists; owning a
-// process's signals past that is not a library's to do.
+// A signal with no listener ends the process without 'exit'. Ours suppresses that, so once the
+// profiles are gone the signal is handed back, to an application's listener or the default. Only
+// while a profile of ours exists.
 function onSignal(signal) {
   removeAllProfiles()
   setExitCleanup(false)
@@ -130,10 +126,9 @@ function setExitCleanup(install) {
   for (const [signal, handler] of signalHandlers) process[method](signal, handler)
 }
 
-// The root, once it is certainly ours. The mode on mkdir only lands when this creates the
-// directory, and the name is predictable: in a shared temp dir another account can get there first,
-// with one it can write to or a symlink pointing at something else of ours. Refused rather than
-// repaired -- it is not ours to chmod, and the profile inside links to a real model store.
+// The root, once it is certainly ours: the name is predictable, and in a shared temp dir another
+// account can get there first, with a writable dir or a symlink. Refused, not chmodded: the profile
+// inside links to a real model store.
 function ourProfileRoot() {
   const root = profileRoot()
   mkdirSync(root, { recursive: true, mode: 0o700 })

@@ -2,14 +2,9 @@ import { assert } from '#assert'
 import { serializeHistory, serializeInvalid } from './cache-history.js'
 import { ensureDir, join, move, moveIfExists, readTextOrNull, removeBestEffort, removeIfExists, writeAtomic } from '#fs'
 
-// Where entries live, which is the caller's to decide and nobody else's: this layer has no idea
-// what the host is, what it calls its cache, or where a deployment wants one. So there is no
-// default and no environment variable read here -- a default would put a run's entries somewhere
-// nobody chose, and every entry the last run wrote would read as a miss.
-//
-// Required, therefore: every path below resolves through cacheDir(), so a caller that forgets gets
-// one clear error at its first cache operation rather than a tree under a directory named
-// `undefined`.
+// Where entries live is the caller's to decide: no default and no environment variable, which would
+// put a run's entries where nobody chose and read every earlier one as a miss. A caller that
+// forgets gets one clear error, not a tree under a directory named `undefined`.
 let root
 
 export function setCacheDir(dir) {
@@ -22,11 +17,8 @@ export function cacheDir() {
   return root
 }
 
-// A few helpers below are exported for cache-scan.js alone -- the entry layout is this file's, and
-// the scans that walk it need to address an entry the same way. They are not on the ai/ surface.
-//
-// Re-exported for the callers and tests that have always imported the history helpers from here;
-// they live in cache-history.js now.
+// Some helpers below are exported for cache-scan.js alone, to address an entry as this file lays it
+// out. The history helpers are re-exported for the callers and tests that import them from here.
 export { dropRequestsAfterFirst, isMaxStringLengthError, stripThinkingSignatures } from './cache-history.js'
 
 let uniqueRerun
@@ -35,13 +27,8 @@ export function setUniqueRerun(key) {
   uniqueRerun = key
 }
 
-// Process-wide tally of model-request cache lookups, counted at the caller's request sites rather
-// than inside getCached -- getCached also serves searches of the cache that are not requests of the
-// run at all (looking for an entry written under a different context, say). A hit is a cached
-// result the caller actually used; an entry rejected by the caller's format checks counts as a miss
-// alongside plain not-in-cache (the run couldn't use it either way). Counters are monotonic for the
-// process lifetime -- consumers snapshot getCacheStats() and diff (see printCacheStats) so
-// multi-input invocations report per-run windows without a reset API.
+// Process-wide tally of the run's cache lookups: a hit is an entry the caller used, a miss is none
+// or one it rejected. Monotonic: a caller diffs two getCacheStats() snapshots for a window.
 const cacheStats = { hits: 0, misses: 0 }
 
 export function recordCacheHit() {
@@ -56,10 +43,9 @@ export function getCacheStats() {
   return { ...cacheStats }
 }
 
-// Web Crypto, which a page has and node:crypto is not. Byte-identical to
-// `createHash('sha256').update(str).digest('hex')`, so every key in every existing cache still
-// resolves -- one byte's difference would orphan all of them. Async only because `subtle.digest` is,
-// which is what makes cacheKey, modelSubdir and resolveCachePaths async too.
+// Web Crypto, which a page has and node:crypto is not: byte-identical to
+// `createHash('sha256').update(str).digest('hex')`, so every existing key still resolves. Async
+// only because `subtle.digest` is.
 const utf8 = new TextEncoder()
 
 async function sha256(data) {
@@ -77,21 +63,15 @@ export function modelDirName(model) {
 
 export async function modelSubdir(type, model, systemPrompt) {
   const safeModel = modelDirName(model)
-  // `.` and `..` clear modelDirName's charset -- dots are legitimate inside a name -- but as a whole
-  // segment they are not a directory, they are a move. `..` would put this run's cache one level
-  // ABOVE the cache root it was given, which for the server means outside the per-token directory
-  // that isolates one caller's cache from another's. `/` is already folded to `-` there, so these
-  // two are the only segments that can traverse.
+  // `.` and `..` pass modelDirName's charset but are moves, not directories: `..` would put the
+  // cache ABOVE its root -- for the server, outside the per-token directory that isolates callers.
   assert(safeModel !== '.' && safeModel !== '..', `Invalid model name: ${model}`)
   const promptHash = (await sha256(systemPrompt)).slice(0, 8)
   return join(safeModel, `${type}-${promptHash}`)
 }
 
-// One-shot migrations for cache-dir layout changes: a type a caller has since renamed, whose
-// entries were written under the old name. The prompt content is unchanged across such a rename, so
-// the hash and the per-entry filenames are identical -- we rename the dir as a whole and let any
-// failure surface. Compatibility data, not a rule about any one caller: a `new -> old` row here is
-// what keeps a rename from orphaning a cache.
+// `new -> old` for a type a caller renamed, so its cache is not orphaned: the prompt, and so the
+// hash and every key, is unchanged, and the directory moves whole, any failure surfacing.
 const TYPE_RENAMES = new Map([
   ['solidity.security', 'solidity'],
 ])
@@ -124,15 +104,9 @@ async function tryRead(path) {
   }
 }
 
-// Cache-key shape used by every model-call site. Accepts the resolved useThink/useEffort values
-// from normalizeThinkEffort() so the cache key reflects exactly what hits the wire -- folding the
-// defaults in at resolution time is what stops a no-effort request and an effort=high one from
-// sharing a slot because one path applied the default later.
-//
-// `bundleId` (optional) is an extra id folded into the key by a caller whose requests vary on
-// something the model message does NOT carry -- a whole workspace reached through tools, say, rather
-// than sent. Only such callers pass it; for everyone else it is undefined and omitted, so their
-// keys (and the returned opts shape) are unchanged by its existence.
+// Cache options from normalizeThinkEffort()'s resolved values, so the key is what hits the wire.
+// `bundleId` is for a caller whose requests vary on what the message does not carry (a workspace
+// reached through tools, say); omitted when undefined, so other keys stay as they were.
 export function buildCacheOpts(type, { model, systemPrompt, useThink, useEffort, bundleId }) {
   const opts = { type, model, systemPrompt, think: useThink, effort: useEffort }
   if (bundleId !== undefined) opts.bundleId = bundleId
@@ -151,14 +125,18 @@ export async function cacheKey(systemPrompt, userContent, { think = false, effor
   return await sha256(JSON.stringify(info))
 }
 
-export async function readCachedJSON(dir, key) {
-  const raw = await tryRead(join(dir, `${key}.json`))
+async function readJSON(path) {
+  const raw = await tryRead(path)
   if (!raw) return null
   try {
     return JSON.parse(raw)
   } catch {
     return null
   }
+}
+
+export async function readCachedJSON(dir, key) {
+  return await readJSON(join(dir, `${key}.json`))
 }
 
 // Resolve `(dir, key)` from a userContent + cacheOpts pair. `subdir` is returned alongside because
@@ -188,24 +166,9 @@ async function readEntry(userContent, opts) {
   return null
 }
 
-// Read the entry for this request, or null.
-//
-// `validate` (optional) does two things at once, because they are the same question. It JUDGES the
-// entry -- an answer that no longer parses, one written under a format since changed, one carrying a
-// hallucinated tool call -- by returning what the caller needs out of it, or anything falsy for an
-// entry this run cannot use. And passing it declares the lookup a REQUEST of the run, which is what
-// gets counted: exactly one hit or miss per call, an unusable entry counting as a miss because the
-// request has to be made either way. A lookup that passes none counts nothing -- getCached also
-// serves searches of what the cache happens to hold, which are nobody's request.
-//
-// Counting here rather than at the call sites is what keeps the two in step: every way a lookup can
-// fail runs through this one return.
-//
-// `userContent` may be a LIST of candidates, tried in order. A request that could be sitting under
-// more than one key -- a prompt whose shape changed, a listing rendered two ways -- is still one
-// request, counted once. The entry that wins says which `userContent` it was found under, and
-// carries `value`, whatever `validate` returned, so the work of judging it is not repeated by the
-// caller.
+// The entry for this request, or null. `validate` judges an entry, returning what the caller needs
+// or falsy, and makes the lookup a REQUEST, counted as one hit or miss. A LIST of `userContent` is
+// candidates tried in order, one request; the winner carries `value`.
 export async function getCached(userContent, opts, { validate } = {}) {
   await runTypeMigrations(opts.type, opts.model, opts.systemPrompt)
   for (const candidate of Array.isArray(userContent) ? userContent : [userContent]) {
@@ -221,15 +184,12 @@ export async function getCached(userContent, opts, { validate } = {}) {
   return null
 }
 
-// Returns the entry's cache key (the on-disk basename), mirroring the `key` getCached stamps on a
-// hit -- so a caller can name the entry it just wrote, so a caller that later scans the cache can
-// recognise its own requests by exact key -- fresh writes as well as hits).
-// `fallback` is the record of why another model gave `result` (setFallback), written beside it; without
-// one, a record from before is stale and goes.
+// Returns the key, as getCached stamps it on a hit, so a later scan can recognise fresh writes too.
+// `fallback` is the record of why another model gave `result` (setFallback), written beside it;
+// without one, a record from before is stale and goes.
 export async function setCache(userContent, result, history, opts, { fallback } = {}) {
-  // Serialise (same slimming + overflow recovery as the partial) before touching disk, so an
-  // unrecoverable overflow throws before we write a dangling `.md` -- preserving the all-or-nothing
-  // behaviour from when the caller stringified the history itself.
+  // Serialised before touching disk, so an overflow that cannot be recovered throws before a
+  // dangling `.md` is written.
   const json = serializeHistory(history)
   const { dir, key } = await resolveCachePaths(userContent, opts)
   await ensureDir(dir)
@@ -246,10 +206,8 @@ export async function setCache(userContent, result, history, opts, { fallback } 
   return key
 }
 
-// Partial cache: the JSON history alone, without a `.md` companion. Written per-turn by
-// long-running chats so an interrupted run can resume from the last completed turn. The final
-// `setCache` writes both `.md` and `.json` and naturally supersedes any partial that lives under
-// the same key -- no separate finalise step needed.
+// A partial: the JSON history without its `.md`, written per turn so an interrupted chat resumes
+// from its last completed turn. setCache's `.md` supersedes it, with no finalise step.
 async function readPartial(dir, key) {
   // A `.md` companion means the cache is final -- defer to getCached.
   if (await tryRead(join(dir, `${key}.md`))) return null
@@ -281,11 +239,8 @@ export async function setPartial(userContent, history, opts) {
   await writeAtomic(join(dir, `${key}.json`), serializeHistory(history))
 }
 
-// Rejected responses land under this suffix and are NEVER read back. The loaders can't reach one by
-// construction (they gate on `<key>.md` / `<key>.json`), but the two directory scanners below have
-// to skip it explicitly -- rehashCache especially, since it renames `<key>.json` to a recomputed key
-// and would otherwise promote a response the run REJECTED into a live entry that every later run
-// serves.
+// Rejected responses, NEVER read back: the loaders gate on `<key>.md` / `<key>.json`, and the scans
+// in cache-scan.js skip every sidecar.
 const INVALID_SUFFIX = '.invalid.json'
 
 // Why another model answered this request instead (`{ retries, reason }`), kept beside its
@@ -309,34 +264,12 @@ export async function setFallback(userContent, opts, record) {
 export async function getFallback(userContent, opts) {
   const { dir, key } = await resolveCachePaths(userContent, opts)
   if (await tryRead(join(dir, `${key}.md`))) return null
-  try {
-    return JSON.parse(await tryRead(join(dir, `${key}${FALLBACK_SUFFIX}`)) ?? 'null')
-  } catch {
-    return null
-  }
+  return await readJSON(join(dir, `${key}${FALLBACK_SUFFIX}`))
 }
 
-// Keep a response the run couldn't use, for a person to read: a truncation that stopped mid-answer,
-// output that didn't parse, a format check the text failed. Purely diagnostic -- "what did the model
-// actually send?" is otherwise unanswerable once the pass has skipped the file, because nothing
-// about a rejected response is written anywhere.
-//
-// One case is deliberately NOT kept: an empty response. There is nothing in it to read, and the run
-// already records those as `censored`. `text` is how that is told apart -- null/undefined means the
-// REQUEST failed (truncation, transport), where the history holds exactly what we want, while an
-// empty string means the model answered with nothing.
-//
-// Overwrites whatever sits at the key: the newest rejection is the one describing this run, and a
-// stale one would be read as evidence for it. setCache deletes it outright -- a valid entry means
-// the key's last word was a good response, and leaving the old failure beside it invites debugging
-// a problem that is already fixed.
-//
-// Diagnostics must never break a run, so a failed write (full disk, a history past V8's string cap)
-// warns and returns instead of throwing into a pass that was already giving up on this file.
-//
-// invalidResponseError below is the same thing for a call site that ends in a throw rather than a
-// return: keep the response, then hand back the Error to raise. A caller that aborts on a bad
-// response needs it -- the response is gone the moment it does.
+// Keep a response the run couldn't use, for a person to read -- not an empty one (`text` ''),
+// recorded as `censored`; a null `text` is a failed REQUEST. Overwrites the last rejection, and a
+// failed write only warns: diagnostics never break a run.
 let announcedInvalid = false
 export async function setInvalid(userContent, history, opts, { reason, text }) {
   if (typeof text === 'string' && text.trim() === '') return
@@ -358,17 +291,15 @@ export async function setInvalid(userContent, history, opts, { reason, text }) {
   }
 }
 
+// setInvalid for a call site that ends in a throw: the response kept, the Error to raise returned.
 export async function invalidResponseError(error, userContent, history, opts) {
   await setInvalid(userContent, history, opts, { reason: error })
   return new Error(error)
 }
 
-// Take the entry at one key out of service without throwing away what it held: the answer goes, and
-// the turn history moves to `.invalid.json`, which nothing reads back and a person still can. For a
-// caller that will not stand behind what it got -- a response that failed its format check, say -- so
-// no later run serves it or resumes onto it. What lands there is the bare history, not the
-// `{ reason, history }` setInvalid writes: a rename costs one syscall whatever the history weighs,
-// and one too big to re-serialise is exactly the kind that gets rejected.
+// Take a key's entry out of service, keeping what it held: the answer goes, and the history moves
+// to `.invalid.json` bare, not in setInvalid's envelope -- a rename costs one syscall whatever it
+// weighs, and one too big to re-serialise is the kind that gets rejected.
 export async function invalidateCacheEntry(userContent, opts) {
   const { dir, key } = await resolveCachePaths(userContent, opts)
   // `.md` first: it is the entry's existence marker, which is why setCache writes it last. Removing

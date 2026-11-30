@@ -1,10 +1,8 @@
 import { canAdaptive, canTaskBudget, needsBetweenToolsNoThink, needsExplicitNoThink } from './models.js'
 import { ANTHROPIC_SYSTEM_CACHE, cachesConversation, chatCompletionsInitialUserMessage, flattenUserContent } from './prompt-cache.js'
 
-// Wire formats the adapters are assembled from, kept out of providers.js so that file stays the
-// provider registry and dispatch surface. The Anthropic Messages format lives here because two
-// adapters build it -- the direct one and a gateway routing an anthropic/* model -- and the
-// truncation contract lives here because every format reports it the same way.
+// Wire formats the adapters are assembled from, so providers.js stays the registry and dispatch:
+// Anthropic Messages, which two adapters build, and the truncation every format reports alike.
 
 // Truncation error shape shared by every adapter: same sentence, differing only in the output-cap
 // field that adapter actually sent. task-budget.js gates its error-mode retry on the shape rather
@@ -12,10 +10,8 @@ import { ANTHROPIC_SYSTEM_CACHE, cachesConversation, chatCompletionsInitialUserM
 const TRUNCATION_PREFIX = 'Response truncated: hit '
 export const truncationError = (maxTokensField) => `${TRUNCATION_PREFIX}${maxTokensField} limit`
 export const isMaxTokensTruncation = (error) => typeof error === 'string' && error.startsWith(TRUNCATION_PREFIX)
-// JSON-parse a model-supplied tool-call args string. A malformed string is a model hallucination,
-// not our bug -- surface it via `argsError` instead of throwing so the caller's retry loop can
-// handle it gracefully. Shared: every adapter that carries tool args as a string parses them this
-// way.
+// A model's tool-call args string, parsed. Malformed JSON is the model's, not a bug, so it comes
+// back as `argsError` for the caller's retry rather than a throw.
 export function parseArgs(raw, name) {
   try { return { args: JSON.parse(raw) } } catch (err) {
     return { argsError: `Tool call ${name}: malformed JSON args (${err.message})` }
@@ -41,7 +37,6 @@ export const anthropicAuthHeader = (key) => ({ 'x-api-key': key, 'anthropic-vers
 export function anthropicShape(modelId) {
   return {
     buildRequestBody(model, maxTokens, systemPrompt, messages, { think = false, effort, tools, taskBudget = false, turn = 0 } = {}) {
-      // System prompt: 1-hour TTL (stable across the run, worth the 2.0x write premium).
       const systemContent = [{ type: 'text', text: systemPrompt, cache_control: ANTHROPIC_SYSTEM_CACHE }]
       const body = { model: modelId(model), max_tokens: maxTokens, system: systemContent, messages: [...messages] }
       if (tools) body.tools = tools
@@ -66,10 +61,8 @@ export function anthropicShape(modelId) {
       } else if (needsBetweenToolsNoThink(model)) {
         body.thinking = { type: 'between_tools' }
       }
-      // task-budgets-2026-03-13 beta, gated by canTaskBudget. `output_config` may already carry an
-      // `effort` from the adaptive-thinking branch above; merge so both can coexist (the docs
-      // example sets them together). The matching `anthropic-beta` header is added separately by
-      // extraHeaders so callers that only build the body (tests) don't need to touch headers.
+      // The task-budgets-2026-03-13 beta, merged into an `output_config` that may carry `effort`
+      // (the docs set the two together). Its `anthropic-beta` header is extraHeaders' to add.
       if (taskBudget) {
         if (!canTaskBudget(model)) throw new Error(`Model ${model} does not support task_budget`)
         body.output_config = { ...body.output_config, task_budget: { type: 'tokens', total: maxTokens } }
@@ -107,19 +100,14 @@ export function anthropicShape(modelId) {
       })
     },
 
-    // Given blocks, mark the one before the last so multiple variants that share everything ahead
-    // of the per-request tail read a single cache entry for it. Same rule, and the same `text`
-    // blocks, the gateway route applies -- see prompt-cache.js.
+    // The same split, in the same `text` blocks, as the gateway's chat route: see prompt-cache.js.
     buildInitialUserMessage: chatCompletionsInitialUserMessage,
   }
 }
 
 
-// Wire-format pieces shared by the OpenAI-style chat-completions backends (OpenRouter, Moonshot).
-// Only the endpoint, the auth header, and the request body differ between them -- response parsing
-// and message threading are identical -- so both adapters spread this in and override just the parts
-// that are genuinely their own. `maxTokensField` names the request field that adapter caps output
-// with, so a truncation message points at a field actually present in the body it sent.
+// The response parsing and threading every chat-completions backend shares, spread into each
+// adapter. `maxTokensField` is the field it caps output with, which a truncation message names.
 export function chatCompletionsBase(maxTokensField) {
   return {
     checkResponse(json) {
@@ -141,10 +129,8 @@ export function chatCompletionsBase(maxTokensField) {
       messages.push(json.choices[0].message, ...toolCalls.map((tc, i) => ({ role: 'tool', tool_call_id: tc.id, content: results[i] })))
     },
 
-    // The initial-message shape for a backend with nothing for us to mark up: Moonshot caches
-    // context automatically, and a local model (ollama, the on-device one) caches nothing across
-    // requests at all. A block split buys nothing there -- concat and let the server do it.
-    // CHAT_COMPLETIONS_SHAPE overrides this for the routes whose vendors read a breakpoint.
+    // One string, for a backend with nothing to mark up: Moonshot caches on its own, a local model
+    // not at all. CHAT_COMPLETIONS_SHAPE overrides it where the vendor reads a breakpoint.
     buildInitialUserMessage(model, userContent) {
       return { role: 'user', content: flattenUserContent(userContent) }
     },

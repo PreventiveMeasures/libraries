@@ -1,55 +1,30 @@
-// Reasoning ladders a model row can point `efforts` at. Named by their top rung, since the levels
-// below it come along: OpenAI gates the high end per model -- `max` is gpt-5.6 and gpt-6, `xhigh`
-// reaches back through 5.5, 5.4 and 5.3-codex.
-//
-// A ladder is the model's, not the route's. OpenRouter lists `max` for gpt-6-astra just as OpenAI
-// does, and the openai adapter and a gateway both send openai/ rows to the Responses API, so no
-// route here narrows a model's ladder.
-//
-// 'manual' is deliberately absent from both: it is Anthropic's fixed-budget marker rather than a
-// wire value any other provider accepts, and even there only a model that still takes
-// `budget_tokens` has a form for it. A row with no `efforts` takes EFFORTS_THROUGH_MAX, so
-// `manual` is offered only where a row names it, and rejected up front everywhere else instead of
-// failing on the wire. A row that thinks but takes no level at all names an empty `efforts`.
+// Ladders a row's `efforts` can name, by top rung. OpenAI gates the high end per model, never per
+// route: `max` is gpt-5.6 and gpt-6, `xhigh` reaches back through 5.5, 5.4 and 5.3-codex. Neither
+// has `manual`, Anthropic's fixed-budget marker, so only a row naming it offers it.
 export const EFFORTS_THROUGH_MAX = ['low', 'medium', 'high', 'xhigh', 'max']
 const EFFORTS_THROUGH_XHIGH = ['low', 'medium', 'high', 'xhigh']
 
-// Long-context tiers a row can point `longContext` at. A request whose prompt -- fresh input plus
-// every cache leg, since OpenAI's input count takes in the cached tokens too -- runs past `above`
-// tokens is billed at `input` times the row's input and cache rates and `output` times its output
-// rate, on the WHOLE request rather than only the tokens past the line. A row with no
-// `longContext` bills every request at its base rates.
-//
-// OpenAI's is one tier across every model that has one: 2x and 1.5x past 272K, on gpt-6.2-astra
-// and -sol, the gpt-6 trio and gpt-6-cyber, gpt-6.1-sol and -terra, the gpt-5.6 trio, gpt-5.5 and
-// gpt-5.4, and every -pro row of those. The minis, nano and codex have none, nor gpt-5.6-cyber,
-// whose input stops at 272K.
-//
-// Of the Anthropic rows only haiku-5.5 takes one, inline: its two rate cards are 5x apart on every
-// leg past a 100K prompt. For the rest that is the published price rather than a gap: Opus, Sonnet
-// and Fable from 4.6 on bill the full 1M window at standard rates, and every older row here either
-// has a 200k window, with nothing past it to charge more for, or has been retired from the
-// first-party API.
+// Long-context tiers: a prompt -- fresh input plus every cache leg -- past `above` bills the WHOLE
+// request at `input` times the row's input and cache rates and `output` times its output rate.
+// OpenAI has one; the minis, nano, codex and gpt-5.6-cyber, its input capped at 272K, have none.
 const OPENAI_LONG_CONTEXT = { above: 272_000, input: 2, output: 1.5 }
 
 // xAI's doubles every leg once a prompt REACHES 200K, on grok-4.7, 4.6 and 4.5. A tier starts past
 // `above`, so the line sits one token short of it.
 const XAI_LONG_CONTEXT = { above: 199_999, input: 2, output: 2 }
 
-// Server-side compaction (`context_management`), on the rows OpenAI documents it for: GPT-6
-// "supports the existing API capabilities available with GPT-5.6, including ... compaction", and
-// the compaction guide's own example runs on gpt-5.3-codex. `inputCap` is the row's documented
-// maximum input, its context window less its 128K of output, which is what a session has to be
-// compacted short of. Other rows go without: nothing says whether a model that has no compaction
-// ignores the field or 400s on it.
+// Server-side compaction (`context_management`), on the rows OpenAI documents it for: GPT-6 has
+// GPT-5.6's, and the guide's example runs on gpt-5.3-codex; others may ignore it or 400. `inputCap`
+// is the documented maximum input, the context window less its 128K of output.
 const OPENAI_COMPACTION = { inputCap: 922_000 }
 const OPENAI_COMPACTION_400K = { inputCap: 272_000 }
 
-// Prices in dollars per million tokens. The main list is every paid model OpenRouter serves, plus the
-// `vendorOnly` rows that only their maker's own API reaches; OpenRouter's free endpoints have a list
-// of their own, and the local models run on this machine. Within each vendor, rows run in the order
-// a picker should offer them: the current models first, in the order the vendor's own lineup shows
-// them, then the outdated ones, even below a smaller current model.
+// A model, and the `-pro` row OpenRouter serves as reasoning.mode=pro on it, with no off switch.
+const withPro = (id, row) => [[id, row], [`${id}-pro`, { ...row, noThink: 'unsupported', wireModel: id, reasoningMode: 'pro' }]]
+
+// Prices in dollars per million tokens: every paid model OpenRouter serves, plus the `vendorOnly`
+// rows only their maker's API reaches. Per vendor, rows run in a picker's order: current models as
+// the vendor's lineup shows them, then outdated ones, even below a smaller current one.
 export const MAIN_MODELS = [
   // Thinking is always on: `disabled` and a manual `budget_tokens` both 400. Cache reads are 0.05x
   // input rather than the usual 0.10x, so the row names them.
@@ -57,6 +32,8 @@ export const MAIN_MODELS = [
   ['anthropic/claude-fable-5.2', { input: 8, output: 40, cacheReadPrice: 0.2, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported' }],
   ['anthropic/claude-mythos-5.2', { input: 8, output: 40, cacheReadPrice: 0.2, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported', vendorOnly: true }],
   ['anthropic/claude-sonnet-5.5', { input: 2, output: 10, cacheReadPrice: 0.1, maxTokens: 128_000, canThink: 'adaptive', noThink: 'between_tools' }],
+  // The one Anthropic tier: Opus, Sonnet and Fable from 4.6 on bill the full 1M window at standard
+  // rates, and the older rows have a 200K window or are retired from the first-party API.
   ['anthropic/claude-haiku-5.5', { input: 0.1, output: 0.5, longContext: { above: 100_000, input: 5, output: 5 }, maxTokens: 128_000, canThink: 'adaptive', noThink: 'explicit' }],
   ['anthropic/claude-fable-5.1', { input: 10, output: 50, cacheReadPrice: 0.25, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported' }],
   ['anthropic/claude-mythos-5.1', { input: 10, output: 50, cacheReadPrice: 0.25, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported', vendorOnly: true }],
@@ -71,35 +48,23 @@ export const MAIN_MODELS = [
   ['anthropic/claude-opus-4.5', { input: 5, output: 25, maxTokens: 64 * 1024 }],
   ['anthropic/claude-sonnet-4.5', { input: 3, output: 15, maxTokens: 64 * 1024 }],
   ['anthropic/claude-haiku-4.5', { input: 1, output: 5, maxTokens: 64_000 }],
-  // Two unrelated things wear `-pro` here. A row carrying wireModel is an OPENROUTER ALIAS for
-  // reasoning.mode=pro on the model it names: same weights, same rate, more tokens spent. A row
-  // without one -- gpt-5.5-pro, gpt-5.4-pro -- is an OPENAI MODEL NAME, priced six times its namesake
-  // because it is a different model. Adding a new `-pro` means deciding which, and the rate says
-  // it: same as its base, or not.
-  ['openai/gpt-6.2-astra', { input: 8, output: 40, cacheReadPrice: 0.4, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }],
-  ['openai/gpt-6.2-astra-pro', { input: 8, output: 40, cacheReadPrice: 0.4, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, compaction: OPENAI_COMPACTION, wireModel: 'openai/gpt-6.2-astra', reasoningMode: 'pro' }],
-  ['openai/gpt-6.2-sol', { input: 2, output: 10, cacheReadPrice: 0.1, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }],
-  ['openai/gpt-6.2-sol-pro', { input: 2, output: 10, cacheReadPrice: 0.1, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, compaction: OPENAI_COMPACTION, wireModel: 'openai/gpt-6.2-sol', reasoningMode: 'pro' }],
-  ['openai/gpt-6.1-terra', { input: 1, output: 5, cacheReadPrice: 0.05, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'explicit', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }],
-  ['openai/gpt-6.1-terra-pro', { input: 1, output: 5, cacheReadPrice: 0.05, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, compaction: OPENAI_COMPACTION, wireModel: 'openai/gpt-6.1-terra', reasoningMode: 'pro' }],
-  ['openai/gpt-6-luna', { input: 0.1, output: 0.5, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'explicit', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }],
-  ['openai/gpt-6-luna-pro', { input: 0.1, output: 0.5, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, compaction: OPENAI_COMPACTION, wireModel: 'openai/gpt-6-luna', reasoningMode: 'pro' }],
+  // Two unrelated things wear `-pro`. withPro's is OpenRouter's alias for a mode: same weights,
+  // same rate, more tokens spent. gpt-5.5-pro and gpt-5.4-pro are OPENAI MODEL NAMES, priced six
+  // times their namesakes as other models. A new `-pro` is one or the other; the rate says which.
+  ...withPro('openai/gpt-6.2-astra', { input: 8, output: 40, cacheReadPrice: 0.4, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }),
+  ...withPro('openai/gpt-6.2-sol', { input: 2, output: 10, cacheReadPrice: 0.1, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }),
+  ...withPro('openai/gpt-6.1-terra', { input: 1, output: 5, cacheReadPrice: 0.05, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'explicit', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }),
+  ...withPro('openai/gpt-6-luna', { input: 0.1, output: 0.5, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'explicit', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }),
   ['openai/gpt-6-cyber', { input: 20, output: 100, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, vendorOnly: true }],
-  ['openai/gpt-6-astra', { input: 10, output: 50, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }],
-  ['openai/gpt-6-astra-pro', { input: 10, output: 50, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, compaction: OPENAI_COMPACTION, wireModel: 'openai/gpt-6-astra', reasoningMode: 'pro' }],
-  ['openai/gpt-6.1-sol', { input: 2, output: 10, cacheReadPrice: 0.1, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }],
-  ['openai/gpt-6.1-sol-pro', { input: 2, output: 10, cacheReadPrice: 0.1, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, compaction: OPENAI_COMPACTION, wireModel: 'openai/gpt-6.1-sol', reasoningMode: 'pro' }],
-  ['openai/gpt-6-sol', { input: 2, output: 10, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'explicit', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }],
-  ['openai/gpt-6-sol-pro', { input: 2, output: 10, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, compaction: OPENAI_COMPACTION, wireModel: 'openai/gpt-6-sol', reasoningMode: 'pro' }],
+  ...withPro('openai/gpt-6-astra', { input: 10, output: 50, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }),
+  ...withPro('openai/gpt-6.1-sol', { input: 2, output: 10, cacheReadPrice: 0.1, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }),
+  ...withPro('openai/gpt-6-sol', { input: 2, output: 10, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'explicit', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }),
   // 4 / 20 is Sol's PROMOTIONAL rate, which OpenAI's pricing page publishes as its table price and
   // says holds until 2026-11-30 -- the one promotion in the openai rows. Recheck after that date:
   // the rate it reverts to is not published, so a lapse cannot be priced in advance.
-  ['openai/gpt-5.6-sol', { input: 4, output: 20, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'explicit', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }],
-  ['openai/gpt-5.6-sol-pro', { input: 4, output: 20, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, compaction: OPENAI_COMPACTION, wireModel: 'openai/gpt-5.6-sol', reasoningMode: 'pro' }],
-  ['openai/gpt-5.6-terra', { input: 2, output: 12, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'explicit', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }],
-  ['openai/gpt-5.6-terra-pro', { input: 2, output: 12, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, compaction: OPENAI_COMPACTION, wireModel: 'openai/gpt-5.6-terra', reasoningMode: 'pro' }],
-  ['openai/gpt-5.6-luna', { input: 0.2, output: 1.2, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'explicit', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }],
-  ['openai/gpt-5.6-luna-pro', { input: 0.2, output: 1.2, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, compaction: OPENAI_COMPACTION, wireModel: 'openai/gpt-5.6-luna', reasoningMode: 'pro' }],
+  ...withPro('openai/gpt-5.6-sol', { input: 4, output: 20, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'explicit', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }),
+  ...withPro('openai/gpt-5.6-terra', { input: 2, output: 12, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'explicit', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }),
+  ...withPro('openai/gpt-5.6-luna', { input: 0.2, output: 1.2, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'explicit', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }),
   ['openai/gpt-5.6-cyber', { input: 12.5, output: 75, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, vendorOnly: true }],
   // From gpt-5.5 down to gpt-4o-mini, OpenAI bills a cache write as ordinary input -- the 1.25x
   // write arrived with GPT-5.6 -- so each of these rows names its input rate as `cacheWritePrice`.

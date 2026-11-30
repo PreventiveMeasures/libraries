@@ -5,10 +5,8 @@ const DEFAULT_MAX_TOKENS = 64 * 1024
 
 const MODELS = new Map([...MAIN_MODELS, ...LOCAL_MODELS, ...FREE_MODELS])
 
-// The names the price table knows, in its own order: the main list, the local models, then the free
-// endpoints. Not a closed set -- `--model` takes any string, and an unknown one simply costs nothing
-// the table can price -- so this is what to OFFER, never what to allow. The server's console builds
-// its model suggestions from it.
+// The names the price table knows, in its order: what to OFFER (the server's console suggests from
+// it), never what to allow -- `--model` takes any string, and an unknown one simply has no price.
 export const KNOWN_MODELS = [...MODELS.keys()]
 
 const LISTING_PROVIDERS = ['anthropic', 'openai', 'openrouter', 'ollama', 'chrome', 'moonshot']
@@ -16,15 +14,9 @@ const LISTING_PROVIDERS = ['anthropic', 'openai', 'openrouter', 'ollama', 'chrom
 // The providers that make the models they serve, and the namespace those models carry.
 const OWN_NAMESPACE = { anthropic: 'anthropic/', openai: 'openai/', moonshot: 'moonshotai/' }
 
-// The models a provider serves, each with the effort levels it takes there; every model when no
-// provider is named. OpenRouter serves the main list bar the rows only their vendor reaches, and
-// Anthropic, OpenAI and Moonshot its rows under their own namespace, bar the few only OpenRouter
-// still reaches. Ollama serves the rows its tag table maps, in that table's order, and Chrome its
-// on-device ones, found by the lookup its adapter makes. `manual` is Anthropic's alone, so no other
-// provider lists it.
-//
-// `free` works the way validateModel's does: the free endpoints with it, which are OpenRouter's, and
-// everything else without, so a listing is exactly what that mode accepts.
+// The models a provider serves, every model when none is named: OpenRouter the main list bar the
+// `vendorOnly` rows, a maker its own namespace bar `openRouterOnly`, Ollama its tag table's, Chrome
+// its on-device rows. `free` means OpenRouter's free rows, as in validateModel.
 function servedRows(provider, free) {
   if (free) return provider === undefined || provider === 'openrouter' ? FREE_MODELS : []
   const rows = [...MAIN_MODELS, ...LOCAL_MODELS]
@@ -53,16 +45,9 @@ const BLOCKED = new Set([
   'anthropic/claude-opus-4',
 ])
 
-// Provider-side aliases that route to a concrete model. `gpt-5.6` is OpenAI's documented alias for
-// gpt-5.6-sol; it's deliberately NOT a registry row so it can't accrue its own cache dir / price
-// entry. Resolve it at the input boundary instead, so one run's cache, request, and cost all key
-// off the tier it points at rather than splitting across alias and target.
-//
-// Bare `kimi-k3` and `kimi-k3.1-pro` get the same treatment for a different reason: each is the id
-// Moonshot's own docs use -- and the one the adapter puts on the wire -- so operators reach for it,
-// but unresolved it matches no registry row. Every lookup would then quietly take its default: canThink false (so
-// thinking switches OFF on a model that always reasons and bills for it), a 64k output cap instead
-// of 131k, no price, and a cache dir that never shares with the namespaced id.
+// Ids resolved at the input boundary, so a run's cache, request and cost key off one row. `gpt-5.6`
+// is OpenAI's alias for gpt-5.6-sol, kept off the table to have no cache dir or price of its own;
+// bare kimi ids are Moonshot's, which unresolved take every default (no thinking, 64k).
 const MODEL_ALIASES = new Map([
   ['openai/gpt-5.6', 'openai/gpt-5.6-sol'],
   ['kimi-k3', 'moonshotai/kimi-k3'],
@@ -73,18 +58,12 @@ export function resolveModel(model) {
   return MODEL_ALIASES.get(model) ?? model
 }
 
-// Whether the registry recognises the id at all (aliases resolved first, so the bare `kimi-k3`
-// counts). Every other lookup in this module answers for an id it has never seen with a silent
-// default -- canThink false, no narrowed effort ladder, the fallback output cap, a null cost -- and
-// that tolerance is deliberate: a model the table doesn't carry still routes through OpenRouter or
-// a gateway and works. What it costs is that a typo'd id is indistinguishable from a real model
-// that simply cannot reason, so every caller about to report a capability as missing asks this
-// first and blames the id instead.
-//
-// Wider than KNOWN_MODELS, deliberately. That list is the table's rows and nothing else, because it
-// is what to OFFER; this also recognises a BLOCKED id, because validateModel already turns those
-// away by name ("use claude-opus-4.5 or newer") and calling one unrecognised would replace that
-// with an invitation to check spelling that is already correct.
+// The row an id names, aliases resolved.
+const rowFor = (model) => MODELS.get(resolveModel(model))
+
+// Whether the registry knows the id. Every other lookup gives an unknown one a default -- it still
+// routes through OpenRouter or a gateway -- so a typo reads as a model that cannot reason, and a
+// caller blames the id when this says no. A BLOCKED id counts: validateModel refuses it by name.
 export function isRecognizedModel(model) {
   const id = resolveModel(model)
   return MODELS.has(id) || BLOCKED.has(id)
@@ -112,10 +91,8 @@ export function getMaxTokens(model) {
   return MODELS.get(model)?.maxTokens ?? DEFAULT_MAX_TOKENS
 }
 
-// canThink entries -- a row thinks unless it says otherwise, and an id with no row does not:
-//   (absent)    -- supports extended thinking ({ type: 'enabled', budget_tokens })
-//   'adaptive'  -- supports adaptive thinking ({ type: 'adaptive' })
-//   false       -- cannot think
+// A row's `canThink`: absent for extended thinking ({ type: 'enabled', budget_tokens }), 'adaptive'
+// for adaptive thinking ({ type: 'adaptive' }), false for none. An id with no row does not think.
 export function canThink(model) {
   const row = MODELS.get(model)
   return row !== undefined && row.canThink !== false
@@ -125,49 +102,30 @@ export function canAdaptive(model) {
   return MODELS.get(model)?.canThink === 'adaptive'
 }
 
-// `noThink` -- how a think=false request turns thinking off. One field with four states rather than
-// a set of booleans, so a row can't claim a contradictory pair:
-//
-//   (absent)        omit the field; that already means no thinking.
-//   'explicit'      omitting leaves thinking ON, so the off switch is sent:
-//                   `{ type: 'disabled' }` on the Messages API (accepted at
-//                   effort <= high, which the no-think path satisfies by
-//                   never sending an effort at all), `effort: 'none'` on
-//                   Responses, `reasoning: { enabled: false }` through
-//                   OpenRouter. A gateway's chat route has no common
-//                   spelling for it and sends nothing.
-//   'between_tools' as 'explicit' on the Messages API, except that the
-//                   disabled form 400s and `{ type: 'between_tools' }`, the
-//                   lowest setting, is the switch: no extended thinking,
-//                   under the same effort limit (sonnet 5.5). OpenRouter
-//                   marks the model reasoning-mandatory, so the chat routes
-//                   send nothing and it thinks there anyway.
-//   'unsupported'   no opt-out exists -- either the disabled form 400s at
-//                   any effort (the fable 5 family) or the API has no off
-//                   switch at all (kimi-k3, the gpt-6 astra rows, which
-//                   reject `reasoning_effort: 'none'` and floor at `low`,
-//                   and every model OpenRouter marks reasoning-mandatory).
-//                   Omitting is the only legal request, even though thinking
-//                   stays on.
+// `noThink`: how a think=false request turns thinking off, one field so no row claims a
+// contradictory pair. Absent: omitting means off. 'explicit': omitting leaves thinking ON, so the
+// off switch is sent (Messages' `disabled`, Responses' `none`, OpenRouter's `enabled: false`).
 export function needsExplicitNoThink(model) {
   return MODELS.get(model)?.noThink === 'explicit'
 }
 
+// 'between_tools' (sonnet 5.5): the disabled form 400s, and `{ type: 'between_tools' }`, the lowest
+// setting, is the Messages API's switch. OpenRouter marks it reasoning-mandatory, so a chat route
+// sends nothing.
 export function needsBetweenToolsNoThink(model) {
   return MODELS.get(model)?.noThink === 'between_tools'
 }
 
+// 'unsupported': no off switch -- the disabled form 400s at any effort (the fable 5 family), or the
+// API has none (kimi-k3, the gpt-6 astra rows, every model OpenRouter marks reasoning-mandatory).
+// Omitting is the only legal request, though thinking stays on.
 export function canDisableThink(model) {
   return MODELS.get(model)?.noThink !== 'unsupported'
 }
 
-// Anthropic `task-budgets-2026-03-13` beta gate: the models that accept the beta header + the
-// `output_config.task_budget` body field. Callers gate on this before flipping the option on
-// per-request so a global `--task-budget=always` against a mixed-model run silently no-ops on
-// unsupported passes instead of 400ing the API.
-//
-// Exported because a caller's --help text renders it -- one set to read, rather than prose about
-// the membership that has to be kept in step with this table.
+// The models that take Anthropic's `task-budgets-2026-03-13` beta, its header and
+// `output_config.task_budget`. Callers gate on it, so `--task-budget=always` no-ops rather than
+// 400s on a mixed-model run. Exported for a caller's --help to render.
 export const TASK_BUDGET_MODELS = new Set([
   'anthropic/claude-opus-5.5',
   'anthropic/claude-fable-5.2',
@@ -194,44 +152,24 @@ export const TASK_BUDGET_MODES = ['never', 'always', 'error']
 // the server's request validation read one array instead of mirroring a literal that can drift.
 export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max', 'manual']
 
-// The levels a model's reasoning knob takes: the row's own `efforts`, or EFFORTS_THROUGH_MAX for a
-// row that names none. Empty for a row that thinks with no knob at all. Undefined only for an id
-// the registry doesn't carry, which is left to the provider. Keyed by model rather than by provider
-// because the narrowing is the model's: K3 is reachable through Moonshot direct and through any
-// OpenAI-compatible gateway as moonshotai/kimi-k3, and takes the same three levels either way.
-//
-// Aliases resolve first, so the bare `kimi-k3` a caller may pass narrows the same as the namespaced
-// id. Tolerates a non-string so the server can check effort before it has validated the model
-// field's type.
+// The levels a model's reasoning knob takes: the row's `efforts`, else EFFORTS_THROUGH_MAX; empty
+// for a row with no knob, undefined for an id with no row. Keyed by model, not route: K3 takes the
+// same three via Moonshot or a gateway. Tolerates a non-string: the server checks effort first.
 export function effortsFor(model) {
-  const row = MODELS.get(resolveModel(model))
+  const row = rowFor(model)
   return row && (row.efforts ?? EFFORTS_THROUGH_MAX)
 }
 
-// `wireModel` / `reasoningMode` -- a row the direct API serves as a MODE on another model rather
-// than as a model of its own. Astra Pro is astra run with `reasoning.mode: 'pro'`; the two
-// spellings are the same thing, so which one a route needs depends on how it names models:
-//
-//   Responses (the openai adapter)  resolves the id to a bare name the API
-//                                   must know, and `reasoning.mode` exists
-//                                   only here -- so it sends the BASE model
-//                                   plus the mode.
-//   chat completions (openrouter,   pass the registry id through untouched,
-//   a gateway)                      where it is OpenRouter's own slug or the
-//                                   operator's routing key. Chat Completions
-//                                   has no `reasoning.mode` at all, so the
-//                                   slug is the only way to ask for pro.
-//
-// Separate rows rather than an alias, deliberately: the two produce different answers, so they want
-// separate cache dirs (modelSubdir keys off the raw id) even though they share a price and a token
-// rate.
+// A row the direct API serves as a MODE of another: astra pro is astra, `reasoning.mode: 'pro'`.
+// Responses sends the base plus the mode; chat completions has no mode, so OpenRouter and a gateway
+// send the slug. A row, not an alias: its answers differ, so its cache dir must too.
 export function wireModelFor(model) {
-  return MODELS.get(resolveModel(model))?.wireModel ?? model
+  return rowFor(model)?.wireModel ?? model
 }
 
 // Undefined for every hosted row, which is what tells the adapter a model is not one of Chrome's.
 export function baseModelFor(model) {
-  return MODELS.get(resolveModel(model))?.baseModel
+  return rowFor(model)?.baseModel
 }
 
 // Keyed by base model rather than registry id, so the adapter can look one up from what it already
@@ -252,20 +190,9 @@ export function componentFor(baseModel) {
   return BY_BASE_MODEL.get(baseModel)?.component
 }
 
-// Which local build answers a row on Ollama. Separate from the model table because it is Ollama's
-// naming, not the model's: a hosted row and a local one are the same model, and only the tag
-// differs.
-//
-// A bare id is the hosted model, so on Ollama it maps to the build closest to what the hosted route
-// actually runs -- which is not the same answer per family. Gemma-4 is served bf16, so a bare gemma
-// id takes bf16 and the two match. Every qwen endpoint that names a quantization serves fp8, and no
-// GGUF build is fp8 -- q8_0 is int8 with a scale per block, the same width in a different number
-// system -- so a bare qwen id takes q8_0 as the closest thing that runs anywhere, and is near rather
-// than equal to its hosted route. Every other build is its own id, since a 4-bit answer is not an
-// 8-bit one and a run should not have to guess which it got.
-//
-// Tag names are Ollama's own and not always literal -- several `-bf16` tags hold F16. Ours follow
-// the tag, since the tag is what gets pulled.
+// Ollama's tag for a row, kept apart as the naming is Ollama's (some `-bf16` tags hold F16). A bare
+// id takes the build nearest its hosted route: bf16 for gemma, served so; q8_0 for qwen, served at
+// fp8, which no GGUF is. Other builds are ids of their own: a 4-bit answer is not an 8-bit one.
 const OLLAMA_TAGS = new Map([
   ['google/gemma-4-31b-it', 'gemma4:31b-it-bf16'], // 63GB
   ['google/gemma-4-31b-it-q8_0', 'gemma4:31b-it-q8_0'], // 34GB
@@ -317,15 +244,9 @@ export function ollamaTagFor(model) {
   return entry && namesOf(entry)[0]
 }
 
-// Every name for a row's build, most-canonical first: the tag its id claims, then any that ARE that
-// tag. A `-mtp-` twin is the same weights with speculative decoding switched on; a shorter tag is
-// the same manifest under the name most people actually pull, since `ollama pull gemma4:e4b` leaves
-// nothing named gemma4:e4b-it-q4_K_M on the machine. Listing them together is the claim that they
-// answer alike, which is what lets them share one id and one cache entry.
-//
-// `:latest` is deliberately absent everywhere. Every tag here can be re-pointed at a new build, but
-// that one is re-pointed across model SIZES -- gemma4:latest is e4b today -- so trusting it would
-// eventually serve a different model rather than a different build.
+// Every name for a row's build, the id's own tag first: a `-mtp-` twin is the same weights decoding
+// speculatively, a short tag the same manifest as `ollama pull` names it, so they share an id and a
+// cache entry. Never `:latest`, re-pointed across model SIZES (gemma4:latest is e4b today).
 const BY_TAG = new Map([...OLLAMA_TAGS.values()].map((names) => [namesOf(names)[0], namesOf(names)]))
 
 export function ollamaEquivalents(tag) {
@@ -337,19 +258,14 @@ export function ollamaModels() {
 }
 
 export function reasoningModeFor(model) {
-  return MODELS.get(resolveModel(model))?.reasoningMode
+  return rowFor(model)?.reasoningMode
 }
 
-// The `compact_threshold` a tool session on this row sends -- rendered tokens, past which OpenAI
-// replaces the conversation so far with a compaction item -- or undefined for a row with no
-// documented compaction.
-//
-// The input cap less this request's `max_output_tokens`: a turn that starts under the threshold can
-// write all of its output and still send the next request, where the cap is checked whether or not
-// compaction has run. Never under half the cap, which a request asking for most of it as output
-// would otherwise drive the threshold down to, or past zero.
+// The `compact_threshold` a tool session on this row sends, undefined for a row without compaction:
+// the input cap less this request's output, so a turn under it can write all its output and still
+// send the next, as the cap is checked whether or not compaction ran. Never under half the cap.
 export function compactThresholdFor(model, maxOutput = getMaxTokens(resolveModel(model))) {
-  const compaction = MODELS.get(resolveModel(model))?.compaction
+  const compaction = rowFor(model)?.compaction
   if (!compaction) return undefined
   return Math.max(Math.floor(compaction.inputCap / 2), compaction.inputCap - maxOutput)
 }
@@ -358,39 +274,28 @@ export function compactThresholdFor(model, maxOutput = getMaxTokens(resolveModel
 // than namespace-wide, so it lives on the row like `efforts` does: the field arrived with gpt-5.6,
 // and every earlier model rejects a request carrying it with a 400 rather than ignoring it.
 export function readsCacheBreakpoint(model) {
-  return Boolean(MODELS.get(resolveModel(model))?.cacheBreakpoint)
+  return Boolean(rowFor(model)?.cacheBreakpoint)
 }
 
-// Whether the model exposes an effort knob. All thinking-capable models EXCEPT non-adaptive
-// Anthropic -- that branch takes a fixed budget_tokens instead of an effort string, so passing
-// 'high' / 'low' / etc. there is meaningless -- and a row naming an empty `efforts`, which thinks
-// but has no level to set. Adaptive Anthropic, OpenAI Responses, OpenRouter, Google, etc. all read
-// effort verbatim.
+// Whether the model has an effort knob: every thinking model but a non-adaptive Anthropic one,
+// which takes a fixed budget_tokens instead, and a row naming an empty `efforts`.
 export function canEffort(model) {
   if (!canThink(model)) return false
   if (model.startsWith('anthropic/') && !canAdaptive(model)) return false
   return MODELS.get(model).efforts?.length !== 0
 }
 
-// Resolve the actual think/effort values that will hit the wire for a given model + user request.
-// Folding the defaults in here means every cache key reflects the request shape -- a no-effort run
-// and an effort=high run can't accidentally share a slot just because one path applied the default
-// later than the other.
+// The think/effort that will hit the wire. The defaults are folded in here so every cache key
+// reflects the request shape: a no-effort run and an effort=high one cannot share a slot.
 export function normalizeThinkEffort(model, think, effort) {
   const useThink = Boolean(think) && canThink(model)
   const useEffort = useThink && canEffort(model) ? (effort ?? 'high') : undefined
   return { useThink, useEffort }
 }
 
-// normalizeThinkEffort for a request that is about to go out: same resolution, but a model that
-// dropped what the caller asked for is an error here rather than a silent downgrade. Every request
-// path takes this one, so a single wording serves them all.
-//
-// The unknown-model branch is why that wording is worth centralising: for an id with no row,
-// normalizeThinkEffort drops think and effort exactly as it does for a registered model that
-// genuinely cannot reason, so without it a mistyped --model surfaces as
-// `--effort is not supported by model or --think is not enabled` -- a sentence that sends you
-// reading a model's capabilities instead of the id you typed.
+// normalizeThinkEffort for a request about to go out: what the model drops is an error, not a
+// silent downgrade. An id with no row drops both, like a model that cannot reason, so it is named
+// unknown rather than send the caller to read capabilities instead of the id they typed.
 export function resolveThinkEffort(model, think, effort) {
   const { useThink, useEffort } = normalizeThinkEffort(model, think, effort)
   const known = isRecognizedModel(model)
@@ -421,17 +326,9 @@ export function addUsage(total, usage) {
   for (const field of USAGE_FIELDS) total[field] += usage[field]
 }
 
-// Anthropic prompt-cache multipliers on base input price:
-//   read:        0.10x
-//   write 5m:    1.25x
-//   write 1h:    2.00x
-// The read multiplier is not universal -- a row can name a flat `cacheReadPrice` in dollars per Mtok
-// instead -- and nor is the 5m write's: a row can name a flat `cacheWritePrice` for that leg.
-//
-// Prices ONE request. The long-context tier is chosen from the prompt `usage` itself carries, so
-// handed a sum of several requests it would read their combined prompt as one long one and bill
-// every token at the tier. A caller holding a sum prices each request as it lands instead, which
-// is what normalizeUsage does when given the model.
+// Anthropic's cache multipliers on base input: read 0.10x, 5m write 1.25x, 1h write 2.00x; a row's
+// flat `cacheReadPrice` / `cacheWritePrice` (per Mtok) replaces the read / 5m rate. Prices ONE
+// request: the tier reads the prompt, and a sum's is every request's (normalizeUsage prices each).
 export function calculateCost(model, usage) {
   const prices = MODELS.get(model)
   if (!prices) return null

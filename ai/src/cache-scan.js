@@ -4,10 +4,9 @@ import { FALLBACK_SUFFIX, cacheDir, cacheKey, isSidecar, modelDirName, modelSubd
 import { join, move, moveIfExists, readDirOrEmpty, readText } from '#fs'
 import { canAdaptive } from './models.js'
 
-// The two scans that walk what a cache has accumulated, rather than addressing one entry: listing a
-// config's entries, and recomputing every key after the way keys are built has changed. Split from
-// cache.js, which owns the entry layout and the read/write paths, because these read the STORED
-// REQUEST back -- a different problem, with the provider shapes in it.
+// The two scans over what a cache has accumulated: listing a config's entries, and recomputing
+// every key after the way keys are built changed. Apart from cache.js, as these read the STORED
+// REQUEST back, with the provider shapes in it.
 
 // The request type back out of a subdirectory name. The prompt hash is a fixed 8 hex chars, so the
 // type is everything before the last dash -- dashes inside a type (`null-low`) survive. A name
@@ -45,12 +44,9 @@ function anthropicRequestKey(req, model) {
   return { systemPrompt, userContent, think, effort }
 }
 
-// Pull the request's userContent (prefix + any suffix) back out of a stored request, across
-// provider shapes. Anthropic/OpenRouter carry the chat in `messages` (system is separate / first);
-// OpenAI Responses uses `input`. In all three the first `role: 'user'` entry holds it. Multi- block
-// Anthropic content (the cached-prefix split) is flattened back to the single string the cache key
-// was hashed over, so the value round-trips exactly through cacheKey(). Returns null for shapes
-// that don't carry a user message.
+// A stored request's userContent: its first `role: 'user'` entry, in `messages` or Responses'
+// `input`, with split blocks flattened back to the string the key was hashed over. Null for a shape
+// without one.
 function requestUserContent(req) {
   // Chrome's Prompt API body: history in `initialPrompts`, the asked turn here.
   if (typeof req?.prompt === 'string') return req.prompt
@@ -66,21 +62,16 @@ function storedRequest(json) {
   return firstTurn?.request ?? firstTurn
 }
 
-// Enumerate cached request/response entries for one request config (type + model + systemPrompt +
-// think/effort), returning each entry's on-disk key alongside the userContent recovered from its
-// stored request. Only entries whose stored key reproduces from their own userContent under the
-// requested think/effort are returned -- the filename IS the cache key, so this gate drops
-// mismatched think/effort AND, for free, entries written with a bundleId or under a foreign
-// unique-rerun key (both fold extra fields into the stored key that the recompute here omits). Runs
-// the same type migrations getCached does so a legacy (pre-rename) dir is still found. Returns []
-// when the directory doesn't exist. The .md result text is NOT read here -- callers that match an
-// entry fetch it via getCached(userContent, ...), which recomputes the same key and reads the
-// companion .md.
-//
-// The per-entry read + parse + key-recompute is the dominant cost (a cache worth searching has
-// accreted across many runs), so the scan fans out under `concurrency` -- overlapping the disk I/O
-// the way a caller's own fan-out does. `out` is pushed from parallel tasks so its order is
-// nondeterministic; callers that care re-sort it.
+// The key of a directory entry that is an entry's `.json`, or null. Not a sidecar: renaming a
+// rejected-response dump to a recomputed key would make it a `<key>.json` every later run loads.
+function entryKey(file) {
+  if (!file.isFile() || !file.name.endsWith('.json') || isSidecar(file.name)) return null
+  return file.name.slice(0, -'.json'.length)
+}
+
+// The `{ key, userContent }` of a config's entries whose key reproduces from their own userContent,
+// which drops other think/effort, a bundleId and a foreign unique-rerun key. No `.md` is read
+// (getCached does that). Fans out under `concurrency`, so `out` is in no set order.
 export async function listCacheEntries(type, model, systemPrompt, { think = false, effort, concurrency = 20 } = {}) {
   await runTypeMigrations(type, model, systemPrompt)
   const dir = join(cacheDir(), await modelSubdir(type, model, systemPrompt))
@@ -88,12 +79,10 @@ export async function listCacheEntries(type, model, systemPrompt, { think = fals
   const queue = new Queue(concurrency)
   const out = []
   await Promise.all(dirents.map(async (dirent) => {
-    // A sidecar (`.invalid.json`, `.fallback.json`) is not an entry -- reading it here would cost a
-    // parse only to reject it.
-    if (!dirent.isFile() || !dirent.name.endsWith('.json') || isSidecar(dirent.name)) return
+    const key = entryKey(dirent)
+    if (key === null) return
     await queue.claim()
     try {
-      const key = dirent.name.slice(0, -'.json'.length)
       const json = await readCachedJSON(dir, key)
       if (!json) return
       const userContent = requestUserContent(storedRequest(json))
@@ -107,15 +96,9 @@ export async function listCacheEntries(type, model, systemPrompt, { think = fals
   return out
 }
 
-// Scan cache files for the given model, recompute each key from the logged Anthropic request, and
-// rename .json/.md pairs whose filename no longer matches. Useful after changing how cacheKey is
-// computed.
-//
-// `skipType` names the request types whose entries must NOT be touched, and is the caller's to
-// supply: this directory answers for model requests and the cache they land in, and which types
-// exist is the caller's own business. It defaults to skipping nothing, so a caller whose cache
-// holds entries this can't rehash -- anything keyed on a bundleId, whose key cannot be recomputed
-// from the stored request -- has to say so.
+// Recompute every key of the model's entries from the logged Anthropic request, after cacheKey
+// changed, and rename what no longer matches. `skipType` names the types not to touch, the caller's
+// to say: one keyed on a bundleId cannot be recomputed from the stored request.
 export async function rehashCache(model, { skipType = () => false } = {}) {
   const modelDir = join(cacheDir(), modelDirName(model))
 
@@ -128,11 +111,9 @@ export async function rehashCache(model, { skipType = () => false } = {}) {
     const dir = join(modelDir, entry.name)
     const files = await readDirOrEmpty(dir)
     for (const file of files) {
-      // Never rehash a sidecar: renaming a rejected-response dump to a recomputed key would turn it
-      // into `<key>.json`, which every later run then loads as a real cached result.
-      if (!file.isFile() || !file.name.endsWith('.json') || isSidecar(file.name)) continue
+      const oldKey = entryKey(file)
+      if (oldKey === null) continue
       result.scanned += 1
-      const oldKey = file.name.slice(0, -'.json'.length)
       const jsonPath = join(dir, `${oldKey}.json`)
       let parsed
       try {

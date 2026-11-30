@@ -1,8 +1,6 @@
-// The cache's filesystem over OPFS, the origin's private storage. Handle-based rather than
-// path-based, so the paths cache.js builds are walked a segment at a time; absence is a
-// NotFoundError; `..` is rejected outright and there is nothing above the root; and
-// `FileSystemHandle.move()` is not in every engine that ships OPFS -- see writeAtomic and move.
-// Needs a secure context, as the digest in cache.js does.
+// The cache's filesystem over OPFS, the origin's private storage, in a secure context: handles
+// walked a segment at a time, absence a NotFoundError, nothing above the root, and
+// `FileSystemHandle.move()` not in every engine (see writeAtomic and move).
 
 const segments = (path) => String(path).split('/').filter((part) => part && part !== '.')
 

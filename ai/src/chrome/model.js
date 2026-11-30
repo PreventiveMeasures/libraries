@@ -17,10 +17,9 @@ const MODEL_COMPONENTS = ['OptGuideOnDeviceModel', 'OptGuideManifestModel']
 // holding any.
 const LEDGER_COMPONENT = 'OptimizationGuideModelsManifest'
 
-// Where Chrome keeps its user data, and so the component tree inside it. Every channel
-// chromeTarget() accepts, since each keeps its own: dev is google-chrome-unstable on Linux, canary
-// is Chrome SxS on Windows and has no Linux build. Only consulted to FIND weights; which Chrome
-// runs is playwright's.
+// Chrome's user data dirs, and so its component trees, for every channel chromeTarget() takes: dev
+// is google-chrome-unstable on Linux, canary Chrome SxS on Windows and absent on Linux. Read only
+// to FIND weights.
 const USER_DATA_DIRS = {
   darwin: [
     `${homedir()}/Library/Application Support/Google/Chrome`,
@@ -48,7 +47,6 @@ function positionIn(root, dir) {
   return rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel : undefined
 }
 
-// Which candidate root a model directory belongs to.
 export function rootOwning(roots, modelDir) {
   return (roots ?? []).find((root) => positionIn(root, modelDir))
 }
@@ -94,11 +92,9 @@ function optimizationGuidePrefs(modelDir, baseModel) {
   } catch { return {} }
 }
 
-// Which ledger entry is the launched model's, in the order the three answers can be trusted: the
-// row's component id, then the hash the path sits under (OptGuideManifestModel/<hash>/<version>),
-// then the version a flat path stops at -- weakest, since versions are dates two components can
-// share. Each only if the one before found nothing, so a renamed id or a request pointing past what
-// is installed costs precision rather than the entry.
+// The launched model's ledger entry, by the most trusted answer found: the row's component id, the
+// hash the path sits under (OptGuideManifestModel/<hash>/<version>), or the version a flat path
+// stops at, which two components can share.
 function findLedgerEntry(ledger, modelDir, baseModel) {
   if (!ledger || !modelDir) return undefined
   const parts = new Set(modelDir.split(/[/\\]/u))
@@ -154,10 +150,9 @@ function candidateModelDirs(root, depth = 2) {
   return found
 }
 
-// The same model carries three names and no two match: gemma-4-E2B-it as published,
-// gemma4_gpu_high_tier_model in Chrome, gemma4-2b-it in the manifest. Nor is it computable --
-// anything relating gemma4_2b to gemma4-2b-it relates it to gemma-4-E4B-it too -- so the row carries
-// the names to accept.
+// One model has three names, no two alike: gemma-4-E2B-it published, gemma4_gpu_high_tier_model in
+// Chrome, gemma4-2b-it in the manifest. No rule relates them that would not also match E4B, so the
+// row lists its names.
 function normalizeSpec(name) {
   return String(name).toLowerCase().replaceAll(/[^a-z0-9]+/gu, '')
 }
@@ -172,10 +167,9 @@ function declaredSpec(dir) {
   } catch { return null }
 }
 
-// Every name a row answers to: the specs its manifest may declare, and the component name it
-// carries if it declares none. That name is a template, so it is derived rather than transcribed:
-// normalised, "Optimization Guide On-Device Gemma4 12B Model" is it for a baseModel of gemma4_12b,
-// and a future size needs no edit here.
+// Every name a row answers to: the specs its manifest may declare, or else its component name,
+// derived from the template: normalised, "Optimization Guide On-Device Gemma4 12B Model" for
+// gemma4_12b.
 function acceptedNames(baseModel) {
   return [...specNamesFor(baseModel), `optimization_guide_on-device_${baseModel}_model`]
 }

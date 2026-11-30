@@ -13,9 +13,8 @@ import { CHROME_SHAPE, explainCreateFailure, toChatCompletions } from './wire.js
 // it by name.
 
 // Chrome's built-in Prompt API (developer.chrome.com/docs/ai/prompt-api) over CDP, via
-// playwright-core. Branded Chrome only: Chromium exposes no binding under any flag, and Chrome for
-// Testing pins the device performance class to kGpuBlocked, leaving a CPU backend most machines do
-// not have.
+// playwright-core. Branded Chrome only: Chromium has no binding, and Chrome for Testing pins the
+// performance class to kGpuBlocked, a CPU backend most machines lack.
 
 // Playwright's own list, minus `OptimizationHints`: the on-device model hangs off that keyed
 // service, and with it off the model service never starts. A disable cannot be undone by
@@ -201,10 +200,8 @@ export function turnRequest(body) {
 // tab from under the rest.
 const turns = new Set()
 
-// How long the browser sits with nothing in flight or pending before closing itself. A caller that
-// never reaches closeProvider stops paying for one, and node can exit, which an open browser
-// otherwise prevents. Read per arm, so a caller can set its own -- 0 keeps the browser until
-// closeProvider says so.
+// The browser closes itself after CHROME_IDLE_MS with nothing in flight, so node can exit for a
+// caller that never reaches closeProvider. Read per arm; 0 keeps it open until closeProvider.
 let idleClose
 function armIdleClose() {
   clearTimeout(idleClose)
@@ -264,20 +261,16 @@ export async function closeChrome() {
 // rather than by silencing the console, since a real message from the page is what --debug is for.
 const BOILERPLATE = /uses Chrome's Built-In AI features/u
 
-// Runs inside the page: serialized across, so it closes over nothing and takes everything as one
-// argument. Exported so a page holding a stub for `LanguageModel` can drive it; `exports` does not
-// expose this file.
+// Runs inside the page, serialized across, so it closes over nothing and takes one argument.
+// Exported for a page with a stub `LanguageModel` to drive; `exports` does not expose this file.
 /* eslint-disable no-undef */
 export async function turnInPage(req) {
   if (typeof LanguageModel === 'undefined') {
     return { error: { message: 'LanguageModel is not exposed \u2014 this is not a branded Chrome' } }
   }
-  // No availability() gate: it reports `unavailable` for a model that is merely unloaded, which
-  // would refuse turns the browser can serve. A create() that cannot work fails below with the
-  // browser's own reason.
-  //
-  // Without expectedOutputs Chrome warns "An output language should be specified to ensure optimal
-  // output quality and properly attest to output safety."
+  // No availability() gate: it says `unavailable` for a model merely unloaded, and a create() that
+  // cannot work fails below with the browser's reason. expectedOutputs spares Chrome's "An output
+  // language should be specified" warning.
   const expectedOutputs = [{ type: 'text', languages: [req.language] }]
   let ses
   const createStarted = performance.now()
@@ -298,10 +291,9 @@ export async function turnInPage(req) {
     ses = created
     createdAt = performance.now() - createStarted
   } catch (err) {
-    // Chrome's message for the interesting failure ends "Please check the result of availability()
-    // first", so do that and report the answer: here `unavailable` means the device will not run
-    // the variant asked for. The option is repeated because a bare call logs the missing-language
-    // warning.
+    // Chrome's message here ends "Please check the result of availability() first", so its answer
+    // is reported, `unavailable` meaning the device will not run the variant. The option again, or
+    // a bare call warns.
     const availability = await LanguageModel.availability({ expectedOutputs }).catch((e) => `unreadable (${e.name})`)
     return { error: { name: err.name, message: `create failed: ${err.name}: ${err.message}`, availability } }
   }

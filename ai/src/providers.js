@@ -7,22 +7,15 @@ import { calculateCost, canThink, compactThresholdFor, effortsFor, needsExplicit
 import { anthropicAuthHeader, anthropicShape, chatCompletionsBase, parseArgs, stripNamespace, toAnthropicModel, truncationError } from './wire-formats.js'
 
 export { isMaxTokensTruncation } from './wire-formats.js'
-import { cachesConversation, chatCompletionsInitialUserMessage, chatCompletionsSystemMessage, isAnthropicRoute, isOpenAIRoute, responsesInitialUserMessage } from './prompt-cache.js'
+import { cachesConversation, chatCompletionsInitialUserMessage, chatCompletionsSystemMessage, isAnthropicRoute, responsesInitialUserMessage } from './prompt-cache.js'
 
 // A function tool's fields: chat completions nests them under `function: {...}`, the OpenAI
 // Responses API takes them flat.
 const functionTool = (tool) => ({ name: tool.name, description: tool.description, parameters: tool.input_schema })
 
-// Resolve the effort level a non-Anthropic request carries, or undefined for one that carries none.
-// Centralises the policy all three non-Anthropic adapters share -- an effort without thinking is a
-// caller error, thinking defaults to 'high', and none of them understand the Anthropic-specific
-// 'manual' value (which means "use a fixed budget_tokens number"). `model` is optional and only
-// used to narrow the accepted set: a model that takes fewer levels than the CLI offers (see
-// effortsFor) names the unsupported level rather than silently rounding it to a neighbouring one.
-//
-// The caller writes the result in its own shape rather than this doing it: the OpenAI Responses API
-// nests it under `reasoning`, the chat-completions adapters take the flat `reasoning_effort`
-// string.
+// The effort a non-Anthropic request carries, or undefined: none without thinking, 'high' by
+// default, never Anthropic's 'manual', and a level the model's `efforts` lacks refused by name
+// rather than rounded. The caller writes it in its own shape.
 function resolveEffort({ think, effort, model }) {
   if (!think) {
     if (effort) throw new Error('Thinking not enabled')
@@ -42,13 +35,9 @@ function resolveEffort({ think, effort, model }) {
   return level
 }
 
-// The chat-completions body every such adapter builds, given the id the endpoint is to see and the
-// system message in the shape that route wants. `max_completion_tokens` rather than `max_tokens`:
-// OpenAI's schema deprecated the latter and OpenRouter's followed, so the newer name is the one a
-// compatible backend is likeliest to accept. The effort is the OpenAI-compatible flat string, not
-// OpenRouter's own `reasoning: { effort }` object -- the flat one is what any chat-completions
-// backend understands -- and its narrowing keys on the registry `model`, not the wire id or the
-// adapter: a gateway can route moonshotai/kimi-k3, whose three levels are the model's own.
+// The chat-completions body, for the id the endpoint sees and its route's system message.
+// `max_completion_tokens`, as OpenAI deprecated `max_tokens` and OpenRouter followed; the flat
+// `reasoning_effort` any backend reads, narrowed by the registry `model`.
 function chatCompletionsBody(wireModel, system, model, maxTokens, messages, { think = false, effort, tools } = {}) {
   const body = { model: wireModel, max_completion_tokens: maxTokens, messages: [system, ...messages] }
   if (tools) body.tools = tools.map((tool) => ({ type: 'function', function: functionTool(tool) }))
@@ -78,41 +67,25 @@ function fromLatestCompaction(messages) {
   return latest > 0 ? messages.slice(latest) : [...messages]
 }
 
-// The OpenAI Responses wire format, parameterised by how the route names models. Two routes speak
-// it and differ only in the namespace: the direct adapter strips it for a bare name the API must
-// know, a gateway keeps it as the operator's routing key. Both resolve `wireModelFor` first,
-// because that is not a namespace question -- a `-pro` id is OpenRouter's way of asking for a mode
-// on chat completions, which has no field for one, so on Responses it has to become the base model
-// plus `reasoning.mode`. Everything else -- body, parsing, tool replay -- is identical, so it lives
-// here once.
+// The OpenAI Responses wire format, for the direct route, which strips the namespace, and a
+// gateway's, which keeps it. Both resolve `wireModelFor` first: a `-pro` id becomes its base model
+// plus `reasoning.mode`.
 function openaiResponsesShape(modelId) {
   return {
     buildRequestBody(model, maxTokens, systemPrompt, messages, { think = false, effort, tools } = {}) {
-      // Responses: system prompt goes top-level as `instructions`, chat history goes in `input`,
-      // output cap is `max_output_tokens`. No cache_control -- Responses handles caching server-side
-      // via the input fingerprint.
+      // No cache_control: Responses caches server-side, by the input's fingerprint.
       const body = {
         model: modelId(model),
         instructions: systemPrompt,
         input: fromLatestCompaction(messages),
         max_output_tokens: maxTokens,
-        // Stateless. The default retains every request and response on OpenAI's servers, which for
-        // a tool that uploads someone else's source code is a data-retention decision worth making
-        // on purpose. appendToolResults replays every output item into the next `input`, so no
-        // `previous_response_id` is ever needed -- but see `include` below for what that replay
-        // takes on a model that reasons.
+        // Stateless: the default keeps every request on OpenAI's servers, a retention decision for
+        // someone else's source. appendToolResults replays every output item (see `include`).
         store: false,
       }
-      // A reasoning item comes back as an id plus a summary, and the reasoning itself stays on
-      // OpenAI's side under that id. With `store: false` nothing is kept there, so replaying the
-      // item verbatim -- which the next tool turn does -- 400s with "Item with id 'rs_...' not found".
-      // Asking for the encrypted reasoning puts it in the item itself, which is what lets a
-      // stateless replay carry the chain of thought forward instead.
-      //
-      // Keyed on the row rather than this request's `think`: astra reasons with thinking off too,
-      // and its items need replaying all the same. A row that cannot reason must not get it --
-      // gpt-4o-mini and gpt-4.1-mini reject the field outright with "Encrypted content is not
-      // supported with this model", on the first turn of every run.
+      // Without `store`, a replayed reasoning item 400s ("Item with id 'rs_...' not found") unless
+      // it carries its encrypted reasoning. Keyed on the row, not `think` (astra reasons either
+      // way); gpt-4o-mini and gpt-4.1-mini reject the field.
       if (canThink(resolveModel(model))) body.include = ['reasoning.encrypted_content']
       if (tools) body.tools = tools.map((tool) => ({ type: 'function', ...functionTool(tool) }))
       // Compaction is for what grows turn by turn, a session with tools. A request without them that
@@ -123,11 +96,8 @@ function openaiResponsesShape(modelId) {
       // Thinking off on a row that reasons unless told not to: an omitted effort is the model's own
       // default, `medium` on every such row, so `none` has to be named.
       const level = resolveEffort({ think, effort, model }) ?? (needsExplicitNoThink(model) ? 'none' : undefined)
-      // Independent knobs on one object: mode picks the standard or pro execution path, effort how
-      // much reasoning happens within it. Emitted whenever the row names a mode, including with no
-      // effort -- a pro row is `noThink: 'unsupported'` so --no-think is refused up front, and this
-      // is the backstop: naming pro anyway beats quietly serving the base model under the pro row's
-      // cache dir and price.
+      // Mode picks the pro path, effort the reasoning within it. A row's mode goes out even with no
+      // effort, behind --no-think's refusal: never the base model under the pro row's cache dir.
       const mode = reasoningModeFor(model)
       if (level || mode) body.reasoning = { ...(level ? { effort: level } : null), ...(mode ? { mode } : null) }
       return body
@@ -143,8 +113,6 @@ function openaiResponsesShape(modelId) {
     },
 
     extractResponseText(json) {
-      // Responses: text lives in `output[*].type === 'message'` items whose `content[]` carries
-      // `{ type: 'output_text', text }` blocks.
       return (json.output ?? [])
         .filter((i) => i.type === 'message')
         .flatMap((m) => (m.content ?? []).filter((b) => b.type === 'output_text').map((b) => b.text))
@@ -157,7 +125,6 @@ function openaiResponsesShape(modelId) {
         .map((i) => ({ id: i.call_id, name: i.name, ...parseArgs(i.arguments, i.name) }))
     },
 
-    // How many times OpenAI compacted the conversation while serving this response.
     countCompactions(json) {
       return (json.output ?? []).filter(isCompaction).length
     },
@@ -167,12 +134,8 @@ function openaiResponsesShape(modelId) {
     },
 
     appendToolResults(messages, json, toolCalls, results) {
-      // Responses replays state by feeding the previous turn's output items back as input items.
-      // Push every output item (reasoning, compaction, function_call, message) verbatim so the
-      // model can pick up where it left off, then pair each function_call with its
-      // function_call_output result.
-      // Verbatim includes a reasoning item's `encrypted_content`, the only copy of it there is
-      // under `store: false` (see `include` in buildRequestBody).
+      // Every output item goes back verbatim -- with a reasoning item's `encrypted_content`, under
+      // `store: false` its only copy -- then a function_call_output per call.
       for (const item of json.output ?? []) messages.push(item)
       for (let i = 0; i < toolCalls.length; i++) {
         messages.push({ type: 'function_call_output', call_id: toolCalls[i].id, output: results[i] })
@@ -196,16 +159,12 @@ const isResponsesResponse = (json) => Array.isArray(json?.output) || typeof json
 // parsing side dispatches on the response itself and needs no model threaded through it.
 const isAnthropicResponse = (json) => json?.type === 'error' || Array.isArray(json?.content)
 
-// A gateway fronting more than one upstream: the model's namespace picks which provider serves it,
-// and each route gets the endpoint, body, headers and parsing that provider itself documents --
-// never one shape the gateway is trusted to translate.
-//
-// Serving anthropic/* over /v1/chat/completions is such a translation, and not something a gateway
-// generally does: Cloudflare AI Gateway and LiteLLM both expose Anthropic in its native format
-// only. So an Anthropic route here is the Messages API end to end.
-//
-// `origin` is everything before `/v1`; an unset one leaves `url` empty and setProvider refuses the
-// provider by name rather than posting to "undefined/v1/chat/completions".
+// The namespace a gateway serves over Responses, as it serves isAnthropicRoute's over Messages.
+const isOpenAIRoute = (model) => model.startsWith('openai/')
+
+// A gateway fronting several upstreams: the namespace picks the provider, whose own endpoint, body,
+// headers and parsing the route speaks (Cloudflare AI Gateway and LiteLLM serve Anthropic natively
+// only). With no `origin`, the part before `/v1`, setProvider refuses it by name.
 function gatewayAdapter({ origin, apiUrlEnv, apiKeyEnv }) {
   // The id stays namespaced: on a gateway it is the routing key the operator configured, not a
   // model name the upstream API resolves.
@@ -215,13 +174,9 @@ function gatewayAdapter({ origin, apiUrlEnv, apiKeyEnv }) {
   const responses = openaiResponsesShape(wireModelFor)
   const chat = CHAT_COMPLETIONS_SHAPE
   const shapes = { messages, responses, chat }
-  // Tolerates a missing model -- buildRequestHeaders is public, and a caller that omits it should
-  // get the chat route rather than a TypeError.
-  //
-  // OpenAI gets its own API too, not the compatible chat one: chat completions caps
-  // `reasoning_effort` below `max` and has no `reasoning.mode` at all, so routing an openai/ model
-  // through it silently costs capabilities the model has. Same rule as the Messages route -- the
-  // namespace names the provider whose own shape the route speaks.
+  // OpenAI takes Responses, as chat completions caps effort below `max` and has no
+  // `reasoning.mode`. A missing model, which public buildRequestHeaders allows, takes the chat
+  // route, not a TypeError.
   const routeOf = (model) => (isAnthropicRoute(model ?? '') ? 'messages' : isOpenAIRoute(model ?? '') ? 'responses' : 'chat')
   const routesMessages = (model) => routeOf(model) === 'messages'
   const parse = (json) => (isAnthropicResponse(json) ? messages : isResponsesResponse(json) ? responses : chat)
@@ -236,10 +191,8 @@ function gatewayAdapter({ origin, apiUrlEnv, apiKeyEnv }) {
     url: urls.chat,
     urlFor: (model) => urls[routeOf(model)],
     apiUrlEnv,
-    // Bearer always, plus Anthropic's own scheme on the Messages route: a pass-through gateway
-    // forwards x-api-key to Anthropic, while LiteLLM- and Portkey-style proxies authenticate their
-    // virtual keys on Authorization. Sending one would 401 against the other, and neither rejects
-    // the spare.
+    // Bearer, plus x-api-key on the Messages route: a pass-through gateway forwards the latter,
+    // LiteLLM and Portkey check the former, and neither rejects the spare.
     authHeader: (key, model) => ({ ...bearerAuth(key), ...(routesMessages(model) ? anthropicAuthHeader(key) : null) }),
     apiKey: () => env(apiKeyEnv),
     // Names the wire format in the resumable-history stamp: one provider name covers three shapes
@@ -280,9 +233,8 @@ const CHAT_COMPLETIONS_SHAPE = {
   buildInitialUserMessage: chatCompletionsInitialUserMessage,
 }
 
-// Per-provider adapter. Each entry bundles the wire-format details (url, auth, env-var name) and
-// the dispatch methods (request/response shape, tool-call extraction, follow-up-message format).
-// Adding a new provider is one new entry plus a setProvider() lookup -- no scattered edits.
+// One entry per provider, its endpoint and auth with the wire format it speaks: a new provider is
+// one entry here.
 const ADAPTERS = {
   anthropic: {
     ...endpoint('https://api.anthropic.com/v1/messages', 'ANTHROPIC_API_KEY', anthropicAuthHeader),
@@ -290,16 +242,10 @@ const ADAPTERS = {
   },
 
   openai: {
-    // Responses API rather than chat completions -- chat-completions doesn't pair `reasoning_effort`
-    // with tool calls cleanly on the gpt-5 family, it caps effort below `max`, and Responses is
-    // what OpenAI's migration guide points new integrations at.
-    // OPENAI_API_URL replaces the origin, same split as OPENROUTER_API_URL: the variable holds
-    // everything before `/v1`, so one gateway serves both adapters as e.g. http://localhost:4000.
+    // Responses, not chat completions: chat caps effort below `max` and pairs it badly with tool
+    // calls on gpt-5, and OpenAI's migration guide points there. OPENAI_API_URL is the origin,
+    // before `/v1`, as OPENROUTER_API_URL is.
     ...endpoint((env('OPENAI_API_URL') || 'https://api.openai.com') + '/v1/responses', 'OPENAI_API_KEY'),
-
-    // The direct route resolves the registry id to a bare model name the API must know, and
-    // `wireModelFor` is what turns a row served as a mode on another model (astra pro) into that
-    // base name; then the namespace comes off.
     ...openaiResponsesShape((model) => stripNamespace(wireModelFor(model), 'openai/')),
   },
 
@@ -312,10 +258,9 @@ const ADAPTERS = {
     ...endpoint((env('OPENROUTER_API_URL') || 'https://openrouter.ai/api') + '/v1/chat/completions', 'OPENROUTER_API_KEY'),
     apiUrlEnv: 'OPENROUTER_API_URL',
 
-    // Thinking off on a row that reasons unless told not to. `reasoning.enabled` is OpenRouter's
-    // own switch, translated into each upstream's off form, which is also why it lives here rather
-    // than in CHAT_COMPLETIONS_SHAPE: behind a gateway of your own the upstreams are reached
-    // directly, and they share no one field that means off.
+    // Thinking off on a row that reasons unless told not to, by OpenRouter's own
+    // `reasoning.enabled`, which it translates per upstream. Not in CHAT_COMPLETIONS_SHAPE: a
+    // gateway's upstreams share no off field.
     buildRequestBody(model, maxTokens, systemPrompt, messages, opts = {}) {
       const body = CHAT_COMPLETIONS_SHAPE.buildRequestBody(model, maxTokens, systemPrompt, messages, opts)
       if (!opts.think && needsExplicitNoThink(model)) body.reasoning = { enabled: false }
@@ -372,10 +317,8 @@ const ADAPTERS = {
     },
   },
 
-  // Chrome's built-in on-device model -- the one adapter with no endpoint at all, and like ollama
-  // above, no key. Its `preflight` checks for a browser and resident weights in place of a URL and a
-  // key, and `send` routes a turn through the browser instead of fetchJSON. Taken whole from
-  // src/chrome/, which owns everything about reaching that model.
+  // Chrome's on-device model, taken whole from src/chrome/: no endpoint or key, a `preflight` that
+  // looks for resident weights instead, and a `send` through the browser.
   chrome: CHROME_ADAPTER,
 
   // Moonshot's own platform (platform.kimi.ai / api.moonshot.ai), the direct route to Kimi K3.
@@ -385,16 +328,9 @@ const ADAPTERS = {
     ...chatCompletionsBase('max_completion_tokens'),
     ...endpoint('https://api.moonshot.ai/v1/chat/completions', 'MOONSHOT_API_KEY'),
 
-    // Same shared system-message rule as the OpenRouter body above, keyed on the namespaced id
-    // rather than the stripped one. It resolves to a plain string for everything this endpoint
-    // serves -- moonshotai/* caches context automatically, so there is no breakpoint to mark -- but
-    // going through the one helper keeps that decision in a single place instead of restating it as
-    // a special case here.
-    //
-    // kimi-k3 reasons unconditionally -- there is no off switch, so a think=false request simply
-    // omits `reasoning_effort` (the registry marks it `noThink: 'unsupported'`, which is what makes
-    // the CLI reject --no-think against it up front rather than promise a non-thinking run it can't
-    // deliver).
+    // The shared system-message rule, keyed on the namespaced id: a plain string for everything
+    // here, decided in one place. kimi-k3 has no off switch, so think=false sends no effort (its
+    // row refuses --no-think).
     buildRequestBody(model, maxTokens, systemPrompt, messages, opts) {
       return chatCompletionsBody(stripNamespace(model, 'moonshotai/'), chatCompletionsSystemMessage(model, systemPrompt), model, maxTokens, messages, opts)
     },
@@ -414,10 +350,8 @@ function httpPreflight(name, adapter) {
   return key
 }
 
-// Whatever an adapter needs true before the first turn, checked HERE at selection rather than on
-// that turn. An endpoint adapter needs a key and a URL; the on-device one needs a browser and
-// resident weights and returns no key, so it supplies its own preflight instead of being
-// special-cased here.
+// What an adapter needs before the first turn, checked at selection: a key and a URL, or the
+// adapter's own `preflight`, which may return no key.
 export function setProvider(name) {
   assert(Object.hasOwn(ADAPTERS, name), `Unknown provider: ${name}. Use: ${Object.keys(ADAPTERS).join(', ')}`)
   const adapter = ADAPTERS[name]
@@ -425,34 +359,21 @@ export function setProvider(name) {
   provider = { ...adapter, name, apiKeyValue }
 }
 
-// Release whatever any adapter is holding open. Today only `chrome` holds anything -- a browser
-// process, which keeps the event loop alive until it is closed -- so for every other provider this
-// is a no-op and a caller can end a run with it unconditionally.
-//
-// EVERY adapter, not the selected one. A caller that ran chrome and then switched to a hosted
-// provider still has a browser holding the loop open, and closing only `provider` would miss it.
-// Asking each adapter rather than naming chrome here keeps that fix from having to be repeated the
-// next time something holds a resource.
-//
-// Releases the resource without deselecting the provider: a caller that closes and then issues
-// another request gets a fresh browser rather than a crash, the same way a connection pool reopens.
+// Release what EVERY adapter holds open, not only the selected one's: a run that used chrome and
+// moved on still has a browser keeping node alive. A later turn reopens it.
 export async function closeProvider() {
   await Promise.all(Object.values(ADAPTERS).map((adapter) => adapter.close?.()))
 }
 
-// What a turn cost. The price table prices the MODEL, so it cannot answer this alone: an adapter
-// running the weights on this machine charges nothing, whatever the table says the hosted route
-// would have cost. Off one, an unpriced row stays null -- unknown is not free, and the caller says
-// what to show for it.
+// What a turn cost: nothing on an adapter running the weights locally, whatever the table prices
+// the model at, and null for an unpriced row elsewhere, as unknown is not free.
 export function turnCost(model, usage) {
   if (provider?.runsLocally) return 0
   return calculateCost(model, usage)
 }
 
-// Identifies the wire format a history entry was written under, for isResumableHistory. A provider
-// that speaks one format is just its name; a gateway appends the route, so a partial written over
-// chat-completions is never replayed into a Messages body. Entries stamped by an older version
-// carry the bare name and simply stop matching, which starts the run fresh.
+// The wire format a history entry is written under, for isResumableHistory: the provider's name,
+// and a gateway's route after it, so no partial is replayed into another format's body.
 export function providerStamp(model) {
   // Undefined before setProvider: callers gate on a falsy stamp rather than a thrown TypeError.
   if (!provider) return undefined
@@ -464,19 +385,13 @@ export function getProvider() {
   return provider
 }
 
-// Public dispatch surface -- each call delegates to the active adapter. Keeping these as thin
-// re-exports lets callers stay agnostic of the adapter shape; swapping providers is
-// `setProvider(name)` and the rest of the pipeline keeps working.
+// The dispatch surface: each call goes to the active adapter, so a caller never sees its shape.
 const delegate = (method) => (...args) => provider[method](...args)
 
 export const buildRequestBody = delegate('buildRequestBody')
 
-// Per-request headers: the base set captured by setProvider plus any adapter-specific extras driven
-// by the call's opts (e.g. anthropic-beta for task_budget). Adapters opt in by exposing
-// extraHeaders; everyone else falls through to the base headers untouched.
-// Built per request rather than once at setProvider: a gateway routing an anthropic/* model
-// authenticates the Messages way (x-api-key + anthropic-version) and everything else the Bearer
-// way, so which headers go out depends on the model.
+// Per-request headers, auth plus the adapter's extras (anthropic-beta for task_budget): per
+// request, as a gateway authenticates an anthropic/* model the Messages way and the rest by Bearer.
 export function buildRequestHeaders(opts = {}) {
   return {
     'Content-Type': 'application/json',
@@ -491,11 +406,8 @@ export function buildRequestUrl(model) {
   return provider.urlFor?.(model) ?? provider.url
 }
 
-// Where a turn actually goes. Every adapter but one posts JSON to an endpoint; the local one runs
-// the turn in a browser it owns. Which of those happens is the adapter's to say rather than the
-// caller's, so the choice lives here beside the rest of the dispatch surface and issueTurn stays
-// one code path.
-// `retries` reaches fetchJSON only: a turn served from a browser has no upstream to be re-asked.
+// Where a turn goes: a POST, or the adapter's own `send` (the browser), so issueTurn is one path.
+// `retries` reaches fetchJSON alone: a browser has no upstream to re-ask.
 export async function sendRequest(model, body, { taskBudget = false, debug, label, retries } = {}) {
   if (provider.send) return await provider.send(model, body, { debug, label })
   const headers = buildRequestHeaders({ taskBudget, model })
@@ -508,10 +420,8 @@ export async function sendRequest(model, body, { taskBudget = false, debug, labe
 export const checkResponse = delegate('checkResponse')
 export const extractResponseText = delegate('extractResponseText')
 
-// Tool-call shape: `{ id, name, args }` on success, or `{ id, name, argsError }` when the model
-// produced malformed JSON args. `id` is whatever the provider needs back to match the tool result --
-// `tool_use_id` for Anthropic, `call_id` for OpenAI Responses, `tool_call_id` for chat-completions
-// / OpenRouter.
+// `{ id, name, args }`, or `{ id, name, argsError }` for malformed args; `id` is what the provider
+// matches a result by (`tool_use_id`, `call_id`, `tool_call_id`).
 export const extractToolCalls = delegate('extractToolCalls')
 export const appendToolResults = delegate('appendToolResults')
 
@@ -523,36 +433,26 @@ export const countCompactions = (json) => provider.countCompactions?.(json) ?? 0
 // format can grow new ones. Every other adapter reports none.
 export const unhandledOutputTypes = (json) => provider.unhandledOutputTypes?.(json) ?? []
 
-// Build the initial user message in the format the active provider prefers. When `userContent` is a
-// list of blocks AND the provider's adapter knows how, a cache marker closes the block before the
-// last one, so everything ahead of that per-request tail can be reused across the variants that
-// share it without re-tokenizing each time.
+// The first user message as the provider wants it: for a list of blocks, a cache marker where the
+// adapter reads one, closing the block before the per-request tail.
 export const buildInitialUserMessage = delegate('buildInitialUserMessage')
 
 export function normalizeOneUsage(data) {
   if (!data?.usage) return null
   const u = data.usage
-  // Anthropic + OpenAI Responses both name the totals `input_tokens` / `output_tokens`.
-  // Disambiguate cached-token reporting by checking both vendor-specific subkeys: Anthropic uses
-  // `cache_creation` / `cache_read_input_tokens`; OpenAI Responses uses
-  // `input_tokens_details.cached_tokens` and `.cache_write_tokens`.
+  // Anthropic and Responses both name `input_tokens` / `output_tokens`; their cache fields tell
+  // them apart (`cache_read_input_tokens` against `input_tokens_details`).
   if ('input_tokens' in u) {
     const cc = u.cache_creation
     const cacheWrite1h = cc?.ephemeral_1h_input_tokens ?? 0
-    // The two vendors sharing this branch mean different things by the sibling `input_tokens`:
-    // Anthropic EXCLUDES cache reads and writes from it (each is a separate bucket), while OpenAI
-    // folds both in and `input_tokens_details` just details the subsets. So subtract for the
-    // OpenAI spelling only -- otherwise a Responses cache read is charged twice, at full price
-    // inside input_tokens and again at 0.1x as cacheRead, which on a cache-heavy turn overstates
-    // the cost several-fold with no provider-supplied `cost` to fall back on.
+    // Anthropic's `input_tokens` EXCLUDES cache reads and writes, OpenAI's includes both:
+    // subtracted for OpenAI alone, or a cached read is charged twice, full and at 0.1x.
     const anthropic = u.cache_read_input_tokens !== undefined
     const cacheRead = anthropic
       ? u.cache_read_input_tokens
       : Math.min(u.input_tokens_details?.cached_tokens ?? 0, u.input_tokens)
-    // From GPT-5.6 on, OpenAI has a single cache lifetime and bills a write to it at 1.25x input,
-    // the rate of Anthropic's 5m leg, so that is where it goes. Earlier models charge nothing extra
-    // for a write at either retention, and their rows say so with a `cacheWritePrice` of their
-    // input rate.
+    // From GPT-5.6, OpenAI bills a cache write at 1.25x input, Anthropic's 5m rate, so it goes on
+    // that leg; earlier rows name their input rate as `cacheWritePrice`.
     const openaiWrite = anthropic
       ? 0
       : Math.min(u.input_tokens_details?.cache_write_tokens ?? 0, u.input_tokens - cacheRead)
@@ -564,12 +464,9 @@ export function normalizeOneUsage(data) {
       cost: 0,
     }
   }
-  // Chat-completions format (OpenRouter, Moonshot). OpenRouter ships its own `cost` and wins over
-  // the price table; Moonshot reports no cost at all, so its tokens get priced locally -- which is
-  // what makes the cached-token split matter. Both spell the hit count the OpenAI-compatible way,
-  // where `prompt_tokens` is the TOTAL with cache reads already folded in, so subtract to get the
-  // fresh input calculateCost should charge full price for. Moonshot bills a cache hit at 0.1x --
-  // exactly the cacheRead multiplier -- so the split reproduces their published cost formula.
+  // Chat completions: OpenRouter's own `cost` wins; Moonshot's tokens are priced here, its 0.1x hit
+  // rate being cacheRead's. `prompt_tokens` includes the cached ones, so they are subtracted for
+  // the fresh input.
   if ('prompt_tokens' in u) {
     // Capped at the prompt itself: a backend that ever reported the two as disjoint counts would
     // otherwise claim more cache reads than there were prompt tokens (and drive the fresh-input
