@@ -2,12 +2,12 @@
 // the app so it gets them at once or joins a build under way. Not in the cache key (load-cache.js's
 // ownModules()): nothing here changes what the cache holds.
 
-import { createHash } from 'node:crypto'
-import { globSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { globSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
-import { touch } from './load-pack.js'
+import { digest } from './fingerprint.js'
+import { readEntry, touch, writeEntry } from './load-pack.js'
 import { printable } from './terminal.js'
 
 // At most as many bundles as a dev bundler keeps built.
@@ -48,30 +48,21 @@ const isKept = (kept) => typeof kept?.entryFile === 'string' && kept.entryFile.s
 // warm() builds the last run's bundles one after another; without any, the project's one bundle for
 // `launched`, else iOS on a Mac (`system`), else Android. Read and write failures are ignored.
 export function lastBuilds(dir, projectRoot, { system = process.platform, launched = null } = {}) {
-  const path = join(dir, 'builds', `${createHash('sha256').update(projectRoot).digest('hex')}.json`)
+  const builds = join(dir, 'builds')
+  const name = `${digest(projectRoot)}.json`
+  const kept = readEntry(builds, name)
   let last = []
-  try {
-    last = JSON.parse(readFileSync(path, 'utf8')).filter(isKept).map(requestOf)
+  if (Array.isArray(kept)) {
+    last = kept.filter(isKept).map(requestOf)
     // Keeps load-prune.js from removing it as unused.
-    touch(path)
-  } catch {
-    // None kept.
+    touch(join(builds, name))
   }
   const run = new Map()
   const asked = ({ shallow, entryFile, platform, dev, minify }) => {
     const key = JSON.stringify([entryFile, platform, dev, minify])
     if (shallow || run.has(key) || run.size >= KEPT) return
     run.set(key, { entryFile, platform, dev, minify })
-    const temp = `${path}.${process.pid}`
-    try {
-      mkdirSync(dirname(path), { recursive: true })
-      writeFileSync(temp, JSON.stringify([...run.values()]))
-      renameSync(temp, path)
-    } catch {
-      try {
-        rmSync(temp, { force: true })
-      } catch {}
-    }
+    writeEntry(builds, name, [...run.values()])
   }
   return {
     served: (devBundler) => ({

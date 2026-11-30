@@ -14,8 +14,9 @@ import { createBundler } from './bundler.js'
 import { memo } from './fingerprint.js'
 import { moduleName } from './hot.js'
 import { concatMaps, indexMappings } from './mappings.js'
-import { createModuleBundler, defineCall, wrapped } from './modules.js'
-const NAMESPACED = /^metro-[a-z]+:/u
+import { createModuleBundler, defineCall, withBundled, wrapped } from './modules.js'
+// A path in one of bundle()'s namespaces (metro-polyfill:, ...).
+export const NAMESPACED = /^metro-[a-z]+:/u
 const NO_METRO = Object.freeze({ assetExts: defaults.assetExts, resolver: {}, blockList: null, polyfills: () => [], runBeforeMain: null, assetRegistryPath: null, minifyRefusal: null, transformRefusal: () => null, inlineRequires: () => Promise.resolve(null), inlining: () => Promise.resolve(null), ownTransformOptions: false })
 // A build refused, for what of the Metro config it doesn't do.
 const refused = (version, text) => ({ ok: false, version, errors: [{ text, location: null }], files: new Set() })
@@ -90,10 +91,9 @@ export function createDevBundler({ projectRoot, esbuild, targetOptions, host = d
 
   return {
     get,
-    // A file changed, as a watcher saw it (`path`, its `event`, fs.watch()'s): each build is stale, and the
-    // next builds again what the change may make another: the file, and each under it (a directory), let go
-    // from the files kept in memory, and its resolutions (resolution.js's resolutionOf()) of the change. Of
-    // no path (a rebuild `b` asks for), each builds all anew, resolving and reading each file again.
+    // A file changed, as a watcher saw it (`path`, its `event`, fs.watch()'s): each build is stale, and the next builds
+    // again what it may change: the file and each under it, let go from memory, and its resolutions (resolution.js's
+    // resolutionOf()). Of no path (a rebuild `b` asks for), each builds all anew, resolving and reading each file again.
     changed(path = null, event = null) {
       version++
       for (const build of builds.values()) {
@@ -254,5 +254,5 @@ function withIndex(outcome, projectRoot, bundled = null) {
     return { ...indexMappings(map.mappings), sources: map.sources.map((source) => (NAMESPACED.test(source) ? undefined : resolve(projectRoot, source))) }
   }
   const made = { ...outcome, index: () => (index ??= indexOf()) }
-  return bundled === null ? made : Object.defineProperties(made, { js: { get: bundled.js, enumerable: true }, map: { get: bundled.map, enumerable: true } })
+  return bundled === null ? made : withBundled(made, bundled)
 }

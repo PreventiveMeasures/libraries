@@ -3,6 +3,7 @@
 // Ported from Metro's HmrServer (hmrJSBundle; MIT, Copyright (c) Meta Platforms, Inc. and affiliates).
 
 import { toJscSafeUrl } from './bundle-url.js'
+import { memo } from './fingerprint.js'
 import { defineCall } from './modules.js'
 
 // A URL drops `..` segments, so a parent is written `[..]`, which moduleName() reads back.
@@ -61,10 +62,7 @@ export function hotUpdate(before, after, clientUrl, { always = false } = {}) {
   if (added.length + modified.length + deleted.length === 0 && !always) return null
   const dependents = new Map()
   for (const record of after.modules.values()) {
-    for (const dep of record.deps) {
-      if (!dependents.has(dep)) dependents.set(dep, new Set())
-      dependents.get(dep).add(record.id)
-    }
+    for (const dep of record.deps) memo(dependents, dep, () => new Set()).add(record.id)
   }
   const update = (record) => {
     const { sourceURL, sourceMappingURL } = moduleUrls(clientUrl, record.name)

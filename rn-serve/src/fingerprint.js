@@ -1,7 +1,6 @@
-// What a file's load (load.js) depends on besides its own source, for rn-serve's on-disk cache of each
-// (load-cache.js): a Babel worker's fingerprint (its options, the code it loaded, what its config read or
-// looked for), which the worker makes, loading this module (babel-worker.js's fingerprinter); and each
-// file's Babel config key.
+// What a file's load (load.js) depends on besides its own source, for rn-serve's on-disk cache (load-cache.js):
+// a Babel worker's fingerprint (its options, the code it loaded, what its config read or looked for), which the
+// worker makes, loading this module (babel-worker.js's fingerprinter); and each file's Babel config key.
 
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
@@ -20,7 +19,8 @@ export const memo = (map, key, make) => {
   if (!map.has(key)) map.set(key, make())
   return map.get(key)
 }
-const attempt = (run) => {
+// run()'s value; null where it throws.
+export const attempt = (run) => {
   try {
     return run()
   } catch {
@@ -46,7 +46,7 @@ function patched(object, names, wrap, run) {
 // Runs `load` (Babel's first load of a config) and returns Map<path, whether read> of the paths it read
 // or only checked for through the node:fs object. A function a config keeps from it
 // (`const { readFileSync } = require('node:fs')`) stops recording once `load` is done.
-export function readsOf(load) {
+function readsOf(load) {
   const reads = new Map()
   let reading = true
   const note = (given, read) => {

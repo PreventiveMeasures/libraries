@@ -1,6 +1,8 @@
 // Source map `mappings`, indexed by line as Metro's LineIndexedMappings does: one pass notes where each line
 // starts and the state its segments start from, and a lookup decodes only its line. Also joins maps of pieces.
 
+import { memo } from './fingerprint.js'
+
 const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 const DIGITS = new Int8Array(128).fill(-1)
 for (let i = 0; i < BASE64.length; i++) DIGITS[BASE64.codePointAt(i)] = i
@@ -167,10 +169,7 @@ export function concatMaps(pieces) {
 // A piece's sources, sourcesContent and names, each as JSON, but its brackets: once of each piece, which
 // a module's build keeps while its source is the same.
 const FRAGMENTS = new WeakMap()
-const fragmentsOf = (piece) => {
-  if (!FRAGMENTS.has(piece)) FRAGMENTS.set(piece, [piece.sources, piece.sourcesContent, piece.names].map((each) => JSON.stringify(each).slice(1, -1)))
-  return FRAGMENTS.get(piece)
-}
+const fragmentsOf = (piece) => memo(FRAGMENTS, piece, () => [piece.sources, piece.sourcesContent, piece.names].map((each) => JSON.stringify(each).slice(1, -1)))
 
 // JSON.stringify(concatMaps(pieces)), the same, of each piece's sources (each source's whole content among
 // them) as JSON once (fragmentsOf()): a dev bundle's, of the modules a build before had, not anew.

@@ -5,6 +5,8 @@
 import { STATUS_CODES } from 'node:http'
 import { fileURLToPath } from 'node:url'
 
+import { attempt } from './fingerprint.js'
+
 // Injected into each dev bundle when DevTools are available.
 export const REPORTER = fileURLToPath(new URL('app/network.js', import.meta.url))
 // Where app/network.js keeps the reporter's id on the global object.
@@ -145,12 +147,7 @@ function deviceMessage(hub, session, message) {
 
 // A reporter's message: its hello with its id, then each request's events.
 function reported(hub, reporter, text) {
-  let message
-  try {
-    message = JSON.parse(text)
-  } catch {
-    return
-  }
+  const message = attempt(() => JSON.parse(text))
   if (!isObject(message)) return
   if (message.type === 'hello') {
     reporter.id = typeof message.reporter === 'string' && message.reporter !== '' ? message.reporter : null

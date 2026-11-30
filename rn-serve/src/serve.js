@@ -9,6 +9,8 @@ import { extname, join, posix, resolve } from 'node:path'
 import { assetRecord, parseAssetPath } from '@preventive/rn/src/assets.js'
 import { diskHost } from '@preventive/rn/src/defaults.js'
 import { bundleRequest, toNormalUrl } from './bundle-url.js'
+import { NAMESPACED } from './dev-bundler.js'
+import { attempt } from './fingerprint.js'
 import { SAFE_HEADERS } from './gate.js'
 import { hotUpdate } from './hot.js'
 import { createNetworkInspector } from './network.js'
@@ -33,7 +35,7 @@ const ASSET_TYPES = new Map(Object.entries({
 // Metro's error JSON, which the app shows: in its red screen for a bundle, in LogBox from /hot.
 export async function bundlingError(esbuild, errors, projectRoot) {
   // Strip bundle()'s namespace (metro-polyfill:, ...) off a path.
-  const at = (location) => ({ filename: resolve(projectRoot, location.file.replace(/^metro-[a-z]+:/u, '')), lineNumber: location.line })
+  const at = (location) => ({ filename: resolve(projectRoot, location.file.replace(NAMESPACED, '')), lineNumber: location.line })
   const located = errors.find(({ location }) => location)
   const message = (await esbuild.formatMessages(errors, { kind: 'error', color: false })).join('').trim()
   return {
@@ -46,15 +48,10 @@ export async function bundlingError(esbuild, errors, projectRoot) {
 
 const bundleKey = ({ entryFile, platform, dev, minify }) => [entryFile, platform, dev, minify].join('\0')
 
-// The bundle a URL names, else null.
+// The bundle a URL names; null if none, or if its path doesn't decode.
 const bundleOfUrl = (url) => {
   const parsed = URL.parse(url)
-  try {
-    return parsed === null ? null : bundleRequest(parsed)
-  } catch {
-    // A path that doesn't decode.
-    return null
-  }
+  return parsed === null ? null : attempt(() => bundleRequest(parsed))
 }
 
 // Answers with `body`, a string or bytes; a HEAD request gets none.
@@ -67,10 +64,10 @@ const replyJson = (response, status, value) => reply(response, status, JSON.stri
 // Returns { server, broadcast, hotError, hotUpdate, mount, network, close }; `network` is network.js's
 // inspector for DevTools' Network panel; close() stops taking requests and ends each connection, each
 // app told the server is going away. `watchFolders` are the Metro config's, project root first.
-// With `clientLogs`, each app's console is logged (terminal.js), its labels styled by `style`.
 export function createDevServer({ projectRoot, watchFolders = [projectRoot], esbuild, devBundler, gate, log = () => {}, clientLogs = true, style }) {
   const sources = sourceRoutes(projectRoot, watchFolders)
-  // One client log, and so one group state, for all apps, as in Metro.
+  // With `clientLogs`, each app's console is logged (terminal.js), its labels styled by `style`: by one client
+  // log, and so one group state, for all apps, as in Metro.
   const hot = createHot(clientLogs ? createClientLog(log, style) : () => {})
   const network = createNetworkInspector()
   const rootHeader = new URL(`file:///${projectRoot}`).pathname.slice(1)
@@ -208,12 +205,8 @@ async function serveBundle(request, response, bundle, { devBundler, esbuild, pro
 // byte ranges, as AVPlayer asks. `rawPath` keeps its `..` segments, as assetData's httpServerLocation does.
 function serveAsset(request, response, rawPath, platform, devBundler) {
   const missing = () => reply(response, 404, 'rn-serve: no such asset in a bundle served\n')
-  let rel
-  try {
-    rel = decodeURIComponent(rawPath.slice('/assets/'.length))
-  } catch {
-    return reply(response, 400, 'rn-serve: bad asset path\n')
-  }
+  const rel = attempt(() => decodeURIComponent(rawPath.slice('/assets/'.length)))
+  if (rel === null) return reply(response, 400, 'rn-serve: bad asset path\n')
   const asked = parseAssetPath(rel, platform)
   const dir = posix.dirname(rel)
   const data = asked === null ? null : devBundler.asset(dir.startsWith('..') ? `/assets/${dir}` : posix.join('/assets', dir), asked.name, asked.type)
@@ -276,12 +269,7 @@ function createHot(clientLog) {
     register(`http://${client.request.headers.host}/${query.get('bundleEntry') ?? ''}?platform=${encodeURIComponent(query.get('platform') ?? '')}`)
     clients.set(client, bundles)
     const onMessage = (text) => {
-      let data
-      try {
-        data = JSON.parse(text)
-      } catch {
-        return
-      }
+      const data = attempt(() => JSON.parse(text))
       if (data?.type === 'register-entrypoints') {
         if (Array.isArray(data.entryPoints)) data.entryPoints.forEach(register)
         // An empty initial update (the app has the latest build) tells HMRClient it's connected.

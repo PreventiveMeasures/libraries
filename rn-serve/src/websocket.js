@@ -107,10 +107,9 @@ export function acceptWebSocket(request, socket, head, connect) {
   if (head.length > 0) read(head)
 }
 
-// An HTTP server's connections, to end as it quits: accepting(connect), acceptWebSocket()'s `connect`, its
-// clients kept while open; adopt(socket) -> the socket, one another library's server (dev-middleware's)
-// takes. close() stops the server taking requests, ends each, and tells each WebSocket client of ours the
-// server is going away (1001).
+// An HTTP server's connections, to end as it quits: accepting(connect), acceptWebSocket()'s `connect`, its clients
+// kept while open; adopt(socket) -> the socket, one dev-middleware's server takes. close() stops the server taking
+// requests, ends each, and tells each WebSocket client of ours the server is going away (1001).
 export function serverConnections(server) {
   const clients = new Set()
   const adopted = new Set()

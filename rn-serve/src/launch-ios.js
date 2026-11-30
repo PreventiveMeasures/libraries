@@ -2,14 +2,10 @@
 // --binary-path APP` does, but with no Xcode project. The simulator's window is Simulator.app or, from
 // Xcode 27, DeviceHub.app, whichever the selected Xcode has.
 
-import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { basename, join } from 'node:path'
 
-// Resolves to stdout; rejects with the command line and its stderr.
-const exec = (file, args) => new Promise((done, failed) => {
-  execFile(file, args, { encoding: 'utf8' }, (error, stdout, stderr) => (error === null ? done(stdout) : failed(new Error(`${[file, ...args].join(' ')}: ${stderr.trim() || error.message}`))))
-})
+import { exec } from './launch-android.js'
 
 // The iOS simulators of `xcrun simctl list devices available --json`, newest runtime first.
 export function simulatorsOf(json) {

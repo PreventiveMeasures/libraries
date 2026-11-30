@@ -21,10 +21,8 @@ const nameOf = (projectRoot, key) => (key === EMPTY ? EMPTY : posixRelative(proj
 export const wrapped = ({ lines, piece }) => [{ lines: 1, piece: null }, { lines, piece }, { lines: 1, piece: null }]
 
 // rebuild() returns { js, map, modules, entryId, scripts, assets, files, warnings, bundled } or throws as
-// createBundler()'s: `js` and `map` the bundle and its map, as bundled.js() and bundled.map() make each
-// when first asked for, not as each build is done (an edit's, which an update has the modules of alone).
-// `ids` (key => id) persist across builds, `builds` holds each module's build, `runtime` is metro-runtime's
-// require.js, and `injected` are rn's own modules run after those run first, resolved as the entry's imports.
+// createBundler()'s. `ids` (key => id) persist across builds; `builds`, each module's build; `runtime`,
+// metro-runtime's require.js; `injected`, rn's own modules run after those run first, resolved as the entry's imports.
 export function createModuleBundler(options) {
   const { runtime, injected = [], ids = new Map(), builds = new Map() } = options
   const idOf = (key) => memo(ids, key, () => ids.size)
@@ -102,8 +100,12 @@ async function graphOf(run, state, scripts) {
   // `scripts`, which no update can define anew, as they are; js and map made as a client first asks for each.
   const warnings = importWarnings(run, state.esModules, state.graph, false)
   const result = { modules, entryId: idOf(entryKey), scripts: built.map(({ text }) => text).join(''), assets: state.assets(), files: [...state.read], warnings, bundled }
-  return Object.defineProperties(result, { js: { get: bundled.js, enumerable: true }, map: { get: bundled.map, enumerable: true } })
+  return withBundled(result, bundled)
 }
+
+// `object` with the bundle and its map as `js` and `map`, as bundled.js() and bundled.map() make each when first
+// asked for, not as each build is done (an edit's, which an update has the modules of alone).
+export const withBundled = (object, bundled) => Object.defineProperties(object, { js: { get: bundled.js, enumerable: true }, map: { get: bundled.map, enumerable: true } })
 
 // A file loaded as bundle() loads it, with its map; throws its errors.
 async function loaded(run, state, path) {

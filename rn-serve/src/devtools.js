@@ -2,6 +2,8 @@
 // runtime lists a debuggable page, unless DevTools are already connected to that device (one left
 // open across a relaunch, which dev-middleware reconnects). Once per device connection.
 
+import { attempt } from './fingerprint.js'
+
 // What dev-middleware's /open-debugger can debug: a page that reloads in place (the modern runtime),
 // else one whose title names React, from which dev-middleware's Device makes its own page.
 const debuggable = (page) => page?.capabilities?.nativePageReloads === true || (typeof page?.title === 'string' && page.title.includes('React'))
@@ -23,12 +25,7 @@ export function createDevToolsOpener(open) {
     deviceConnected(socket, request) {
       const device = deviceOf(request)
       const listener = (data) => {
-        let message
-        try {
-          message = JSON.parse(String(data))
-        } catch {
-          return
-        }
+        const message = attempt(() => JSON.parse(String(data)))
         if (message?.event !== 'getPages' || !Array.isArray(message.payload) || !message.payload.some(debuggable)) return
         socket.off('message', listener)
         // Wait for dev-middleware's own listener, which runs after ours, to take in the pages.

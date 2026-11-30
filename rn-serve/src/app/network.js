@@ -1,19 +1,6 @@
-// rn-serve's network reporter (src/network.js), in each dev bundle rn-serve
-// serves where React Native DevTools are: run after InitializeCore, before
-// the entry, its imports react-native's, resolved as the entry's are. It
-// names itself to rn-serve by an id it keeps on the global object, which
-// rn-serve asks the runtime of each DevTools for: whose requests these are.
-// It tells rn-serve, on its /network socket, of each request an XMLHttpRequest
-// makes (fetch's too: React Native's is of one) while rn-serve asks: as it
-// is sent, with its call stack; as it ends, its response's status and
-// headers (as they came, where setResponseHeaders() is there to say when),
-// its body (its text; json's and arraybuffer's as React Native's _response
-// has them; a blob's read, as text where of a text type, else as base64),
-// in chunks; or that it failed. Those of the app's start kept until
-// rn-serve first says. Of the XMLHttpRequest's open(), setRequestHeader()
-// and send(), and its abort, error, timeout and loadend events, of no
-// listener of readystatechange, which has React Native's ask for a
-// response in parts.
+// rn-serve's network reporter (src/network.js), run in each dev bundle served
+// with DevTools, after InitializeCore: while rn-serve asks, it tells /network
+// of each request an XMLHttpRequest makes (fetch's too: React Native's is of one).
 
 'use strict'
 
@@ -134,7 +121,8 @@ function typeOf(data) {
 }
 
 // Each request of an XMLHttpRequest, as open() and setRequestHeader() name
-// it, from its send(): `sent`, of the request it sent last.
+// it, from its send(): `sent`, of the request it sent last. No listener of
+// readystatechange, which has React Native's ask for a response in parts.
 function watch(proto, reporter) {
   const requests = new WeakMap()
   const { open, setRequestHeader, send, setResponseHeaders } = proto

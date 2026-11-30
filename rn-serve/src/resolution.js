@@ -8,12 +8,9 @@ import { memo } from './fingerprint.js'
 
 const plainFile = (entry) => entry != null && entry.isFile() && !entry.isSymbolicLink()
 
-// buildHost() kept across a bundler's watcher-caused builds (resolutionOf()), noting each path it looked up
-// or read, in each build's `read` too (attach(read)). keeps(changes) -> whether what it knows still holds
-// after a watcher's changes ({ path, event }): not after a package.json changed, nor a path it looked up was
-// added, removed or made another kind, nor one it looked up paths under was; a file's contents changing, or
-// an editor's save by rename (still a plain file, not a link's), leave it; a path it never looked up, added
-// or removed, its directory's listing alone.
+// buildHost() kept across a bundler's watcher-caused builds (resolutionOf()), noting each path it looked up or read,
+// in each build's `read` too (attach(read)). keeps(changes): whether it holds after a watcher's changes: not after one
+// of a package.json, a directory it looked under, or a path it looked up, but a plain file's edit or save by rename.
 export function keptLookups(host) {
   const seen = new Set()
   const under = new Set()

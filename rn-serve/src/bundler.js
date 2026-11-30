@@ -5,10 +5,9 @@
 import { buildOptions, linking, loweredOf, metroGraph, withDefaults } from '@preventive/rn/src/bundle.js'
 import { resolutionOf } from './resolution.js'
 
-// bundle() on one esbuild context: each full rebuild resolves and reads every file anew, but `cache`'s; a
-// watcher-caused one keeps the resolutions its changes leave (resolution.js's resolutionOf()), and takes
-// each file `cache` has from it (keptOf()). options.changedAt(path): the dev bundler's version of the last
-// change its watcher saw of the file, or of a directory it is in.
+// Each full rebuild resolves and reads every file anew, but `cache`'s; a watcher-caused one keeps the resolutions
+// its changes leave (resolution.js's resolutionOf()) and takes each file `cache` has from it (keptOf()).
+// options.changedAt(path): the dev bundler's version of the last change its watcher saw of it or a directory it is in.
 export async function createBundler(options) {
   const run = withDefaults(options)
   run.resolution = resolutionOf(run)
@@ -34,10 +33,9 @@ export async function createBundler(options) {
   }
 }
 
-// Of a watcher-caused build (options.trusted), a file as options.cache has it, unread: a change the watcher
-// sees lets the file go from the cache (dev-bundler.js's changed()). Not one a build read before a change of
-// it the watcher saw (options.changedAt()): a load under way as it changes keeps what it read before. Else
-// undefined, the file read.
+// Of a watcher-caused build (options.trusted), a file as options.cache has it, unread: a change the watcher sees lets
+// the file go from the cache (dev-bundler.js's changed()). Not one a build read before a change of it the watcher saw
+// (options.changedAt()): a load under way as it changes keeps what it read before. Else undefined, the file read.
 export function keptOf(options, path) {
   const hit = options.trusted ? options.cache?.get(path) : undefined
   const since = options.changedAt?.(path) ?? null

@@ -11,6 +11,8 @@ import { setImmediate as nextTurn } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { constants, zstdCompress, zstdDecompress } from 'node:zlib'
 
+import { attempt } from './fingerprint.js'
+
 const KEY = 64
 const RECORD_HEAD = KEY + 4
 const SEGMENT = '.pack'
@@ -164,13 +166,7 @@ export function createPack(dir) {
 }
 
 // A loose entry: a JSON file named by its key.
-export function readEntry(dir, key) {
-  try {
-    return JSON.parse(readFileSync(join(dir, key), 'utf8'))
-  } catch {
-    return null
-  }
-}
+export const readEntry = (dir, key) => attempt(() => JSON.parse(readFileSync(join(dir, key), 'utf8')))
 
 // Written aside and renamed into place, since another rn-serve may be reading it.
 export function writeEntry(dir, key, value) {

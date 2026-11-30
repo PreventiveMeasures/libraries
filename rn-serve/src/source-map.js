@@ -6,6 +6,7 @@ import { resolve, sep } from 'node:path'
 
 import { remapped } from '@preventive/rn/src/source-map.js'
 import { inside } from './dev-bundler.js'
+import { attempt } from './fingerprint.js'
 
 // Where the dev server serves sources with sourcePaths=url-server, as Metro's does: [prefix, dir][]
 // for the project root, then each watch folder by index (Metro's has the project root first).
@@ -30,11 +31,6 @@ export function sourceOfRequest(pathname, routes) {
   const route = routes.find(([prefix]) => pathname.startsWith(prefix))
   if (route === undefined) return undefined
   const [prefix, root] = route
-  let path
-  try {
-    path = resolve(root, ...pathname.slice(prefix.length).split('/').map(decodeURIComponent))
-  } catch {
-    return null
-  }
-  return inside(root, path) ? path : null
+  const path = attempt(() => resolve(root, ...pathname.slice(prefix.length).split('/').map(decodeURIComponent)))
+  return path !== null && inside(root, path) ? path : null
 }

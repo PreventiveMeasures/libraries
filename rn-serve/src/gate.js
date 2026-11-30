@@ -16,8 +16,7 @@ export function createGate({ hostnames = [] } = {}) {
     const host = typeof headers.host === 'string' && HOST.test(headers.host) ? URL.parse(`http://${headers.host}`) : null
     if (host === null) return 'a request needs a Host'
     // Against DNS rebinding: no page can rebind an IP literal, localhost or the names we were given.
-    if (isIP(unbracketed(host.hostname)) === 0 && !names.has(host.hostname)) return `Host ${host.hostname} isn't this server's`
-    if (NOWHERE.test(host.hostname)) return `Host ${host.hostname} isn't this server's`
+    if ((isIP(unbracketed(host.hostname)) === 0 && !names.has(host.hostname)) || NOWHERE.test(host.hostname)) return `Host ${host.hostname} isn't this server's`
     // Anything but same-origin (a page we served) or none (the user's own navigation).
     const site = headers['sec-fetch-site']
     if (site !== undefined && site !== 'same-origin' && site !== 'none') return `a ${site} request`

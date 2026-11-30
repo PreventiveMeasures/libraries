@@ -1,15 +1,16 @@
-// Launches a prebuilt APK on Android devices and emulators, as `react-native run-android --no-packager
-// --binary-path APK` (or --mode VARIANT) does, but with no Gradle build: installed, the dev server's port
-// reversed to this machine (adb reverse), and its launcher activity started. With no device online, the
-// emulator of the first AVD, or the one named, is started and waited for, as run-android starts one.
+// Launches a prebuilt APK on Android devices and emulators, as `react-native run-android --no-packager --binary-path
+// APK` (or --mode VARIANT) does, but with no Gradle build. With no device online, the emulator of the first AVD, or
+// the one named, is started and waited for, as run-android starts one.
 
 import { execFile, spawn } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
 import { basename, dirname, join, relative } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
+import { attempt } from './fingerprint.js'
+
 // Resolves to stdout; rejects with the command line and its stderr.
-const exec = (file, args) => new Promise((done, failed) => {
+export const exec = (file, args) => new Promise((done, failed) => {
   execFile(file, args, { encoding: 'utf8' }, (error, stdout, stderr) => (error === null ? done(stdout) : failed(new Error(`${[file, ...args].join(' ')}: ${stderr.trim() || error.message}`))))
 })
 
@@ -31,12 +32,8 @@ export const devicesOf = (text) => [...text.matchAll(/^(\S+)\t(\S+)\s*$/gmu)].ma
 
 // Gradle's output-metadata.json in `dir`, of the APKs it built there, or null.
 function metadataOf(dir) {
-  try {
-    const metadata = JSON.parse(readFileSync(join(dir, 'output-metadata.json'), 'utf8'))
-    return Array.isArray(metadata?.elements) ? metadata : null
-  } catch {
-    return null
-  }
+  const metadata = attempt(() => JSON.parse(readFileSync(join(dir, 'output-metadata.json'), 'utf8')))
+  return Array.isArray(metadata?.elements) ? metadata : null
 }
 
 // The application ID of the APK at `apkPath`, as the output-metadata.json Gradle wrote beside it has it, or null.
@@ -51,12 +48,8 @@ export function applicationIdOf(apkPath) {
 // none, or one per ABI alone, of which --binary-path names the one to install.
 export function variantApk(projectRoot, variant) {
   const outputs = join(projectRoot, 'android', 'app', 'build', 'outputs', 'apk')
-  let names = []
-  try {
-    names = readdirSync(outputs, { recursive: true }).filter((name) => basename(name) === 'output-metadata.json')
-  } catch {
-    // Not built.
-  }
+  // None where not built.
+  const names = attempt(() => readdirSync(outputs, { recursive: true }).filter((name) => basename(name) === 'output-metadata.json')) ?? []
   for (const name of names) {
     const dir = dirname(join(outputs, name))
     const metadata = metadataOf(dir)
@@ -71,13 +64,9 @@ export function variantApk(projectRoot, variant) {
 
 // The package of the APK, by the newest aapt2 of the SDK's build-tools, where no output-metadata.json gives it.
 async function packageOf(run, apkPath, env) {
-  let aapt2 = 'aapt2'
-  try {
-    const [newest] = readdirSync(join(sdkHome(env), 'build-tools')).toSorted((a, b) => b.localeCompare(a, 'en', { numeric: true }))
-    if (newest !== undefined) aapt2 = join(sdkHome(env), 'build-tools', newest, 'aapt2')
-  } catch {
-    // No ANDROID_HOME, or no build-tools: aapt2 on PATH, if there.
-  }
+  // No ANDROID_HOME, or no build-tools: aapt2 on PATH, if there.
+  const [newest] = attempt(() => readdirSync(join(sdkHome(env), 'build-tools')).toSorted((a, b) => b.localeCompare(a, 'en', { numeric: true }))) ?? []
+  const aapt2 = newest === undefined ? 'aapt2' : join(sdkHome(env), 'build-tools', newest, 'aapt2')
   const found = await run(aapt2, ['dump', 'packagename', apkPath]).then((out) => out.trim(), () => '')
   if (found === '') throw new Error(`can't tell the package of ${basename(apkPath)}: no output-metadata.json of Gradle's beside it, and no aapt2 (the SDK's build-tools) to read it`)
   return found
@@ -119,12 +108,9 @@ async function devicesFor({ run, adb, emulator, start, wanted, log, interval, ti
 
 const MAIN = ['-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER']
 
-// Installs and launches the APK at `apkPath` on each device of `device` (see devicesFor()), its dev server
-// port `port` reversed to this machine's, as run-android reverses it, once it has booted (adb has a
-// device online before its package service is up, which install needs): the app, built for that port, reaches
-// the dev server at localhost on a device, and at 10.0.2.2 (this machine) on an emulator. Its launcher
-// activity is the one Android resolves, of its package: `applicationId`, else the APK's own. Rejects if a
-// step fails. -> { applicationId, devices }.
+// Installs and launches `apkPath` on each device of devicesFor(), once booted (install needs its package service, up
+// after adb has it online), with `port` reversed as run-android does: the app reaches the dev server at localhost, or
+// 10.0.2.2 on an emulator. It starts the launcher activity Android resolves, of `applicationId` else the APK's package.
 export async function launchAndroid({ apkPath, applicationId = null, device = null, port, log = () => {}, env = process.env, run = exec, start = startDetached, interval = 1000, timeouts = { online: 60_000, booted: 180_000 } }) {
   const adb = sdkTool('platform-tools/adb', env)
   const id = applicationId ?? (await packageOf(run, apkPath, env))
