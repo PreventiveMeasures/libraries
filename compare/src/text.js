@@ -25,16 +25,22 @@ export function textOf(file) {
 
 const WHITESPACE = new Set(['none', 'all', 'change', 'trailing'])
 
-// diff's options for a change set: how far into the lines the two files share
-// at either end a run free to move may go (`horizon`: without limit, as git
-// has it, unless given -- 0 as diff -U0 has it, the context as -u does); which
-// lines are the same (-w, -b, -Z as `whitespace`; -i); and whether to search
-// for the shortest change set where its cost allows (`shortest`) over git's.
+// An option checked by its `name`: a boolean, or a limit, a whole number or Infinity for none.
+export function checkBoolean(name, value) {
+  if (typeof value !== 'boolean') throw new TypeError(`${name} must be a boolean, not ${typeof value}`)
+}
+export function checkLimit(name, value) {
+  if (value !== Infinity && !(Number.isSafeInteger(value) && value >= 0)) throw new RangeError(`${name} must be a whole number or Infinity, not ${value}`)
+}
+
+// diff's options for a change set: how far into the lines both files share at either end a run free to move may
+// go (`horizon`, without limit as git has it unless given: 0 as diff -U0 has it, the context as -u does); which
+// lines are the same (-w, -b, -Z as `whitespace`; -i); and `shortest`, the shortest its cost allows over git's.
 export function checkLineOptions({ horizon = Infinity, whitespace = 'none', ignoreCase = false, shortest = false } = {}) {
-  if (horizon !== Infinity && !(Number.isSafeInteger(horizon) && horizon >= 0)) throw new RangeError(`horizon must be a whole number or Infinity, not ${horizon}`)
+  checkLimit('horizon', horizon)
   if (!WHITESPACE.has(whitespace)) throw new RangeError(`whitespace must be 'none', 'all', 'change' or 'trailing', not ${whitespace}`)
-  if (typeof ignoreCase !== 'boolean') throw new TypeError(`ignoreCase must be a boolean, not ${typeof ignoreCase}`)
-  if (typeof shortest !== 'boolean') throw new TypeError(`shortest must be a boolean, not ${typeof shortest}`)
+  checkBoolean('ignoreCase', ignoreCase)
+  checkBoolean('shortest', shortest)
   return { horizon, whitespace, ignoreCase, shortest }
 }
 
@@ -55,10 +61,9 @@ export function changeSetHolds(a, b, blocks, { whitespace, ignoreCase }) {
   }
 }
 
-// Ignoring blanks or case keeps every line minding them keeps, so it never
-// shows more: past the search's cutoff it may, and then it is the diff minding
-// them, its blocks diffed again ignoring them. Where it shows no fewer lines,
-// it is that diff, block for block: ignoring them does nothing there.
+// Ignoring blanks or case keeps every line minding them keeps, so never shows more: past the search's cutoff it
+// may, and is then the diff minding them, its blocks diffed again ignoring them. Where it shows no fewer lines, it
+// is that diff, block for block: ignoring them does nothing there.
 function noLonger(a, b, options, blocks, minded) {
   const A = records(a), B = records(b)
   const block = (a0, a1, b0, b1) => ({ a0, a1, b0, b1, remove: A.slice(a0, a1), insert: B.slice(b0, b1) })
@@ -77,12 +82,9 @@ export function lineChangeSet(a, b, options) {
   return ignoring(options) ? noLonger(a, b, options, blocks, changeSet(a, b, minding(options))) : blocks
 }
 
-// The shortest diff where its cost allows, as --minimal has it; past that the
-// search's cutoff, which can face a run with lines alike far from its own: old
-// code that new code now comes before, faced with its braces. The search's work
-// grows as the square of the lines it changes: at most the quick diff's, or one
-// minding blanks and case, which changes no fewer. It may cost 2e8, or 10,000 a
-// line of the two texts, as their lines cost already to read.
+// The shortest diff its cost allows, as --minimal has it; past that the search's cutoff, which can face a run with
+// lines alike far from its own (old code new code now precedes, faced with its braces). Its work grows as the
+// square of the lines it changes, at most the quick diff's or one minding blanks and case: 2e8, or 1e4 a line read.
 const SHORTEST_A_LINE = 1e4, SHORTEST_COST = 2e8
 const lineCount = (text) => text.split('\n').length
 function shortestWithin(a, b, options, lines, bound) {
@@ -103,8 +105,11 @@ export function shownChangeSet(a, b, options, lines = lineCount(a) + lineCount(b
   return noLonger(a, b, options, shortestWithin(a, b, options, lines, () => changes(minded)), minded)
 }
 
-// The blocks two texts' lines change in as a view shows them: the shortest where its cost allows, unless `shortest` is false.
-export const lineBlocks = (a, b, options) => lineChangeSet(a, b, checkLineOptions({ shortest: true, ...options })).map(({ a0, a1, b0, b1 }) => ({ a0, a1, b0, b1 }))
+// A block's ranges, without its lines.
+export const ranges = ({ a0, a1, b0, b1 }) => ({ a0, a1, b0, b1 })
+
+// The blocks two texts' lines change in as a view shows them: the shortest affordable, unless `shortest` is false.
+export const lineBlocks = (a, b, options) => lineChangeSet(a, b, checkLineOptions({ shortest: true, ...options })).map(ranges)
 
 // Binary content has no blocks and no counts, as --numstat prints `-` for it.
 export function contentOf(old, fresh, options) {

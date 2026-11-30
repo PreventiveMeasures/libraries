@@ -70,10 +70,9 @@ function copiedReaching(a, b, least) {
   return copied
 }
 
-// Two files' bytes, null for a link, which scores 0, as do sizes too far apart
-// for `minimum`, unread. `counts` gives span counts, cached: one file meets
-// many. `early`, spans that can no longer reach `minimum` score 0 unwalked: not
-// for git's passes, whose candidates below it break ties by their scores.
+// Two files' bytes, null for a link, which scores 0, as do sizes too far apart for `minimum`, unread. `counts`
+// gives span counts, cached: one file meets many. With `early`, spans that can no longer reach `minimum` score 0
+// unwalked: not for git's passes, whose candidates below it break ties by their scores.
 export function similarity(src, dst, minimum, counts, early = false) {
   if (src === null || dst === null || dst.length === 0) return 0
   const delta = Math.abs(src.length - dst.length), max = Math.max(src.length, dst.length)

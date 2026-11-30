@@ -1,8 +1,6 @@
-// Which old variable became which new one: a variable declared on a line each
-// side holds once is the one declared there on the other; each pair of lines,
-// as the diff of their keys (names set aside) pairs them, counts its variables
-// as standing for each other, and two each the other's most counted pair, a tie
-// pairing neither.
+// Which old variable became which new one: one declared on a line each side holds once is the one declared there
+// on the other; each pair of lines the diff of their keys (names set aside) pairs counts its variables as standing
+// for each other, and two each the other's most counted pair, a tie pairing neither.
 
 import { shortestChangeSet } from '../text.js'
 import { RESERVED } from './syntax.js'
@@ -16,12 +14,10 @@ const SLOT = '\0'
 // Whitespace alone never tells a name apart.
 const KEYS = { horizon: 0, whitespace: 'all' }
 
-// A text's lines with its renamable variables' names set aside (`key`), but
-// those `written` names (a pair found), each line's variables set aside in
-// order (`lines`), where in its key each stood (`places`), and with `slots`,
-// whether it is declared there (`declares`) and the key with a slot where each
-// stood (`slotted`), so that two keys alike stand for names alike.
-function keyed(text, { occurrences, declaring }, written = () => null, slots = false) {
+// A text's lines with its renamable variables' names set aside (`key`) but those `written` (a pair found), each
+// line's variables in order (`lines`) and where in its key each stood (`places`); with `slots`, whether each is
+// declared there (`declares`) and the key with a slot where each stood (`slotted`), two alike for names alike.
+function keyed(text, { occurrences, declaring }, written, slots) {
   const starts = [0]
   for (let at = text.indexOf('\n'); at !== -1; at = text.indexOf('\n', at + 1)) starts.push(at + 1)
   const declares = starts.map(() => []), lines = starts.map(() => []), places = starts.map(() => [])
@@ -48,13 +44,9 @@ function keyed(text, { occurrences, declaring }, written = () => null, slots = f
 const BLANKS = /[ \t\v\f\r]/gu, SPACE = /[ \t\n\v\f\r]/gu
 const plain = (lines) => lines.map((line) => line.replace(SPACE, ''))
 
-// The kept lines of each side a run of changes could stand in place of: a run
-// bordered by lines alike its own may sit anywhere along them short of the next
-// run, as diff slides it, so which of those it leaves kept, facing which, is
-// the diff's pick and says nothing (a function added before one written alike
-// with names set aside: either's header may face the old one's) -- unless the
-// line it would keep instead reads the same variables (`same`), which say
-// the same either way.
+// The kept lines of each side a run of changes could stand in place of, as diff slides a run along lines alike its
+// own short of the next: which it keeps facing which is the diff's pick and says nothing (a function added before
+// one alike), unless the line it would keep instead reads the same variables (`same`), saying the same either way.
 function slack(a, b, blocks, sameA, sameB) {
   const loose = (lines, runs, same) => {
     const flags = new Uint8Array(lines.length)
@@ -129,12 +121,9 @@ function tokens(k, from, to) {
 const WORD = /^=[\p{ID_Start}$_]/u
 const ties = (token) => WORD.test(token) && !RESERVED.has(token.slice(1))
 
-// The variables of a change that its tokens, diffed, keep facing each other in
-// a run of tokens kept together holding a word: its lines written anew, wrapped
-// or ended otherwise (`let t = ...;` -> `let t = ...,`), or reading more
-// variables or fewer (`f(a)` -> `f(b, c)`: none, `b` or `c` alike). Lines
-// reordered line up by punctuation alone, `aa(a, b); bb(b);` ->
-// `bb(y, z); aa(x);` facing `(a, b)` with `(y, z)`, which pairs nothing.
+// The variables a change's tokens, diffed, keep facing each other in a run kept together holding a word: lines
+// rewrapped, ended otherwise (`let t = ...;` -> `let t = ...,`) or reading more variables or fewer. Lines reordered
+// line up by punctuation alone (`aa(a, b); bb(b);` -> `bb(y, z); aa(x);`), which pairs nothing.
 function placed(ka, a0, a1, kb, b0, b1) {
   const reads = (k, from, to) => k.lines.slice(from, to).some((line) => line.length > 0)
   if (!reads(ka, a0, a1) || !reads(kb, b0, b1)) return []
@@ -163,11 +152,9 @@ function moves(ka, kb, blocks, alike) {
   for (const run of runsOf(pairs)) if (run.length >= ANCHORED_RUN) for (const [x, y, loose] of run) if (!loose) alike(ka.lines[olds[x]], kb.lines[news[y]])
 }
 
-// Pairs of lines counted, a long run of unchanged ones apart from the rest, as
-// is code moved, and apart from both the variables a change's tokens pair
-// (`tokened`). Lines reading variables one side has and the other not say
-// nothing. In a change of unlike lengths, lines alike but for a final `;` or `,`
-// pair (a declaration others now follow: `let t = ...;` -> `let t = ...,`).
+// Pairs of lines counted, a long run unchanged apart from the rest, as is code moved, and the variables a change's
+// tokens pair apart from both (`tokened`); lines reading another number of variables say nothing. In a change of
+// unlike lengths, lines alike but for a final `;` or `,` pair (`let t = ...;` -> `let t = ...,`).
 function tallied(ka, kb) {
   const changed = tallies(), tokened = tallies(), unchanged = tallies()
   const counted = ({ backward, forward }, variable, other) => {
@@ -224,7 +211,7 @@ function best(counts, taken) {
 
 // Pairs each the other's best, into `map`, until none more pair: each pair's
 // count its `support`.
-function matched({ backward, forward }, { map, paired, support }, eligible = () => true) {
+function matched({ backward, forward }, { map, paired, support }, eligible) {
   const chosen = []
   for (let more = true; more;) {
     more = false
@@ -242,17 +229,9 @@ function matched({ backward, forward }, { map, paired, support }, eligible = () 
   return chosen
 }
 
-// A variable set once is where it is declared, as its uses may come to read
-// another: `function(e) { ...e.data... }` -> `function(e) { const i = f(e);
-// ...i.data... }`, where more lines read the new `i` as the old `e` did than
-// read `e` still. A line each side holds once, names set aside, is the same
-// line, as patience diff has it, wherever a diff puts it: each variable
-// declared there is the one declared in its place on the other side -- where
-// lines counted say so too, as a short line may stand once on each side for
-// code that is not the same, and where nothing else declared once says
-// otherwise. One set again may be two variables a minifier made one, its
-// declaration the first's alone (`var i = /\d/; ... i = q.prototype`): its
-// lines say.
+// A line each side holds once, names set aside, is the same line, as patience diff has it: a variable set once
+// declared there is the one in its place on the other side where lines counted agree and nothing declared once
+// differs, as its uses may read another (`e.data` -> `const i = f(e); i.data`). One set again may be two made one.
 function declaredOnce(ka, kb, { changed, tokened, unchanged }) {
   const once = (k) => {
     const where = new Map()
@@ -278,16 +257,9 @@ function declaredOnce(ka, kb, { changed, tokened, unchanged }) {
   })
 }
 
-// Unchanged lines pair first, and code moved counted with them: a function's
-// code moved into a helper reads its variables as the helper's, the function's
-// own lines as its own, and the most lines decide. Changed ones then pair only
-// what those say nothing of, and a change's tokens only what no line says
-// anything of: lines reordered, a change's tokens may line up across them. Both
-// are `weak` pairs, the first to give way where names read wrongly; a pair
-// declared once on each side, found before them all, gives way as the tier
-// first counting it would have it. A second pass reads the pairs found as
-// names, so lines alike with every name set aside and diffed against the wrong
-// one line up by those.
+// Pairs declared once first, then unchanged lines with code moved (the most lines decide), changed ones on what
+// those say nothing of and a change's tokens on what no line does, both `weak`, first to give way where names read
+// wrongly, as is one declared once whose tier is. A second pass reads the pairs found as names to line up more.
 export function pairing(before, after, a, b) {
   const found = { map: new Map(), paired: new Set(), support: new Map() }, said = new Set(), weak = new Set()
   const passes = [[() => null, () => null], [(variable) => found.map.get(variable)?.name ?? null, (variable) => (found.paired.has(variable) ? variable.name : null)]]

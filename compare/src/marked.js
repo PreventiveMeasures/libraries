@@ -3,7 +3,7 @@
 // renamed names alone. null where `given` has another number of lines.
 
 import { blocksHold } from './blocks.js'
-import { checkLineOptions, lineChangeSet, records } from './text.js'
+import { checkLineOptions, lineChangeSet, ranges, records } from './text.js'
 
 export function markedBlocks(before, given, after, options) {
   const lineOptions = checkLineOptions(options)
@@ -13,5 +13,5 @@ export function markedBlocks(before, given, after, options) {
   const alike = (olds, news) => blocksHold(olds.join(''), news.join(''), [], lineOptions)
   return lineChangeSet(before, after, lineOptions)
     .filter(({ a0, a1, b0, b1, insert }) => a1 - a0 === b1 - b0 && alike(renamed.slice(a0, a1), insert))
-    .map(({ a0, a1, b0, b1 }) => ({ a0, a1, b0, b1 }))
+    .map(ranges)
 }

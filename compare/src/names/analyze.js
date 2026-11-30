@@ -245,11 +245,9 @@ function resolved(program, s) {
     if (variable) occurrences.push([node, variable, where])
     else globals.push([node, where])
   }
-  // Set again (`reassigned`): written, or declared more than once, or a
-  // parameter of a function that reads `arguments`, which may write it
-  // (`arguments[0] = x`, outside strict code) -- an arrow's its function's,
-  // and a `var arguments` its function's own `arguments` still, unlike one a
-  // `let`, a parameter, a `catch` or an arrow's `var` declares.
+  // Set again (`reassigned`): written, declared more than once, or a parameter of a function reading `arguments`,
+  // which may write it outside strict code (`arguments[0] = x`): an arrow's its function's, and a `var arguments`
+  // its function's own still, unlike one a `let`, a parameter, a `catch` or an arrow's `var` declares.
   const setting = new Set()
   for (const [node, where] of globals) {
     if (node.name !== 'arguments') continue

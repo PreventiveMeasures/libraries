@@ -4,10 +4,8 @@
 
 import { blocksHold } from '../blocks.js'
 import { markedBlocks } from '../marked.js'
-import { checkLineOptions, shownChangeSet } from '../text.js'
+import { checkLineOptions, ranges, shownChangeSet } from '../text.js'
 import { renameMap } from './rename.js'
-
-const ranges = ({ a0, a1, b0, b1 }) => ({ a0, a1, b0, b1 })
 
 // The same, diffed once for each whitespace setting given, in order: the names
 // found and the old side given them once for all.

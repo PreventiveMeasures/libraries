@@ -1,8 +1,6 @@
-// Bundle chunks a build renamed: `index-CyWAfh-p.js` for `index-hRvO4yU2.js`
-// in one directory, the hash in a name following its content, and the same
-// for `main.3f9a2c1d.chunk.js` or `index-CyWAfh-p.js.map`, extensions after
-// the hash. Minified code is a line or a few, so a chunk is scored with spans
-// ending after punctuation.
+// Bundle chunks a build renamed in one directory, the hash in a name following its content: `index-CyWAfh-p.js`
+// for `index-hRvO4yU2.js`, or with extensions after the hash, `main.3f9a2c1d.chunk.js`, `index-CyWAfh-p.js.map`.
+// Minified code is a line or a few, so a chunk is scored with spans ending after punctuation.
 
 // A content hash: six or more of base64url's characters, not all lowercase
 // letters, which a word is.
@@ -10,12 +8,9 @@ const HASH = /^[\w-]{6,}$/u
 const RANDOM = /[\dA-Z]/u
 const SEPARATORS = '-._'
 
-// A name's readings as one a build gave a hash, `[name]-[hash]` or
-// `[name].[contenthash]`, the shortest hash first: `[name, hash, extensions]`,
-// the hash 8 to 32 of base64url's characters after a `-` or `.`, with a
-// letter, and a digit or a capital, and only extensions after it, a `-` in
-// one too (`main.AbCd1234.hot-update.js`). None for a date
-// (`migration-20240101.js`) or a word (`lodash.debounce.js`).
+// A name's readings as `[name]-[hash]` or `[name].[contenthash]`, shortest hash first, `[name, hash, extensions]`:
+// 8 to 32 of base64url's characters with a letter, and a digit or a capital, then extensions alone, a `-` in one
+// too (`main.AbCd1234.hot-update.js`). None for a date (`migration-20240101.js`) or a word (`lodash.debounce.js`).
 const EXTENSIONS = /^(?:\.[\w-]+)+$/u, HASHED = /^[\w-]{8,32}$/u
 function readings(name) {
   const found = []
@@ -27,15 +22,9 @@ function readings(name) {
   return found
 }
 
-// Whether two names are one but for a hash: the shortest reading of one whose
-// hash the other's reading with those extensions does not share, its name
-// theirs. A part both share is an extension's (`index-AbCd1234.production2024.js`);
-// a `-` in a hash is the hash's (`index-CyWAfh-p.js`, `codeMirrorModule--QdMvsKi.css`)
-// and one before eight more the name's (`vendor-react-dom-AbCd1234.js`). Two
-// with a character of a kind in each place, a digit for a digit, a capital for
-// a capital, are of one format, a time's or a version's
-// (`migration-20240101T120000.js`, `migration-2024-Oct-14.js`), as two hashes
-// all but never are.
+// Whether two names are one but for a hash: the shortest reading of one whose hash the other's with those
+// extensions doesn't share names them alike. Two of one shape, a digit for a digit, a capital for a capital, are
+// a time's or a version's (`migration-2024-Oct-14.js`), as two hashes all but never are.
 const shape = (text) => text.replaceAll(/\d/gu, '0').replaceAll(/[a-z]/gu, 'a').replaceAll(/[A-Z]/gu, 'A')
 function oneButHash(a, b) {
   const others = readings(b)
@@ -67,15 +56,9 @@ function oneChunk(a, b) {
   return start > 0 && HASH.test(x) && HASH.test(y) && (RANDOM.test(x) || RANDOM.test(y))
 }
 
-// Chunks git's scored pass has yet to claim, by directory, extension and
-// name's length, each pair at least `bar` -- or however it scores, where each
-// is the other's only such chunk and their names are one but for a hash
-// (oneButHash), as a pair by path is: the build's own chunk, rewritten
-// (playwright's dashboard `index-*.js`, 31% alike from 1.61 to 1.62):
-// the best first, as git takes its candidates, but for a pair `outdone` by a
-// file's other candidate, set aside and returned, best first, for git to pair
-// that candidate with another file: it holds its files, so that a later pair
-// of either is set aside behind it.
+// Chunks git's scored pass has yet to claim, by directory, extension and name's length, best first: each at
+// `bar`, or any where each is the other's only one, one but for a hash (oneButHash: playwright's `index-*.js`, 31%
+// alike from 1.61 to 1.62). One `outdone` is set aside, best first, for git's pass, as is a later pair of either.
 export function chunkRenames({ sources, dests, pairs, used, record, punctuatedScoreOf }, { remaining, open }, bar, outdone) {
   const names = (files, indices) => new Map(indices.filter((i) => files[i].type === 'file').map((i) => [i, nameOf(files[i].path)]))
   const destNames = names(dests, open), sourceNames = names(sources, remaining)

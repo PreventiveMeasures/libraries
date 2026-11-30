@@ -1,7 +1,6 @@
-// Two style sheets alike but for layout, as css-tree reads them: one tree but for the ASCII case of what
-// CSS reads in any case (properties, at-rules, pseudo-classes, units, `!important`, hex colors where the
-// property's grammar takes them), zeros in a number that change neither its value nor its type
-// (`.50` as `0.5`), an attribute's value quoted, and comments' indentation.
+// Two style sheets alike but for layout, as css-tree reads them: one tree but for the ASCII case of what CSS reads
+// in any case (properties, at-rules, pseudo-classes, units, `!important`, hex colors where a grammar takes them),
+// zeros changing neither a number's value nor its type (`.50` as `0.5`), an attribute's quotes, comments' indents.
 
 // A comment but for its lines' indentation, which formatting changes.
 export const indentless = (text) => text.replaceAll(/(?<![ \t])[ \t]*\r?\n[ \t]*/gu, '\n')

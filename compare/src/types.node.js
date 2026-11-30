@@ -1,45 +1,27 @@
-// Whether a text holds types alone, proven on Node: Node runs a `.d.ts` it imports as the `.ts` it is
-// named, what its type stripping leaves of it, so oxc's syntax tree and that stripping itself must each
-// find nothing but types in it, the same to the character; what stripping leaves is read again apart from
-// either. The portable twin, types.js, proves nothing and loads nothing. oxc-parser, an optional peer, is
-// loaded on first use, and without it nothing is proven: compareTrees, which stamps declaration files,
-// needs no peer.
+// Whether a text holds types alone, proven on Node, which runs a `.d.ts` as the `.ts` it is named: oxc's tree and
+// Node's type stripping must each find types alone, to the character, and what stripping leaves is read again
+// apart. oxc-parser, an optional peer, loads on first use; without it nothing is proven, as in types.js, the twin.
 
 import { isUtf8 } from 'node:buffer'
 import * as nodeModule from 'node:module'
 import { utf8toString } from '@exodus/bytes/utf8.js'
 import { getParser } from '#oxc'
-import { CODE, ERASED, leftover, strippedAs } from './erasure.js'
+import { BLANK, CODE, ERASED, leftover, strippedAs } from './erasure.js'
 
 // Each a fresh result, never a shared object a caller could mutate into another's.
 const unsupported = () => ({ proven: false, reason: 'unsupported', at: null })
 const refused = (reason, at) => ({ proven: false, reason, at })
 
-// What stripping writes in place of what it erases is a blank for each unit: up to amaro 1.1, Node's
-// stripping, one of as many UTF-8 bytes (a space, a no-break space, an en space; a space and a byte order
-// mark for four), and from amaro 1.2 a space; line breaks and other blanks it keeps. Any blank but a line
-// break is taken for one.
+// Stripping writes a blank for each unit it erases: amaro (Node's stripping) up to 1.1 one of as many UTF-8 bytes
+// (a space, a no-break space, an en space; a space and a byte order mark for four), from 1.2 a space. It keeps line
+// breaks and other blanks; any blank but a line break is taken for one it wrote.
 const WRITTEN = /[^\S\n\r\u2028\u2029]/u
 const LINE_BREAK = /[\n\r\u2028\u2029]/u
 const NOT_LINE_BREAK = /[^\n\r\u2028\u2029]/gu
-const BLANK = /\s/u
 
-// Comments a tool reads as more than prose, which stripping keeps verbatim: a triple-slash directive, which
-// pulls other declarations into the file's types, and a source map or source URL pragma, which names where
-// a tool looks (its legacy forms, `//@` and a `/*# */` block, among it). They join the runtime, so a change
-// to one shows there rather than passing as types only. A directive is one of TypeScript's named tags
-// (`reference`, `amd-module`, `amd-dependency`) carrying an attribute, so whitespace follows the name;
-// TypeScript lowercases the tag before matching, so the name is case-insensitive (`/// <REFERENCE .. />` is a
-// directive). A `/// <summary>`, a bare `/// <reference>` or `/// <reference/>` without an attribute, or any
-// other triple-slash comment is prose. A pragma likewise needs its grammar: the engine reads
-// `//# sourceMappingURL=` only with whitespace after the `#` or `@`, then blanks it skips, then a non-empty
-// value -- so `//#sourceURL=x` and an empty `//# sourceURL=` are prose, while `//# sourceURL=  x` names `x`
-// and is a pragma. The pragma name, unlike the directive tag, is case-sensitive: V8 reads only the exact
-// `sourceURL`/`sourceMappingURL`, so `//# SOURCEURL=x` is prose. Erring wide is safe here (a prose change
-// merely withholds a stamp), but matching every real directive or pragma is not optional: missing one would
-// stamp its change, so each is kept as broad as its effective grammar allows, no stricter. A directive steers
-// only where it leads the file, `prologue` true: TypeScript honours it before the first statement and reads
-// it as prose below one, so moving it out of the prologue drops it, as removing it does.
+// Comments a tool reads, which stripping keeps and the runtime joins: TypeScript's directive tags with an
+// attribute, lowercased as it matches them and honoured before the first statement alone (`prologue`), and V8's
+// source map or URL pragma, case and all, legacy forms too: each as wide as its grammar, as one missed is stamped.
 const DIRECTIVE = /^\/\/\/\s*<(?:reference|amd-module|amd-dependency)\s/iu
 const PRAGMA = /^\/[/*][#@]\s+source(?:Mapping)?URL=\s*\S/u
 const steers = (text, prologue) => (DIRECTIVE.test(text) && prologue) || PRAGMA.test(text)
@@ -87,11 +69,9 @@ function parsed(parseSync, text) {
   }
 }
 
-// Where stripping and oxc's tree do not agree, or -1: stripping blanks what it erases and keeps line
-// breaks, and what it keeps that is no blank lies in a comment, the hashbang, or a statement it leaves to
-// run -- a module load or `export {}` -- not in one oxc finds erased. A comment within an erased statement
-// (strip blanks it) goes with it. A type-only specifier within a kept import blanks, and the else branch
-// below allows it.
+// Where stripping and oxc's tree disagree, or -1: stripping blanks what it erases, keeping line breaks, and what
+// it keeps that is no blank lies in a comment, the hashbang or a statement it leaves to run, not in one oxc finds
+// erased (a comment within goes with it). A type-only specifier within a kept import is a character blanked.
 function disagreement(text, code, { comments, program }, erased, runtime) {
   const kept = new Uint8Array(text.length)
   for (const { start, end } of [...comments, ...runtime, ...(program.hashbang ? [program.hashbang] : [])]) kept.fill(1, start, end)
@@ -112,22 +92,9 @@ function blankedOutside(code, spans) {
   return out
 }
 
-// A run statement's text for the signature, with what stripping erased within it and the comments it holds
-// reduced, so a change touching only those does not change the signature: an inline type specifier (`import
-// { type A, B }`) blanks to a run of blanks whose width tracks the type's name, and a comment within an
-// otherwise unchanged load (`import /* c */ { B }`) stands as text amid blanks. A gap between tokens is any
-// maximal run of blanks and comments; one holding a comment, or a character stripping erased (where `body`
-// and `code` differ), collapses whole to a single blank, comment and adjacent blanks together, so adding or
-// changing either does not shift the rest. A gap of only source blanks that stripping left (plain spacing
-// between tokens) is kept as is, so such a difference withholds the stamp rather than passing. Every
-// character stripping kept otherwise stays byte for byte: the executable syntax and, with their blanks and
-// all, the string literals -- a module specifier's quotes bound any blank run inside it and hold no comment,
-// and stripping never wrote there, so it is kept, and a load of another module (even one whose specifier
-// differs only in a blank) still differs here. Known limit: the kept text is read as written, so a load left
-// runtime-identical but reformatted still differs -- a removed trailing inline-type specifier leaving its
-// comma (`{ B, }` for `{ B }`), or a comment added where no blank sat. Closing that would mean canonicalizing
-// the executable text (TypeScript's emit does, eliding the specifier and its comma), a wider signature
-// left for another change; erring this way only withholds a stamp, never gives a wrong one.
+// A run statement's text for the signature: each run of blanks and comments holding a comment or what stripping
+// erased (an inline `type A`, where `body` and `code` differ) one blank, all else as written, strings too. So a
+// load only reformatted still differs (`{ B, }` for `{ B }`): that withholds a stamp, never gives a wrong one.
 function runtimeText(body, code, comments, { start, end }) {
   const commented = new Uint8Array(end - start)
   for (const comment of comments) {
@@ -152,12 +119,9 @@ function runtimeText(body, code, comments, { start, end }) {
   return out
 }
 
-// Each enum a program declares, wherever it stands: exported, or within a namespace, a module or `declare
-// global` (`declare namespace N { const enum E { A = 1 } }`). Stripping erases one whole and Node runs nothing
-// of it, but its members are values, not types: tsc writes a const enum's member into the code that reads it,
-// a declaration file's as any other's (`E.A` emitted as `1`), and a const enum's member may be computed from
-// any enum's (`A = Other.A`), so a change to either changes what runs elsewhere. Statements alone hold an
-// enum, so only lists of them are walked, a work list rather than a recursion, as namespaces nest.
+// Each enum a program declares, exported or in a namespace, a module or `declare global`: stripping erases it, but
+// tsc writes a const enum's member into the code reading it (`E.A` as `1`), from any enum's (`A = Other.A`), so a
+// change runs elsewhere. Statement lists alone hold one, walked as a work list, as namespaces nest.
 function enumsOf(program) {
   const found = [], lists = [program.body]
   while (lists.length > 0) {
@@ -203,20 +167,11 @@ export function proveWith(text, stripTypeScriptTypes) {
   if ('error' in stripped || stripped.code.length !== body.length) return refused('disagree', null)
   const at = disagreement(body, stripped.code, tree, erased, runtime)
   if (at !== -1) return refused('disagree', shift + at)
-  // Set the run statements aside; the rest of the stripped text must be blanks, comments and a hashbang.
   const left = leftover(blankedOutside(stripped.code, runtime))
   if (left !== -1) return refused('disagree', shift + left)
-  // The runtime a change must leave untouched to be types only: the hashbang, the module loads and
-  // `export {}` stripping leaves, the directive and pragma comments it keeps, and each enum it erases
-  // (enumsOf) -- in source order. Empty where the file erases whole and carries none. A run statement is read
-  // through runtimeText, so an inline type specifier or a comment within it does not count; an enum likewise,
-  // as the text has it rather than as stripping blanked it, so a comment within one (a member's doc) does not
-  // count either, while its names, its values and the blanks within its string values stand. The hashbang,
-  // a directive and a pragma stand verbatim, since what they say is the point. A triple-slash directive counts
-  // only in the prologue, before the first statement, where TypeScript honours it; a comment blanked within an
-  // erased statement reads as blanks here, so only a kept one steers. `loads` is whether any run statement is
-  // a module load, a bare `export {}`, or an `export default` on an identifier, the runtime that runs
-  // differently per module format -- a hashbang, directive, pragma or enum does not.
+  // The runtime a change must leave untouched, in source order: the hashbang, directives and pragmas as stripping
+  // kept them (none within an erased statement), statements left to run and enums through runtimeText, an enum as
+  // the text has it, not blanked. `loads`: a statement runs, as it runs otherwise per module format.
   const prologue = tree.program.body[0]?.start ?? stripped.code.length
   const hashbang = tree.program.hashbang ? [tree.program.hashbang] : []
   const steering = tree.comments.filter(({ start, end }) => steers(stripped.code.slice(start, end), start < prologue))

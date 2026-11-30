@@ -1,12 +1,11 @@
-// compareTrees: a path in both trees is modified or type-changed, a path in one
-// added or deleted unless renames.js pairs it with another, as git diff -M does
-// and, unless `renamesByPath` is false, by the paths a build moves files to; on
-// Node, a change to a declaration file holding types alone on each side stamped so.
+// compareTrees: a path in both trees is modified or type-changed, a path in one added or deleted unless renames.js
+// pairs it with another, as git diff -M does and, unless `renamesByPath` is false, by the paths a build moves files
+// to; on Node, a change to a declaration file holding types alone on each side stamped so.
 
 import { proveTypeOnly } from '#types'
 import { MAX_SCORE } from './similarity.js'
 import { findRenames } from './renames.js'
-import { checkLineOptions, contentOf, textOf } from './text.js'
+import { checkBoolean, checkLimit, checkLineOptions, contentOf, textOf } from './text.js'
 import { readTree, sameContent } from './tree.js'
 
 // git's defaults: -M at 50%, diff.renameLimit at 1000.
@@ -33,11 +32,11 @@ function minimumScore(renames) {
 }
 
 function checkOptions({ renamesByPath, renameLimit, renameGroup, paths, lines }) {
-  if (typeof renamesByPath !== 'boolean') throw new TypeError(`renamesByPath must be a boolean, not ${typeof renamesByPath}`)
-  if (renameLimit !== Infinity && !(Number.isSafeInteger(renameLimit) && renameLimit >= 0)) throw new RangeError(`renameLimit must be a whole number or Infinity, not ${renameLimit}`)
+  checkBoolean('renamesByPath', renamesByPath)
+  checkLimit('renameLimit', renameLimit)
   if (renameGroup !== null && typeof renameGroup !== 'function') throw new TypeError(`renameGroup must be a function, not ${typeof renameGroup}`)
   if (paths !== 'tree' && paths !== 'keys') throw new RangeError(`paths must be 'tree' or 'keys', not ${paths}`)
-  if (typeof lines !== 'boolean') throw new TypeError(`lines must be a boolean, not ${typeof lines}`)
+  checkBoolean('lines', lines)
 }
 
 const sameFile = (a, b) => sameContent(a, b) && (a.type !== 'file' || a.mode === b.mode)
@@ -48,23 +47,17 @@ const status = (kind, old, fresh, similarity = null) => ({ status: kind, old, ne
 // `.d.css.ts` for a `.css` file's.
 const DECLARATION = /\.d\.(?:[^./]+\.)?[cm]?ts$/u
 
-// The module system a declaration file's extension fixes, or null where its package says and this cannot:
-// `.mts` an ES module, `.cts` a CommonJS one, a `.ts` either. A module load and `export {}` run as one and
-// throw as the other, so where a side's runtime is not empty and the format is null, or the two differ,
-// a change across them is not types only.
+// The module system a declaration file's extension fixes: `.mts` an ES module, `.cts` a CommonJS one, and null
+// for a `.ts`, whose package says. A module load and `export {}` run as one and throw as the other.
 const fixedModule = (path) => (path.endsWith('.mts') ? 'module' : path.endsWith('.cts') ? 'commonjs' : null)
 
 // A runtime of a single bare `export {}`, any trailing `;`, as proveTypeOnly spells one: its blanks as the
 // source has them, a comment within it a single blank.
 const EXPORT_EMPTY = /^export\s*\{\s*\}\s*;?$/u
 
-// A file's proof: that it holds types alone but for its `runtime` -- a hashbang, the module loads and
-// `export {}` stripping leaves, its enums, whose members compile into what reads them -- which a change
-// must leave byte for byte untouched to be types only.
-// `loads` is whether that runtime holds a module load, `export {}`, or an `export default` on an identifier, the part that runs differently per
-// module format; a hashbang, a directive or a pragma does not, so a runtime of only those is format-free. A
-// side not there has none. Proven from its data as given, bytes held to UTF-8 by the proof itself; not
-// where it isn't text (textOf), nor where the proof throws, as no check should.
+// A file's proof (proveTypeOnly): the `runtime` a change must leave byte for byte untouched to be types only, and
+// whether it `loads`, running otherwise per module format; none for a side not there. Not proven where it isn't
+// text (textOf) or the proof throws, as none should; its bytes are given as they are, held to UTF-8 by the proof.
 function proven(file) {
   if (file === null) return { proven: true, runtime: '', loads: false }
   try {
@@ -74,26 +67,9 @@ function proven(file) {
   }
 }
 
-// Stamped where each side there is a declaration file proven to hold types alone and the two leave the
-// same runtime -- a change touching only erased types (and comments). A mode changing is a change of its
-// own. Where that runtime loads a module, carries a bare `export {}`, or default-exports an identifier it runs
-// the same on both sides only within one module format, so a rename cancels it only between two extensions
-// that fix the same format -- two `.d.ts` (both package-resolved), two `.d.mts`, or two `.d.cts`; a rename
-// whose extensions differ (a `.d.mts` to a `.d.cts`, or a `.d.ts` to or from either) does not qualify, since
-// an extension pins a format where a package-resolved `.d.ts` leaves it open. A hashbang, a directive or a pragma runs the same either way,
-// so a runtime of only those cancels across formats. A modification keeps its path, hence its format, and
-// a deleted file matches only an empty runtime; an added one an empty runtime or a single bare `export {}`
-// (EXPORT_EMPTY). Nothing loaded an added file before, so only what else the diff changes can, shown as a
-// change of its own, and that loading runs nothing of a bare `export {}` alone: it runs nothing as a module
-// and throws on it as CommonJS, whatever the extension. A module load beside it would run another module.
-// A rename is taken by its matching source, as any file's is here: a relative load in the runtime may
-// resolve to another module once the file moves, but that is the rename's doing, shown as a rename of its
-// own, not traced. Known limitation: a package-resolved `.d.ts` is taken to keep its format across a
-// modification (same path) and to share one across a rename to another `.d.ts`, since format is read from
-// the extension, not resolved from a package. The governing `package.json` could differ -- edited between
-// the two trees, or a different one at the rename's destination -- and flip the format; that flip rides the
-// `package.json` change or the move, each seen in the diff on its own, and is not traced here.
-
+// Stamped where each side there is a declaration file proven types alone, of one mode, leaving the same runtime:
+// a deleted file none, an added one none or a bare `export {}`, which nothing loaded before. A runtime that `loads`
+// runs alike in one format alone, a rename's extensions fixing one (fixedModule); a package.json's shows apart.
 function stamped(change) {
   const sides = [change.old, change.new].filter((file) => file !== null)
   if (!sides.every((file) => file.type === 'file' && DECLARATION.test(file.path))) return change

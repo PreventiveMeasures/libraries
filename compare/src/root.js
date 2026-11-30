@@ -1,7 +1,6 @@
-// A path through the root two trees are lined up by (layout.js treeLayout),
-// and what a view of them shows of it: a directory of the old tree as the new
-// one lays it out, and the root as a heading reads it. Kept apart from what
-// finds the root, so a view that is given its trees lined up loads none of that.
+// A path through the root two trees are lined up by (layout.js treeLayout), and what a view shows of it: an old
+// directory as the new tree lays it out, the root as a heading reads it. Apart from what finds the root, so a view
+// given its trees lined up loads none of that.
 
 export function throughRoot(root, path) {
   if (!root) return path

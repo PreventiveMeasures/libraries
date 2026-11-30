@@ -10,10 +10,9 @@ import { misread } from './misread.js'
 import { pairing } from './pairing.js'
 import { APART, Broken, holds } from './syntax.js'
 
-// Each old variable's name: its counterpart's, else its own, or one apart where
-// the new side has its own. Those misread yield, weak pairs first, else those
-// fewest lines pair: a pair that a few lines alone say gives way to one most
-// do. null where none can.
+// Each old variable's name: its counterpart's, else its own, or one apart where the new side has its own. Those
+// misread yield, weak pairs first, else those fewest lines pair, a pair a few lines say giving way to one most do;
+// null where none can.
 function givenNames(a, b, { map, support, weak }) {
   const apart = (name) => {
     let named = name + APART
@@ -40,11 +39,9 @@ function givenNames(a, b, { map, support, weak }) {
 function renamedNames(before, after, { extension = 'js', otherExtension = extension }) {
   let a = analyze(before, extension), b = analyze(after, otherExtension)
   if (a.reason || b.reason) return { reason: a.reason ?? b.reason }
-  // A file is a module by how it is loaded, which its versions share, more than
-  // by its syntax: a bundle's chunk that one version exports from, the other not,
-  // or that neither does, its top level renamed by a minifier as a module's is.
-  // Where either version is one, a script's top level is its own too.
-  // Each says so apart: a version a module; a script's top level a minifier's throughout.
+  // A file is a module by how it is loaded, which its versions share, more than by its syntax: a bundle's chunk one
+  // version exports from, or neither, its top level renamed as a module's. Where either version is a module, or a
+  // script's top level a minifier's throughout, a script's top level is its own too, each reason said apart.
   const scripts = [a, b].map((side) => !side.own)
   const why = [[a, b].some((side) => side.module) && 'module', [a, b].some((side, i) => scripts[i] && minifiedTopLevel(side)) && 'minified'].filter(Boolean)
   if (why.length > 0) [a, b] = [ownTopLevel(a), ownTopLevel(b)]

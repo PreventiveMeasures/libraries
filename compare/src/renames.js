@@ -1,7 +1,6 @@
-// git's -M pairing (diffcore_rename_extended): identical content, then a
-// basename unique among both sides' leftovers at a stricter score, then every
-// pair left scored; between the first two and before the last, ours, renames
-// told by path, and bundle chunks (chunks.js).
+// git's -M pairing (diffcore_rename_extended): identical content, then a basename unique among both sides'
+// leftovers at a stricter score, then every pair left scored; ours between the first two, renames told by path,
+// and before the last, bundle chunks (chunks.js).
 
 import { crc32 } from '@exodus/bytes/crc.js'
 import { chunkRenames } from './chunks.js'

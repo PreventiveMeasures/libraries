@@ -1,13 +1,12 @@
 // A copy format() made, its blank lines that are its layout alone: what a viewer may leave out of what it
 // draws, checked as the copy is (pretty.js sameCode).
 
-import { LITERAL, SCRIPTS, checkedKind, parsed, sameCode, visit } from './pretty.js'
+import { LITERAL, SCRIPTS, attempt, checkedKind, parsed, sameCode, visit } from './pretty.js'
 import { lines } from './whitespace.js'
 
-// The ranges of a text that may read a blank line it holds, `[start, end]` in order of their starts (one
-// may hold another): a script's templates (template literal types among them), JSX text, strings and
-// comments, from its syntax tree as parsed (`tree`); a style sheet's comments, as css-tree tokenizes it;
-// JSON's strings and comments (LITERAL).
+// The ranges of a text that may read a blank line it holds, `[start, end]` in order of their starts (one may hold
+// another): a script's templates (template literal types among them), JSX text, strings and comments, from its tree
+// as parsed (`tree`); a style sheet's comments, as css-tree tokenizes it; JSON's strings and comments (LITERAL).
 function holding(code, csstree, tree) {
   const found = []
   if (tree) {
@@ -29,22 +28,13 @@ function holding(code, csstree, tree) {
   return found.toSorted(([x], [y]) => x - y)
 }
 
-// The lines of a copy format() made that are blank by its layout alone, by number from zero as a diff
-// numbers them (a final newline ending the last line): blanks alone on the line, outside what may read
-// them (holding), which oxfmt keeps one of wherever the file it formatted has one or more. A viewer may
-// leave any of them out of what it draws, a diff where two files differ in them alone say. Checked as a
-// copy is: none where the copy without them reads otherwise (sameCode), nor for a kind of file format()
-// doesn't take (checkedKind), or a copy that doesn't parse. A script's syntax tree is read once, for its
-// ranges and the check; JSON and CSS read none, as format() doesn't, so they need neither of oxc's peers.
+// The lines of a copy format() made blank by its layout alone, numbered from zero as a diff does: blanks alone
+// outside what may read them (holding), as oxfmt keeps one wherever the file has any; none where the copy reads
+// otherwise without them (sameCode), or format() doesn't take or parse it. JSON and CSS are read without oxc.
 export async function layoutBlankLines(code, extension) {
   const kind = await checkedKind(extension)
   if (!kind || !/\n[\t ]*\n/u.test(code)) return []
-  let tree = null
-  try {
-    tree = SCRIPTS.has(extension) ? parsed(code, extension) : null
-  } catch {
-    return []
-  }
+  const tree = SCRIPTS.has(extension) ? attempt(() => parsed(code, extension)) : null
   if (SCRIPTS.has(extension) && tree === null) return []
   const blank = [], kept = [], ranges = holding(code, kind.csstree, tree)
   let at = 0, range = 0
@@ -56,9 +46,5 @@ export async function layoutBlankLines(code, extension) {
     at += line.length + 1
   })
   if (blank.length === 0) return []
-  try {
-    return sameCode(code, `${kept.join('\n')}${code.endsWith('\n') ? '\n' : ''}`, extension, kind.csstree, tree) ? blank : []
-  } catch {
-    return []
-  }
+  return attempt(() => sameCode(code, `${kept.join('\n')}${code.endsWith('\n') ? '\n' : ''}`, extension, kind.csstree, tree)) ? blank : []
 }
