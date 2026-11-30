@@ -37,6 +37,13 @@ export function expectObject(value, what) {
 // A string trimmed, and anything else as '', so `true` or an object never reads as text
 export const textOf = (value) => (typeof value === 'string' ? value.trim() : '')
 
+// The same, where a blank is a re-ask
+export function requiredText(value, what) {
+  const text = textOf(value)
+  if (!text) throw new TypeError(`expected ${what}`)
+  return text
+}
+
 // The non-empty strings of a list, trimmed; one blank answer among eight is not worth a re-ask
 export function stringList(value) {
   if (!Array.isArray(value)) return []

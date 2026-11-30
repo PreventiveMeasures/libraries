@@ -1,4 +1,4 @@
-import { hashSeed, random } from './random.js'
+import { FNV_OFFSET, FNV_PRIME, hashSeed, random } from './random.js'
 
 // Near-duplicate entries, grouped by text alone before anything is compacted, as each copy would be paid
 // for and take a seat on every page: word shingles, MinHash signatures and banded LSH choose which pairs
@@ -6,9 +6,6 @@ import { hashSeed, random } from './random.js'
 
 // Case and punctuation folded away: a copy that differs by a comma is a copy
 export const words = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
-
-const FNV_OFFSET = 0x811C9DC5
-const FNV_PRIME = 0x01000193
 
 // The sorted distinct 32-bit hashes of each run of `k` words, hashed over the words' own hashes; a text
 // under `k` words is one shingle. A typed array, as sixteen million shingles fit in four bytes each where

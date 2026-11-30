@@ -1,5 +1,5 @@
 import { call } from './call.js'
-import { expectObject, extractJSON, textOf } from './json.js'
+import { expectObject, extractJSON, requiredText, textOf } from './json.js'
 import { mapLimit } from './pool.js'
 import { compactSystem, compactUser } from './prompts.js'
 
@@ -15,9 +15,7 @@ function readRow(count, summarize) {
     const json = expectObject(extractJSON(text), summarize ? 'summary and answers' : 'answers')
     if (!Array.isArray(json.answers)) throw new TypeError('expected an answers list')
     const answers = Array.from({ length: count }, (_, i) => answerAt(json.answers[i]))
-    // A string or a re-ask: String() would make text of `true` or an object
-    const summary = summarize ? textOf(json.summary) : ''
-    if (summarize && !summary) throw new TypeError('expected a non-empty summary')
+    const summary = summarize ? requiredText(json.summary, 'a non-empty summary') : ''
     return { summary, answers }
   }
 }

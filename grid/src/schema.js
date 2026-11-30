@@ -1,5 +1,5 @@
 import { call } from './call.js'
-import { expectObject, extractJSON, sentenceList, textOf } from './json.js'
+import { expectObject, extractJSON, requiredText, sentenceList, textOf } from './json.js'
 import { gateSystem, proposeSystem, proposeUser, requestBlock } from './prompts.js'
 
 // The questions proposed once per task, and the per-request gate that says whether they were enough
@@ -13,8 +13,7 @@ function readProposal(maxQuestions) {
     const json = expectObject(extractJSON(text), 'focus and questions')
     const questions = sentenceList(json.questions, 'questions').slice(0, maxQuestions)
     if (questions.length === 0) throw new TypeError('expected at least one question')
-    const focus = textOf(json.focus)
-    if (!focus) throw new TypeError('expected a focus for the summary')
+    const focus = requiredText(json.focus, 'a focus for the summary')
     return { focus, questions }
   }
 }

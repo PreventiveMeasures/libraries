@@ -1,12 +1,15 @@
 // Shuffles seeded from the rows, never Math.random: a re-run renders byte-identical pages, so every page
 // reads the disk cache, and the first stage's pages are a prompt-cache prefix every request shares.
 
+export const FNV_OFFSET = 0x811C9DC5
+export const FNV_PRIME = 0x01000193
+
 // FNV-1a, 32-bit: it spreads similar inputs over the seed space, which is all a seed needs
 export function hashSeed(text) {
-  let hash = 0x811c9dc5
+  let hash = FNV_OFFSET
   for (let i = 0; i < text.length; i++) {
     hash ^= text.codePointAt(i)
-    hash = Math.imul(hash, 0x01000193)
+    hash = Math.imul(hash, FNV_PRIME)
   }
   return hash >>> 0
 }
