@@ -6,9 +6,9 @@ import { getOxc } from '#oxc'
 import { indentless, sameCss } from './css.js'
 import { loadCssTree, loadFormatter } from './peers.js'
 
-// Objects (and object types) laid out by their width alone, not kept over lines where the file breaks one
-// after its `{` (`objectWrap: 'preserve'`): two files alike but for that break print alike.
-const PRETTY_OPTIONS = { quoteProps: 'preserve', trailingComma: 'none', arrowParens: 'avoid', embeddedLanguageFormatting: 'off', objectWrap: 'collapse' }
+// So files alike but for layout print alike: objects by width alone, not kept broken after `{`; lists broken
+// over lines end in a comma, so an added item changes one line.
+const PRETTY_OPTIONS = { quoteProps: 'preserve', trailingComma: 'all', singleQuote: true, arrowParens: 'avoid', embeddedLanguageFormatting: 'off', objectWrap: 'collapse' }
 
 export const SCRIPTS = new Set(['js', 'mjs', 'cjs', 'jsx', 'ts', 'mts', 'cts', 'tsx'])
 const NUMBER = /(?<![\p{L}\p{N}_$])(?:0[box][\d_a-f]+n?|\d[\d_]*(?:\.[\d_]*)?(?:e[+-]?\d+)?n?)|(?<![\p{N}.])\.\d[\d_]*(?:e[+-]?\d+)?/giu

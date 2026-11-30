@@ -206,7 +206,7 @@ describe('format', () => {
   it('ends the line a block comment over more than one ends, indented as its first', async () => {
     const license = '/**\n * @license\n * Copyright 2017 Google LLC\n * SPDX-License-Identifier: BSD-3-Clause\n */'
     assert.deepEqual(await format(`import{a as s}from"x";${license}class e extends s{}`, 'mjs'),
-      { code: `import { a as s } from "x";\n${license}\nclass e extends s {}\n` })
+      { code: `import { a as s } from 'x';\n${license}\nclass e extends s {}\n` })
     assert.deepEqual(await format('function f(){/**\n * a\n */return 1}', 'js'), { code: 'function f() {\n  /**\n   * a\n   */\n  return 1;\n}\n' })
     assert.deepEqual(await format('/**\n * a\n *//**\n * b\n */c()', 'js'), { code: '/**\n * a\n */\n/**\n * b\n */\nc();\n' }, 'one after another')
     assert.deepEqual(await format('/* a */f()', 'js'), { code: '/* a */ f();\n' }, 'one on one line keeps it')
@@ -217,16 +217,16 @@ describe('format', () => {
   it('takes trailing commas it drops and the `|` it leads a union\'s lines with', async () => {
     const union = Array.from({ length: 6 }, (_, i) => `Part${i}WithALongName`).join(' | ')
     const { code } = await format(`import{directive,Directive,PartType,}from"./directive.js";export type Part=${union};`, 'ts')
-    assert.match(code, /^import \{ directive, Directive, PartType \} from "\.\/directive\.js";\nexport type Part =\n {2}\| Part0WithALongName\n/u)
+    assert.match(code, /^import \{ directive, Directive, PartType \} from '\.\/directive\.js';\nexport type Part =\n {2}\| Part0WithALongName\n/u)
     assert.match((await format(`export function isPart(x: unknown): x is ${union} { return true }`, 'ts')).code, /x is\n {2}\| Part0WithALongName\n/u, 'and after a type predicate\'s `is`')
     assert.match((await format(`export type M = { [P in ${union}]: 1 };`, 'ts')).code, /P in\n\s+\| Part0WithALongName\n/u, 'and a mapped type\'s `in`')
   })
 
   it('writes a template without substitutions as its string, its escapes as written', async () => {
     assert.deepEqual(await format('function f(){var e=k(`div`);return`oncopy`in e?!0:(e.setAttribute(`oncopy`,`return;`),typeof e.oncopy==`function`)}', 'js'),
-      { code: 'function f() {\n  var e = k("div");\n  return "oncopy" in e\n    ? true\n    : (e.setAttribute("oncopy", "return;"), typeof e.oncopy == "function");\n}\n' })
+      { code: 'function f() {\n  var e = k(\'div\');\n  return \'oncopy\' in e\n    ? true\n    : (e.setAttribute(\'oncopy\', \'return;\'), typeof e.oncopy == \'function\');\n}\n' })
     assert.deepEqual(await format('x=`a"b`;y=`it\\\'s`;z=`a\\`b`;w=`\\${x}`;v=`\\u00e9\\n`', 'js'),
-      { code: 'x = \'a"b\';\ny = "it\'s";\nz = "a`b";\nw = "${x}";\nv = "\\u00e9\\n";\n' }, 'quoted as oxfmt quotes a string')
+      { code: 'x = \'a"b\';\ny = "it\'s";\nz = \'a`b\';\nw = \'${x}\';\nv = \'\\u00e9\\n\';\n' }, 'quoted as oxfmt quotes a string: in single quotes, but where double ones escape less')
     assert.deepEqual(await format('x=tag`a`;y=`a${b}`;z=`a\nb`;function g(){`use strict`}', 'js'),
       { code: 'x = tag`a`;\ny = `a${b}`;\nz = `a\nb`;\nfunction g() {\n  `use strict`;\n}\n' }, 'a tagged one, one with a substitution, one over two lines and a statement kept')
     assert.deepEqual(await format('const a=`x`', 'ts'), { code: 'const a = `x`;\n' }, 'and one in a typed script')
@@ -240,7 +240,7 @@ describe('format', () => {
     assert.deepEqual(await format('function f(a){switch(a){case!1:return!0}return void!0}', 'js'),
       { code: 'function f(a) {\n  switch (a) {\n    case false:\n      return true;\n  }\n  return void true;\n}\n' }, 'set apart from a word it follows')
     assert.deepEqual(await format('x="!0";y=`!1`;z=/!0/;w=[!0n,!00,!0.5,!2];v=!/* c */0', 'js'),
-      { code: 'x = "!0";\ny = "!1";\nz = /!0/;\nw = [!0n, !00, !0.5, !2];\nv = !(/* c */ 0);\n' }, 'anything else kept, a comment within one too')
+      { code: 'x = \'!0\';\ny = \'!1\';\nz = /!0/;\nw = [!0n, !00, !0.5, !2];\nv = !(/* c */ 0);\n' }, 'anything else kept, a comment within one too')
   })
 
   it('writes a name as the file does, escapes and all', async () => {
@@ -264,7 +264,7 @@ describe('format', () => {
   })
 
   it('lays an object out by its width alone, not kept over lines where the file breaks one after its `{`', async () => {
-    for (const [text, code] of [['f.y("/a/b", {\n  a: true,\n  b: g(parameters)\n})', 'f.y("/a/b", { a: true, b: g(parameters) });\n'],
+    for (const [text, code] of [['f.y("/a/b", {\n  a: true,\n  b: g(parameters)\n})', 'f.y(\'/a/b\', { a: true, b: g(parameters) });\n'],
       ['const o = { a: {\n  b: 1 } }', 'const o = { a: { b: 1 } };\n']]) assert.deepEqual(await format(text, 'js'), { code }, text)
     assert.deepEqual(await format('type T = {\n  a: string; b: number }', 'ts'), { code: 'type T = { a: string; b: number };\n' }, 'an object type')
     const wide = 'x({ alpha: alphaAlphaAlphaAlpha, beta: betaBetaBetaBeta, gamma: gammaGammaGammaGamma, delta: deltaDeltaDelta })'
@@ -275,18 +275,35 @@ describe('format', () => {
 
   it('drops an import\'s empty braces after its default, as TypeScript leaves `import a, { type B } from "x"`', async () => {
     for (const [text, extension] of [['import a, {} from "x"', 'js'], ['import a, { } from "x"', 'mjs'], ['import a, {} from "x"', 'ts']]) {
-      assert.deepEqual(await format(text, extension), { code: 'import a from "x";\n' }, text)
+      assert.deepEqual(await format(text, extension), { code: 'import a from \'x\';\n' }, text)
     }
-    assert.deepEqual(await format('import {} from "x"', 'js'), { code: 'import {} from "x";\n' }, 'braces alone kept')
+    assert.deepEqual(await format('import {} from "x"', 'js'), { code: 'import {} from \'x\';\n' }, 'braces alone kept')
   })
 
   it('writes a property written out in full whose value is its key\'s name as its shorthand', async () => {
     for (const [text, code] of [['const o={x:x,y}', 'const o = { x, y };\n'], ['const{x:x,y:y=1}=o', 'const { x, y = 1 } = o;\n'],
-      ['f({x:x,y:!0,z:`a`})', 'f({ x, y: true, z: "a" });\n'], ['f({x:x});g({a:a})', 'f({ x });\ng({ a });\n']]) assert.deepEqual(await format(text, 'js'), { code }, text)
+      ['f({x:x,y:!0,z:`a`})', 'f({ x, y: true, z: \'a\' });\n'], ['f({x:x});g({a:a})', 'f({ x });\ng({ a });\n']]) assert.deepEqual(await format(text, 'js'), { code }, text)
     assert.deepEqual(await format('const o: T = { x: x }', 'ts'), { code: 'const o: T = { x };\n' }, 'in TypeScript')
     for (const [text, code, what] of [['o={__proto__:__proto__}', 'o = { __proto__: __proto__ };\n', '`__proto__` as it is'],
-      ['o={x:/* c */x}', 'o = { x: /* c */ x };\n', 'a comment between them'], ['o={"x":x}', 'o = { "x": x };\n', 'a quoted key'],
+      ['o={x:/* c */x}', 'o = { x: /* c */ x };\n', 'a comment between them'], ['o={"x":x}', 'o = { \'x\': x };\n', 'a quoted key, as quotes are written'],
       ['o={x:\\u0078}', 'o = { x: \\u0078 };\n', 'the name written otherwise']]) assert.deepEqual(await format(text, 'js'), { code }, what)
+  })
+
+  it('ends a list broken over lines in a comma, so one an item is added to changes in that line alone', async () => {
+    const list = ['alphaAlphaAlphaAlpha: 1', 'betaBetaBetaBeta: 2', 'gammaGammaGammaGammaGamma: 3', 'deltaDeltaDeltaDelta: 4']
+    const object = (items) => `const o = { ${items.join(', ')} }`
+    const [{ code: before }, { code: after }] = await Promise.all([format(object(list), 'js'), format(object([...list, 'epsilonEpsilonEpsilon: 5']), 'js')])
+    assert.equal(before, `const o = {\n${list.map((item) => `  ${item},\n`).join('')}};\n`)
+    assert.equal(after, before.replace('};\n', '  epsilonEpsilonEpsilon: 5,\n};\n'), 'the item added alone')
+    const call = await format('f(alphaAlphaAlphaAlpha, betaBetaBetaBeta, gammaGammaGammaGammaGamma, deltaDeltaDeltaDelta, epsilonEpsilon)', 'js')
+    assert.match(call.code, /\n {2}epsilonEpsilon,\n\);\n$/u, 'and a call\'s arguments')
+    assert.deepEqual(await format('const a = [1, 2]', 'js'), { code: 'const a = [1, 2];\n' }, 'none on one line')
+  })
+
+  it('writes a string in single quotes, but where double ones escape less, and JSON\'s in double', async () => {
+    assert.deepEqual(await format('a="x";b="it\'s";c=\'y\'', 'js'), { code: 'a = \'x\';\nb = "it\'s";\nc = \'y\';\n' })
+    assert.deepEqual(await format('{"a": "b"}', 'json'), { code: '{ "a": "b" }\n' }, 'JSON as JSON has it')
+    assert.deepEqual(await format('a{content:"x"}', 'css'), { code: 'a {\n  content: \'x\';\n}\n' }, 'and a style sheet\'s')
   })
 
   it('formats CSS where css-tree is there to check it', async () => {
@@ -308,7 +325,7 @@ describe('format', () => {
 describe('layoutBlankLines', () => {
   it('numbers a copy\'s blank lines that are its layout alone, from zero', async () => {
     const { code } = await format('function h(){f.y("/a/b",{a:true})\n\nreturn 1}\n\nh()', 'js')
-    assert.equal(code, 'function h() {\n  f.y("/a/b", { a: true });\n\n  return 1;\n}\n\nh();\n')
+    assert.equal(code, 'function h() {\n  f.y(\'/a/b\', { a: true });\n\n  return 1;\n}\n\nh();\n')
     assert.deepEqual(await layoutBlankLines(code, 'js'), [2, 5])
     assert.deepEqual(await layoutBlankLines('a();\nb();\n', 'js'), [], 'none')
     assert.deepEqual(await layoutBlankLines('a();\n  \t\nb();\n', 'js'), [1], 'blanks alone on it')

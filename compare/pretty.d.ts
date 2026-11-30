@@ -1,7 +1,7 @@
 // `text` formatted by oxfmt as a file with `extension`, changing what is written
 // no more than layout needs (keys keep their quotes, names their escapes, a comment
-// its place after an operator; no trailing commas or arrow parentheses are added,
-// template literals stay; an object laid out by its width alone, not kept over lines
+// its place after an operator; no arrow parentheses are added, template literals
+// stay; a list broken over lines ends in a comma; an object laid out by its width alone, not kept over lines
 // where the file breaks one after its `{`; an import's empty braces after its
 // default, as TypeScript leaves `import a, { type B }`, dropped where the checks find
 // the copy has that import without them; a property written out in full whose value
