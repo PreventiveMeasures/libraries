@@ -372,11 +372,19 @@ function breakAfterComments(code, extension) {
   return out + code.slice(from)
 }
 
-// Only what can be checked is formatted: scripts, JSON, and CSS where css-tree is there to read it.
+// A kind of file a copy of can be checked, `{ csstree }`, css-tree where it reads a style sheet: scripts,
+// JSON, and CSS where css-tree is there to read it; null for any other.
+export async function checkedKind(extension) {
+  const csstree = extension === 'css' ? await loadCssTree() : null
+  return SCRIPTS.has(extension) || extension === 'json' || csstree ? { csstree } : null
+}
+
+// Only what can be checked is formatted (checkedKind).
 // oxfmt is loaded outside the try: one missing is thrown, not taken for a file that won't format.
 export async function format(text, extension) {
-  const csstree = extension === 'css' ? await loadCssTree() : null
-  if (!(SCRIPTS.has(extension) || extension === 'json' || csstree)) return { error: 'unsupported' }
+  const kind = await checkedKind(extension)
+  if (!kind) return { error: 'unsupported' }
+  const { csstree } = kind
   const oxfmt = await loadFormatter()
   // A script's syntax tree, read once for its copy's check: its `!0`, `!1` and templates written as the
   // literals they read as before oxfmt formats it, where it has no types (asLiterals). A check that fails

@@ -7,7 +7,8 @@ import { blocksHold } from './blocks.js'
 // The blanks diff -w leaves out of a line: the C locale's.
 const BLANK = /[ \t\n\v\f\r]/u
 
-const lines = (text) => {
+// A text's lines, a final newline ending the last.
+export const lines = (text) => {
   const list = text.split('\n')
   if (list.at(-1) === '') list.pop()
   return list
