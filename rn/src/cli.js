@@ -7,8 +7,9 @@ import { dirname, join, resolve } from 'node:path'
 
 import { createAliases } from './babel-aliases.js'
 import { FORCED, switchesOf } from './babel-switches.js'
-import { babelWorkers, newProfile } from './babel-worker.js'
+import { babelWorkers, isOwnEnv, newProfile } from './babel-worker.js'
 import { babelrcFinder } from './babelrc.js'
+import { memo } from './resolve.js'
 
 export const failer = (name) => (message) => {
   process.stderr.write(`${name}: ${message}\n`)
@@ -46,10 +47,9 @@ export function nodeEnvOf(dev, define) {
   return dev ? 'development' : 'production'
 }
 
-// NODE_ENV and BABEL_ENV as a build's code sees them, which its Babel config and plugins see too: NODE_ENV
-// nodeEnvOf()'s, BABEL_ENV Babel's envName (Metro's transformer's: development of a dev build, else
-// `shellBabelEnv`, the shell's BABEL_ENV, undefined where unset, or production). The shell's is given, not
-// read: a process that sets its own (rn-serve's, a dev build's) still has the shell's for release builds.
+// NODE_ENV and BABEL_ENV as a build's code, and so its Babel config and plugins, see them: nodeEnvOf()'s, and Babel's
+// envName as Metro's transformer has it (development of a dev build, else the shell's BABEL_ENV, or production). The
+// shell's is given, not read: rn-serve, which sets its own to a dev build's, still has it for release builds.
 export function buildEnvOf(dev, define, shellBabelEnv) {
   return { NODE_ENV: nodeEnvOf(dev, define), BABEL_ENV: dev ? 'development' : shellBabelEnv || 'production' }
 }
@@ -112,10 +112,9 @@ function babelConfigOf(cwd, project) {
 // Metro's transform profiles, as `react-native bundle --unstable-transform-profile` takes them.
 export const TRANSFORM_PROFILES = ['default', 'hermes-stable', 'hermes-canary']
 
-// The project's Babel config, run by the @babel/core of Metro's transformer: ({ platform, dev, inlineRequires })
-// => bundle()'s Babel options, with workers per target; null without a config. ownPlugins(dev) run after the
-// config's on the project's own files (rn-serve's Fast Refresh). envFor(dev), where given: the NODE_ENV and
-// BABEL_ENV a target's Babel runs with, its envName that BABEL_ENV (rn-serve's, of dev and release at once).
+// The project's Babel config, run by the @babel/core of Metro's transformer: ({ platform, dev, inlineRequires }) =>
+// bundle()'s Babel options, with workers per target; null without a config. ownPlugins(dev) run after the config's on
+// the project's own files (Fast Refresh). envFor(dev): the NODE_ENV and BABEL_ENV a target's Babel runs with, if given.
 export function projectBabel(cwd, project, fail, { sourceMaps = false, profile = false, ownPlugins = () => [], transformProfile = 'default', babelRCLookup = true, babelRuntime = true, keepPlugins = false, maxWorkers = null, fingerprinter = null, oneBuild = false, warm = false, eager = false, switches = () => [], envFor = null } = {}) {
   const config = babelConfigOf(cwd, project)
   if (config === null) return null
@@ -137,10 +136,9 @@ export function projectBabel(cwd, project, fail, { sourceMaps = false, profile =
     const processEnv = envFor?.(dev) ?? null
     const envName = processEnv?.BABEL_ENV ?? (dev ? 'development' : process.env.BABEL_ENV || 'production')
     // Where this process's env isn't the target's (rn-serve's release bundles), the config's plugins (which
-    // module-resolver's aliases, mapped outside Babel, are of) are read under the target's, at once, so that
-    // no other build's code runs meanwhile; a config with top-level await, which only loads asynchronously,
-    // under this process's.
-    const ownEnv = processEnv === null || Object.entries(processEnv).every(([name, value]) => process.env[name] === value)
+    // module-resolver's aliases, mapped outside Babel, are of) are read under the target's, at once, so that no
+    // other build's code runs meanwhile; a config with top-level await, which only loads asynchronously, under ours.
+    const ownEnv = isOwnEnv(processEnv)
     const underEnv = (read) => {
       if (ownEnv) return read()
       const before = Object.fromEntries(Object.keys(processEnv).map((name) => [name, process.env[name]]))
@@ -198,11 +196,7 @@ export function projectBabel(cwd, project, fail, { sourceMaps = false, profile =
   }
   // A target per inlineRequires too, as Metro caches a file's transform per transform options.
   const targets = new Map()
-  return ({ platform, dev, inlineRequires = null }) => {
-    const key = JSON.stringify([platform, dev, inlineRequires])
-    if (!targets.has(key)) targets.set(key, targetOf(platform, dev, inlineRequires))
-    return targets.get(key)
-  }
+  return ({ platform, dev, inlineRequires = null }) => memo(targets, JSON.stringify([platform, dev, inlineRequires]), () => targetOf(platform, dev, inlineRequires))
 }
 
 // Whether to warm Babel's workers up front: react-native's Libraries has dozens of

@@ -4,7 +4,8 @@
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 
-import { aliasing } from './babel-aliases.js'
+import { aliasing, isAliasMap } from './babel-aliases.js'
+import { memo } from './resolve.js'
 
 export const RESOLVER = 'module-resolver'
 // Calls whose first string argument module-resolver maps (its normalizeOptions), less `require`,
@@ -41,11 +42,6 @@ const BODIES = { "'": /(?:\\(?:\r\n|[^])|[^\\\n\r'])*'/uy, '"': /(?:\\(?:\r\n|[^
 const PREPARED = new WeakMap()
 const HELPERS = new Map()
 
-const memo = (cache, key, make) => {
-  if (!cache.has(key)) cache.set(key, make())
-  return cache.get(key)
-}
-
 // How module-resolver (`options`, undefined if not configured) applies to the file at `path`:
 // 'babel' to keep it in Babel, null if it maps nothing there, or { alias, cwd } for the bundle to
 // apply instead, where that is provably the same. `code` is Babel's input, if given.
@@ -72,7 +68,7 @@ export function resolverOf(options, contents, plugins, path, projectRoot, code =
 function prepare(options) {
   const { alias, cwd, transformFunctions } = options
   // Aliases alone, as the bundle maps them.
-  const mappable = alias !== null && typeof alias === 'object' && !Array.isArray(alias) && Object.values(alias).every((value) => typeof value === 'string')
+  const mappable = isAliasMap(alias)
     && (cwd === undefined || (typeof cwd === 'string' && cwd !== 'babelrc' && cwd !== 'packagejson'))
     && (transformFunctions === undefined || (Array.isArray(transformFunctions) && transformFunctions.every((call) => typeof call === 'string')))
   return {

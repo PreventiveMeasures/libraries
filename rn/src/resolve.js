@@ -12,7 +12,7 @@ const EMPTY = Object.freeze({ type: 'empty' })
 const RELATIVE = /^\.\.?(?:\/|$)/u
 const toPosix = (path) => path.replaceAll(sep, '/')
 const variants = (subpath) => [subpath, `${subpath}.js`, `${subpath}.json`]
-const memo = (map, key, make) => {
+export const memo = (map, key, make) => {
   if (!map.has(key)) map.set(key, make())
   return map.get(key)
 }

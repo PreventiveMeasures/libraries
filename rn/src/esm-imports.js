@@ -5,6 +5,7 @@
 import { extname } from 'node:path'
 
 import { posixRelative } from './build-host.js'
+import { memo } from './resolve.js'
 
 const TS = new Set(['.ts', '.tsx', '.mts', '.cts'])
 
@@ -18,10 +19,7 @@ export function unmatchedImports({ modules, graph, projectRoot, source }) {
   // A module's exports, following `export *` (less `default`) through cycles; null where a module reached
   // is CommonJS or unknown, so it may export anything.
   const known = new Map()
-  const exportsOf = (path) => {
-    if (!known.has(path)) known.set(path, reachedOf(path))
-    return known.get(path)
-  }
+  const exportsOf = (path) => memo(known, path, () => reachedOf(path))
   const reachedOf = (path) => {
     const module = modules.get(path)
     if (module === undefined || module.commonJs) return null

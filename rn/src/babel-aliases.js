@@ -20,8 +20,11 @@ function matcher(key, value) {
   return [regExp, (groups) => parts.map((part) => part.replaceAll(/\\\d+/gu, (n) => groups[n.slice(1)] || '')).join('\\')]
 }
 
+// What createAliases() takes as `alias`.
+export const isAliasMap = (alias) => alias !== null && typeof alias === 'object' && !Array.isArray(alias) && Object.values(alias).every((value) => typeof value === 'string')
+
 export function createAliases(alias, cwd) {
-  if (alias === null || typeof alias !== 'object' || Array.isArray(alias) || !Object.values(alias).every((value) => typeof value === 'string')) throw new TypeError('alias must be an object mapping each alias to a string')
+  if (!isAliasMap(alias)) throw new TypeError('alias must be an object mapping each alias to a string')
   const matchers = Object.entries(alias).map(([key, value]) => matcher(key, value))
   return (file, specifier) => {
     if (isRelativePath(specifier) || specifier === '.') return null

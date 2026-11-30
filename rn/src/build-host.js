@@ -5,7 +5,7 @@ import { basename, dirname, relative, resolve } from 'node:path'
 
 import { assetData, assetModule, assetRecord } from './assets.js'
 import { aliasing } from './babel-aliases.js'
-import { createMetroResolver } from './resolve.js'
+import { createMetroResolver, memo } from './resolve.js'
 import { packagesOf } from './restrictions.js'
 import { reactNativeOf } from './serializer.js'
 
@@ -33,8 +33,7 @@ export function newState(run, read = new Set(), made = () => {}) {
     before: run.runBeforeMain ?? [],
     resolveImport(importer, specifier, kind, pluginData) {
       const resolved = resolution(importer, specifier, kind, pluginData)
-      if (!graph.has(importer)) graph.set(importer, new Map())
-      graph.get(importer).set(specifier, resolved)
+      memo(graph, importer, () => new Map()).set(specifier, resolved)
       return resolvedModule(resolved)
     },
     // The files it reads are noted even if that fails (an empty image).
@@ -121,10 +120,7 @@ export function lookups(host, read) {
   // The resolver tries every spelling of each import (platform, extension) and each directory up to its package.json.
   const once = (find) => {
     const known = new Map()
-    return Object.assign((path) => {
-      if (!known.has(path)) known.set(path, find(path))
-      return known.get(path)
-    }, { known })
+    return Object.assign((path) => memo(known, path, () => find(path)), { known })
   }
   // A directory's typed entries (`dirents`, not @preventive/vfs's `entries`, an archive's): none where there
   // is no directory; null where it can't be listed (EACCES) or the host lists none, each path left to the host.

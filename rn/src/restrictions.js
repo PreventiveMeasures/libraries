@@ -4,6 +4,8 @@
 
 import { dirname, isAbsolute, join, relative } from 'node:path'
 
+import { memo } from './resolve.js'
+
 const RN_CONFIG = 'rn.config.json'
 
 // A glob less a leading `./` and a trailing `/`.
@@ -51,16 +53,12 @@ export function installedOf(path) {
 // name; null where none has one. Reads through `host`, so a watcher sees each package.json.
 export function packagesOf(host) {
   const named = new Map()
-  const nameIn = (dir) => {
-    if (!named.has(dir)) named.set(dir, manifestName(host, join(dir, 'package.json')) ?? (dirname(dir) === dir ? null : nameIn(dirname(dir))))
-    return named.get(dir)
-  }
+  const nameIn = (dir) => memo(named, dir, () => manifestName(host, join(dir, 'package.json')) ?? (dirname(dir) === dir ? null : nameIn(dirname(dir))))
   const installs = new Map()
   return (path) => {
     const installed = installedOf(path)
     if (installed === null) return nameIn(dirname(path))
-    if (!installs.has(installed.dir)) installs.set(installed.dir, manifestName(host, join(installed.dir, 'package.json')) ?? installed.name)
-    return installs.get(installed.dir)
+    return memo(installs, installed.dir, () => manifestName(host, join(installed.dir, 'package.json')) ?? installed.name)
   }
 }
 

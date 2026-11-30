@@ -36,15 +36,18 @@ const sourceSize = (source = '') => {
   return map < 0 ? source.length : map
 }
 
+// Whether this process runs with `env`'s values of process.env (NODE_ENV, BABEL_ENV); null, its own.
+export const isOwnEnv = (env) => env === null || Object.entries(env).every(([name, value]) => process.env[name] === value)
+
 // -> async (source, filename, without = []) => { code, imports, uncacheable? }, on up to `max` workers
 // (defaultWorkers() if null). `warm` starts them all now; `eager` starts them all once a build passes
 // IN_BAND files, rather than one per BACKLOG. Has close(), and fingerprint() with a fingerprinter.
-// options.processEnv, where given, is what of process.env the workers run with (NODE_ENV, BABEL_ENV), as
-// the config and its plugins read it; where this process's differs, nothing is transformed in band.
 export function babelWorkers(corePath, options, profile = null, max = null, { warm = false, eager = false } = {}) {
   const most = max ?? defaultWorkers()
+  // options.processEnv: what of process.env the workers run with, as the config and its plugins read it; where
+  // this process's differs, nothing is transformed in band.
   const env = options.processEnv ?? null
-  const inBandOk = !options.keepPlugins && (env === null || Object.entries(env).every(([name, value]) => process.env[name] === value))
+  const inBandOk = !options.keepPlugins && isOwnEnv(env)
   const bySize = options.oneBuild && !options.sourceMaps
   const workers = []
   const made = () => {
