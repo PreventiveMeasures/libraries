@@ -18,7 +18,7 @@ const SIMILARITY = /^similarity index ((?:100|[1-9]?\d)%)$/u
 const RENAME_FROM = /^rename from (.*)$/u
 const RENAME_TO = /^rename to (.*)$/u
 const INDEX = /^index [\da-f]+\.\.[\da-f]+(?: 100644| 100755)?$/u
-const HUNK_LINE = /^(?:@@ |[ +\\-]|$)/u
+const HUNK_LINE = /^(?:@@ |[ +\\-])/u
 
 const modeOf = (bits) => (bits === undefined ? undefined : bits === '100755' ? 0o755 : 0o644)
 
@@ -92,8 +92,8 @@ function skipNames(lines, at, { change, from, path, where }) {
   return at + 2
 }
 
-// parseDiff passes over what it does not read, so every line is checked to
-// be one a hunk holds, and every one of those to be in a hunk.
+// parseDiff passes over what it does not read, so every line is checked to be one a hunk holds, and every
+// one of those to be in a hunk. git writes a hunk's empty line as a space: one with none is refused.
 function readHunks(lines, where) {
   if (lines.length === 0) return { hunks: [], blocks: [] }
   if (!lines.every((line) => HUNK_LINE.test(line))) throw new DeptreeError('expected only hunks after the header', where)
@@ -140,7 +140,10 @@ export function parsePatch(text, where) {
     for (const path of own) named.add(path)
     const file = { ...paths, change, mode, oldMode, where: here }
     checkAdded(file)
-    return { ...file, ...readHunks(lines.slice(skipNames(lines, body, file)), here) }
+    const hunks = readHunks(lines.slice(skipNames(lines, body, file)), here)
+    // pnpm 10 and 11 write a created file's first hunk alone, and pnpm 12 fails on more.
+    if (change === 'create' && hunks.hunks.length > 1) throw new DeptreeError('creates a file in more than one hunk, which pnpm 10 and 11 write the first of alone and pnpm 12 fails on, which is not supported', here)
+    return { ...file, ...hunks }
   })
 }
 
@@ -150,6 +153,13 @@ function applyTo(text, { hunks, blocks, where }) {
   for (const hunk of hunks) {
     const kept = hunk.lines.filter((line) => line.tag !== '+')
     if (hunk.oldStart < end || (kept.length === 0 && hunk.oldStart !== 0)) throw new DeptreeError('hunks out of order, or one with no context', where)
+    // A line with no newline is its side's last, and the file's: for one the hunk makes elsewhere, pnpm drops the
+    // file's last newline instead. One it keeps matches the file's last line alone.
+    const made = hunk.lines.filter((line) => line.tag !== '-')
+    const unended = made.findIndex((line) => !line.text.endsWith('\n'))
+    if (unended !== -1 && (unended !== made.length - 1 || hunk.oldStart + kept.length !== (text === '' ? 0 : records.length))) {
+      throw new DeptreeError(`the hunk at line ${hunk.oldStart + 1} ends a line with no newline away from the file's end, where pnpm drops the file's last newline instead, which is not supported`, where)
+    }
     for (const [index, line] of kept.entries()) {
       if (records[hunk.oldStart + index] !== line.text) throw new DeptreeError(`the hunk at line ${hunk.oldStart + 1} does not apply`, where)
     }

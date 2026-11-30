@@ -236,6 +236,10 @@ describe('applyPatch', () => {
     ['a path that climbs', MODIFY.replaceAll('lib/x.js', '../x.js'), /expected a header naming one relative path/u],
     ...[['a backslash', '..\\x.js'], ['a bidirectional control', 'a\u202Egnp.js'], ['a control', 'a\u0007b'], ['a line separator', 'a\u2028b']].map(([what, path]) => [`a path with ${what}`, CREATE.replaceAll('new.js', path), /expected a header naming one relative path/u]),
     ['a line between hunks', `${MODIFY}garbage\n`, /expected only hunks after the header/u],
+    ['an empty line in a hunk, which git writes as a space', MODIFY.replace(' five\n', '\n'), /^x\.patch: "lib\/x\.js": expected only hunks after the header$/u],
+    // pnpm drops the file's last newline for a line with none the hunk makes away from the file's end.
+    ...[['the last of a hunk away from the file\'s end', MODIFY.replace(/@@[^]*$/u, '@@ -2 +2 @@ one\n-two\n+TWO\n\\ No newline at end of file\n')], ['one in a hunk\'s middle', MODIFY.replace('+FOUR\n', '+FOUR\n\\ No newline at end of file\n')]].map(([what, patch]) => [`a line with no newline made ${what}`, patch, /^x\.patch: "lib\/x\.js": the hunk at line 2 ends a line with no newline away from the file's end, where pnpm drops the file's last newline instead, which is not supported$/u]),
+    ['a file created in two hunks', CREATE.replace('+x\n\\ No newline at end of file\n', '+x\n@@ -0,0 +1 @@\n+y\n'), /^x\.patch: "new\.js": creates a file in more than one hunk, which pnpm 10 and 11 write the first of alone and pnpm 12 fails on, which is not supported$/u],
     ['a line past a hunk\'s count', `${MODIFY} extra\n`, /expected unified hunks and nothing between them/u],
     ['a preamble', `From: someone\n${MODIFY}`, /expected "diff --git a\/" first/u],
     ['a carriage return on every line', MODIFY.replaceAll('\n', '\r\n'), /^x\.patch: "diff --git a\/lib\/x\.js b\/lib\/x\.js\\r": a carriage return is not supported$/u],
