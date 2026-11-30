@@ -202,9 +202,8 @@ function visit(node, scope, pass) {
   }
 }
 
-// A scope-hoisted bundle (esbuild, rollup) drops the imports and leaves one
-// scope where every module's names meet: code from one file naming a
-// declaration from another is that file using the other. Code in a file of
+// A scope-hoisted bundle (esbuild, rollup) drops the imports and leaves one scope where every module's names
+// meet: code from one file naming a declaration from another is that file using the other. Code in a file of
 // `skip` is no file's.
 function referenceEdges(program, map, starts, skip) {
   const at = (node) => {

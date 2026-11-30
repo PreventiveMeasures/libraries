@@ -139,12 +139,9 @@ export function languageOf(path) {
 // where packages keep it: no `exports`, and no aliases.
 
 const EXTENSIONS = ['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.mts', '.cts', '.json']
-// React Native's platforms: for each extension in turn, Metro tries the
-// bundle's own, then `.native`, then the plain file, and never another
-// platform's. A map's platform is
-// the one its files' names show more of than any other; a map that shows
-// none, or two as much, tries `.native`, then the plain file. A browser or
-// Node build a package ships beside the plain file comes after it.
+// React Native's platforms: for each extension in turn, Metro tries the bundle's own, then `.native`, then the plain
+// file, and never another platform's. A map's is the one its files' names show more of than any other; one showing
+// none, or two as much, tries `.native` first. A browser or Node build a package ships comes after the plain file.
 const RN_PLATFORMS = ['.ios', '.android', '.web']
 
 // A platform's mark right before the extension, as Metro reads one:

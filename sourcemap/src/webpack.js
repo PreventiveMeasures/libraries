@@ -2,11 +2,9 @@ import { WEBPACK, edgeList, externalEdge } from './files.js'
 import { fileAfter, fileAt, fileWithin } from './map.js'
 import { forEachChild } from './parser.js'
 
-// webpack keeps each module apart, as a factory in a table keyed by its id
-// (a path in development, a number in production), handed `require` as its
-// third parameter; the bundle's own require runs a factory by passing
-// itself on to it. An id names its module exactly. ES modules webpack
-// concatenates into one scope are left to the scope-hoisted reading.
+// webpack keeps each module apart, as a factory in a table keyed by its id (a path in development, a number in
+// production), handed `require` as its third parameter, which the bundle's own require passes itself as. An id names
+// its module exactly. ES modules webpack concatenates into one scope are left to the scope-hoisted reading.
 
 // A webpack:// (or eval devtools' webpack-internal://) source, after its
 // namespace; webpack's runtime, and its stand-ins for externals, which are
@@ -34,11 +32,9 @@ function tableOf(node) {
 
 const isLookup = (callee) => callee.type === 'MemberExpression' && (callee.computed || (callee.property.name === 'call' && callee.object.computed))
 
-// One walk: the tables outside any module (a table in one is the module's
-// own), every call with the factory it is in, and `__webpack_require__` by
-// any name a minifier gave it: the function that passes itself to a
-// factory it looks up, `table[id](..., itself)` or, in webpack 4,
-// `table[id].call(..., itself)`.
+// One walk: the tables outside any module (a table in one is the module's own), every call with the factory it is in,
+// and `__webpack_require__` by any name a minifier gave it: the function that passes itself to a factory it looks up,
+// `table[id](..., itself)` or, in webpack 4, `table[id].call(..., itself)`.
 function read(program) {
   const ids = new Map()
   const factories = new Map()

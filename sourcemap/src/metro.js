@@ -2,11 +2,9 @@ import { edgeList, indexFiles, languageOf, resolveSpecifier } from './files.js'
 import { fileWithin, lineStarts, positionOf, segmentsOf } from './map.js'
 import { scanSpecifiers } from './scan.js'
 
-// A Metro bundle, read with no parser: Metro writes each module on lines
-// of its own, starting `__d(` (behind the bundle's global prefix, if any),
-// and appends the define call's params to its code as JSON:
-// `},id[,dependencies[,name]])`, the dependencies the ids its resolver
-// picked, or, to carry lazy imports' `paths`, an object keyed by position.
+// A Metro bundle, read with no parser: Metro writes each module on lines of its own, starting `__d(` (behind the
+// bundle's global prefix, if any), and appends the define call's params as JSON, `},id[,dependencies[,name]])`: the
+// dependencies the ids its resolver picked, or, to carry lazy imports' `paths`, an object keyed by position.
 
 const START = /^[\w$]*__d\(/gmu
 
@@ -90,12 +88,9 @@ function fromBundle(code, map) {
   return edges
 }
 
-// A Metro map with no bundle still says most of what the bundle would. Its
-// files come in module order, Metro's depth-first walk from the entry, and
-// each one's source names its imports; what Babel adds, its helpers and the
-// JSX runtime, shows in the names Metro mapped. What a transform adds or
-// drops out of sight of both (React Native's codegen, an inlined
-// Platform.OS) is not seen.
+// A Metro map with no bundle still says most of what the bundle would: its files come in module order, Metro's
+// depth-first walk from the entry, each one's source names its imports, and Babel's helpers and JSX runtime show in
+// the names Metro mapped. Not what a transform adds or drops unseen: React Native's codegen, an inlined Platform.OS.
 
 const isScript = (file) => file.path !== null && !['json', null].includes(languageOf(file.path))
 const isAsset = (file) => file.path !== null && languageOf(file.path) === null
@@ -135,11 +130,9 @@ function helperRequests(map) {
   return helpers
 }
 
-// Each request's target. Where no index file is, a package's entry is the
-// first of its files, in the walk's order, that no request names
-// outright: lodash, reached after lodash/debounce and the files that one
-// requires. So a request is resolved first with no entry guessed, and
-// again with one only where that found no file.
+// Each request's target. Where no index file is, a package's entry is the first of its files, in the walk's order,
+// that no request names outright: lodash, reached after lodash/debounce and the files that one requires. So a request
+// is resolved first with no entry guessed, and again with one only where that found no file.
 function resolverFor(requests, index) {
   const first = new Map()
   for (const [from, specifiers] of requests) {

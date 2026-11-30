@@ -4,10 +4,9 @@ export class SourceMapError extends Error {
   name = 'SourceMapError'
 }
 
-// `mappings`: lines split by `;`, segments by `,`, each 1, 4 or 5 base64
-// VLQs (bit 32 continues a value, the lowest bit of its first digit is the
-// sign), the first field relative to the line's previous segment, the rest
-// to the map's.
+// `mappings`: lines split by `;`, segments by `,`, each 1, 4 or 5 base64 VLQs (bit 32 continues a value, the
+// lowest bit of its first digit is the sign), the first field relative to the line's previous segment, the
+// rest to the map's.
 
 // A digit's value, `,` 64, `;` 65, anything else 255.
 const CODES = new Uint8Array(128).fill(255)
@@ -34,11 +33,9 @@ function sortLines(segments) {
   return segments
 }
 
-// Each part's segments, from its generated `line` and `column` on, as an
-// index map places a section: their generated columns, files (`files[source]`,
-// -1 for none) and names (`names + name`, of its `nameCount`; -1 for none),
-// line l's at [starts[l], starts[l + 1]). Where in a source a segment
-// points is read past.
+// Each part's segments, from its generated `line` and `column` on, as an index map places a section: their generated
+// columns, files (`files[source]`, -1 for none) and names (`names + name`, of its `nameCount`; -1 for none), line l's
+// at [starts[l], starts[l + 1]). Where in a source a segment points is read past.
 function decodeMappings(parts) {
   const starts = [0]
   let columns = new Int32Array(1024)
@@ -179,10 +176,9 @@ export function readSourceMap(input, options = {}) {
   return map
 }
 
-// Positions in generated code: the parser's offsets and the map's columns
-// both count UTF-16 code units. A line ends at JavaScript's line breaks, by
-// which an engine numbers a stack frame's line; the format leaves them to
-// the generated code's language.
+// Positions in generated code: the parser's offsets and the map's columns both count UTF-16 code units. A line ends
+// at JavaScript's line breaks, by which an engine numbers a stack frame's line; the format leaves them to the
+// generated code's language.
 const BREAK = /\r\n?|[\n\u2028\u2029]/gu
 
 export function lineStarts(code) {

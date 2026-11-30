@@ -1,15 +1,13 @@
-// The modules a source requests, read with no parser, so Flow, which oxc
-// does not read, reads too: comments, strings, templates and regular
-// expressions are passed by as a lexer passes them, and the shapes that
-// request a module are matched on the tokens left. A quote in JSX text,
-// taken for a string's start, ends with its line.
+// The modules a source requests, read with no parser, so Flow, which oxc does not read, reads too: comments, strings,
+// templates and regular expressions are passed by as a lexer passes them, and the shapes that request a module are
+// matched on the tokens left. A quote in JSX text, taken for a string's start, ends with its line.
 
 const SPACE = /\s+/uy
 // JavaScript's line terminators, which end a line comment, a string, a
 // regular expression.
 const LINE_ENDS = '\n\r\u2028\u2029'
-const LINE_END = /[\n\r\u2028\u2029]/gu
-const LINE_BREAK = /[\n\r\u2028\u2029]/u
+const LINE_END = new RegExp(`[${LINE_ENDS}]`, 'gu')
+const LINE_BREAK = new RegExp(`[${LINE_ENDS}]`, 'u')
 const WORD = /[\w$\u0080-\uFFFF]+/uy
 // After these a `/` starts a regular expression, not a division; and
 // after the `)` that closes the head of these, `if (a) /re/.test(b)`, and

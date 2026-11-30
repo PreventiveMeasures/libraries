@@ -32,10 +32,9 @@ export function forEachChild(node, visit, a, b) {
   }
 }
 
-// The modules a node requests, read as stasis reads them. Type-ness is the
-// statement's, as type erasure decides it: `import type` goes, while
-// `import { type A }` still loads its module. A `require` is one by its
-// name alone: a UMD or AMD factory is handed the real one as a parameter.
+// The modules a node requests, read as stasis reads them. Type-ness is the statement's, as type erasure decides it:
+// `import type` goes, while `import { type A }` still loads its module. A `require` is one by its name alone: a UMD
+// or AMD factory is handed the real one as a parameter.
 
 function literalSpecifier(node) {
   if (node?.type === 'Literal' && typeof node.value === 'string') return node.value
