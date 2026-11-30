@@ -5,18 +5,15 @@ import { LITERAL, SCRIPTS, parsed, sameCode, visit } from './pretty.js'
 import { loadCssTree } from './peers.js'
 
 // The ranges of a text that may read a blank line it holds, `[start, end]` in order and apart: a script's
-// templates (template literal types among them), JSX text, strings and comments, from its syntax tree; a
-// style sheet's comments, as css-tree tokenizes it; JSON's strings and comments (LITERAL). Null for a
-// script that doesn't parse.
-function holding(code, extension, csstree) {
+// templates (template literal types among them), JSX text, strings and comments, from its syntax tree as
+// parsed (`tree`); a style sheet's comments, as css-tree tokenizes it; JSON's strings and comments (LITERAL).
+function holding(code, extension, csstree, tree) {
   const found = []
-  if (SCRIPTS.has(extension)) {
-    const result = parsed(code, extension)
-    if (result === null) return null
-    visit(result.program, (node) => {
+  if (tree !== null) {
+    visit(tree.program, (node) => {
       if (node.type === 'TemplateLiteral' || node.type === 'JSXText' || (node.type === 'Literal' && typeof node.value === 'string')) found.push([node.start, node.end])
     })
-    for (const { start, end } of result.comments) found.push([start, end])
+    for (const { start, end } of tree.comments) found.push([start, end])
   } else if (extension === 'css') {
     csstree.tokenize(code, (type, start, end) => {
       if (type === csstree.tokenTypes.Comment) found.push([start, end])
@@ -42,12 +39,19 @@ function holding(code, extension, csstree) {
 // them (holding), which oxfmt keeps one of wherever the file it formatted has one or more. A viewer may
 // leave any of them out of what it draws, a diff where two files differ in them alone say. Checked as a
 // copy is: none where the copy without them reads otherwise (sameCode), nor for a kind of file format()
-// doesn't take, or a copy that doesn't parse.
+// doesn't take, or a copy that doesn't parse. A script's syntax tree is read once, for its ranges and the
+// check; JSON and CSS read none, as format() doesn't, so they need neither of oxc's peers.
 export async function layoutBlankLines(code, extension) {
   const csstree = extension === 'css' ? await loadCssTree() : null
   if (!(SCRIPTS.has(extension) || extension === 'json' || csstree) || !/\n[\t ]*\n/u.test(code)) return []
-  const ranges = holding(code, extension, csstree)
-  if (ranges === null) return []
+  let tree = null
+  try {
+    tree = SCRIPTS.has(extension) ? parsed(code, extension) : null
+  } catch {
+    return []
+  }
+  if (SCRIPTS.has(extension) && tree === null) return []
+  const ranges = holding(code, extension, csstree, tree)
   const lines = code.split('\n')
   if (lines.at(-1) === '') lines.pop()
   const blank = []
@@ -61,7 +65,7 @@ export async function layoutBlankLines(code, extension) {
   const set = new Set(blank)
   const without = `${lines.filter((_, i) => !set.has(i)).join('\n')}${code.endsWith('\n') ? '\n' : ''}`
   try {
-    return sameCode(code, without, extension, csstree) ? blank : []
+    return sameCode(code, without, extension, csstree, tree) ? blank : []
   } catch {
     return []
   }

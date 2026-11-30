@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
@@ -320,6 +321,19 @@ describe('layoutBlankLines', () => {
     assert.deepEqual(await layoutBlankLines('type T = `a\n\nb`;\n\nexport type U = 1;\n', 'ts'), [3], 'a template literal type\'s')
     assert.deepEqual(await layoutBlankLines('a {\n  b: c;\n}\n\n/* x\n\ny */\nd {\n  e: f;\n}\n', 'css'), [3], 'a style sheet\'s comment\'s')
     assert.deepEqual(await layoutBlankLines('{\n  "a": 1,\n\n  "b": 2\n}\n', 'json'), [2], 'JSON\'s')
+  })
+
+  it('reads JSON and CSS without oxc\'s peers, as format() does', () => {
+    // A node where neither oxc-parser nor oxc-minify can be found.
+    const script = `import { registerHooks } from 'node:module'
+registerHooks({ resolve(specifier, context, next) {
+  if (/^oxc-(?:parser|minify)$/u.test(specifier)) throw Object.assign(new Error('missing'), { code: 'MODULE_NOT_FOUND' })
+  return next(specifier, context)
+} })
+const { layoutBlankLines } = await import(${JSON.stringify(new URL('../pretty.js', import.meta.url).href)})
+const lines = await Promise.all([['{\\n  "a": 1,\\n\\n  "b": 2\\n}\\n', 'json'], ['a {\\n  b: c;\\n}\\n\\nd {\\n  e: f;\\n}\\n', 'css']].map(([code, extension]) => layoutBlankLines(code, extension)))
+console.log(JSON.stringify(lines))`
+    assert.deepEqual(JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' })), [[2], [3]])
   })
 
   it('numbers none where the copy without them reads otherwise, or can\'t be read', async () => {
