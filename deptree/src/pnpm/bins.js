@@ -336,6 +336,7 @@ export function checkPatchOfBins(node, patched, targets, where, major) {
     if ((node.files.get(path)?.data !== undefined) !== (patched.get(path)?.data !== undefined)) {
       throw new DeptreeError(`the patch makes or removes ${quote(path)}, which a bin names, and which pnpm links before and after it`, where)
     }
+    if (node.files.get(path)?.mode !== patched.get(path)?.mode) throw new DeptreeError(`the patch changes the mode of ${quote(path)}, which a bin names, and which pnpm links before and after it`, where)
   }
   if (major >= 12) return manifest
   for (const path of targets) {

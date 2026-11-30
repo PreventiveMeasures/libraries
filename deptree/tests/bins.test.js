@@ -53,6 +53,12 @@ describe('checkPatchOfBins', () => {
     it(`refuses ${what}`, () => assert.throws(() => check(changes), (error) => error instanceof DeptreeError && pattern.test(error.message)))
   }
 
+  it('refuses a change to the mode of a bin\'s file', () => {
+    const files = new Map(node.files)
+    files.set('cli.js', { ...files.get('cli.js'), mode: 0o755 })
+    assert.throws(() => checkPatchOfBins(node, files, new Set(['cli.js']), 'x', 10), /the patch changes the mode of "cli\.js", which a bin names/u)
+  })
+
   it('gives back package.json, patched', () => {
     const changed = { ...manifest, description: 'd' }
     assert.deepEqual(check({ 'package.json': JSON.stringify(changed) }), changed)

@@ -168,6 +168,21 @@ describe('applyPatch', () => {
     assert.equal(files.has('lib/x.js'), false)
   })
 
+  it('changes a file\'s mode, alone, beside hunks, back, or with a rename, as pnpm 10, 11 and 12.11 on do', () => {
+    const modeOnly = 'diff --git a/lib/x.js b/lib/x.js\nold mode 100644\nnew mode 100755\n'
+    const alone = apply(pkg(), modeOnly)
+    assert.deepEqual(alone.get('lib/x.js'), { ...pkg().get('lib/x.js'), mode: 0o755 })
+    const hunks = apply(pkg(), MODIFY.replace('index 1111', 'old mode 100644\nnew mode 100755\nindex 1111').replace(' 100644\n--- ', '\n--- '))
+    assert.equal(text(hunks, 'lib/x.js'), FILE.replace('four', 'FOUR'))
+    assert.equal(hunks.get('lib/x.js').mode, 0o755)
+    assert.equal(applyPatch(alone, parsePatch(modeOnly.replace('100644\nnew mode 100755', '100755\nnew mode 100644'), 'x.patch'), 11).get('lib/x.js').mode, 0o644)
+    const renamed = apply(pkg(), MOVE.replace('similarity', 'old mode 100644\nnew mode 100755\nsimilarity'))
+    assert.deepEqual(renamed.get('docs/gone b.js'), { ...pkg().get('gone.js'), mode: 0o755 })
+    const binary = pkg()
+    binary.set('lib/x.js', { data: new Uint8Array([0xFF]), mode: 0o644 })
+    assert.deepEqual(apply(binary, modeOnly).get('lib/x.js').data, new Uint8Array([0xFF]))
+  })
+
   it('renames alike on every pnpm, and refuses one leaving a directory with no file on each', () => {
     const files = pkg()
     files.set('lib/z.js', { data: encoder.encode('z\n'), mode: 0o644 })
@@ -188,22 +203,29 @@ describe('applyPatch', () => {
     // pnpm 11 trims each name, and pnpm 12 does not.
     ...['gone.js ', ' gone.js', 'docs/gone.js\u00A0'].map((path) => [`a rename to ${JSON.stringify(path)}`, MOVE.replaceAll('docs/gone b.js', path), /: "[^"]+" begins or ends in whitespace, which pnpm 11 trims and pnpm 12 keeps, which is not supported$/u]),
     ['a rename into a file', MOVE.replaceAll('docs/gone b.js', 'package.json/gone.js'), /renames a file onto one that is there/u],
-    // pnpm 12 loses a file renamed into a node_modules from its side-effects cache, and pnpm 11 keeps it.
-    ...[['to', MOVE.replaceAll('docs/gone b.js', 'node_modules/x/gone.js')], ['from', MOVE.replaceAll('gone.js', 'node_modules/gone.js')]].map(([side, patch]) => [`a rename ${side} a node_modules`, patch, /: "node_modules\/[^"]+" goes through a node_modules, which is not supported: pnpm 12 loses a file renamed into one from its side-effects cache, and pnpm 11 keeps it$/u]),
+    // pnpm 12 loses a file a patch adds in a node_modules from its side-effects cache where the patch also
+    // deletes one, and pnpm 11 keeps it.
+    ...[['a rename to', MOVE.replaceAll('docs/gone b.js', 'node_modules/x/gone.js')], ['a rename from', MOVE.replaceAll('gone.js', 'node_modules/gone.js')], ['a file created in', CREATE.replaceAll('new.js', 'node_modules/x/new.js')]].map(([what, patch]) => [`${what} a node_modules`, patch, /: creates or renames a file in a node_modules, which pnpm 12 loses from its side-effects cache where the patch deletes one, which is not supported$/u]),
     // macOS's file system takes these for what is there: the file itself, a file, a directory.
     ...[['GONE.js', 'gone.js'], ['Package.json', 'package.json'], ['LIB/y.js', 'lib'], ['lib/X.js/y.js', 'lib/x.js']].map(([path, other]) => [`a rename to ${path}, as macOS takes it for ${other}`, MOVE.replaceAll('docs/gone b.js', path), new RegExp(`^x\\.patch: "gone\\.js" to "${path.replaceAll('.', '\\.')}": renames a file to a path that a file system blind to case and Unicode normalization, as macOS's, takes for "${other.replaceAll('.', '\\.')}", which is not supported$`, 'u')]),
     ['a rename of a file that is not there', MOVE.replaceAll('gone.js', 'missing.js'), /^x\.patch: "missing\.js" to "docs\/gone b\.js": renames a file that is not there$/u],
     ['a rename whose hunk does not apply', RENAME.replace(' three\n', ' THREE\n'), /^x\.patch: "lib\/x\.js" to "lib\/y\.js": the hunk at line 2 does not apply$/u],
     ['a rename whose header names other paths', MOVE.replace('rename to docs/gone b.js', 'rename to docs/other.js'), /^x\.patch: "diff --git a\/gone\.js b\/docs\/gone b\.js": expected a header naming the two relative paths its rename lines do$/u],
-    ['a rename with no rename to', MOVE.replace('rename to docs/gone b.js\n', ''), /expected a header naming the two relative paths its rename lines do/u],
+    ['a rename with no rename to', MOVE.replace('rename to docs/gone b.js\n', ''), /^x\.patch: "diff --git a\/gone\.js b\/docs\/gone b\.js": "rename from gone\.js" is not supported$/u],
     ['a rename from a path that climbs', MOVE.replaceAll('gone.js', '../gone.js'), /expected a header naming the two relative paths its rename lines do/u],
     ['a rename to a quoted path', MOVE.replaceAll('docs/gone b.js', '"d\\303\\266cs.js"'), /expected a header naming the two relative paths its rename lines do/u],
-    ['a rename with no similarity index', MOVE.replace('similarity index 100%\n', ''), /^x\.patch: "gone\.js" to "docs\/gone b\.js": expected the similarity index, rename from and rename to lines right after the header/u],
-    ['a rename with a mode change', MOVE.replace('similarity', 'old mode 100644\nnew mode 100755\nsimilarity'), /expected the similarity index, rename from and rename to lines right after the header, as git writes a rename that keeps the mode/u],
+    ['a rename with no similarity index', MOVE.replace('similarity index 100%\n', ''), /^x\.patch: "diff --git a\/gone\.js b\/docs\/gone b\.js": "rename from gone\.js" is not supported$/u],
+    ['a mode change after the rename lines', MOVE.replace('rename to docs/gone b.js\n', 'rename to docs/gone b.js\nold mode 100644\nnew mode 100755\n'), /^x\.patch: "diff --git a\/gone\.js b\/docs\/gone b\.js": "old mode 100644" is not supported$/u],
     ['a rename and a new file mode', `${MOVE}new file mode 100644\n`, /"new file mode 100644" is not supported/u],
     ['a rename whose --- names the new path', RENAME.replace('--- a/lib/x.js', '--- a/lib/y.js'), /expected "--- a\/lib\/x\.js" and "\+\+\+ b\/lib\/y\.js"/u],
-    ['a copy', MOVE.replace('rename from', 'copy from').replace('rename to', 'copy to'), /expected a header naming one relative path/u],
-    ['a mode change', MODIFY.replace('index 1111', 'old mode 100644\nnew mode 100755\nindex 1111'), /"old mode 100644" is not supported/u],
+    ['a copy', MOVE.replace('rename from', 'copy from').replace('rename to', 'copy to'), /^x\.patch: "diff --git a\/gone\.js b\/docs\/gone b\.js": "copy from gone\.js" is not supported$/u],
+    ['a mode change from a mode the file does not have', MODIFY.replace('index 1111', 'old mode 100755\nnew mode 100644\nindex 1111'), /^x\.patch: "lib\/x\.js": changes the mode of a file from 755, which is not its mode$/u],
+    ['a mode change to the same mode', MODIFY.replace('index 1111', 'old mode 100644\nnew mode 100644\nindex 1111'), /^x\.patch: "diff --git a\/lib\/x\.js b\/lib\/x\.js": "new mode 100644" is not supported$/u],
+    ['an old mode with no new mode', MODIFY.replace('index 1111', 'old mode 100644\nindex 1111'), /^x\.patch: "diff --git a\/lib\/x\.js b\/lib\/x\.js": "index 1{40}\.\.2{40} 100644" is not supported$/u],
+    ['a mode change after the index', MODIFY.replace(' 100644\n--- ', ' 100644\nold mode 100644\nnew mode 100755\n--- '), /^x\.patch: "diff --git a\/lib\/x\.js b\/lib\/x\.js": "old mode 100644" is not supported$/u],
+    ['an index line twice', MODIFY.replace(/^index .*\n/mu, (index) => index + index), /^x\.patch: "diff --git a\/lib\/x\.js b\/lib\/x\.js": "index 1{40}\.\.2{40} 100644" is not supported$/u],
+    ['a deletion with a mode change', DELETE.replace('deleted file mode 100644\n', 'deleted file mode 100644\nold mode 100644\nnew mode 100755\n'), /"old mode 100644" is not supported/u],
+    ...[['a file', `${MODIFY}${MODIFY}`, 'lib\\/x\\.js'], ['a rename\'s old path', `${RENAME}${MODIFY}`, 'lib\\/x\\.js'], ['a rename\'s new path', `${MOVE}${CREATE.replaceAll('new.js', 'docs/gone b.js')}`, 'docs\\/gone b\\.js']].map(([what, patch, path]) => [`${what} in two parts of the patch`, patch, new RegExp(`: "${path}" is in another part of the patch too, which is not supported$`, 'u')]),
     ['a binary patch', `diff --git a/b.bin b/b.bin\nindex 1..2 100644\nGIT binary patch\nliteral 1\n`, /"GIT binary patch" is not supported/u],
     ['a path that climbs', MODIFY.replaceAll('lib/x.js', '../x.js'), /expected a header naming one relative path/u],
     ...[['a backslash', '..\\x.js'], ['a bidirectional control', 'a\u202Egnp.js'], ['a control', 'a\u0007b'], ['a line separator', 'a\u2028b']].map(([what, path]) => [`a path with ${what}`, CREATE.replaceAll('new.js', path), /expected a header naming one relative path/u]),
@@ -238,5 +260,13 @@ describe('compose', () => {
     assert.equal(composed(11), eleven)
     assert.equal(composed(12), twelve)
     assert.notEqual(compose({ ...node, files: nested() }, patches, { targets: new Set(), executable: new Set() }, { major: 12 }), twelve)
+  })
+
+  it('refuses a mode change where pnpm 12 before 12.11 leaves the mode as it was', () => {
+    const node = { key: 'p@1.0.0', name: 'p', dir: 'node_modules/.pnpm/p@1.0.0/node_modules/p', files: pkg(), manifest: { name: 'p', version: '1.0.0' }, pkg: { patchHash: 'h' } }
+    const patches = new Map([['h', { text: 'diff --git a/lib/x.js b/lib/x.js\nold mode 100644\nnew mode 100755\n', path: 'patches/p.patch' }]])
+    const composed = (modeChanges) => compose(node, patches, { targets: new Set(), executable: new Set() }, { major: 12, modeChanges })
+    assert.equal(composed(true).get('lib/x.js').mode, 0o755)
+    assert.throws(() => composed(false), /^DeptreeError: "p@1\.0\.0": the patch "patches\/p\.patch" changes a file's mode, which pnpm 12 before 12\.11 leaves as it was, which is not supported$/u)
   })
 })

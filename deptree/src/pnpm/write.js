@@ -16,12 +16,13 @@ export function parsedPatch(patches, hash) {
   return patch
 }
 
-export function compose(node, patches, { targets, executable }, { major, checkPatched }) {
+export function compose(node, patches, { targets, executable }, { major, modeChanges = true, checkPatched }) {
   const where = quote(node.key)
   let files = node.files
   const { patchHash } = node.pkg
   if (patchHash !== undefined) {
     const patch = parsedPatch(patches, patchHash)
+    if (!modeChanges && patch.parsed.some((file) => file.oldMode !== undefined)) throw new DeptreeError(`the patch ${quote(patch.path)} changes a file's mode, which pnpm 12 before 12.11 leaves as it was, which is not supported`, where)
     // Applied once for each package's files and pnpm major, whose deletions differ (applyPatch).
     patch.applied ??= new Map()
     if (!patch.applied.has(major)) patch.applied.set(major, new WeakMap())
