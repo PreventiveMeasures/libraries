@@ -449,6 +449,13 @@ rename to main.js
 `
 const HR = createHash('sha256').update(RENAME).digest('hex')
 
+// Makes ms@2.0.0's index.js executable.
+const CHMOD = `diff --git a/index.js b/index.js
+old mode 100644
+new mode 100755
+`
+const HM = createHash('sha256').update(CHMOD).digest('hex')
+
 describe('buildPnpmTree with pnpm 11\'s hoisted linker', () => {
   // packages/ms and packages/Debug are named as packages in the root's
   // node_modules, and b as a dependency of the root.
@@ -520,19 +527,24 @@ describe('buildPnpmTree with pnpm 11\'s hoisted linker', () => {
     assert.deepEqual(vfs.readdir('/node_modules/ms'), ['package.json'])
   })
 
-  it('refuses a patch that renames a file of a package in two places, as the copy it does not build keeps the old name', async () => {
-    const twice = {
-      projects: { '.': { dependencies: { ms: 'ms@2.1.3' } }, 'packages/a': { dependencies: { ms: `ms@2.0.0(patch_hash=${HR})` } }, 'packages/b': { dependencies: { ms: `ms@2.0.0(patch_hash=${HR})` } } },
-      snapshots: { 'ms@2.1.3': {}, [`ms@2.0.0(patch_hash=${HR})`]: {} },
-      patched: 'ms@2.0.0',
-      patch: RENAME,
-    }
-    await assert.rejects(build11(twice), /^DeptreeError: "ms@2\.0\.0\(patch_hash=[\da-f]+\)": pnpm 11\.28\.4 patches one of its copies, and links its files into the others, which keep "index\.js" the patch renames, which is not supported$/u)
-    const once = { ...twice, projects: { '.': { dependencies: { ms: `ms@2.0.0(patch_hash=${HR})` } } }, snapshots: { [`ms@2.0.0(patch_hash=${HR})`]: {} } }
-    const { vfs } = await build11(once)
-    assert.deepEqual(vfs.readdir('/node_modules/ms'), ['main.js', 'package.json'])
-    assert.equal(vfs.readText('/node_modules/ms/main.js'), 'module.exports = 1\n')
-  })
+  // The copy it does not build keeps the old name, and may keep the old mode.
+  const linked = [
+    ['renames a file', RENAME, HR, 'which keep "index\\.js" the patch renames', (vfs) => assert.deepEqual(vfs.readdir('/node_modules/ms'), ['main.js', 'package.json'])],
+    ['changes a mode', CHMOD, HM, 'which may keep the mode of "index\\.js" the patch changes', (vfs) => assert.equal(vfs.stat('/node_modules/ms/index.js').mode, 0o755)],
+  ]
+  for (const [what, patch, hash, refusal, check] of linked) {
+    it(`refuses a patch that ${what} of a package in two places, and applies it to one in one`, async () => {
+      const twice = {
+        projects: { '.': { dependencies: { ms: 'ms@2.1.3' } }, 'packages/a': { dependencies: { ms: `ms@2.0.0(patch_hash=${hash})` } }, 'packages/b': { dependencies: { ms: `ms@2.0.0(patch_hash=${hash})` } } },
+        snapshots: { 'ms@2.1.3': {}, [`ms@2.0.0(patch_hash=${hash})`]: {} },
+        patched: 'ms@2.0.0',
+        patch,
+      }
+      await assert.rejects(build11(twice), new RegExp(`^DeptreeError: "ms@2\\.0\\.0\\(patch_hash=[\\da-f]+\\)": pnpm 11\\.28\\.4 patches one of its copies, and links its files into the others, ${refusal}, which is not supported$`, 'u'))
+      const once = { ...twice, projects: { '.': { dependencies: { ms: `ms@2.0.0(patch_hash=${hash})` } } }, snapshots: { [`ms@2.0.0(patch_hash=${hash})`]: {} } }
+      check((await build11(once)).vfs)
+    })
+  }
 })
 
 describe('hoistedTree', () => {

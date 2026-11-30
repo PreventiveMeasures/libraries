@@ -79,6 +79,9 @@ const directories = (files) => [...files].filter(([, file]) => file.directory).m
 const text = (files, path) => decoder.decode(files.get(path).data)
 const crlf = () => new Map([...pkg(), ['lib/x.js', { data: encoder.encode(FILE.replaceAll('\n', '\r\n')), mode: 0o644 }]])
 
+// The refusal of a path a file system blind to case and Unicode normalization takes for `other`.
+const respelling = (verb, other) => new RegExp(`: ${verb} a file to a path that a file system blind to case and Unicode normalization, as macOS's, takes for "${RegExp.escape(other)}", which is not supported$`, 'u')
+
 describe('applyPatch', () => {
   it('changes, creates and deletes files, and leaves what it is given', () => {
     const before = pkg()
@@ -207,7 +210,10 @@ describe('applyPatch', () => {
     // deletes one, and pnpm 11 keeps it.
     ...[['a rename to', MOVE.replaceAll('docs/gone b.js', 'node_modules/x/gone.js')], ['a rename from', MOVE.replaceAll('gone.js', 'node_modules/gone.js')], ['a file created in', CREATE.replaceAll('new.js', 'node_modules/x/new.js')]].map(([what, patch]) => [`${what} a node_modules`, patch, /: creates or renames a file in a node_modules, which pnpm 12 loses from its side-effects cache where the patch deletes one, which is not supported$/u]),
     // macOS's file system takes these for what is there: the file itself, a file, a directory.
-    ...[['GONE.js', 'gone.js'], ['Package.json', 'package.json'], ['LIB/y.js', 'lib'], ['lib/X.js/y.js', 'lib/x.js']].map(([path, other]) => [`a rename to ${path}, as macOS takes it for ${other}`, MOVE.replaceAll('docs/gone b.js', path), new RegExp(`^x\\.patch: "gone\\.js" to "${path.replaceAll('.', '\\.')}": renames a file to a path that a file system blind to case and Unicode normalization, as macOS's, takes for "${other.replaceAll('.', '\\.')}", which is not supported$`, 'u')]),
+    ...[['GONE.js', 'gone.js'], ['Package.json', 'package.json'], ['LIB/y.js', 'lib'], ['lib/X.js/y.js', 'lib/x.js']].flatMap(([path, other]) => [
+      [`a rename to ${path}, as macOS takes it for ${other}`, MOVE.replaceAll('docs/gone b.js', path), respelling('renames', other)],
+      [`a file created at ${path}, as macOS takes it for ${other}`, CREATE.replaceAll('new.js', path), respelling('creates', other)],
+    ]),
     ['a rename of a file that is not there', MOVE.replaceAll('gone.js', 'missing.js'), /^x\.patch: "missing\.js" to "docs\/gone b\.js": renames a file that is not there$/u],
     ['a rename whose hunk does not apply', RENAME.replace(' three\n', ' THREE\n'), /^x\.patch: "lib\/x\.js" to "lib\/y\.js": the hunk at line 2 does not apply$/u],
     ['a rename whose header names other paths', MOVE.replace('rename to docs/gone b.js', 'rename to docs/other.js'), /^x\.patch: "diff --git a\/gone\.js b\/docs\/gone b\.js": expected a header naming the two relative paths its rename lines do$/u],
@@ -262,11 +268,19 @@ describe('compose', () => {
     assert.notEqual(compose({ ...node, files: nested() }, patches, { targets: new Set(), executable: new Set() }, { major: 12 }), twelve)
   })
 
-  it('refuses a mode change where pnpm 12 before 12.11 leaves the mode as it was', () => {
+  it('refuses a patch that sets a mode where pnpm 12 before 12.11 does not: a mode change, or an executable created', () => {
     const node = { key: 'p@1.0.0', name: 'p', dir: 'node_modules/.pnpm/p@1.0.0/node_modules/p', files: pkg(), manifest: { name: 'p', version: '1.0.0' }, pkg: { patchHash: 'h' } }
-    const patches = new Map([['h', { text: 'diff --git a/lib/x.js b/lib/x.js\nold mode 100644\nnew mode 100755\n', path: 'patches/p.patch' }]])
-    const composed = (modeChanges) => compose(node, patches, { targets: new Set(), executable: new Set() }, { major: 12, modeChanges })
-    assert.equal(composed(true).get('lib/x.js').mode, 0o755)
-    assert.throws(() => composed(false), /^DeptreeError: "p@1\.0\.0": the patch "patches\/p\.patch" changes a file's mode, which pnpm 12 before 12\.11 leaves as it was, which is not supported$/u)
+    const composed = (patch, modes) => compose(node, new Map([['h', { text: patch, path: 'patches/p.patch' }]]), { targets: new Set(), executable: new Set() }, { major: 12, modes })
+    const change = 'diff --git a/lib/x.js b/lib/x.js\nold mode 100644\nnew mode 100755\n'
+    assert.equal(composed(change, true).get('lib/x.js').mode, 0o755)
+    for (const patch of [change, CREATE]) assert.throws(() => composed(patch, false), /^DeptreeError: "p@1\.0\.0": the patch "patches\/p\.patch" sets a file's mode, which pnpm 12 before 12\.11 does not, which is not supported$/u)
+    assert.equal(composed(CREATE.replace('100755', '100644'), false).get('new.js').mode, 0o644)
+  })
+
+  it('refuses a rename where pnpm 12 before 12.15 fails one', () => {
+    const node = { key: 'p@1.0.0', name: 'p', dir: 'node_modules/.pnpm/p@1.0.0/node_modules/p', files: pkg(), manifest: { name: 'p', version: '1.0.0' }, pkg: { patchHash: 'h' } }
+    const composed = (renames) => compose(node, new Map([['h', { text: MOVE, path: 'patches/p.patch' }]]), { targets: new Set(), executable: new Set() }, { major: 12, renames })
+    assert.equal(text(composed(true), 'docs/gone b.js'), 'a\nb\n')
+    assert.throws(() => composed(false), /^DeptreeError: "p@1\.0\.0": the patch "patches\/p\.patch" renames a file, which pnpm 12 before 12\.15 fails, which is not supported$/u)
   })
 })

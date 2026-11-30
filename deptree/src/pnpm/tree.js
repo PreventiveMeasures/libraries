@@ -291,7 +291,8 @@ export async function buildPnpmTree(options) {
   if (!hoisted) makeDirs(vfs, 'node_modules/.pnpm')
   const stats = { projects: manifests.size, snapshots: Object.keys(lockfile.packages).length, installed: byDir.size, skipped: skipped.size, incompatible: incompatible.size, tarballs, patched: [...byDir.values()].filter((node) => node.pkg.patchHash !== undefined).length, files: 0, bytes: 0, links: links.size }
   const listed = []
-  const composing = { major, modeChanges: major < 12 || compareVersions(host.pnpm, '12.11.0') >= 0, checkPatched: createPatchedCheck({ host, settings }) }
+  const since12 = (version) => major < 12 || compareVersions(host.pnpm, version) >= 0
+  const composing = { major, renames: since12('12.15.0'), modes: since12('12.11.0'), checkPatched: createPatchedCheck({ host, settings }) }
   // Each node is let go once written, so a package's files go with its last; `lazy` keeps them to unpack
   for (const node of byDir.values()) {
     if (!fetching.lazy) byDir.delete(node.dir)

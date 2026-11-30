@@ -973,15 +973,16 @@ describe('buildPnpmTree for pnpm 12', () => {
   })
 
   // A file a patch creates has the mode the patch gives it, as pnpm 11.x and
-  // 12.21.0 install it; pnpm 12 before 12.11.0 writes it at 0o644, its bug,
-  // which is not followed.
+  // 12.21.0 install it; pnpm 12 before 12.11.0 writes it at 0o644, its bug, so
+  // an executable created is refused there.
   it('writes a file a patch creates at the mode the patch gives it', async () => {
     stubRegistry(TARBALLS)
     const created = (path, mode, line) => `diff --git a/${path} b/${path}\nnew file mode ${mode}\nindex 0000000..2222222\n--- /dev/null\n+++ b/${path}\n@@ -0,0 +1 @@\n+${line}\n`
     const patch = `${PATCH}${created('run.sh', '100755', '#!/bin/sh')}${created('plain.txt', '100644', 'plain')}`
     const options = (host) => ({ lockfile: flatLockfile({ patchHash: hex(patch) }), manifests: { '.': UNPATCHED }, workspace: PATCHED_IN_YAML, patches: { 'patches/p.patch': patch }, host })
     const modes = (vfs) => ['run.sh', 'plain.txt'].map((path) => vfs.stat(`/node_modules/p/${path}`).mode)
-    for (const pnpm of ['12.8.1', '12.21.0', '11.28.2']) {
+    await assert.rejects(buildPnpmTree(options({ ...HOST, pnpm: '12.10.1' })), /the patch "patches\/p\.patch" sets a file's mode, which pnpm 12 before 12\.11 does not, which is not supported$/u)
+    for (const pnpm of ['12.11.0', '12.21.0', '11.28.2']) {
       const host = { ...HOST, pnpm }
       assert.deepEqual(modes((await buildPnpmTree(options(host))).vfs), [0o755, 0o644], pnpm)
       const lazy = await buildPnpmTree({ ...options(host), lazy: true })

@@ -165,21 +165,23 @@ function bytesOf(text, where) {
 
 const parentsOf = (path) => path.split('/').slice(0, -1).map((_, index, names) => names.slice(0, index + 1).join('/'))
 
-// Something at `path`, under it, or a file where a directory above it would be.
-const isTaken = (files, path) => files.has(path) || files.keys().some((other) => other.startsWith(`${path}/`)) || parentsOf(path).some((dir) => files.get(dir)?.data !== undefined)
-
 const fold = (path) => path.normalize('NFC').toUpperCase().toLowerCase()
 
-// What is there that a file system blind to case and Unicode normalization, as macOS's, takes `path` or a
-// directory above it for, though spelled otherwise: there pnpm would rename onto it or into it.
-function respelled(files, path) {
+// A file is created or renamed only where nothing is, under it or as a file above it, nor anything a file
+// system blind to case and Unicode normalization, as macOS's, takes it or a directory above it for.
+function checkFree(files, { change, path, where }) {
+  if (files.has(path) || files.keys().some((other) => other.startsWith(`${path}/`)) || parentsOf(path).some((dir) => files.get(dir)?.data !== undefined)) {
+    throw new DeptreeError(change === 'create' ? 'creates a file that is there' : 'renames a file onto one that is there', where)
+  }
   const wanted = new Map([...parentsOf(path), path].map((at) => [fold(at), at]))
-  return files.keys().flatMap((key) => [...parentsOf(key), key]).find((at) => (wanted.get(fold(at)) ?? at) !== at)
+  const other = files.keys().flatMap((key) => [...parentsOf(key), key]).find((at) => (wanted.get(fold(at)) ?? at) !== at)
+  if (other !== undefined) throw new DeptreeError(`${change === 'create' ? 'creates' : 'renames'} a file to a path that a file system blind to case and Unicode normalization, as macOS's, takes for ${quote(other)}, which is not supported`, where)
 }
 
-// A mode change names the mode it changes from, which the file has to have.
+// A created file has the patch's mode, and a changed one its own, but where the patch changes it from the
+// mode it names, which the file has to have.
 function modeAfter(current, { mode, oldMode, where }) {
-  if (oldMode === undefined) return current.mode
+  if (oldMode === undefined) return mode ?? current.mode
   if (current.mode !== oldMode) throw new DeptreeError(`changes the mode of a file from ${oldMode.toString(8)}, which is not its mode`, where)
   return mode
 }
@@ -190,12 +192,7 @@ function modeAfter(current, { mode, oldMode, where }) {
 export function applyPatch(files, patch, major) {
   const next = new Map(files)
   for (const file of patch) {
-    if (file.change === 'create') {
-      if (isTaken(next, file.path)) throw new DeptreeError('creates a file that is there', file.where)
-      next.set(file.path, { data: bytesOf(applyTo('', file), file.where), mode: file.mode })
-      continue
-    }
-    const current = next.get(file.from ?? file.path)
+    const current = file.change === 'create' ? { data: new Uint8Array() } : next.get(file.from ?? file.path)
     if (current?.data === undefined) throw new DeptreeError(`${file.from === undefined ? 'changes' : 'renames'} a file that is not there`, file.where)
     // A deletion git writes with --irreversible-delete has no hunks, and says nothing of what it deletes; a
     // rename or mode change with none leaves the bytes as they are, text or not.
@@ -206,12 +203,8 @@ export function applyPatch(files, patch, major) {
       for (const dir of major < 12 ? parentsOf(file.path) : []) if (!next.has(dir)) next.set(dir, { directory: true })
       continue
     }
-    if (file.from !== undefined) {
-      if (isTaken(next, file.path)) throw new DeptreeError('renames a file onto one that is there', file.where)
-      const other = respelled(next, file.path)
-      if (other !== undefined) throw new DeptreeError(`renames a file to a path that a file system blind to case and Unicode normalization, as macOS's, takes for ${quote(other)}, which is not supported`, file.where)
-      next.delete(file.from)
-    }
+    if (file.change === 'create' || file.change === 'rename') checkFree(next, file)
+    if (file.from !== undefined) next.delete(file.from)
     next.set(file.path, { data: file.hunks.length === 0 ? current.data : bytesOf(text(), file.where), mode: modeAfter(current, file) })
   }
   // pnpm 11 keeps a directory a rename leaves with no file; pnpm 12 drops it from its side-effects cache, as for a deletion.

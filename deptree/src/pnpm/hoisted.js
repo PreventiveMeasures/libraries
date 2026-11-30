@@ -159,7 +159,8 @@ export function hoistedBuilds(byDir, projects, builds, { hardlinks, keepsModules
     if (copies.length > 1 && !hardlinks) {
       if (patched) throw new DeptreeError('pnpm 10 before 10.21 patches one of its copies alone, and leaves the others as they were, which is not supported', quote(key))
     } else if (copies.length > 1 && keepsModules) {
-      for (const { path, from, change } of patched ? changesOf(node) : []) {
+      for (const { path, from, change, oldMode } of patched ? changesOf(node) : []) {
+        if (oldMode !== undefined) throw new DeptreeError(`pnpm ${pnpm} patches one of its copies, and links its files into the others, which may keep the mode of ${quote(path)} the patch changes, which is not supported`, quote(key))
         if (change === 'delete' || change === 'rename') throw new DeptreeError(`pnpm ${pnpm} patches one of its copies, and links its files into the others, which keep ${quote(from ?? path)} the patch ${change === 'delete' ? 'deletes' : 'renames'}, which is not supported`, quote(key))
         if (path.split('/').includes('node_modules')) throw new DeptreeError(`pnpm ${pnpm} patches one of its copies, and links its files but those under a node_modules into the others, which leaves ${quote(path)} unpatched there, which is not supported`, quote(key))
       }
