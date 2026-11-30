@@ -1,18 +1,5 @@
-// Codex Security CSV parser. Input is a multi-scan CSV export with
-// rows like:
-//   finding_url,repository,repository_url,title,description,severity,
-//   status,detected_at,committed_at,author_email,assignee_name,
-//   assignee_email,has_patch,configured_scan_id,commit_hash,
-//   relevant_paths,resolution_reason
-// One CSV typically merges several scans (each `configured_scan_id`
-// is one scan). We split on that field and emit one report per scan.
-//
-// Display name per scan: `${repository}:${configured_scan_id stripped
-// of its `<prefix>:` head}`. Each scan must contain exactly one
-// repository -- asserted, not silently merged.
-//
-// Only the first path in `relevant_paths` becomes `f.file` (some
-// findings list several, as `path1 | path2 | ...`); the rest are dropped.
+// Codex Security's CSV export: several scans, each `configured_scan_id` one, split into a report per scan named
+// `<repository>:<scan id after its first colon>`. A scan spanning repositories is refused.
 
 import { normalizeFindingSeverity } from './severity.js'
 
@@ -21,10 +8,7 @@ const REQUIRED_COLUMNS = [
   'configured_scan_id', 'relevant_paths',
 ]
 
-// RFC 4180-ish CSV parser: handles quoted fields containing commas,
-// embedded newlines, and `""` escaped quotes. Returns rows as arrays
-// of strings (no header / object conversion -- caller picks columns by
-// index from the header row).
+// RFC 4180-ish rows of cells: a quoted field may hold commas, newlines and `""` for a quote.
 function parseCsvRows(text) {
   const rows = []
   let row = []
@@ -57,10 +41,7 @@ function parseCsvRows(text) {
   return rows
 }
 
-// Rows as `{ <column>: value }` records keyed by the header row, so the
-// mapping below reads columns by name; a column the file lacks reads as
-// undefined, a cell a short row lacks as ''. Null-prototype so a column
-// named `constructor` can't alias an inherited key.
+// Rows as records keyed by the header, null-prototype: a column the file lacks is undefined, a short row's cell ''.
 function csvRecords(header, rows) {
   return rows.map((cells) => {
     const record = Object.create(null)
@@ -69,9 +50,7 @@ function csvRecords(header, rows) {
   })
 }
 
-// Parse + split + convert. Returns one entry per scan:
-//   { displayName, data: { type, source, findings: [...] } }
-// where `data` is the same shape ingest.js consumes from JSON.
+// One `{ displayName, data }` per scan, `data` shaped as a JSON report.
 export function parseCodexCsvToScans(text) {
   const rows = parseCsvRows(text)
   if (rows.length < 2) throw new Error('Codex CSV: empty or missing header row')
@@ -87,17 +66,13 @@ export function parseCodexCsvToScans(text) {
 
   const scans = []
   for (const [scanId, records] of byScan) {
-    // Each scan must belong to a single repository -- surface a real
-    // error if upstream ever merges scans across repos rather than
-    // silently lumping them under one display name.
+    // Refused rather than lumped under one display name.
     const repos = new Set(records.map((r) => r.repository).filter(Boolean))
     if (repos.size > 1) {
       throw new Error(`Codex CSV: scan ${scanId} contains multiple repositories: ${[...repos].join(', ')}`)
     }
     const repo = [...repos][0] || 'unknown-repo'
-    // `${repo}:${suffix}`, the suffix being whatever follows the first
-    // `:` in configured_scan_id (`uuid:<github-id>`) -- the
-    // human-meaningful half.
+    // The scan id is `uuid:<github-id>`, of which a person reads the second half.
     const displayName = `${repo}:${scanId.replace(/^[^:]+:/u, '')}`
     scans.push({
       displayName,
@@ -112,28 +87,21 @@ function rowToFinding(r) {
   // list are dropped.
   const file = r.relevant_paths.split(' | ').map((s) => s.trim()).find(Boolean) || 'unknown'
 
-  // Title + description joined with a blank line so the table view's
-  // first-line title shows the headline and the expanded view shows
-  // the full body.
+  // Title first, as every parser writes it, so the first line names the finding.
   const description = [r.title, r.description].filter(Boolean).join('\n\n')
 
   const finding = {
-    // finding_url is unique per upstream finding, so triage keys off it
-    // and survives a reload. The saver takes any non-numeric id, URLs
-    // included (triage's client/triage.js).
+    // finding_url is unique per upstream finding, so triage keys off it and survives a reload; the saver takes any
+    // non-numeric id, URLs included (triage's client/triage.js).
     id: r.finding_url,
     file,
-    // Codex CSVs lack line numbers -- '?' is the same placeholder
-    // markdown findings use when the source has no `#L<n>` anchor.
+    // No line numbers in the CSV: '?' as in markdown findings without a `#L<n>` anchor.
     line: '?',
     severity: (r.severity || 'medium').toLowerCase(),
     description,
     repo: { github: r.repository },
-    // No per-finding `type`: the CSV carries no category column, and a
-    // synthetic 'security' would print the same word on every run-meta
-    // line with nothing to tell the findings apart. An empty run-meta
-    // renders as no line at all. The report-level `type` still defaults
-    // to 'security' for document.title.
+    // No `type`: the CSV has no category, and a synthetic 'security' would print on every run-meta line, telling
+    // nothing apart. The report-level one names the document.
   }
   if (r.commit_hash) finding.commitHash = r.commit_hash
   if (r.detected_at) finding.detectedAt = r.detected_at

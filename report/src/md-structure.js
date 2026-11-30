@@ -1,10 +1,6 @@
-// Shared structural-markdown helpers: fence-aware heading splitting,
-// table reading, labelled fields. parse-piolium.js reads through all of
-// them; parse-md.js and parse-deepsec.js share only the fence-aware
-// heading match and the heading-line split, and keep their own, subtly
-// different, section and label readers -- fold those in only with their
-// behavior pinned by tests first, since ids derive from parser output
-// and a drift in parsing silently re-keys stored triage.
+// Structural markdown for the parsers: fence-aware heading splits, tables, labelled fields, links. parse-md.js and
+// parse-deepsec.js keep their own, subtly different, section and label readers: ids derive from what a parser
+// reads, so folding one in would re-key stored triage unless tests pin it first.
 
 // The fence reader lives in md-fence.js; its surface is this module's
 // too, for the readers that take it from here.
@@ -12,23 +8,20 @@ import { fenceRanges, inFence } from './md-fence.js'
 
 export { LIST_MARKER_RE, closesFence, fenceRanges, inFence, readFences } from './md-fence.js'
 
-// Line endings normalised -- what every parser does before reading a
-// line, and the writer before putting prose on the page.
+// Line endings normalised, as every parser reads a line and the writer puts prose on the page.
 export function normalizeNewlines(text) {
   return String(text ?? '').replaceAll(/\r\n?/gu, '\n')
 }
 
-// The headings the parsers split on: global and multiline, heading text
-// in capture 1, as splitByHeading and splitLeading want them. Shared
-// instances -- they only ever reach `matchAll`, which doesn't advance a
-// regex.
+// The headings the parsers split on, text in capture 1, for splitLeading and splitByHeading. Shared instances, as
+// they only reach `matchAll`, which works on a copy.
 export const H2_RE = /^## +(.*)$/gmu
 export const H3_RE = /^### +(.*)$/gmu
 export const H4_RE = /^#### +(.*)$/gmu
 export const H5_RE = /^##### +(.*)$/gmu
 
-// `file:line`, the line a number or a `10-20` RANGE kept whole: the
-// displays print it verbatim, link anchors parseInt() it to the start.
+// `file:line`, the line a number or a `10-20` range kept whole: the displays print it as it is, and link anchors
+// parseInt() it to the start.
 export const FILE_LINE_RE = /^(.+):(\d+(?:-\d+)?)$/u
 
 // A git hash as a report writes one: short or full, either case.
@@ -49,9 +42,8 @@ export function splitUnfenced(text, re) {
   return [text.slice(0, marks[0]?.index), ...marks.map((m, i) => text.slice(m.index + m[0].length, marks[i + 1]?.index))]
 }
 
-// `text` split at every line matching `re` outside a fence: the content
-// before the first heading -- the enclosing block's own body -- as `head`,
-// and each heading line over the text up to the next as `subs`.
+// `body` split at every line matching `re` outside a fence: what precedes the first, the enclosing block's own
+// body, as `head`, and each heading over the text up to the next as `subs`.
 export function splitLeading(body, re) {
   const marks = unfencedMatches(body, re)
   return {
@@ -72,15 +64,9 @@ export function splitHeadingLine(block) {
   return { title: block.slice(0, nl).trim(), body: block.slice(nl + 1) }
 }
 
-// A table as `{ <column>: value }` objects keyed by its own case-folded
-// headers, so callers match columns by name rather than position. A
-// re-stated header row -- how a concatenated section arrives -- is chrome.
-//
-// Rows are arrays of trimmed cells; the `|---|---|` delimiter and any
-// non-row line are skipped, so prose around the table is ignored. The
-// delimiter test is one character class: a `[\s:|-]*\|?\s*$` shape
-// carries two overlapping whitespace quantifiers and backtracks
-// quadratically on a padded cell.
+// A table's rows as objects keyed by its case-folded headers; other lines, the delimiter row and a re-stated header
+// (a concatenated section's) are skipped. The delimiter test is one character class, as a `[\s:|-]*\|?\s*$` shape
+// backtracks quadratically on a padded cell.
 export function tableObjects(text) {
   const rows = text.split('\n').map((line) => line.trim())
     .filter((row) => row.startsWith('|') && !(/^[\s:|-]+$/u.test(row) && row.includes('-')))
@@ -92,18 +78,14 @@ export function tableObjects(text) {
     .map((cells) => Object.fromEntries(header.flatMap((name, i) => (name ? [[name, cells[i] ?? '']] : []))))
 }
 
-// `**Field:** value` labels, with or without a `- ` bullet, keyed
-// case-folded with the original spelling in `labels`; first occurrence
-// wins, and several joined by a middle dot or a bullet (U+00B7, U+2022)
-// on one line are peeled apart.
-//
-// A value runs to the next label, heading, table row, rule, or BLANK
-// LINE: a wrapped one-liner keeps its continuation lines, while the
-// paragraph under a label block is body prose -- a `**Key code:** ...` line
-// must not swallow the summary under it. Fenced code in a value is all
-// content. Unlabelled text is collected as `prose`, for reports that
-// narrate without labels. Null-prototype, so "Constructor" aliases
-// nothing.
+// `re`'s matches in `text` as `{ label: value }`, trimmed, labels case-folded; a repeated label keeps the last.
+export function labelledValues(text, re) {
+  return Object.fromEntries([...text.matchAll(re)].map((m) => [m[1].trim().toLowerCase(), m[2].trim()]))
+}
+
+// `**Field:** value` lines, bulleted or not and several to a line between U+00B7 or U+2022, keyed case-folded
+// (first wins, null-prototype) with their spelling in `labels`; the rest is `prose`. A value runs to the next
+// label, heading, table row, rule or blank line, so it keeps its wrapped lines but not the paragraph under it.
 export function parseLabelledFields(body) {
   const fields = Object.create(null)
   const labels = Object.create(null)
@@ -156,7 +138,7 @@ export function parseLabelledFields(body) {
       buf = [rest]
       continue
     }
-    // Structural line -- ends the current value without starting one.
+    // A structural line ends the current value without starting one.
     if (/^\s*(?:#{1,6} |\||[-=*_]{3,}\s*$)/u.test(line)) { flush(); continue }
     keep(line)
   }
@@ -164,42 +146,25 @@ export function parseLabelledFields(body) {
   return { fields, labels, prose: proseLines.join('\n').trim() }
 }
 
-// A code reference is prose-ish: `src/a.js:142 in runHook()`, a
-// backticked path, or a markdown link to the line on GitHub. Out come
-// the path, the line, and the URL when there is one -- which
-// finding-id.js keys off when no fileHash is available, so two imports
-// of a report derive the same uuid and share triage. A trailing
-// function qualifier is shed from the path.
+// A prose-ish code reference (`src/a.js:142 in runHook()`, a backticked path, a link to the line) as its path,
+// line ('?' for none) and url, which finding-id.js keys off where there is no fileHash.
 export function parseCodeRef(raw) {
   let text = (raw || '').trim()
   let locationLink = ''
-  // Read the link the way findMdLink reads one -- brackets, parens and
-  // all. Piolium cites paths a Next.js tree is full of
-  // (`app/(main)/[id]/page.ts`), and an expression whose label stops at
-  // the first `]` finds none of them: the whole `[...](...)` text is left
-  // as the file name, or the path comes back off its code span with the
-  // url dropped. What the FINGERPRINT reads is that expression, frozen
-  // in parse-piolium-id.js, so fixing this moves no ids.
+  // findMdLink reads a Next.js path (`app/(main)/[id]/page.ts`) that a label stopping at the first `]` misses. The
+  // id reads that older expression, frozen in parse-piolium-id.js, so this moves no ids.
   const link = findMdLink(text)
   if (link) {
     text = link.label.trim()
     locationLink = link.url.trim()
   }
 
-  // A `#L<n>` anchor on the link is the most reliable line source (and
-  // reads the start line of a `#L88-L95` range).
+  // A `#L<n>` anchor on the link is the most reliable line, and the start of a `#L88-L95` range.
   let line = /#L(\d+)/u.exec(locationLink)?.[1] ?? ''
 
-  // The first PATH-SHAPED backtick span wins when there is one: a value
-  // citing a call chain -- "see `src/a.js:42` and `src/b.js:9`" -- locates
-  // the finding at the first quoted path, the rest being prose. Path-
-  // shaped means a separator or an extension and no call parens, so a
-  // quoted qualifier (`... in \`runHook()\``) never beats a bare path, and
-  // a chosen span is the WHOLE path -- backticks are what delimit one
-  // with spaces in it. The unquoted fallback takes the first whitespace
-  // token instead, since the template appends `... in runHook()`. Either
-  // way a trailing `#L42` or `:88-95` yields the line, a RANGE keeping
-  // its start and shedding the rest from the path.
+  // The first backtick span shaped like a path (a separator or extension, no call parens) is the file, spaces and
+  // all, else the first bare token, as the template appends ` in runHook()`. A trailing `#L42` or `:88-95` comes
+  // off the path and is the line where the link gave none.
   const spans = [...text.matchAll(/`([^`]+)`/gu)].map((m) => m[1].trim())
   const pathish = spans.find((s) => !s.includes('(') && (s.includes('/') || /\.\w/u.test(s)))
   let file = pathish ?? (text.replaceAll('`', '').trim().split(/[\s,]+/u).find(Boolean) || '')
@@ -218,39 +183,12 @@ export function parseCodeRef(raw) {
 
 export function stripBold(text) { return text.replaceAll('**', '') }
 
-// An inline link -- `[label](destination)` -- the first one in `s`, or
-// null. Scanned rather than matched with one expression: both halves
-// nest, and an expression permissive enough for the nesting can no
-// longer tell where a link STARTS (`[context] see [src/a.ts:7](...)` opens
-// on a bracket pair that is not a link).
-//
-// At each `[` the LABEL is read up to the first `]`, then
-// bracket-balanced. The first reading is all a path with an UNMATCHED
-// bracket has -- `[`src/[id.ts:7`](...)` is what this library's own writer
-// emits for one. The second is markdown's rule and what a path carrying
-// brackets needs (`[app/(main)/[id]/page.ts:12](...)`), code spans skipped
-// whole, since backticks make their content literal. Either reading
-// counts only when a `(` follows, so `[context]` is no label.
-//
-// The DESTINATION is `<...>` -- what md-text.js `link` writes when a url
-// holds a space, a paren or an angle bracket -- else a bare run read the
-// same two ways for the same reasons: balanced parens first, or a url
-// the writer never percent-encoded comes back cut
-// (`.../app/(main)/page.ts` -> `.../app/(main`), then up to the first `)`,
-// all an unmatched paren leaves. Whitespace disqualifies a bare
-// destination either way, where markdown would read a title.
-//
-// A backslash hides the character after it from every scan here.
-//
-// `index` comes back too, so a caller can ask that the value START with
-// a link (parse-deepview-fields.js readLink) rather than take the first
-// one in the line (parse-md.js).
+// The first inline link in `s` as `{ label, url, index }`, or null. Scanned rather than matched, as both halves
+// nest: a label closes at its first `]` (all a path with an unmatched bracket has) or where its brackets balance,
+// and counts only before a `(` opening a destination. A backslash hides the character after it.
 export function findMdLink(s) {
   const text = String(s ?? '')
-  // Where each reading would CLOSE, read off the text once rather than
-  // rescanned per candidate: every reading here scans to the end when
-  // nothing closes it, so 50k of `[` with no `]` would cost each
-  // bracket the remainder of the line.
+  // Where each reading closes, read once: rescanned per `[`, 50k of `[` with no `]` would be quadratic.
   const labels = balancedLabelEnds(text, codeSpanEnds(text))
   const dests = destinationEnds(text)
   let plain = text.indexOf(']')
@@ -259,8 +197,7 @@ export function findMdLink(s) {
     // again: `open` only advances, so this does too.
     while (plain !== -1 && plain <= open) plain = text.indexOf(']', plain + 1)
     for (const close of [plain, labels.get(open) ?? -1]) {
-      // An EMPTY label is no label: `![](badge.svg)` ahead of a
-      // reference is a badge, and the link wanted is the one behind it.
+      // An empty label is none: `![](badge.svg)` ahead of a reference is a badge, the link wanted behind it.
       if (close === -1 || close === open + 1 || text[close + 1] !== '(') continue
       const url = destination(text, close + 1, dests)
       if (url !== null) return { label: text.slice(open + 1, close), url, index: open }
@@ -269,10 +206,8 @@ export function findMdLink(s) {
   return null
 }
 
-// Every `[` paired with the `]` that closes it once its brackets
-// balance, in one pass with a stack. Escapes and code spans are passed
-// over whole -- neither one's brackets are structure, the reading
-// markdown gives them too.
+// Each `[` with the `]` that balances it, in one pass. Escapes and code spans are passed over whole, as markdown
+// reads no brackets in them.
 function balancedLabelEnds(text, spans) {
   const ends = new Map()
   const open = []
@@ -286,14 +221,8 @@ function balancedLabelEnds(text, spans) {
   return ends
 }
 
-// Every backtick RUN that opens a code span, paired with the last
-// backtick of the run that closes it -- the next run of exactly the same
-// length, which is how markdown fences one (md-text.js code writes
-// these). A run nothing matches is absent; its backticks are text.
-//
-// Read backwards, each run remembering the nearest one of its own
-// length ahead of it, so a line of unmatched runs of growing lengths --
-// `` `x``x```x... `` -- costs one pass, not a scan per run.
+// Each backtick run that opens a code span, with the last backtick of the next run of its length, which closes it.
+// Read backwards, keeping the nearest run of each length, so unmatched runs of growing lengths cost one pass.
 function codeSpanEnds(text) {
   const runs = []
   for (let i = text.indexOf('`'); i !== -1; i = text.indexOf('`', i)) {
@@ -315,15 +244,12 @@ function codeSpanEnds(text) {
 
 const SPACE_RE = /\s/u
 
-// What a bare destination can close on, at every position: the `)` that
-// balances each `(`, and -- for the reading that needs no balance -- the
-// next `)` and the next whitespace. Whitespace ends a bare destination
-// either way, so a run of it abandons every open `(`.
+// For every position, the next `)`, whitespace, `>` and newline, and for each `(` the `)` that balances it.
+// Whitespace ends a bare destination, so it abandons every open `(`.
 function destinationEnds(text) {
   const n = text.length
   const nextClose = new Int32Array(n + 1).fill(-1)
   const nextSpace = new Int32Array(n + 1).fill(-1)
-  // ...and what ends an angle-bracket one, for the same reason.
   const nextAngle = new Int32Array(n + 1).fill(-1)
   const nextLine = new Int32Array(n + 1).fill(-1)
   for (let i = n - 1; i >= 0; i--) {
@@ -336,10 +262,8 @@ function destinationEnds(text) {
   const open = []
   for (let i = 0; i < n; i++) {
     const c = text[i]
-    // A backslash hides only a character it can actually escape.
-    // `not\ a-url` is a backslash and a SPACE, and that space ends a
-    // bare destination -- read as an escape, `[badge](not\ a-url)` would
-    // be a link, and a reference behind it never reached.
+    // Only a character a backslash can escape is hidden: in `[badge](not\ a-url)` the space still ends the
+    // destination, so a link behind it is reached.
     if (escapes(text, i)) i++
     else if (nextSpace[i] === i) open.length = 0
     else if (c === '(') open.push(i)
@@ -348,18 +272,14 @@ function destinationEnds(text) {
   return { balanced, nextClose, nextSpace, nextAngle, nextLine }
 }
 
-// The destination opened at `open`, as its url, or null: an
-// angle-bracket form, else the bare run its own parens close, else the
-// one the first `)` closes. An EMPTY destination is none of them --
-// `[a]()` is not a link -- while an empty `<>` falls through to the bare
-// readings, which take the angle brackets themselves as the url.
+// The url of the destination opened at `open`, or null: `<...>`, else the run its parens balance, else up to the
+// first `)`, none across whitespace. An empty one is none (`[a]()`), while an empty `<>` falls through, read bare.
 function destination(text, open, dests) {
   const angled = angleDestination(text, open, dests)
   if (angled) return angled
   const balanced = dests.balanced.get(open)
   if (balanced !== undefined) return balanced > open + 1 ? text.slice(open + 1, balanced) : null
-  // Failing that, up to the first `)` -- all an unmatched paren leaves.
-  // Whitespace before it disqualifies the candidate.
+  // Failing that, up to the first `)`, all an unmatched paren leaves.
   const flat = dests.nextClose[open + 1]
   const space = dests.nextSpace[open + 1]
   if (flat === -1 || flat === open + 1 || (space !== -1 && space < flat)) return null
@@ -376,11 +296,8 @@ function angleDestination(text, open, dests) {
   return text.slice(open + 2, close)
 }
 
-// Markdown backslash escapes -- `a/b/\_cc\_cc/index.js` is a report
-// escaping underscores that would open emphasis, not a path with
-// backslashes. Undone wherever a value is a NAME rather than prose: a
-// file path, a link's label. Only ASCII punctuation can be escaped
-// (CommonMark), so a `\n` or a Windows `C:\path` keeps its backslash.
+// Markdown's backslash escapes (`a/\_b/index.js` escapes emphasis), undone where a value is a name, such as a path.
+// Only ASCII punctuation escapes (CommonMark), so `C:\path` keeps its backslash.
 const MD_ESCAPE_RE = /\\([!-/:-@[-`{-~])/gu
 
 // The same rule at one position: `\ ` is two characters and `\[` is
@@ -396,15 +313,13 @@ export function unescapeMd(s) {
   return typeof s === 'string' ? s.replace(MD_ESCAPE_RE, '$1') : s
 }
 
-// `[X]` -> `X`, where the brackets are notation. Ids only -- a title can
-// legitimately carry square brackets.
+// `[X]` as `X`, where the brackets are notation. Ids only: a title can carry square brackets.
 export function stripBrackets(s) {
   const m = /^\[(.+)\]$/u.exec(s.trim())
   return m ? m[1].trim() : s.trim()
 }
 
-// Table cells use `--` / `-` -- or a typographic em or en dash -- for
-// "not applicable".
+// Table cells use `-`, `--` or an em or en dash for "not applicable".
 export function cellValue(s) {
   const v = (s || '').trim()
   return /^[-\u2013\u2014]+$/u.test(v) ? '' : v

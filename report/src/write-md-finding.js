@@ -1,17 +1,5 @@
-// One finding as markdown: its heading, the facts that aren't prose as a
-// labelled list, then the narrative in the order a reader needs it. The
-// document (write-md.js) hands in the heading text and the depth; what a
-// finding CARRIES is read here, off the parser's object through
-// finding.js.
-//
-// Nothing is dropped for being unfamiliar to the viewer -- a report's
-// status and branch, an audit's PoC state and commit land on the list
-// beside the facts every card shows, and each narrative field gets a
-// section rather than a bold label buried in a paragraph.
-//
-// A dedup group -- one finding reported several times -- is one heading
-// with a case under it per member, so the reader meets the finding once
-// and its reports as its cases.
+// One finding as markdown, under the heading write-md.js hands in: its facts as a labelled list, any a report
+// attached included, then its narrative, a section per field. A dedup group is one heading with a case per member.
 
 import { correctedVariants, descriptionSections, displayedSeverity, effectiveSeverity, evidenceNote, findingDisplayName, findingTitle, firstLine, hasSeverityCorrection, locationLabel, revalidateKindOf, runMetaLine, splitDescription, stripExportMarker } from './finding.js'
 import { COLOR_LABELS, SOURCE_LABELS, TRIAGE_LABELS, severityLabel } from './labels.js'
@@ -19,9 +7,8 @@ import { autolink, code, heading, indentUnder, isHttpUrl, joinBlocks, link, plur
 import { isRepoSlug } from './meta.js'
 import { normalizeNewlines } from './md-structure.js'
 
-// A heading has to fit on a line, and a JSON finding whose description
-// is one paragraph is NAMED by that paragraph. Past this it is cut, and
-// the body carries the whole name (descriptionBlocks).
+// A heading has to fit on a line, and a JSON finding with a one-paragraph description is named by it. Past this
+// it is cut, and the body carries the whole name (descriptionBlocks).
 const HEADING_MAX = 120
 
 export function findingHeading(f) {
@@ -29,28 +16,22 @@ export function findingHeading(f) {
   return title.length > HEADING_MAX ? `${title.slice(0, HEADING_MAX - 1).trimEnd()}\u2026` : title
 }
 
-// A repository as a link -- a github.com slug points at github.com, a
-// URL at itself, anything else stays the text it is.
+// A repository as a link: a github.com slug to github.com, a URL to itself; anything else as the text it is.
 export function repoRef(repo) {
   const s = String(repo ?? '').trim()
   if (isHttpUrl(s)) return autolink(s)
   return isRepoSlug(s) ? link(s, `https://github.com/${s}`) : s
 }
 
-// What produced the finding, as the document names it: a product, which
-// is one analyzer with no runs to tell apart, so its name is the whole
-// answer -- or, out of the analyzer's own dump, the run itself (finding.js
-// runMetaLine). What a report filed a finding UNDER, Claude Security's
-// `**Category:**`, is not its analyzer and gets its own line.
+// What produced the finding: a product's name, or the analyzer's run (finding.js runMetaLine). A report's
+// `**Category:**` is not its analyzer and gets a line of its own.
 export function analyzerText(f, source, revalidation) {
   if (source) return SOURCE_LABELS[source] ?? String(source)
   return runMetaLine(f, revalidation)
 }
 
-// The narrative fields beyond the description, `[heading, field, pass]`
-// in the order the card reads them: what it means, how to trigger it,
-// how to fix it, then the analyzer's and the pass's remarks. The pass's
-// two travel with the revalidation layer (ctx.revalidation).
+// The narrative fields beyond the description, `[heading, field, pass]` in the card's order; the pass's own two
+// are written only with the revalidation layer.
 export const NARRATIVE = [
   ['Impact', 'impact', false],
   ['Reproduction', 'reproduction', false],
@@ -60,24 +41,18 @@ export const NARRATIVE = [
   ['Revalidation recommendation', 'revalidateRecommendation', true],
 ]
 
-// The plain facts a report may attach, `[label, field]`, printed as
-// written and under the name the report used, so a reader of the
-// original recognises each: Claude Security's `Status` / `Branch` /
-// `Date created`, Codex's `detected_at`, Piolium's `PoC status` /
-// `Variant of`, DeepSec's `Slug`. Strings and numbers only -- an object
-// has no line to print on.
+// The plain facts a report may attach, `[label, field]`, under the names the reports use; strings and numbers only.
 export const PLAIN_FIELDS = [
   ['Status', 'status'], ['Branch', 'branch'], ['Date created', 'dateCreated'],
   ['Detected at', 'detectedAt'], ['Committed at', 'committedAt'],
   ['PoC status', 'pocStatus'], ['Variant of', 'parent'], ['Slug', 'slug'],
   ['Priority', 'priority'],
 ]
-// ...and the ones that are paths or hashes, set in code, the id last.
+// And those set in code, being paths or hashes, the id last.
 export const CODE_FIELDS = [['Detailed report', 'reportPath'], ['Commit audited', 'auditedCommit'], ['ID', 'id']]
 
-// A fact is one line of the list, so a value that arrived with line
-// breaks (a wrapped Piolium bullet) is reflowed onto one -- the break
-// would end the list. Prose keeps its lines (proseValue).
+// A fact is one line of the list, so a value with line breaks (a wrapped Piolium bullet) is reflowed onto one, as
+// the break would end the list. Prose keeps its lines (proseValue).
 function plainValue(v) {
   if (typeof v === 'number') return Number.isFinite(v) ? String(v) : ''
   return typeof v === 'string' ? v.replaceAll(/\s*\n\s*/gu, ' ').trim() : ''
@@ -87,9 +62,8 @@ function proseValue(v) {
   return typeof v === 'string' ? v.trim() : ''
 }
 
-// The severity under the reader's lens, with a corrected finding's other
-// value beside it -- the document has no toggle, so both are on the page --
-// and the per-report divergence a workspace merge can carry.
+// The severity under the reader's lens, with a corrected finding's other value beside it, as the document has no
+// toggle, and the per-report divergence a workspace merge can carry.
 function severityText(f, ctx) {
   const original = ctx.severityMode === 'original'
   let text = severityLabel(displayedSeverity(f, ctx.severityMode))
@@ -116,8 +90,8 @@ function locationText(f, ctx) {
   return name ? `${ref} \u00B7 ${code(name)}` : ref
 }
 
-// What the reader did with the finding: its triage bucket (or the
-// per-report ignore), its colour mark, its flag -- one line.
+// What the reader did with the finding, on one line: its triage bucket (or the per-report ignore), colour mark
+// and flag.
 function triageText(a) {
   if (!a) return ''
   const parts = []
@@ -135,25 +109,19 @@ function commitText(f, ctx) {
   return isHttpUrl(url) ? link(code(hash.slice(0, 7)), url) : code(hash)
 }
 
-// The labelled list under a finding's heading: every fact that isn't
-// prose, in the order the card's rail reads them, then the provenance
-// the report attached, then the id -- the one fact that means nothing to
-// a reader and everything to the reader of the file, which keys stored
-// triage off it. A line is written only when its fact is there.
+// The facts under a finding's heading, in the card's order, then what the report attached, then the id, which
+// parse-deepview-md.js keys stored triage off. A line is written only when its fact is there.
 function metaList(f, ctx, annotation) {
   const rows = []
   const add = (label, value) => { if (value) rows.push(`- **${label}:** ${value}`) }
   add('Location', locationText(f, ctx))
   add('Severity', severityText(f, ctx))
-  if (f.confidence !== undefined && f.confidence !== null) add('Confidence', `${f.confidence}/10`)
+  if (f.confidence != null) add('Confidence', `${f.confidence}/10`)
   if (ctx.showAnalyzer) add('Analyzer', ctx.analyzerOf(f))
   add('Category', plainValue(f.category))
   const kind = ctx.revalidation ? revalidateKindOf(f) : ''
   if (kind) add('Revalidation', kind === 'revalidation' ? 'the revalidation pass itself' : kind)
-  // Whose pass the stamp came from, in the words this document spells a
-  // producer with; an unknown key prints as itself. Written under the
-  // stamp, so it travels with the layer and says nothing where the
-  // finding's own report ran the pass.
+  // Whose pass it was, as a producer is spelt here (an unknown key as itself), written only under the stamp.
   const by = plainValue(f.revalidateSource)
   if (kind) add('Revalidated by', SOURCE_LABELS[by] ?? by)
   add('Triage', triageText(annotation))
@@ -177,10 +145,8 @@ function section(depth, label, text) {
   return body ? `${heading(depth, label)}\n\n${body}` : heading(depth, label)
 }
 
-// The `## Evidence` rows as a loose numbered list: the reference, linked
-// where the caller can, and the report's note as its own paragraph under
-// it -- loose, or a note sharing the reference's line would be reflowed
-// onto it.
+// The evidence as a loose numbered list, or a note would reflow onto its reference's line: each reference, linked
+// where the caller can, over its note.
 function evidenceList(f, ctx) {
   const rows = Array.isArray(f.evidence) ? f.evidence : []
   return rows.map((row, i) => {
@@ -196,21 +162,15 @@ function evidenceList(f, ctx) {
   }).join('\n\n')
 }
 
-// The description's lead, its evidence, then the labelled sections the
-// report wrote -- the order a claude-security report writes and the card
-// reads. A `**Label:**` paragraph becomes a section with a heading, as
-// the finding's own impact / reproduction fields do, so a report that
-// wrote those as fields and one that wrote them into its prose read
-// identically.
+// The description's lead, the evidence, then each `**Label:**` paragraph as a section, as the fields get one, so a
+// report that wrote them into its prose reads like one that wrote fields.
 function descriptionBlocks(f, ctx, depth) {
   const split = splitDescription(f)
   // Line endings first: the paragraph split below reads blank lines,
   // and a `\r\n\r\n` a JSON report wrote is not one to it.
   const body = normalizeNewlines(split.body)
-  // A one-line description IS the heading, and printing it again is a
-  // stutter -- unless the heading could not carry the whole name
-  // (HEADING_MAX), where the body opens on it instead, the only place
-  // the whole name appears and where the file's reader finds it.
+  // A one-line description is the heading, not repeated, unless the heading cut it (HEADING_MAX): then the body
+  // opens on the whole name, where the file's reader finds it.
   const title = findingTitle(f)
   const cut = title.length > HEADING_MAX
   const stutter = !cut && !split.title && body.trim() === title
@@ -226,9 +186,8 @@ function descriptionBlocks(f, ctx, depth) {
   return blocks
 }
 
-// Everything under one case's heading: the facts, the description, the
-// narrative sections, then the reader's comment -- about the finding
-// rather than part of it.
+// Everything under one case's heading: the facts, the description, the narrative sections, then the reader's
+// comment, which is about the finding rather than part of it.
 function caseBlocks(f, ctx, depth) {
   const annotation = ctx.hooks.annotation(f)
   const blocks = [metaList(f, ctx, annotation), ...descriptionBlocks(f, ctx, depth)]
@@ -246,10 +205,8 @@ function caseBlocks(f, ctx, depth) {
   return blocks
 }
 
-// One group under its heading: a single case writes straight under it,
-// several get a numbered, located heading each with their sections one
-// level down. A case named differently from the group says so under its
-// own heading.
+// A group under its heading: one case straight under it, or a numbered, located heading per case, a case named
+// apart from the group saying so under it.
 export function groupSection(group, ctx, { headingText, depth }) {
   const blocks = [heading(depth, headingText)]
   if (group.length === 1) return joinBlocks([...blocks, ...caseBlocks(group[0], ctx, depth + 1)])

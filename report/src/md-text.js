@@ -1,15 +1,10 @@
-// Markdown text helpers for the writer (write-md.js): the escaping a
-// value needs for the position it lands in, GitHub-style heading
-// anchors, tables, and the formatters the document header uses. The
-// writing-side sibling of md-structure.js, which reads. Pure string
-// work; nothing here knows what a finding is.
+// Markdown for the writer (write-md.js): the escaping a value needs where it lands, GitHub's heading anchors,
+// tables, the header's formatters. md-structure.js is the reading side.
 
 import { fenceRanges, inFence, normalizeNewlines, readFences } from './md-structure.js'
 
-// Parseable http:// / https:// only. What gets linked comes from reports
-// and from the user's own notes, where a fix reference can be "internal
-// ticket #42", and the other schemes are useless (file:) or a footgun
-// (javascript:, data:). The viewer's `<a>` gates read this too.
+// Whether `s` parses as an http or https URL. What is linked comes from reports and the user's notes, where other
+// schemes are useless (file:) or dangerous (javascript:, data:); the viewer gates its links on this too.
 export function isHttpUrl(s) {
   if (typeof s !== 'string' || s.length === 0) return false
   try {
@@ -18,17 +13,14 @@ export function isHttpUrl(s) {
   } catch { return false }
 }
 
-// One line of a table cell: newlines collapse to spaces, and the `|`
-// that would end the cell is escaped -- inside a code span too, which is
-// where GitHub still reads it as a column break.
+// One line of a table cell: newlines collapse to spaces, and a `|` is escaped, in a code span too, where GitHub
+// still reads it as a column break.
 export function cell(text) {
   return String(text ?? '').replaceAll(/\s*\n\s*/gu, ' ').replaceAll('|', '\\|').trim()
 }
 
-// Inline code -- a path, a hash, a package name. Fenced with one more
-// backtick than the longest run inside it, which is how markdown quotes
-// a backtick; padded when the content itself starts or ends on one, so
-// the content can't merge with its fence.
+// Inline code, fenced with one backtick more than the longest run inside it, and padded with a space where the
+// content starts or ends on one, so it can't merge with its fence.
 export function code(text) {
   const s = String(text ?? '')
   if (s === '') return ''
@@ -38,9 +30,8 @@ export function code(text) {
   return `${fence}${pad}${s}${pad}${fence}`
 }
 
-// Square brackets in a link's TEXT would open a nested link; escape
-// them. Code spans inside the text need no escaping -- they bind tighter
-// than the brackets -- so this is for plain-text labels only.
+// Square brackets in a link's text would open a nested link. Code spans need no escaping, as they bind tighter
+// than the brackets, so this is for plain-text labels.
 export function escapeBrackets(text) {
   return String(text ?? '').replaceAll(/[[\]]/gu, '\\$&')
 }
@@ -52,15 +43,14 @@ export function link(label, url) {
   return `[${label}](${target})`
 }
 
-// A bare URL as an autolink (`<url>`), which every renderer links;
-// anything else -- a ticket number, a note -- as the text it is.
+// A bare URL as an autolink (`<url>`), which every renderer links; anything else, a ticket number or a note, as
+// the text it is.
 export function autolink(s) {
   return isHttpUrl(s) ? `<${s}>` : String(s ?? '')
 }
 
-// GitHub's heading anchor: lower-cased, punctuation dropped, spaces to
-// hyphens, `-N` on a repeat -- what GitHub, GitLab and most editors read.
-// `taken` is the document's registry of anchors handed out.
+// GitHub's heading anchor, which GitLab and most editors read too: lower-cased, punctuation dropped, spaces to
+// hyphens, `-N` on a repeat. `taken` holds the anchors the document has handed out.
 export function anchorSlug(text, taken) {
   const base = String(text ?? '').toLowerCase()
     .replaceAll(/[^\p{L}\p{N}\p{M}\s_-]/gu, '')
@@ -84,8 +74,8 @@ export function table(headers, rows, align = []) {
   return [headers, delim, ...rows].map((r) => `| ${r.join(' | ')} |`).join('\n')
 }
 
-// `2026-09-05 14:02 UTC` -- a moment a reader can compare with the
-// report's own dates without knowing the exporting machine's zone.
+// `2026-09-05 14:02 UTC`, a moment a reader can compare with the report's own dates without knowing the exporting
+// machine's zone.
 export function formatTimestamp(date) {
   const d = date instanceof Date ? date : new Date(date)
   if (Number.isNaN(d.getTime())) return ''
@@ -93,40 +83,23 @@ export function formatTimestamp(date) {
   return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())} UTC`
 }
 
-export function plural(n, noun, many = `${noun}s`) {
-  return `${n} ${n === 1 ? noun : many}`
+export function plural(n, noun) {
+  return `${n} ${n === 1 ? noun : `${noun}s`}`
 }
 
-// Blocks joined by one blank line -- the paragraph break -- with empty
-// blocks dropped and each block's trailing whitespace trimmed, so no
-// block can add a second break of its own.
+// Blocks joined by one blank line, empty ones dropped and trailing whitespace trimmed, so no block adds a second
+// break of its own.
 export function joinBlocks(blocks) {
   return blocks.filter((b) => typeof b === 'string' && b.trim()).map((b) => b.replace(/\s+$/u, '')).join('\n\n')
 }
 
-// A run of a report's own markdown as it lands in the document: line
-// endings normalised, edges trimmed, a line that would read as a
-// heading escaped, an open fence closed -- in that order, since the
-// closer is the page's: an escaped heading is text, which a lone tag
-// after it continues where it would have opened a block.
-//
-// A dangling fence runs to the end of the FINDING for every parser -- a
-// card's reader sees the snippet, not a problem -- but in a document it
-// would swallow every finding after it, so it is closed with the marker
-// that opened it, at its item's margin: a fence in a list item closes
-// inside the item, where a closer at the page's margin would end the
-// item and open a fence of its own. An HTML comment, <pre> and the like
-// left open would swallow the rest the same way, and are closed alike.
-//
-// A `## Internal detail` line in an analyzer's prose is text the card
-// shows, not a section: written bare, a renderer and the document's own
-// reader (parse-deepview-md.js) would both end the finding there. It
-// goes on the page as `\## Internal detail` and is stripped back
-// (unescapeHeadings), with a line already opening on a backslash getting
-// one more, so that strip is exact whatever the prose held. Fenced code
-// is left alone -- a `#` there is code.
+// A prose line opening on `#`, after any backslashes, is escaped with one more, so neither a renderer nor
+// parse-deepview-md.js ends the finding there, and unescapeHeadings takes exactly that one off.
 const HEADING_LINE_RE = /^( {0,3})(\\*#)/u
 
+// A report's markdown as it lands on the page: newlines normalised, trimmed, heading lines escaped, then a fence
+// or HTML block left open closed at its item's margin, or it would swallow every finding after it. Escaping goes
+// first, as the closer reads the page: an escaped heading is text, which a lone tag after it continues.
 export function prose(text) {
   const s = normalizeNewlines(text).trim()
   if (!s) return ''

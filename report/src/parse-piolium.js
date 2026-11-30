@@ -1,66 +1,6 @@
-// Piolium markdown findings parser. Piolium is Vigolium's agentic
-// repository audit agent (https://github.com/vigolium/piolium), writing
-// its artifacts under `piolium/` in the audited repo. The only file
-// read here is the CONSOLIDATED run report,
-// `piolium/final-audit-report.md`; the per-finding
-// `piolium/findings/<id>-<slug>/report.md` files are deliberately not
-// an input -- one file per finding doesn't fit the one-file-per-report
-// model, and the consolidated report already inlines or links each one.
-//
-// The report is COMPOSED BY AN AGENT, so its structure varies by mode
-// and by run. Three observed layouts anchor the parser; everything else
-// is handled by being liberal within them.
-//
-// Layout A -- the pentest template: a `## Summary of Findings` index
-// table (`| [C1] | Title | CRITICAL | executed | -- |`) plus
-// `## Technical Findings Detail` with `### [C1] Title` blocks of
-// `- **Severity:** / **Summary:** / **Impact:** / **Root Cause:** /
-// **Key Code Reference:** / **PoC Status:**` bullets and an optional
-// `#### Variants` sub-table.
-//
-// Layout B -- the mode task outline (modes/balanced.ts L6c,
-// modes/deep.ts P15): `## Findings by Severity` with severity groups
-// (`### Critical`, counted `### HIGH (2)`, or promoted to
-// `## Critical Findings`) whose findings are `#### ` blocks, an
-// id/title table, or a `- [<id>-<slug>](.../report.md): summary` list.
-//
-// Layout C -- real assembler output: anchored draft-phase ids and
-// per-variant entries,
-//
-//   <a id="p10-011"></a>
-//   ### p10-011 -- Title
-//
-//   - **Severity:** HIGH
-//   - **Key code:** `src/a.js:20` (`fnA`) -> `src/b.js:600` -> `src/c.js`
-//   - **PoC:** executed (...)
-//   - **Files:** ...reproduction attachments, ignored...
-//
-//   #### Variants
-//   | ID | Title | Severity | Location | PoC |
-//   |----|-------|----------|----------|-----|
-//   | [p12-001](#p12-001) | Variant title | MEDIUM | `src/d.js:50-60` | executed |
-//
-//   <a id="p12-001"></a>
-//   #### p12-001 -- Variant title
-//   - **Variant of** [p10-011](#p10-011) - **Pattern** `pattern-id`
-//
-// Variants exist BOTH as table rows and as their own full entries; the
-// entry carries the narrative and wins, so rows are deferred and
-// emitted only for ids no entry covered -- never twice, and never as a
-// finding titled "Variants". Rows are also registered as index rows, so
-// an entry adopts its row's severity / PoC / parent.
-//
-// Returns `{ type, source: 'piolium', findings }`, or null when the
-// text isn't this format.
-//
-// Deliberately NOT findings: `## Methodology Summary` / `Notes` (a
-// finding's bullet shape, but about the run), `## Attack Surface
-// Summary` and `## Coverage Gaps` (link lists about the audit), and
-// `## Deferred Findings (triage skip)` (drafts triage did not promote).
-// Only findings-labelled sections, severity groups and the index are
-// read -- and structural markdown only OUTSIDE fenced code, since
-// piolium inlines PoC snippets and a fenced `## step 2` must not end a
-// section (md-structure.js).
+// Piolium's consolidated audit report, `piolium/final-audit-report.md` (github.com/vigolium/piolium). An agent
+// writes it, so the layout varies by mode and run: the pentest template, the mode outline (modes/balanced.ts L6c,
+// modes/deep.ts P15) and the assembler's anchored entries are each read, liberally; the tests hold one of each.
 
 import { H2_RE, H3_RE, H4_RE, normalizeNewlines, parseLabelledFields, splitByHeading, splitLeading, tableObjects } from './md-structure.js'
 import { normalizeFindingSeverity } from './severity.js'
@@ -83,9 +23,8 @@ const DETAIL_HEADERS = new Set([
 // Never mined for findings, even carrying id-shaped headings or tables.
 const EXCLUDED_HEADERS = /^(?:summary of findings\b|deferred|methodolog|executive|conclusion|attack surface|coverage|discoveries|scope\b|table of contents|contents\b|appendix|recommendation|remediation)/u
 
-// Section names vary run to run ('## HIGH -- 3 findings', '## Confirmed
-// Findings', emoji prefixes), so a non-excluded section whose headings
-// carry id-shaped tokens holds findings whatever it is called.
+// Section names vary run to run (`## HIGH: 3 findings`, `## Confirmed Findings`, emoji prefixes), so a section not
+// excluded whose headings carry id-shaped tokens holds findings whatever it is called.
 function headingHasId(heading) {
   const { id } = parseHeading(heading)
   return Boolean(id && idFromToken(id))
@@ -98,25 +37,23 @@ function hasIdBlocks(body) {
 
 export function parsePioliumFindings(content) {
   const text = normalizeNewlines(content).trim()
-  // Any one signal is enough: a project can retitle the H1, and a
-  // hand-trimmed report can drop the prose sections and keep the
-  // findings. Requiring none would steal plain `# Title` documents from
-  // parse-md.js, which accepts any h1-led markdown.
+  // Any one marker will do, as a project can retitle the H1 or trim the prose sections; with none, a plain
+  // `# Title` document is parse-md.js's.
   if (!/^# +Security Audit Report\b/mu.test(text)
     && !/^## +Technical Findings Detail\s*$/imu.test(text)
     && !/^## +Findings by Severity\b/imu.test(text)) return null
 
   const { head, subs } = splitLeading(text, H2_RE)
   const sections = parseSections(subs)
-  // `## Summary of Findings` -> id -> row: both the gap-filler for a sparse
-  // block (PoC status, parent, verdict) and the source of last resort.
+  // `## Summary of Findings` by id: the gap-filler for a sparse block (PoC status, parent, verdict), and the source
+  // of last resort.
   const index = new Map(tableObjects(sections['summary of findings'] || '').map(indexRowOf).filter((row) => row.id).map((row) => [row.id, row]))
   const meta = preambleMeta(head)
 
   const findings = []
   const seen = new Set()
-  // Variant rows wait here until the document is read out: a row is
-  // emitted only where no entry claimed its id.
+  // Variant rows wait here until the document is read: a row is emitted only where no entry, which carries the
+  // narrative, claimed its id.
   const pending = []
   const push = ({ id, finding }) => {
     findings.push(finding)
@@ -125,10 +62,8 @@ export function parsePioliumFindings(content) {
   const emit = (entries) => { for (const entry of entries) push(entry) }
 
   for (const [header, body] of Object.entries(sections)) {
-    // A findings section: a severity group promoted to section level
-    // (`## Critical Findings`), a findings-labelled header, or the
-    // content-based fallback for every other spelling a run invents,
-    // where a leading severity word still supplies the tier.
+    // A findings section: a severity group (`## Critical Findings`), a findings header, or any other section with
+    // id-shaped headings, a leading severity word supplying its tier.
     const groupSev = severityGroupOf(header)
     if (groupSev || DETAIL_HEADERS.has(header) || header.startsWith('findings by severity')) {
       emit(parseFindingsBody(body, groupSev, index, pending))
@@ -141,34 +76,24 @@ export function parsePioliumFindings(content) {
     if (!entry.id || !seen.has(entry.id)) push(entry)
   }
 
-  // Anything the index lists but no block described, from the row
-  // alone: the index is the authoritative list, so a report with a
-  // truncated detail section still triages every finding.
+  // Anything the index lists but no block described, from its row alone: the index is the full list, so a report
+  // with a truncated detail section still triages every finding.
   for (const row of index.values()) {
     if (!seen.has(row.id)) push({ id: row.id, finding: fromIndexRow(row) })
   }
 
   if (findings.length === 0) return null
 
-  // The preamble's `**Target**` names the audited repository, stamped
-  // per finding (repo.github is per-finding downstream) with its own
-  // object copy. The H1 title alone is not trusted: its <project> holds
-  // a monorepo path as easily as a slug, and a wrong `repo.github` is
-  // worse than none -- format.js's fileUrl prefers it over the editable
-  // repo chip, so a bad guess yields dead links the user can't correct.
-  // `**Commit audited**` lands as `auditedCommit`, NOT `commitHash`,
-  // which the card renders as "introduced in <commit>": the scan commit
-  // says where the audit ran, not where the bug landed.
+  // The preamble's `**Target**` on each finding, never the H1, which may name a monorepo path: a wrong repo makes
+  // links the user can't fix. `**Commit audited**` is `auditedCommit`, not `commitHash`, which the card reads as
+  // where the bug landed.
   for (const f of findings) {
     if (meta.repo) f.repo = { github: meta.repo }
     if (meta.commitHash && !f.auditedCommit) f.auditedCommit = meta.commitHash
   }
 
-  // Report-level 'security' for the document.title fallback. No
-  // per-finding `type` -- piolium categorizes by severity, so a
-  // synthetic one would print the same word on every run-meta line, the
-  // call parse-deepsec.js and parse-codex.js also make -- and ingest.js's
-  // `data.source` gate keeps the report-level one off the findings.
+  // No per-finding `type`, as in parse-deepsec.js: Piolium categorizes by severity alone. The report-level one
+  // names the document.
   return { type: 'security', source: 'piolium', findings }
 }
 
@@ -200,10 +125,7 @@ function parseDetailBlocks(blocks, index, pending, sev) {
 function parseFindingBlock(heading, body, index, pending, sev) {
   const { head, subs } = splitLeading(body, H4_RE)
   const parent = parseBlock(heading, head, index, sev)
-  // A `### ` heading with no id and no index row, over id-shaped
-  // `#### ` entries, is a CATEGORY grouping: the entries are the
-  // findings, and emitting the heading would add one title-only result
-  // per category.
+  // A `### ` heading with no id or index row, over id-shaped `#### ` entries, is a category, not a finding.
   const isCategory = parent !== null && !parent.id
     && subs.some((s) => !isVariantsHeading(s.heading) && headingHasId(s.heading))
   const out = parent && !isCategory ? [parent] : []
@@ -220,10 +142,8 @@ function parseVariantsBlock(body, index, parentId, pending, sev) {
   return parseEntries(subs, index, pending, sev, '')
 }
 
-// The `#### ` entries of a finding block, a `### Variants` block or a
-// severity group -- each a finding, except a `#### Variants` table, whose
-// rows defer to `pending` under `parentId`, or under the entry before
-// the table when they are siblings at group level.
+// The `#### ` entries under a block or group, each a finding, except that a `#### Variants` table defers its rows
+// to `pending`, under `parentId` or, where that is null (a group), the entry before it.
 function parseEntries(subs, index, pending, sev, parentId) {
   const out = []
   let lastId = ''
@@ -240,13 +160,8 @@ function parseEntries(subs, index, pending, sev, parentId) {
   return out
 }
 
-// The body of a findings section or severity group, holding that tier's
-// findings in whichever rendering the assembler chose. A body with
-// `### ` blocks routes through parseDetailBlocks, and `### ` MUST win
-// over `#### ` there, or one `#### Variants` would swallow every `### `
-// sibling as its body. Otherwise the findings are `#### ` sub-blocks, an
-// id/title table, or a list. Prose alone ("None identified.") yields
-// nothing.
+// A findings section's or group's body: `### ` blocks, read first or a `#### Variants` would swallow its `### `
+// siblings, else `#### ` entries, a table or a list. Prose alone ("None identified.") yields nothing.
 function parseFindingsBody(body, sev, index, pending) {
   const h3 = splitByHeading(body, H3_RE)
   if (h3.length > 0) return parseDetailBlocks(h3, index, pending, sev)
@@ -254,12 +169,8 @@ function parseFindingsBody(body, sev, index, pending) {
   const out = parseEntries(splitByHeading(body, H4_RE), index, pending, sev, null)
   if (out.length > 0) return out
 
-  // An id/title table here is the INDEX in another position -- the real
-  // reports put the overview under `## Findings by Severity` and the
-  // blocks under per-severity sections -- so emitting rows eagerly would
-  // double-report every finding. They merge into the index instead, and
-  // the gated fallback emits only ids no block claimed. A row with no id
-  // can't be index-keyed and defers via pending, as list items do.
+  // A table here is the index again (reports put it under `## Findings by Severity`, the blocks elsewhere), so its
+  // rows join the index, emitted only where no block claims them; a row without an id defers to `pending`.
   const rows = tableObjects(body).map(indexRowOf).filter((r) => r.id || r.title)
   for (const r of rows) {
     if (!r.severity && sev) r.severity = sev
@@ -276,9 +187,7 @@ function parseBlock(heading, body, index, groupSeverity = '') {
 
   let { id, title, link } = parseHeading(headingText)
   let row = index.get(id)
-  // A bare-title heading ADOPTS the index row of the same title, so the
-  // block and the row are one finding; without that, the index fallback
-  // would emit it a second time.
+  // A bare-title heading adopts the index row of the same title, or the index fallback would emit it again.
   if (!id && title) {
     const wanted = title.toLowerCase()
     row = [...index.values()].find((r) => r.title.toLowerCase() === wanted)
@@ -287,9 +196,8 @@ function parseBlock(heading, body, index, groupSeverity = '') {
 
   const { fields, labels, prose } = parseLabelledFields(body)
 
-  // Precedence: the block's own bullet, the index row, the enclosing
-  // group, the id's prefix, then medium -- where an unrecognized tier
-  // stays visible rather than dropping out.
+  // Precedence: the block's own bullet, the index row, the enclosing group, the id's prefix, then medium, where an
+  // unknown tier stays visible.
   const { severity, identitySeverity } = resolveSeverity(
     mapSeverity(fields.severity), mapSeverity(row?.severity), groupSeverity, severityFromId(id),
   )
@@ -298,10 +206,8 @@ function parseBlock(heading, body, index, groupSeverity = '') {
   // reference itself carries none.
   const lineBullet = /\d+/u.exec(fields.line || fields.lines || '')?.[0] ?? ''
 
-  // `- **Variant of** [p10-011](#p10-011) ...` names the parent, with or
-  // without the colon that would make it a labelled field; read off the
-  // raw body either way, and kept out of the description along with
-  // `<a id>` anchor chrome.
+  // `**Variant of** [p10-011](#p10-011)` names the parent, colon or not, so it is read off the raw body; it and
+  // `<a id>` anchors stay out of the description.
   const variantOf = /\*\*Variant of:?\*\*\s*\[?([^\]\s)]+)/iu.exec(body)
   const proseClean = prose.split('\n')
     .filter((l) => !/^\s*<a\s[^>]*>\s*<\/a>\s*$/iu.test(l) && !/\*\*Variant of:?\*\*/iu.test(l))
@@ -311,8 +217,7 @@ function parseBlock(heading, body, index, groupSeverity = '') {
     ref: CODE_REF_FIELDS.map((k) => fields[k]).find(Boolean) ?? '', lineBullet, id, severity, identitySeverity,
     description: buildDescription(title || id, fields, labels, proseClean),
   })
-  // Auxiliary provenance, kept as plain strings so an export can cite
-  // the audit's own artifacts -- as parse-md.js keeps branch / status.
+  // Provenance, as plain strings an export can cite, as parse-md.js keeps branch and status.
   const pocStatus = fields['poc status'] || fields.poc || row?.pocStatus
   if (pocStatus) finding.pocStatus = pocStatus
   const reportPath = fields['detailed report'] || (link.endsWith('report.md') ? link : '')
@@ -324,11 +229,8 @@ function parseBlock(heading, body, index, groupSeverity = '') {
   return { id, finding: normalizeFindingSeverity(finding) }
 }
 
-// The `## ` sections (splitLeading's `subs`), keyed case-folded. A
-// repeated header CONCATENATES rather than overwrites, or concatenated
-// runs (`cat a.md b.md`) and an index split across tables would keep
-// only the last. Null-prototype, so a section named after an
-// Object.prototype member aliases nothing.
+// The `## ` sections by case-folded header, null-prototype. A repeated one concatenates, as concatenated runs
+// (`cat a.md b.md`) and an index split across tables repeat theirs.
 function parseSections(subs) {
   const sections = Object.create(null)
   for (const { heading, body } of subs) {
@@ -339,21 +241,15 @@ function parseSections(subs) {
   return sections
 }
 
-// Mechanical fields, which must not repeat into the description:
-// severity / code-reference / PoC plumbing, attachments, cross-links.
-// Everything ELSE a report labels -- `Impact`, `Root cause`, or an
-// invented `Residual risk` -- is narrative and belongs in the story.
+// Fields kept out of the description; any other label (`Impact`, or an invented `Residual risk`) is narrative.
 const NON_NARRATIVE_FIELDS = new Set([
   ...CODE_REF_FIELDS, 'severity', 'summary', 'files', 'poc',
   'poc status', 'line', 'lines', 'detailed report', 'proof of concept',
   'evidence', 'variant of', 'pattern', 'status', 'id', 'title',
 ])
 
-// Heading + narrative in document order: the Summary, from a label or
-// from unlabelled prose -- both contribute, since a block often carries
-// its labels first and its narrative in the paragraph under them -- then
-// every narrative label in its ORIGINAL casing, kept `**bold**`, which
-// the card renders as real <strong> and the export re-emits as markdown.
+// The heading, the Summary label and the unlabelled prose (a block often puts its narrative under its labels),
+// then each narrative label as `**Label:** value` in its own spelling.
 function buildDescription(title, fields, labels, prose) {
   const parts = [title]
   if (fields.summary) parts.push(fields.summary)

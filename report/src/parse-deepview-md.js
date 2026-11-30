@@ -1,67 +1,17 @@
-// The reader for the document this library's own writer produces
-// (write-md.js, what the viewer's Download button saves). An export
-// reads back in through the same door as every other format, each
-// finding with the id it had -- so its triage still applies -- and with
-// its facts in the fields the parser that first read it used: a Claude
-// Security finding comes back as one, a native dump's with its run.
-//
-// The document (write-md.js for the whole shape):
-//
-//   <!-- DeepView findings export -->               <- the guard
-//   # <title>
-//   - **Source:** Claude Security                     the header list
-//   - **Repository:** [o/r](...) / **Analyzer:** ...
-//   ## Summary                                        tables -- skipped
-//   ## High (2)                                       a tier's section
-//   ### 1. <finding>                                  an entry
-//   - **Location:** ... / **Severity:** ... / **ID:** ...   the facts
-//   <description>                                     the lead
-//   #### Evidence / #### Impact / ...                   the sections
-//
-// and a finding reported several times is an entry of cases:
-//
-//   ### 2. <finding>
-//   2 cases of this finding -- reported in `a.json`, `b.json`.
-//   #### Case 1 of 2 -- `src/a.js:7`
-//   - **Location:** ... / ##### Impact ...
-//
-// Out comes the JSON shape the rest of the chain emits:
-//
-//   { type, source?, model?, effort?, exportsMode?, repo?, findings }
-//
-// with `groups` in place of `findings` when an entry has several cases --
-// a pre-deduplicated dump's shape. The producer and the run travel as a
-// native dump carries them: report-level where every finding shares
-// them, per finding where they vary. A document mixing products with the
-// analyzer's own runs stamps `source` on each product's findings, which
-// the viewer reads as that finding's analyzer.
-//
-// Not read back: what the reader wrote on a finding (Triage, Fix,
-// Comment), which lives in the viewer's triage store and follows the id;
-// and the header's account of the export (view, filters, counts), since
-// the findings on the page ARE the selection. Prose comes back with the
-// writer's heading escape off (md-text.js unescapeHeadings).
-//
-// The marker line is the whole guard: without it the text is not this
-// document and returns null, so the chain moves on. The guard reads the
-// phrase and not what follows, so a later document that says more there
-// is still recognised and read as well as this reader can. A document
-// holding NO finding is still the report its header describes -- an
-// export is a SELECTION and a selection can be empty, which the header
-// says outright ("Included: no findings") -- so an empty export of a
-// Claude Security report reads back as
-// `{ type: 'security', source: 'claude-security', findings: [] }`
-// rather than as a file no format recognises.
+// The reader for write-md.js's document, so an export reads back with each finding's id and fields, as `groups`
+// where an entry has cases. The marker line is the guard; a document of no findings is still its report. Neither
+// the reader's annotations nor the header's account of the export (view, filters, counts) come back.
 
 import { locationLabel } from './finding.js'
 import { H2_RE, H3_RE, H4_RE, H5_RE, normalizeNewlines, splitByHeading, splitLeading } from './md-structure.js'
-import { applyFact, buildDescription, narrativeSplit, readAnalyzer, readEvidence, readRepository, splitFacts, tierOf } from './parse-deepview-fields.js'
+import { FACT_RE, applyFact, buildDescription, narrativeSplit, readAnalyzer, readEvidence, readRepository, splitFacts, tierOf } from './parse-deepview-fields.js'
 import { unescapeHeadings } from './md-text.js'
 import { normalizeFindingSeverity } from './severity.js'
 
 const MARKER_RE = /^<!--\s*DeepView findings export\b[^>]*-->/u
 const CASE_RE = /^Case \d+ of \d+(?:\s|$)/u
-const HEADER_FACT_RE = /^- \*\*([^*\n]+?):\*\* ?(.*)$/gmu
+// A fact line anywhere in the header list.
+const HEADER_FACT_RE = new RegExp(FACT_RE.source, 'gmu')
 
 // The sections under a case that are not the description's own nor a
 // narrative field: the evidence rows, the correction's reason, and the
@@ -117,8 +67,8 @@ function readEntry({ heading, body }, tier) {
 // Analyzer fact rides beside it for `assemble` to settle report-level.
 function readCase(body, sectionRe, entryTitle, tier) {
   const { title, facts, rest } = splitFacts(body)
-  // Its sections, `#### ` under a finding's heading and `##### ` under a
-  // case's -- outside fences only, so such a line in a snippet stays there.
+  // Its sections, `#### ` under a finding's heading and `##### ` under a case's, outside fences only, so such a
+  // line in a snippet stays there.
   const { head, subs } = splitLeading(rest, sectionRe)
   const sections = subs.map((s) => ({ label: s.heading.trim(), body: s.body.trim() }))
   const f = { file: 'unknown', line: '?' }
@@ -144,11 +94,8 @@ function readCase(body, sectionRe, entryTitle, tier) {
   return { finding: normalizeFindingSeverity(f), analyzer }
 }
 
-// The producer and the run for the whole report: from the Analyzer facts
-// where the writer named one per finding -- a product every case shares
-// goes report-level, a run to its finding, a product only some cases
-// came from to those cases -- else from the header's one analyzer or its
-// Source line. The pass marker is per-finding, never report-level.
+// The report's producer and run, from the per-finding Analyzer facts (a product all cases share is the report's,
+// a run or another product its finding's), else from the header's one analyzer or its Source.
 function settleAnalyzers(header, cases) {
   const out = { source: null, run: {} }
   if (cases.some((c) => c.analyzer !== null)) {
@@ -173,10 +120,8 @@ function assemble(header, entries) {
   const cases = entries.flat()
   const { source, run } = settleAnalyzers(header, cases)
   const data = {}
-  // The report's `type` is the run's -- or, where each finding names its
-  // own, the one mode they all ran in, as a deduplicated dump keeps the
-  // mode in its header while its findings carry their models. A
-  // product's report is a security report, as its own parser says.
+  // `type` is the run's, else the one mode every finding names (a deduplicated dump's header), else 'security' for
+  // a product's report.
   const modes = new Set(cases.map((c) => c.finding.type).filter(Boolean))
   const type = run.type ?? (modes.size === 1 ? [...modes][0] : null) ?? (source ? 'security' : null)
   if (type) data.type = type

@@ -24,10 +24,8 @@ function securityGraph() {
   return { nodeFor, root, join, ids }
 }
 
-// Stamp the complete row/link component, before any display lens hides tabs.
-// The callbacks are synchronous lookups of already-known links and index rows;
-// this never loads reports. Only the supplied findings are mutated. Recompute
-// from intrinsic evidence so removing a sibling/link does not latch a true flag.
+// Stamps `isSecurity` on the given findings across each row/link component, before any lens hides tabs. The
+// callbacks look up known links and rows, loading nothing; recomputed each call, so a removed link latches nothing.
 export function stampSecurityGroups(groups, { source, linkedIds = () => [], knownRows = () => [] } = {}) {
   const { nodeFor, root, join, ids } = securityGraph()
   const findings = []

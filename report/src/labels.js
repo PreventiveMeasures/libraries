@@ -1,7 +1,5 @@
-// The words the markdown writer uses for the app's enumerations, one
-// table per dimension. The viewer's prose surfaces read them too -- the
-// export dialog, the analyzer dropdown, the page header -- so a filter
-// the dialog lists and the header line in the file can't disagree.
+// The words the markdown writer spells the app's enumerations with, one table per dimension. The viewer's export
+// dialog, analyzer dropdown and page header read them too, so the dialog and the file's header can't disagree.
 
 import { canonicalSeverity } from './severity.js'
 

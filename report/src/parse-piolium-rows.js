@@ -1,7 +1,5 @@
-// Table rows and list items -> findings for the Piolium parser: the
-// index, overview and variants tables and the link-list rendering all
-// reduce to one row shape and one construction. parse-piolium.js owns
-// the document structure and the finding BLOCKS.
+// Piolium's table rows and list items as findings, every table reduced to one row shape. parse-piolium.js reads
+// the document and its finding blocks.
 
 import { cellValue, parseCodeRef, stripBold, tableObjects } from './md-structure.js'
 import { frozenIdBasis } from './parse-piolium-id.js'
@@ -10,9 +8,7 @@ import {
   idCell, leadingId, leadingLink, mapSeverity, resolveSeverity, severityFromId, slugTitle,
 } from './parse-piolium-tokens.js'
 
-// Normalize a table-row object to the shared row shape used by the
-// index, variant tables, group tables, and the row->finding conversion.
-// The PoC column appears both as `PoC Status` and plain `PoC`.
+// A table row in the shape every table here reduces to; the PoC column is `PoC Status` or plain `PoC`.
 export function indexRowOf(obj) {
   return {
     id: idCell(obj.id || ''),
@@ -25,14 +21,8 @@ export function indexRowOf(obj) {
   }
 }
 
-// A finding known only from a table row. Rows usually carry no path, so
-// they land on the same `unknown` / `?` placeholders, and two rows
-// sharing a title and tier would derive the SAME uuid for ingest's
-// dedupe to swallow one of. The report id is the only discriminator such
-// a row has, so it goes in the `location` fingerprint field -- which
-// deriveFindingId prefers over file/line and nothing renders --
-// namespaced to read as an opaque token rather than a URL. A Location
-// column, where a table has one, is parsed like any code reference.
+// A finding known only from a table row. Its location, where it has none, is `piolium:<id>`, or two rows alike in
+// title and tier would share a uuid and dedupe to one.
 export function fromIndexRow(row, sevFallback = '') {
   const { severity, identitySeverity } = resolveSeverity(mapSeverity(row.severity), sevFallback, severityFromId(row.id))
   const finding = locatedFinding({ ref: row.location || '', id: row.id, severity, identitySeverity, description: stripBold(row.title || row.id) })
@@ -40,9 +30,9 @@ export function fromIndexRow(row, sevFallback = '') {
   return normalizeFindingSeverity(finding)
 }
 
-// A finding at the code reference `ref` (`piolium:<id>` where it has no place -- see fromIndexRow), its line from
-// `lineBullet` where `ref` has none. `_idBasis` is parse-piolium-id.js's own, frozen reading of `ref`, not
-// parseCodeRef's, which is presentation and free to improve: read that module's header before touching either.
+// A finding at the code reference `ref`, or at `piolium:<id>` where it has none, its line from `lineBullet` where
+// `ref` has none. `_idBasis` is parse-piolium-id.js's frozen reading of `ref`, not parseCodeRef's, which may
+// improve: read that module's header before touching either.
 export function locatedFinding({ ref, lineBullet = '', id, severity, identitySeverity, description }) {
   const { file, line, locationLink } = parseCodeRef(ref)
   const finding = { file: file || 'unknown', line: line === '?' && lineBullet ? lineBullet : line, severity, description }
@@ -52,10 +42,8 @@ export function locatedFinding({ ref, lineBullet = '', id, severity, identitySev
   return finding
 }
 
-// Findings rendered as a list: the mode outline asks for "links to
-// per-finding report.md", so an item leads with a
-// `[<id>-<slug>](.../report.md)` link or a bold id, then a summary. Label
-// bullets and "none found" placeholders are not findings.
+// Findings as a list, each item a `[<id>-<slug>](.../report.md)` link or a bold id and a summary, as the mode
+// outline asks; label bullets and "none" placeholders aren't findings.
 export function listFindings(body, sev, index) {
   const out = []
   for (const line of body.split('\n')) {
@@ -64,8 +52,7 @@ export function listFindings(body, sev, index) {
     let text = m[1].trim()
     if (/^\*\*[^:*]+:\*\*/u.test(text)) continue
 
-    // The item leads with a link or a bold token; either way it reads
-    // as plain `<id or title> <summary>` text from here on.
+    // The item leads with a link or a bold token; either way it reads as `<id or title> <summary>` from here.
     const linked = leadingLink(text)
     const link = linked?.link ?? ''
     if (linked) {
@@ -98,11 +85,8 @@ export function listFindings(body, sev, index) {
   return out
 }
 
-// Variant rows -> findings, parented to the enclosing block where the row
-// names none. They are also REGISTERED as index rows, so a variant's own
-// `#### <id>` entry adopts their severity / PoC / parent even with no
-// `## Summary of Findings` in the report. No table falls back to a
-// bullet list at the caller's group severity.
+// Variant rows as findings, parented to the enclosing block where they name none, and registered as index rows,
+// so a variant's own `#### <id>` entry adopts their fields. Without a table, a list.
 export function variantFindings(tableText, index, parentId, sevFallback = '') {
   const out = []
   for (const obj of tableObjects(tableText)) {

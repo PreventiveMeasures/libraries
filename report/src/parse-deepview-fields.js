@@ -1,14 +1,5 @@
-// The readers for one case of the DeepView markdown document: the fact
-// list under a finding's heading, the evidence list, the description the
-// sections add up to. Which section is a finding and which `####` is a
-// case belongs to parse-deepview-md.js; this module knows how
-// write-md-finding.js spelt each value.
-//
-// Every reader is the inverse of a writer -- `readLocation` of
-// locationText, `readSeverity` of severityText, and so on -- and
-// `narrativeSplit` undoes the one thing the writer folds: a `**Label:**`
-// paragraph and a field of the same name both became a section, and
-// only their position says which was which.
+// One case of write-md.js's document read back: its facts, evidence and description, each reader the inverse of a
+// write-md-finding.js writer (readLocation of locationText, and so on). parse-deepview-md.js reads the structure.
 
 import { REVALIDATE_KINDS, firstLine } from './finding.js'
 import { SEVERITY_LABELS, SOURCE_LABELS } from './labels.js'
@@ -21,13 +12,8 @@ import { CODE_FIELDS, PLAIN_FIELDS, NARRATIVE as WRITTEN_NARRATIVE } from './wri
 const SEVERITY_KEYS = new Map(Object.entries(SEVERITY_LABELS).map(([k, v]) => [v.toLowerCase(), k]))
 const SOURCE_KEYS = new Map(Object.entries(SOURCE_LABELS).map(([k, v]) => [v.toLowerCase(), k]))
 
-// -- Inline forms -----------------------------------------------------
-
-// The content of the first code span in `s`, or null when it has none.
-// The fence is as many backticks as the writer needed to quote the
-// content (md-text.js code) -- always more than any run inside it, so
-// the first closing run of that length is the fence -- and a space of
-// padding on each side when the content itself starts or ends on one.
+// The content of the first code span in `s`, or null, less the padding md-text.js code adds where the content
+// starts or ends on a backtick. Its fence outruns any run inside, so the first run of its length closes it.
 function codeSpan(s) {
   const m = /(`+)(.+?)\1(?!`)/u.exec(String(s ?? ''))
   if (!m) return null
@@ -39,11 +25,7 @@ function codeSpan(s) {
   return inner
 }
 
-// A markdown link at the START of `s` -- `[label](url)`, the URL in
-// angle brackets when the writer had to (md-text.js link). The reading
-// itself is md-structure.js's, which is the whole library's; a link
-// found further along belongs to something else in the value, so only
-// one at index 0 answers here.
+// The link `s` opens with (md-text.js link), or null: one further along belongs to something else in the value.
 function readLink(s) {
   const link = findMdLink(s)
   return link?.index === 0 ? { label: link.label, url: link.url } : null
@@ -55,9 +37,8 @@ function autolinkUrl(s) {
   return m ? m[1] : null
 }
 
-// `file:line` back into its two fields -- the line a number or a
-// `10-20` range, `?` when the label carried none (finding.js
-// locationLabel).
+// `file:line` back into its two fields, the line a number or a `10-20` range, '?' when the label has none
+// (finding.js locationLabel).
 function fileLine(label) {
   const m = FILE_LINE_RE.exec(label)
   return m ? { file: m[1], line: m[2] } : { file: label, line: '?' }
@@ -77,12 +58,8 @@ export function tierOf(label) {
   return SEVERITY_KEYS.get(t.toLowerCase()) ?? t
 }
 
-// -- The facts --------------------------------------------------------
-
-// `[`src/a.js:7`](url) \u00B7 `Foo.bar`` -- the reference, linked or not,
-// then the export it sits in (write-md-finding.js locationText). The
-// link is the report's own location link (finding.js: `location`),
-// which the card links to in preference to anything reconstructed.
+// `[`src/a.js:7`](url) \u00B7 `Foo.bar`` (write-md-finding.js locationText): the reference, linked or not,
+// and the export it sits in. The link is the report's own `location`, which the card prefers to one it builds.
 function readLocation(value) {
   const out = {}
   let s = value.trim()
@@ -101,12 +78,8 @@ function readLocation(value) {
 const CRITICAL_FLAG = ' \u00B7 flagged critical by the analyzer'
 const VARIES = ' (varies across reports \u2014 '
 
-// `High \u2014 corrected from Medium (varies across reports \u2014 ...)
-// \u00B7 flagged critical by the analyzer` back into severity /
-// correctedSeverity / critical (write-md-finding.js severityText). Under
-// the original lens the line reads `Medium \u2014 corrected to High`;
-// either way it says which is which. The per-report variants are the
-// viewer's own bookkeeping of a workspace merge, not a finding's field.
+// severityText back into severity, correctedSeverity (`corrected from`, or `corrected to` under the original
+// lens) and critical. The per-report variants are the viewer's bookkeeping of a merge, not a field.
 function readSeverity(value) {
   const out = {}
   let s = value.trim()
@@ -122,23 +95,18 @@ function readSeverity(value) {
   return out
 }
 
-// The effort ladder and import modes a run is described with -- closed
-// vocabularies, which is what lets a run's line be read back by
-// position: `<type> [revalidate] <model> <effort> <mode>`, joined by
-// middle dots (U+00B7), an absent part elided (finding.js runMetaLine).
+// The closed vocabularies of a run's line (finding.js runMetaLine), which let it be read back word by word.
 const EFFORTS = new Set(['max', 'xhigh', 'high', 'medium', 'low', 'minimal'])
 const IMPORT_MODES = new Set(['list', 'isolate'])
 
-// A model's pretty name carries a version -- `opus 5`, `gpt 5.5` -- or at
-// least a family, where a mode (`security`) carries neither. Consulted
-// only when the line leaves one free word, whose slot is ambiguous.
+// A model's pretty name carries a version (`opus 5`, `gpt 5.5`) or a family, where a mode (`security`) carries
+// neither. Asked only when the line leaves one free word.
 function looksLikeModel(word) {
   return /\d/u.test(word) || /^(?:opus|sonnet|haiku|gpt|gemini|fable|mythos|llama|mistral)\b/iu.test(word)
 }
 
-// What produced a finding (write-md-finding.js analyzerText): a
-// product's name, back into its `source` key -- or the run's meta line,
-// back into the run's fields.
+// What produced a finding (write-md-finding.js analyzerText): a product's name back into its `source` key, or
+// the run's meta line back into the run's fields.
 export function readAnalyzer(value) {
   const s = value.trim()
   const source = SOURCE_KEYS.get(s.toLowerCase())
@@ -194,14 +162,9 @@ function readRevalidation(value) {
   return REVALIDATE_KINDS.includes(s) ? s : undefined
 }
 
-// One fact back onto the finding, keyed by the label the writer gave it.
-// Not here: `Analyzer`, which the document settles for every finding at
-// once; `Triage` / `Fix` and the `Comment` section, the reader's
-// annotations, which live in the viewer's triage store and follow the
-// id; and `Report`, which names the file a case came from -- now this one.
-// The plain and code facts read back as the writer spelt them
-// (write-md-finding.js PLAIN_FIELDS, CODE_FIELDS), `priority`'s reader
-// below replacing the plain one.
+// The reader of each fact, by its label. Not read: `Analyzer`, settled for the document at once, the reader's
+// `Triage` and `Fix`, which follow the id in the viewer, and `Report`, now this file. `priority`'s reader comes
+// last, replacing the plain one.
 const FACT_READERS = new Map([
   ...[['Category', 'category'], ...PLAIN_FIELDS].map(([label, field]) => [label.toLowerCase(), (f, v) => { f[field] = v }]),
   ...[...CODE_FIELDS, ['Found while analyzing', 'discoveredIn']].map(([label, field]) => [label.toLowerCase(), (f, v) => { f[field] = codeSpan(v) ?? v }]),
@@ -221,17 +184,10 @@ export function applyFact(f, label, value) {
   if (read) read(f, value.trim())
 }
 
-// -- The shape under a heading ----------------------------------------
+export const FACT_RE = /^- \*\*([^*\n]+?):\*\* ?(.*)$/u
 
-const FACT_RE = /^- \*\*([^*\n]+?):\*\* ?(.*)$/u
-
-// The fact list at the top of a case: consecutive `- **Label:** value`
-// lines. A paragraph BEFORE the list is the case's own title, written
-// where a case is named differently from its group -- but only when a
-// list follows, since a case with no facts keeps its opening paragraph
-// as prose. Prose comes back with the writer's heading escape off, here
-// and wherever unescapeHeadings is used, so `\## Internal detail` is the
-// `## Internal detail` the description held.
+// The `- **Label:** value` lines opening a case, and the paragraph before them, the case's own title where it is
+// named apart from its group, only when facts follow it.
 export function splitFacts(body) {
   const lines = body.split('\n')
   let i = 0
@@ -254,11 +210,8 @@ export function splitFacts(body) {
 
 const ITEM_RE = /^(\d+)\. (.*)$/u
 
-// The evidence list (write-md-finding.js evidenceList): a loose
-// numbered list, each item's note on the lines under it, indented to
-// the item's text. Back into rows of `{ file, line, url, text }` -- the
-// note under the name parse-md.js gives it, whatever a native dump
-// called it (finding.js evidenceNote reads both).
+// evidenceList back into `{ file, line, url, text }` rows: each numbered item outside a fence a reference, the
+// lines under it, out-dented, its note (`text`, as parse-md.js names it).
 export function readEvidence(text) {
   const items = []
   const ranges = fenceRanges(text)
@@ -285,23 +238,13 @@ function evidenceRow({ ref, indent, note }) {
   return row
 }
 
-// -- The narrative ----------------------------------------------------
-
-// The narrative fields the writer gives their own sections, in the
-// order it writes them (write-md-finding.js NARRATIVE) -- AFTER the
-// sections the description's own `**Label:**` paragraphs became.
+// The narrative fields the writer gives sections of their own, in its order (write-md-finding.js NARRATIVE),
+// after the sections the description's `**Label:**` paragraphs became.
 const NARRATIVE = new Map(WRITTEN_NARRATIVE.map(([label, field]) => [label.toLowerCase(), field]))
 const NARRATIVE_ORDER = [...NARRATIVE.keys()]
 
-// Which sections were fields and which the description's own. The writer
-// prints the description's labelled paragraphs first, whatever they are
-// called, then the fields in NARRATIVE order -- so the fields are the
-// longest run of narrative labels in that order at the END, and
-// everything before goes back into the description as the `**Label:**`
-// paragraph it was. A report that wrote `**Impact:**` into its prose
-// comes back with an `impact` field, as a native dump would have; a
-// `**Root Cause:**` paragraph and any `**Impact:**` before it stay
-// paragraphs, so a second export reads as the first did.
+// The sections that were fields: the writer prints the description's labelled paragraphs, then the fields in
+// NARRATIVE order, so the fields are the longest run in that order at the end. The rest go back as paragraphs.
 export function narrativeSplit(sections) {
   let start = sections.length
   let last = Infinity
@@ -317,11 +260,8 @@ export function narrativeSplit(sections) {
   }
 }
 
-// The description back from its parts: the heading's text as the first
-// line -- unless the lead already opens with it, which is how a name too
-// long for a heading travels -- then the lead, then the description's own
-// labelled paragraphs, as every parser writes them. No heading text
-// leaves the lead to speak for itself.
+// The heading's text, unless the lead opens with it (as a name cut short in the heading travels), then the lead
+// and the labelled paragraphs.
 export function buildDescription(title, lead, paragraphs) {
   const parts = []
   const first = firstLine(lead)

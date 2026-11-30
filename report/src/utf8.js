@@ -1,12 +1,5 @@
-// UTF-8 encoding for the id hashing -- a copy of triage's
-// `common/utf8.js` minus its decoding half, since nothing under
-// `report/` imports from outside it. Both copies' tests assert the same
-// cases byte for byte.
-//
-// Centralised rather than `new TextEncoder().encode(...)` per call site,
-// because the WHATWG encoder silently replaces lone surrogates with
-// U+FFFD: fine for display, a footgun where the bytes feed a hash, where
-// the id comes out stable but hashed from a string nobody meant.
+// UTF-8 for the id hashing: triage's `common/utf8.js` without its decoder, as report/ imports nothing from outside.
+// A lone surrogate throws, where the WHATWG encoder would make it U+FFFD and an id hash a string nobody meant.
 
 const encoder = new TextEncoder()
 

@@ -1,34 +1,11 @@
-// Where fenced code is in a markdown text, as CommonMark reads it -- the
-// question every structural splitter asks before taking a line for a
-// `## ` heading or a `| ` row. Its own module because answering it
-// means following what holds a fence: list items, and the HTML blocks
-// that hold none. md-structure.js re-exports all of it.
+// Where fenced code is in markdown, as CommonMark reads it, so no splitter takes a code line for a `## ` heading or
+// a `| ` row. That means following list items, which hold fences, and HTML blocks, which hold none.
 
-// Byte ranges of fenced code blocks (``` / ~~~), fences included, read
-// once per text so no structural splitter takes a code line for a `## `
-// heading or a `| ` row. A fence is a run of three or more of one
-// character, and only a run of that character at least as long, with
-// nothing after it, closes it (closesFence) -- so a ```` block holds a
-// ``` example whole, and a ```js line inside a ``` block is code. A
-// backtick fence's info string holds no backtick, so a line opening on
-// ```x``` is inline code, not a fence. A dangling fence runs to end of
-// input -- the reading markdown gives.
-//
-// A fence may be INDENTED: three spaces at the top level (markdown's
-// own limit, past which a line is indented code), and three past the
-// text of the list item it sits in, which is how a snippet under a
-// numbered step is written. So the open items are tracked, each by the
-// column its text starts at -- a `10.` or a nested bullet pushes it out
-// -- and a line is in every item whose text it starts at or past. That
-// keeps a block indented FURTHER than its item's text an indented code
-// block, with its ``` lines content, and ends a fence with its item.
-//
-// Nor is anything inside an HTML block markdown: a ``` in a comment or
-// a <div> opens no fence. Those are tracked too, by how they end.
+// A fence: three or more of one character, up to three columns past its item's text. A backtick fence's info string
+// holds no backtick, so a line opening on ```x``` is inline code.
 const FENCE_RE = /^( *)(`{3,}|~{3,})(.*)$/u
-// A line that interrupts a paragraph -- an ATX heading, a quote, a
-// thematic break -- and so can't continue one lazily (fences, HTML
-// blocks and list markers are asked about apart).
+// A line that interrupts a paragraph (an ATX heading, a quote, a thematic break), so it can't continue one lazily;
+// fences, HTML blocks and list markers are asked about apart.
 const INTERRUPT_RE = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|>|([-*_])(?:[ \t]*\1){2,}[ \t]*$)/u
 const THEMATIC_RE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/u
 // A setext underline, which makes the paragraph above it a heading.
@@ -36,21 +13,12 @@ const SETEXT_RE = /^ {0,3}(?:=+|-+)[ \t]*$/u
 // A list marker and the gap to its text; `m[0].length` is the column
 // the item's continuation lines are indented to.
 export const LIST_MARKER_RE = /^( *)(?:[-*+]|\d{1,9}[.)]) +(?=\S)/u
-// A list marker with nothing after it: an empty item, whose text -- on
-// the lines below -- starts a column past the marker.
+// A list marker with nothing after it: an empty item, whose text, on the lines below, starts a column past it.
 const EMPTY_ITEM_RE = /^ *(?:[-*+]|\d{1,9}[.)])[ \t]*$/u
 
-// CommonMark's HTML blocks, each opener with what ends it and the text
-// that would: the first five end on a line holding their closer (which
-// may be the opening line), the sixth at a blank line. The seventh -- a
-// lone complete tag -- also ends at a blank line, but can't interrupt a
-// paragraph.
-//
-// A declaration opens on `<!` and any letter since CommonMark 0.30; GFM,
-// which GitHub renders, keeps 0.29's capital. So one is closed with a
-// comment, not a bare `>`: the comment holds the `>` that ends it where
-// it is open, and is nothing where `<!doctype` was text -- where a `>`
-// line would be an empty quote.
+// CommonMark's HTML blocks 1 to 6: the opener, the end (a line holding the closer, or a blank line) and the closer.
+// A declaration opens on `<!` and any letter since CommonMark 0.30, a capital in GFM's 0.29, so it is closed with a
+// comment: that holds the `>` where it is open, and is nothing where `<!doctype` was text.
 const BLANK_RE = /^\s*$/u
 const HTML_BLOCKS = [
   [/^<(script|pre|textarea|style)(?:\s|>|$)/iu, /<\/(?:script|pre|textarea|style)>/iu, (m) => `</${m[1].toLowerCase()}>`],
@@ -60,17 +28,12 @@ const HTML_BLOCKS = [
   [/^<!\[CDATA\[/u, /\]\]>/u, ']]>'],
   [/^<\/?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|section|search|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:\s|\/?>|$)/iu, BLANK_RE, null],
 ]
+// Block 7, a lone complete tag, which ends at a blank line too but can't interrupt a paragraph.
 const HTML_TAG_LINE_RE = /^(?:<[A-Za-z][\dA-Za-z-]*(?:\s+[:A-Z_a-z][\w.:-]*(?:\s*=\s*(?:[^\s"'<=>`]+|'[^']*'|"[^"]*"))?)*\s*\/?>|<\/[A-Za-z][\dA-Za-z-]*\s*>)\s*$/u
 
-// What `rest` -- a line read from its block's margin -- opens: a fence
-// (its run), an HTML block (what ends it, and the closing text if a
-// line can close it rather than a blank one), a list item (the width of
-// its marker, to where its text starts) or another block that ends a
-// paragraph (`true`); null for text. With a paragraph open, only what
-// may interrupt one counts: a lone tag is then the paragraph's text,
-// lazily or not; and when the line is in the paragraph's own block
-// (`within`), not short of it, an ordered item has to start at 1, and a
-// setext underline ends the paragraph as a heading -- lazily, it's text.
+// What a line opens, read from its block's margin: `{ fence }`, `{ html, close }`, `{ item }` (the marker's width),
+// `true` for another block, null for text. Under an open paragraph only an interrupting block counts, and in its
+// own block (`within`) an ordered item must start at 1 and a setext underline makes it a heading.
 function opener(rest, paragraph, within = paragraph) {
   const lead = /^ */u.exec(rest)[0].length
   if (lead > 3) return null
@@ -96,20 +59,17 @@ function opener(rest, paragraph, within = paragraph) {
   return INTERRUPT_RE.test(rest) || null
 }
 
+// The ranges of fenced code, fences included, each end exclusive; a dangling fence runs to the end of the text.
 export function fenceRanges(text) {
   return readFences(text).ranges
 }
 
-// How many list items one line is read as opening, one inside another
-// ("- 1. - x" opens three). Each marker is found by reading what follows
-// the last, and that reading costs the rest of the line ("- - - x" could
-// yet be a thematic break), so a line of thousands of markers -- a few KB
-// of untrusted text -- took quadratic time. Past this many the rest of
-// the line is the innermost item's text.
+// The most list items one line opens ("- 1. - x" opens three). Each marker costs a read of the rest of the line,
+// so thousands of them were quadratic; past this many, the rest is the innermost item's text.
 const LINE_ITEMS = 32
 
-// Whether a quoted line holds paragraph text, past its `>`s and any
-// list markers inside -- `paragraph` if one is already open there.
+// Whether a quoted line holds paragraph text past its `>`s and any list markers inside, `paragraph` if one is
+// already open there.
 function quotedText(line, paragraph) {
   let text = line.replace(/^(?: {0,3}> ?)+/u, '')
   let opens = opener(text, paragraph)
@@ -121,9 +81,8 @@ function quotedText(line, paragraph) {
   return text.trim() !== '' && !opens && /^ */u.exec(text)[0].length < 4
 }
 
-// fenceRanges, and the line that would close what the text leaves open
-// at its end -- a fence, or an HTML block a line can end -- at the margin
-// of the item it sits in; null when nothing such is open.
+// fenceRanges, and the line that would close what the text leaves open at its end (a fence, or an HTML block a
+// line can end) at the margin of the item it sits in; null when nothing such is open.
 export function readFences(text) {
   const ranges = []
   // The open fence, by where it began and its run; or the open HTML
@@ -136,11 +95,8 @@ export function readFences(text) {
   // The open list items, innermost last, each by the column its text
   // starts at.
   const items = []
-  // Whether the line before was paragraph text, which the next line of
-  // text continues wherever it starts. Nothing else is continued so: a
-  // blank line, a fence, a heading or an indented code block ends it.
-  // And whether that paragraph is a quote's, which a line without the
-  // quote's `>` only ever continues lazily.
+  // Whether the line before was paragraph text, which a next line of text continues wherever it starts, and whether
+  // that paragraph is a quote's, which a line without its `>` only continues lazily.
   let lazy = false
   let quoted = false
   // Whether the line before opened an empty item, which a blank line
@@ -152,17 +108,11 @@ export function readFences(text) {
     pos += line.length + 1
     const indent = /^ */u.exec(line)[0].length
     if (open !== -1 || html) {
-      // A fence or HTML block in a list item ends with the item, closed
-      // or not: a line starting LEFT of the item's text has left it -- a
-      // fence line too, which can't close what is no longer open -- and
-      // only a paragraph continues lazily. That line is read afresh
-      // below, so a step whose snippet lost its closing fence doesn't
-      // take the headings after it with it.
+      // A fence or HTML block in a list item ends with it: a non-blank line left of the item's text has left the
+      // item, and is read afresh below, so a snippet missing its closing fence doesn't take the headings after it.
       const left = inside > 0 && line.trim() !== '' && indent < inside
-      // A closing fence sits within three columns of the fence's
-      // margin, as an opening one does, and needn't match the opening
-      // one's indent -- but its RUN has to, so a ``` inside a ~~~ or a
-      // ```` block stays content.
+      // A closing fence sits within three columns of the margin, whatever the opening one's indent, and its run
+      // must match, so a ``` in a ~~~ or ```` block is content.
       const closes = !left && (html ? html.ends.test(line) : indent <= inside + 3 && closesFence(marker, line))
       if (left || closes) {
         if (open !== -1) ranges.push([open, left ? start - 1 : start + line.length])
@@ -185,9 +135,8 @@ export function readFences(text) {
     while (depth > 0 && indent < items[depth - 1]) depth--
     let margin = depth > 0 ? items[depth - 1] : 0
     let rest = line.slice(margin)
-    // Plain text straight under a paragraph continues it -- lazily if it
-    // starts short of the paragraph's item -- and every item stands.
-    // Anything else leaves the items it starts short of.
+    // Plain text straight under a paragraph continues it, lazily if it starts short of the paragraph's item, and
+    // every item stands. Anything else leaves the items it starts short of.
     let opens = opener(rest, lazy, depth === items.length && !quoted)
     if (lazy && !opens) continue
     items.length = depth
@@ -204,14 +153,9 @@ export function readFences(text) {
     fresh = rest.trim() === ''
     if (opens?.fence) [open, marker, inside] = [start, opens.fence, margin]
     else if (opens?.html) [html, inside] = [opens.html.test(rest) ? null : { ends: opens.html, close: opens.close }, margin]
-    // Paragraph text or not: not a heading, rule or anything opened
-    // above, and not four columns in, which is indented code -- and for a
-    // quote, what it holds past its `>` and any markers, whose paragraph
-    // continues lazily too. That is all a quote is read for: its own
-    // fences aren't followed (a quoted line is never one of the
-    // document's, and the quote's end ends them), nor the items inside
-    // it, so whether a line short of such an item still reaches its
-    // paragraph -- to underline it, or start a list -- is taken as yes.
+    // Paragraph text: nothing opened above and under four columns in, or for a quote, what follows its `>` and
+    // markers. A quote is read for nothing else: its fences and items aren't followed, so a line short of a quoted
+    // item is taken to reach its paragraph.
     const inQuote = lazy && quoted
     quoted = /^ {0,3}>/u.test(rest)
     lazy = quoted ? quotedText(rest, inQuote) : !opens && !fresh && /^ */u.exec(rest)[0].length < 4
@@ -221,9 +165,8 @@ export function readFences(text) {
   return { ranges, closer: close ? ' '.repeat(inside) + close : null }
 }
 
-// Whether `line` closes a fence opened with the run `marker`: the same
-// character, a run at least as long, and nothing after it but spaces --
-// a closing fence carries no info string. Indentation is the caller's.
+// Whether `line` closes a fence opened with the run `marker`: the same character, a run at least as long, and
+// nothing after it but spaces. Indentation is the caller's.
 export function closesFence(marker, line) {
   const fence = FENCE_RE.exec(line)
   return fence !== null && fence[2][0] === marker[0] && fence[2].length >= marker.length && !fence[3].trim()
