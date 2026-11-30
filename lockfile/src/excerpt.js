@@ -1,8 +1,6 @@
-// A piece of the input for a message: cut short where it runs long, as a
-// line may be a megabyte and a message is for a person to read, and quoted
-// as JSON quotes it, with the controls, line separators and bidi controls
-// JSON leaves raw escaped, so input cannot act on a terminal or reorder
-// what is shown.
+// A piece of the input for a message: cut short where it runs long, as a line may be a megabyte and a
+// message is for a person to read, and quoted as JSON quotes it, with the controls, line separators and
+// bidi controls JSON leaves raw escaped, so input cannot act on a terminal or reorder what is shown.
 
 const UNSHOWN = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/gu
 

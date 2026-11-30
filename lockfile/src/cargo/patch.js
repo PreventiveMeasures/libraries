@@ -94,15 +94,9 @@ function unmatched(items, slots, fits) {
   return items.find((item) => !take(item, new Set()))
 }
 
-// Cargo resolves every patch to one package, and no two patches of one table
-// to the same one. A used patch's package is among the lockfile's; an unused
-// one's is listed under [[patch.unused]] once per patch, so twice where two
-// tables offer it. So two matchings: each patch to a package of its own, per
-// table, or an unused entry; and each unused entry, and each package a
-// dependency reaches through a patch, to a patch. Where both exist, one
-// matching does both (Mendelsohn-Dulmage). Path patches are told apart by
-// version and table alone, and two directories may hold one version, so a
-// path package may be both used and unused.
+// Cargo resolves each patch to one package, no two of one table to one; an unused one's is under [[patch.unused]]
+// once per patch. So each patch is matched to a package, per table, or an unused entry, and each unused entry and
+// patched package to a patch: one matching does both (Mendelsohn-Dulmage). A path package may be used and unused.
 export function checkPatches(locked, unusedPatches, patches, patched) {
   const unused = unusedPatches.map((item) => identify(item, 'patch.unused'))
   const used = unused.find((item) => item.source !== undefined && locked.has(item.key))

@@ -1,8 +1,6 @@
-// A repository on a git host npm knows by name, read as hosted-git-info 9
-// reads it: GitHub, GitLab, Bitbucket, a gist or sourcehut, by a shortcut
-// (`github:user/repo`, or `user/repo` alone for GitHub) or by a URL on the
-// host's domain. npm holds two of these to be one repository where the ssh
-// URLs it would clone them from are one.
+// A repository on a git host npm knows by name, read as hosted-git-info 9 reads it: GitHub, GitLab, Bitbucket, a
+// gist or sourcehut, by a shortcut (`github:user/repo`, or `user/repo` for GitHub) or by a URL on the host's domain.
+// npm holds two of these to be one repository where the ssh URLs it would clone them from are one.
 
 const trimGit = (project) => (project?.endsWith('.git') ? project.slice(0, -4) : project)
 

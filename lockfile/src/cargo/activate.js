@@ -1,8 +1,6 @@
-// Cargo's dependency resolver over the lockfile's edges: which declarations
-// it turns on. Unlike the feature resolver, a package has one set of
-// features however it is reached, and `name?/feature` turns `name` on. A
-// root's dev-dependencies get only the root's own request, as cargo resolves
-// them once, with it.
+// Cargo's dependency resolver over the lockfile's edges: which declarations it turns on. Unlike the feature resolver,
+// a package has one set of features however it is reached, and `name?/feature` turns `name` on. A root's
+// dev-dependencies get only the root's own request, as cargo resolves them once, with it.
 
 import { LockfileError, quote } from '../error.js'
 import { featureValue } from './dependency.js'

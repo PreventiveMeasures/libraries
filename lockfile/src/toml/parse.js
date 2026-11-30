@@ -1,10 +1,6 @@
-// TOML's table rules. A table is written once. `[a.b]` makes `a` on the way
-// (`implicit`), which a later `[a]` may still declare; `[[a]]` adds a table to
-// the array `a` (`arrays`), and a header through `a` names its last table.
-// Dotted keys make tables (`pending`) only their own section may add to, and
-// nothing adds to an inline table written as a value (`fixed`). A dotted key
-// through an implicit table is not supported: tomllib reads it, and the toml
-// crate Cargo reads with does not.
+// TOML's table rules. A table is written once. `[a.b]` makes `a` on the way (`implicit`), which a later `[a]` may
+// still declare; `[[a]]` adds a table to the array `a` (`arrays`), and a header through `a` names its last. Dotted keys
+// make tables (`pending`) only their own section adds to, not through an implicit one, as Cargo's toml crate has it.
 
 import { TomlError, assert, excerpt } from './error.js'
 import { endLine, isTable, putDotted, readLine } from './value.js'
@@ -52,6 +48,7 @@ function throughRefused(state, key, next) {
 
 function putPending(state, src, keys, value) {
   putDotted(src, state.current, state.pending, keys, value, (key, next) => throughRefused(state, key, next))
+  // Nothing adds to an inline table written as a value.
   if (isTable(value)) state.fixed.add(value)
 }
 

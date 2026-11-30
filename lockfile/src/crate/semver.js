@@ -83,10 +83,8 @@ function comparePre(a, b) {
   return left.length === right.length ? 0 : -1
 }
 
-// How the version stands to what the comparator names, as `sign` says:
-// past a part the comparator leaves out, 0 for the same prerelease, and
-// NaN, which no comparison holds, for another. A comparator with no patch
-// has no prerelease.
+// How the version stands to what the comparator names, as `sign` says: past a part the comparator leaves out, 0 for
+// the same prerelease, and NaN, which no comparison holds, for another. A comparator with no patch has no prerelease.
 function order(cmp, ver) {
   for (const part of ['major', 'minor', 'patch']) {
     if (cmp[part] === undefined) return ver.pre === cmp.pre ? 0 : Number.NaN

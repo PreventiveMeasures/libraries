@@ -4,6 +4,7 @@
 
 import { parseCfg, parsePlatform, platformMatches } from '../crate/cargo-platform.js'
 import { at, quote, raise } from '../error.js'
+import { isStrings } from './shape.js'
 
 const NAME = /^[A-Z_a-z]\w*$/u
 
@@ -12,7 +13,7 @@ export function readPlatform(value, where) {
   if (typeof value !== 'object' || value === null || !Array.isArray(value.cfg) || !(value.name === undefined || typeof value.name === 'string')) {
     throw new TypeError(`expected ${where} as { name, cfg }`)
   }
-  if (value.decides !== undefined && !(Array.isArray(value.decides) && value.decides.every((name) => typeof name === 'string'))) {
+  if (value.decides !== undefined && !isStrings(value.decides)) {
     throw new TypeError(`expected ${where}.decides as the names of cfgs`)
   }
   const keys = value.cfg.map((line) => parseCfg(line) ?? raise(`${quote(line)} is not a line of \`rustc --print cfg\``, where))

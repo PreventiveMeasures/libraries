@@ -1,8 +1,6 @@
-// What a dependency asks for, read as npm-package-arg 13 reads a spec for
-// Arborist, in its order: a path, an `npm:` alias, a repository on a host
-// it knows, a URL, a path again, and the registry. A spec it reads
-// otherwise, or not at all, is refused, as npm then holds nothing to be what
-// it asks for. Paths come back from the lockfile's directory, as `from` is.
+// What a dependency asks for, read as npm-package-arg 13 reads a spec for Arborist, in its order: a path, an `npm:`
+// alias, a repository on a host it knows, a URL, a path again, and the registry. A spec it reads otherwise, or not
+// at all, is refused, as npm then holds nothing to be what it asks for. Paths are from the lockfile's directory.
 
 import { LockfileError, attempt, quote } from '../error.js'
 import { checkName, resolvePath } from '../names.js'

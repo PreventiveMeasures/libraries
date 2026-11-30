@@ -83,10 +83,9 @@ function readMultilineEscape(src) {
 
 const tripled = (src, quote) => src.text[src.pos + 1] === quote && src.text[src.pos + 2] === quote
 
-// A literal string's run takes backslashes in, so only a basic one stops. A
-// multi-line string drops a line break just after its opening quotes, and
-// reads CRLF as LF, as tomllib does; up to two quotes before the closing
-// three are content.
+// A literal string's run takes backslashes in, so only a basic one stops. A multi-line string drops a line break
+// just after its opening quotes, and reads CRLF as LF, as tomllib does; up to two quotes before the closing three
+// are content.
 const CLOSE = { __proto__: null, '"': /"/uy, "'": /'/uy, '"""': /"{3,5}/uy, "'''": /'{3,5}/uy }
 function readString(src, quote) {
   const multiline = tripled(src, quote)

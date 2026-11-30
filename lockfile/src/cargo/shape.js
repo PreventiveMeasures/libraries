@@ -7,3 +7,6 @@ export { array, boolean, checkListedOnce, checker, entries, kind, refuse, string
 export const checkCrateName = checker((text) => /^[A-Z_a-z][\w-]*$/u.test(text), 'a package name')
 export const checkCrateVersion = checker((text) => parseVersion(text) !== undefined, 'a version')
 export const checkFeature = checker((text) => /^\w[\w+.-]*$/u.test(text), 'a feature name')
+
+// Of what a caller passes, whether it is an array of strings.
+export const isStrings = (value) => Array.isArray(value) && value.every((item) => typeof item === 'string')

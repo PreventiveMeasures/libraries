@@ -1,9 +1,6 @@
-// The minimatch yarn 1 and npm read globs of workspaces with, read here a
-// path segment at a time: `**` as null, and `*` and `?` within one, which,
-// as `**`, match no segment that starts with `.`. Any other character the
-// two read otherwise than as itself is refused: a `#`, as yarn 1 reads a
-// glob it starts as a comment, which finds nothing, and npm finds nothing
-// by it either.
+// The minimatch yarn 1 and npm read workspace globs with, a path segment at a time: `**` as null, and `*`
+// and `?` within one, which, as `**`, match no segment that starts with `.`. Any other character the two read
+// otherwise than as itself is refused: a `#`, which starts a comment to yarn 1, and finds nothing to npm either.
 
 import { LockfileError, quote } from './error.js'
 

@@ -1,7 +1,5 @@
-// Cargo.lock versions 3 and 4. A package's `dependencies` name others as
-// briefly as tells them apart: the name, then the version, then the source.
-// Cargo drops an edge it cannot find that way, or finds two of; this refuses
-// it.
+// Cargo.lock versions 3 and 4. A package's `dependencies` name others as briefly as tells them apart: the name, then
+// the version, then the source. Cargo drops an edge it cannot find that way, or finds two of; this refuses it.
 
 import { LockfileError, at, quote, raise } from '../error.js'
 import { checkRepo, isCommit, isHexSha256 } from '../names.js'
@@ -9,10 +7,9 @@ import { field, repeated } from '../shape.js'
 import { parseToml } from '../toml/parse.js'
 import { array, checkCrateName, checkCrateVersion, checkListedOnce, kind, string, strings, table } from './shape.js'
 
-// Two sources are one where cargo holds them so: of one kind, asking for the
-// same branch, tag or rev, at the same canonical URL (github.com's in https
-// and lower case, no trailing `/` or `.git`), whatever the commit.
-// `identity` is that, as a string.
+// Two sources are one where cargo holds them so: of one kind, asking for the same branch, tag or rev, at the same
+// canonical URL (github.com's in https and lower case, no trailing `/` or `.git`), whatever the commit. `identity` is
+// that, as a string.
 
 const REFERENCES = ['branch', 'tag', 'rev']
 

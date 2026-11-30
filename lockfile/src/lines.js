@@ -6,11 +6,9 @@ import { hex } from './excerpt.js'
 
 export const fail = (detail, number) => new LockfileError(`${detail} at line ${Math.max(number, 0) + 1}`)
 
-// What none of yarn, Bundler and pnpm writes raw: controls, tabs among
-// them, lone surrogates, a byte order mark, which would read as part of the
-// first key, U+FFFE and U+FFFF, which js-yaml refuses, and U+2028 and
-// U+2029, which end a line to a YAML 1.1 reader and some others, as a lone
-// CR does to yarn.
+// What none of yarn, Bundler and pnpm writes raw: controls, tabs among them, lone surrogates, a byte order
+// mark, which would read as part of the first key, U+FFFE and U+FFFF, which js-yaml refuses, and U+2028 and
+// U+2029, which end a line to a YAML 1.1 reader and some others, as a lone CR does to yarn.
 export const UNWRITTEN = /[\p{Cc}\p{Cs}\uFEFF\uFFFE\uFFFF\u2028\u2029]/u
 
 // npm and yarn read a file with all three of these anywhere in it, in a
@@ -43,7 +41,6 @@ export function take(src, re) {
 // What follows `pos`, for a message.
 export const rest = (line, pos) => (pos < line.length ? quote(line.slice(pos)) : 'the end of the line')
 
-// The spaces a line is indented by.
 export const indentOf = (line) => /^ */u.exec(line)[0].length
 
 // A line some 2^23 characters long runs V8's regex engine out of
@@ -74,10 +71,9 @@ export function advance(src) {
   src.line = line
 }
 
-// The string opening at `pos`, as JSON.stringify writes it and no other
-// way, and the position past its closing quote; a backslash escapes the
-// character after it. Without one, the text is the value, as a line's
-// controls and lone surrogates are refused before.
+// The string opening at `pos`, as JSON.stringify writes it and no other way, and the position past its
+// closing quote; a backslash escapes the character after it. Without one, the text is the value, as a
+// line's controls and lone surrogates are refused before.
 export function readJsonString(line, pos, number) {
   let end = pos + 1
   while (end < line.length && line[end] !== '"') end += line[end] === '\\' ? 2 : 1

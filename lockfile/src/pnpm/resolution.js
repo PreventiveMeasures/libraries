@@ -1,17 +1,14 @@
-// Where a package's files come from. pnpm writes three kinds of resolution
-// into a v9 lockfile for what an install fetches, and each is read here
-// with every field it may carry; a field or a `type` beyond those --
-// `revision`, a `binary`, the `variations` of a runtime, a `custom:`
-// resolver's -- is refused, since what it would fetch is not read here.
+// Where a package's files come from: the three kinds of resolution pnpm writes into a v9 lockfile, each with
+// every field it may carry. A field or a `type` beyond those, `revision`, a `binary`, a runtime's `variations`,
+// a `custom:` resolver's, is refused, since what it would fetch is not read here.
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkIntegrity, checkRelative, checkRepo, checkWithin, isCommit, isHttpUrl } from '../names.js'
 import { field, flag, kind, record, text } from '../shape.js'
 
-// A tarball is fetched from an absolute http(s) URL or read from a local
-// file, which pnpm writes as `file:` and a path from the lockfile's
-// directory. A URL relative to the registry is refused, as it would be
-// read as a path by anything but pnpm.
+// A tarball is fetched from an absolute http(s) URL or read from a local file, which pnpm writes as `file:`
+// and a path from the lockfile's directory. A URL relative to the registry is refused, as anything but pnpm
+// would read it as a path.
 function checkTarball(value, where) {
   const tarball = text(value, where)
   if (tarball.startsWith('file:')) {
@@ -26,10 +23,9 @@ function checkTarball(value, where) {
 // itself: that is read as `.`, as the directory itself is here.
 export const readRelative = (value, where) => (value === '' ? '.' : checkRelative(value, where))
 
-// `path` is a subdirectory of the tarball or repository that is the
-// package, where it is not the root: a git dependency's `#path:`, as it
-// was given, from the root by a `/` or not. pnpm joins it to where it
-// unpacks the package, so it never climbs out of that.
+// `path` is a subdirectory of the tarball or repository that is the package, where it is not the root: a git
+// dependency's `#path:`, as given, from the root by a `/` or not. pnpm joins it to where it unpacks the
+// package, so it never climbs out of that.
 const readPath = (resolution, where) => field(resolution, 'path', where, (value, here) => {
   checkWithin(text(value, here).replace(/^\//u, ''), here)
   return value

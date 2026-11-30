@@ -1,8 +1,6 @@
-// Cargo's feature resolver (core/resolver/features.rs) over linkCargo's
-// graph. Resolver 2 and 3 keep host and target apart, and leave out
-// platforms not built for and dev-dependencies not built; resolver 1
-// unifies it all. It walks only what the build's own resolve turns on
-// (activate.js); more is refused, as cargo would resolve it anew.
+// Cargo's feature resolver (core/resolver/features.rs) over linkCargo's graph. Resolver 2 and 3 keep host and target
+// apart, and leave out platforms not built for and dev-dependencies not built; resolver 1 unifies it all. It walks only
+// what the build's own resolve turns on (activate.js); more is refused, as cargo would resolve it anew.
 
 import { parsePlatform, platformMatches } from '../crate/cargo-platform.js'
 import { LockfileError, quote } from '../error.js'
@@ -10,16 +8,10 @@ import { checkOptions } from '../shape.js'
 import { featureValue } from './dependency.js'
 import { activate, enablesItself, noSuchFeature, requestsOf, setOf } from './activate.js'
 import { readPlatform, undecided } from './platform.js'
-
-// Cargo's Workspace::members_with_features. A virtual workspace, or resolver
-// 2 or 3, gives each selected member the features it has, `member/feature`
-// and `dependency/feature`. Resolver 1 with a root package gives
-// `--features` to the current package, resolved even where not selected,
-// and `member/feature` to the other selected members, which keep their
-// default features.
+import { isStrings } from './shape.js'
 
 function parseFeatures(features) {
-  if (!Array.isArray(features) || !features.every((item) => typeof item === 'string')) throw new TypeError('expected the features as strings')
+  if (!isStrings(features)) throw new TypeError('expected the features as strings')
   const texts = [...new Set(features.flatMap((item) => item.split(/[\p{White_Space},]+/u)).filter(Boolean))]
   return texts.map((text) => {
     const value = featureValue(text)
@@ -58,6 +50,9 @@ function matching(pkg, values, found) {
   })
 }
 
+// Cargo's Workspace::members_with_features: a virtual workspace, or resolver 2 or 3, gives each selected member the
+// features it has, `member/feature` and `dependency/feature`; resolver 1 with a root package gives `--features` to the
+// current package, resolved even where not selected, and `member/feature` to the other selected, with their defaults.
 function share(graph, values, selected, options) {
   const result = new Map()
   if (graph.root === undefined || graph.resolver >= 2) {
@@ -264,10 +259,9 @@ class FeatureResolver {
     return reached
   }
 
-  // Listed from the packages built, which under resolver 1 may be fewer than
-  // the roots resolved. Two names for one package are looked for from each
-  // member's library or binary, and its tests where dev targets are built, not
-  // from what is listed for the target in case a proc-macro has more targets.
+  // Listed from the packages built, which under resolver 1 may be fewer than the roots resolved. Two names for one
+  // package are looked for from each member's library or binary, and its tests where dev targets are built, not from
+  // what is listed for the target in case a proc-macro has more targets.
   result(built) {
     const libraries = built.map((key) => [key, this.graph.packages[key].manifest.procMacro ? 'host' : 'normal'])
     this.reach(libraries, (key, dep) => this.checkNamed(key, dep))

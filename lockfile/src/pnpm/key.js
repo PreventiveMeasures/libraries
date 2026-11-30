@@ -1,13 +1,6 @@
-// How pnpm spells what a dependency leads to, read as pnpm reads it
-// (@pnpm/deps.path, 1001.x): the same scan, so a key splits here where it
-// splits for pnpm, and then held to what pnpm writes.
-//
-// A package key is `name@version`, or `name@` and where the package comes
-// from when that is not a registry (`file:dir`, a tarball URL, a git URL).
-// A snapshot key is a package key and a suffix: `(patch_hash=...)` when the
-// package is patched, then a `(...)` for each peer it was resolved with,
-// which nest (`(react-dom@18.2.0(react@18.2.0))`), or one hash in their
-// place where they would run past `peersSuffixMaxLength`.
+// pnpm's keys, read with @pnpm/deps.path 1001.x's scan, so a key splits where it does for pnpm, and held to what
+// pnpm writes: `name@version`, or `name@` and a source; a snapshot's then `(patch_hash=...)` where patched and a
+// `(...)` for each peer, which nest, or one hash in their place past `peersSuffixMaxLength`.
 
 import { fromBase32 } from '@exodus/bytes/base32.js'
 import { LockfileError, attempt, quote } from '../error.js'
@@ -82,8 +75,7 @@ export function splitPackageKey(key, where) {
   return { name: checkName(key.slice(0, sep), where), ref: key.slice(sep + 1) }
 }
 
-// pnpm's refToRelative, but for `link:`: the key a dependency's reference
-// names. A bare version is the alias's own (`react: 18.2.0`); one that
-// names its package first is an alias for that package (`my-q: q@1.5.1`),
-// told apart by an `@` before any `:` or `(`.
+// pnpm's refToRelative, but for `link:`: the key a dependency's reference names. A bare version is the alias's
+// own (`react: 18.2.0`); one that names its package first, by an `@` before any `:` or `(`, is an alias for that
+// package (`my-q: q@1.5.1`).
 export const refToKey = (ref, alias) => (/^[^:(]*@/u.test(ref) ? ref : `${alias}@${ref}`)

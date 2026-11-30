@@ -8,13 +8,9 @@ import { checkerOf, text } from './shape.js'
 
 const checker = checkerOf(text)
 
-// npm's rule for a name, scoped or not, less the `~'!()*` that npm stopped
-// taking in new names: parentheses in particular would read as the start of
-// a peer suffix in a pnpm key. Capitals stay, since old names have them.
-// No name starts with `.` or `_`, so none is `..` or `__proto__`. ASCII
-// alone, as npm takes: a case-insensitive Unicode class would take the long
-// s for `s` and the Kelvin sign for `k`, and the second is `K` to a file
-// system that normalizes names.
+// npm's rule for a name, less the `'!()*` it stopped taking in new names: `(` would start a peer suffix in a
+// pnpm key. Capitals stay, as old names have them; none starts with `.` or `_`, so none is `..` or `__proto__`.
+// ASCII alone, as npm takes: `/k/iu` takes the Kelvin sign, which a file system that normalizes names makes `K`.
 const NAME = /^(?:@[\dA-Za-z~-][\w.~-]*\/)?[\dA-Za-z~-][\w.~-]*$/u
 
 export const isName = (name) => name.length <= 214 && NAME.test(name)
@@ -39,11 +35,9 @@ export function isVersion(version) {
 
 export const checkVersion = checker(isVersion, 'a version')
 
-// A path from one directory to another as pnpm writes it: `/` between
-// segments, `..` only at the start, no `.` or empty segment, or `.` alone
-// for the directory itself. Nothing absolute, including a drive letter, and
-// no backslash, which is a separator on Windows; no control or
-// bidirectional character either.
+// A path from one directory to another as pnpm writes it: `/` between segments, `..` only at the start, no
+// `.` or empty segment, or `.` alone for the directory itself. Nothing absolute, a drive letter included, and
+// no backslash, a separator on Windows; no control or bidirectional character either.
 const UNSAFE = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}\\]/u
 
 // One directory's or file's name in such a path.

@@ -1,18 +1,6 @@
-// A pnpm lockfile, `lockfileVersion: '9.0'`, as pnpm 9 to 12 write it. The
-// fields read are the ones below; any other, at any depth, is refused
-// rather than dropped, and so is any older format.
-//
-// pnpm 11 and later write a file of two documents where there is something
-// to lock beside the project: the env document first, with the config
-// dependencies and, from pnpm 12, the package manager a project pins, locked
-// the same way; the project's lockfile second. Before anything is installed
-// the second may be missing, and the file ends at the `---` after the env
-// document.
-//
-// With `current`, it is the copy pnpm keeps of what it installed, its
-// current lockfile, node_modules/.pnpm/lock.yaml: of an install that left
-// devDependencies out, a snapshot there keeps in its key an optional peer
-// only they install, and loses its edge to it (packages.js).
+// A pnpm lockfile, `lockfileVersion: '9.0'`, as pnpm 9 to 12 write it. The fields read are the ones below; any
+// other, at any depth, is refused rather than dropped, and so is any older format. With `current`, it is pnpm's
+// current lockfile, node_modules/.pnpm/lock.yaml, of an install that may have left devDependencies out (packages.js).
 
 import { parseYamlStream } from '../yaml/parse.js'
 import { fromHex } from '@exodus/bytes/hex.js'
@@ -78,10 +66,9 @@ function readChecksum(value, where) {
   return checkIntegrity(checksum, where)
 }
 
-// When a direct dependency was published, by its package key, where pnpm
-// resolved by time (`resolution-mode=time-based`): a UTC timestamp, as the
-// registry gives it. A date that would roll over, February 30th or 24:00,
-// is refused rather than read as another.
+// When a direct dependency was published, by its package key, where pnpm resolved by time
+// (`resolution-mode=time-based`): a UTC timestamp, as the registry gives it. A date that would roll over,
+// February 30th or 24:00, is refused rather than read as another.
 const TIMESTAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/u
 
 const readTime = (value, where, packages) => mapping(orEmpty(value), where, (item, here, key) => {
@@ -101,11 +88,9 @@ function checkReached(importers, packages, where, kinds) {
   if (stray !== undefined) throw new LockfileError('no importer depends on it, directly or not', at(at(where, 'snapshots'), stray))
 }
 
-// `dev` and `devOptional`, which pnpm does not write, as the graph has them.
-// `optional` is as pnpm writes it, which in a pnpm-lock.yaml is as the graph
-// has it too, but in the one pnpm keeps in node_modules/.pnpm, of what an
-// install with some kinds left out took, is still of the whole graph. What
-// the env document locks is all required.
+// `dev` and `devOptional`, which pnpm does not write, as the graph has them; `optional` as pnpm writes it, which
+// is the graph's too, but in a current lockfile of an install that left some kinds out still of the whole graph.
+// What the env document locks is all required.
 function setFlags(importers, packages, env) {
   const flags = flagsOf(packages, importers, env ? { required: ENV_KINDS, dev: [], optional: [] } : undefined)
   for (const pkg of Object.values(packages)) {
@@ -140,12 +125,9 @@ function readDocument(doc, prefix, env, current) {
   }
 }
 
-// The split is pnpm's own (@pnpm/lockfile.fs, yamlDocuments.js), made on
-// the text: a file that starts with a line of `---` leads with the env
-// document, which runs to the next line of `---` alone, and what follows
-// that is the project's lockfile, unless it is blank, when there is none.
-// The YAML is still read as one stream, so a line number counts from the
-// top of the file, and has to hold the documents the split does.
+// pnpm 11 and later lead with the env document after a line of `---`, split off on the text as pnpm splits it
+// (@pnpm/lockfile.fs, yamlDocuments.js) at the next line of `---` alone; a blank rest is no lockfile. The YAML is
+// read as one stream still, so a line number counts from the top, and has to hold the documents the split does.
 export function parsePnpmLockfile(source, options = {}) {
   if (typeof source !== 'string') throw new TypeError('expected a string')
   const { current = false } = checkOptions(options, OPTIONS)

@@ -1,7 +1,6 @@
-// Only offset date-times are read: local ones name no instant. RFC 3339's
-// year 0000 and leap second are refused: Date and tomllib cannot hold them,
-// and the toml crate rolls a leap second over. A date not in the calendar is
-// refused, where Date would roll it over too.
+// Only offset date-times are read: local ones name no instant. RFC 3339's year 0000 and leap second are refused:
+// Date and tomllib cannot hold them, and the toml crate rolls a leap second over, as Date would a date not in the
+// calendar, which is refused too.
 
 import { TomlError, assert, excerpt } from './error.js'
 

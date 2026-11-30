@@ -1,11 +1,6 @@
-// The tree again, as npm 6 reads one, which a package-lock.json of version
-// 2 has beside `packages`, under `dependencies`: each package and link by
-// its folder in the node_modules it is in, with what it asks for under
-// `requires`, and what is in its node_modules, or in that of the
-// directory a link leads to, under `dependencies` again. npm 7 and later
-// read `packages` alone, and write the tree from it, as Shrinkwrap's
-// buildLegacyLockfile does; it is held to that here, field by field, so
-// that npm 6 reads the lockfile as npm 7 and later do.
+// The tree again under `dependencies` of a version 2 lockfile, as npm 6 reads it: each package and link by folder,
+// with `requires` and its own node_modules', or its target's, under `dependencies`. npm 7 and later read `packages`
+// alone and write this from it (Shrinkwrap's buildLegacyLockfile), and it is held to that, so npm 6 reads alike.
 
 import { LockfileError, at, placed, quote } from '../error.js'
 import { relativeTo } from '../names.js'
@@ -28,12 +23,9 @@ function escapesHash(npm) {
   return major === 9 || (major === 10 && (minor < 9 || (minor === 9 && patch <= 2))) || (major === 11 && minor < 2)
 }
 
-// The edges npm may write an entry by: of those met, those from a node in
-// the fewest node_modules, and of them the first by the rest of its
-// location, as string-locale-compare orders them: by Intl.Collator('en'),
-// or where there is no Intl, by localeCompare, as this does either way. Of
-// a tie npm takes the one it loaded first, in an order of its own, so any
-// of them is taken.
+// The edges npm may write an entry by: of those met, those from a node in the fewest node_modules, and of them the
+// first by the rest of its location, as string-locale-compare orders them, by Intl.Collator('en') or localeCompare.
+// Of a tie npm takes the one it loaded first, in an order of its own, so any of them is taken.
 function chosenEdges(node, semver) {
   let chosen = []
   let best
@@ -68,11 +60,9 @@ function specOf(node, edge) {
   return { type: requested.type, raw }
 }
 
-// What an entry says of where a package comes from, by the edge npm
-// writes it by, or by its own resolved where no edge is met: a tarball
-// by the spec, from a repository its resolved with what was asked for,
-// else its version, under its own name for an alias, with the tarball
-// from a URL beside it. A link names the directory it leads to.
+// What an entry says of where a package comes from, by the edge npm writes it by, or its own resolved where no
+// edge is met: a tarball by the spec, from a repository its resolved with what was asked for, else its version,
+// under its own name for an alias, with the tarball from a URL beside it. A link names the directory it leads to.
 function headOf(node, edge, escape) {
   if (node.kind === 'link') return { version: `file:${escape(node.target.location)}` }
   const { resolution } = node

@@ -1,8 +1,6 @@
-// package-lock.json exactly as npm writes it: JSON.stringify with the
-// indentation and line ends npm takes from the project's package.json, and
-// a line end after the last `}`. JSON.parse takes more, and reads a key
-// given twice as the last, where other readers may take the first; a
-// file it reads here is the one npm would write back.
+// package-lock.json exactly as npm writes it: JSON.stringify with the indentation and line ends npm takes from the
+// project's package.json, and a line end after the last `}`. JSON.parse takes more, a key given twice as the last
+// where other readers may take the first, so a file is read only where it is the one npm would write back.
 
 import { LockfileError, attempt, quote, raise } from '../error.js'
 import { checkConflict, fail, jsonLayout } from '../lines.js'

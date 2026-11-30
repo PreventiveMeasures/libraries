@@ -1,16 +1,17 @@
-// What `workflow` reads beyond what pnpm writes (parse.js), as GitHub reads
-// a workflow or an action's metadata: a plain or a quoted scalar over more
-// than one line, folded as YAML folds it; a flow collection over more than
-// one line; anchors and the aliases that name them. Each holds the line it
-// starts on, and refuses a tab outside a block scalar's text, as parse.js
-// does a line's.
+// What `workflow` reads beyond what pnpm writes (parse.js), as GitHub reads a workflow or an action's metadata:
+// scalars and flow collections over more than one line, folded as YAML folds them, and anchors and aliases. Each
+// holds the line it starts on, and refuses a tab outside a block scalar's text, as parse.js does a line's.
 
 import { YamlError, excerpt } from './error.js'
+import { unescapeDouble } from './scalar.js'
 
 // The bounds a document's aliases are held to, as though each were a copy
 // of what its anchor names: the nodes it comes to, and how deep.
 const MAX_EXPANDED = 2 ** 20
 const MAX_EXPANDED_DEPTH = 128
+
+// A document marker, `---` or `...`, which ends what is read over lines.
+const isMarker = (line) => line.indent === 0 && /^(?:---|\.\.\.)(?: |$)/u.test(line.text)
 
 // A tab is read in a block scalar's text and a comment line alone: YAML
 // refuses one that indents, and GitHub's workflows have them in scripts.
@@ -64,10 +65,9 @@ function lineEnd(text, double) {
   return { text: text.slice(0, trailing), escaped: false }
 }
 
-// A quoted scalar's lines, its quotes off, folded as YAML folds them: the
-// spaces around each break taken off, a break a space, an empty line a
-// break, and an escaped break nothing. An empty line after an escaped break
-// is refused: YAML and libyaml read it a break, js-yaml nothing.
+// A quoted scalar's lines, its quotes off, folded as YAML folds them: the spaces around each break taken off, a break
+// a space, an empty line a break, an escaped break nothing. An empty line after an escaped break is refused: YAML and
+// libyaml read it a break, js-yaml nothing.
 function fold(lines, double, number) {
   let empties = 0, escaped = false, text = ''
   for (const [at, raw] of lines.entries()) {
@@ -84,14 +84,12 @@ function fold(lines, double, number) {
   return text
 }
 
-// A quoted scalar that doesn't close on its owner's line (`first`), its
-// lines read till it does: its text folded, unescaped by `unescape`, and
-// nothing but a comment after it. Each line's escapes are read on it first,
-// so that a bad one is told on its own line.
-export function readQuotedLines(doc, first, owner, unescape) {
+// A quoted scalar that doesn't close on its owner's line (`first`), its lines read till it does: its text folded and
+// unescaped, nothing but a comment after it. Each line's escapes are read on it first, so a bad one is told there.
+export function readQuotedLines(doc, first, owner) {
   const double = first[0] === '"', lines = [first.slice(1)], numbers = [owner.number]
   for (let line = doc.line; ; line = doc.advance()) {
-    if (line === undefined || doc.isMarker(line)) throw new YamlError('a quoted scalar that does not close', owner.number)
+    if (line === undefined || isMarker(line)) throw new YamlError('a quoted scalar that does not close', owner.number)
     noTab(line)
     numbers.push(line.number)
     const end = closingQuote(`${first[0]}${line.text}`)
@@ -99,22 +97,21 @@ export function readQuotedLines(doc, first, owner, unescape) {
     lines.push(line.text.slice(0, end - 1))
     if (!/^(?: +#.*| *)$/u.test(line.text.slice(end))) throw new YamlError(`unexpected ${excerpt(line.text.slice(end))} after the value`, line.number)
     doc.advance()
-    if (double) for (const [at, text] of lines.entries()) unescape(text, numbers[at])
+    if (double) for (const [at, text] of lines.entries()) unescapeDouble(text, numbers[at])
     const text = fold(lines, double, owner.number)
-    return double ? unescape(text, owner.number) : text.replaceAll("''", "'")
+    return double ? unescapeDouble(text, owner.number) : text.replaceAll("''", "'")
   }
 }
 
-// A plain scalar's lines: `first`, its owner's, and those after it deeper
-// than `indent` and not a comment, folded as YAML folds them, the spaces
-// around each break taken off, a break a space and an empty line a break.
-// A comment ends it, on its first line too.
+// A plain scalar's lines: `first`, its owner's, and those after it deeper than `indent` and not a comment, folded as
+// YAML folds them, the spaces around each break taken off, a break a space and an empty line a break. A comment ends
+// it, on its first line too.
 export function readPlainLines(doc, first, indent) {
   if (/(?:^| )#/u.test(first)) return first
   let breaks = 0, text = first.replace(/ +$/u, '')
   for (let line = doc.line; line !== undefined; line = doc.advance()) {
     if (line.text === '') { breaks++; continue }
-    if (line.indent <= indent || line.text.startsWith('#') || doc.isMarker(line)) break
+    if (line.indent <= indent || line.text.startsWith('#') || isMarker(line)) break
     noTab(line)
     text += `${breaks > 0 ? '\n'.repeat(breaks) : ' '}${line.text.replace(/ +$/u, '')}`
     breaks = 0
@@ -123,13 +120,9 @@ export function readPlainLines(doc, first, indent) {
   return text
 }
 
-// Where a flow collection's brackets stand after `text`, `open` of them open
-// before it, and `last`, what the text before it ends in: how many are open
-// (-1 where a quoted scalar doesn't close on its line), its text without a
-// comment (`kept`), whether a comment ended it (`comment`), what its last
-// token is (`last`: `plain` where it is a plain scalar's text, which a quote
-// is part of too), what follows where it closes (`after`), and whether a
-// plain scalar the text before it goes on in is a key (`keyed`).
+// Where a flow collection's brackets stand after `text`, `open` open and `last` the token before it: `open` (-1 where
+// a quoted scalar doesn't close on its line), `kept`, the text without a comment, `comment`, whether one ended it,
+// `last` (`plain` for a plain scalar's, a quote in it too), `after`, past the close, and `keyed`, a key going on.
 function flowScan(text, open, last) {
   let continued = last === 'plain'
   for (let at = 0; at < text.length; at++) {
@@ -154,15 +147,9 @@ function flowScan(text, open, last) {
   return { open, kept: text, last, comment: false }
 }
 
-// A flow collection's text from its owner's line (`first`) to where it
-// closes, its lines joined by a space, comments off; but a plain scalar's
-// lines folded as YAML folds them, an empty line among them a break, and
-// one a comment ended refused where it goes on, as js-yaml refuses it, as
-// is a key over more than one line, or its `:` on a line after it, and a
-// plain scalar going on no deeper than `indent`, its owner's block's. A tab
-// is read in a comment line and a line of nothing but spaces and tabs, as
-// parse.js's peek reads them, but not in one a plain scalar folds into its
-// text (`tabbed`), as YAML has it, once the line after it shows it does.
+// A flow collection's text from its owner's line (`first`) to its close, lines joined by a space, comments off, but a
+// plain scalar's folded; refused, as js-yaml refuses them, a plain scalar going on past a comment or no deeper than
+// `indent`, and a key over lines. A tab is read in a blank or comment line, as peek reads it, but not one folded in.
 export function readFlowLines(doc, first, owner, indent) {
   let breaks = 0, ended = false, last = null, plain = false, scan = flowScan(first, 0, null), tabbed = null, text = ''
   for (let line = owner; ;) {
@@ -189,7 +176,7 @@ export function readFlowLines(doc, first, owner, indent) {
       return text
     }
     line = line === owner ? doc.line : doc.advance()
-    if (line === undefined || doc.isMarker(line)) throw new YamlError('a flow collection that does not close', owner.number)
+    if (line === undefined || isMarker(line)) throw new YamlError('a flow collection that does not close', owner.number)
     const blank = /^[\t ]*$/u.test(line.text)
     if (!blank && !line.text.startsWith('#')) noTab(line)
     else if (blank && plain && !ended && line.text.includes('\t')) tabbed ??= line
@@ -198,11 +185,9 @@ export function readFlowLines(doc, first, owner, indent) {
   }
 }
 
-// What a document comes to with each alias read as a copy of what its
-// anchor names, as a caller walking it would: refused past MAX_EXPANDED
-// nodes, or MAX_EXPANDED_DEPTH deep, twice as deep as one can be written,
-// as a "billion laughs" of aliases is, though no copy is made. Each node is
-// counted once, however many aliases name it, its size and height kept.
+// A document as a caller walking it comes to, each alias a copy of what its anchor names: refused past MAX_EXPANDED
+// nodes, or MAX_EXPANDED_DEPTH deep, twice as deep as one can be written, as a "billion laughs" is, though no copy is
+// made. Each node is counted once, however many aliases name it, its size and height kept.
 export function checkExpanded(value) {
   const known = new Map()
   const walk = (node, depth) => {

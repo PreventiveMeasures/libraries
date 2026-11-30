@@ -3,12 +3,9 @@
 import { take } from '../lines.js'
 import { YamlError, excerpt } from './error.js'
 
-// A plain scalar opens with anything but an indicator (`-`, `?` and `:` are
-// fine when not followed by a space), contains no `: ` and no ` #`, and ends
-// before trailing spaces; in a flow collection `,[]{}` end it too. Only the
-// space counts as whitespace: tabs were refused earlier, and to YAML a
-// Unicode space is an ordinary character. A `#` can only be reached after
-// something that is not a space, so past the first character it is content.
+// A plain scalar opens with anything but an indicator (`-`, `?` and `:` before a non-space), has no `: ` or ` #`, and
+// ends before trailing spaces, or in a flow collection at `,[]{}`. Only a space is whitespace, tabs refused earlier and
+// a Unicode space ordinary to YAML; a `#` is reached only after a non-space, so past the first character it is content.
 const plain = (end) => new RegExp(`(?:[^ ?:,[\\]{}#&*!|>'"%@\`-]|[-?:](?=[^${end}]))(?:[^:${end}]|:(?=[^${end}])| +(?=[^#:${end}]|:[^${end}]))*`, 'uy')
 const PLAIN = { block: plain(' '), flow: plain(' ,[\\]{}') }
 const SINGLE = /'((?:[^']|'')*)'/uy
@@ -33,12 +30,9 @@ function unescape(raw, src) {
   })
 }
 
-// Only the spellings JS itself prints are typed. Everything else the core
-// schema would type (`~`, `TRUE`, `0x1F`, `1_000`, `.5`, `1.`, `+1`, `01`,
-// `.inf`, ...) is refused rather than silently read as a string, and so is
-// a number beyond 2^53, where an integer has already lost digits. So is
-// `-0`, which is 0 to js-yaml and -0 to JSON.parse, and a date or timestamp
-// (`2001-12-14`, `2001-12-14 21:59:43.10 -5`), which js-yaml reads as a Date.
+// Only the spellings JS itself prints are typed. Any other the core schema types (`~`, `TRUE`, `0x1F`, `1_000`, `.5`,
+// `+1`, `01`, `.inf`, ...) is refused rather than read as a string, and so is a number past 2^53, which has lost
+// digits, `-0`, 0 to js-yaml and -0 to JSON.parse, and a date or timestamp, which js-yaml reads as a Date.
 const KNOWN = { __proto__: null, true: true, false: false, null: null }
 const NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[Ee][+-]?\d+)?$/u
 const TYPED = /^(?:~|null|true|false|\.nan|[+-]?(?:\.inf|0[box][\d_a-f]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.[\d_]+)(?:e[+-]?\d+)?))$/iu
@@ -157,11 +151,9 @@ export function parseInline(text, line, workflow = false) {
   return value
 }
 
-// `key: rest` or `key:` at the start of a line, a comment after the colon
-// counting as nothing; null when the line is not a mapping entry. YAML holds
-// such a key to 1024 characters, quotes included, counted here in UTF-16
-// units: so the yaml package counts when it refuses a longer one, and so
-// js-yaml's writer counts when it puts one after `? ` instead.
+// `key: rest` or `key:` at the start of a line, a comment after the colon counting as nothing; null for no mapping
+// entry. YAML holds such a key to 1024 characters, quotes included, counted in UTF-16 units, as the yaml package
+// counts to refuse a longer one and js-yaml's writer to put one after `? ` instead.
 export function readKey(text, line) {
   const src = { text, pos: 0, line }
   const key = matchScalar(src, 'block')

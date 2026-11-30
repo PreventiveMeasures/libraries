@@ -1,37 +1,15 @@
-// The subset of YAML that pnpm writes lockfiles in, plus comments: block and
-// flow mappings and sequences, plain and quoted scalars, `|` block scalars,
-// and the `? key` form a key over 1024 characters needs. Anchors, aliases,
-// tags, directives, document markers, `>` folded scalars, nested or
-// multi-line flow collections, tabs, duplicate keys and the `<<` merge key
-// are refused, as is any plain scalar the core schema would type by a rule
-// not implemented here (`~`, `TRUE`, `0x1F`, `.inf`, ...) and any js-yaml
-// would read as a date. Mappings come back with a null prototype. A stream of
-// documents, each after a `---` line, is what pnpm 11 and later write where
-// there is something to lock beside the project: the env document first, the
-// project's lockfile second.
-//
-// With `workflow`, it reads the YAML GitHub reads a workflow or an action's
-// metadata in too (workflow.js): a value left empty, null; a sequence under
-// a key at the key's own column; `>` folded block scalars, a comment after a
-// block scalar's header, and its indicators in either order; plain and
-// quoted scalars and flow collections over more than one line, and flow
-// collections nested, a comma after the last entry; anchors and aliases;
-// and a tab in a block scalar's text. Scalars are typed as they are
-// without it, and the rest is refused as it is: tags, merge keys, which
-// GitHub doesn't read either, directives and end markers. With `lines`, a
-// WeakMap, each block mapping and sequence is set in it to where its
-// values are: a mapping's a Map by key, a sequence's an array, of the line
-// each entry's key or `-` is on, counting from zero.
+// The subset of YAML pnpm writes lockfiles in, plus comments: block and flow collections, plain and quoted scalars,
+// `|` block scalars, and `? key` for a key over 1024 characters; anything else is refused, as are the plain scalars
+// scalar.js names. With `workflow`, the YAML GitHub reads a workflow in too (workflow.js), as yaml.d.ts says.
 
 import { hex } from '../excerpt.js'
 import { MAX_LINE, UNWRITTEN } from '../lines.js'
 import { YamlError, excerpt } from './error.js'
-import { parseInline, readKey, setKey, unescapeDouble } from './scalar.js'
+import { parseInline, readKey, setKey } from './scalar.js'
 import { checkExpanded, closingQuote, noTab, readAlias, readAnchor, readFlowLines, readPlainLines, readQuotedLines } from './workflow.js'
 
 const MAX_DEPTH = 64
-// A tab is let through to the parser, to be read in a block scalar's text
-// alone (workflow.js noTab).
+// A tab is let through to the parser, to be read in a block scalar's text alone (workflow.js noTab).
 const WORKFLOW_UNWRITTEN = new RegExp(`(?!\t)${UNWRITTEN.source}`, 'u')
 
 export function parseYaml(text, options) {
@@ -50,13 +28,10 @@ function readOptions(options) {
   return { workflow, lines }
 }
 
-// A document marker, `---` or `...`, which ends what is read over lines.
-const isMarker = (line) => line.indent === 0 && /^(?:---|\.\.\.)(?: |$)/u.test(line.text)
-
 export function parseYamlStream(text, options = {}) {
   if (typeof text !== 'string') throw new TypeError('expected a string')
   const doc = { text, pos: 0, number: -1, line: undefined, ...readOptions(options), anchors: null, aliased: false }
-  if (doc.workflow) Object.assign(doc, { advance: () => advance(doc), isMarker })
+  if (doc.workflow) doc.advance = () => advance(doc)
   advance(doc)
   const docs = []
   skipMarker(doc)
@@ -95,28 +70,21 @@ function advance(doc) {
   doc.pos = end + 1
   const number = ++doc.number
   if (text[end - 1] === '\r') end--
-  // A scalar some 2^23 characters long runs V8's regex engine out of
-  // backtracking stack, a RangeError rather than a YamlError: lines.js's
-  // MAX_LINE holds a line to well below that.
+  // Past lines.js's MAX_LINE, a scalar could run V8's regex engine out of stack, a RangeError, not a YamlError.
   if (end - pos > MAX_LINE) throw new YamlError(`line longer than ${MAX_LINE} characters`, number)
   let start = pos
   while (text[start] === ' ') start++
   const line = text.slice(start, end)
-  // Refused everywhere, tabs and other control characters among them; but
-  // with `workflow` a tab, left to be read where it may be (workflow.js
-  // noTab).
+  // Refused everywhere, tabs and other control characters among them, but with `workflow` a tab.
   const char = (doc.workflow ? WORKFLOW_UNWRITTEN : UNWRITTEN).exec(line)?.[0]
   if (char !== undefined) throw new YamlError(`${hex(char)} is not allowed`, number)
   doc.line = { indent: start - pos, text: line, number }
   return doc.line
 }
 
-// The next line of the document with something on it: blank and comment
-// lines are skipped, and a `---` line ends the document, for the stream
-// reader alone to step over. At column 0 `---` is a marker, refused with
-// anything but spaces after it, since js-yaml reads `---x: 1` there as `---`
-// then `x: 1`. `...` ends the document even where a key could be read
-// (js-yaml writes `... k` unquoted); that and a `%` directive are refused.
+// The next line of the document with something on it, blank and comment lines skipped; a `---` line ends it, for the
+// stream reader to step over, refused with more than spaces after it, as js-yaml reads `---x: 1` as `---` then `x: 1`.
+// `...` ends it even where a key could be read (js-yaml writes `... k` bare): that and a `%` directive are refused.
 function peek(doc) {
   let line = doc.line
   while (line !== undefined && (line.text === '' || line.text[0] === '#' || (doc.workflow && /^[\t ]*$/u.test(line.text)))) line = advance(doc)
@@ -192,10 +160,8 @@ function parseSequence(doc, indent, depth, underKey = false) {
   return list
 }
 
-// What follows `key: `, `- ` or `: `: a block scalar, a node on the line, or,
-// when nothing does, the deeper block below. YAML lets the entries of a
-// sequence under a key sit at the key's own column; after `- ` they are the
-// next entries of the same sequence.
+// What follows `key: `, `- ` or `: `: a block scalar, a node on the line, or, when nothing does, the deeper block
+// below. YAML lets a sequence under a key sit at the key's own column; after `- ` such entries are the same sequence's.
 function parseValue(doc, rest, indent, depth, owner) {
   if (doc.workflow) return workflowValue(doc, rest, indent, depth, owner)
   if (isBlockScalar(rest)) return readLiteral(doc, rest, indent, owner)
@@ -206,10 +172,8 @@ function parseValue(doc, rest, indent, depth, owner) {
   return parseNode(doc, next.indent, depth + 1)
 }
 
-// After `- ` or `: ` a node may begin mid-line, with its further entries at
-// that column below (`- a: 1` then `  b: 2`), so the line is reread as though
-// it started at that column. What is stepped over is the indicator, its
-// spaces, and a comment when that is all that follows.
+// After `- ` or `: ` a node may begin mid-line, its further entries at that column below (`- a: 1` then `  b: 2`),
+// so the line is reread as though it started there, past the indicator, its spaces, and a comment that is all left.
 function parseCompact(doc, line, indent, depth) {
   const spaces = /^[-:] *(?:#.*)?/u.exec(line.text)[0].length
   if (doc.workflow) return workflowCompact(doc, line, indent, depth, spaces)
@@ -222,12 +186,9 @@ function parseCompact(doc, line, indent, depth) {
   return parseNode(doc, line.indent + spaces, depth + 1)
 }
 
-// `|` with an optional indentation digit and chomping indicator: `-` drops
-// every trailing line break, `+` keeps them all, neither keeps exactly one.
-// Content is every line deeper than the enclosing block, blank ones included.
-// Without the digit, its indentation is the deepest line's up to the first
-// that is not blank, as YAML and js-yaml have it. Line breaks are counted,
-// not kept, until something follows them.
+// `|` with an optional indentation digit and chomping indicator: `-` drops every trailing line break, `+` keeps all,
+// neither keeps one. Its lines are all deeper than the block, blank ones too; without the digit, indented as the
+// deepest up to the first not blank, as YAML and js-yaml have it. A break is counted until something follows it.
 function readLiteral(doc, header, indent, owner) {
   const { folded, digit, chomp } = blockHeader(doc, header, owner)
   let inner = indent + Number(digit)
@@ -263,17 +224,13 @@ function blockHeader(doc, header, owner) {
   return { folded: m[1] === '>', digit: m[2] ?? m[5] ?? '', chomp: m[3] || m[4] || '' }
 }
 
-// What a folded block scalar's `breaks` before a line come to: a space
-// between two lines of its text, one break fewer than there are past an
-// empty line, and all of them before its first or around one indented past
-// the rest (`more`, `indented`).
+// What a folded block scalar's `breaks` before a line come to: a space between two lines of its text, one break
+// fewer past an empty line, and all of them before its first or around one indented past the rest.
 const foldedBreaks = (breaks, more, indented) => more === null || more || indented ? '\n'.repeat(breaks) : breaks === 1 ? ' ' : '\n'.repeat(breaks - 1)
 
-// A value as `workflow` reads it (`text`, what follows `key: ` or `- `,
-// its owner's line read past): an anchor before it, then an alias, a block
-// scalar, a flow collection, a quoted or plain scalar over its lines, or,
-// where nothing is, the deeper block below, or a sequence under a key at
-// the key's own column; else null.
+// A value as `workflow` reads it, `text` what follows `key: ` or `- ` on its owner's line, read past: an anchor,
+// then an alias, a block scalar, a flow collection, a scalar over its lines, or, where nothing is, the deeper block
+// below or a sequence under a key at its column; else null.
 function workflowValue(doc, text, indent, depth, owner) {
   const { anchor, rest } = readAnchor(text, owner.number)
   const value = workflowNode(doc, rest.startsWith('#') ? '' : rest, indent, depth, owner)
@@ -286,7 +243,7 @@ function workflowNode(doc, rest, indent, depth, owner) {
   if (isBlockScalar(rest)) return readLiteral(doc, rest, indent, owner)
   if (rest.startsWith('[') || rest.startsWith('{')) return parseInline(readFlowLines(doc, rest, owner, indent), owner.number, true)
   const quoted = rest.startsWith("'") || rest.startsWith('"')
-  if (quoted && closingQuote(rest) === -1) return readQuotedLines(doc, rest, owner, unescapeDouble)
+  if (quoted && closingQuote(rest) === -1) return readQuotedLines(doc, rest, owner)
   if (rest !== '') return parseInline(quoted ? rest : readPlainLines(doc, rest, indent), owner.number, true)
   const next = peek(doc)
   if (next?.indent === indent && isEntry(next) && !isEntry(owner)) return parseSequence(doc, indent, depth + 1, true)
@@ -299,10 +256,8 @@ function workflowNode(doc, rest, indent, depth, owner) {
   return parseNode(doc, next.indent, depth + 1)
 }
 
-// An entry after `- `, or an explicit key's value after `: `, as `workflow`
-// reads it: an anchor first, then a node starting mid-line, reread as
-// though its line started there, or a value, its continuation lines held
-// deeper than the `-`'s own column.
+// An entry after `- `, or an explicit key's value after `: `, as `workflow` reads it: an anchor, then a node starting
+// mid-line, reread as though its line started there, or a value, its lines held deeper than the `-`'s column.
 function workflowCompact(doc, line, indent, depth, spaces) {
   const text = line.text.slice(spaces)
   const { anchor, rest } = readAnchor(text, line.number)

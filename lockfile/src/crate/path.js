@@ -1,9 +1,6 @@
-// Rust's std::path, as of Rust 1.97: Path::file_name, as Unix reads a path
-// and as Windows does (sys/path/windows_prefix.rs). Windows takes `/` and
-// `\` as separators, after a prefix: a drive, `C:`, a server's share,
-// `\\server\share`, a device, `\\.\COM1`, or a verbatim one, `\\?\C:`,
-// `\\?\UNC\server\share` or `\\?\name`, after which, but for a root, `\`
-// alone separates and `.` is a component of its own.
+// Rust's std::path, as of Rust 1.97: Path::file_name, as Unix and Windows read a path (sys/path/windows_prefix.rs).
+// Windows separates by `/` and `\` after a prefix, `C:`, `\\server\share`, `\\.\COM1`, or a verbatim one, `\\?\C:`,
+// `\\?\UNC\server\share` or `\\?\name`, after which, but for a root, `\` alone separates and `.` is a component.
 
 const SEPARATOR = /[\\/]/u
 

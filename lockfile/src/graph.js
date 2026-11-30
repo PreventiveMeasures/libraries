@@ -28,15 +28,9 @@ export function unreached(starts, packages) {
   return Object.keys(packages).find((key) => !reached.has(key))
 }
 
-// The flags npm writes of how each package is depended on, by the kinds
-// of the importers' lists that are `required`, `dev` and `optional`: `dev`
-// where no required or optional dependency of an importer reaches it,
-// which an install of no devDependencies leaves out; `optional` where no
-// required or dev one does but through an optional dependency, which an
-// install of no optional ones leaves out; `devOptional` where no required
-// one does but through either, which an install of neither leaves out. A
-// `link:` is no package: an importer it leads to is reached as one. By
-// package, so that the keys of one share its flags.
+// The flags npm writes, by the kinds of the importers' lists `required`, `dev` and `optional` name: `dev`,
+// `optional` and `devOptional` where an install of no dev, no optional or neither dependencies leaves the
+// package out. A `link:` is no package, its importer reached as one. By package, so that its keys share them.
 export function flagsOf(packages, importers, { required = ['dependencies'], dev = ['devDependencies'], optional = ['optionalDependencies'] } = {}) {
   const reach = (kinds, through) => {
     const reached = new Set()

@@ -10,7 +10,7 @@ import { TomlError } from '../toml/error.js'
 import { parseToml } from '../toml/parse.js'
 import { isTable } from '../toml/value.js'
 import { NIGHTLY, checkInherits, dashed, featureMap, gatherDependencies, readSpec } from './dependency.js'
-import { array, boolean, checkCrateName, checkCrateVersion, checker, entries, kind, refuse, string, strings, table, tableOf } from './shape.js'
+import { array, boolean, checkCrateName, checkCrateVersion, checker, entries, isStrings, kind, refuse, string, strings, table, tableOf } from './shape.js'
 
 const PACKAGE_ONLY = [
   'badges', 'features', 'lib', 'bin', 'example', 'test', 'bench', 'dependencies', 'dev-dependencies',
@@ -157,7 +157,7 @@ function mergeConfig(first, then, where) {
 
 // `texts`: the closest config file first, a `--config` value before them all.
 export function parseCargoConfig(texts) {
-  if (!Array.isArray(texts) || !texts.every((text) => typeof text === 'string')) throw new TypeError('expected the texts of the config files')
+  if (!isStrings(texts)) throw new TypeError('expected the texts of the config files')
   let patch
   for (const [index, text] of texts.entries()) {
     const doc = attempt(() => parseToml(text), (error) => {

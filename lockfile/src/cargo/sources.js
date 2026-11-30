@@ -38,9 +38,8 @@ export function sourceOf(source, inherited) {
 
 const endsWith = (long, short) => short.length <= long.length && short.every((part, index) => part === long[long.length - short.length + index])
 
-// Whether two paths cannot be one directory, whatever the directories are
-// named. From one directory, the one climbing further must come back down
-// through no more names than it climbed further, then go on as the other;
+// Whether two paths cannot be one directory, whatever the directories are named. From one directory, the one
+// climbing further must come back down through no more names than it climbed further, then go on as the other;
 // from unrelated directories, they must end alike.
 function apart(a, b, unrelated) {
   if (a.absolute && b.absolute) return (a.prefix !== undefined && b.prefix !== undefined && a.prefix !== b.prefix) || a.parts.join('/') !== b.parts.join('/')

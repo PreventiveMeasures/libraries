@@ -1,7 +1,6 @@
-// An entry of `packages`, read with every field npm writes for its kind: a
-// link; a directory a link leads to, or the project's own, which npm reads
-// as a project; or a package in a node_modules. npm writes a field only
-// where it has a value: no empty list, no false flag, no empty string.
+// An entry of `packages`, read with every field npm writes for its kind: a link; a directory a link leads to, or
+// the project's own, which npm reads as a project; or a package in a node_modules. npm writes a field only where
+// it has a value: no empty list, no false flag, no empty string.
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkName, checkRegistryTarball, checkRelative, checkRepo, checkVersion, isCommit, isHttpUrl, isSegment, isWithin, readIntegrities } from '../names.js'
@@ -63,11 +62,9 @@ function funding(value, where) {
 }
 const readFunding = (value, where) => (Array.isArray(value) ? filled(value, where).map((item, index) => funding(item, `${where}[${index}]`)) : funding(value, where))
 
-// A bin as npm-normalize-package-bin leaves it, which is how npm writes
-// one: its name a segment, with no `:` in it either, and its target a path
-// within the package, on Windows too, which a `/` may end. bin-links reads
-// any other otherwise than as written, and a reader that does not
-// normalize it may link a name or a target outside the package.
+// A bin as npm-normalize-package-bin leaves it, as npm writes one: its name a segment with no `:`, its target a
+// path within the package, on Windows too, which a `/` may end. bin-links reads any other otherwise than as
+// written, and a reader that does not normalize it may link a name or a target outside the package.
 function readBin(target, where, name) {
   if (!isSegment(name) || /[/:]/u.test(name)) throw new LockfileError(`${quote(name)} is not the name of a bin, as npm writes one`, where)
   if (!isWithin(text(target, where).replace(/\/$/u, ''))) throw new LockfileError(`${quote(target)} is not a path within the package, as npm writes a bin's`, where)
@@ -126,10 +123,9 @@ function checkTarball(tarball, name, version, where) {
   checkRegistryTarball(tarball, name, version, where)
 }
 
-// Where a package's files come from: a tarball, by URL, by a `file:` path
-// from the lockfile's directory, or from the registry for its name and
-// version where npm leaves the URL out; or a commit of a repository.
-// Undefined where there is neither, as for a package bundled in another.
+// Where a package's files come from: a tarball, by URL, by a `file:` path from the lockfile's directory, or from
+// the registry for its name and version where npm leaves the URL out; or a commit of a repository. Undefined where
+// there is neither, as for a package bundled in another.
 function readResolution(entry, where, name, version) {
   const resolvedAt = at(where, 'resolved')
   const resolved = field(entry, 'resolved', where, text)

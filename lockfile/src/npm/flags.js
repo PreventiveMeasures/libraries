@@ -17,9 +17,8 @@ function resetParents(flags, node, flag) {
   for (let parent = resolveParent(node); parent !== undefined && flags.get(parent)[flag]; parent = resolveParent(parent)) flags.get(parent)[flag] = false
 }
 
-// What an edge of `type` from a node of the flags `own` unsets of what it
-// leads to, by Edge#dev, #optional and #peer: a flag both are without, and
-// devOptional where neither is dev or optional. An optional peer leaves it
+// What an edge of `type` from a node of the flags `own` unsets of what it leads to, by Edge#dev, #optional and
+// #peer: a flag both are without, and devOptional where neither is dev or optional. An optional peer leaves it
 // extraneous.
 function unsetBy(own, type) {
   const [dev, optional, peer] = [type === 'dev', type === 'optional' || type === 'peerOptional', type.startsWith('peer')]
@@ -32,13 +31,9 @@ function unsetBy(own, type) {
   }
 }
 
-// calcDepFlags, as npm 11.6.3 and later have it: each node starts with every
-// flag but the project, and loses one wherever an edge without it leads to
-// it from a node without it; an optional peer leaves it extraneous, and a
-// node that is not leaves the nodes it is in not. A link takes what it
-// leads to with it: from npm 11.18, by the flags it is without; before,
-// `assign`, by setting it to its own, set or not, so that what it leads to
-// may have a flag again.
+// calcDepFlags, as npm 11.6.3 and later have it: each node but the project starts with every flag, and loses one
+// where an edge without it leads to it from a node without it; a node not extraneous leaves the nodes it is in not.
+// A link unsets what it leads to of the flags it is without from npm 11.18; before, `assign`, sets it to its own.
 function calcFlags(nodes, assign) {
   const flags = initial(nodes)
   const seen = new Set()
@@ -82,13 +77,9 @@ function descend(tree, visit, children) {
   }
 }
 
-// calcDepFlags, as npm 9 to 11.6.0 have it: one walk from the project, which
-// visits each node once, in the order of its edges, and unsets a flag of
-// what an edge leads to where the node and the edge are without it, then of
-// what that leads to by dependencies and peers but optional ones; and, of
-// each node it visits without a flag, of the nodes it is in. A link sets
-// what it leads to to its own, and is walked as that. Where a node's flags
-// change once it is visited, the walk can leave what it leads to as it was.
+// calcDepFlags, as npm 9 to 11.6.0 have it: one walk from the project, each node once, in the order of its edges,
+// unsetting a flag of what an edge leads to where both are without it, then on by dependencies and peers but optional
+// ones, and of the nodes it is in; a link sets its target's to its own. A change past a visit is not carried on.
 function calcFlagsBefore(nodes) {
   const flags = initial(nodes)
   const unsetFlag = (start, flag) => {
@@ -122,10 +113,8 @@ function calcFlagsBefore(nodes) {
   return flags
 }
 
-// The first node whose flags are not those `flags` gives it, as npm writes
-// them, and why: devOptional, of the dependencies both of dev and of
-// optional ones, only where neither dev nor optional is. `npm` names the
-// npm that sets them.
+// The first node whose flags are not those `flags` gives it, as npm writes them, and why: devOptional only where
+// neither dev nor optional is. `npm` names the npm that sets them.
 function mismatch(nodes, flags, npm) {
   for (const node of nodes.values()) {
     const own = flags.get(node)
@@ -138,10 +127,8 @@ function mismatch(nodes, flags, npm) {
   return undefined
 }
 
-// The ways npm's versions work the flags out, the latest first: npm 11.18
-// and later, npm 11.6.3 to 11.17, and npm 9 to 11.6.0. npm 11.6.1 and
-// 11.6.2, which mark what a peer leads to peer whatever else leads to it,
-// are not read here.
+// The ways npm's versions work the flags out, the latest first: npm 11.18 and later, 11.6.3 to 11.17, and 9 to
+// 11.6.0. npm 11.6.1 and 11.6.2, which mark what a peer leads to peer whatever else leads to it, are not read here.
 const VERSIONS = [(nodes) => calcFlags(nodes, false), (nodes) => calcFlags(nodes, true), calcFlagsBefore]
 
 // The way an npm, 9 or later but 11.6.1 and 11.6.2, works the flags out.
@@ -151,9 +138,8 @@ function calcOf(npm) {
   return VERSIONS[major === 11 && (minor > 6 || (minor === 6 && patch >= 3)) ? 1 : 2]
 }
 
-// Each node's flags as npm sets them: all as `npm` does, where given; else
-// as one version of npm does, and where none, the refusal is the latest
-// version's. `name` names the npm in a refusal.
+// Each node's flags as npm sets them: as `npm` does, where given; else as one version of npm does, and where none,
+// the refusal is the latest version's. `name` names the npm in a refusal.
 export function checkFlags(nodes, npm, name = npm === undefined ? 'npm' : `npm ${npm}`) {
   const calc = npm === undefined ? VERSIONS[0] : calcOf(npm)
   const error = mismatch(nodes, calc(nodes), name)

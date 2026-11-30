@@ -1,8 +1,6 @@
-// The packages a lockfile holds: one for each of its `snapshots`, with the
-// `packages` entry it is a snapshot of folded in, as pnpm itself reads them.
-// A snapshot is a package as resolved in one place in the tree -- its peers
-// and its patch are in its key -- and the entry is what the package is
-// wherever it is. Every snapshot has its entry and every entry a snapshot.
+// The packages a lockfile holds: one for each of its `snapshots`, the `packages` entry it is of folded in, as pnpm
+// reads them. A snapshot is a package as resolved in one place in the tree, its peers and patch in its key; the
+// entry is what the package is wherever it is. Every snapshot has its entry and every entry a snapshot.
 
 import { LockfileError, at, attempt, quote } from '../error.js'
 import { readLists } from '../graph.js'
@@ -15,25 +13,14 @@ import { readRelative, readResolution } from './resolution.js'
 const INFO = ['resolution', 'version', 'name', 'engines', 'cpu', 'os', 'libc', 'deprecated', 'hasBin', 'bundledDependencies', 'peerDependencies', 'peerDependenciesMeta']
 const SNAPSHOT = ['dependencies', 'optionalDependencies', 'optional', 'transitivePeerDependencies']
 
-// The prefixes pnpm keeps from naming a registry (its
-// RESERVED_VERSION_PREFIXES): a key's source after one of these is a
-// directory, a tarball or a repository. Any other `prefix:version` is a
-// registry named in the settings, which pnpm 11 writes, and `runtime:` is a
-// node, bun or deno binary; neither is read here.
+// The prefixes pnpm keeps from naming a registry (RESERVED_VERSION_PREFIXES): after one, a key's source is a
+// directory, a tarball or a repository. Any other `prefix:version` is a registry named in the settings, which
+// pnpm 11 writes, and `runtime:` is a node, bun or deno binary; neither is read here.
 const SOURCES = new Set(['bitbucket', 'catalog', 'custom', 'file', 'git', 'github', 'gitlab', 'http', 'https', 'jsr', 'link', 'npm', 'ssh', 'workspace'])
 
-// A key and its resolution say the same thing twice, and pnpm's reader
-// trusts one of them or the other depending on which case it is in, so they
-// are held to agree as its writer makes them: a registry version is a
-// tarball with an integrity and takes its version from the key, and one
-// from npm's registry is that registry's tarball of the name and version;
-// `file:` is the very directory or tarball resolved; anything else is
-// fetched from a URL, a git repository or a tarball, and carries its
-// version in a field. A directory has no version in the lockfile at all,
-// and its key has the path as written, empty for the lockfile's own.
-// pnpm's writer also puts the version in a field for a registry package
-// whose snapshot key has a `:` in it, which a source among its peers puts
-// there; the field is then the key's version again.
+// A key and its resolution say one thing twice, and pnpm's reader trusts either by case, so they are held to agree
+// as its writer makes them: a registry version is a tarball with an integrity, npm's registry's of the name and
+// version; `file:` the very directory or tarball; anything else is fetched from elsewhere, its version in a field.
 function readVersion(name, ref, entry, resolution, where) {
   const { type, tarball } = resolution
   const local = tarball?.startsWith('file:')
@@ -96,10 +83,8 @@ export const byName = (fields, read) => (value, where) => mapping(orEmpty(value)
 
 const readPeersMeta = byName(['optional'], (item, here) => ({ optional: flag(item.optional, at(here, 'optional')) }))
 
-// What a dependency's reference leads to: the key of a snapshot, or
-// `link:` and a directory linked in place, which the lockfile does not
-// hold. A link is written relative to `base`, and handed back relative to
-// the lockfile's directory.
+// What a dependency's reference leads to: the key of a snapshot, or `link:` and a directory linked in place, which
+// the lockfile does not hold; written relative to `base`, handed back relative to the lockfile's directory.
 export function target(ref, alias, base, snapshots, where) {
   if (ref.startsWith('link:')) return `link:${joinRelative(base, readRelative(ref.slice(5), where))}`
   const key = refToKey(ref, alias)
@@ -107,13 +92,9 @@ export function target(ref, alias, base, snapshots, where) {
   return key
 }
 
-// A snapshot's links are read from the lockfile's directory, as pnpm's
-// installer reads them, although its writer leaves a `link:` a directory
-// dependency asks for as that dependency wrote it. pnpm writes one into a
-// package's own directory, which a `file:` dependency of the package asks
-// for, as `link:<root>/` and the path in it; that is refused, as no
-// directory from the lockfile's names it. An importer's `link:<root>/` is
-// a directory named `<root>`, as pnpm writes one for `link:./<root>/`.
+// A snapshot's links are read from the lockfile's directory, as pnpm's installer reads them, though its writer
+// leaves one a directory dependency asks for as written. One into the package's own directory, `link:<root>/`, is
+// refused, as no directory from the lockfile's names it; an importer's is a directory named `<root>`.
 const readTargets = (value, where, snapshots) => mapping(orEmpty(value), where, (ref, here, alias) => {
   const read = text(ref, here)
   if (read === 'link:<root>' || read.startsWith('link:<root>/')) throw new LockfileError(`${quote(read)} leads into the package that asks for it, which is not supported`, here)
@@ -156,16 +137,9 @@ function variantOf(key) {
 // linear; pnpm nests them a few deep.
 const DEEPEST = 32
 
-// pnpm's dedupePeerDependents, on by default: of two snapshots of a package
-// and patch, it merges one into another that has every dependency it has
-// and a peer of every name it has one of, and leads every dependency on it
-// there, but leaves the keys it was a peer in as they were written. Such a
-// peer, `key`, is of the package and patch of the snapshot `into` it was
-// merged into, a snapshot of `packages`, with no peer of a name `into` has
-// none of, and each peer the dependency of its name of `into`, or merged
-// into it so; one `into` resolved for its own dependencies, the same as in
-// its key. Where one hash stands in for the peers of either, it is taken on
-// the package and patch.
+// pnpm's dedupePeerDependents, on by default, merges a snapshot into another of its package and patch with every
+// dependency and peer name it has, but leaves the keys it was a peer in as written. So `key` was merged `into` where
+// each of its peers is `into`'s dependency of its name, or merged into it so, or else the same in `into`'s key.
 function mergedInto(key, into, packages, depth = 0) {
   if (key === into) return true
   const [merged, kept] = [variantOf(key), variantOf(into)]
@@ -180,18 +154,9 @@ function mergedInto(key, into, packages, depth = 0) {
   })
 }
 
-// The peers a snapshot key ends in, as pnpm's resolvePeers writes them:
-// each a dependency of the snapshot, by its key, by its name and version as
-// dedupePeers and a cycle of peers write it, or a link by its alias and
-// the directory, `/` made `+`; else a peer it resolves for its
-// dependencies, where it has transitivePeerDependencies, by the key of a
-// snapshot or a package, by a name and version, or by the alias of one
-// among them and a directory, which no version is; or one hash in place
-// of them all; or a snapshot merged into a dependency, or, where its name
-// is among the transitivePeerDependencies, into any snapshot of its
-// package, which is held so in `merges` once every snapshot is read.
-// Whatever else the key would say it was resolved with, the lockfile does
-// not have, but for, with `current`, a peer the install left out.
+// The peers a snapshot key ends in, as pnpm's resolvePeers writes them: a dependency, by key, by name and version
+// (dedupePeers, a peer cycle) or a link by alias; where it has transitivePeerDependencies, one it resolves for them;
+// one hash for all; or one merged, for `merges`. Any other the lockfile does not have, but one an install left out.
 function checkPeers(groups, snapshot, pkg, infos, known, merges, where, current) {
   if (groups.length === 0 || (groups.length === 1 && isPeersHash(groups[0]))) return
   const edges = { ...snapshot.dependencies, ...snapshot.optionalDependencies }
@@ -212,13 +177,9 @@ function checkPeers(groups, snapshot, pkg, infos, known, merges, where, current)
     else keys.add(`${info.name}@${info.version}`)
   }
   const transitive = snapshot.transitivePeerDependencies
-  // In pnpm's current lockfile, of an install that left devDependencies
-  // out, pnpm 11.28 and 12.7.0 on walk no edge to an optional peer that
-  // only the projects reaching it list, and drop the edge where nothing
-  // else installs its snapshot, but keep the key, of the snapshot and of
-  // each that resolves the peer for it. Such a peer is one the package has
-  // as an optional peer, or one it says it resolves for its dependencies,
-  // of no edge of its name, and names nothing the lockfile holds.
+  // Of an install that left devDependencies out, pnpm 11.28 and 12.7.0 on drop from the current lockfile the edge
+  // to an optional peer only they install, but keep the keys that name it: an optional peer of the package, or
+  // one among its transitivePeerDependencies, of no edge of its name, naming nothing the lockfile holds.
   const leftOut = (group, name) => current && !Object.hasOwn(edges, name) && !known().has(group)
     && ((Object.hasOwn(pkg.peerDependencies, name) && pkg.peerDependenciesMeta[name]?.optional === true) || transitive.includes(name))
   for (const group of groups) {
@@ -230,23 +191,22 @@ function checkPeers(groups, snapshot, pkg, infos, known, merges, where, current)
     if (transitive.length > 0 && (known().has(group) || linked)) continue
     if (plain && leftOut(group, name)) continue
     if (plain) throw unexplained(group, where)
-    merges.push({ group, snapshot, where, leftOut: leftOut(group, name) })
+    merges.push({ group, edges, transitive, where, leftOut: leftOut(group, name) })
   }
 }
 
 const unexplained = (group, where) => new LockfileError(`the peer ${quote(group)} is not one of its dependencies, nor a peer of theirs it resolves`, where)
 
-// Each peer checkPeers left for a snapshot it was merged into: a dependency,
-// or, as a peer resolved for the dependencies may be named by any snapshot
-// key, where the snapshot lists its name so, any snapshot of its package
-// and patch; else one checkPeers found the install left out.
+// Each peer checkPeers left, merged into a dependency or, as any snapshot key may name a peer resolved for the
+// dependencies, where the snapshot lists its name so, into any snapshot of its package and patch; else one
+// checkPeers found the install left out.
 function checkMerges(merges, packages) {
   // The snapshots by package and patch; made where first asked for.
   let byPackage
-  for (const { group, snapshot, where, leftOut } of merges) {
-    const into = Object.values({ ...snapshot.dependencies, ...snapshot.optionalDependencies }).filter((to) => !to.startsWith('link:'))
+  for (const { group, edges, transitive, where, leftOut } of merges) {
+    const into = Object.values(edges).filter((to) => !to.startsWith('link:'))
     const unpeered = variantOf(group)?.unpeered
-    if (snapshot.transitivePeerDependencies.includes(nameOf(group)) && unpeered !== undefined) {
+    if (transitive.includes(nameOf(group)) && unpeered !== undefined) {
       byPackage ??= Map.groupBy(Object.keys(packages), (key) => variantOf(key)?.unpeered)
       into.push(...(byPackage.get(unpeered) ?? []))
     }
@@ -266,10 +226,8 @@ function patchOf(info, patches, where) {
   return patches.has(info.name) ? info.name : undefined
 }
 
-// `prefix` is where the document is, for messages; `patches` its
-// patchedDependencies, by selector, each of which patches a package, and
-// a package with a patch hash is patched by one. `current` is as
-// parsePnpmLockfile's.
+// `prefix` is where the document is, for messages; `patches` its patchedDependencies, by selector, each of which
+// patches a package, and a package with a patch hash is patched by one. `current` is as parsePnpmLockfile's.
 export function readPackages(doc, prefix, patches, current) {
   const infos = new Map()
   // Where a registry package has its version in a field too, until a

@@ -1,9 +1,6 @@
-// The tree npm loads a lockfile into, as Arborist's loadVirtual does: a node
-// for each location, under the package whose node_modules it is in, or,
-// for a directory a link leads to, under the nearest directory of the tree
-// it is in, if any; a link at its location stands for what it leads to,
-// such a directory or a package in another node_modules. A dependency is looked for as Node.js looks for one: in the
-// node_modules of what asks for it, then of each node it is under.
+// The tree npm loads a lockfile into, as Arborist's loadVirtual does: a node for each location, under the package
+// whose node_modules it is in, or, a link's target, under the nearest directory of the tree it is in; a link stands
+// for what it leads to. A dependency is looked for as Node.js looks: in the asker's node_modules, then up the tree.
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkName, checkRelative } from '../names.js'
@@ -132,10 +129,9 @@ const LISTS = { __proto__: null, workspace: 'workspaces', peer: 'peerDependencie
 // Where an edge is written in the lockfile.
 export const edgeAt = (edge) => (edge.type === 'workspace' ? at(edge.from.where, 'workspaces') : at(at(edge.from.where, LISTS[edge.type]), edge.name))
 
-// Node#loadDeps: a name's one edge is of the last list that has it, of the
-// peer dependencies, the optional ones after, then dependencies, optional
-// ones and, for a node on top of none, dev ones; a workspace's from the project, none but those.
-// npm takes two names in other cases as one there too.
+// Node#loadDeps: a name's one edge is of the last list that has it, of the peer dependencies, the optional ones
+// after, then dependencies, optional ones and, for a node on top of none, dev ones; a workspace's from the project,
+// none but those. npm takes two names in other cases as one there too.
 function loadEdges(node, workspaces, legacyPeerDeps) {
   const add = (name, type, spec) => {
     const key = name.toLowerCase()

@@ -1,8 +1,6 @@
-// The cargo-platform crate, 0.3: Platform::from_str, Cfg::from_str and
-// Platform::matches. A name or target that is not ASCII is refused, where
-// the crate takes any alphanumeric character in a target, and so is a cfg
-// nested more than 64 deep. A platform matched against may be known in
-// part, which the crate's never is: then a match may be undecided.
+// The cargo-platform crate, 0.3: Platform::from_str, Cfg::from_str and Platform::matches. A name or target that is
+// not ASCII is refused, where the crate takes any alphanumeric in a target, and so is a cfg nested past 64. A platform
+// matched against may be known in part, which the crate's never is: then a match may be undecided.
 
 import { text } from './semver.js'
 
@@ -123,11 +121,9 @@ function settle(list, decide, settles) {
   return open ? undefined : !settles
 }
 
-// `target` is { name, cfg, decides }: `cfg` a Set of what parseCfg gives,
-// `decides` a Set of the names of the cfgs of which `cfg` lists every value
-// that holds, or undefined for every name's; `name` undefined where not
-// known. A cfg of another name is undecided, and so is the match where that
-// could make it either.
+// `target` is { name, cfg, decides }: `cfg` a Set of what parseCfg gives, `decides` a Set of the cfg names `cfg` lists
+// every value of that holds, or undefined for every name's; `name` undefined where not known. A cfg of another name is
+// undecided, and so is the match where that could make it either.
 export function platformMatches(platform, target) {
   if (platform.expr === undefined) return target.name === undefined ? undefined : platform.name === target.name
   const decided = (name) => target.decides === undefined || target.decides.has(name)

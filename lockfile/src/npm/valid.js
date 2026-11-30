@@ -1,12 +1,6 @@
-// What npm ci holds the tree to before it installs it (Arborist's
-// buildIdealTree from the lockfile): from the project, each dependency of
-// each node it reaches, through links into the directories in the project,
-// has to be met where npm looks for it, by what it asks for. One that is
-// not, npm resolves again, and installs something the lockfile does not
-// say; or, as `npm ci`, refuses. An optional peer `npm ci` takes as the
-// lockfile has it, met or not, and what a package bundles is what its
-// tarball has, though npm looks into it. A directory out of the project
-// npm leaves to itself.
+// What npm ci holds the tree to (Arborist's buildIdealTree from the lockfile): each dependency of each node reached
+// from the project, through links into its directories, met where npm looks by what it asks for, else npm resolves it
+// anew or refuses. An optional peer is taken as it is, a bundled one as its tarball has it; none out of the project.
 
 import { LockfileError, attempt, placed, quote } from '../error.js'
 import { joinRelative } from '../names.js'
@@ -25,10 +19,9 @@ function fromPath(node) {
 
 const describe = (node) => quote(node.location)
 
-// A version, a range or a tag of the registry: a version or a range by
-// semver, where it is given; a tag where the package came from a URL, as
-// one from the registry does. What is in the folder of the name is what
-// npm takes, an alias among them.
+// A version, a range or a tag of the registry: a version or a range by semver, where it is given; a tag where the
+// package came from a URL, as one from the registry does. What is in the folder of the name is what npm takes, an
+// alias among them.
 function registryValid(child, { fetchSpec, kind }, semver) {
   if (kind === undefined || (kind === 'range' && fetchSpec === '*')) return undefined
   if (kind === 'tag') return child.kind === 'link' || !/^https?:/u.test(child.resolution?.tarball ?? '') ? `is a tag, which npm holds met by a tarball from a URL alone, and ${describe(child)} is none` : undefined
@@ -86,10 +79,9 @@ function passedOver(child, requested) {
   return undefined
 }
 
-// Why npm does not take an edge as met by the node it leads to, as a
-// refusal, or undefined where it does: Edge#valid, of the edge's spec or
-// else acceptDependencies', and where `strict`, what npm passes over too.
-// A spec not read here throws a LockfileError of no place.
+// Why npm does not take an edge as met by the node it leads to, or undefined where it does: Edge#valid, of the
+// edge's spec or else acceptDependencies', and where `strict`, what npm passes over too. A spec not read here
+// throws a LockfileError of no place.
 function problem(edge, semver, strict) {
   const { from, to, spec } = edge
   if (edge.type.startsWith('peer') && to.parent === from && from.parent !== undefined) {

@@ -1,7 +1,6 @@
-// The lockfile's edges tied to the manifests' declarations, as cargo ties
-// them: by name, version requirement and source. A declaration is active
-// where the lockfile's resolve, every member's every feature on, turns it
-// on; the lockfile's edges are exactly the active declarations'.
+// The lockfile's edges tied to the manifests' declarations, as cargo ties them: by name, version requirement and
+// source. A declaration is active where the lockfile's resolve, every member's every feature on, turns it on; the
+// lockfile's edges are exactly the active declarations'.
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkOptions, optional } from '../shape.js'

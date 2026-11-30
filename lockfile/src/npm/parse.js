@@ -1,9 +1,6 @@
-// A package-lock.json of `lockfileVersion: 3`, as npm 9 to 12 write it
-// by default, or 2, as npm 7 and 8 do: every field checked, the tree laid
-// out as npm loads it, each dependency found where npm finds it, and held
-// to what it asks for and to the flags npm writes of it; and of version
-// 2, the tree again for npm 6 held to it. Any other version, any field not
-// read here, and a package with a shrinkwrap of its own are refused.
+// A package-lock.json of `lockfileVersion: 3`, as npm 9 to 12 write it, or 2, as npm 7 and 8 do: the tree laid out
+// as npm loads it, each dependency found where npm finds it and held to what it asks for and the flags npm writes.
+// Any other version, any field not read here, and a package with a shrinkwrap of its own are refused.
 
 import { LockfileError, quote } from '../error.js'
 import { checkOptions, checkSemver, flag, kind, record, refuse, text } from '../shape.js'
