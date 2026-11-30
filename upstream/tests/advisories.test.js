@@ -454,6 +454,16 @@ describe('npm, with osv', () => {
     assert.deepEqual([malicious.aliases, malicious.related, malicious.malware], [['MAL-2026-1'], ['GHSA-dddd-eeee-ffff', 'CVE-2026-0001'], true], 'an unreviewed one\'s too')
   })
 
+  it('with `githubAliases: false`, reads no GitHub record, and takes OSV\'s ids and its grouping as OSV tells them', async () => {
+    const calls = stubBoth({}, { 'path-to-regexp@0.1.7': ['GHSA-37ch-88jc-xwx2', 'GHSA-9wv6-86v2-598j'] }, pathToRegexp, [], [], pathToRegexpOnGithub)
+    const found = await advisories([{ ecosystem: 'npm', name: 'path-to-regexp', versions: ['0.1.7'] }], { osv: true, githubAliases: false })
+    assert.deepEqual(calls.filter((url) => url.startsWith(GITHUB_ADVISORIES)), [])
+    assert.deepEqual(found.map(ids), [
+      { source: 'osv', id: 'GHSA-37ch-88jc-xwx2', aliases: ['CVE-2024-45296', 'CVE-2026-4867', 'GHSA-9wv6-86v2-598j'], related: undefined, versions: ['0.1.7'] },
+    ], 'one row of both, the other its alias')
+    await assert.rejects(advisories([{ ecosystem: 'npm', name: 'path-to-regexp', versions: ['0.1.7'] }], { githubAliases: 'no' }), /advisories: githubAliases must be a boolean/u)
+  })
+
   it('with details, gives a registry row the text of OSV\'s record of its GHSA read once, and asks OSV for the rest', async () => {
     const calls = stubBoth({
       minimist: [row()],

@@ -192,7 +192,7 @@ export async function getVuln(id) {
 // keeps it, where OSV's record of it says where that is (`published`,
 // `database_specific.github_reviewed`): kept by the record's `modified`;
 // undefined where GitHub has no such file.
-async function githubAliases(record, cache) {
+async function aliasesOnGithub(record, cache) {
   const published = PUBLISHED.exec(record.published ?? '')?.groups
   if (!published || typeof record.modified !== 'string') return undefined
   const kept = await readJSON('osv/github-aliases', record.id, cache)
@@ -216,7 +216,7 @@ async function githubAliases(record, cache) {
 // GitHub has no record of it.
 async function apart(record, cache) {
   if (!isGhsa(record.id) || !record.aliases.some((id) => isGhsa(id))) return record
-  const own = await githubAliases(record, cache)
+  const own = await aliasesOnGithub(record, cache)
   if (own === undefined) return record
   const isRelated = (id) => (isGhsa(id) || isCve(id)) && !own.includes(id)
   const related = record.aliases.filter(isRelated)
@@ -323,10 +323,10 @@ export function toAdvisory(ecosystem, name, versions, record, details) {
 }
 
 // OSV's batch query answers ids only, each record fetched after, a GHSA's
-// told apart from those OSV joins it with (apart). Records of one advisory,
-// naming each other as aliases, are one group: each version is reported
-// under its first, the rest its aliases.
-export async function osvRows({ osv }, asked, { details, cache }) {
+// told apart from those OSV joins it with (apart) unless `githubAliases` is
+// false. Records of one advisory, naming each other as aliases, are one
+// group: each version is reported under its first, the rest its aliases.
+export async function osvRows({ osv }, asked, { details, cache, githubAliases = true }) {
   const list = [...asked].flatMap(([name, versions]) => versions.map((version) => ({ name, version })))
   const hits = new Map() // id -> name -> versions, in `list` order
   const found = await idsOf(list.map(({ name, version }) => ({ package: { name, ecosystem: osv }, version })), (j) => `${list[j].name}@${list[j].version}`)
@@ -338,7 +338,7 @@ export async function osvRows({ osv }, asked, { details, cache }) {
     }
   }
   const fetched = (await pool([...hits.keys()], RECORDS_AT_ONCE, getVuln)).filter((record) => !record.withdrawn)
-  const records = await pool(fetched, RECORDS_AT_ONCE, (record) => apart(record, cache))
+  const records = githubAliases ? await pool(fetched, RECORDS_AT_ONCE, (record) => apart(record, cache)) : fetched
   const groups = new Map()
   for (const record of records) {
     if (groups.has(record)) continue

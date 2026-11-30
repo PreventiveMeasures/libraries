@@ -44,6 +44,11 @@ export interface AdvisoryOptions {
   // Also asks OSV about public npm packages: malware and taken-down
   // releases, which npm's registry has no advisories of.
   osv?: boolean
+  // false: OSV's ids as OSV tells them, GitHub's own record of a GHSA read
+  // never (raw.githubusercontent.com asked nothing). No row has `related`,
+  // and a GHSA OSV joins with another is grouped with it, as its alias, a
+  // version of both reported under one. Default true.
+  githubAliases?: boolean
 }
 
 // One advisory on one package, one row per id, however many sources have it.
@@ -63,7 +68,8 @@ export interface Advisory {
   // Those of other advisories OSV joins with a GHSA, its GitHub record telling
   // them apart: another GHSA, and its CVE, as GHSA-37ch-88jc-xwx2 (of
   // CVE-2026-4867 alone) has GHSA-9wv6-86v2-598j and its CVE-2024-45296.
-  // Each is an advisory of its own, which these versions may not be of.
+  // Each is an advisory of its own, which these versions may not be of. None
+  // with `githubAliases: false`.
   related?: string[]
   title?: string
   // With `details`: its full text, in Markdown.
