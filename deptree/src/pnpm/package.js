@@ -5,7 +5,7 @@ import { packageKeyOf } from '@preventive/lockfile/pnpm.js'
 import { compareVersions } from '@preventive/upstream/semver.js'
 import { normalize } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
-import { checkNesting } from '../manifest.js'
+import { checkNesting, isMapping } from '../manifest.js'
 import { isInside } from '../mount.js'
 import { fetchTarball, sameFile } from '../tarball.js'
 import { localOf } from './overrides.js'
@@ -39,7 +39,6 @@ function filesOf(entries, where) {
 }
 
 const decoder = new TextDecoder('utf-8', { fatal: true })
-const isMapping = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const names = (value) => Object.keys(value ?? {})
 

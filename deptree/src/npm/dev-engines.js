@@ -3,12 +3,11 @@
 
 import { satisfies, validRange } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
+import { isMapping } from '../manifest.js'
 
 const ENGINES = new Set(['packageManager', 'runtime', 'cpu', 'libc', 'os'])
 const PROPERTIES = new Set(['name', 'version', 'onFail'])
 const ON_FAIL = new Set(['ignore', 'warn', 'error', 'download'])
-
-const isMapping = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 function matches(wanted, current, at) {
   const fail = (detail) => {

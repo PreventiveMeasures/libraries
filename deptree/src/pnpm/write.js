@@ -22,8 +22,8 @@ export function compose(node, patches, { targets, executable }, { major, keepsEm
   const { patchHash } = node.pkg
   if (patchHash !== undefined) {
     const patch = parsedPatch(patches, patchHash)
-    // pnpm 12 fails a rename before 12.15; before 12.11 it makes a created file 644, and leaves a changed one's mode.
     if (!renames && patch.parsed.some((file) => file.from !== undefined)) throw new DeptreeError(`the patch ${quote(patch.path)} renames a file, which pnpm 12 before 12.15 fails, which is not supported`, where)
+    // Before 12.11, pnpm 12 makes a created file 644 and leaves a changed one's mode.
     if (!modes && patch.parsed.some((file) => file.mode === 0o755 || file.oldMode !== undefined)) throw new DeptreeError(`the patch ${quote(patch.path)} sets a file's mode, which pnpm 12 before 12.11 does not, which is not supported`, where)
     // Applied once for each package's files and whether a directory a deletion empties stays (applyPatch).
     patch.applied ??= new Map()

@@ -140,10 +140,9 @@ class Resolver {
     return this.refsOf(name).find((ref) => ref.version === version)
   }
 
-  // Waits where a package of its name and version is resolved already; else
-  // makes the reference and hands back its own requests. A tag or an alias
-  // never finds one, so each request of one makes a reference of its own,
-  // the last of which its pattern names.
+  // Waits where a package of its name and version is resolved already; else makes the reference and hands
+  // back its own requests. A tag or an alias never finds one, so each request of one makes a reference of
+  // its own, the last of which its pattern names.
   check(request, info) {
     const { name, range } = splitPattern(request.pattern)
     if (this.resolvedOf(name, range, info) !== undefined) {

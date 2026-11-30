@@ -24,6 +24,8 @@ export function checkNesting(value, where) {
 // Object.prototype under names a package may have.
 export const own = (map, key) => (map != null && Object.hasOwn(map, key) ? map[key] : undefined)
 
+export const isMapping = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
 export function readManifest(text, where) {
   if (typeof text !== 'string') throw new TypeError(`${where} must be the text of a package.json`)
   let manifest
@@ -32,7 +34,7 @@ export function readManifest(text, where) {
   } catch (error) {
     throw new DeptreeError(`not JSON: ${error.message}`, where, { cause: error })
   }
-  if (manifest === null || typeof manifest !== 'object' || Array.isArray(manifest)) throw new DeptreeError('expected an object', where)
+  if (!isMapping(manifest)) throw new DeptreeError('expected an object', where)
   return checkNesting(manifest, where)
 }
 

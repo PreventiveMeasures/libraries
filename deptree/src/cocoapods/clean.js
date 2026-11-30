@@ -14,7 +14,7 @@ const LICENSE = 'licen{c,s}e{*,.*}'
 // What PathList#relative_glob lays under a directory an exclusion names.
 const EXCLUDED_DIR = '**/*'
 // Paths matched against a pattern's expansions, past which a pod is refused rather than cleaned
-export const MAX_MATCHES = 200_000_000
+const MAX_MATCHES = 200_000_000
 
 // Ruby's String#downcase: Unicode's mapping without the final sigma, which Ruby does not take into account
 const downcase = (text) => text.replaceAll('\u03A3', '\u03C3').toLowerCase()

@@ -26,23 +26,25 @@ const modeOf = (bits) => (bits === undefined ? undefined : bits === '100755' ? 0
 // other line, or one out of that order, is refused. Returns where what follows it starts.
 function readHeader(lines, where) {
   let i = 1
-  const take = (pattern) => {
-    const m = pattern.exec(lines[i] ?? '')
-    if (m !== null) i++
-    return m === null ? undefined : (m[1] ?? '')
-  }
   const refused = (at = i) => new DeptreeError(`${quote(lines[Math.min(at, lines.length - 1)])} is not supported`, where)
-  const created = take(CREATED)
-  const deleted = created === undefined ? take(DELETED) : undefined
+  // Lines git writes together, all or none: once the first is there, one missing is refused.
+  const take = (...patterns) => {
+    const taken = []
+    for (const pattern of patterns) {
+      const m = pattern.exec(lines[i] ?? '')
+      if (m === null && taken.length > 0) throw refused()
+      if (m === null) return taken
+      taken.push(m[1])
+      i++
+    }
+    return taken
+  }
+  const [created] = take(CREATED)
+  const [deleted] = created === undefined ? take(DELETED) : []
   const kept = created === undefined && deleted === undefined
-  const oldMode = kept ? take(OLD_MODE) : undefined
-  const newMode = oldMode === undefined ? undefined : take(NEW_MODE)
-  if (oldMode !== undefined && newMode === undefined) throw refused()
+  const [oldMode, newMode] = kept ? take(OLD_MODE, NEW_MODE) : []
   if (newMode !== undefined && newMode === oldMode) throw refused(i - 1)
-  const similarity = kept ? take(SIMILARITY) : undefined
-  const from = similarity === undefined ? undefined : take(RENAME_FROM)
-  const to = from === undefined ? undefined : take(RENAME_TO)
-  if (similarity !== undefined && to === undefined) throw refused()
+  const [, from, to] = kept ? take(SIMILARITY, RENAME_FROM, RENAME_TO) : []
   take(INDEX)
   if (i < lines.length && !lines[i].startsWith('--- ') && !lines[i].startsWith('@@ ')) throw refused()
   const change = [['create', created], ['delete', deleted], ['rename', from]].find(([, line]) => line !== undefined)?.[0] ?? 'modify'
@@ -55,9 +57,8 @@ function pathOf(header) {
   return rest === `${path} b/${path}` ? path : undefined
 }
 
-// git quotes a path with a control or by default any non-ASCII character; of what it leaves unquoted, what the
-// lockfile reader refuses in a path is refused too. pnpm 10 and 11 trim a path, and pnpm 10 splits a `diff --git`
-// line at its first " b/", so neither is in one.
+// git quotes a path with a control or by default any non-ASCII character; of what it leaves unquoted,
+// what the lockfile reader refuses in a path is refused too
 function checkPath(path, where, message = 'expected a header naming one relative path on both sides') {
   if (path === undefined || path.startsWith('"') || UNSAFE.test(path) || !isInside(path)) throw new DeptreeError(message, where)
   if (path.trim() !== path) throw new DeptreeError(`${quote(path)} begins or ends in whitespace, which pnpm 10 and 11 trim and pnpm 12 keeps, which is not supported`, where)
@@ -73,8 +74,8 @@ function pathsOf(header, { from, to }, where) {
   return { from: checkPath(from, where, message), path: checkPath(to, where, message) }
 }
 
-// Where a patch also deletes a file, pnpm 12 loses from its side-effects cache a file it adds in a node_modules,
-// which pnpm 11 keeps; one it changes there it keeps. So none is created there, nor renamed to or from there.
+// pnpm 11 keeps a file the patch adds in a node_modules, and pnpm 12 one it changes there; one renamed out of
+// a node_modules is refused too.
 function checkAdded({ change, from, path, where }) {
   if ((change === 'create' || change === 'rename') && [from, path].some((named) => named?.split('/').includes('node_modules'))) {
     throw new DeptreeError('creates or renames a file in a node_modules, which pnpm 12 loses from its side-effects cache where the patch deletes one, which is not supported', where)
@@ -109,11 +110,9 @@ function readHunks(lines, where) {
   if (files.length !== 1 || files[0].format !== 'unified' || hunks.length !== heads || hunks.reduce((sum, hunk) => sum + hunk.lines.length, 0) !== held) {
     throw new DeptreeError('expected unified hunks and nothing between them', where)
   }
-  // git writes a change's deletions before its additions, and each hunk's new start as its old one moved by what
-  // the hunks before it add and delete. pnpm 12 refuses hunks out of order on the new side, and every pnpm applies
-  // a deletion after an addition at the file's end otherwise.
-  const before = (i) => (lines[i - 1]?.startsWith('\\') ? lines[i - 2] : lines[i - 1]) ?? ''
-  if (lines.some((line, i) => line.startsWith('-') && before(i).startsWith('+'))) throw new DeptreeError('expected a change\'s deletions before its additions, as git writes them', where)
+  // Each as git writes it: pnpm 12 refuses hunks out of order on the new side, and every pnpm applies a
+  // deletion after an addition at the file's end otherwise.
+  if (hunks.some((hunk) => hunk.lines.some((line, i) => line.tag === '-' && hunk.lines[i - 1]?.tag === '+'))) throw new DeptreeError('expected a change\'s deletions before its additions, as git writes them', where)
   let moved = 0
   for (const hunk of hunks) {
     if (hunk.newStart !== hunk.oldStart + moved) throw new DeptreeError(`expected the hunk at line ${hunk.oldStart + 1} to start on the new side where git puts it`, where)
@@ -136,10 +135,9 @@ function checkReturns(lines, where) {
 // created file has or a mode change makes, `from` a rename's old path. git names a path in one part alone.
 export function parsePatch(text, where) {
   if (!text.startsWith(HEADER)) throw new DeptreeError(`expected ${quote(HEADER)} first`, where)
-  // git ends a patch's last line, as every other, with a newline; where it has none, pnpm 12 takes it as having the
-  // file's own last newline dropped. An empty line is one pnpm 10 and 11 read into a hunk.
   if (!text.endsWith('\n')) throw new DeptreeError('expected a newline at the end, as git writes one, without which pnpm 12 drops the patched file\'s last newline', where)
   const named = new Set()
+  // That newline alone is dropped: an empty line is one pnpm 10 and 11 read into a hunk.
   return text.slice(0, -1).split(/\n(?=diff --git )/u).map((section) => {
     const lines = section.split('\n')
     checkReturns(lines.slice(0, 1), where)
@@ -148,13 +146,13 @@ export function parsePatch(text, where) {
     const { change, from, to, mode, oldMode, body } = readHeader(lines, at)
     const paths = pathsOf(lines[0], { from, to }, at)
     const here = paths.from === undefined ? `${where}: ${quote(paths.path)}` : `${where}: ${quote(paths.from)} to ${quote(paths.path)}`
-    const own = new Set([paths.from ?? paths.path, paths.path])
-    for (const path of own) if (named.has(path)) throw new DeptreeError(`${quote(path)} is in another part of the patch too, which is not supported`, here)
-    for (const path of own) named.add(path)
+    for (const path of new Set([paths.from ?? paths.path, paths.path])) {
+      if (named.has(path)) throw new DeptreeError(`${quote(path)} is in another part of the patch too, which is not supported`, here)
+      named.add(path)
+    }
     const file = { ...paths, change, mode, oldMode, where: here }
     checkAdded(file)
     const hunks = readHunks(lines.slice(skipNames(lines, body, file)), here)
-    // pnpm 10 and 11 write a created file's first hunk alone, and pnpm 12 fails on more.
     if (change === 'create' && hunks.hunks.length > 1) throw new DeptreeError('creates a file in more than one hunk, which pnpm 10 and 11 write the first of alone and pnpm 12 fails on, which is not supported', here)
     return { ...file, ...hunks }
   })
@@ -166,8 +164,7 @@ function applyTo(text, { hunks, blocks, where }) {
   for (const hunk of hunks) {
     const kept = hunk.lines.filter((line) => line.tag !== '+')
     if (hunk.oldStart < end || (kept.length === 0 && hunk.oldStart !== 0)) throw new DeptreeError('hunks out of order, or one with no context', where)
-    // A line with no newline is its side's last, and the file's: for one the hunk makes elsewhere, pnpm drops the
-    // file's last newline instead. One it keeps matches the file's last line alone.
+    // A line with no newline is its side's last, and the file's; one the hunk keeps matches the last alone.
     const made = hunk.lines.filter((line) => line.tag !== '-')
     const unended = made.findIndex((line) => !line.text.endsWith('\n'))
     if (unended !== -1 && (unended !== made.length - 1 || hunk.oldStart + kept.length !== (text === '' ? 0 : records.length))) {
@@ -199,17 +196,16 @@ function checkFree(files, { change, path, where }) {
   if (other !== undefined) throw new DeptreeError(`${change === 'create' ? 'creates' : 'renames'} a file to a path that a file system blind to case and Unicode normalization, as macOS's, takes for ${quote(other)}, which is not supported`, where)
 }
 
-// A created file has the patch's mode, and a changed one its own, but where the patch changes it from the
-// mode it names, which the file has to have.
+// A created file has the patch's mode, and a changed one its own unless the patch changes that.
 function modeAfter(current, { mode, oldMode, where }) {
   if (oldMode === undefined) return mode ?? current.mode
   if (current.mode !== oldMode) throw new DeptreeError(`changes the mode of a file from ${oldMode.toString(8)}, which is not its mode`, where)
   return mode
 }
 
-// `files` maps each path to `{ data, mode }` or `{ directory: true }`. A deleted file leaves its directories, emptied or
-// not, where `keepsEmptied`, as pnpm 11 and 10 from 10.2.1 do. pnpm 12, and 10 before 10.2.1, leave them on the install
-// that patches, then take the package from its side-effects cache as its files alone, a directory with no file gone.
+// `files` maps each path to `{ data, mode }` or `{ directory: true }`. A deleted file leaves its directories,
+// emptied or not, where `keepsEmptied`, as pnpm 11 and 10 from 10.2.1 do; pnpm 12, and 10 before 10.2.1, only
+// on the install that patches, as their side-effects cache holds a package's files alone.
 export function applyPatch(files, patch, keepsEmptied) {
   const next = new Map(files)
   for (const file of patch) {
@@ -228,7 +224,7 @@ export function applyPatch(files, patch, keepsEmptied) {
     if (file.from !== undefined) next.delete(file.from)
     next.set(file.path, { data: file.hunks.length === 0 ? current.data : bytesOf(text(), file.where), mode: modeAfter(current, file) })
   }
-  // pnpm 11 keeps a directory a rename leaves with no file; pnpm 12 drops it from its side-effects cache, as for a deletion.
+  // Once every file is in, as a later one may be in the directory a rename leaves.
   for (const { from, where } of patch) {
     const dir = from === undefined ? undefined : parentsOf(from).at(-1)
     if (dir !== undefined && !next.entries().some(([path, { data }]) => data !== undefined && path.startsWith(`${dir}/`))) {

@@ -3,7 +3,7 @@
 // under both. What CocoaPods fails on, or one release reads otherwise than another, is refused.
 
 import { DeptreeError, quote } from '../error.js'
-import { UNSAFE } from '../mount.js'
+import { UNSAFE, isInside } from '../mount.js'
 import { CASE_UNSTABLE } from './unicode.js'
 
 // The platforms by a podspec's names, and all in CocoaPods' order for a spec naming none; another case of a
@@ -120,7 +120,7 @@ function listOf(spec, key, platform, where) {
 
 // A path Pathname#+ joins to the pod's directory as it is, within it
 function checkPath(path, what, where) {
-  if (!isText(path) || path === '' || path.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')) {
+  if (!isText(path) || !isInside(path)) {
     throw new DeptreeError(`${what} is not a path within the pod, as CocoaPods joins it to the pod's directory`, where)
   }
   return path
