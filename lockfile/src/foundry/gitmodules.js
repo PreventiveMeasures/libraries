@@ -9,10 +9,9 @@ import { readConfig } from './config.js'
 
 const FIELDS = ['path', 'url', 'branch', 'update', 'shallow', 'ignore', 'fetchrecursesubmodules']
 
-// git's git_parse_int: strtoimax's integer in any base it reads, and a unit
-// of k, m or g after it, within +/-(2^31 - 1) once multiplied out. Past eleven
-// digits no base is within it. A `0b`, which glibc 2.38 and later read in
-// base 0 and other C libraries do not, is refused, as git reads it two ways.
+// git's git_parse_int: strtoimax's integer in any base, and a unit of k, m or g
+// after it, within +/-(2^31 - 1) multiplied out; not `0b`, which glibc 2.38 and
+// later read in base 0 and other C libraries do not.
 const INT = /^[\t\n\v\f\r ]*[+-]?(0[Xx][\dA-Fa-f]+|0[0-7]*|[1-9]\d*)([GKMgkm]?)$/u
 const UNIT = { __proto__: null, '': 1, k: 1024, m: 1024 ** 2, g: 1024 ** 3 }
 
@@ -25,10 +24,9 @@ function isInt(value) {
   return significant.length <= 11 && Number.parseInt(significant || '0', radix) <= Math.trunc((2 ** 31 - 1) / UNIT[unit.toLowerCase()])
 }
 
-// git's git_parse_maybe_bool: true, false and their like in any case, an
-// empty one false, or an integer; git dies on anything else. A key alone is
-// true. Its case is ASCII's, where a case-insensitive Unicode match would
-// take the long s for `s`: no other letter lowercases into these.
+// git's git_parse_maybe_bool: true, false and their like in any case, empty, an
+// integer, or a key alone; git dies on any other. Lowered, where `iu` would take
+// the long s for `s`: no other letter lowercases into these.
 const isBoolean = (value) => value === null || /^(?:true|false|yes|no|on|off)?$/u.test(value.toLowerCase()) || isInt(value)
 const VALUES = {
   __proto__: null,
@@ -47,10 +45,9 @@ function checkSubmoduleName(name, where) {
   return name
 }
 
-// `.git` as NTFS and HFS+ read a name, which git's verify_path refuses in
-// a path wherever it runs, as core.protectNTFS is on by default: in any
-// case, with spaces and dots after it, as its 8.3 short name `git~1`, or
-// with the characters HFS+ ignores in it.
+// `.git` as NTFS and HFS+ read a name, which git's verify_path refuses anywhere,
+// core.protectNTFS on by default: in any case, with spaces and dots after it, as
+// `git~1`, its 8.3 name, or with characters HFS+ ignores in it.
 const HFS_IGNORED = /[\u200C-\u200F\u202A-\u202E\u206A-\u206F\uFEFF]/gu
 const isDotGit = (segment) => /^(?:\.git|git~1)[ .]*$/u.test(segment.replaceAll(HFS_IGNORED, '').toLowerCase())
 

@@ -1,29 +1,15 @@
-// The YAML a Podfile.lock is in, as CocoaPods' YAMLHelper writes it and
-// Psych reads it back: block mappings and sequences, and a sequence under
-// the key of a sequence's entry at the key's own column; plain scalars of
-// the characters YAMLHelper writes plain, single-quoted ones, and
-// double-quoted ones as Ruby's String#inspect writes them, with `\"` and
-// `\\` alone. Each scalar is typed as Psych types it: a string, a symbol
-// (`:git`), true or false. What Psych reads as anything else, a number, a
-// date, a time or null, is refused: no field of a Podfile.lock holds one.
-// Comments, anchors, tags, flow collections but an empty one, and every
-// form YAMLHelper does not write are refused too; what it would lay out
-// otherwise is for layout.js, which writes what was read back as
-// YAMLHelper would.
-//
-// A mapping is `{ kind: 'map', entries: [{ key, value }] }`, its keys
-// scalars; a sequence `{ kind: 'seq', items }`; a scalar `{ kind:
-// 'scalar', type, value, line }`, of the line it is on, from zero.
+// The YAML of a Podfile.lock, as CocoaPods' YAMLHelper writes it and Psych
+// reads it back, each scalar typed as Psych types it: what YAMLHelper does not
+// write is refused, and layout.js refuses what it would lay out otherwise.
 
 import { quote } from '../error.js'
 import { advance, fail, indentOf, lines } from '../lines.js'
 import { PLAIN, SYMBOL } from './layout.js'
 import { psychRead } from './psych.js'
 
-// What YAMLHelper writes raw, all else being escaped or refused: letters,
-// marks, numbers, punctuation, symbols and spaces. So no control, format,
-// private-use or unassigned character, and no line or paragraph separator,
-// which Ruby's String#inspect escapes, if it does not write it raw.
+// What YAMLHelper writes raw, all else escaped or refused: letters, marks,
+// numbers, punctuation, symbols and spaces; no control, format, private-use or
+// unassigned character, or line or paragraph separator, which String#inspect escapes.
 const FORBIDDEN = /[^\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}]/u
 
 // A double-quoted scalar of no escape but `\"` and `\\`, which JSON reads
@@ -123,10 +109,9 @@ function parseNode(src, indent, depth) {
   return readValue(text, number)
 }
 
-// A mapping at `indent`, its first entry already read where `entry` is, as
-// in a sequence's entry. A sequence under a key may sit at the key's own
-// column. A line deeper than the mapping ends it, and the file's end
-// refuses it.
+// A mapping at `indent`, its first entry already read where `entry` is, as in
+// a sequence's entry; a sequence under a key may sit at the key's own column.
+// A line deeper than the mapping ends it, and the file's end refuses it.
 function parseMap(src, indent, depth, entry) {
   checkDepth(src, depth)
   const map = { kind: 'map', entries: [] }

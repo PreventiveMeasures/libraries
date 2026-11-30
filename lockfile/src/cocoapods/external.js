@@ -1,7 +1,6 @@
-// How the three places an external source shows in a Podfile.lock hold
-// together: DEPENDENCIES describes each, as Dependency#to_s does, from the
-// options EXTERNAL SOURCES has; CHECKOUT OPTIONS has what CocoaPods
-// downloaded each by, which follows from those options.
+// How an external source's three places in a Podfile.lock hold together:
+// DEPENDENCIES describes the options EXTERNAL SOURCES has, as Dependency#to_s
+// does, and CHECKOUT OPTIONS has what CocoaPods downloaded it by, from them.
 
 import { LockfileError, quote } from '../error.js'
 import { inspect } from './layout.js'
@@ -74,11 +73,9 @@ export function checkDescription(description, source, where) {
 // writes it in.
 const ANY = Symbol('any')
 
-// What CocoaPods may keep of a download by `external`: its options, where
-// they name what to download, a commit or a revision, or a tag; else the
-// commit or the revision it came to, and with git, `:submodules` where
-// they were asked for. A git branch is resolved to a commit first where
-// git finds it, and kept where it does not.
+// What CocoaPods may keep of a download by `external`: its options, where they
+// name a commit, a revision or a tag; else what it came to, with git's
+// `:submodules`. A git branch is resolved first where git finds it, else kept.
 function keptOf(external) {
   const { type, url, tag, submodules } = external
   const pin = PINS[type].option

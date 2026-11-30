@@ -1,8 +1,6 @@
-// Gemfile.lock laid out exactly as Bundler's LockfileGenerator writes it.
-// Bundler's own LockfileParser takes much more: it skips a line it does not
-// read, and a section it does not know, and reads a line of another
-// indentation as something else. Each line here is split into its parts,
-// which the readers beside this one hold to what they are.
+// Gemfile.lock laid out exactly as Bundler's LockfileGenerator writes it, each
+// line split into its parts. Bundler's LockfileParser skips a line or a section
+// it does not know, and reads one of another indentation as something else.
 
 import { LockfileError, quote } from '../error.js'
 import { UNWRITTEN, advance, fail, indentOf, lines } from '../lines.js'

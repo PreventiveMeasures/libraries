@@ -1,7 +1,6 @@
-// Where a uv.lock package comes from: `source = { kind = value }`, of the
-// kinds uv's SourceWire reads. Each comes back with `id`, the text uv
-// shows it by, `registry+https://pypi.org/simple` or `virtual+.`, which is
-// one source to uv where it is one text here.
+// Where a uv.lock package comes from, `source = { kind = value }`, as uv's
+// SourceWire reads it; with `id`, the text uv shows it by, `virtual+.`, one
+// source to uv where it is one text here.
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkRepo, checkWithin, isCommit } from '../names.js'
@@ -19,11 +18,9 @@ const QUERY = new Set([...REFERENCES, 'subdirectory', 'path', 'lfs'])
 const notGit = (value, why, where) => new LockfileError(`${quote(value)} is not a git source: ${why}`, where)
 const NO_COMMIT = 'expected "#" and the full commit it resolved to'
 
-// `git+URL`: the repository, `?branch=`, `?tag=` or `?rev=` and what was
-// asked for, `subdirectory=`, `path=` to an archive in it, `lfs=true`, and
-// `#` and the commit it resolved to, which a requirement may not have yet.
-// A full commit asked for by `rev` is that commit, as uv holds it. The
-// subdirectory and the path are within the repository.
+// `git+URL`: the repository, `?branch=`, `?tag=` or `?rev=`, `subdirectory=`,
+// `path=` to an archive in it, `lfs=true`, and `#` and the commit it resolved
+// to, which a requirement may not have yet.
 export function readGit(value, where) {
   const url = checkUrl(checkRepo(value, where), where, ['https:', 'http:', 'ssh:', 'file:'])
   const pairs = [...url.searchParams]
@@ -53,10 +50,9 @@ export function readGit(value, where) {
   }
 }
 
-// A local registry is named by a path, a remote one by a URL: whatever
-// starts with a scheme, as uv's split_scheme finds one, of two characters
-// or more, as one is a drive's. A URL not in normal form is refused, rather
-// than read as a path, as `https:/x` would be.
+// A remote registry by URL, what starts with a scheme as uv's split_scheme
+// finds one, of two characters or more, as one is a drive's; a local one by
+// path. A URL not in normal form, `https:/x`, is refused, not read as a path.
 function readRegistry(value, where) {
   if (/^[A-Za-z][\dA-Za-z+.-]+:/u.test(string(value, where))) return { type: 'registry', url: checkUrl(value, where).href, path: undefined }
   return { type: 'registry', url: undefined, path: checkPath(value, where) }

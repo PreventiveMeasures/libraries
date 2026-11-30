@@ -66,9 +66,7 @@ function readSubsection(src, first) {
   return subsection
 }
 
-// git's parse_value. Space within a value and outside quotes is read as one
-// space a character by git before 2.45, and as itself since: a tab or CR
-// there is refused, read two ways.
+// git's parse_value.
 function readValue(src) {
   let value = ''
   let quoted = false

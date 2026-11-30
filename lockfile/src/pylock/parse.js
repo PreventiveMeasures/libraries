@@ -1,7 +1,6 @@
-// pylock.toml, `lock-version = "1.0"`, PEP 751's lockfile, as uv and pip
-// write it and packaging's Pylock reads it. Each package's
-// `dependencies` names other entries as briefly as tells them apart, key
-// by key; each has to find one, though no installer reads them.
+// pylock.toml, PEP 751's lockfile, as uv and pip write it and packaging's
+// Pylock reads it. A package's `dependencies` name entries as briefly as tells
+// them apart, key by key; each has to find one, though no installer reads them.
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkHttpUrl } from '../python/files.js'

@@ -9,10 +9,9 @@ import { string, text } from '../toml/shape.js'
 import { normalName } from './pep508.js'
 import { parseVersion } from './pep440.js'
 
-// PEP 427, as packaging 26.3's parse_wheel_filename takes it, its
-// characters ASCII: `{name}-{version}(-{build})?-{python}-{abi}-{platform}.whl`,
-// the name escaped with `_`, a build tag that starts with a digit, and tags
-// of one or more names a `.` apart, a python tag's each an identifier.
+// PEP 427, as packaging 26.3's parse_wheel_filename takes it, in ASCII:
+// `{name}-{version}(-{build})?-{python}-{abi}-{platform}.whl`, the name escaped
+// with `_`, a build tag that starts with a digit, a python tag's identifiers.
 const WHEEL = /^([\w.]+)-([^-]*)(?:-\d[^-]*)?-[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*(?:-\w+(?:\.\w+)*){2}\.whl$/u
 
 export function parseWheelName(filename) {

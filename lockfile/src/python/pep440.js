@@ -43,12 +43,15 @@ export function normalVersion({ epoch, release, pre, post, dev, local }) {
   return text
 }
 
-// Equal versions have one key: trailing zeros of the release do not count.
-export function versionKey(parsed) {
-  let end = parsed.release.length
-  while (end > 1 && parsed.release[end - 1] === '0') end--
-  return normalVersion({ ...parsed, release: parsed.release.slice(0, end) })
+// The release less its zeros at the end, which do not count.
+function significant(release) {
+  let end = release.length
+  while (end > 1 && release[end - 1] === '0') end--
+  return release.slice(0, end)
 }
+
+// Equal versions have one key.
+export const versionKey = (parsed) => normalVersion({ ...parsed, release: significant(parsed.release) })
 
 // The key of a version known to be one.
 export const versionKeyOf = (version) => versionKey(parseVersion(version))
@@ -56,12 +59,10 @@ export const versionKeyOf = (version) => versionKey(parseVersion(version))
 // packaging's Version sort key: a dev-only release before pre-releases,
 // which sort by their letters; a local version after the public one.
 function orderKey({ epoch, release, pre, post, dev, local }) {
-  let end = release.length
-  while (end > 1 && release[end - 1] === '0') end--
   const [, kind, number] = /^(\D+)(\d+)$/u.exec(pre ?? '') ?? []
   return [
     [BigInt(epoch)],
-    release.slice(0, end).map(BigInt),
+    significant(release).map(BigInt),
     pre === undefined ? [post === undefined && dev !== undefined ? 0 : 2] : [1, kind, BigInt(number)],
     post === undefined ? [0] : [1, BigInt(post)],
     dev === undefined ? [1] : [0, BigInt(dev)],

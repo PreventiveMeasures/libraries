@@ -1,17 +1,14 @@
 // PEP 508: a project's name, its normal form, environment markers and
-// requirements, as packaging reads them. A marker is checked for its
-// grammar alone: each comparison of a variable and a quoted string, `and`,
-// `or` and brackets. A check takes a value of a TOML lockfile, and refuses
-// anything but a string as its readers do.
+// requirements, as packaging reads them, a marker for its grammar alone. A
+// check takes a value of a TOML lockfile, and refuses any but a string.
 
 import { LockfileError, quote } from '../error.js'
 import { checker, string } from '../toml/shape.js'
 import { isSpecifiers, trimBlanks } from './pep440.js'
 
-// What a distribution's name may be, and the form PEP 503 makes of it, in
-// which an extra's and a group's name are written too. ASCII alone, as uv
-// and PyPI take: a case-insensitive Unicode class would take the long s and
-// the Kelvin sign, which lowercases to `k`, and so to another's normal form.
+// A distribution's name, and the form PEP 503 makes of it, an extra's and a
+// group's too. ASCII alone, as uv and PyPI take: `iu` would take the long s
+// and the Kelvin sign, which lowercases to `k`, and so to another's normal form.
 const NAME = /^(?:[\dA-Za-z]|[\dA-Za-z][\w.-]*[\dA-Za-z])$/u
 const NORMAL = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u
 
@@ -61,7 +58,6 @@ function readOr(tokens, pos, depth) {
   return at
 }
 
-// A variable and a string, in either order.
 const operands = (left, right) => (left === 'variable' && right === 'string') || (left === 'string' && right === 'variable')
 
 function readExpression(tokens, pos, depth) {

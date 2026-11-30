@@ -1,7 +1,5 @@
 // The strings PODS and DEPENDENCIES are made of, as Specification#to_s and
-// Dependency#to_s write them: `Name (version)` for a pod; `Name` or
-// `Name (requirements)` for a dependency, and of the Podfile's, `Name (from
-// ...)` for one of an external source, which sources.js reads.
+// Dependency#to_s write them.
 
 import { LockfileError, quote } from '../error.js'
 import { parseRequirement } from '../rubygems/version.js'
@@ -9,18 +7,15 @@ import { checkerOf, string } from '../shape.js'
 
 const checker = checkerOf(string)
 
-// A name's segments, `/` between a root's and its subspecs': printable
-// ASCII but for spaces, parentheses, slashes and backslashes, and no `.`
-// first, which the spec linter refuses of a root. A space would read as
-// the end of the name, and a parenthesis as its version.
+// A name's segments, `/` between a root's and its subspecs': printable ASCII
+// but a space, which would end the name, a parenthesis, which would start the
+// version, a slash or a backslash; no `.` first, which the spec linter refuses.
 const SEGMENT = String.raw`(?!\.)[!-'*-.0-[\]-~]+`
 const NAME = new RegExp(`^${SEGMENT}(?:/${SEGMENT})*$`, 'u')
 
-// At most 1024 characters, as a root's name is a key in SPEC CHECKSUMS,
-// which Psych reads no longer, and so is a pod's in PODS where it has
-// dependencies. A subspec's of none could be longer, but none comes near
-// it, and V8 hashes a string past 16383 characters by its length alone,
-// so a table of many names that long would take quadratic time.
+// At most 1024 characters, the longest key Psych reads, as a root's name is in
+// SPEC CHECKSUMS; any pod's, as V8 hashes a string past 16383 characters by its
+// length alone, and a table of many names that long takes quadratic time.
 const checkPodName = checker((name) => name.length <= 1024 && NAME.test(name), 'a pod\'s name')
 
 export const rootOf = (name) => name.split('/', 1)[0]

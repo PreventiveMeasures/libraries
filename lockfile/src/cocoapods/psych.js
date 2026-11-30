@@ -1,12 +1,6 @@
-// What Psych, the YAML parser of Ruby that CocoaPods reads a Podfile.lock
-// with, makes of a plain scalar: Psych::ScalarScanner#tokenize, as of Psych
-// 5, with the looser integers of Psych 3 too, which Ruby before 3.1 has,
-// where `9,` is 9; and a date or a time Psych reads as a string only for
-// being none, as `2026-13-45`, is taken for one. YAMLHelper quotes some of
-// the strings Psych would type, by a list of its own, and writes others
-// plain: `1,000`, `1_0`, `1:30`, `nUll`, and before CocoaPods 1.10 `yes`
-// and `off`, are each a string to CocoaPods as it writes them and another
-// thing as it reads them back.
+// Psych 5's ScalarScanner#tokenize: what CocoaPods reads a plain scalar as, where
+// YAMLHelper writes `1,000`, `1:30` or `nUll` plain; with Psych 3's looser integers,
+// `9,`, of Ruby before 3.1, and a date or time that is none, `2026-13-45`, as one.
 
 const WORDY = /^[^\d.:-]?[\p{Alpha}_ \t\n\v\f\r!@#$%^&*(){}<>|/\\~;=]/u
 const TIME = /^-?\d{4}-\d{1,2}-\d{1,2}(?:[Tt]|[ \t\n\v\f\r]+)\d{1,2}:\d\d:\d\d(?:\.\d*)?(?:[ \t\n\v\f\r]*(?:Z|[-+]\d{1,2}:?(?:\d\d)?))?$/u

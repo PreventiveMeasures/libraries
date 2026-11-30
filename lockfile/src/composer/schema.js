@@ -1,10 +1,6 @@
-// Composer 2.10's schema of composer.json, as Factory holds the file to
-// before it loads it, of what is read or hashed here but the name and the
-// links, which root.js holds to it: the version, minimum-stability,
-// prefer-stable, extra, config.platform, and each repository, of the
-// fields of its type. A package repository's package is held to its name
-// and version alone, as the schema holds the rest of it to URLs and emails
-// as PHP's filter_var takes them.
+// Composer 2.10's schema of composer.json, which Factory holds it to, of what is
+// read or hashed here but the name and the links, which root.js checks; of a
+// package repository's package, its name and version, the rest being filter_var's.
 
 import { LockfileError, at, quote } from '../error.js'
 import { refuse } from '../shape.js'
@@ -17,10 +13,7 @@ const TYPES = {
   null: [(value) => value === null, 'null'],
 }
 
-// A value as a part of the schema holds it to, in the schema's words: of a
-// type, or of one of several, of an enum or a pattern, and the properties,
-// required and additionalProperties of an object, or the items of an
-// array.
+// A value as a part of the schema holds it to, in the schema's own words.
 function check(value, schema, where) {
   const types = [schema.type].flat()
   if (!types.some((type) => TYPES[type][0](value))) throw refuse(types.map((type) => TYPES[type][1]).join(' or '), value, where)
@@ -83,10 +76,9 @@ function checkRepositories(value, where) {
   }
 }
 
-// The schema's pattern of a version, which the root's is held to before it
-// is normalized: one not of a branch has nothing after it but a stability
-// and build metadata. Of a line end, which PCRE's `.` and `$` take
-// otherwise, readVersion refuses the version anyway.
+// The schema's pattern of the root's version, before it is normalized: nothing
+// after it but a stability and build metadata, but of a branch. A line end,
+// which PCRE's `.` and `$` read otherwise, readVersion refuses anyway.
 const VERSION = /^[vV]?\d+(?:[.-]\d+){0,3}[._-]?(?:(?:[sS][tT][aA][bB][lL][eE]|[bB][eE][tT][aA]|[bB]|[rR][cC]|[aA][lL][pP][hH][aA]|[aA]|[pP][aA][tT][cC][hH]|[pP][lL]|[pP])(?:[.-]?\d+)*)?(?:[.-]?[dD][eE][vV]|\.x-dev)?(?:\+.*)?$|^dev-.*$/su
 
 const FIELDS = {

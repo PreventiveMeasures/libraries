@@ -1,14 +1,6 @@
-// What `composer install` makes of the packages it reads from a lockfile
-// before it installs one: the pool Locker::getLockedRepository loads, each
-// package with the aliases ArrayLoader gives it of its branch, and the
-// root's from `aliases`, beside the root package where composer.json is
-// given; and the solver's check, every package fixed and the platform left
-// aside, that each is a stability the lockfile takes, that each
-// requirement is met by a package, an alias, a provide or a replace there,
-// that no conflict meets one, and that no name is had by two; and, of the
-// root, Locker::getMissingRequirementInfo's. A lockfile Composer would
-// refuse, or install from otherwise, is refused; what is left is each
-// requirement and what meets it.
+// What `composer install` checks of the pool Locker::getLockedRepository loads,
+// aliases and the root package with it, as the solver does with every package
+// fixed and the platform aside; what is left is each requirement and its match.
 
 import { LockfileError, at, quote } from '../error.js'
 import { keysOf } from './json.js'
@@ -35,9 +27,8 @@ function aliasOf(base, version, pretty, root) {
 }
 
 // ArrayLoader::getBranchAlias, of a dev version: the first of extra's
-// branch-alias for it, or 9999999-dev for the default branch, where its
-// name is not a number. A target that is not a string ArrayLoader cannot
-// read, where it gets to it.
+// branch-alias for it, or 9999999-dev for the default branch, where its name is
+// not a number.
 function branchAlias(pkg, where) {
   const { version } = pkg
   if (!version.startsWith('dev-') && !version.endsWith('-dev')) return undefined
@@ -171,10 +162,8 @@ function edgesOf(entry, pool) {
   return edges
 }
 
-// `items` are the packages read, `{ pkg, links, where }`, the non-dev
-// first; `aliases` the root's, each of a package among them;
-// `stabilityFlags` by name; `root` what readComposerJson reads, or
-// undefined.
+// `items` are the packages read, `{ pkg, links, where }`, the non-dev first;
+// `aliases` the root's; `root` what readComposerJson reads, or undefined.
 export function resolve(items, aliases, minimumStability, stabilityFlags, root) {
   const bases = items.map(({ pkg, links, where }) => ({ name: lower(pkg.name), version: pkg.normalized, exact: exactly(pkg.normalized), stability: pkg.stability, links, pkg, where }))
   const rooted = root === undefined ? [] : [{ ...root, exact: root.version === undefined ? undefined : exactly(root.version), where: WHERE, root: true }]

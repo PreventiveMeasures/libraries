@@ -1,8 +1,6 @@
-// composer.lock as Composer 2.0 to 2.10 write it, Locker::setLockData's
-// fields in its order: every package held to what Composer writes back of
-// it, the root's aliases and platform requirements, and the stability
-// settings the lockfile installs by. Composer 1's, of plugin-api-version
-// 1.x or none, is refused, as is a field Composer 2 does not write.
+// composer.lock as Composer 2.0 to 2.10 write it, Locker::setLockData's fields
+// in its order: every package held to what Composer writes back of it, the
+// root's aliases and platform requirements, and the stability settings.
 
 import { LockfileError, at, quote } from '../error.js'
 import { boolean, checkOptions, isMapping, kind, mapping, record, refuse, sequence, string } from '../shape.js'
@@ -54,11 +52,9 @@ function readTop(doc) {
   return { contentHash, pluginApiVersion, minimumStability }
 }
 
-// `{}` or `[]` where empty, as each Composer writes all three, and sorted
-// where Composer sorts them: `[]` before 2.8, and `{}` by 2.8 and later,
-// Locker::fixupJsonDataType, which sorts. Of plugin-api-version 2.9.0,
-// Composer 2.9 and later, `{}`; of 2.6.0, 2.6 to 2.8, either; of those
-// before, `[]`.
+// Of plugin-api-version 2.9.0, Composer 2.9 and later, `{}`; of 2.6.0, 2.6 to
+// 2.8, either; before, `[]`; all three alike. Whether they are sorted, as
+// Locker::fixupJsonDataType sorts where it writes `{}`.
 function checkEmpties(doc, pluginApiVersion) {
   const object = EMPTIES.find((key) => isEmptyObject(doc[key]))
   const list = EMPTIES.find((key) => Array.isArray(doc[key]) && doc[key].length === 0)
@@ -102,10 +98,8 @@ function readOverrides(value) {
   const where = 'platform-overrides'
   if (value === undefined) return Object.create(null)
   if (!isMapping(value) || isEmptyObject(value)) throw refuse('a non-empty mapping, as Composer writes it where there are any', value, where)
-  // PlatformRepository keys each override by its name in lowercase, and
-  // takes the last of a name: two are refused, as either would be read as
-  // the one. It refuses false of `php`; false of PHP, it disables php,
-  // which no install gets past.
+  // PlatformRepository keys an override by its name in lowercase: it refuses
+  // false of `php`, and false of `PHP` disables php, which no install gets past.
   const named = new Map()
   return mapping(value, where, (version, here, name) => {
     if (!isPlatform(name)) throw new LockfileError(`${quote(name)} is not a platform package's name`, here)
@@ -136,13 +130,9 @@ function checkSorted(items) {
 
 const ALIAS = ['package', 'version', 'alias', 'alias_normalized']
 
-// The root's, of `version as alias`, LockTransaction::getAliases: each of a
-// package locked, the root's in require and in require-dev alike, by
-// package as strcmp sorts them. Its version is the root's, normalized,
-// which Locker::setLockData writes as 9999999-dev of dev-master, dev-trunk
-// and dev-default; a branch alias's, or of `a || b as c` where the solver
-// took a, one the package is not at. Locker's locked repository makes each
-// an alias of its package, whatever its version.
+// The root's `version as alias`, LockTransaction::getAliases, of require and
+// require-dev, by package as strcmp sorts. Its version may be a branch alias's,
+// or of `a || b as c` that took a, which Locker aliases the package by anyway.
 function readAliases(value, byName) {
   const where = 'aliases'
   return sequence(value, where).map((item, index) => {

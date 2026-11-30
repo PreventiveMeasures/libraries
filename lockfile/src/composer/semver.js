@@ -1,10 +1,6 @@
-// composer/semver 3, as Composer 2 reads versions and constraints with it:
-// VersionParser's normalize, normalizeBranch, parseNumericAliasPrefix,
-// parseStability and parseConstraints, and the constraints they make, with
-// how one matches another. Ported regex for regex, each as PCRE reads it:
-// `\s` is ASCII's whitespace and `.` anything but a line feed. A version or
-// a constraint with a control character in it is refused before any of
-// this, where PCRE's `$` would read a line end at the end otherwise.
+// composer/semver 3's VersionParser, and how its constraints match, ported
+// regex for regex as PCRE reads each: `\s` ASCII's, `.` all but a line feed; a
+// control character, a line end to `$`, is refused before any of this.
 
 import { LONG_MAX, compareVersions, empty, lower, trim, versionCompare } from './php.js'
 
@@ -16,10 +12,9 @@ const WORD = '[^,\\t\\n\\v\\f\\r ]'
 
 export const DEFAULT_BRANCH_ALIAS = '9999999-dev'
 
-// Caseless as PCRE is without /u, of ASCII alone: JavaScript's `iu` takes
-// the long s for s and the Kelvin sign for k, as `i` alone does not. The
-// ones written out below have no s, k or class of letters, which alone the
-// long s and the Kelvin sign fold into.
+// Caseless as PCRE is without /u, of ASCII alone: `iu` takes the long s for s
+// and the Kelvin sign for k, as `i` alone does not. A literal below of `iu` has
+// no s, k or class of letters, which alone those two fold into.
 const regex = (source, flags = '') => new RegExp(source, flags || 'u')
 
 const AS = regex(`^(${WORD}+) +as +(${WORD}+)$`)

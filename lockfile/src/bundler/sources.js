@@ -38,10 +38,9 @@ function readOptions({ type, number, options }) {
   return values
 }
 
-// What a glob reaches out of the repository or the directory it is of,
-// which Bundler globs it from, by: a `..`, or a `/` or a drive first, of it
-// or of an alternative in braces; and a backslash, which Ruby's glob reads
-// as an escape, and Windows as a separator.
+// What takes a glob out of the source Bundler globs it in: a `..`, or a `/` or
+// a drive first, of it or of an alternative in braces; and a backslash, an
+// escape to Ruby's glob and a separator to Windows.
 const OUTSIDE = /\\|(?:^|[/{,])\.\.(?=$|[/},])|(?:^|[{,])(?:\/|[A-Za-z]:)/u
 
 // Undefined where none is written.
@@ -51,12 +50,9 @@ function readGlob(value, where) {
   return value
 }
 
-// A repository by URL, or by path, as the Gemfile has it, a space and all,
-// less a `/` at the end, which Bundler 2.4 and later drop as they read the
-// lockfile, and 2.2 and 2.3 keep; and that git reads as nothing else, as
-// Bundler before 2.2.33 clones it with no `--` before it. `ref` is what was
-// asked for, which is a commit, a branch, a tag or anything else git reads,
-// and `revision` the commit it was.
+// A repository by URL or by path, as the Gemfile has it, a space and all, that
+// git reads as nothing else, as Bundler before 2.2.33 clones it with no `--`.
+// `ref` is what was asked for, anything git reads, and `revision` its commit.
 function readGit(values, where) {
   const { remote } = values
   if (remote.endsWith('/')) throw new LockfileError(`${quote(remote)} ends in "/", which Bundler 2.4 and later drop as they read it, and 2.2 and 2.3 keep`, at(where, 'remote'))
@@ -79,10 +75,9 @@ function readGit(values, where) {
   }
 }
 
-// A directory, from the lockfile's. Bundler writes one out of the project
-// by its absolute path, which is the path on one machine alone. One from
-// `~` it writes from the lockfile's too, and reads one so written from the
-// home directory of whoever runs it.
+// A directory, from the lockfile's. Bundler writes one out of the project by
+// its absolute path, and one from `~` from the lockfile's too, though it reads
+// one so written from the home directory of whoever runs it.
 function readPath(values, where) {
   const here = at(where, 'path')
   if (values.remote.startsWith('/')) throw new LockfileError(`${quote(values.remote)} is an absolute path, which is the path on one machine alone`, here)
@@ -111,12 +106,9 @@ function readGem(values, where) {
 
 const READERS = { GIT: readGit, PATH: readPath, GEM: readGem }
 
-// What Bundler sorts the git and path sources by, as far as the lockfile
-// says it: a path's identifier whole, and a repository's first part, its
-// URL and then ` (`, whatever the rest each version of Bundler writes. A
-// URL of credentials, which Bundler leaves out of it, or of a scheme in
-// capitals, which it writes in lowercase, says nothing: undefined, as a
-// GEM source's.
+// What Bundler sorts git and path sources by, as far as the lockfile says it:
+// a path's identifier, a repository's URL and ` (` before what each Bundler
+// writes; nothing where it leaves out credentials or lowers a scheme's capitals.
 function orderKey(source) {
   if (source.type === 'gem') return undefined
   if (source.type === 'path') return `source at \`${source.path}\``
@@ -126,11 +118,9 @@ function orderKey(source) {
 
 const describe = (source) => `the ${source.type} source ${quote(source.remote ?? source.path)}`
 
-// The git and path sources in Bundler's order, where the lockfile says it:
-// Bundler sorts them by what identifies each, as Ruby compares strings, by
-// code point. The GEM sources' order is of their URLs with the credentials
-// the Gemfile gives, which the lockfile leaves out, and is not checked, but
-// for the Gemfile's own, below.
+// The git and path sources in Bundler's order, by code point, as Ruby compares
+// strings. The GEM sources' is by their URLs with the Gemfile's credentials,
+// which the lockfile leaves out: not checked, but for the Gemfile's own, below.
 function checkOrder(sources, raw) {
   let prior
   for (const [index, source] of sources.entries()) {
@@ -141,10 +131,9 @@ function checkOrder(sources, raw) {
   }
 }
 
-// The Gemfile's own GEM source, which Bundler always writes: of no remote
-// where it names none, and then the first of the GEM sources, as `locally
-// installed gems` sorts before any URL, and the one alone of no remote, as
-// any other is a `source`'s. Its index where it has none, else -1.
+// The Gemfile's own GEM source, which Bundler always writes: of no remote, it
+// is the first, as `locally installed gems` sorts before any URL, and the only
+// one, as any other is a `source`'s. Its index where of no remote, else -1.
 function readLocal(sources, raw) {
   const first = sources.findIndex((source) => source.type === 'gem')
   if (first === -1) throw new LockfileError('no GEM source, which Bundler always writes')

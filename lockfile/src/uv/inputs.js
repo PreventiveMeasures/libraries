@@ -1,7 +1,6 @@
-// What uv resolved from, which it compares with the workspace to tell
-// whether the lockfile is fresh: [options], [manifest], `conflicts`, and
-// each package's [package.metadata]. A requirement is uv's own table of
-// one: a name, extras or groups, a marker, and where it may come from.
+// What uv resolved from, which it compares with the workspace to tell whether
+// the lockfile is fresh: [options], [manifest], `conflicts`, and each package's
+// [package.metadata]. A requirement is uv's own table of one.
 
 import { LockfileError, at } from '../error.js'
 import { DIGESTS, checkHash, checkPath, checkSubdirectory } from '../python/files.js'

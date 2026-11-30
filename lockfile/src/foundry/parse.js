@@ -1,6 +1,6 @@
 import { LockfileError, at, quote } from '../error.js'
 import { checkRefName, isCommit, isWithin, joinRelative, relativeTo } from '../names.js'
-import { checkOptions, entries, mapping, record, string } from '../shape.js'
+import { checkOptions, checkerOf, entries, mapping, record, string } from '../shape.js'
 import { checkSubmodulePath, findNested, readGitmodules } from './gitmodules.js'
 import { readJson } from './json.js'
 
@@ -25,10 +25,7 @@ function readOptions(options) {
 // forge build --locked holds the commit a submodule is at to this, as git
 // writes it: a short hash, which forge install writes for `@c93f771`, or any
 // other name for a commit, never matches.
-function readRev(value, where) {
-  if (!isCommit(string(value, where))) throw new LockfileError(`${quote(value)} is not a full commit hash, which forge build --locked compares the submodule's with`, where)
-  return value
-}
+const readRev = checkerOf(string)(isCommit, 'a full commit hash, which forge build --locked compares the submodule\'s with')
 
 // serde's: `{ "rev": ... }` alone, or a tag or branch with the commit it was
 // at. forge checks a submodule out by the name of either, and a rev by itself.
@@ -44,9 +41,8 @@ function readDependency(value, where) {
 }
 
 // Each dependency is a submodule .gitmodules maps, by its path from the
-// lockfile's directory as forge writes it. A submodule it maps that the
-// lockfile does not record is let be: git and forge pass over a section
-// whose gitlink is gone from the index, which is not read here.
+// lockfile's directory as forge writes it; one the lockfile does not record is
+// let be, as git and forge pass over one whose gitlink is gone from the index.
 function addUrls(dependencies, gitmodules, directory, checkUrls) {
   const submodules = readGitmodules(gitmodules, WHERE, checkUrls)
   const names = new Map(Object.entries(submodules).map(([name, { path }]) => [path, name]))

@@ -1,17 +1,6 @@
-// A Podfile.lock, as CocoaPods 1.5 to 1.17 write it: every section read
-// and its values checked, the file held to the text CocoaPods writes for
-// them, and the sections to each other. The sections are Lockfile.generate's:
-//
-// - PODS: every pod installed, a root or a subspec, at its version, and
-//   what its podspec depends on, on every platform it names, each once.
-// - DEPENDENCIES: what the Podfile asks for, each by requirements or by an
-//   external source.
-// - SPEC REPOS: by URL, or `trunk` for the CDN, the roots each spec repo
-//   gave.
-// - EXTERNAL SOURCES: by root, the Podfile's options for one of an
-//   external source, and CHECKOUT OPTIONS what CocoaPods downloaded it by.
-// - SPEC CHECKSUMS: by root, the sha1 of the podspec it read.
-// - PODFILE CHECKSUM: the sha1 of the Podfile; COCOAPODS: its version.
+// A Podfile.lock, as CocoaPods 1.5 to 1.17 write it: each of Lockfile.generate's
+// sections read and its values checked, the file held to the text CocoaPods
+// writes for them, and the sections to each other.
 
 import { toHex } from '@exodus/bytes/hex.js'
 import { LockfileError, at, quote } from '../error.js'
@@ -105,7 +94,7 @@ function byRoot(node, section, read) {
 
 const readRepo = checker((repo) => !/\s/u.test(repo), 'a spec repo\'s URL or name')
 
-// SPEC REPOS, by root: the spec repo of each.
+// SPEC REPOS, by root: the spec repo of each, by URL, or `trunk` for the CDN.
 function readSpecRepos(node) {
   const repos = new Map()
   for (const [key, list, here] of entriesOf(node, where('SPEC REPOS'))) {
@@ -121,10 +110,9 @@ function readSpecRepos(node) {
   return repos
 }
 
-// Each root's checksum, spec repo, external source and checkout options,
-// from the sections by root, held to each other: each section's of a root
-// of PODS, each root of a checksum and one source, a spec repo or an
-// external one, with the checkout options CocoaPods keeps of that.
+// Each root's checksum, spec repo, external source and checkout options, from
+// the sections by root: each of a root of PODS, each root of a checksum and one
+// source, and an external one with the checkout options CocoaPods keeps of it.
 function checkRoots(roots, placeOf, { checksums, repos, externals, checkouts }) {
   for (const [map, property] of [[checksums, 'checksum'], [repos, 'repo'], [externals, 'external'], [checkouts, 'checkout']]) {
     for (const [root, { value, where: here }] of map) {

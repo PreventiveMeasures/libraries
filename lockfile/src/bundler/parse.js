@@ -1,14 +1,13 @@
-// Gemfile.lock, or gems.locked, as Bundler 2.2 to 4.0 write it: each
-// source and the gems it locks, the platforms, what the Gemfile asks for,
-// the checksums, and the Ruby and Bundler it was locked with. Every
-// dependency is held to the gems locked under its name.
+// Gemfile.lock, or gems.locked, as Bundler 2.2 to 4.0 write it: the sources and
+// their gems, the platforms, the Gemfile's dependencies, the checksums, and the
+// Ruby and Bundler; every dependency held to the gems locked under its name.
 
 import { LockfileError, at, quote } from '../error.js'
 import { fail } from '../lines.js'
-import { isPlatform, platformServed, platformSet } from '../rubygems/gem.js'
-import { isVersion, parseRequirement, satisfiedByAll, satisfies, versionSet } from '../rubygems/version.js'
+import { platformServed, platformSet } from '../rubygems/gem.js'
+import { parseRequirement, satisfiedByAll, satisfies, versionSet } from '../rubygems/version.js'
 import { readSources } from './sources.js'
-import { readChecksums, readNamed, readSpecs } from './specs.js'
+import { checkPlatform, checkVersion, readChecksums, readNamed, readSpecs } from './specs.js'
 import { readSections, splitDependency } from './syntax.js'
 
 function required(sections, name) {
@@ -23,7 +22,7 @@ function readPlatforms(section) {
   if (platforms.length === 0) throw fail('no platform under PLATFORMS', section.number)
   for (const [index, platform] of platforms.entries()) {
     const where = `platforms[${index}]`
-    if (platform !== 'ruby' && !isPlatform(platform)) throw new LockfileError(`${quote(platform)} is not a platform as RubyGems writes one`, where)
+    if (platform !== 'ruby') checkPlatform(platform, where)
     if (index > 0 && platform <= platforms[index - 1]) throw new LockfileError(`${quote(platform)} after ${quote(platforms[index - 1])}, where Bundler sorts the platforms, each once`, where)
   }
   return platforms
@@ -61,7 +60,7 @@ const BUNDLERS = /^(?:2\.[2-7]|4\.0)\./u
 function readVersions(sections) {
   const [ruby, bundled] = ['RUBY VERSION', 'BUNDLED WITH'].map((name) => (sections.has(name) ? readOne(sections.get(name), name) : undefined))
   if (ruby !== undefined && !RUBY.test(ruby)) throw new LockfileError(`${quote(ruby)} is not a Ruby as Bundler writes one, "ruby 3.3.6p108"`, 'rubyVersion')
-  if (bundled !== undefined && !isVersion(bundled)) throw new LockfileError(`${quote(bundled)} is not a version as RubyGems writes one`, 'bundledWith')
+  if (bundled !== undefined) checkVersion(bundled, 'bundledWith')
   if (bundled !== undefined && !BUNDLERS.test(bundled)) throw new LockfileError(`${quote(bundled)} is not a version of Bundler from 2.2 to 4.0, which this reader reads`, 'bundledWith')
   return { rubyVersion: ruby, bundledWith: bundled }
 }
@@ -83,10 +82,9 @@ function readGems(specs) {
   return gems
 }
 
-// What the Gemfile names no source of, without its `!`, Bundler takes from
-// its default source, one: in Bundler 2, the directory of a lone `path`,
-// where there is one, else the Gemfile's own GEM source, which, where it
-// has no remote, `local`, has no gems. A git source is never the default.
+// What the Gemfile names no source of, with no `!`, Bundler 2 takes from one
+// default source: a lone `path`'s directory, else the Gemfile's own GEM source,
+// of no gems where of no remote, `local`. A git source is never the default.
 function checkDefaultSource({ specs, gems, dependencies, sources, local }) {
   let first
   for (const [name, { pinned }] of Object.entries(dependencies)) {

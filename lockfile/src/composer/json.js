@@ -1,11 +1,6 @@
-// composer.lock exactly as Composer writes it: PHP's json_encode, pretty,
-// with slashes and Unicode left unescaped, in the indentation of the file
-// it rewrites, which Composer 2.6 and later keep and older ones write as
-// four spaces, and a line end after the last `}`; with CRLF throughout,
-// as git may check one out. JSON.parse takes more, and reads it otherwise:
-// a key given twice as the last, where PHP keeps the first's place; `{}`
-// and an object of keys 0 to n, which PHP writes back as `[]` and as a
-// list; a number past what PHP holds as it is.
+// composer.lock exactly as Composer writes it: json_encode, pretty, slashes and
+// Unicode unescaped, in the indentation 2.6 and later keep, a line end after the
+// last `}`, CRLF too; JSON.parse takes more, and reads some of it otherwise.
 
 import { LockfileError, at, attempt, quote } from '../error.js'
 import { fail as failAt, jsonLayout, take } from '../lines.js'
@@ -209,11 +204,9 @@ export function readJson(text) {
   return value
 }
 
-// composer.json as json_decode reads it, written as anyone may: of each
-// key given twice the last, in the first's place; an object a Map by its
-// keys as strings, as PHP's array has them, and an array an array, which
-// Composer's schema tells apart; an integer a bigint where 64 bits hold
-// it, any other number a double.
+// composer.json as json_decode reads it, written as anyone may: of a key given
+// twice the last, in the first's place; an object a Map, an array an array, as
+// the schema tells them apart; an integer a bigint where 64 bits hold it.
 const SPACE = /[ \t\n\r]*/uy
 
 const skip = (src) => take(src, SPACE)

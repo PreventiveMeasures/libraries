@@ -1,8 +1,6 @@
-// What Composer takes from PHP itself, ported for the strings it is given:
-// trim, strtolower, empty, version_compare, and how sort and ksort order
-// strings and keys. PHP's strings are bytes, and these work on ASCII
-// alone, as PHP 8 does: no other character is a space, a digit or a
-// letter to them, which holds of a string of UTF-16 code units alike.
+// What Composer takes from PHP: trim, strtolower, empty, version_compare, and
+// sort's and ksort's order. PHP's strings are bytes, of which PHP 8 reads ASCII
+// alone as a space, a digit or a letter, which holds of UTF-16 code units alike.
 
 import { compareCodePoints } from '../order.js'
 
@@ -18,11 +16,9 @@ export const empty = (value) => value === undefined || value === '' || value ===
 const isDigit = (char) => char !== undefined && char >= '0' && char <= '9'
 const isAlnum = (char) => isDigit(char) || /^[A-Za-z]$/u.test(char ?? '')
 
-// version_compare's canonical form: `-`, `_` and `+` as `.`, a `.` between
-// a run of digits and one of anything else, and any other character that is
-// not a letter or a digit as a `.`, none twice. The first is left as it is,
-// and a `.` at the end dropped, as PHP 8.4 and later drop it: before, it
-// was an empty part, which no version Composer compares ends in.
+// version_compare's canonical form: `.` for `-`, `_`, `+` and any other not a
+// letter or a digit, and between digits and anything else, none twice; the first
+// as it is, a last `.` dropped, as PHP 8.4 does: no version Composer compares has one.
 function canonical(version) {
   let out = version[0]
   for (let i = 1; i < version.length; i++) {

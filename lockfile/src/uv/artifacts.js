@@ -1,7 +1,6 @@
 // A uv.lock package's sdist and wheels, as uv writes them for its source: a
-// registry's files by URL, or a local registry's by path, with a hash, a
-// size and an upload time where the registry gave them; a URL's, a path's
-// or a git archive's file by its hash alone; nothing of a source tree.
+// registry's by URL or by path, with a hash, a size and an upload time where it
+// gave them; a URL's, a path's or a git archive's by its hash; a tree's none.
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkHash, checkPath, fileNameOf, parseWheelName } from '../python/files.js'

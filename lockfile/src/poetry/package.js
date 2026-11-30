@@ -1,8 +1,6 @@
-// One [[package]] of a poetry.lock: what Poetry's _dump_package writes,
-// each field held to it. A dependency is what the package asks for, as
-// Poetry wrote it, which Poetry solves again against the lockfile: its
-// version constraint is Poetry's, `>=1.5,<2.0 || >2.1`, and is not read
-// here.
+// One [[package]] of a poetry.lock, each field held to what Poetry's
+// _dump_package writes. A dependency is what it asks for, which Poetry solves
+// again: its constraint, Poetry's `>=1.5,<2.0 || >2.1`, is not read here.
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkRepo, isCommit, isWithin } from '../names.js'
@@ -88,11 +86,9 @@ export function readFiles(value, where) {
   })(value, where)
 }
 
-// What each extra adds, in PEP 508's text, as Poetry writes it from the
-// package's metadata. Poetry reads one that is not PEP 508 with a fallback
-// that takes nearly anything; it is refused here. An extra is named as
-// Poetry writes it, in normal form; two it reads as one, it keeps the
-// last of, so another name is refused.
+// What each extra adds, in PEP 508's text, from the package's metadata, and
+// not the nearly anything Poetry's fallback reads. A name is in normal form, as
+// Poetry writes it; of two it reads as one, it keeps the last.
 export const readExtras = (value, where) => tableOf(value, where, checkNormalName, stringsOf(checkRequirementText))
 
 const SOURCES = {

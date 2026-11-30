@@ -1,8 +1,6 @@
-// The config's dependencies, soldeer.toml's or foundry.toml's, each held to
-// its entry as Soldeer 0.12 holds it before it installs from the lockfile;
-// and its [soldeer] settings, none of which may have it install otherwise.
-// The config is parseToml's: a table is one with a null prototype, so a
-// date-time or a float, an object of its own, is none.
+// The dependencies of soldeer.toml or foundry.toml, as parseToml reads them, each
+// held to its entry as Soldeer 0.12 holds it before it installs from the lockfile;
+// and the [soldeer] settings, none of which may have it install otherwise.
 
 import { sanitizeWithOptions } from '../crate/sanitize-filename.js'
 import { matches, parseVersion, parseVersionReq } from '../crate/semver.js'
@@ -80,10 +78,9 @@ function checkEntry(entry, dependency, where) {
 const BOOLEANS = ['remappings_generate', 'remappings_regenerate', 'remappings_version', 'recursive_deps']
 const SETTINGS = [...BOOLEANS, 'remappings_prefix', 'remappings_location']
 
-// read_soldeer_config's SoldeerConfig, by serde: a value Soldeer fails on
-// is refused; and recursive_deps, with which it installs what each
-// dependency depends on too, which the lockfile does not have, and any
-// setting it does not have, which a later Soldeer may install otherwise by.
+// read_soldeer_config's SoldeerConfig, by serde: a value Soldeer fails on is
+// refused, and so are recursive_deps and any setting it does not have, which a
+// later Soldeer may install otherwise by.
 function checkSettings(settings, where) {
   if (settings === undefined) return
   table(settings, where, SETTINGS)

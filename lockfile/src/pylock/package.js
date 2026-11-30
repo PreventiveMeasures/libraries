@@ -1,7 +1,6 @@
-// One [[packages]] of a pylock.toml: where it comes from, a VCS, a
-// directory or an archive, or else an sdist and wheels, each file with its
-// hashes, as packaging's Pylock reads them; a wheel's or an sdist's name
-// holds it to the package's name and version.
+// One [[packages]] of a pylock.toml, as packaging's Pylock reads it: a VCS, a
+// directory or an archive, or an sdist and wheels, each file with its hashes,
+// and its name held to the package's name and version.
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkRepo, isCommit } from '../names.js'

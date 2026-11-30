@@ -1,7 +1,6 @@
-// poetry.lock, `lock-version` 2.0 or 2.1, as Poetry 1.5 to 2.3 write it.
-// Of 2.1, from Poetry 2, each package has the groups it is in, and where
-// each needs it, which is what Poetry installs from; of 2.0 there is
-// neither, and Poetry solves the lockfile again for them.
+// poetry.lock, `lock-version` 2.0 or 2.1, as Poetry 1.5 to 2.3 write it. Of
+// 2.1, from Poetry 2, each package has its groups and where each needs it,
+// which Poetry installs by; of 2.0 neither, and Poetry solves again for them.
 
 import { LockfileError, at, quote } from '../error.js'
 import { isHexSha256 } from '../names.js'

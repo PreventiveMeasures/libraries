@@ -1,17 +1,13 @@
-// foundry.lock exactly as forge writes it, with serde_json's pretty printer:
-// objects of strings, two spaces a level, three levels deep, and the file
-// ended at the last `}`, where an editor may add line ends. Keys come in any
-// order, as forge 1.3.0 and 1.3.1 write them in a hash map's. JSON.parse
-// takes more, and reads a key given twice as the last, as forge does and
-// some other readers do not.
+// foundry.lock exactly as forge's serde_json pretty printer writes it: objects of
+// strings, two spaces a level, three deep, ended at the last `}` but for line ends
+// an editor adds, and keys in any order, as forge 1.3.0 and 1.3.1 write a hash map's.
 
 import { quote } from '../error.js'
 import { advance, fail, lines, readJsonString, rest } from '../lines.js'
 
-// Never in a lockfile read here: a control, which serde_json escapes below
-// U+0020 and no path or name here may have above; a lone surrogate, which
-// is not UTF-8; and a byte order mark, which forge does not read at the
-// start, and is unseen anywhere else.
+// A control, which serde_json escapes below U+0020 and no path or name has
+// above; a lone surrogate, not UTF-8; and a byte order mark, which forge does
+// not read at the start, and which is unseen anywhere else.
 const FORBIDDEN = /[\p{Cc}\p{Cs}\uFEFF]/u
 
 // A string as serde_json writes it, which JSON.stringify does too: the

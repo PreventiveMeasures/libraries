@@ -1,8 +1,6 @@
-// The shapes the nodes yaml.js reads come in, each checked where it is
-// read, as shape.js checks the values the other readers' parsers hand
-// back: a scalar of a type, a sequence's items and a mapping's entries,
-// each entry with where it is, a symbol's key as `:name`. A sequence or a
-// mapping left out is an empty one.
+// The shapes of the nodes yaml.js reads, each checked where it is read, as
+// shape.js checks the values other parsers hand back. A sequence or a mapping
+// left out is an empty one.
 
 import { at, quote } from '../error.js'
 import { checkerOf, primitives, text } from '../shape.js'

@@ -1,14 +1,12 @@
-// uv.lock, `version = 1`, as uv writes it. A package is its name, its
-// version and its source, and an edge names one as briefly as tells it
-// apart: the name alone where one package has it, else the version and
-// the source too. uv drops an extra an edge asks for that its package has
-// no list of, and takes `distribution` for `package`; this refuses both.
+// uv.lock, `version = 1`, as uv writes it. A package is its name, its version
+// and its source, and an edge names one as briefly as tells it apart: the name
+// alone where one package has it, else the version and the source too.
 
 import { LockfileError, at, quote, raise } from '../error.js'
 import { checkMarker, checkNormalName } from '../python/pep508.js'
 import { checkNormalVersion, checkSpecifiers, versionKeyOf } from '../python/pep440.js'
 import { field, mapping, repeated } from '../shape.js'
-import { array, checkListedOnce, kind, strings, table } from '../toml/shape.js'
+import { arrayOf, checkListedOnce, kind, strings, table } from '../toml/shape.js'
 import { parseToml } from '../toml/parse.js'
 import { readSdist, readWheels } from './artifacts.js'
 import { readConflicts, readManifest, readMetadata, readOptions } from './inputs.js'
@@ -54,7 +52,7 @@ function readEdge(value, where) {
   }
 }
 
-const edges = (value, where) => (value === undefined ? [] : array(value, where).map((item, index) => readEdge(item, `${where}[${index}]`)))
+const edges = (value, where) => (value === undefined ? [] : arrayOf(readEdge)(value, where))
 
 function readPackage(value, where) {
   table(value, where, PACKAGE, PACKAGE_REFUSED)
@@ -77,10 +75,9 @@ function readPackage(value, where) {
 
 const idOf = (name, key, sourceId) => `${name} ${key} ${sourceId}`
 
-// uv's PackageIdForDependency::unwire, strict: a source left out is the
-// one package of the name's; a version left out is that package's, or none,
-// for a source tree's of a dynamic version. `index` has each package by
-// name, as a list, and by its identity.
+// uv's PackageIdForDependency::unwire, strict: a source left out is the one
+// package of the name's, a version left out that package's, or none, of a
+// source tree of a dynamic version. `index` has them by name and by identity.
 function resolveEdge(edge, index) {
   const fail = (why) => raise(why, edge.where)
   const named = index.byName.get(edge.name) ?? fail(`${quote(edge.name)} names no package in the lockfile`)
@@ -121,7 +118,7 @@ export function parseUvLock(text) {
   const version = checkLockVersion(doc.version, 'version')
   const revision = checkRevision(doc.revision, 'revision')
   const requiresPython = checkSpecifiers(doc['requires-python'], 'requires-python')
-  const read = array(doc.package ?? [], 'package').map((item, index) => readPackage(item, `package[${index}]`))
+  const read = arrayOf(readPackage)(doc.package ?? [], 'package')
   const ids = checkListedOnce(read, (pkg) => idOf(pkg.name, pkg.versionKey, pkg.source.id), (pkg) => pkg.key)
   const index = { byName: Map.groupBy(read, (pkg) => pkg.name), byId: new Map([...ids].map(([id, i]) => [id, read[i]])) }
   const packages = Object.create(null)

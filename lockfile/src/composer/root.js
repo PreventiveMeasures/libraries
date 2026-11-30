@@ -1,11 +1,6 @@
-// composer.json, of what `composer install` reads of it beside the
-// lockfile, once held to Composer's schema as schema.js has it: the
-// content-hash Locker::isFresh holds the lockfile to, and the root package
-// as RootPackageLoader loads it, its name, the version it gives, if any,
-// which Composer otherwise guesses from git, and its links. The root
-// installs nothing, but what it provides and replaces meets a requirement,
-// and what it conflicts with, requires and replaces is held to the
-// lockfile.
+// What `composer install` reads of composer.json, held to schema.js: the
+// content-hash Locker::isFresh compares, and the root as RootPackageLoader loads
+// it, its name, its links, and its version, which Composer else guesses from git.
 
 import { LockfileError, at, quote } from '../error.js'
 import { refuse, string } from '../shape.js'
@@ -42,10 +37,9 @@ function checkRootName(value, where) {
 // requirement, the whole of it or a part of it `|` or `,` sets apart.
 const ALIAS = /(?:^|\| *|, *)([^,\t\n\v\f\r #|]+)(?:#[^ ]+)? +as +([^,\t\n\v\f\r |]+)(?:$| *\|| *,)/u
 
-// ArrayLoader::parseLinks of the root's, of an object of strings, as
-// Composer's schema holds composer.json to before it is loaded, with what
-// RootPackageLoader refuses: a name it does not take, and of a
-// requirement, an alias that is not of two versions, and the root itself.
+// ArrayLoader::parseLinks of the root's, an object of strings as Composer's
+// schema has it, with what RootPackageLoader refuses: a name it does not take,
+// and of a requirement, an alias not of two versions, or the root itself.
 function readLinks(config, key, name, version) {
   const value = config.get(key)
   if (value === undefined) return []

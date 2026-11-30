@@ -1,12 +1,6 @@
-// What a Podfile names a pod's external source by, as EXTERNAL SOURCES has
-// it, and what CocoaPods would download it again by, as CHECKOUT OPTIONS
-// has it: options by symbol, as the Podfile gives them to `pod`, which
-// CocoaPods reads by ExternalSources.from_params and cocoapods-downloader.
-// A `:podspec` comes first, then a `:path`, then one way to download;
-// anything else beside a `:podspec` or a `:path` CocoaPods carries along,
-// and passes over, and it is handed back as `options`: one a symbol names,
-// or a string, as a Podfile may name one too, as Expo's autolinking names
-// `inhibit_warnings`, which the Podfile then does not read either.
+// EXTERNAL SOURCES and CHECKOUT OPTIONS: the options by symbol a Podfile gives
+// `pod`, as ExternalSources.from_params and cocoapods-downloader read them: a
+// `:podspec`, else a `:path`, else one way to download.
 
 import { LockfileError, quote } from '../error.js'
 import { checkRefName, checkRepo, isCommit, isHexSha1, isHexSha256, isHttpUrl } from '../names.js'
@@ -41,13 +35,9 @@ const FORMS = {
   type: checker((type) => FILE_TYPES.has(type), 'a type of file CocoaPods extracts'),
 }
 
-// The option that pins a download to one revision, of each strategy with
-// one. Given, it is a hash, in hex of either case, which git and hg take
-// short too, or of svn a number: each checks out a name, `main`, `tip` or
-// `HEAD`, as well, and CocoaPods keeps it as it is, but it can come to
-// another revision at each install, and is refused, as it locks nothing.
-// Of what a download came to, CocoaPods keeps what `git rev-parse HEAD`,
-// `hg --debug id -i` or `svn export` write: `kept`, as `as` says.
+// The option that pins each strategy's download: `given`, a hash, short too and
+// in either case, or svn's number, not a name such as `main`, which locks
+// nothing; `kept`, what `git rev-parse HEAD`, `hg --debug id -i` or `svn export` write.
 export const PINS = {
   __proto__: null,
   git: {
@@ -77,10 +67,9 @@ const URLS = {
   scp: checker((url) => url.startsWith('scp://') && URL.canParse(url), 'an scp:// URL'),
 }
 
-// A path from the Podfile's directory, as the Podfile has it: CocoaPods
-// takes `./`, `..` and a `/` at the end as they are. It takes an absolute
-// path and one from home too, which are refused, as each reads on the
-// machine that wrote it alone; and so is a backslash, or an empty segment.
+// A path from the Podfile's directory, as the Podfile has it, `./`, `..` and a
+// `/` at the end and all; not one that reads on the machine that wrote it alone,
+// and with no backslash or empty segment.
 function checkPath(path, where) {
   if (/^(?:\/|[A-Za-z]:)/u.test(path)) throw new LockfileError(`${quote(path)} is absolute, and only reads on the machine that wrote it`, where)
   if (path.startsWith('~')) throw new LockfileError(`${quote(path)} is from a home directory, and only reads on the machine that wrote it`, where)
@@ -107,10 +96,9 @@ function readOption(strategy, option, node, where) {
 
 const readUrl = (strategy, node, where) => checkRepo((URLS[strategy] ?? textOf)(node, where), where)
 
-// The options of a mapping, in its order, each with its name, its node,
-// where it is, and whether a string names it, as a Podfile may name one,
-// rather than a symbol, as CocoaPods reads one; and by name, those a
-// symbol names.
+// A mapping's options in order, each with its name, node and place, and whether
+// a string names it, as a Podfile may, not a symbol, as CocoaPods reads one; and
+// by name those a symbol names.
 function readOptions(node, where) {
   const list = []
   const symbols = Object.create(null)
@@ -150,10 +138,9 @@ function readCarried(node, where) {
   throw refuse('a string or a boolean', node, where)
 }
 
-// EXTERNAL SOURCES's entry of a root. An option a string names beside a
-// `:podspec` or a `:path`, CocoaPods carries as it does one a symbol
-// names, and it is handed back by its name likewise: so a name that a
-// symbol and a string both give is refused.
+// EXTERNAL SOURCES's entry of a root. What else is beside a `:podspec` or a
+// `:path`, CocoaPods carries and passes over, by symbol or by string, as Expo's
+// autolinking names `inhibit_warnings`: `options`, by name, each name once.
 export function readExternalSource(node, where) {
   const options = readOptions(node, where)
   const { symbols } = options

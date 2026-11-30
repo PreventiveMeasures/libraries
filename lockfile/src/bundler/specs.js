@@ -6,12 +6,13 @@ import { LockfileError, at, quote } from '../error.js'
 import { fail } from '../lines.js'
 import { isGemName, isPlatform } from '../rubygems/gem.js'
 import { compareVersions, isVersion, parseRequirement } from '../rubygems/version.js'
+import { checkerOf, string } from '../shape.js'
 import { splitLockName } from './syntax.js'
 
-function checkGemName(name, where) {
-  if (!isGemName(name)) throw new LockfileError(`${quote(name)} is not a gem name`, where)
-  return name
-}
+const checker = checkerOf(string)
+const checkGemName = checker(isGemName, 'a gem name')
+export const checkVersion = checker(isVersion, 'a version as RubyGems writes one')
+export const checkPlatform = checker(isPlatform, 'a platform as RubyGems writes one')
 
 // Of a gem as written, of no platform where none is written.
 const fullName = ({ name, version, platform = 'ruby' }) => (platform === 'ruby' ? `${name}-${version}` : `${name}-${version}-${platform}`)
@@ -20,16 +21,15 @@ const fullName = ({ name, version, platform = 'ruby' }) => (platform === 'ruby' 
 // form: `ruby`, the platform of a gem of none, Bundler leaves out.
 function readLockName({ name, version, platform }, where) {
   checkGemName(name, where)
-  if (!isVersion(version)) throw new LockfileError(`${quote(version)} is not a version as RubyGems writes one`, where)
+  checkVersion(version, where)
   if (platform === 'ruby') throw new LockfileError('the platform ruby, which Bundler leaves out of a gem of no platform', where)
-  if (platform !== undefined && !isPlatform(platform)) throw new LockfileError(`${quote(platform)} is not a platform as RubyGems writes one`, where)
+  if (platform !== undefined) checkPlatform(platform, where)
   return { name, version, platform: platform ?? 'ruby' }
 }
 
-// Each `op version`, in the order Bundler writes them, which is backwards;
-// none for any version, which `>= 0` alone is. One may be written twice:
-// Gem::Requirement drops a requirement given twice as the same text alone,
-// and keeps both of `">= 1", ">=1"`.
+// Each `op version`, backwards as Bundler sorts them; none for any version,
+// `>= 0`. One may be written twice: Gem::Requirement drops a second of the
+// same text alone, and keeps both of `">= 1", ">=1"`.
 function readRequirements(list, where) {
   for (const [index, text] of list.entries()) {
     if (parseRequirement(text) === undefined) throw new LockfileError(`${quote(text)} is not a requirement as Bundler writes one, "op version"`, where)
@@ -76,12 +76,7 @@ export function readSpecs(raw, local) {
   return specs
 }
 
-const CHECKSUM = /^sha256=[\da-f]{64}$/u
-
-function readChecksum(value, where) {
-  if (!CHECKSUM.test(value)) throw new LockfileError(`${quote(value)} is not a checksum as Bundler writes one, "sha256=" and the hex digest`, where)
-  return value
-}
+const readChecksum = checker((value) => /^sha256=[\da-f]{64}$/u.test(value), 'a checksum as Bundler writes one, "sha256=" and the hex digest')
 
 // CHECKSUMS: a line for every spec, sorted, with the sha256 of its .gem
 // where Bundler knows it, which a git or path source's gem has none of; and

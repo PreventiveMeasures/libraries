@@ -15,9 +15,8 @@ function split(text) {
 const none = () => undefined
 
 // Gem::Platform#initialize's reading of the OS, in its order, of RubyGems 3
-// and of 4, which reads all after the CPU as the OS, and takes a `-` before
-// its version; each test as unanchored as RubyGems has it. Of a platform of
-// one part, mswin32 is of the x86.
+// and of 4, which takes a `-` before its version; each test as unanchored as
+// RubyGems has it.
 const OSES = {
   3: [
     [/aix(\d+)?/u, 'aix'],
@@ -100,10 +99,9 @@ function split4(text) {
   return sep === -1 ? { cpu: trimmed || undefined } : { cpu: trimmed.slice(0, sep), os: trimmed.slice(sep + 1) }
 }
 
-// [cpu, os, version] as Gem::Platform.new(text) of RubyGems 3.4 to 3.6, or
-// of 4, reads them; each undefined where there is none. `ruby` and
-// `current`, which it reads as no platform and as the host's, are not
-// taken here.
+// [cpu, os, version] as Gem::Platform.new(text) of RubyGems 3.4 to 3.6, or of
+// 4, reads them, each undefined where there is none: of neither `ruby` nor
+// `current`, which it reads as no platform and as the host's.
 function platformParts(text, rubygems) {
   const { cpu, os, version } = rubygems === 3 ? split3(text) : split4(text)
   const x86 = cpu !== undefined && /i\d86/u.test(cpu) ? 'x86' : cpu
@@ -154,10 +152,9 @@ export function platformSet(platforms) {
   return byOs
 }
 
-// Whether a gem's version of its OS is one of `locked` takes, as RubyGems
-// older than 3.3.23, or since, compares them: where either is none, or both
-// the same; or of Linux, the same libc but for `gnu` and `eabi`, or a musl
-// one of the gem's, `musleabihf` of `eabihf`.
+// Whether `locked` takes a gem's version of its OS, as RubyGems before 3.3.23
+// or since compares them: where either is none, or both the same; of Linux, a
+// libc the same but for `gnu` and `eabi`, or a musl one of the gem's.
 function takesVersion(locked, os, version) {
   if (locked === undefined) return false
   if (version === undefined || locked.versions.has(undefined) || locked.versions.has(version)) return true
@@ -173,10 +170,9 @@ function genericOf(cpu, os) {
   return undefined
 }
 
-// Whether a platform of these parts is one of a set takes, as
-// Gem::Platform#=== matches them: of one OS, a CPU that takes it, any
-// where one is none or universal, an ARM any ARM, and a version that takes
-// it; or of a universal mingw and any mingw.
+// Whether a set takes a platform of these parts, as Gem::Platform#=== matches
+// them: of one OS, the CPU, any where either is none or universal, an ARM any
+// ARM, and a version that takes it; or of a universal mingw, any mingw.
 function takes(set, cpu, os, version) {
   const cpus = set.get(os)
   const keys = cpu === undefined || cpu === 'universal' ? [ALL] : [cpu, undefined, 'universal', ...(cpu === 'arm' ? [ARM] : [])]

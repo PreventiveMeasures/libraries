@@ -1,15 +1,10 @@
 // One package of a composer.lock, as Locker::lockPackages writes it: what
-// ArrayDumper makes of the package ArrayLoader reads from it, less its
-// version_normalized and installation-source, its time moved last. A field
-// is refused where Composer would write it back otherwise, or would not
-// read it: a string where a list goes, an empty value, a key out of order,
-// a version or a constraint it does not parse. Paths are relative and URLs
-// held to their kind; what Composer only passes on is handed back as
-// written.
+// ArrayDumper makes of what ArrayLoader reads, its time last. A field Composer
+// would write back otherwise, or not read, is refused; what it passes on is kept.
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkRefName, checkRelative, checkRemote, isCommit, isHexSha1, isHttpUrlAnyCase } from '../names.js'
-import { boolean, field, isMapping, mapping, record, refuse, sequence, string } from '../shape.js'
+import { boolean, checkerOf, field, isMapping, mapping, record, refuse, sequence, string } from '../shape.js'
 import { keysOf } from './json.js'
 import { compareKeys, compareStrings, empty, lower, trim } from './php.js'
 import { normalize, parseConstraints, parseStability } from './semver.js'
@@ -96,12 +91,9 @@ export function readConstraint(value, where, version) {
   throw new LockfileError(self ? `"self.version", which is ${quote(version)}, and not a version constraint Composer reads` : `${quote(value)} is not a version constraint Composer reads`, where)
 }
 
-// A name as ValidatingArrayLoader::hasPackageNamingError takes one, which
-// Composer 2.10 holds every package it installs to: a vendor and a
-// package, capitals let be, as Composer goes by the name in lowercase.
-// Composer's caseless regexes are of ASCII alone, as PCRE's without /u:
-// here, of the name as strtolower lowers it, as JavaScript's `iu` would
-// take the long s for s, and the Kelvin sign for k.
+// A vendor and a package as Composer 2.10's hasPackageNamingError takes them,
+// capitals let be: its caseless regex, PCRE's without /u, of ASCII alone, here of
+// the name strtolower lowers, as `iu` would take the long s and the Kelvin sign.
 const NAME = /^[a-z0-9](?:[_.-]?[a-z0-9]+)*\/[a-z0-9](?:(?:[_.]|-{1,2})?[a-z0-9]+)*$/u
 const RESERVED = new Set(['nul', 'con', 'prn', 'aux', ...['com', 'lpt'].flatMap((device) => Array.from({ length: 9 }, (_, i) => `${device}${i + 1}`))])
 
@@ -171,10 +163,9 @@ const P4PORT = /^(?:(?:tcp|ssl)(?:4|6|46|64)?:)?(?:\[[0-9a-f:.]+\]|[a-z0-9._][a-
 // `://` is in it and a `:` comes before any `/`, but of a drive letter.
 const SCP = /^([\w.-]+@)?([\w.-]+):[^\s]/u
 
-// A repository to clone: a URL of a scheme its tool fetches over, git's
-// scp form, or a path from the lockfile's directory, which its tool reads
-// as nothing but a place. An absolute path, or a file: URL, is of the
-// machine the lockfile was written on.
+// A repository to clone: a URL of a scheme its tool fetches over, git's scp
+// form, or a path from the lockfile's directory, which its tool reads as no
+// more than a place; not a file: URL or an absolute path, of one machine.
 function checkSourceUrl(value, where, type) {
   const url = notOption(value, where)
   if (type === 'perforce') {
@@ -272,10 +263,9 @@ function checkBin(value, where) {
 // `/`, so that the directory is under the package's.
 const targetDirOf = (dir) => dir.replace(/(?:^|[\\/]+)\.\.?(?:[\\/]+|$)(?:\.\.?(?:[\\/]+|$))*/gu, '/').replace(/^\/+/u, '')
 
-// target-dir as Composer writes it, of getTargetDir: empty for the
-// package's directory itself, `.`, which Composer 2.7 and later write. A
-// `\` is a separator to getTargetDir, as to Windows, where one that leads
-// is of the drive's root: a path of either, under the package's directory.
+// target-dir as getTargetDir makes it, empty for the package's own, `.`, which
+// Composer 2.7 and later write. A `\` is a separator to it, as to Windows, where
+// a leading one is the drive's root.
 function checkTargetDir(value, where) {
   const dir = plain(value, where)
   if (targetDirOf(dir) !== dir) throw new LockfileError(`${quote(dir)} is not written as Composer writes a target-dir, ${quote(targetDirOf(dir))}`, where)
@@ -330,6 +320,8 @@ function checkTime(value, where) {
   return value
 }
 
+const checkNotificationUrl = checkerOf(string)(isHttpUrlAnyCase, 'an http(s) URL, which Composer posts installs to')
+
 // The link types, by field of the package read and by key of the lockfile.
 export const LINKS = { require: 'require', conflict: 'conflict', provide: 'provide', replace: 'replace', requireDev: 'require-dev' }
 
@@ -382,10 +374,7 @@ export function readPackage(value, where, dev) {
     extra: free('extra'),
     autoload: free('autoload'),
     autoloadDev: free('autoload-dev'),
-    notificationUrl: field(value, 'notification-url', where, (url, here) => {
-      if (!isHttpUrlAnyCase(string(url, here))) throw new LockfileError(`${quote(url)} is not an http(s) URL, which Composer posts installs to`, here)
-      return url
-    }),
+    notificationUrl: field(value, 'notification-url', where, checkNotificationUrl),
     includePath: field(value, 'include-path', where, strings) ?? [],
     phpExt: free('php-ext'),
     archive: field(value, 'archive', where, readArchive) ?? { name: undefined, exclude: [] },

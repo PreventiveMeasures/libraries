@@ -1,7 +1,6 @@
-// RubyGems' Gem::Version and Gem::Requirement, as RubyGems 3.5 reads and
-// compares them: a version as Bundler writes one, which versions are equal
-// and which come first, and whether a version meets a requirement. Numbers
-// are bigints, as Ruby's to_i reads a number of any size.
+// Gem::Version and Gem::Requirement, as RubyGems 3.5 reads and compares them:
+// a version as Bundler writes one, its order, and whether it meets a
+// requirement. Numbers are bigints, as Ruby's to_i reads one of any size.
 
 // Gem::Version::VERSION_PATTERN, less the `-` part: RubyGems writes `-` as
 // `.pre.`, and Bundler reads a `-` in a lockfile's version as the start of
