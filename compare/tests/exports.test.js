@@ -11,7 +11,7 @@ describe('entry points', () => {
     assert.deepEqual(await names('compare.js'), ['CompareError', 'compareTrees', 'formatPatch', 'hidesMixedWhitespace', 'layoutDir',
       'layoutPackageDirs', 'pairLines', 'proveTypeOnly', 'renameParts', 'rootLabel', 'treeLayout', 'wordRanges'])
     assert.deepEqual(await names('names.js'), ['renamedDiff', 'renamedDiffs'])
-    assert.deepEqual(await names('pretty.js'), ['format'])
+    assert.deepEqual(await names('pretty.js'), ['format', 'layoutBlankLines'])
     assert.deepEqual(await names('view.js'), ['hidesMixedWhitespace', 'layoutDir', 'pairLines', 'renameParts', 'rootLabel', 'wordRanges'])
   })
 

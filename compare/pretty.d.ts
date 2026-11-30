@@ -22,3 +22,13 @@
 // css-tree), it does not parse (`unformattable`) or would change more
 // (`pretty-mismatch`). Rejects only where the optional oxfmt peer is missing.
 export function format(text: string, extension: string): Promise<{ code: string } | { error: 'unsupported' | 'unformattable' | 'pretty-mismatch' }>
+
+// The lines of a copy `format()` made that are blank by its layout alone, numbered
+// from zero as a diff numbers them (a final newline ending the last line): blanks
+// alone on the line, outside a template (a template literal type's too), a string,
+// JSX text or a comment, which oxfmt keeps one of wherever the file it formatted
+// has one or more. A viewer may leave any of them out of what it draws, a diff
+// where two files differ in them alone say. Checked as a copy is: none where the
+// copy without them would read otherwise, nor for a kind of file `format()`
+// doesn't take (`unsupported`), or a copy that doesn't parse.
+export function layoutBlankLines(code: string, extension: string): Promise<number[]>

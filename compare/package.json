@@ -52,6 +52,7 @@
     "pretty.js",
     "view.d.ts",
     "view.js",
+    "src/blank-lines.js",
     "src/blocks.js",
     "src/changes.js",
     "src/chunks.js",

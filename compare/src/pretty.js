@@ -10,12 +10,12 @@ import { loadCssTree, loadFormatter } from './peers.js'
 // after its `{` (`objectWrap: 'preserve'`): two files alike but for that break print alike.
 const PRETTY_OPTIONS = { quoteProps: 'preserve', trailingComma: 'none', arrowParens: 'avoid', embeddedLanguageFormatting: 'off', objectWrap: 'collapse' }
 
-const SCRIPTS = new Set(['js', 'mjs', 'cjs', 'jsx', 'ts', 'mts', 'cts', 'tsx'])
+export const SCRIPTS = new Set(['js', 'mjs', 'cjs', 'jsx', 'ts', 'mts', 'cts', 'tsx'])
 const NUMBER = /(?<![\p{L}\p{N}_$])(?:0[box][\d_a-f]+n?|\d[\d_]*(?:\.[\d_]*)?(?:e[+-]?\d+)?n?)|(?<![\p{N}.])\.\d[\d_]*(?:e[+-]?\d+)?/giu
 const POSITION = new Set(['start', 'end', 'range', 'loc'])
 // JSON's strings, quoted either way or in backticks as its kin may have them, and its comments, compared
 // as written, split from the rest; one unclosed runs to its line's end, or the end.
-const LITERAL = /("(?:[^"\\\n]|\\(?:\r\n|[^]))*(?:"|(?=\n)|$)|'(?:[^'\\\n]|\\(?:\r\n|[^]))*(?:'|(?=\n)|$)|`(?:[^`\\]|\\[^])*(?:`|$)|\/\*[^]*?(?:\*\/|$)|\/\/.*)/u
+export const LITERAL = /("(?:[^"\\\n]|\\(?:\r\n|[^]))*(?:"|(?=\n)|$)|'(?:[^'\\\n]|\\(?:\r\n|[^]))*(?:'|(?=\n)|$)|`(?:[^`\\]|\\[^])*(?:`|$)|\/\*[^]*?(?:\*\/|$)|\/\/.*)/u
 
 // A number as the formatter spells it (`.50E+3` as `0.5e3`), but for what JSON may read as another
 // type: a point keeps a digit after it, a whole number its zero exponent (`1.0`, `1e0`).
@@ -48,7 +48,7 @@ const jsonForm = (text) => text.split(LITERAL).map((part, i) => (i % 2 ? (part.s
 
 const sameList = (a, b) => a.length === b.length && a.every((item, i) => item === b[i])
 
-function parsed(text, extension) {
+export function parsed(text, extension) {
   const lang = extension === 'tsx' ? 'tsx' : /^[cm]?ts$/u.test(extension) ? 'ts' : 'jsx'
   const sourceType = extension.startsWith('m') ? 'module' : extension.startsWith('c') ? 'commonjs' : 'unambiguous'
   const result = getOxc().parseSync(`file.${extension}`, text, { lang, sourceType, preserveParens: false })
@@ -152,7 +152,7 @@ function sameTree(a, b, reads) {
 }
 
 // Each node of a syntax tree given to `each`.
-function visit(program, each) {
+export function visit(program, each) {
   const work = [program]
   while (work.length > 0) {
     const node = work.pop()
