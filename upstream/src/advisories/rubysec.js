@@ -8,7 +8,7 @@ import { readJSON, readRecord, writeJSON, writeRecord } from '../cache.js'
 import { pool } from '../pool.js'
 import { compareVersions, readRange } from '../rubygems/version.js'
 import { objectId } from '../tree.js'
-import { advisoryUrl, detailsOf, isText, metrics, order } from './common.js'
+import { advisoryUrl, detailsOf, isId, isText, isUrl, metrics, order } from './common.js'
 
 // ruby-advisory-db: `gems/<gem>/<id>.yml`, what `bundler-audit` reads, and
 // `rubies/<engine>/<id>.yml`, what `ruby-audit` does.
@@ -19,7 +19,6 @@ const LISTING_TTL_MS = 90 * 60 * 1000
 const VERSION = 2
 const FILES_AT_ONCE = 8
 const FILE = /^(?<dir>gems|rubies)\/(?<name>[^/]+)\/(?<id>[\w.-]+)\.yml$/u
-const isId = matches(/^(?=.{1,128}$)[A-Z][\dA-Z]*(?:-[\dA-Za-z]+)+$/u)
 const isFile = (entry) => Array.isArray(entry) && entry.length === 4 && ['gems', 'rubies'].includes(entry[0]) && typeof entry[1] === 'string' && typeof entry[2] === 'string' && isSha(entry[3])
 const isDigest = (value) => value?.v === VERSION && isId(value.id) && isStrings(value.aliases) && isText(value.title) && isStrings(value.unaffected) && isStrings(value.patched)
 
@@ -85,7 +84,7 @@ function digest(dir, name, file, yaml) {
     aliases: [...new Set(all.filter(isId))].filter((other) => other !== id),
     title: title ?? id,
     ...(description && { description }),
-    ...(/^https?:$/u.test(URL.parse(url)?.protocol) && { url }),
+    ...(isUrl(url) && { url }),
     ...((v3 ?? v2) !== undefined && { cvss: v3 ?? v2 }),
     ...(severity && { severity }),
     unaffected,

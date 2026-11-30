@@ -2,7 +2,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 import { assertArgs, assertPackage, assertPackageName, isPlainObject, isSha, optional } from '../args.js'
-import { assertCache } from '../cache.js'
+import { assertCache, assertCacheOptions } from '../cache.js'
 import { verifiedDownload } from '../download.js'
 import { NPM_REGISTRY, decode } from '../http.js'
 import { contentPath, readNpmCached } from './cacache.js'
@@ -28,9 +28,6 @@ function localPaths(name, version, integrity) {
   return [...npm, join(homedir(), '.audit/cache/tgz', `${name.replace(/^@/u, '').replace('/', ':')}-${version}.tgz`)]
 }
 
-// verifyDist's and getTarball's options: `cache` alone.
-const assertOptions = (method, options) => assertArgs(method, options, { cache: optional(assertCache) })
-
 const own = (object, key) => (Object.hasOwn(object, key) ? object[key] : undefined)
 const stringOr = (value) => (typeof value === 'string' ? value : undefined)
 
@@ -53,11 +50,8 @@ function jsonOf(bytes, from) {
   }
 }
 
-// A version as npm's own cache keeps it, where it keeps its name's full
-// packument, as npm 10 and later fetch it, whose entry for the version
-// matches `given` (matchingDist): that entry is the version's document. An
-// abbreviated packument, as earlier npm fetches, has none of the rest
-// getMeta answers, and is passed over.
+// A version's document from the full packument npm 10 and later keep in their cache, where its entry for the
+// version matches `given` (matchingDist). The abbreviated one earlier npm fetches lacks the rest getMeta answers.
 async function npmCachedVersion(name, version, given) {
   const url = `${NPM_REGISTRY}/${name.replace('/', '%2f')}`
   for (const root of npmCacheDirs()) {
@@ -73,13 +67,9 @@ async function npmCachedVersion(name, version, given) {
 
 const countOr = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : undefined)
 
-// The version's document: with the `dist` the caller has, npm's own cache's
-// where it matches (npmCachedVersion), and neither `cache` nor the cache
-// set is read or written; else as getVersion has it. Beside its dist, the
-// document's gitHead where that is a full commit id, and its repository,
-// homepage and bugs, in the shapes a package.json gives them; and its
-// dist's unpackedSize where that is a count. Each but dist is left out
-// where there is none.
+// With a `dist` npm's own cache matches, its document (npmCachedVersion), no other cache read or written; else
+// getVersion's. Its dist, and where it has them, a full commit gitHead, repository, homepage and bugs in a
+// package.json's shapes, and a count for unpackedSize.
 export async function getMeta(name, version, options = {}) {
   assertPackage('getMeta', name, version)
   assertArgs('getMeta', options, { dist: null, cache: optional(assertCache) })
@@ -123,7 +113,7 @@ export async function getPublishTimes(name) {
 
 export async function verifyDist(name, version, dist, options = {}) {
   assertPackage('verifyDist', name, version)
-  assertOptions('verifyDist', options)
+  assertCacheOptions('verifyDist', options)
   await getVersion('verifyDist', name, version, checkedDist('verifyDist', name, version, dist), options.cache)
 }
 
@@ -132,7 +122,7 @@ export async function verifyDist(name, version, dist, options = {}) {
 // against anything a cache itself holds.
 export async function getTarball(name, version, dist, options = {}) {
   assertPackage('getTarball', name, version)
-  assertOptions('getTarball', options)
+  assertCacheOptions('getTarball', options)
   const { cache } = options
   const { tarball, integrity } = dist === undefined ? (await getVersion('getTarball', name, version, undefined, cache)).dist : checkedDist('getTarball', name, version, dist)
   return await verifiedDownload({ method: 'getTarball', dir: DIR, what: `${name}@${version}`, ext: 'tgz', algorithm: 'sha512', expected: integrity, local: localPaths(name, version, integrity), ours: true, cache, locate: () => tarball, options: withNpmToken(name, tarball) })

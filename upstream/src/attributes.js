@@ -1,9 +1,8 @@
 import { Buffer } from 'node:buffer'
 
-// Whether git writes a file out with CRLF, from the .gitattributes in its
-// tree alone, as `git archive` and a checkout with no config read them. Only
-// `*`, `*.ext`, name and path rules are read: any other rule that sets an
-// attribute line endings depend on refuses its file, and all below it.
+// Whether git writes a file out with CRLF, from its tree's .gitattributes alone, as `git archive` and a checkout
+// with no config read them. Only `*`, `*.ext`, name and path rules are read: any other that sets an attribute
+// line endings depend on refuses its file, and all below it.
 
 const RELEVANT = new Set(['text', 'crlf', 'eol', 'binary', 'ident', 'filter', 'working-tree-encoding'])
 const BINARY = [['diff', false], ['merge', false], ['text', false]]

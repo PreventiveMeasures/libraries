@@ -107,12 +107,8 @@ function commitIn(pack, sha, method) {
 // A sha1 alone: GitHub keeps no repository in sha256.
 const assertCommit = assertion('a full commit sha1', isSha1)
 
-// The id of the tree of the full commit `sha`, from the commit's own
-// object: fetched from github.com's git-upload-pack, as git fetches it, and
-// held to `sha`, so the tree is the commit's whatever GitHub's API says.
-// The API's token, where the client has one, is sent as git sends one, by
-// Basic. A redirect is not followed: one for a repository renamed or
-// transferred throws, as getRepo is the call that follows it.
+// The API's token, where the client has one, is sent as git sends one, by Basic. A redirect is not followed:
+// one for a repository renamed or transferred throws, as getRepo is the call that follows it.
 export async function getCommitTree(headers, options) {
   assertArgs('getCommitTree', options, { repo: assertRepo, sha: assertCommit })
   const { repo, sha } = options

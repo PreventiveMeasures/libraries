@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readdir } from 'node:fs/promises'
 import { delimiter, join, resolve } from 'node:path'
 
-import { assertGem, assertSha256, assertion, isSha256, matches, printable } from '../args.js'
+import { assertGem, assertSha256, assertion, isSha256, matches, optional, printable } from '../args.js'
 import { absolute, home } from '../cache.js'
 import { verifiedDownload } from '../download.js'
 import { RUBYGEMS, RUBYGEMS_INDEX, buildUrl, encodeSegment, request } from '../http.js'
@@ -89,7 +89,7 @@ export async function verifyChecksum(name, version, platform, checksum) {
 
 export async function getGem(name, version, platform, checksum) {
   const gem = gemOf('getGem', name, version, platform)
-  if (checksum !== undefined) assertChecksum('getGem', 'checksum', checksum)
+  optional(assertChecksum)('getGem', 'checksum', checksum)
   const expected = checksum === undefined ? await getChecksum('getGem', gem) : hexOf(checksum)
   const locate = () => buildUrl(RUBYGEMS, ['gems', encodeSegment(gem.file)])
   return await verifiedDownload({ method: 'getGem', dir: DIR, what: gem.what, ext: 'gem', algorithm: 'sha256', expected, local: await localPaths(gem.file), locate })

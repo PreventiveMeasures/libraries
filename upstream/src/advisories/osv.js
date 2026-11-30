@@ -9,7 +9,7 @@ import { chunks, pool } from '../pool.js'
 import { assertPypiName, assertPypiVersion, compareVersions as comparePypiVersions, isVersion as isPypiVersion, normalName, readRange as readPypiRange } from '../pypi/version.js'
 import { compareVersions as compareGemVersions, isVersion as isGemVersion, readRange as readGemRange } from '../rubygems/version.js'
 import { compareVersions as compareSemver, isExactVersion } from '../semver.js'
-import { advisoryUrl, detailsOf, inRange, isText, metrics, order } from './common.js'
+import { advisoryUrl, coveredBy, detailsOf, inRange, isCve, isId, isText, metrics, order } from './common.js'
 import { bySemver, withRepositories } from './github.js'
 import { boundGemRange, boundPypiRange } from './patched.js'
 import { packagistRows } from './packagist.js'
@@ -19,7 +19,6 @@ import { rubysecRows, sameIds } from './rubysec.js'
 const QUERY_URL = buildUrl(OSV_API, ['v1', 'querybatch'])
 const QUERIES_PER_REQUEST = 1000
 export const RECORDS_AT_ONCE = 8
-const isOsvId = matches(/^(?=.{1,128}$)[A-Z][\dA-Z]*(?:-[\dA-Za-z]+)+$/u)
 // An id that is only another's alias (PKSA-...) has no page of its own.
 const osvPage = (id) => `https://osv.dev/vulnerability/${id}`
 const INFORMATIONAL = new Set(['unmaintained', 'unsound', 'notice'])
@@ -28,7 +27,6 @@ const INFORMATIONAL = new Set(['unmaintained', 'unsound', 'notice'])
 const rank = (id) => (id.startsWith('RUSTSEC-') ? 0 : (isGhsa(id) ? 1 : 2))
 const first = (a, b) => rank(a.id) - rank(b.id) || order(a.id, b.id)
 const named = (a, b) => a.aliases.includes(b.id) || b.aliases.includes(a.id)
-const isCve = matches(/^CVE-\d{4}-\d{4,}$/u)
 // GitHub's advisory database, its records by whether GitHub reviewed them,
 // then the year and month each was published:
 // advisories/github-reviewed/2026/03/GHSA-37ch-88jc-xwx2/GHSA-37ch-88jc-xwx2.json.
@@ -71,10 +69,7 @@ export const GEM = {
   // `1.0` and `1.0.0` are equal, so are ordered by their text.
   compare: (a, b) => compareGemVersions(a, b) || order(a, b),
   bound: boundGemRange,
-  versionsIn: (asked, range) => {
-    const test = readGemRange(range)
-    return test === undefined ? [...asked] : asked.filter(test)
-  },
+  versionsIn: coveredBy(readGemRange),
   advisories: async (asked, options) => {
     const [osv, rubysec] = await Promise.all([osvRows(GEM, asked, options), options.github ? rubysecRows(options.github, asked, options) : []])
     return await withRepositories([...osv, ...sameIds(rubysec, osv)], asked, options, GEM)
@@ -107,7 +102,7 @@ async function osvNames(ecosystem, cache) {
   const age = isKept(kept) ? Date.now() - kept.at : Number.NaN
   if (!(age >= 0 && age <= NAMES_TTL_MS)) {
     const list = (await request(buildUrl(OSV_EXPORTS, [ecosystem, 'modified_id.csv']), { as: 'text' })).split('\n').filter(Boolean).map((line) => LISTED.exec(line)?.groups)
-    assert.ok(list.every((entry) => entry && isOsvId(entry.id)), `advisories: malformed list of OSV's ${ecosystem} records`)
+    assert.ok(list.every((entry) => entry && isId(entry.id)), `advisories: malformed list of OSV's ${ecosystem} records`)
     const changed = list.filter(({ id, modified }) => records[id]?.modified !== modified)
     const read = new Map((await pool(changed.map(({ id }) => id), RECORDS_AT_ONCE, getVuln)).map((record) => [record.id, namesIn(record, ecosystem)]))
     const fresh = Object.fromEntries(list.map(({ id, modified }) => [id, { modified, names: read.get(id) ?? records[id].names }]))
@@ -147,10 +142,7 @@ export const PYPI = {
   // `1.0` and `1.0.0` are equal, so are ordered by their text.
   compare: (a, b) => comparePypiVersions(a, b) || order(a, b),
   bound: boundPypiRange,
-  versionsIn: (asked, range) => {
-    const test = readPypiRange(range)
-    return test === undefined ? [...asked] : asked.filter(test)
-  },
+  versionsIn: coveredBy(readPypiRange),
   advisories: (asked, options) => osvAdvisories(PYPI, asked, options),
 }
 
@@ -162,7 +154,7 @@ async function idsOf(queries, what) {
     assert.ok(Array.isArray(answer?.results) && answer.results.length === chunk.length, 'advisories: expected one OSV result per query')
     for (const result of answer.results) {
       const vulns = result?.vulns ?? []
-      assert.ok(result && result.next_page_token === undefined && Array.isArray(vulns) && vulns.every((vuln) => isOsvId(vuln?.id)), `advisories: malformed OSV result for ${what(ids.length)}`)
+      assert.ok(result && result.next_page_token === undefined && Array.isArray(vulns) && vulns.every((vuln) => isId(vuln?.id)), `advisories: malformed OSV result for ${what(ids.length)}`)
       ids.push(vulns.map(({ id }) => id))
     }
   }
@@ -185,13 +177,11 @@ export async function getVuln(id) {
   assert.ok(record?.id === id, `advisories: OSV answered for ${show(record?.id)}, not ${id}`)
   assert.ok((record.aliases === undefined || isStrings(record.aliases)) && (record.summary === undefined || isText(record.summary))
     && (record.withdrawn === undefined || typeof record.withdrawn === 'string'), `advisories: malformed OSV record ${id}`)
-  return { ...record, aliases: (record.aliases ?? []).filter(isOsvId) }
+  return { ...record, aliases: (record.aliases ?? []).filter(isId) }
 }
 
-// The ids GitHub's own record of a GHSA names, as its advisory database
-// keeps it, where OSV's record of it says where that is (`published`,
-// `database_specific.github_reviewed`): kept by the record's `modified`;
-// undefined where GitHub has no such file.
+// The ids GitHub's own record of a GHSA names, found in its advisory database by OSV's `published` and
+// `database_specific.github_reviewed`, kept by OSV's `modified`; undefined where GitHub has no such file.
 async function aliasesOnGithub(record, cache) {
   const published = PUBLISHED.exec(record.published ?? '')?.groups
   if (!published || typeof record.modified !== 'string') return undefined
@@ -207,13 +197,9 @@ async function aliasesOnGithub(record, cache) {
   return aliases
 }
 
-// A GHSA's record as OSV tells it, its ids those of every record OSV joins
-// it with: another GHSA's among them, and that one's CVE, as
-// GHSA-37ch-88jc-xwx2 (CVE-2026-4867 on GitHub) has GHSA-9wv6-86v2-598j's
-// CVE-2024-45296. Where it names another GHSA, the GHSAs and CVEs GitHub's
-// own record of it doesn't name are those it is `related` to, not its
-// aliases; any other id (MAL-, PYSEC-...) stays one. As OSV tells it where
-// GitHub has no record of it.
+// OSV gives a GHSA the ids of every record it joins it with, as GHSA-37ch-88jc-xwx2 (CVE-2026-4867 on GitHub)
+// has GHSA-9wv6-86v2-598j's CVE-2024-45296. Where it names another GHSA, the GHSAs and CVEs GitHub's own record
+// doesn't name are `related`, not aliases; other ids (MAL-, PYSEC-...) stay. As OSV has it where GitHub has none.
 async function apart(record, cache) {
   if (!isGhsa(record.id) || !record.aliases.some((id) => isGhsa(id))) return record
   const own = await aliasesOnGithub(record, cache)
@@ -293,7 +279,7 @@ function rangeOf(ecosystem, entries, versions) {
 // An entry names a package as OSV spells it; a Python one in any spelling
 // PEP 503 normalizes alike, as it was asked.
 const NAME_KEYS = { __proto__: null, PyPI: normalName }
-const names = (ecosystem, name) => {
+export const isEntryOf = (ecosystem, name) => {
   const key = NAME_KEYS[ecosystem] ?? ((each) => each)
   return (entry) => entry?.package?.ecosystem === ecosystem && typeof entry.package.name === 'string' && key(entry.package.name) === key(name)
 }
@@ -303,7 +289,7 @@ export function toAdvisory(ecosystem, name, versions, record, details) {
   const ghsas = aliases.filter(isGhsa)
   const ghsa = isGhsa(record.id) ? record.id : (ghsas.length === 1 ? ghsas[0] : undefined)
   const vector = record.severity?.find?.((entry) => /^CVSS_V[34]$/u.test(entry?.type))?.score
-  const entries = Array.isArray(record.affected) ? record.affected.filter(names(ecosystem, name)) : []
+  const entries = Array.isArray(record.affected) ? record.affected.filter(isEntryOf(ecosystem, name)) : []
   const informational = entries[0]?.database_specific?.informational
   return {
     name,
@@ -322,10 +308,9 @@ export function toAdvisory(ecosystem, name, versions, record, details) {
   }
 }
 
-// OSV's batch query answers ids only, each record fetched after, a GHSA's
-// told apart from those OSV joins it with (apart) unless `githubAliases` is
-// false. Records of one advisory, naming each other as aliases, are one
-// group: each version is reported under its first, the rest its aliases.
+// OSV's batch query answers ids only, each record fetched after and told apart unless `githubAliases` is false.
+// Records of one advisory, naming each other as aliases, are one group: each version is reported under its
+// first, the rest its aliases.
 export async function osvRows({ osv }, asked, { details, cache, githubAliases = true }) {
   const list = [...asked].flatMap(([name, versions]) => versions.map((version) => ({ name, version })))
   const hits = new Map() // id -> name -> versions, in `list` order

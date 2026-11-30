@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 
-import { assertArgs, assertBoolean, assertRepo, assertion, isIterable, optional, sameName } from '../args.js'
+import { assertArgs, assertBoolean, assertOneOf, assertRepo, assertVersions, isIterable, optional, sameName } from '../args.js'
 import { assertCache } from '../cache.js'
 import { SEVERITIES, isMalware, order } from './common.js'
 import { GITHUB } from './actions.js'
@@ -11,8 +11,7 @@ import { RUBY } from './rubysec.js'
 
 const ECOSYSTEMS = { npm: NPM, cargo: CARGO, composer: COMPOSER, gem: GEM, ruby: RUBY, pypi: PYPI, swift: SWIFT, cocoapods: COCOAPODS, soldeer: SOLDEER, github: GITHUB }
 const byNumbers = new Intl.Collator('en', { numeric: true }).compare
-const assertEcosystem = assertion(`one of ${Object.keys(ECOSYSTEMS).join(', ')}`, (value) => typeof value === 'string' && Object.hasOwn(ECOSYSTEMS, value))
-const assertVersions = assertion('a non-empty array', (value) => Array.isArray(value) && value.length > 0)
+const assertEcosystem = assertOneOf(new Set(Object.keys(ECOSYSTEMS)))
 
 // Ecosystem -> name -> { versions, github?, internal? }, every package
 // checked first. A name is internal where any of its spellings is.

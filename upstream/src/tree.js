@@ -8,17 +8,9 @@ import { isSha1, matches } from './args.js'
 import { withAttributes, writtenWithCrlf } from './attributes.js'
 
 const MAX_UNPACKED_BYTES = 2 ** 30
-// Read by @preventive/archive, which holds a tarball to its checks -- each
-// header's checksum and fields, the padding and the end, pax records of
-// which none repeats, names and link targets that stay within it, no name
-// twice as another entry -- and past those to only what git writes:
-// anything else, a pax `size` or a mode of 0000, would be extracted as it
-// is not hashed. POSIX ustar headers, as under GNU's magic a reader that
-// knows none takes GNU's own bytes for a name's prefix, their numbers as
-// octal digits; no extended header but an entry's own pax one; type flags
-// and modes as stored. Modes are as
-// its umask, 002 or 022, leaves them: a file 0664 or 0644, 0775 or 0755
-// executable; a directory 0775 or 0755; a symlink 0777.
+// Past @preventive/archive's checks, only what git writes: anything else (a pax `size`, a mode 0000) would be
+// extracted as it is not hashed. POSIX ustar, as under GNU's magic a reader that knows none takes its bytes for a
+// name's prefix; octal numbers; no extended header but an entry's pax one; modes as a 002 or 022 umask leaves.
 const PAX_KEYS = new Set(['path', 'linkpath'])
 const MODES = { 0: [0o664, 0o644, 0o775, 0o755], 2: [0o777], 5: [0o775, 0o755] }
 // The extended headers git does not write, by the type a tar names them by.
@@ -69,12 +61,9 @@ async function holdsNothing(sha, listed) {
 
 const CHUNK = 64 * 1024
 
-// The id of the blob that `eol=crlf`, a CR written before each LF with
-// none, writes out as these bytes: theirs with each LF's CR taken out,
-// hashed a chunk at a time, the bytes only read. Null where no blob writes
-// them so: an LF with no CR before it, a CR before that CR, or no LF at
-// all. Most files are passed over at their first LF, a binary one with
-// none at once.
+// The id of the blob `eol=crlf` writes out as these bytes, each LF's CR taken out, hashed a chunk at a time. Null
+// where no blob writes them so: an LF with no CR before it, a CR before that CR, or no LF at all; most files are
+// passed over at their first LF.
 function crlfBlobId(written) {
   const first = written.indexOf(0x0a)
   if (first < 1 || written[first - 1] !== 0x0d) return null
@@ -98,13 +87,9 @@ function crlfBlobId(written) {
   return hash.update(chunk.subarray(0, at)).digest()
 }
 
-// Where a directory's id is not the one listed, its listing names what
-// `git archive` wrote otherwise, as a checkout writes it. A subtree with no
-// file in it, which only plumbing makes, it leaves out: one is put back
-// only once its own listings show it holds nothing. A file marked
-// `eol=crlf` it writes with CRLF where git has LF: one is hashed as the
-// blob listed, its bytes left as written, where that blob writes them and
-// the tree's .gitattributes have git write it so.
+// Where a directory's id is not the one listed, what `git archive` wrote otherwise: a subtree with no file in it,
+// which it leaves out, put back once its listings show it holds nothing; and a file it wrote with CRLF for
+// `eol=crlf`, hashed as the blob listed where that blob writes those bytes and .gitattributes say so.
 async function mend(dir, sha, listed, base = '', above = []) {
   const own = dir.get('.gitattributes')
   const attributes = withAttributes(above, base, own && (own.body ?? null))
@@ -149,18 +134,9 @@ function take(root, { storedName, storedLinkname, typeflag, storedMode, uid, gid
   dir.set(name, typeflag === '0' ? { mode: storedMode & 0o100 ? '100755' : '100644', id: objectId('blob', data), body: data } : { mode: '120000', id: objectId('blob', Buffer.from(storedLinkname)) })
 }
 
-// The id of the git tree a gzipped tarball holds, as `git archive` writes
-// one, under a single top directory: a file's mode is its exec bit, a
-// symlink's blob its target. What a tarball cannot show comes from `list`,
-// which answers a listing of a tree by its id, as GitHub's trees API does
-// ({ type, path, sha } entries), walked from `expected`: a submodule's
-// commit for an empty directory, and, where the id comes out otherwise, the
-// subtrees with nothing in them it leaves out and the blobs of the files it
-// wrote with CRLF for `eol=crlf`. The id is `expected` only if those are
-// right. Where there is no such tree, a reason, never an id. A symlink may
-// climb `symlinksAbove` levels above the tarball's root, none unless given,
-// as @preventive/archive lets it: a subtree's, linking to the tree's root
-// as a monorepo package's LICENSE does, as many as it is deep, less one.
+// The id of the git tree a gzipped tarball holds as `git archive` writes one, else a reason. What it can't show
+// (a submodule's commit, then mend's) comes from `list`, a tree's listing by id as GitHub's trees API answers it,
+// walked from `expected`. A symlink may climb `symlinksAbove` levels above the root, none unless given.
 export async function gitTreeOfTarball(gzipped, { expected, list, symlinksAbove = 0 } = {}) {
   let tar
   try {

@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { gunzip, gzip } from 'node:zlib'
 
-import { assertCacheName, assertDirectoryPath, assertion, isRepo } from './args.js'
+import { assertArgs, assertCacheName, assertDirectoryPath, assertion, isRepo, optional } from './args.js'
 import { MAX_BYTES, decode } from './http.js'
 import { pool } from './pool.js'
 
@@ -59,13 +59,9 @@ export function setCacheDir(dir = defaultCacheDir) {
   root = resolve(dir)
 }
 
-// URI-encoded, so a `/` or `..` in a key stays inside one file name, then
-// `@` kept and `/` written `+`, as pnpm names its store: `@babel+core@7.29.7`.
-// encodeURIComponent writes neither `@` nor `+` bare, so no two keys meet.
-// Where case is not told apart (macOS, Windows), JSONStream and jsonstream
-// would still meet, so a capital is written `!` and the letter, and a `!`
-// as `!!`. A Windows device name (`con.json` is the console) has its first
-// letter escaped, which encodeURIComponent never does.
+// URI-encoded, so a key is one file name, then `@` kept and `/` as `+`, as pnpm names its store
+// (`@babel+core@7.29.7`): encodeURIComponent writes neither bare. Where case is not told apart, a capital
+// is `!` and the letter, and `!` is `!!`; a Windows device name (`con.json`) has its first letter escaped.
 function cachePath(dir, key, base = root) {
   assert.ok(DIRS.has(dir) && key && typeof key === 'string', `Unexpected cache entry: ${dir}`)
   const name = encodeURIComponent(key.replace(/[!A-Z]/gu, (char) => `!${char.toLowerCase()}`)).replaceAll('%40', '@').replaceAll('%2F', '+')
@@ -140,6 +136,8 @@ export async function writeCacheJSON(dir, key, value, { compressed = false } = {
 // to keep what the call caches in place of the cache set; or false, for
 // the cache set to be read and nothing written. `cache` below is that.
 export const assertCache = assertion('false, or a store with read and write', (value) => value === false || (typeof value?.read === 'function' && typeof value?.write === 'function'))
+// Options of `cache` alone.
+export const assertCacheOptions = (method, options) => assertArgs(method, options, { cache: optional(assertCache) })
 
 // What is kept as `dir` and `name`: in a `cache` store, else in the cache
 // set, as `fromDisk` and `toDisk` read and write it.

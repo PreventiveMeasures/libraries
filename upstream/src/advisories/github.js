@@ -6,7 +6,7 @@ import { isGone } from '../github/client.js'
 import { HttpError, recover } from '../http.js'
 import { pool } from '../pool.js'
 import { compareVersions, readRange } from '../rubygems/version.js'
-import { advisoryUrl, covered, detailsOf, isText, mayBeInRange, metrics, order } from './common.js'
+import { advisoryUrl, covered, coveredBy, detailsOf, isText, mayBeInRange, metrics, npmRange, order } from './common.js'
 import { boundGemRange, boundSemverRange } from './patched.js'
 import { podRepos, soldeerRepos } from './repos.js'
 
@@ -79,9 +79,8 @@ async function listAdvisories(github, repo, cache) {
   return { repo: found.repo, advisories }
 }
 
-// GitHub's `>= 1.0.0, < 1.2.6` is npm's without the commas. One semver
-// can't read, or none, covers every version.
-export const bySemver = (covers) => (asked, range) => covered(asked, range.replaceAll(',', ' '), covers)
+// A range semver can't read, or none, covers every version.
+export const bySemver = (covers) => (asked, range) => covered(asked, npmRange(range), covers)
 
 function fromRepository(repo, name, advisory, range, versions, details) {
   return {
@@ -151,12 +150,6 @@ export const SOLDEER = {
 // Pod::Version is a Gem::Version, ordered without build metadata.
 const podRelease = (version) => version.split('+')[0]
 
-// A range Gem::Requirement can't read covers every version.
-function podsIn(versions, range) {
-  const test = readRange(range)
-  return test === undefined ? [...versions] : versions.filter((version) => test(podRelease(version)))
-}
-
 // No database has pods: the repository their podspec names is the only
 // source, every range counting.
 export const COCOAPODS = {
@@ -164,5 +157,5 @@ export const COCOAPODS = {
   assertName: assertPodName,
   assertVersion: assertPodVersion,
   compare: (a, b) => compareVersions(podRelease(a), podRelease(b)) || order(a, b),
-  advisories: async (asked, { github, known, details, cache }) => await repositoryAdvisories(github, asked, { repoOf: await reposOf(asked, known, podRepos, cache), versionsIn: podsIn, bound: boundGemRange, details, cache }),
+  advisories: async (asked, { github, known, details, cache }) => await repositoryAdvisories(github, asked, { repoOf: await reposOf(asked, known, podRepos, cache), versionsIn: coveredBy(readRange, podRelease), bound: boundGemRange, details, cache }),
 }

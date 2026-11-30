@@ -5,15 +5,13 @@ import { allows, normalize, parseConstraints } from '@preventive/lockfile/compos
 import { isGhsa, isStrings, matches, show } from '../args.js'
 import { PACKAGIST, request } from '../http.js'
 import { chunks } from '../pool.js'
-import { advisoryUrl, isText, metrics } from './common.js'
+import { advisoryUrl, isCve, isText, isUrl, metrics } from './common.js'
 
 // What `composer audit` reads. Its `/` is needed: without it, a 404.
 const ADVISORIES_URL = `${PACKAGIST}/api/security-advisories/`
 // POSTed, as a name can be 256 characters.
 const NAMES_PER_REQUEST = 100
 const isPksa = matches(/^PKSA(?:-[\da-z]{4}){3}$/u)
-const isCve = matches(/^CVE-\d{4}-\d{4,}$/u)
-const isUrl = (text) => /^https?:$/u.test(URL.parse(text)?.protocol)
 
 const isAdvisory = (advisory, name) => advisory && typeof advisory === 'object' && isPksa(advisory.advisoryId) && advisory.packageName === name
   && isText(advisory.title) && typeof advisory.affectedVersions === 'string'

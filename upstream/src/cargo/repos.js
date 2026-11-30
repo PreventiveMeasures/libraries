@@ -27,10 +27,9 @@ async function askCrates(method, names) {
   return found
 }
 
-// Name -> its GitHub repo, or null where crates.io has no such crate or it
-// names no GitHub repo, through the cache, or a `cache` store (readRecord):
-// only a repo found is kept, for a month. A failed request throws, or with
-// `soft` leaves its names out; `cachedOnly` asks nothing.
+// Name -> its GitHub repo, or null where crates.io has no such crate or it names none, through the cache or a
+// `cache` store (readRecord), which keep only a repo found, a month. A failed request throws, or with `soft`
+// leaves its names out; `cachedOnly` asks nothing.
 export async function lookUpCrateRepos(method, names, { soft = false, cachedOnly = false, cache } = {}) {
   const repos = await readRepos(DIR, names, cache)
   if (cachedOnly) return repos

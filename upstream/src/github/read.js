@@ -26,10 +26,8 @@ async function* pages(method, headers, pageUrl, maxPages = MAX_PAGES) {
   }
 }
 
-// A list GitHub pages by a cursor instead: the `after` of each page's
-// Link header `next` link, the one thing read off the link, so the next
-// page is asked of the list `pageUrl` names, wherever the link points. A
-// next link proves a page more.
+// A list GitHub pages by a cursor instead: only the `after` of each page's Link `next` is read, so the next page
+// is asked of the list `pageUrl` names, wherever the link points. A next link proves a page more.
 async function* cursorPages(method, headers, pageUrl, maxPages = MAX_PAGES) {
   const paging = { per_page: PER_PAGE }
   for (let page = 1; ; page++) {
@@ -58,10 +56,8 @@ async function listUserRepos(headers, options) {
 const REPO_BY_ID = /^https:\/\/api\.github\.com\/repositories\/([1-9]\d{0,14})$/u
 const REDIRECTS = new Set([301, 302, 307, 308])
 
-// With `followRedirect`, GitHub's redirect for a repository renamed or
-// transferred is followed, once, on its API alone, and the answer held to
-// the id it names rather than to the name asked; any other redirect, or a
-// second, is refused as without it.
+// With `followRedirect`, GitHub's redirect for a repository renamed or transferred is followed, once, on its API
+// alone, the answer held to the id it names, not the name asked; any other redirect, or a second, is refused.
 async function getRepo(headers, options) {
   assertArgs('getRepo', options, { repo: assertRepo, followRedirect: optional(assertBoolean) })
   const { repo, followRedirect } = options
@@ -104,27 +100,19 @@ async function getRepoTag(headers, options) {
   return { tag, oid: object.sha }
 }
 
-// GitHub lists each tag with the commit it names, an annotated one's too.
-async function listRepoTags(headers, options) {
-  assertArgs('listRepoTags', options, { repo: assertRepo, maxPages: optional(assertNumber) })
+// GitHub lists each tag with the commit it names, an annotated one's too,
+// and each branch with the commit at its head.
+const listRefs = (method, kind, list, isName) => async (headers, options) => {
+  assertArgs(method, options, { repo: assertRepo, maxPages: optional(assertNumber) })
   const { repo, maxPages } = options
-  const tags = await paginate('listRepoTags', headers, (paging) => repoApi(repo, ['tags'], paging), maxPages)
-  return tags.map((entry) => {
-    assert.ok(isTagName(entry?.name) && isSha(entry.commit?.sha), `listRepoTags: GitHub listed ${show(entry?.name)} in ${repo}, which is no tag name with a commit`)
-    return { tag: entry.name, oid: entry.commit.sha }
+  const refs = await paginate(method, headers, (paging) => repoApi(repo, [list], paging), maxPages)
+  return refs.map((entry) => {
+    assert.ok(isName(entry?.name) && isSha(entry.commit?.sha), `${method}: GitHub listed ${show(entry?.name)} in ${repo}, which is no ${kind} name with a commit`)
+    return { [kind]: entry.name, oid: entry.commit.sha }
   })
 }
-
-// GitHub lists each branch with the commit at its head.
-async function listRepoBranches(headers, options) {
-  assertArgs('listRepoBranches', options, { repo: assertRepo, maxPages: optional(assertNumber) })
-  const { repo, maxPages } = options
-  const branches = await paginate('listRepoBranches', headers, (paging) => repoApi(repo, ['branches'], paging), maxPages)
-  return branches.map((entry) => {
-    assert.ok(isRefName(entry?.name) && isSha(entry.commit?.sha), `listRepoBranches: GitHub listed ${show(entry?.name)} in ${repo}, which is no branch name with a commit`)
-    return { branch: entry.name, oid: entry.commit.sha }
-  })
-}
+const listRepoTags = listRefs('listRepoTags', 'tag', 'tags', isTagName)
+const listRepoBranches = listRefs('listRepoBranches', 'branch', 'branches', isRefName)
 
 const assertRevision = assertion('a full commit sha, or a branch or tag name', (value) => isSha(value) || isRefName(value))
 // What GitHub's compare says of the counts it gives with it.
@@ -136,14 +124,9 @@ const COMPARED = {
 }
 const isCount = (value) => Number.isSafeInteger(value) && value >= 0
 
-// How `head` stands to `base` in the repo, as GitHub's compare tells it:
-// `ahead` where `base` is in `head`'s history, `behind` the other way round,
-// `identical`, or `diverged`; with the commits each has that the other
-// hasn't, and their merge base. Refused unless the status agrees with those
-// counts, the merge base is `base` where `head` is ahead of it or the same,
-// and the base GitHub compared is `base` where that is a commit. GitHub
-// answers for a commit of any fork of the repo too: whether one is the
-// repo's own is whether a ref of the repo has it in its history.
+// How `head` stands to `base` as GitHub's compare tells it, refused unless its status, counts, merge base and
+// base agree. GitHub answers for a commit of any fork of the repo too: whether one is the repo's own is whether
+// a ref of the repo has it in its history.
 async function compareCommits(headers, options) {
   assertArgs('compareCommits', options, { repo: assertRepo, base: assertRevision, head: assertRevision })
   const { repo, base, head } = options
@@ -158,11 +141,9 @@ async function compareCommits(headers, options) {
   return { status, aheadBy, behindBy, mergeBase }
 }
 
-// GitHub's object for the path first: a directory, symlink or submodule is
-// refused rather than read as a file's text. Up to 1 MB the object holds
-// the content; past it, `encoding: none`, and the blob it names is read,
-// which a push to the ref since cannot change. Either way the bytes must
-// hash to that blob.
+// GitHub's object for the path first, so a directory, symlink or submodule is refused. Past 1 MB it holds no
+// content (`encoding: none`) and the blob it names is read, which a push to the ref since cannot change. Either
+// way the bytes must hash to that blob.
 async function getRepoFile(headers, options) {
   assertArgs('getRepoFile', options, { repo: assertRepo, path: assertPath, ref: optional(assertRef) })
   const { repo, path, ref } = options
@@ -178,13 +159,9 @@ async function getRepoFile(headers, options) {
   return decode(bytes, url)
 }
 
-// Follows the redirect to codeload.github.com. A tree id names its content,
-// so the bytes are held to it, downloaded or cached, and cached by it alone,
-// for good. What a tarball cannot show, a submodule's commit, a subtree
-// with nothing in it or the LF blob of a file marked `eol=crlf`, comes
-// from GitHub's listings of the trees, which the id checks as well: a
-// directory at a time, as a recursive listing of a large tree is cut short.
-// Its symlinks climb no more than `symlinksAbove` levels above its root.
+// Follows the redirect to codeload.github.com; held to the tree id, which names its content, and cached by it for
+// good. What a tarball cannot show (gitTreeOfTarball) comes from GitHub's listings of the trees, a directory at a
+// time, as a recursive listing of a large tree is cut short.
 async function treeTarball(method, headers, repo, tree, symlinksAbove) {
   const listings = new Map()
   const list = (sha) => {
@@ -243,12 +220,9 @@ async function listRepoDir(headers, options) {
   return await listTree('listRepoDir', headers, options.repo, tree)
 }
 
-// A tree and every tree under it in one listing, their entries by paths
-// from it, or null where GitHub cut it short, as it does past 100,000
-// entries or 7 MB. Each tree in it, the top one too, has to hash from the
-// entries listed in it, so none is left out, changed or added: an entry is
-// filed under the path before its last `/`, a tree's own with a `/` after
-// it, so `/x` or `a//x` is in no tree.
+// A tree and every tree under it in one listing, or null where GitHub cut it short (past 100,000 entries or 7 MB).
+// Each tree in it has to hash from its entries, so none is left out, changed or added: an entry is filed under the
+// path before its last `/`, a tree's own with a `/` after it, so `/x` or `a//x` is in no tree.
 async function listTreeDeep(method, headers, repo, tree) {
   const listing = await call(headers, repoApi(repo, ['git', 'trees', tree], { recursive: 1 }))
   if (listing?.truncated === true) return null
@@ -264,11 +238,9 @@ async function listTreeDeep(method, headers, repo, tree) {
   return entries
 }
 
-// Each file in `tree`, which is at `base` in the repo, by its path, its
-// name and its blob's id: from the tree's listing with every tree under
-// it, or, where GitHub cuts that short, from its own and then each
-// subtree's in turn, as GitHub advises for a large tree. A node_modules,
-// of packages installed, is not the repo's own.
+// Each file in `tree`, at `base` in the repo: from listTreeDeep, or where GitHub cuts that short, from its own
+// listing and each subtree's in turn, as GitHub advises for a large tree. A node_modules, of packages installed,
+// is not the repo's own.
 async function* filesIn(method, headers, repo, tree, base) {
   const deep = await listTreeDeep(method, headers, repo, tree)
   for (const { path, mode, type, sha } of deep ?? await listTree(method, headers, repo, tree)) {
@@ -281,11 +253,9 @@ async function* filesIn(method, headers, repo, tree, base) {
 
 const assertPaths = assertion('an array of paths inside a repository', (value) => Array.isArray(value) && value.every(isRepoPath))
 
-// Every entry of a commit's tree, by its path from the root, as
-// listTreeDeep lists it; where GitHub cuts that short, the tree's own
-// listing, then each tree in it the same way, only those `paths` are in
-// if given, `maxTrees` trees listed at most. Whether some were left
-// unlisted is `cut`.
+// Every entry of a commit's tree by its path, as listTreeDeep lists it; where GitHub cuts that short, the tree's
+// own listing, then each tree in it the same way, only those `paths` are in if given, `maxTrees` at most. Whether
+// some were left unlisted is `cut`.
 async function listRepoTree(headers, options) {
   assertArgs('listRepoTree', options, { repo: assertRepo, sha: assertSha, paths: optional(assertPaths), maxTrees: optional(assertNumber) })
   const { repo, sha, paths, maxTrees = MAX_TREES } = options

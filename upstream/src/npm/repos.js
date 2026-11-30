@@ -9,12 +9,9 @@ import { getDocument } from './registry.js'
 
 const DIR = 'npm/repos'
 const CONCURRENCY = 8
-// Stamped on each entry, and raised when getRepo would answer differently:
-// 2 is `repository` taking precedence over `bugs`; 3 the shorthand dropping
-// a `.git`, URLs read past whitespace, and `repository.directory`'s `\` read
-// as `/`; 4 a declared root answered as `''`, no directory declared left
-// out (unknown) rather than read as the root, and a declared directory's
-// empty and `.` parts dropped.
+// Stamped on each entry, raised when getRepo would answer differently: 2 `repository` before `bugs`; 3 a
+// shorthand's `.git` dropped, URLs read past whitespace, `repository.directory`'s `\` as `/`; 4 a declared root
+// as `''`, none declared left out, not read as the root, and a declared directory's empty and `.` parts dropped.
 const VERSION = 4
 
 // A slug a lookup gives: getRepo answers no repo ending in `.git`, the
@@ -33,11 +30,8 @@ export async function getGitHub(name) {
   return link
 }
 
-// An entry under another VERSION was resolved by other rules, and may
-// name a repo getRepo no longer would (a stale tracker's, or a shorthand's
-// with its `.git`, or the root where a package declared no directory): a
-// miss, as is one naming a repo or a directory no lookup gives. One without
-// `directory` is a package whose place in its repo is unknown.
+// An entry under another VERSION, resolved by other rules, is a miss, as is one naming a repo or a directory no
+// lookup gives. One without `directory` is a package whose place in its repo is unknown.
 export async function readPackageRepoCache(name) {
   assertPackageName('readPackageRepoCache', 'name', name)
   const entry = await readRecord(DIR, name)

@@ -14,11 +14,11 @@ import { githubRepoOfUrl } from '../remote.js'
 
 const PACKAGES_AT_ONCE = 8
 
-// Name -> its GitHub repo, or null for none; only one found is cached, a
-// month.
-async function cachedRepos(dir, names, fetchMissing, cache) {
+// Name -> its GitHub repo, or null for none, fetched where not kept; only
+// one found is kept, a month.
+async function cachedRepos(dir, names, fetch, cache) {
   const repos = await readRepos(dir, names, cache)
-  await addRepos(dir, repos, await fetchMissing(names.filter((name) => !repos.has(name))), cache)
+  await addRepos(dir, repos, await fetchEach(names.filter((name) => !repos.has(name)), fetch), cache)
   return repos
 }
 
@@ -103,9 +103,9 @@ async function npmRepo(name, version, cache) {
 }
 
 export const crateRepos = (names, { cache }) => lookUpCrateRepos('advisories', names, { cache })
-export const composerRepos = (names, { cache }) => cachedRepos('composer/repos', names, (missing) => fetchEach(missing, fetchComposerRepo), cache)
-export const gemRepos = (names, { cache }) => cachedRepos('rubygems/repos', names, (missing) => fetchEach(missing, fetchGemRepo), cache)
-export const pypiRepos = (names, { asked, cache }) => cachedRepos('pypi/repos', names, (missing) => fetchEach(missing, (name) => fetchPypiRepo(name, asked.get(name).at(-1))), cache)
-export const podRepos = (names, { asked, cache }) => cachedRepos('cocoapods/repos', names, (missing) => fetchEach(missing, (name) => fetchPodRepo(name, asked.get(name).at(-1))), cache)
+export const composerRepos = (names, { cache }) => cachedRepos('composer/repos', names, fetchComposerRepo, cache)
+export const gemRepos = (names, { cache }) => cachedRepos('rubygems/repos', names, fetchGemRepo, cache)
+export const pypiRepos = (names, { asked, cache }) => cachedRepos('pypi/repos', names, (name) => fetchPypiRepo(name, asked.get(name).at(-1)), cache)
+export const podRepos = (names, { asked, cache }) => cachedRepos('cocoapods/repos', names, (name) => fetchPodRepo(name, asked.get(name).at(-1)), cache)
 export const npmRepos = (names, { asked, cache }) => fetchEach(names, (name) => npmRepo(name, asked.get(name).at(-1), cache))
-export const soldeerRepos = (names, { cache }) => cachedRepos('soldeer/repos', names, (missing) => fetchEach(missing, fetchSoldeerRepo), cache)
+export const soldeerRepos = (names, { cache }) => cachedRepos('soldeer/repos', names, fetchSoldeerRepo, cache)

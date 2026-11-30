@@ -3,8 +3,8 @@ import { readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 
-import { assertArgs, assertCrate, assertCrateName, assertCrateVersion, assertSha256, assertion, isIterable, isStrings, optional, printable, show } from '../args.js'
-import { assertCache, readRecord, writeRecord } from '../cache.js'
+import { assertArgs, assertCrate, assertCrateName, assertCrateVersion, assertSha256, assertVersions, isIterable, isStrings, optional, printable, show } from '../args.js'
+import { assertCacheOptions, readRecord, writeRecord } from '../cache.js'
 import { verifiedDownload } from '../download.js'
 import { CRATES_INDEX, CRATES_STATIC, buildUrl, encodeSegment, isNotFound, recover, request } from '../http.js'
 import { pool } from '../pool.js'
@@ -56,7 +56,7 @@ export async function verifyChecksum(name, version, checksum) {
 
 export async function getCrate(name, version, checksum) {
   assertCrate('getCrate', name, version)
-  if (checksum !== undefined) assertSha256('getCrate', 'checksum', checksum)
+  optional(assertSha256)('getCrate', 'checksum', checksum)
   const expected = checksum ?? await getChecksum('getCrate', name, version)
   const locate = () => buildUrl(CRATES_STATIC, ['crates', name, `${name}-${encodeSegment(version)}.crate`])
   return await verifiedDownload({ method: 'getCrate', dir: DIR, what: `${name}@${version}`, ext: 'crate', algorithm: 'sha256', expected, local: await localPaths(name, version), locate })
@@ -77,10 +77,8 @@ async function indexVersions(name, cache) {
   return versions
 }
 
-const assertVersions = assertion('a non-empty array', (value) => Array.isArray(value) && value.length > 0)
-
 export async function yankedVersions(crates, options = {}) {
-  assertArgs('yankedVersions', options, { cache: optional(assertCache) })
+  assertCacheOptions('yankedVersions', options)
   assert.ok(isIterable(crates), 'yankedVersions: crates must be an iterable of { name, versions }')
   const asked = new Map()
   for (const crate of crates) {

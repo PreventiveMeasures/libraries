@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import { join, posix } from 'node:path'
 
-import { assertArgs, assertSha256, assertion, matches, optional } from './args.js'
-import { absolute, assertCache, cacheDirFor } from './cache.js'
+import { assertOneOf, assertSha256, assertion, matches } from './args.js'
+import { absolute, assertCacheOptions, cacheDirFor } from './cache.js'
 import { verifiedDownload } from './download.js'
 import { GITHUB_WEB, buildUrl } from './http.js'
 
@@ -13,9 +13,8 @@ const PLATFORMS = new Set(['darwin', 'linux', 'mas', 'win32'])
 const ARCHES = new Set(['arm64', 'armv7l', 'ia32', 'x64'])
 // No build metadata: the version is a URL segment and a file name.
 const assertElectronVersion = assertion('an Electron version', matches(/^(?=.{1,128}$)\d+\.\d+\.\d+(?:-[\dA-Za-z][\dA-Za-z.-]*)?$/u))
-const assertOneOf = (set, must) => assertion(must, (value) => set.has(value))
-const assertPlatform = assertOneOf(PLATFORMS, `one of ${[...PLATFORMS].join(', ')}`)
-const assertArch = assertOneOf(ARCHES, `one of ${[...ARCHES].join(', ')}`)
+const assertPlatform = assertOneOf(PLATFORMS)
+const assertArch = assertOneOf(ARCHES)
 
 // Where @electron/get keeps `url`: <root>/<sha256 of its directory's URL>/<file>,
 // the root install.js's electron_config_cache, else the platform's cache for electron.
@@ -34,7 +33,7 @@ export async function getElectronZip(version, platform, arch, checksum, options 
   assertPlatform(method, 'platform', platform)
   assertArch(method, 'arch', arch)
   assertSha256(method, 'checksum', checksum)
-  assertArgs(method, options, { cache: optional(assertCache) })
+  assertCacheOptions(method, options)
   const name = `electron-v${version}-${platform}-${arch}`
   const repo = version.includes('nightly') ? 'nightlies' : 'electron'
   const url = buildUrl(GITHUB_WEB, ['electron', repo, 'releases', 'download', `v${version}`, `${name}.zip`])

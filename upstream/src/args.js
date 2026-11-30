@@ -21,8 +21,7 @@ export const isRepoPath = (value) => isString(value, 4096) && value.split('/').e
 const BAD_REF = /^$|[ ~^:?*[\\]|\.\.|@\{|^\/|\/$|\/\/|(?:^|\/)\.|\.lock(?:\/|$)|\.$/u
 const isToken = matches(/^[!-~]+$/u)
 // npm's rules for existing names: capitals allowed (JSONStream), the
-// legacy `~'!()*` not.
-// npm's rule: an unscoped name starts with neither `.`, `_` nor `-`.
+// legacy `~'!()*` not, and an unscoped name starts with neither `.`, `_` nor `-`.
 const isPackageName = matches(/^(?=.{1,214}$)(?:@[\w.-]+\/[\w-]|[\dA-Za-z])[\w.-]*$/u)
 
 export function printable(text) {
@@ -70,6 +69,8 @@ export function assertNames(method, what, names, options, assertName) {
 export const assertBoolean = assertion('a boolean', (value) => typeof value === 'boolean')
 export const assertNumber = assertion('a positive integer', (value) => Number.isSafeInteger(value) && value > 0)
 export const assertLevels = assertion('a whole number of levels', (value) => Number.isSafeInteger(value) && value >= 0)
+export const assertVersions = assertion('a non-empty array', (value) => Array.isArray(value) && value.length > 0)
+export const assertOneOf = (values) => assertion(`one of ${[...values].join(', ')}`, (value) => values.has(value))
 export const assertLine = assertion('a non-empty single line', (value) => isString(value, 1024) && value.trim() !== '')
 // 65,536 is GitHub's own limit on a body.
 export const assertText = assertion('text with no control characters', (value) => isString(value, 65_536, '\t\n\r'))

@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict'
 
 import { isGhsa, isRepo, isStrings, matches, show } from '../args.js'
+import { readRecord, writeRecord } from '../cache.js'
+import { pool } from '../pool.js'
 import { intersects, satisfies, valid, validRange } from '../semver.js'
 
 export const order = (a, b) => (a > b) - (a < b)
+// An id as OSV and ruby-advisory-db write one.
+export const isId = matches(/^(?=.{1,128}$)[A-Z][\dA-Z]*(?:-[\dA-Za-z]+)+$/u)
+export const isCve = matches(/^CVE-\d{4}-\d{4,}$/u)
+export const isUrl = (text) => /^https?:$/u.test(URL.parse(text)?.protocol)
 
 // The repository's page for a GHSA where `repo` is given, else the database's.
 export function advisoryUrl(ghsa, repo) {
@@ -28,6 +34,16 @@ export const isOpenAbove = (range) => !range.includes('|') && inRange(HIGHEST, r
 // A range or version semver can't read covers every version: a missed
 // advisory is worse than a spare one.
 export const covered = (asked, range, covers = mayBeInRange) => (validRange(range, SEMVER) === null ? [...asked] : asked.filter((version) => covers(version, range)))
+
+// The same by an ecosystem's own readRange, undefined for a range it can't
+// read, each version tested as `of` reads it.
+export const coveredBy = (readRange, of = (version) => version) => (asked, range) => {
+  const test = readRange(range)
+  return test === undefined ? [...asked] : asked.filter((version) => test(of(version)))
+}
+
+// GitHub's `>= 1.0.0, < 1.2.6` is npm's without the commas.
+export const npmRange = (range) => range.replaceAll(',', ' ')
 
 export const isText = (value) => typeof value === 'string' && value.isWellFormed()
 
@@ -55,4 +71,19 @@ export function metrics({ severity, score, vector, cwe }) {
     ...(isCvssVector(vector) && { cvssVector: vector }),
     cwe: isStrings(cwe) ? cwe.filter(isCwe) : [],
   }
+}
+
+// Those of `asked` served to anyone (`serves`), which alone OSV is asked of.
+// Only public ones are kept, a month, as `key` spells them: one not public is
+// asked again each time, so one made public is asked of OSV at once.
+export async function publicOnly(asked, cache, { dir, atOnce, serves, key = (name) => name }) {
+  const names = [...asked.keys()]
+  const kept = await pool(names, atOnce, (name) => readRecord(dir, key(name), cache))
+  const serving = new Set(names.filter((name, i) => kept[i]?.public === true))
+  const missing = names.filter((name) => !serving.has(name))
+  const found = await pool(missing, atOnce, serves)
+  const added = missing.filter((name, i) => found[i])
+  await pool(added, atOnce, (name) => writeRecord(dir, key(name), { public: true }, cache))
+  for (const name of added) serving.add(name)
+  return new Map([...asked].filter(([name]) => serving.has(name)))
 }

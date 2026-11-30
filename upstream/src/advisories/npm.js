@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
 
 import { assertPackageName, assertPackageVersion, isGhsa, isStrings, show } from '../args.js'
-import { readRecord, writeRecord } from '../cache.js'
 import { NPM_REGISTRY, answersHead, buildUrl, isNotFound, recover, request } from '../http.js'
 import { chunks, pool } from '../pool.js'
 import { compareVersions } from '../semver.js'
-import { advisoryUrl, covered, detailsOf, isText, metrics } from './common.js'
+import { advisoryUrl, covered, detailsOf, isText, metrics, publicOnly } from './common.js'
 import { withRepositories } from './github.js'
 import { RECORDS_AT_ONCE, getVuln, osvRows } from './osv.js'
 import { npmRepos } from './repos.js'
@@ -101,23 +100,10 @@ async function servesAnyone(name) {
   }
 }
 
-// The name decides, not the version: npm takes down malicious versions but
-// keeps their name. Only public names are cached, a month.
-async function publicOnly(asked, cache) {
-  const names = [...asked.keys()]
-  const kept = await pool(names, NAMES_AT_ONCE, (name) => readRecord('npm/public', name, cache))
-  const serving = new Set(names.filter((name, i) => kept[i]?.public === true))
-  const missing = names.filter((name) => !serving.has(name))
-  const found = await pool(missing, NAMES_AT_ONCE, servesAnyone)
-  const added = missing.filter((name, i) => found[i])
-  await pool(added, NAMES_AT_ONCE, (name) => writeRecord('npm/public', name, { public: true }, cache))
-  for (const name of added) serving.add(name)
-  return new Map([...asked].filter(([name]) => serving.has(name)))
-}
-
-// No request to OSV names a private package.
+// No request to OSV names a private package. The name decides, not the
+// version: npm takes down malicious versions but keeps their name.
 async function osvOfPublic(asked, options) {
-  const told = await publicOnly(asked, options.cache)
+  const told = await publicOnly(asked, options.cache, { dir: 'npm/public', atOnce: NAMES_AT_ONCE, serves: servesAnyone })
   return told.size > 0 ? await osvRows({ osv: 'npm' }, told, options) : []
 }
 

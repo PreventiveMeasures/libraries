@@ -11,11 +11,9 @@ const DIR = 'npm/versions' // No expiry: the registry never takes a version twic
 // last character before `==` two bits, so only A, Q, g or w is canonical.
 const assertIntegrity = assertion('"sha512-" and a base64 sha512', matches(/^sha512-[\dA-Za-z+/]{85}[AQgw]==$/u))
 
-// `{ tarball, integrity }` and nothing else, the tarball exactly the
-// registry's own URL for that version. Each field is read once, and only
-// as the object's own, into a copy that is checked and used from then on:
-// the caller's object can change while a request is out, and a field on
-// its prototype is not one it has.
+// `{ tarball, integrity }` alone, the tarball the registry's own URL for the version. Each is read once, as the
+// object's own, into a copy checked and used from then on: the caller's object can change while a request is
+// out, and a field on its prototype is not one it has.
 export function checkedDist(method, name, version, dist) {
   assertArgs(method, dist, { tarball: null, integrity: null }, 'dist')
   const [tarball, integrity] = ['tarball', 'integrity'].map((key) => (Object.hasOwn(dist, key) ? dist[key] : undefined))
@@ -48,10 +46,8 @@ async function keepDocument(method, name, version, json, cache) {
   return json
 }
 
-// A version's document, kept (readJSON) or else fetched, for what is not
-// an integrity: a package's repo (advisories.js), as trusted as
-// setCacheDir's repo records are. Null where the registry does not have
-// that version: its 404 alone, never a failure of the cache's.
+// A version's document, kept or fetched, for what is not an integrity: a package's repo, as trusted as the
+// cache's repo records. Null where the registry does not have that version (its 404 alone, not a cache failure).
 export async function getVersionDocument(method, name, version, cache) {
   const kept = await readJSON(DIR, `${name}@${version}`, cache)
   if (isKeepable(method, name, version, kept)) return kept
@@ -68,11 +64,8 @@ export function matchingDist(method, name, version, json, given) {
   return dist.integrity === given.integrity && dist.tarball === given.tarball ? dist : undefined
 }
 
-// A version's document, and its dist checked. A kept document is read only
-// for a caller that already has a dist, `given`, and answers with no
-// request where it matches (matchingDist). Else, or without one, the
-// registry is asked, and its document, kept in place of any other, throws
-// where it does not.
+// A version's document and its checked dist: with `given`, a kept one that matches it (matchingDist), asking
+// nothing; else the registry's, kept in place of any other, which throws where it does not match `given`.
 export async function getVersion(method, name, version, given, cache) {
   if (given !== undefined) {
     const kept = await readJSON(DIR, `${name}@${version}`, cache)

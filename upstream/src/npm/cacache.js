@@ -4,12 +4,9 @@ import { join } from 'node:path'
 
 import { readRegularFile } from '../cache.js'
 
-// npm's cache, cacache as npm 5 and later keep it: a response by the URL
-// it answered, under the key `make-fetch-happen:request-cache:<url>`. The
-// index has a file for each key's sha256, of lines `<sha1>\t<entry>`, each
-// entry's sha1 of its own JSON: the last whole one for the key counts, and
-// one with no integrity is one deleted. The content is filed by its
-// sha512, and checked against it.
+// npm's cache, cacache as npm 5 and later keep it: a response under `make-fetch-happen:request-cache:<url>`, in an
+// index file by the key's sha256 of `<sha1 of entry>\t<entry>` lines, the last whole one counting and one with no
+// integrity a deletion; the content filed by its sha512, and checked against it.
 const KEY = 'make-fetch-happen:request-cache:'
 const digest = (algorithm, data, encoding) => createHash(algorithm).update(data).digest(encoding)
 const shard = (hex) => [hex.slice(0, 2), hex.slice(2, 4), hex.slice(4)]

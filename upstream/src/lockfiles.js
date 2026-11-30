@@ -1,8 +1,6 @@
-// Each tool that writes a lockfile, by the format of it: the names it
-// writes one under, and those of the project files it locks, each a name
-// as git has it, `cargo.lock` not Cargo's, or a pattern. A lockfile's
-// pattern names in a `locks` group the file beside it that it locks, where
-// no name of that file's own tells it is one.
+// Each tool that writes a lockfile, by its format: the names it writes one under and those of the project files
+// it locks, each a pattern or a name as git has it (`cargo.lock` is not Cargo's). A lockfile's pattern names in a
+// `locks` group the file beside it that it locks, where no name of that file's own tells it is one.
 export const FORMATS = {
   // pnpm-lock.<branch>.yaml with git-branch-lockfile; shrinkwrap.yaml before
   // pnpm 3. package.yaml and package.json5 in place of package.json, and
