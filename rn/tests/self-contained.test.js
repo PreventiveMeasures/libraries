@@ -15,6 +15,8 @@ const modules = [...new Set([...doors, ...['src', 'bin'].flatMap(filesOf)])]
 
 // A specifier after from/import/require; not a quoted 'import' or 'require'.
 const SPECIFIER_RE = /(?<!['"-])(?:\bfrom|\bimport|\brequire)\s*\(?\s*(?<quote>['"])(?<spec>[^'"\n]+)\k<quote>/gu
+// The usage examples in a .d.ts import the package by its own name, at one of its entry points.
+const isOwnEntry = (name, spec) => name.endsWith('.d.ts') && spec.startsWith(`${manifest.name}/`) && Object.hasOwn(manifest.exports, `./${spec.slice(manifest.name.length + 1)}`)
 
 describe('rn/ is self-contained', () => {
   it('has modules to check', () => assert.ok(modules.length >= 12, `found ${modules.length}`))
@@ -29,7 +31,7 @@ describe('rn/ is self-contained', () => {
       assert.ok(manifest.files.includes(name), `${name} is not in package.json files`)
       for (const { groups: { spec } } of readFileSync(new URL(name, PKG_DIR), 'utf8').matchAll(SPECIFIER_RE)) {
         if (spec.startsWith('node:')) assert.ok(isBuiltin(spec), `${name} imports ${spec}`)
-        else assert.ok(spec.startsWith('.') && new URL(spec, new URL(name, PKG_DIR)).href.startsWith(PKG_DIR.href), `${name} imports ${spec}`)
+        else if (!isOwnEntry(name, spec)) assert.ok(spec.startsWith('.') && new URL(spec, new URL(name, PKG_DIR)).href.startsWith(PKG_DIR.href), `${name} imports ${spec}`)
       }
     })
   }
