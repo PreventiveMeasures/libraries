@@ -221,8 +221,6 @@ export function fileAt(map, starts, offset) {
   return found < 0 || segments.sources[found] < 0 ? null : map.files[segments.sources[found]]
 }
 
-// The file of the first segment from `offset` on that names one `skip`
-// does not pass over.
 export function fileAfter(map, starts, offset, skip) {
   const segments = segmentsOf(map)
   const [first, column] = positionOf(starts, offset)

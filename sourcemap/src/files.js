@@ -18,7 +18,7 @@ const bareOf = (path) => path.replace(isUrl(path) ? /[#?].*$/su : /\?.*$/su, '')
 const nameOf = (path) => path.slice(path.lastIndexOf('/') + 1)
 
 // A URL as the URL Standard parses one: its scheme and host in one case, no
-// default port, its query and fragment as they are. null where it fails.
+// default port, its query and fragment as they are.
 const parsed = (url, base) => URL.parse(url, base)?.href ?? null
 
 // A URL as parsed; anything else by spelling alone, as node:path.posix
@@ -44,8 +44,6 @@ function normalize(path) {
   return base ? base.replace(/\/?$/u, '/') + out.join('/') : out.join('/') || '.'
 }
 
-// `relative` from the file `from`, a URL's as the URL Standard resolves it;
-// a `/`-led one from the root of `from`'s.
 function resolvePath(from, relative) {
   const root = rootOf(relative)
   if (isUrl(from) && !root.includes(':')) return parsed(relative, from) ?? normalize(`${from}/../${relative}`)
@@ -53,7 +51,6 @@ function resolvePath(from, relative) {
   return normalize(root ? relative : `${from}/../${relative}`)
 }
 
-// A URL's escapes decoded; a malformed one, `%zz`, kept as it is.
 function unescaped(text) {
   try {
     return decodeURIComponent(text)
@@ -126,8 +123,7 @@ export function packageOf(path) {
 // JavaScript parses the same under.
 const LANGUAGES = new Map([['js', 'jsx'], ['mjs', 'jsx'], ['cjs', 'jsx'], ['jsx', 'jsx'], ['es', 'jsx'], ['es6', 'jsx'], ['ts', 'ts'], ['mts', 'ts'], ['cts', 'ts'], ['tsx', 'tsx'], ['json', 'json']])
 
-// By the extension, a bundler's `?query` after it aside, and a URL's
-// `#fragment`; a file named with none, a bin script, as JavaScript.
+// A file named with no extension is a bin script.
 export function languageOf(path) {
   const name = nameOf(bareOf(path))
   if (/^[\w-]+$/u.test(name)) return 'jsx'
@@ -136,12 +132,11 @@ export function languageOf(path) {
 
 // A map holds no package.json, tsconfig or resolver settings, so a file is
 // found by the names a resolver would try for it, and a package's entry by
-// where packages keep it: no `exports`, and no aliases.
+// where packages keep it.
 
 const EXTENSIONS = ['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.mts', '.cts', '.json']
 // React Native's platforms: for each extension in turn, Metro tries the bundle's own, then `.native`, then the plain
-// file, and never another platform's. A map's is the one its files' names show more of than any other; one showing
-// none, or two as much, tries `.native` first. A browser or Node build a package ships comes after the plain file.
+// file, and never another platform's.
 const RN_PLATFORMS = ['.ios', '.android', '.web']
 
 // A platform's mark right before the extension, as Metro reads one:
@@ -154,8 +149,6 @@ function platformsOf(files) {
 }
 // TypeScript's sources, imported by the names they compile to.
 const OUTPUT_NAMES = new Map([['.js', ['.ts', '.tsx']], ['.jsx', ['.tsx']], ['.mjs', ['.mts']], ['.cjs', ['.cts']]])
-// Where a package keeps the entry its package.json, which no map carries,
-// names.
 const ENTRY_NAMES = ['index', 'main', 'browser', 'node']
 const ENTRY_DIRS = ['', 'src/', 'lib/', 'dist/', 'build/']
 // What a package publishes compiled out of src/, or out of its root.
@@ -169,7 +162,6 @@ function* candidates(base, platforms) {
   for (const stem of base.endsWith('/') ? [`${base}index`] : [base, `${base}/index`]) {
     for (const extension of EXTENSIONS) for (const platform of platforms) yield stem + platform + extension
   }
-  // `./a.js` as a platform's own: ./a.browser.js.
   if (written) for (const platform of platforms.filter(Boolean)) yield base.slice(0, -written.length) + platform + written
 }
 
@@ -186,9 +178,8 @@ function* sourcePaths(subpath) {
   }
 }
 
-// Each package's directories by name: copies of different versions can lie
-// in several. `found`: what each path a specifier named resolved to, as
-// many files name the same.
+// Copies of a package's different versions can lie in several directories.
+// `found` caches find(), as many files name the same path.
 export function indexFiles(files) {
   const byPath = new Map()
   const roots = new Map()
@@ -242,8 +233,6 @@ function bareTarget(specifier) {
 
 export const externalEdge = (from, kind, specifier) => ({ from, to: null, kind, specifier, ...(specifier !== null && bareTarget(specifier)) })
 
-// Edges kept once per file they lead from and `key`; `link`'s, between two
-// files, by the file it leads to.
 export function edgeList() {
   const edges = []
   const seen = new Map()
@@ -259,8 +248,6 @@ export function edgeList() {
   return { edges, add, link }
 }
 
-// A package's entry, where no index file at its root is: index, main,
-// browser or node, at its root or in a build directory; else its one file.
 function entryOf(index, root) {
   for (const name of ENTRY_NAMES) {
     for (const dir of ENTRY_DIRS) {

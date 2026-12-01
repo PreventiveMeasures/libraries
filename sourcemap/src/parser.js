@@ -42,8 +42,6 @@ function literalSpecifier(node) {
   return null
 }
 
-// `callees`: functions taking a module's name, as require does:
-// `internalBinding('crypto')`.
 export function specifierOf(node, callees = new Set()) {
   switch (node.type) {
     case 'ImportDeclaration':

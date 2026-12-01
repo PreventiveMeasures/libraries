@@ -18,8 +18,8 @@ export const isWebpackOwn = (file) => /^(?:webpack\/|external )/u.test(inWebpack
 const isFunction = (node) => node?.type === 'FunctionExpression' || node?.type === 'ArrowFunctionExpression'
 const idOf = (node) => (node?.type === 'Literal' && ['number', 'string'].includes(typeof node.value) ? String(node.value) : undefined)
 
-// A table of nothing but factories: an object by id (webpack 5, and 4 by
-// path), or an array by index (webpack 4); none for any other node.
+// An object by id (webpack 5, and 4 by path), or an array by index
+// (webpack 4), of nothing but factories.
 function tableOf(node) {
   if (node.type === 'ObjectExpression' && node.properties.length > 0 && node.properties.every((p) => isFunction(p.value) && idOf(p.key) !== undefined)) {
     return node.properties.map((property) => [idOf(property.key), property.value])
@@ -32,9 +32,9 @@ function tableOf(node) {
 
 const isLookup = (callee) => callee.type === 'MemberExpression' && (callee.computed || (callee.property.name === 'call' && callee.object.computed))
 
-// One walk: the tables outside any module (a table in one is the module's own), every call with the factory it is in,
-// and `__webpack_require__` by any name a minifier gave it: the function that passes itself to a factory it looks up,
-// `table[id](..., itself)` or, in webpack 4, `table[id].call(..., itself)`.
+// A table inside a module is the module's own. `__webpack_require__`, by any name a minifier gave it, is the
+// function that passes itself to a factory it looks up: `table[id](..., itself)` or, in webpack 4,
+// `table[id].call(..., itself)`.
 function read(program) {
   const ids = new Map()
   const factories = new Map()
@@ -64,7 +64,6 @@ export function webpackEdges(program, map, starts) {
   const { ids, factories, calls, requires } = read(program)
   const files = new Map([...ids].map(([id, factory]) => [id, fileWithin(map, starts, factory.body.start, factory.body.end)]))
   const { edges, add } = edgeList()
-  // `to` a module's file, or webpack's stand-in for an external.
   const link = (from, to) => {
     const external = externalOf(to)
     if (!from || !to || to === from || isWebpackOwn(from) || (isWebpackOwn(to) && !external)) return

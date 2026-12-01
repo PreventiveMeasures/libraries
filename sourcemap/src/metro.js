@@ -61,7 +61,6 @@ function fillGaps(list, map) {
   }
 }
 
-// Null for a bundle with no line that starts a Metro module.
 function fromBundle(code, map) {
   const begins = [...code.matchAll(START)].map((match) => match.index)
   if (begins.length === 0) return null
@@ -88,10 +87,6 @@ function fromBundle(code, map) {
   return edges
 }
 
-// A Metro map with no bundle still says most of what the bundle would: its files come in module order, Metro's
-// depth-first walk from the entry, each one's source names its imports, and Babel's helpers and JSX runtime show in
-// the names Metro mapped. Not what a transform adds or drops unseen: React Native's codegen, an inlined Platform.OS.
-
 const isScript = (file) => file.path !== null && !['json', null].includes(languageOf(file.path))
 const isAsset = (file) => file.path !== null && languageOf(file.path) === null
 
@@ -108,8 +103,7 @@ function helpersOf(name) {
 
 const HELPER_MODULES = { jsxRuntime: 'react/jsx-runtime', jsxDevRuntime: 'react/jsx-dev-runtime' }
 
-// Each file's helper modules, by the names its segments carry; not one a
-// prebuilt file declares for itself.
+// Not one a prebuilt file declares for itself.
 function helperRequests(map) {
   const { sources, names, nameList } = segmentsOf(map)
   const helpers = new Map()
@@ -130,9 +124,9 @@ function helperRequests(map) {
   return helpers
 }
 
-// Each request's target. Where no index file is, a package's entry is the first of its files, in the walk's order,
-// that no request names outright: lodash, reached after lodash/debounce and the files that one requires. So a request
-// is resolved first with no entry guessed, and again with one only where that found no file.
+// Where no index file is, a package's entry is the first of its files, in the walk's order, that no request names
+// outright: lodash, reached after lodash/debounce and the files that one requires. So a request is resolved first with
+// no entry guessed, and again with one only where that found no file.
 function resolverFor(requests, index) {
   const first = new Map()
   for (const [from, specifiers] of requests) {
@@ -179,8 +173,7 @@ function fromMap(map) {
   return edges
 }
 
-// Metro's edges, from its bundle, or from its map alone where there is no
-// `code`; null for neither's.
+// Null for a map or bundle not Metro's.
 export const metroEdges = (map, code) => (code == null ? fromMap(map) : fromBundle(code, map))
 
 export function bundleEdges(map, code) {

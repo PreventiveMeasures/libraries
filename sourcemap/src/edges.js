@@ -5,7 +5,6 @@ import { forEachChild, parse, specifierOf, specifiersOf } from './parser.js'
 import { scanSpecifiers } from './scan.js'
 import { isWebpack, isWebpackOwn, webpackEdges } from './webpack.js'
 
-// A file oxc does not parse, Flow mostly, is read by the scanner instead.
 export function importEdges(map, { callees = [] } = {}) {
   const index = indexFiles(map.files)
   const named = new Set(callees)
@@ -58,7 +57,6 @@ function patternNames(pattern, out = []) {
 // Types say nothing about what runs.
 const TYPES = new Set(['TSTypeAnnotation', 'TSTypeParameterDeclaration', 'TSTypeParameterInstantiation', 'TSInterfaceDeclaration', 'TSTypeAliasDeclaration', 'TSDeclareFunction'])
 
-// Made in the declaring pass, found in the other.
 function scopeFor(node, parent, isFunction, pass) {
   if (!pass.declaring) return pass.scopes.get(node)
   const scope = { parent, names: new Map() }
@@ -67,7 +65,6 @@ function scopeFor(node, parent, isFunction, pass) {
   return scope
 }
 
-// `imported`: the module of an import binding.
 function declare(scope, pass, identifiers, imported) {
   if (!pass.declaring) return
   for (const id of identifiers) {
@@ -103,9 +100,8 @@ function visitClass(node, scope, pass) {
   visit(node.body, inner, pass)
 }
 
-// A module the generated code names, or computes, which the bundler left to
-// the runtime; but a require() of a `require` the bundle declares is the
-// bundle's own.
+// A require() of a `require` the bundle declares is the bundle's own, not
+// left to the runtime.
 function external(node, scope, pass) {
   if (pass.declaring) return
   const named = specifierOf(node)
@@ -116,7 +112,6 @@ function external(node, scope, pass) {
 // Their keys are names, but where computed.
 const KEYED = new Set(['Property', 'MethodDefinition', 'PropertyDefinition', 'AccessorProperty'])
 
-// A name in one file for a declaration in another; a global is no file's.
 function reference(node, scope, pass) {
   if (pass.declaring || pass.declared.has(node)) return
   const binding = lookup(scope, node.name)
@@ -203,8 +198,7 @@ function visit(node, scope, pass) {
 }
 
 // A scope-hoisted bundle (esbuild, rollup) drops the imports and leaves one scope where every module's names
-// meet: code from one file naming a declaration from another is that file using the other. Code in a file of
-// `skip` is no file's.
+// meet: code from one file naming a declaration from another is that file using the other.
 function referenceEdges(program, map, starts, skip) {
   const at = (node) => {
     const file = fileAt(map, starts, node.start)
@@ -229,7 +223,6 @@ export function bundleEdges(map, code) {
   const { program, error } = parse(code, 'jsx')
   if (!program) throw new Error(`bundleEdges: the bundle does not parse: ${error}`)
   const starts = lineStarts(code)
-  // webpack's runtime, and its stand-ins for externals, are no files.
   const references = referenceEdges(program, map, starts, new Set(map.files.filter(isWebpackOwn)))
   return { edges: isWebpack(map) ? [...webpackEdges(program, map, starts), ...references] : references }
 }

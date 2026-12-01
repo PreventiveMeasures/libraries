@@ -59,7 +59,6 @@ function cooked(raw) {
   })
 }
 
-// A string's value, or null for one cut off by its line.
 function quoted(text, at) {
   const quote = text[at]
   let i = at + 1
@@ -84,7 +83,6 @@ function regexEnd(text, at) {
   return WORD.test(text) ? WORD.lastIndex : i + 1
 }
 
-// Through a template's text to its end, or into a `${`, pushed on `braces`.
 function templateEnd(text, at, braces) {
   for (let i = at; i < text.length; i++) {
     if (text[i] === '\\') i++
@@ -170,7 +168,6 @@ function onlyTypes(tokens, open) {
   return any
 }
 
-// The string after the statement's `from`, before its end.
 function fromOf(tokens, at) {
   for (let j = at; j < tokens.length; j++) {
     const { value } = tokens[j]
@@ -180,8 +177,6 @@ function fromOf(tokens, at) {
   return null
 }
 
-// What `import` or `export` at `k` requests, as importEdges' kinds; null
-// for none, or for one that requests only types.
 function declared(tokens, k) {
   const [keyword, next, after] = [tokens[k].value, tokens[k + 1], tokens[k + 2]]
   const kind = keyword === 'import' ? 'import' : 'export-from'
@@ -194,15 +189,14 @@ function declared(tokens, k) {
   return specifier === null ? null : { kind, specifier }
 }
 
-// What a call's first argument names, as the parser reads it: its string,
-// or null for one computed; undefined for a call with none.
+// Null for a computed argument, as the parser reads it; undefined for a
+// call with none.
 function argumentOf(tokens, k) {
   const [argument, after] = [tokens[k + 2], tokens[k + 3]]
   if (argument?.value === ')') return undefined
   return isString(argument) && [')', ','].includes(after?.value) ? argument.value : null
 }
 
-// `callees`: functions taking a module's name, as require does.
 export function scanSpecifiers(text, callees = new Set()) {
   const tokens = lex(text)
   const found = []
