@@ -9,7 +9,6 @@ import { inside } from './dev-bundler.js'
 
 const RECURSIVE = process.platform === 'darwin' || process.platform === 'win32'
 
-// The directories of `files`, and those above them up to `projectRoot`.
 function dirsOf(projectRoot, files) {
   const found = new Set([projectRoot])
   for (const file of files) {
@@ -21,8 +20,7 @@ function dirsOf(projectRoot, files) {
   return found
 }
 
-// Calls `onChange(path, event)` on each relevant change, `event` fs.watch()'s ('change' of a file's contents,
-// 'rename' of one added, removed or renamed); update(files) sets the files builds read.
+// `event` is fs.watch()'s: 'change' of a file's contents, 'rename' of one added, removed or renamed.
 export function createWatcher(projectRoot, onChange, { watch = fsWatch, recursive = RECURSIVE, onError = () => {} } = {}) {
   const watchers = new Map()
   let read = new Set()

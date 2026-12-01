@@ -1,5 +1,5 @@
 // Source map `mappings`, indexed by line as Metro's LineIndexedMappings does: one pass notes where each line
-// starts and the state its segments start from, and a lookup decodes only its line. Also joins maps of pieces.
+// starts and the state its segments start from, and a lookup decodes only its line.
 
 import { memo } from './fingerprint.js'
 
@@ -9,8 +9,7 @@ for (let i = 0; i < BASE64.length; i++) DIGITS[BASE64.codePointAt(i)] = i
 const COMMA = 44
 const SEMICOLON = 59
 
-// Reads the segment at `from` into `fields`, their number as fields.count (0 at a separator); returns the
-// offset of the separator after it, or the end.
+// Fills `fields`, their number as fields.count (0 at a separator).
 function readSegment(mappings, from, fields) {
   let at = from
   let count = 0
@@ -40,8 +39,8 @@ const advance = (state, fields) => {
   for (let i = 0; i < 3; i++) state[i] += fields[i + 1]
 }
 
-// One pass over `mappings`: where each line starts and the source, line and column it starts from; the
-// state where it ends, its name too; and its first segment with a source, and its first with a name.
+// `states`: the source, line and column each line starts from, three a line; `end`: the state where it ends,
+// its name too.
 function scan(mappings) {
   const fields = [0, 0, 0, 0, 0]
   const end = [0, 0, 0, 0]
@@ -68,8 +67,7 @@ function scan(mappings) {
   return { starts, states, end, first, named }
 }
 
-// originalPositionFor(line1, column0) gives the source index, 1-based line and 0-based column that the
-// segment at or before the position on its line maps to, or null.
+// By the segment at or before the position on its line.
 export function indexMappings(mappings) {
   const { starts, states } = scan(mappings)
   const fields = [0, 0, 0, 0, 0]
@@ -106,14 +104,13 @@ const vlq = (value) => {
   return out
 }
 
-// A map made ready to follow others: where its first segment with a source and its first with a name are,
-// whose fields concatMaps() rewrites relative to the map before, and the state where it ends.
+// concatMaps() rewrites the fields of its first segment with a source and its first with a name relative to
+// the map before.
 export function pieceOf({ sources, sourcesContent, names, mappings }) {
   const { starts, end, first, named } = scan(mappings)
   return { sources, sourcesContent: sourcesContent ?? sources.map(() => null), names: names ?? [], mappings, first, named, end: first === null ? null : end, lines: starts.length }
 }
 
-// A piece's segment, its fields from where the map before left them.
 function rebased(piece, segment, { sourceAt, nameAt, source, line, column, name }) {
   const fields = [...segment.fields]
   if (segment.start === piece.first.start) [fields[1], fields[2], fields[3]] = [sourceAt + fields[1] - source, fields[2] - line, fields[3] - column]
@@ -121,9 +118,7 @@ function rebased(piece, segment, { sourceAt, nameAt, source, line, column, name 
   return fields.map(vlq).join('')
 }
 
-// Pieces of code, each on lines of its own, as one map's mappings: each piece of a map (`piece` not null,
-// of a segment) given to `each`, in order. `pieces`: [{ lines, piece }], `lines` the piece's line count and
-// `piece` pieceOf() its map, or null.
+// `pieces`: [{ lines, piece }], each on lines of its own, `piece` pieceOf() its map, or null.
 function mappingsOf(pieces, each) {
   const out = []
   // Where the last segment with a source, and the last with a name, left the fields; and how many sources
@@ -137,7 +132,6 @@ function mappingsOf(pieces, each) {
       continue
     }
     each(piece)
-    // Its first segment with a source, and its first with a name (that one or a later one), rebased.
     const { mappings, first, named } = piece
     const from = { sourceAt, nameAt, source, line, column, name }
     let text = mappings.slice(0, first.start) + rebased(piece, first, from)
@@ -153,7 +147,6 @@ function mappingsOf(pieces, each) {
   return out.join(';')
 }
 
-// Pieces of code, each on lines of its own, as one map (mappingsOf()'s pieces).
 export function concatMaps(pieces) {
   const sources = []
   const sourcesContent = []
@@ -166,13 +159,12 @@ export function concatMaps(pieces) {
   return { version: 3, sources, sourcesContent, names, mappings }
 }
 
-// A piece's sources, sourcesContent and names, each as JSON, but its brackets: once of each piece, which
-// a module's build keeps while its source is the same.
+// Memoized by piece, which a module's build keeps while its source is the same.
 const FRAGMENTS = new WeakMap()
 const fragmentsOf = (piece) => memo(FRAGMENTS, piece, () => [piece.sources, piece.sourcesContent, piece.names].map((each) => JSON.stringify(each).slice(1, -1)))
 
-// JSON.stringify(concatMaps(pieces)), the same, of each piece's sources (each source's whole content among
-// them) as JSON once (fragmentsOf()): a dev bundle's, of the modules a build before had, not anew.
+// JSON.stringify(concatMaps(pieces)), each piece's sources (their whole content among them) stringified once:
+// a dev bundle's, of the modules a build before had, not anew.
 export function concatMapsJson(pieces) {
   const lists = [[], [], []]
   const mappings = mappingsOf(pieces, (piece) => {

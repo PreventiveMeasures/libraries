@@ -34,7 +34,6 @@ const ASSET_TYPES = new Map(Object.entries({
 
 // Metro's error JSON, which the app shows: in its red screen for a bundle, in LogBox from /hot.
 export async function bundlingError(esbuild, errors, projectRoot) {
-  // Strip bundle()'s namespace (metro-polyfill:, ...) off a path.
   const at = (location) => ({ filename: resolve(projectRoot, location.file.replace(NAMESPACED, '')), lineNumber: location.line })
   const located = errors.find(({ location }) => location)
   const message = (await esbuild.formatMessages(errors, { kind: 'error', color: false })).join('').trim()
@@ -48,30 +47,24 @@ export async function bundlingError(esbuild, errors, projectRoot) {
 
 const bundleKey = ({ entryFile, platform, dev, minify }) => [entryFile, platform, dev, minify].join('\0')
 
-// The bundle a URL names; null if none, or if its path doesn't decode.
 const bundleOfUrl = (url) => {
   const parsed = URL.parse(url)
   return parsed === null ? null : attempt(() => bundleRequest(parsed))
 }
 
-// Answers with `body`, a string or bytes; a HEAD request gets none.
 const reply = (response, status, body, headers = {}) => {
   response.writeHead(status, { 'Content-Type': 'text/plain; charset=UTF-8', ...headers, 'Content-Length': Buffer.byteLength(body) })
   response.end(response.req.method === 'HEAD' ? undefined : body)
 }
 const replyJson = (response, status, value) => reply(response, status, JSON.stringify(value), JSON_TYPE)
 
-// Returns { server, broadcast, hotError, hotUpdate, mount, network, close }; `network` is network.js's
-// inspector for DevTools' Network panel; close() stops taking requests and ends each connection, each
-// app told the server is going away. `watchFolders` are the Metro config's, project root first.
+// `watchFolders` are the Metro config's, project root first.
 export function createDevServer({ projectRoot, watchFolders = [projectRoot], esbuild, devBundler, gate, log = () => {}, clientLogs = true, style }) {
   const sources = sourceRoutes(projectRoot, watchFolders)
-  // With `clientLogs`, each app's console is logged (terminal.js), its labels styled by `style`: by one client
-  // log, and so one group state, for all apps, as in Metro.
+  // One client log, and so one group state, for all apps, as in Metro.
   const hot = createHot(clientLogs ? createClientLog(log, style) : () => {})
   const network = createNetworkInspector()
   const rootHeader = new URL(`file:///${projectRoot}`).pathname.slice(1)
-  // dev-middleware's { middleware, websocketEndpoints }, once mounted.
   let mounted = { middleware: (request, response, next) => next(), websocketEndpoints: {} }
   const { broadcast, connect: messageConnect } = createMessages()
   const sockets = {
@@ -127,7 +120,6 @@ export function createDevServer({ projectRoot, watchFolders = [projectRoot], esb
     })
   })
   const connections = serverConnections(server)
-  // A WebSocket the gate lets through: ours, else an endpoint's, else none.
   server.on('upgrade', (request, socket, head) => {
     socket.on('error', () => {})
     const pathname = URL.parse(request.url, 'http://localhost')?.pathname
@@ -200,9 +192,9 @@ async function serveBundle(request, response, bundle, { devBundler, esbuild, pro
   return send(200, `${outcome.js}//# sourceMappingURL=${bundle.sourceMapUrl}\n//# sourceURL=${bundle.sourceUrl}\n`, JS)
 }
 
-// GET /assets/<path>@<scale>x.<type>?platform= as Metro answers it (Server._processSingleAssetRequest),
-// but only for assets of bundles it built: the scale asked for, else the next up, else the largest; and
-// byte ranges, as AVPlayer asks. `rawPath` keeps its `..` segments, as assetData's httpServerLocation does.
+// GET /assets/<path>@<scale>x.<type>?platform= as Metro answers it (Server._processSingleAssetRequest), but
+// only for assets of bundles it built, and with byte ranges, as AVPlayer asks. `rawPath` keeps its `..`
+// segments, as assetData's httpServerLocation does.
 function serveAsset(request, response, rawPath, platform, devBundler) {
   const missing = () => reply(response, 404, 'rn-serve: no such asset in a bundle served\n')
   const rel = attempt(() => decodeURIComponent(rawPath.slice('/assets/'.length)))
@@ -232,8 +224,6 @@ function serveAsset(request, response, rawPath, platform, devBundler) {
   return reply(response, 206, bytes.subarray(start, end + 1), { ...headers, 'Content-Range': `bytes ${start}-${end}/${size}` })
 }
 
-// The apps of /message: connect(client), and broadcast(method), which sends `method` (reload, devMenu)
-// to each app and returns how many.
 function createMessages() {
   const clients = new Set()
   return {
@@ -249,8 +239,7 @@ function createMessages() {
   }
 }
 
-// Fast Refresh over /hot, as Metro's HmrServer: each HMRClient, with the bundles it registered
-// (bundle key -> the URL it named it by).
+// As Metro's HmrServer. Each HMRClient's bundles: bundle key -> the URL it named it by.
 function createHot(clientLog) {
   const clients = new Map()
   const sendAll = (client, messages) => {
@@ -282,7 +271,6 @@ function createHot(clientLog) {
     }
     return { onMessage, onClose: () => clients.delete(client) }
   }
-  // To each app of a bundle among `requests`, and to each that registered none.
   const error = (body, requests) => {
     const text = JSON.stringify({ type: 'error', body })
     const failed = new Set(requests.map(bundleKey))
@@ -290,8 +278,7 @@ function createHot(clientLog) {
       if (bundles.size === 0 || bundles.keys().some((key) => failed.has(key))) client.send(text)
     }
   }
-  // Sends each app of the bundle what changed; with `recovered`, even if nothing did, since an app
-  // shows a build error until an update. Returns how many apps it went to.
+  // With `recovered`, even where nothing changed, as an app shows a build error until an update.
   const update = (request, before, after, { recovered } = {}) => {
     const key = bundleKey(request)
     let sent = 0

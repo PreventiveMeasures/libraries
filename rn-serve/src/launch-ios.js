@@ -1,13 +1,12 @@
-// Launches a prebuilt .app on an iOS simulator, as `react-native run-ios --no-packager --simulator NAME
-// --binary-path APP` does, but with no Xcode project. The simulator's window is Simulator.app or, from
-// Xcode 27, DeviceHub.app, whichever the selected Xcode has.
+// As `react-native run-ios --no-packager --simulator NAME --binary-path APP` does, but with no Xcode project.
+// The simulator's window is Simulator.app or, from Xcode 27, DeviceHub.app, whichever the selected Xcode has.
 
 import { existsSync } from 'node:fs'
 import { basename, join } from 'node:path'
 
 import { exec } from './launch-android.js'
 
-// The iOS simulators of `xcrun simctl list devices available --json`, newest runtime first.
+// `json`: `xcrun simctl list devices available --json`'s.
 export function simulatorsOf(json) {
   const simulators = Object.entries(JSON.parse(json).devices ?? {}).flatMap(([runtime, devices]) => {
     const version = /\.SimRuntime\.iOS-(\d+(?:-\d+)*)$/u.exec(runtime)?.[1].replaceAll('-', '.')
@@ -18,9 +17,7 @@ export function simulatorsOf(json) {
   return simulators.toSorted((a, b) => b.version.localeCompare(a.version, 'en', { numeric: true }))
 }
 
-// The simulator `wanted` names by UDID, name, or as run-ios takes it, name and version ("iPhone 17 (26.0)"),
-// preferring a booted one, then the newest runtime's. With no `wanted`: the booted one, else the last booted,
-// else the first iPhone. Throws if there's none.
+// `wanted`: a UDID, a name, or as run-ios takes it, name and version ("iPhone 17 (26.0)").
 export function chooseSimulator(simulators, wanted = null) {
   if (wanted === null) {
     const found = simulators.find(({ state }) => state === 'Booted')
@@ -40,7 +37,7 @@ export function chooseSimulator(simulators, wanted = null) {
   return found
 }
 
-// A value of the app's Info.plist, or null. Strings need format `raw`: plutil's `json` refuses non-collections.
+// Strings need format `raw`: plutil's `json` refuses non-collections.
 async function infoOf(run, appPath, key, format) {
   try {
     const out = await run('plutil', ['-extract', key, format, '-o', '-', join(appPath, 'Info.plist')])
@@ -50,9 +47,7 @@ async function infoOf(run, appPath, key, format) {
   }
 }
 
-// Installs and launches `appPath` on the simulator `simulator` names, pointing it at the dev server `location`
-// (host:port) by an RCT_jsLocation argument: RCTBundleURLProvider reads it from user defaults, for this launch only.
-// Rejects if a step fails, except opening the window, which is only logged.
+// RCTBundleURLProvider reads the RCT_jsLocation argument (host:port) from user defaults, for this launch only.
 export async function launchIos({ appPath, simulator: wanted = null, location, log = () => {}, run = exec, exists = existsSync }) {
   const bundleId = await infoOf(run, appPath, 'CFBundleIdentifier', 'raw')
   if (bundleId === null) throw new Error(`${appPath} has no CFBundleIdentifier in its Info.plist: it is no app`)

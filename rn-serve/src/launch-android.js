@@ -1,6 +1,5 @@
-// Launches a prebuilt APK on Android devices and emulators, as `react-native run-android --no-packager --binary-path
-// APK` (or --mode VARIANT) does, but with no Gradle build. With no device online, the emulator of the first AVD, or
-// the one named, is started and waited for, as run-android starts one.
+// As `react-native run-android --no-packager --binary-path APK` (or --mode VARIANT) does, but with no Gradle build.
+// With no device online, an emulator is started, as run-android starts one.
 
 import { execFile, spawn } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -9,7 +8,6 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 import { attempt } from './fingerprint.js'
 
-// Resolves to stdout; rejects with the command line and its stderr.
 export const exec = (file, args) => new Promise((done, failed) => {
   execFile(file, args, { encoding: 'utf8' }, (error, stdout, stderr) => (error === null ? done(stdout) : failed(new Error(`${[file, ...args].join(' ')}: ${stderr.trim() || error.message}`))))
 })
@@ -23,32 +21,26 @@ const startDetached = (file, args) => {
 
 const sdkHome = (env) => env.ANDROID_HOME || env.ANDROID_SDK_ROOT || null
 
-// The SDK's tool at `path` (platform-tools/adb, emulator/emulator) in ANDROID_HOME, else
-// ANDROID_SDK_ROOT, else on PATH, as run-android finds it.
+// As run-android finds it.
 export const sdkTool = (path, env = process.env) => (sdkHome(env) === null ? basename(path) : join(sdkHome(env), path))
 
-// The devices of `adb devices`: [{ serial, state }], state `device` where online.
+// `adb devices`' output; state `device` is online.
 export const devicesOf = (text) => [...text.matchAll(/^(\S+)\t(\S+)\s*$/gmu)].map(([, serial, state]) => ({ serial, state }))
 
-// Gradle's output-metadata.json in `dir`, of the APKs it built there, or null.
 function metadataOf(dir) {
   const metadata = attempt(() => JSON.parse(readFileSync(join(dir, 'output-metadata.json'), 'utf8')))
   return Array.isArray(metadata?.elements) ? metadata : null
 }
 
-// The application ID of the APK at `apkPath`, as the output-metadata.json Gradle wrote beside it has it, or null.
 export function applicationIdOf(apkPath) {
   const metadata = metadataOf(dirname(apkPath))
   const listed = metadata?.elements.some(({ outputFile }) => outputFile === basename(apkPath))
   return listed && typeof metadata.applicationId === 'string' ? metadata.applicationId : null
 }
 
-// The APK Gradle built of `variant` ("debug", "freeDebug", as debuggableVariants names it) for the project's
-// android/app, by the output-metadata.json of its outputs: { apkPath, applicationId }. Throws where it built
-// none, or one per ABI alone, of which --binary-path names the one to install.
+// `variant` as debuggableVariants names it ("debug", "freeDebug").
 export function variantApk(projectRoot, variant) {
   const outputs = join(projectRoot, 'android', 'app', 'build', 'outputs', 'apk')
-  // None where not built.
   const names = attempt(() => readdirSync(outputs, { recursive: true }).filter((name) => basename(name) === 'output-metadata.json')) ?? []
   for (const name of names) {
     const dir = dirname(join(outputs, name))
@@ -62,9 +54,7 @@ export function variantApk(projectRoot, variant) {
   throw new Error(`no APK of the variant ${variant} in android/app/build/outputs/apk: build one (cd android && ./gradlew ${task}), or give one by --binary-path`)
 }
 
-// The package of the APK, by the newest aapt2 of the SDK's build-tools, where no output-metadata.json gives it.
 async function packageOf(run, apkPath, env) {
-  // No ANDROID_HOME, or no build-tools: aapt2 on PATH, if there.
   const [newest] = attempt(() => readdirSync(join(sdkHome(env), 'build-tools')).toSorted((a, b) => b.localeCompare(a, 'en', { numeric: true }))) ?? []
   const aapt2 = newest === undefined ? 'aapt2' : join(sdkHome(env), 'build-tools', newest, 'aapt2')
   const found = await run(aapt2, ['dump', 'packagename', apkPath]).then((out) => out.trim(), () => '')
@@ -72,7 +62,6 @@ async function packageOf(run, apkPath, env) {
   return found
 }
 
-// Calls get() each `interval` ms till it gives other than null, which it resolves to; rejects past `timeout` ms.
 async function poll(get, { interval, timeout, what }) {
   for (const end = Date.now() + timeout; ; await sleep(interval)) {
     const value = await get()
@@ -81,9 +70,7 @@ async function poll(get, { interval, timeout, what }) {
   }
 }
 
-// The serials to launch on: the one `wanted` names by serial or by its AVD's name, else each online, as
-// run-android installs on each. With none, an emulator started, of the AVD wanted, else the first, and
-// waited for till adb has it online.
+// Each online, as run-android installs on each, unless `wanted` (a serial or an AVD's name) names one.
 async function devicesFor({ run, adb, emulator, start, wanted, log, interval, timeouts }) {
   const online = async () => devicesOf(await run(adb, ['devices'])).filter(({ state }) => state === 'device').map(({ serial }) => serial)
   const avdOf = async (serial) => (serial.startsWith('emulator-') ? (await run(adb, ['-s', serial, 'emu', 'avd', 'name']).catch(() => '')).split('\n')[0].trim() : '')
@@ -108,9 +95,8 @@ async function devicesFor({ run, adb, emulator, start, wanted, log, interval, ti
 
 const MAIN = ['-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER']
 
-// Installs and launches `apkPath` on each device of devicesFor(), once booted (install needs its package service, up
-// after adb has it online), with `port` reversed as run-android does: the app reaches the dev server at localhost, or
-// 10.0.2.2 on an emulator. It starts the launcher activity Android resolves, of `applicationId` else the APK's package.
+// Once booted, as install needs the package service, up after adb has the device online. `port` is reversed as
+// run-android does: the app reaches the dev server at localhost, or 10.0.2.2 on an emulator.
 export async function launchAndroid({ apkPath, applicationId = null, device = null, port, log = () => {}, env = process.env, run = exec, start = startDetached, interval = 1000, timeouts = { online: 60_000, booted: 180_000 } }) {
   const adb = sdkTool('platform-tools/adb', env)
   const id = applicationId ?? (await packageOf(run, apkPath, env))

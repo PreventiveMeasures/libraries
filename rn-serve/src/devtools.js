@@ -1,6 +1,5 @@
-// Opens React Native DevTools for each app as it connects (--devtools), as `j` does: once its
-// runtime lists a debuggable page, unless DevTools are already connected to that device (one left
-// open across a relaunch, which dev-middleware reconnects). Once per device connection.
+// Opens React Native DevTools as `j` does, unless DevTools are already connected to the device (one left open
+// across a relaunch, which dev-middleware reconnects).
 
 import { attempt } from './fingerprint.js'
 
@@ -8,13 +7,12 @@ import { attempt } from './fingerprint.js'
 // else one whose title names React, from which dev-middleware's Device makes its own page.
 const debuggable = (page) => page?.capabilities?.nativePageReloads === true || (typeof page?.title === 'string' && page.title.includes('React'))
 
-// The device an inspector socket's URL names; null if none (dev-middleware numbers it then).
+// Null where the URL names none: dev-middleware numbers it then.
 const deviceOf = (request) => URL.parse(request.url, 'http://localhost')?.searchParams.get('device') || null
 
-// Listeners for each `ws` socket of dev-middleware's /inspector/device and /inspector/debug.
-// `open(device)` opens DevTools for the device (null: the app that connected last).
+// For each `ws` socket of dev-middleware's /inspector/device and /inspector/debug. open(null) is for the app
+// that connected last.
 export function createDevToolsOpener(open) {
-  // The device of each DevTools connected.
   const debuggers = []
   return {
     debuggerConnected(socket, request) {

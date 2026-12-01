@@ -4,7 +4,6 @@
 const TRUE = new Set(['true', '1'])
 const PLATFORMS = new Set(['ios', 'android', 'windows', 'web'])
 const MARKER = '//&'
-// A URL's path, query and hash.
 const PARTS = /^([^#?]*)(?:\?([^#]*))?(#.*)?$/su
 
 // JSC drops the query of a script's URL, so Metro's sourceURL moves it into the path.
@@ -21,9 +20,8 @@ export function toNormalUrl(url) {
   return `${path.slice(0, at)}?${[path.slice(at + MARKER.length), query].filter(Boolean).join('&')}${hash}`
 }
 
-// What `url` (a request's, with its origin) asks for, or null if no bundle or source map; throws a
-// URIError if its path doesn't decode. `dev` defaults on, `minify` off; `shallow` is the module alone,
-// as an update's URLs ask; `sourcePaths` is Metro's SourcePathsMode ('url-server', else 'absolute').
+// Throws a URIError where the path doesn't decode. `shallow` is the module alone, as an update's URLs ask;
+// `sourcePaths`, Metro's SourcePathsMode.
 export function bundleRequest(url) {
   const { origin, pathname: requestPath, searchParams, search, hash } = url
   const pathname = searchParams.get('bundleEntry') || requestPath

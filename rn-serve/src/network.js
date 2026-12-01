@@ -145,7 +145,6 @@ function deviceMessage(hub, session, message) {
   return true
 }
 
-// A reporter's message: its hello with its id, then each request's events.
 function reported(hub, reporter, text) {
   const message = attempt(() => JSON.parse(text))
   if (!isObject(message)) return
@@ -185,7 +184,6 @@ function gone(hub, reporter) {
   }
 }
 
-// A reporter's event as CDP's, or null if the message is malformed; a request's initiator is in `scripts`.
 const EVENTS = {
   request: (requestId, { url, method, headers, postData, hasPostData, time, wallTime, stack }, scripts = new Map()) => {
     if (typeof url !== 'string' || typeof method !== 'string' || !isTime(time) || !isTime(wallTime)) return null
@@ -201,7 +199,7 @@ const EVENTS = {
   failed: (requestId, { time, error, canceled }) => (isTime(time) ? { method: 'Network.loadingFailed', params: { requestId, timestamp: time, type: TYPE, errorText: typeof error === 'string' ? error : '', canceled: canceled === true } } : null),
 }
 
-// The Initiator of a request from its stack (React Native's parseErrorStack() frames), in the runtime's parsed scripts.
+// `stack`: React Native's parseErrorStack() frames.
 function initiatorOf(stack, scripts) {
   if (!Array.isArray(stack)) return { type: 'other' }
   const callFrames = stack.slice(0, MAX_FRAMES).filter((frame) => isObject(frame) && typeof frame.file === 'string' && Number.isSafeInteger(frame.lineNumber) && frame.lineNumber > 0).map(({ methodName, file, lineNumber, column }) => ({
@@ -214,7 +212,6 @@ function initiatorOf(stack, scripts) {
   return callFrames.some(({ scriptId }) => scriptId !== '') ? { type: 'script', stack: { callFrames } } : { type: 'other' }
 }
 
-// Response bodies assembled from in-order chunks (`at` is the offset), dropping the oldest past `max` characters.
 function createBodies(max) {
   const kept = new Map()
   let size = 0

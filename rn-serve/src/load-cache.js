@@ -11,31 +11,25 @@ import { fileURLToPath } from 'node:url'
 import { configKeyOf, digest, envOf, fileDigest, fingerprintOf, memo, signatureOf, withDependencies } from './fingerprint.js'
 import { createPack, pause, readEntry, touch, writeEntry } from './load-pack.js'
 
-// @preventive/rn's src/, of the modules rn-serve imports of it (its exports).
 const RN = '@preventive/rn/src/'
 const RN_SRC = dirname(fileURLToPath(import.meta.resolve(`${RN}bundle.js`)))
-// The modules whose code shapes the cached output: rn's loadFile() and Babel's worker, dev module builds, this file.
 const CHAIN = [join(RN_SRC, 'load.js'), join(RN_SRC, 'babel-worker.js'), join(import.meta.dirname, 'modules.js'), join(import.meta.dirname, 'load-cache.js')]
 const IMPORTED = new RegExp(String.raw`^(?:import|export)\b[^'"]*['"]((?:\.{1,2}/|${RN})[^'"]+)['"]`, 'gmu')
 
-// The CHAIN modules and every module of rn-serve's or rn's they import, transitively, as those shape the
-// output too (worklets.js's Reanimated gate shapes Babel's, for one).
+// Transitively, as those shape the output too (worklets.js's Reanimated gate shapes Babel's, for one).
 export function ownModules() {
   const paths = new Set(CHAIN)
   for (const path of paths) for (const [, specifier] of readFileSync(path, 'utf8').matchAll(IMPORTED)) paths.add(specifier.startsWith(RN) ? join(RN_SRC, specifier.slice(RN.length)) : join(dirname(path), specifier))
   return [...paths].toSorted()
 }
 
-// The cache in `dir`: (target) => its store, plus settled() for pending pack writes. Keys are salted
-// with rn-serve's and rn's code, esbuild's version and flow-remove-types'; a target's fingerprint is kept with its
-// stats, so a later run reuses it without starting a worker for it.
+// A target's fingerprint is kept with its stats, so a later run reuses it without starting a worker for it.
 export function createLoadCache(dir, { esbuild, flow = null }) {
   const salt = digest(JSON.stringify([ownModules().map(fileDigest), esbuild.version, flow === null ? null : withDependencies([flow]).map((path) => [path, fileDigest(path)])]))
   // Other salts' entries are never read again: load-prune.js removes them once unused.
   const entries = join(dir, 'entries', salt)
   touch(entries)
-  // Per target, asked for at its first use: its key prefix and the modules its fingerprint covers
-  // (null without one), and its pack, named by the prefix, so a config change starts a new pack.
+  // A target's pack is named by its key prefix, so a config change starts a new pack.
   const targets = new Map()
   const targetOf = (babel) =>
     memo(targets, babel, () => {
@@ -53,7 +47,6 @@ export function createLoadCache(dir, { esbuild, flow = null }) {
   return Object.assign(storeFor, { settled: () => writes })
 }
 
-// The kept fingerprint if its stats or its digest still match, else a new one from the workers; null if none.
 async function fingerprintFor(babel, entries) {
   const key = digest(JSON.stringify(['fingerprint', babel.workerOptions, envOf(babel.workerOptions.processEnv)]))
   const kept = readEntry(entries, key)
@@ -71,15 +64,12 @@ async function fingerprintFor(babel, entries) {
 }
 
 const hashOf = (head, parts, text) => createHash('sha256').update(`${head}\0${JSON.stringify(parts)}\0`).update(text).digest('hex')
-// Each target's key of a file's Babel config (fingerprint.js's configKeyOf()), made at its first use.
 const CONFIG_KEYS = new WeakMap()
 const configKeysOf = (babel) => memo(CONFIG_KEYS, babel, () => configKeyOf(babel.core(), babel.configOptions, createRequire(import.meta.url).cache))
 const newTally = () => ({ hits: 0, misses: 0, memory: 0, unkept: {}, ms: 0 })
 
-// A target's store: its keys, its pack, and a tally per build.
 function storeOf(babel, target, { salt, entries, track }) {
   let tally = newTally()
-  // Counts the time run() takes as the cache's.
   const timed = (run) => {
     const start = performance.now()
     try {
@@ -88,7 +78,6 @@ function storeOf(babel, target, { salt, entries, track }) {
       tally.ms += performance.now() - start
     }
   }
-  // The pack, read once, at the first get() or build(), its time counted as the cache's.
   let pack = null
   let reading = null
   const read = async () => {
@@ -98,7 +87,7 @@ function storeOf(babel, target, { salt, entries, track }) {
     tally.ms += performance.now() - start
     pack = made
   }
-  // The value kept under `key`, or null; after a hit, the event loop gets its turn where due.
+  // After a hit, the event loop gets its turn where due.
   const take = async (key) => {
     await (reading ??= read())
     const kept = timed(() => pack.get(key))
@@ -139,7 +128,6 @@ function storeOf(babel, target, { salt, entries, track }) {
       if (key !== null) writeEntry(entries, key, value)
       return value
     },
-    // Counts a file as `memory`, `misses` or `unkept` (with `why`); get() counts `hits`.
     note: (what, why = null) => {
       if (what === 'unkept') tally.unkept[why] = (tally.unkept[why] ?? 0) + 1
       else tally[what]++
@@ -149,7 +137,6 @@ function storeOf(babel, target, { salt, entries, track }) {
       if (babel !== null) CONFIG_KEYS.get(babel)?.start()
       void target().pack.then((made) => made.start())
     },
-    // The build's tally, and a promise of its pack written.
     finish: () => {
       const was = tally
       tally = newTally()

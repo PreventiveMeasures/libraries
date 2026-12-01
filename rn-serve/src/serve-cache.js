@@ -1,6 +1,5 @@
-// rn-serve's cache directory, and the bundles the project's last run served, built on the next start ahead of
-// the app so it gets them at once or joins a build under way. Not in the cache key (load-cache.js's
-// ownModules()): nothing here changes what the cache holds.
+// The last run's bundles are built on the next start ahead of the app, so it gets them at once or joins a build
+// under way. Not in the cache key (load-cache.js's ownModules()): nothing here changes what the cache holds.
 
 import { globSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -14,13 +13,11 @@ import { printable } from './terminal.js'
 const KEPT = 8
 const uid = process.getuid?.() ?? null
 
-// A directory in the OS's temporary directory, named for this user.
 export function usersOwn(name) {
   return join(tmpdir(), uid === null ? name : `${name}-${uid}`)
 }
 
-// The cache directory, emptied first if `reset`. null unless it is this user's alone,
-// since bundles would run whatever another user put there.
+// Null unless it is this user's alone, since bundles would run whatever another user put there.
 export function cacheDirOf(reset, log) {
   const dir = usersOwn('rn-serve-cache')
   try {
@@ -35,18 +32,13 @@ export function cacheDirOf(reset, log) {
   return null
 }
 
-// './index for ios', or './index for ios, release, minified'. Logged, and the entry and platform are the
-// request URL's own text, so control characters and newlines are escaped.
+// Logged, and the entry and platform are the request URL's own text, so control characters and newlines are
+// escaped.
 export const bundleName = ({ entryFile, platform, dev, minify }) => printable(`${entryFile} for ${platform ?? 'no platform'}${dev ? '' : ', release'}${minify ? ', minified' : ''}`, { colors: false }).replaceAll('\n', '\\x0A')
 
-// A dev bundler's request (bundle-url.js's bundleRequest()) of a bundle.
 const requestOf = ({ entryFile, platform, dev, minify }) => ({ kind: 'bundle', entryFile, platform, dev, minify, shallow: false })
-// Whether a kept bundle is one to build: well-formed, its entry in the project.
 const isKept = (kept) => typeof kept?.entryFile === 'string' && kept.entryFile.startsWith('./') && (kept.platform === null || typeof kept.platform === 'string') && typeof kept.dev === 'boolean' && typeof kept.minify === 'boolean'
 
-// served(devBundler) wraps it to record each non-shallow request of this run, replacing the last run's.
-// warm() builds the last run's bundles one after another; without any, the project's one bundle for
-// `launched`, else iOS on a Mac (`system`), else Android. Read and write failures are ignored.
 export function lastBuilds(dir, projectRoot, { system = process.platform, launched = null } = {}) {
   const builds = join(dir, 'builds')
   const name = `${digest(projectRoot)}.json`
@@ -94,12 +86,9 @@ const NATIVE = {
 // Directories that hold none of the project's own native code; hidden ones, which globs skip, neither.
 const SKIPPED = ['**/Pods', '**/build', '**/node_modules']
 
-// The entries ('./index') of the project's bundles for `platform` that it has a file of, as its native project
-// names them; without a native project, or one naming none, its index.
 export function entriesOf(projectRoot, platform) {
   const { dir, depth, files, roots, unnamed } = NATIVE[platform]
   const native = join(projectRoot, ...dir)
-  // Down to `depth` directories.
   const patterns = Array.from({ length: depth + 1 }, (_, n) => `${'*/'.repeat(n)}${files}`)
   const named = new Set()
   for (const path of globSync(patterns, { cwd: native, exclude: SKIPPED })) {
@@ -116,7 +105,6 @@ export function entriesOf(projectRoot, platform) {
   return [...named].filter((root) => exists(projectRoot, root)).map((root) => `./${root}`)
 }
 
-// Whether the project has a file for the bundle root with any extension: index.js, index.ios.tsx.
 function exists(projectRoot, root) {
   try {
     return readdirSync(join(projectRoot, dirname(root))).some((name) => name.startsWith(`${basename(root)}.`))

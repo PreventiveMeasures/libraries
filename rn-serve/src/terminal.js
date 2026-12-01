@@ -1,20 +1,18 @@
-// Text a client gave (console output, a device name, a URL), made safe to print, and the app's console
-// as Metro's terminal prints it (logToConsole; MIT, Copyright (c) Meta Platforms, Inc. and affiliates).
+// The app's console as Metro's terminal prints it
+// (logToConsole; MIT, Copyright (c) Meta Platforms, Inc. and affiliates).
 
 import { format } from 'node:util'
 
 // CRLF, else a control character and any SGR (color) parameters after it.
 const CONTROL = /\r\n|\p{Cc}(?:\[([\d;:]*)m)?/gu
 const RESET = '\u001B[0m'
-// Warn and reset if a collapsed group isn't ended within this many ms.
 const COLLAPSED_GUARD = 3000
 
 const escaped = (char) => (char === '\n' || char === '\t' ? char : `\\x${char.codePointAt(0).toString(16).toUpperCase().padStart(2, '0')}`)
 
-// Control characters, which could move the cursor, retitle the window or write the clipboard, are shown
-// escaped (\x1B) but newline and tab; CRLF becomes LF; with `colors`, SGR colors are kept, then reset.
+// For text a client gave (console output, a device name, a URL): control characters could move the cursor,
+// retitle the window or write the clipboard.
 export function printable(text, { colors = true } = {}) {
-  // Whether the last color set is still on at the end.
   let colored = false
   const shown = text.replace(CONTROL, (match, sgr) => {
     if (match === '\r\n') return '\n'
@@ -28,9 +26,7 @@ export function printable(text, { colors = true } = {}) {
   return colored ? `${shown}${RESET}` : shown
 }
 
-// Prints the app's console, which HMRClient sends, with `write`: a level label, the mode unless BRIDGE,
-// group indentation, nothing inside collapsed groups. `style(format, text)` is util.styleText's, for
-// the stream `write` goes to.
+// The console HMRClient sends. `style(format, text)` is util.styleText's, for the stream `write` goes to.
 export function createClientLog(write, style = (_, text) => text) {
   // Of each open group, whether it's collapsed.
   const groups = []

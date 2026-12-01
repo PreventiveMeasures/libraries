@@ -1,6 +1,6 @@
-// rn-serve's cache on disk (load-cache.js's): a pack per target of its loads and module builds, in a few
-// segment files read whole, since a file per entry cost 25 s on macOS for an app's 27k reads; and loose
-// entries, a JSON file each. A segment is zstd frames of records: a 64-hex key, a u32 LE length, JSON.
+// A pack per target, in a few segment files read whole, since a file per entry cost 25 s on macOS for an app's
+// 27k reads; and loose entries, a JSON file each. A segment is zstd frames of records: a 64-hex key, a u32 LE
+// length, JSON.
 
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
@@ -48,8 +48,7 @@ export function touch(dir) {
   }
 }
 
-// Reads every segment in `dir` whole, unpacking its frames in parallel: the index of each record by its
-// key, and the names read. A truncated segment keeps its whole frames; a corrupt frame is skipped.
+// A truncated segment keeps its whole frames; a corrupt frame is skipped.
 async function readSegments(dir) {
   const names = (await readdir(dir).catch(() => [])).filter((name) => name.endsWith(SEGMENT))
   const index = new Map()
@@ -81,8 +80,7 @@ async function readSegments(dir) {
   return { index, read }
 }
 
-// Writes `records` as a new segment in `dir`, aside and then renamed into place, so that a run reading the
-// pack meanwhile sees all of it or none; then removes the segments `gone`.
+// Aside and then renamed into place, so that a run reading the pack meanwhile sees all of it or none.
 async function writeSegment(dir, records, gone) {
   const chunks = []
   let size = CHUNK
@@ -115,9 +113,8 @@ async function writeSegment(dir, records, gone) {
   await Promise.all(gone.map((name) => rm(join(dir, name), { force: true })))
 }
 
-// The pack in `dir`. load() reads it whole once; the last build's finish() writes the records set
-// since as a new segment, compacting the records builds asked for into it once SEGMENTS were read,
-// then lets go of what it read, since each file is in memory by then. A failed write only costs hits.
+// The last build's finish() lets go of what load() read, since each file is in memory by then. A failed write
+// only costs hits.
 export function createPack(dir) {
   let index = new Map()
   let read = []
@@ -165,7 +162,6 @@ export function createPack(dir) {
   }
 }
 
-// A loose entry: a JSON file named by its key.
 export const readEntry = (dir, key) => attempt(() => JSON.parse(readFileSync(join(dir, key), 'utf8')))
 
 // Written aside and renamed into place, since another rn-serve may be reading it.

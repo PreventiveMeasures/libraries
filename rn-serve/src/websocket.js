@@ -1,5 +1,5 @@
 // The server side of a WebSocket (RFC 6455), for what React Native's dev clients send: small
-// text messages, no extensions, no subprotocols. Client frames must be masked.
+// text messages, no extensions, no subprotocols.
 
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
@@ -21,8 +21,7 @@ const frameOf = (opcode, payload) => {
   return Buffer.concat([head, payload])
 }
 
-// Completes the handshake of an upgrade request, else answers 400. `connect(client)`, the client being
-// { request, send(text), close(code) }, returns its { onMessage(text), onClose() }; it's called before any
+// connect({ request, send(text), close(code) }) returns { onMessage(text), onClose() }; it's called before any
 // frame is read.
 export function acceptWebSocket(request, socket, head, connect) {
   const key = request.headers['sec-websocket-key']
@@ -50,7 +49,6 @@ export function acceptWebSocket(request, socket, head, connect) {
     ended()
   }
 
-  // The fragmented message being received, if any.
   let message = null
   const frame = (fin, opcode, payload) => {
     if (opcode > BINARY) {
@@ -107,9 +105,8 @@ export function acceptWebSocket(request, socket, head, connect) {
   if (head.length > 0) read(head)
 }
 
-// An HTTP server's connections, to end as it quits: accepting(connect), acceptWebSocket()'s `connect`, its clients
-// kept while open; adopt(socket) -> the socket, one dev-middleware's server takes. close() stops the server taking
-// requests, ends each, and tells each WebSocket client of ours the server is going away (1001).
+// To end as the server quits. adopt() takes a socket dev-middleware's server takes; close() tells each WebSocket
+// client of ours the server is going away (1001).
 export function serverConnections(server) {
   const clients = new Set()
   const adopted = new Set()

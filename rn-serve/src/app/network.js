@@ -1,13 +1,10 @@
-// rn-serve's network reporter (src/network.js), run in each dev bundle served
-// with DevTools, after InitializeCore: while rn-serve asks, it tells /network
-// of each request an XMLHttpRequest makes (fetch's too: React Native's is of one).
+// Run in each dev bundle served with DevTools, after InitializeCore. Only
+// XMLHttpRequest is watched: React Native's fetch is of one.
 
 'use strict'
 
-// A module's function, CommonJS's or an ES module's default.
 const functionOf = (module) => (typeof module === 'function' ? module : typeof module?.default === 'function' ? module.default : null)
 
-// Without getDevServer, no reporter; without parseErrorStack, no call stacks.
 let getDevServer = null
 let parseErrorStack = null
 try {
@@ -30,7 +27,6 @@ const MAX_RETRY = 60_000
 const FAILED = ['abort', 'error', 'timeout']
 // Where it keeps its id on the global object (src/network.js's).
 const REPORTER_GLOBAL = '__rnServeReporter'
-// A blob of these types read as text, any other as base64.
 const TEXT = /^text\/|json|xml|javascript|x-www-form-urlencoded/u
 
 const now = () => (typeof globalThis.performance?.now === 'function' ? globalThis.performance.now() : Date.now()) / 1000
@@ -91,7 +87,6 @@ function createReporter(socketUrl, id) {
   connect()
   return {
     reporting: () => state !== 'off',
-    // Whether a request sent now is to be told of.
     tracking: () => state === 'on' || (state === 'new' && keptSize < MAX_KEPT),
     // Characters of a body it may yet take.
     room: () => (state === 'on' ? MAX_BODY : state === 'new' ? MAX_KEPT - keptSize : 0),
@@ -120,9 +115,8 @@ function typeOf(data) {
   }
 }
 
-// Each request of an XMLHttpRequest, as open() and setRequestHeader() name
-// it, from its send(): `sent`, of the request it sent last. No listener of
-// readystatechange, which has React Native's ask for a response in parts.
+// No listener of readystatechange, which has React Native's ask for a
+// response in parts.
 function watch(proto, reporter) {
   const requests = new WeakMap()
   const { open, setRequestHeader, send, setResponseHeaders } = proto
@@ -171,7 +165,6 @@ function framesOf(stack) {
   }
 }
 
-// The request's end: its outcome, by the events before loadend.
 function follow(xhr, sent, reporter) {
   const failed = (event) => {
     sent.outcome = event.type
@@ -203,7 +196,6 @@ function end(xhr, { id, url, outcome, headersAt }, reporter) {
   })
 }
 
-// The response's headers, as getAllResponseHeaders() has them.
 function headersOf(xhr) {
   const headers = {}
   const text = typeof xhr.getAllResponseHeaders === 'function' ? xhr.getAllResponseHeaders() : null

@@ -1,5 +1,3 @@
-// Fast Refresh updates from one build of a module-format bundle (modules.js) to the next: each module added
-// or changed, defined anew with its inverse dependencies as metro-runtime's require takes them, and each deleted.
 // Ported from Metro's HmrServer (hmrJSBundle; MIT, Copyright (c) Meta Platforms, Inc. and affiliates).
 
 import { toJscSafeUrl } from './bundle-url.js'
@@ -10,11 +8,10 @@ import { defineCall } from './modules.js'
 const PARENT = '[..]'
 const urlPath = (name) => name.split('/').map((segment) => (segment === '..' ? PARENT : encodeURIComponent(segment))).join('/')
 
-// The module a path of moduleUrls() names, `entryFile` as bundleRequest() reads it.
+// `entryFile` as bundleRequest() reads it.
 export const moduleName = (entryFile) => entryFile.replace(/^\.\//u, '').split('/').map((segment) => (segment === PARENT ? '..' : segment)).join('/')
 
-// A module's code and map URLs, as Metro has them: the client's bundle URL for the module alone, but
-// keeping the module's extension, as config.js and config.json are two modules.
+// As Metro has them, but keeping the module's extension, as config.js and config.json are two modules.
 export function moduleUrls(clientUrl, name) {
   const url = new URL(clientUrl)
   url.protocol = 'http:'
@@ -33,7 +30,7 @@ export function moduleUrls(clientUrl, name) {
   return { sourceURL: toJscSafeUrl(url.toString()), sourceMappingURL }
 }
 
-// The module's dependents, and theirs, up to the entry, as Metro's getInverseDependencies: { [id]: [ids] }.
+// As Metro's getInverseDependencies.
 function inverseDependencies(id, dependents) {
   const out = {}
   const queue = [id]
@@ -48,8 +45,8 @@ function inverseDependencies(id, dependents) {
 
 const same = (a, b) => a === b || (a.factory === b.factory && a.name === b.name && a.deps.length === b.deps.length && a.deps.every((id, i) => id === b.deps[i]))
 
-// What changed from `before` to `after`, as the body of Metro's `update` message for the client of
-// `clientUrl`; null where nothing did, unless `always`, giving an empty one to tell a build failed no more.
+// The body of Metro's `update` message. `always` gives an empty one where nothing changed, to tell a build
+// failed no more.
 export function hotUpdate(before, after, clientUrl, { always = false } = {}) {
   const added = []
   const modified = []

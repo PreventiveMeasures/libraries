@@ -1,6 +1,6 @@
 // POST /symbolicate as Metro 0.87 answers LogBox (Server._symbolicate; MIT, Copyright (c) Meta
-// Platforms, Inc. and affiliates): frames mapped to their sources, React Native's own collapsed as
-// @react-native/metro-config's customizeFrame does, and a code frame of the first frame left.
+// Platforms, Inc. and affiliates), React Native's own frames collapsed as @react-native/metro-config's
+// customizeFrame does.
 
 import { toNormalUrl } from './bundle-url.js'
 
@@ -32,8 +32,7 @@ const FIELDS = [['file', 'string'], ['methodName', 'string'], ['lineNumber', 'nu
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
-// The stack of a request body, as Metro validates it, its JSC-safe URLs made normal; throws a
-// TypeError if bad.
+// As Metro validates it.
 export function stackOf(body) {
   if (!isObject(body) || !Array.isArray(body.stack)) throw new TypeError(`Bad symbolication input, expected object with stack array, got: ${JSON.stringify(body)}`)
   return body.stack.map((frame, at) => {
@@ -56,7 +55,6 @@ export function symbolicate(stack, maps, readSource) {
     const out = file === undefined ? frame : { ...frame, file, lineNumber: position.line1, column: position.column0 }
     return { ...out, collapse: out.file != null && out.file.length <= MAX_FILE && INTERNAL_CALLSITES.test(out.file) }
   })
-  // A code frame of the first frame not collapsed (any, if all are) in a source we have.
   const allCollapsed = symbolicated.every(({ collapse }) => collapse)
   for (const { collapse, column, file, lineNumber } of symbolicated) {
     const source = (!collapse || allCollapsed) && lineNumber != null && file != null ? readSource(file) : null

@@ -9,7 +9,6 @@ const HOST = /^[\w.:[\]-]+$/u
 
 const unbracketed = (hostname) => (hostname.startsWith('[') ? hostname.slice(1, -1) : hostname)
 
-// Returns (request) => null if it may be served, else why not.
 export function createGate({ hostnames = [] } = {}) {
   const names = new Set(['localhost', ...hostnames.map((name) => name.toLowerCase())])
   return ({ headers, socket }) => {
@@ -48,7 +47,6 @@ const LOOPBACK = new BlockList()
 LOOPBACK.addSubnet('127.0.0.0', 8, 'ipv4')
 LOOPBACK.addAddress('::1', 'ipv6')
 
-// Whether a server listening on `host` (--host) is reachable from this machine alone.
 export function isLoopback(host) {
   const address = unbracketed(host)
   const type = isIP(address)
