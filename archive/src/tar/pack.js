@@ -46,7 +46,7 @@ function normalize(entry, above) {
   }
 }
 
-// A copy in whole blocks; `length` may reach past `raw` to count a NUL
+// `length` may reach past `raw` to count a NUL
 function padded(raw, length = raw.length) {
   const out = new Uint8Array(Math.ceil(length / BLOCK) * BLOCK)
   out.set(raw)
@@ -80,7 +80,6 @@ function splitName(raw, display) {
   return { prefix: raw.subarray(0, i), name: raw.subarray(i + 1) }
 }
 
-// Long-name blocks or a pax header, the header, the data and its padding.
 // Pax records go in GNU's order: linkpath, path, uid, gid, size, mtime, devmajor, devminor, uname, gname.
 function encodeEntry(e, format) {
   const gnu = format === 'gnu'

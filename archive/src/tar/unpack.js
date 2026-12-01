@@ -42,14 +42,13 @@ function headerName(header, at) {
   return header.prefix.length ? `${decodeUtf8(header.prefix, 'name prefix', at)}/${name}` : name
 }
 
-// Chunks in, entries out as each completes; the in-memory call and the stream share it
 class Unpacker {
   #chunks = [] // unread input, from #offset in the first
   #offset = 0
   #buffered = 0
   #position = 0 // in the archive, of the first byte unread
   #names
-  #pending = { pax: null, longname: null, longlink: null } // extended headers awaiting their entry
+  #pending = { pax: null, longname: null, longlink: null }
   #extended = [] // each extended header since the last entry, as entries list them
   #global = null
   #awaiting = null // the header whose body is next: { at, size, entry } or { at, size, extended }
@@ -91,7 +90,7 @@ class Unpacker {
     throw new ArchiveError('the archive is truncated', this.#position)
   }
 
-  // The next `size` bytes once all have arrived: a view where one chunk holds them, else a copy
+  // A view where one chunk holds all `size` bytes, else a copy
   #take(size) {
     if (this.#buffered < size) return null
     if (size === 0) return EMPTY
@@ -136,7 +135,6 @@ class Unpacker {
     }
   }
 
-  // An entry's data, returning the entry, or an extended header's records
   #body(bytes) {
     const { at, size, entry, extended } = this.#awaiting
     this.#awaiting = null
@@ -160,7 +158,6 @@ class Unpacker {
     this.#extended.push(extended)
   }
 
-  // The entry a header stands for, a pax record winning over the field it stands in for
   #resolve(header, at) {
     const type = TYPES.get(header.typeflag)
     if (type === undefined) throw new ArchiveError(`entry type ${quote(String.fromCodePoint(header.typeflag))} is not one this package reads`, at)

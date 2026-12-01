@@ -6,10 +6,9 @@ export const DEFAULT_MODE = { file: 0o644, directory: 0o755, symlink: 0o777 }
 
 export const isFile = (type) => type === 'file' || type === 'contiguous-file'
 
-// The name as stored: a directory's with its slash
 export const wireName = (entry) => (entry.type === 'directory' ? `${entry.name}/` : entry.name)
 
-// The fields both formats share, checked; `types` has a key for each type the format writes
+// `types` has a key for each type the format writes
 export function checkEntry(entry, types) {
   if (entry === null || typeof entry !== 'object') throw new ArchiveError('an entry is not an object')
   const type = entry.type ?? 'file'

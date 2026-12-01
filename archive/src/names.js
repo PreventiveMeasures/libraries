@@ -5,7 +5,6 @@ import { checkString, hasUnsafe, quote, tooLong } from './text.js'
 const PATH_MAX = 4096 // bytes of the name as stored, a directory's slash counted
 const NAME_MAX = 255 // bytes of a segment
 
-// The rules for any path, a symlink target's too
 function checkText(path, what) {
   checkString(path, what)
   if (path === '') throw new ArchiveError(`${what} is empty`)
@@ -20,7 +19,6 @@ function checkText(path, what) {
   return segments
 }
 
-// `.` segments and a directory's trailing slash dropped; only a directory may name the root, as `.`
 export function cleanPath(path, what, directory = false) {
   const segments = checkText(path, what)
   if (segments.at(-1) === '') {
@@ -47,8 +45,7 @@ export function levelsAbove(above = 0) {
 const isStep = (segment) => segment !== '' && segment !== '.'
 const beyond = (above) => above === 0 ? 'outside the archive' : `more than ${above} level${above === 1 ? '' : 's'} above the archive`
 
-// The target's steps from the link's directory, each a segment or `..`, climbing at most `above` levels
-// above the root. Counted rather than spelled out, which would cost a deep walk its depth squared.
+// The depth is counted rather than the path spelled out, which would cost a deep walk its depth squared
 export function checkSymlinkTarget(name, target, above = 0) {
   const steps = checkText(target, `symlink target of ${quote(name)}`).filter(isStep)
   let depth = name.split('/').length - 1
@@ -59,7 +56,6 @@ export function checkSymlinkTarget(name, target, above = 0) {
   return steps
 }
 
-// A symlink's target is checked, never rewritten; a hard link's is a name, cleaned as one
 export function cleanNames(path, type, target, above = 0) {
   const name = cleanPath(path, 'entry name', type === 'directory')
   if (type === 'symlink') checkSymlinkTarget(name, target, above)
@@ -86,7 +82,7 @@ const FIELDS = ['type', 'mode', 'uid', 'gid', 'mtime', 'uname', 'gname', 'linkna
 const MAX_HOPS = 40
 const RESOLVING = Symbol('resolving')
 
-// Where a walk through symlinks stands: never changed, so a link's memoized end serves every walk through it
+// Never changed, so a link's memoized end serves every walk through it
 const place = (here, name, up) => ({ node: here, name, up, depth: up === undefined ? 0 : up.depth + 1 })
 
 function pathOf(at) {
@@ -155,8 +151,7 @@ export class Names {
     if (type === 'symlink') this.#symlink(name, entry.linkname, `symlink ${quote(name)}`)
   }
 
-  // Every path the target stands on inside the archive short of its last step has to be a directory.
-  // Past the root nothing it passes is the archive's.
+  // Past the root nothing the target passes is the archive's
   #symlink(at, target, what) {
     const steps = checkSymlinkTarget(at, target, this.#above)
     if (this.#links !== null) {

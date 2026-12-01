@@ -22,8 +22,8 @@ function checkBytes(bytes) {
   if (!(bytes instanceof Uint8Array)) throw new ArchiveError('the data is not a Uint8Array')
 }
 
-// Output past `limit` is refused as it comes (NaN refuses all). Given `target`, output is written
-// into it while it fits, rather than gathered in pieces and joined, which holds it twice.
+// A NaN `limit` refuses all. Given `target`, output is written into it while it fits, rather than
+// gathered in pieces and joined, which holds it twice.
 async function through(bytes, Stream, format, limit, verb, target) {
   const transform = new Stream(format) // a format the runtime lacks rejects with the platform's error
   const writer = transform.writable.getWriter()
@@ -90,5 +90,4 @@ export async function decompress(bytes, format, { limit = Infinity } = {}) {
   }
 }
 
-// Bounded by and made into `into`, for zip's entries, which declare their size
 export const decompressInto = (bytes, format, into) => through(bytes, DecompressionStream, format, into.length, 'decompress', into)

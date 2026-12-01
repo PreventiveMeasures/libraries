@@ -33,7 +33,6 @@ function reader(bytes, base = 0) {
   }
 }
 
-// The archive a range at a time: views of it in memory, reads of just that range from a Blob
 function sourceOf(archive) {
   if (archive instanceof Uint8Array) {
     const whole = reader(archive)
