@@ -1,5 +1,4 @@
-// A tree that cannot be a tree: `path` is the name at fault as its entry
-// spelled it, `tree` 'old' or 'new'. Wrong argument types stay TypeErrors.
+// Wrong argument types stay TypeErrors.
 
 export class CompareError extends Error {
   constructor(detail, path, tree) {

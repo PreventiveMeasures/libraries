@@ -1,14 +1,8 @@
-// Which old variable became which new one: one declared on a line each side holds once is the one declared there
-// on the other; each pair of lines the diff of their keys (names set aside) pairs counts its variables as standing
-// for each other, and two each the other's most counted pair, a tie pairing neither.
-
 import { shortestChangeSet } from '../text.js'
 import { RESERVED } from './syntax.js'
 
-// Unchanged lines between changes that pair as unchanged ones, not as changed.
 const ANCHORED_RUN = 3
 
-// Where a name stood in a key with a slot for each.
 const SLOT = '\0'
 
 // Whitespace alone never tells a name apart.
@@ -40,7 +34,6 @@ function keyed(text, { occurrences, declaring }, written, slots) {
   return { key, keys: key.split('\n'), lines, places, declares, slotted: slots ? slotted + text.slice(at) : null }
 }
 
-// Lines as a diff that sets whitespace aside compares them.
 const BLANKS = /[ \t\v\f\r]/gu, SPACE = /[ \t\n\v\f\r]/gu
 const plain = (lines) => lines.map((line) => line.replace(SPACE, ''))
 
@@ -61,13 +54,11 @@ function slack(a, b, blocks, sameA, sameB) {
     loose(b, blocks.filter(({ b0, b1 }) => b1 > b0).map(({ b0, b1 }) => [b0, b1]), sameB)]
 }
 
-// Whether two of a run's lines, from `from`, read the same variables in order.
 const reading = (k, from = 0) => (x, y) => {
   const one = k.lines[from + x], other = k.lines[from + y]
   return one.length === other.length && one.every((variable, n) => variable === other[n])
 }
 
-// The pairs of lines a diff of `a` and `b` keeps, each told whether slack.
 function* kept(a, b, sameA, sameB) {
   const text = (lines) => lines.map((line) => `${line}\n`).join('')
   const blocks = shortestChangeSet(text(a), text(b), KEYS, a.length + b.length)
@@ -80,7 +71,6 @@ function* kept(a, b, sameA, sameB) {
   }
 }
 
-// Those pairs in runs kept together: each pair's lines the next after the last's.
 function* runsOf(pairs) {
   for (let end = 1, start = 0; start < pairs.length; start = end++) {
     while (end < pairs.length && pairs[end][0] === pairs[end - 1][0] + 1 && pairs[end][1] === pairs[end - 1][1] + 1) end++
@@ -88,8 +78,7 @@ function* runsOf(pairs) {
   }
 }
 
-// A run of lines' tokens (`list`) and the variable each stands for (`at`): the
-// place a variable stood one token alike any other's. Null past MAX_TOKENS.
+// A variable's place is one token, alike any other's.
 const PLACE = '*', TOKEN = /[\p{ID_Continue}$\u200C\u200D]+|\S/gu
 // A diff's cost grows faster than its length: a change of more tokens a side
 // than this pairs by its lines alone.
@@ -121,9 +110,8 @@ function tokens(k, from, to) {
 const WORD = /^=[\p{ID_Start}$_]/u
 const ties = (token) => WORD.test(token) && !RESERVED.has(token.slice(1))
 
-// The variables a change's tokens, diffed, keep facing each other in a run kept together holding a word: lines
-// rewrapped, ended otherwise (`let t = ...;` -> `let t = ...,`) or reading more variables or fewer. Lines reordered
-// line up by punctuation alone (`aa(a, b); bb(b);` -> `bb(y, z); aa(x);`), which pairs nothing.
+// For lines rewrapped, ended otherwise (`let t = ...;` -> `let t = ...,`) or reading more variables or fewer. A run
+// must hold a word: lines reordered line up by punctuation alone (`aa(a, b); bb(b);` -> `bb(y, z); aa(x);`).
 function placed(ka, a0, a1, kb, b0, b1) {
   const reads = (k, from, to) => k.lines.slice(from, to).some((line) => line.length > 0)
   if (!reads(ka, a0, a1) || !reads(kb, b0, b1)) return []
@@ -142,8 +130,6 @@ function count(map, from, to) {
   map.get(from).set(to, (map.get(from).get(to) ?? 0) + 1)
 }
 
-// Code moved: the lines changes took out and those they put in, diffed on their
-// own, a long run kept pairing as code moved out of order with the rest does.
 function moves(ka, kb, blocks, alike) {
   const at = (ends) => blocks.flatMap((block) => Array.from({ length: block[ends[1]] - block[ends[0]] }, (_, k) => block[ends[0]] + k))
   const news = at(['b0', 'b1']), olds = at(['a0', 'a1'])
@@ -152,9 +138,6 @@ function moves(ka, kb, blocks, alike) {
   for (const run of runsOf(pairs)) if (run.length >= ANCHORED_RUN) for (const [x, y, loose] of run) if (!loose) alike(ka.lines[olds[x]], kb.lines[news[y]])
 }
 
-// Pairs of lines counted, a long run unchanged apart from the rest, as is code moved, and the variables a change's
-// tokens pair apart from both (`tokened`); lines reading another number of variables say nothing. In a change of
-// unlike lengths, lines alike but for a final `;` or `,` pair (`let t = ...;` -> `let t = ...,`).
 function tallied(ka, kb) {
   const changed = tallies(), tokened = tallies(), unchanged = tallies()
   const counted = ({ backward, forward }, variable, other) => {
@@ -196,7 +179,6 @@ function tallied(ka, kb) {
   return { changed, tokened, unchanged }
 }
 
-// The most counted of those not yet paired, none where two tie.
 function best(counts, taken) {
   let found = null, most = 0
   for (const [other, n] of counts) {
@@ -209,8 +191,6 @@ function best(counts, taken) {
   return found
 }
 
-// Pairs each the other's best, into `map`, until none more pair: each pair's
-// count its `support`.
 function matched({ backward, forward }, { map, paired, support }, eligible) {
   const chosen = []
   for (let more = true; more;) {
@@ -249,7 +229,6 @@ function declaredOnce(ka, kb, { changed, tokened, unchanged }) {
       add(from, kb.lines[j][n], variable)
     })
   }
-  // The first tier counting the pair, as were it found there: its count, and whether that tier's pairs are weak.
   const tiers = [unchanged, changed, tokened]
   return [...to].flatMap(([variable, other]) => {
     const tier = tiers.findIndex(({ forward }) => forward.get(variable)?.has(other))
@@ -264,7 +243,6 @@ export function pairing(before, after, a, b) {
   const found = { map: new Map(), paired: new Set(), support: new Map() }, said = new Set(), weak = new Set()
   const passes = [[() => null, () => null], [(variable) => found.map.get(variable)?.name ?? null, (variable) => (found.paired.has(variable) ? variable.name : null)]]
   for (const [pass, [old, now]] of passes.entries()) {
-    // A pass pairs nothing where every variable of a side is paired already.
     if (!a.variables.some((variable) => variable.aside && !found.map.has(variable)) || !b.variables.some((variable) => variable.aside && !found.paired.has(variable))) break
     // Lines declaring once, read in the first pass: the second finds few more, at a cost.
     const ka = keyed(before, a, old, pass === 0), kb = keyed(after, b, now, pass === 0), lines = tallied(ka, kb)

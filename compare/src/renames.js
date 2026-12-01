@@ -35,7 +35,6 @@ function exactRenames({ sources, dests, sourceNames, destNames, used, record, by
   }
 }
 
-// A TypeScript extension and the JavaScript one it compiles to.
 const SCRIPTS = new Map([['.ts', '.js'], ['.mts', '.mjs'], ['.cts', '.cjs'], ['.tsx', '.jsx']])
 // Extensions a file keeps its kind across, as triage's Compare groups them.
 const FAMILIES = new Map([
@@ -50,16 +49,13 @@ function splitPath(path) {
   return dot > 0 ? { dirs, stem: name.slice(0, dot), extension: name.slice(dot) } : { dirs, stem: name, extension: '' }
 }
 
-// A path less what a build changes: `lib` and `src` alike, and a TypeScript
-// extension as its JavaScript one.
 function buildKey(path) {
   const { dirs, stem, extension } = splitPath(path)
   return JSON.stringify([dirs.map((dir) => (dir === 'lib' || dir === 'src' ? null : dir)), stem, SCRIPTS.get(extension) ?? extension])
 }
 
-// The keys a path meets a partner on, as triage's Compare has them: its stem,
-// its extension's family, and its directories, as they are or with one open --
-// past the last node_modules and its package's name, which a group keeps.
+// As triage's Compare has them; no directory is left open up to the last node_modules and its package's name,
+// which a group keeps.
 function familyKeys(path) {
   const { dirs, stem, extension } = splitPath(path)
   const head = [stem, FAMILIES.get(extension) ?? extension]
@@ -70,19 +66,14 @@ function familyKeys(path) {
   return keys
 }
 
-// What a candidate scores to outdo a pair by path or a chunk's: halfway from
-// the pair's score to 100%, and a rename by itself.
 const halfway = (score, minimum) => Math.max(minimum, score + Math.trunc((MAX_SCORE - score) / 2))
 
-// Whether either file of such a pair has a candidate that outdoes it: sizes
-// too far apart for that go unread.
 function outdone({ pairs, used, scoreOf }, { remaining, open }, { s, d, score }, minimum) {
   const better = halfway(score, minimum)
   return open.some((o) => o !== d && !pairs.has(o) && scoreOf(s, o, better) >= better)
     || remaining.some((r) => r !== s && !used.has(r) && scoreOf(r, d, better) >= better)
 }
 
-// Paths a build changes: however a pair scores, the best of a file's partners.
 function buildRenames(context, left, weigh, minimum) {
   const { sources, dests, pairs, used, record, scoreOf } = context
   const byKey = Map.groupBy(left.remaining.filter((s) => sources[s].type === 'file'), (s) => buildKey(sources[s].path))
@@ -93,8 +84,7 @@ function buildRenames(context, left, weigh, minimum) {
   }
 }
 
-// Paths triage's Compare pairs: one file each other's only partner by family
-// and directory (its detectRenames), however the pair scores.
+// As triage's Compare pairs them (its detectRenames).
 function familyRenames(context, left, weigh, minimum) {
   const { sources, dests, pairs, used, record, scoreOf } = context
   const buckets = new Map()
@@ -107,7 +97,6 @@ function familyRenames(context, left, weigh, minimum) {
   }))
   const destKeys = keyed(dests, left.open.filter((d) => !pairs.has(d)), 'dests')
   const sourceKeys = keyed(sources, left.remaining.filter((s) => !used.has(s)), 'sources')
-  // The one file of `side` the keys meet, or -1 for none or several.
   const partner = (keys, side) => {
     const met = new Set(keys.flatMap((key) => buckets.get(key)[side]))
     return met.size === 1 ? [...met][0] : -1
@@ -120,8 +109,8 @@ function familyRenames(context, left, weigh, minimum) {
   }
 }
 
-// Renames told by path, which git does not look for. Under -M100%, or past the
-// rename limit, no other candidate is scored, so none can be better.
+// Under -M100%, or past the rename limit, no other candidate is scored, so none
+// can be better.
 function pathRenames(context, minimum, limit) {
   const left = unpaired(context)
   const weigh = minimum < MAX_SCORE && left.remaining.length * left.open.length <= limit * limit
@@ -129,7 +118,6 @@ function pathRenames(context, minimum, limit) {
   familyRenames(context, left, weigh, minimum)
 }
 
-// Each index by its basename, or -1 where two share one.
 function byBasename(names, indices) {
   const map = new Map()
   for (const i of indices) map.set(names[i], map.has(names[i]) ? -1 : i)
@@ -146,8 +134,8 @@ function basenameRenames({ sourceNames, destNames, record, scoreOf }, { remainin
   }
 }
 
-// git's candidate order: best score, then a shared basename. Sorts are stable,
-// as git's is, so equals keep destination and slot order.
+// git's candidate order. Sorts are stable, as git's is, so equals keep
+// destination and slot order.
 const byScore = (a, b) => b.score - a.score || b.nameScore - a.nameScore
 
 // git's record_if_better: the first of the worst kept is replaced by a better.
@@ -161,9 +149,8 @@ function keepIfBetter(kept, candidate) {
   if (byScore(kept[worst], candidate) > 0) kept[worst] = candidate
 }
 
-// git's walk down every pair left, best first. A chunk set aside (`aside`,
-// best first) is taken where its files are both free once the walk is past
-// what could outdo it, before a pair scoring less takes either.
+// git's walk down every pair left. A chunk set aside is taken, its files both
+// free, once the walk is past what could outdo it.
 function scoredRenames({ sourceNames, destNames, pairs, used, record, scoreOf }, { remaining, open }, minimum, aside) {
   const all = []
   for (const d of open) {
@@ -191,18 +178,13 @@ const unpaired = ({ sources, dests, pairs, used }) => ({
   open: dests.keys().filter((d) => !pairs.has(d)).toArray(),
 })
 
-// git's stricter score, halfway from -M's to 100%, for a pair that names alone
-// put forward: a basename both sides have once, or a chunk's of a name either
-// side has more of.
+// git's stricter score, for a pair names alone put forward.
 const stricter = (minimum) => halfway(minimum, minimum)
 
-// Each added file's rename by its index in `dests`: { source, score }. A
-// `minimum` of MAX_SCORE takes identical content alone, but for `byPath`, and
-// more than `limit` squared pairs left skips the scoring, chunks' too.
+// Each added file's index in `dests` to its rename, { source, score }.
 export function findRenames(sources, dests, { minimum, limit, byPath }) {
   const pairs = new Map(), used = new Set()
   if (sources.length === 0 || dests.length === 0) return pairs
-  // A file's bytes, its text encoded once, and their span counts once each way.
   const counted = new Map(), encoded = new Map(), punctuated = new Map()
   const bytes = (file) => (file.type === 'file' ? encoded.get(file) ?? encoded.set(file, bytesOf(file.data)).get(file) : null)
   const counts = (data) => counted.get(data) ?? counted.set(data, spanCounts(data)).get(data)

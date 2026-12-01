@@ -1,7 +1,3 @@
-// compareTrees: a path in both trees is modified or type-changed, a path in one added or deleted unless renames.js
-// pairs it with another, as git diff -M does and, unless `renamesByPath` is false, by the paths a build moves files
-// to; on Node, a change to a declaration file holding types alone on each side stamped so.
-
 import { proveTypeOnly } from '#types'
 import { MAX_SCORE } from './similarity.js'
 import { findRenames } from './renames.js'
@@ -22,7 +18,6 @@ function byPath(a, b) {
   return a.length - b.length
 }
 
-// -M's percentage as the least score out of MAX_SCORE, or null for no renames.
 function minimumScore(renames) {
   if (renames === false) return null
   const percent = renames === true ? DEFAULT_RENAMES : renames
@@ -43,21 +38,16 @@ const sameFile = (a, b) => sameContent(a, b) && (a.type !== 'file' || a.mode ===
 
 const status = (kind, old, fresh, similarity = null) => ({ status: kind, old, new: fresh, similarity })
 
-// A declaration file as TypeScript names one: `.d.ts`, `.d.mts`, `.d.cts`, and
-// `.d.css.ts` for a `.css` file's.
+// As TypeScript names one, `.d.css.ts` for a `.css` file's.
 const DECLARATION = /\.d\.(?:[^./]+\.)?[cm]?ts$/u
 
-// The module system a declaration file's extension fixes: `.mts` an ES module, `.cts` a CommonJS one, and null
-// for a `.ts`, whose package says. A module load and `export {}` run as one and throw as the other.
+// null for a `.ts`, whose package says.
 const fixedModule = (path) => (path.endsWith('.mts') ? 'module' : path.endsWith('.cts') ? 'commonjs' : null)
 
-// A runtime of a single bare `export {}`, any trailing `;`, as proveTypeOnly spells one: its blanks as the
-// source has them, a comment within it a single blank.
+// A bare `export {}` as proveTypeOnly spells one: its blanks as the source has them, a comment within it a single blank.
 const EXPORT_EMPTY = /^export\s*\{\s*\}\s*;?$/u
 
-// A file's proof (proveTypeOnly): the `runtime` a change must leave byte for byte untouched to be types only, and
-// whether it `loads`, running otherwise per module format; none for a side not there. Not proven where it isn't
-// text (textOf) or the proof throws, as none should; its bytes are given as they are, held to UTF-8 by the proof.
+// A proof should never throw. Bytes are given as they are, held to UTF-8 by the proof.
 function proven(file) {
   if (file === null) return { proven: true, runtime: '', loads: false }
   try {
@@ -67,9 +57,6 @@ function proven(file) {
   }
 }
 
-// Stamped where each side there is a declaration file proven types alone, of one mode, leaving the same runtime:
-// a deleted file none, an added one none or a bare `export {}`, which nothing loaded before. A runtime that `loads`
-// runs alike in one format alone, a rename's extensions fixing one (fixedModule); a package.json's shows apart.
 function stamped(change) {
   const sides = [change.old, change.new].filter((file) => file !== null)
   if (!sides.every((file) => file.type === 'file' && DECLARATION.test(file.path))) return change
@@ -95,8 +82,6 @@ function pathChanges(old, fresh) {
   return { changes, deleted, added }
 }
 
-// With `group`, renames are looked for within each group alone, as in a tree
-// of its own: a file is never taken for one of another group.
 function renamePairs(deleted, added, { group, ...options }) {
   if (group === null) return findRenames(deleted, added, options)
   const pairs = new Map()
@@ -123,7 +108,6 @@ export function compareTrees(a, b, { renames = true, renamesByPath = true, renam
   }
   const moved = new Set(pairs.values().map(({ source }) => source))
   for (const [s, file] of deleted.entries()) if (!moved.has(s)) changes.push(status('deleted', file, null))
-  // A rename stands at its new path, as git lists it.
   changes.sort((x, y) => byPath((x.new ?? x.old).path, (y.new ?? y.old).path))
   return (lines ? changes.map((change) => ({ ...change, ...contentOf(change.old, change.new, lineOptions) })) : changes).map(stamped)
 }

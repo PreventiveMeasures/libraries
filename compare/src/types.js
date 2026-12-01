@@ -1,5 +1,4 @@
-// types.node.js where Node does not run this: with no type stripping of Node's to hold oxc's tree to,
-// no text is proven to hold types alone, and neither oxc nor anything else is loaded for it.
+// Off Node there is no type stripping to hold oxc's tree to: nothing is proven, and nothing loaded for it.
 
 export function proveTypeOnly(text) {
   if (text instanceof Uint8Array) return { proven: false, reason: 'unsupported', at: null }

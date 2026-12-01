@@ -1,6 +1,5 @@
-// Whether `renamed` binds as `before` does by oxc's minifier: both mangled,
-// every variable named by its place alone, they read the same. A check apart
-// from analyze's, each catching what the other misses; the top level as `kind`.
+// Mangled, every variable is named by its place alone. A check apart from
+// analyze's, each catching what the other misses.
 
 import { getOxc } from '#oxc'
 

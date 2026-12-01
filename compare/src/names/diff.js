@@ -1,14 +1,8 @@
-// A diff of a file minified on both sides with renamed names set aside: the
-// old side renamed, line for line the old side's, diffed at its shortest where
-// affordable, and the diff checked to hide no change.
-
 import { blocksHold } from '../blocks.js'
 import { markedBlocks } from '../marked.js'
 import { checkLineOptions, ranges, shownChangeSet } from '../text.js'
 import { renameMap } from './rename.js'
 
-// The same, diffed once for each whitespace setting given, in order: the names
-// found and the old side given them once for all.
 function diffsOf(before, after, { extension = 'js', otherExtension = extension, whitespace = ['none'] } = {}) {
   if (!Array.isArray(whitespace)) throw new TypeError(`whitespace must be an array, not ${typeof whitespace}`)
   const settings = whitespace.map((setting) => checkLineOptions({ horizon: 0, whitespace: setting }))
@@ -22,7 +16,6 @@ function diffsOf(before, after, { extension = 'js', otherExtension = extension, 
   const diffs = settings.map((options) => {
     const blocks = shownChangeSet(renamed, after, options).map(ranges)
     if (!blocksHold(renamed, after, blocks, options)) throw new Error('change blocks that do not take the old side to the new')
-    // The plain diff's blocks the renamed text, line for line the old side's, says differ in names alone.
     const marks = mapped.reason ? [] : markedBlocks(before, mapped.text, after, options)
     unmarked ||= marks === null
     return { whitespace: options.whitespace, blocks, marks: marks ?? [] }

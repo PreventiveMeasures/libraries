@@ -1,12 +1,6 @@
-// Checks that should never fail, between the steps of renaming: each throws a
-// Broken naming what failed, and renameMap then gives no names.
-
 import { analyze } from './analyze.js'
 import { APART, MINIFIED, RESERVED, holds } from './syntax.js'
 
-// Each name to rename written as that name where it is, read once and in
-// order, none a variable's and a global's both, each variable declared, read
-// and standing in its scopes by its own name.
 export function checkAnalysis(text, { scopes, variables, occurrences, globals }) {
   const known = new Set(variables), read = new Set()
   let end = 0
@@ -24,8 +18,6 @@ export function checkAnalysis(text, { scopes, variables, occurrences, globals })
   for (const at of scopes) for (const [name, variable] of at.names) holds(known.has(variable) && variable.name === name, `a scope's ${name} no variable of its name`)
 }
 
-// Renamable variables alone paired, each new one once and by some line, the
-// weak among them.
 export function checkPairing(a, b, { map, support, weak }) {
   const news = new Set(b.variables), taken = new Set()
   for (const [variable, to] of map) {
@@ -37,8 +29,6 @@ export function checkPairing(a, b, { map, support, weak }) {
   for (const variable of weak) holds(map.has(variable), `${variable.name} weak, and paired with none`)
 }
 
-// Each name changed a renamable variable's, one a minifier gives and no
-// keyword, and its counterpart's or one apart that neither side holds.
 export function checkGiven(a, b, map, given) {
   for (const variable of a.variables) {
     const name = given.get(variable)
@@ -50,8 +40,6 @@ export function checkGiven(a, b, map, given) {
   }
 }
 
-// The renamed text read again: each name where it was, written as given, one
-// variable's names still one variable's and two's two, the same globals read.
 export function checkRenamed(a, given, text, extension) {
   const r = analyze(text, extension)
   holds(!r.reason, `the renamed text read again: ${r.reason}`)

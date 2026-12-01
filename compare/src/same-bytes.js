@@ -1,6 +1,5 @@
-// Whether two byte arrays hold the same bytes, four at a time where both line
-// up alike: two to three times as fast as byte by byte. Node has its own
-// (same-bytes.node.js); indexedDB.cmp, which copies both first, is slower.
+// Four bytes at a time where both line up alike: two to three times as fast as byte by byte. indexedDB.cmp,
+// which copies both first, is slower.
 
 export function sameBytes(x, y) {
   const n = x.length

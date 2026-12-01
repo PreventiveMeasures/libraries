@@ -14,8 +14,7 @@ const gitMode = (file) => (file.type === 'symlink' ? '120000' : (0o100000 | file
 // git ends a label holding a space with a tab, so patch reads the whole name.
 const label = (name) => (name.includes(' ') ? `${name}\t` : name)
 
-// git's default hunk name (def_ff in xemit.c): the nearest line above the hunk
-// starting with a letter, `_` or `$`, cut to 80 bytes, less trailing blanks.
+// git's default hunk name, as def_ff in xemit.c finds it.
 const FUNCTION_LINE = /^[A-Za-z_$]/u
 const BLANKS = /[\t\n\r ]+$/u
 
@@ -39,7 +38,6 @@ function hunkNames(text) {
   }
 }
 
-// `blocks` are the change's, found under `options`, or are found here.
 function body(one, two, blocks, from, to, { context, ...options }) {
   const newText = textOf(two), oldText = textOf(one)
   if (oldText === undefined || newText === undefined) {
@@ -49,8 +47,7 @@ function body(one, two, blocks, from, to, { context, ...options }) {
   return hunks === '' ? '' : `--- ${label(from)}\n+++ ${label(to)}\n${hunks}`
 }
 
-// One `diff --git` section; `similarity` is a rename's. As git does, a header
-// with nothing under it is left out.
+// As git does, a header with nothing under it is left out.
 function section(one, two, similarity, blocks, options) {
   const a = quote((one ?? two).path, 'a/'), b = quote((two ?? one).path, 'b/')
   let meta = ''
@@ -62,8 +59,6 @@ function section(one, two, similarity, blocks, options) {
   return rest === '' ? '' : `diff --git ${a} ${b}\n${rest}`
 }
 
-// The changes were found under the line options given (text.js), as their blocks
-// are held to them; a change found without lines has them found here.
 export function formatPatch(changes, { context = 3, ...lineOptions } = {}) {
   if (!(Number.isInteger(context) && context >= 0)) throw new RangeError(`context must be a whole number of lines, not ${context}`)
   const options = { context, ...checkLineOptions(lineOptions) }

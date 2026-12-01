@@ -1,7 +1,3 @@
-// Two style sheets alike but for layout, as css-tree reads them: one tree but for the ASCII case of what CSS reads
-// in any case (properties, at-rules, pseudo-classes, units, `!important`, hex colors where a grammar takes them),
-// zeros changing neither a number's value nor its type (`.50` as `0.5`), an attribute's quotes, comments' indents.
-
 // A comment but for its lines' indentation, which formatting changes.
 export const indentless = (text) => text.replaceAll(/(?<![ \t])[ \t]*\r?\n[ \t]*/gu, '\n')
 
@@ -13,7 +9,6 @@ const NUMBERS = new Set(['Number', 'Dimension', 'Percentage'])
 const numberForm = (number) => number.replace(/^(?<sign>[+-]?)\./u, '$<sign>0.').replace(/^(?<kept>[+-]?\d*\.\d+?)0+(?!\d)/u, '$<kept>')
 const lower = (text) => text.replaceAll(/[A-Z]+/gu, (upper) => upper.toLowerCase())
 
-// A custom property's value, read as written but for CSS's own blanks at either end and its numbers in that form.
 function raw(csstree, value) {
   const { Dimension: dimension, Number: number, Percentage: percentage } = csstree.tokenTypes
   let at = 0, form = ''
@@ -25,8 +20,7 @@ function raw(csstree, value) {
   return (form + value.slice(at)).replaceAll(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/gu, '')
 }
 
-// The hex colors among a sheet's declarations, as each known property's grammar matches its value:
-// matched only where one holds a capital, the one case folding changes, as matching is slow.
+// Matched only where a hash holds a capital, the one case folding changes, as matching is slow.
 function colorsOf(csstree, tree) {
   const colors = new Set()
   csstree.walk(tree, { visit: 'Declaration', enter(declaration) {
@@ -40,7 +34,6 @@ function colorsOf(csstree, tree) {
   return colors
 }
 
-// A sheet's tree and comments in one form; null where css-tree finds an error.
 function read(csstree, text) {
   const comments = []
   let failed = false

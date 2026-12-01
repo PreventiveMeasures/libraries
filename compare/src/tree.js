@@ -1,7 +1,3 @@
-// A tree as git sees one: files and links by path, read from tar-shaped entries
-// (archive's unpack, Vfs.entries), or by names taken as keys. Directories add
-// nothing, and a hard link is a copy of its target.
-
 import { utf8fromString } from '@exodus/bytes/utf8.js'
 import { sameBytes } from '#same-bytes'
 import { CompareError } from './error.js'
@@ -14,8 +10,7 @@ function checkMode(mode) {
   if (!Number.isInteger(mode) || mode < 0 || mode > 0o7777) throw new RangeError(`a mode must be an integer from 0 to 0o7777, not ${mode}`)
 }
 
-// `.` is the root, which only a directory may name. A lone surrogate has no
-// UTF-8, so no name git could hold. A key may be any non-empty name, `.` too.
+// A key may be any non-empty name, `.` too.
 function checkName(name, type, tree, keys) {
   if (typeof name !== 'string') throw new TypeError(`an entry's name must be a string, not ${typeof name}`)
   if (name === '.' && type === 'directory') return
@@ -29,7 +24,6 @@ function checkLinkname(linkname, name, tree) {
   return linkname
 }
 
-// Text is kept as text, to be compared as it is; it must have UTF-8 to stand for.
 function dataOf(data) {
   if (data === undefined) return new Uint8Array(0)
   if (data instanceof Uint8Array) return data
@@ -38,7 +32,6 @@ function dataOf(data) {
   return data
 }
 
-// The bytes a file's data stands for: its text as UTF-8.
 export const bytesOf = (data) => (typeof data === 'string' ? utf8fromString(data) : data)
 
 function readEntry(entry, tree, keys) {
@@ -62,7 +55,6 @@ export function sameContent(a, b) {
   return sameBytes(bytesOf(a.data), bytesOf(b.data))
 }
 
-// Through any chain of hard links, to a file or a link of the tree.
 function resolveLink(link, held, tree) {
   const seen = new Set([link.path])
   let target = held.get(link.target)
@@ -76,7 +68,7 @@ function resolveLink(link, held, tree) {
 }
 
 // Nothing may lie under a file or a link, where a tar extracting it would
-// write through the link -- unless names are keys, and no tree's paths.
+// write through the link; keys are no tree's paths.
 export function readTree(entries, tree, keys) {
   const held = new Map()
   for (const entry of entries) {

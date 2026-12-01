@@ -1,12 +1,7 @@
-// A copy format() made, its blank lines that are its layout alone: what a viewer may leave out of what it
-// draws, checked as the copy is (pretty.js sameCode).
-
 import { LITERAL, SCRIPTS, attempt, checkedKind, parsed, sameCode, visit } from './pretty.js'
 import { lines } from './whitespace.js'
 
-// The ranges of a text that may read a blank line it holds, `[start, end]` in order of their starts (one may hold
-// another): a script's templates (template literal types among them), JSX text, strings and comments, from its tree
-// as parsed (`tree`); a style sheet's comments, as css-tree tokenizes it; JSON's strings and comments (LITERAL).
+// `[start, end]` in order of their starts; one may hold another.
 function holding(code, csstree, tree) {
   const found = []
   if (tree) {
@@ -28,9 +23,6 @@ function holding(code, csstree, tree) {
   return found.toSorted(([x], [y]) => x - y)
 }
 
-// The lines of a copy format() made blank by its layout alone, numbered from zero as a diff does: blanks alone
-// outside what may read them (holding), as oxfmt keeps one wherever the file has any; none where the copy reads
-// otherwise without them (sameCode), or format() doesn't take or parse it. JSON and CSS are read without oxc.
 export async function layoutBlankLines(code, extension) {
   const kind = await checkedKind(extension)
   if (!kind || !/\n[\t ]*\n/u.test(code)) return []

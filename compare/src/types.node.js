@@ -1,7 +1,3 @@
-// Whether a text holds types alone, proven on Node, which runs a `.d.ts` as the `.ts` it is named: oxc's tree and
-// Node's type stripping must each find types alone, to the character, and what stripping leaves is read again
-// apart. oxc-parser, an optional peer, loads on first use; without it nothing is proven, as in types.js, the twin.
-
 import { isUtf8 } from 'node:buffer'
 import * as nodeModule from 'node:module'
 import { utf8toString } from '@exodus/bytes/utf8.js'
@@ -43,7 +39,7 @@ function parser() {
   }
 }
 
-// Node's stripping, its strip mode, all of it Node runs: null where this Node has none, built without it.
+// Strip mode, all of it Node runs; null where this Node was built without stripping.
 function strip(stripTypeScriptTypes, text) {
   try {
     return { code: stripTypeScriptTypes(text, { mode: 'strip' }) }
@@ -60,7 +56,6 @@ function trusted(stripTypeScriptTypes) {
   return false
 }
 
-// oxc's tree, or null where oxc throws rather than tells an error.
 function parsed(parseSync, text) {
   try {
     return parseSync('file.ts', text, { lang: 'ts', sourceType: 'module' })
@@ -84,17 +79,13 @@ function disagreement(text, code, { comments, program }, erased, runtime) {
   return -1
 }
 
-// `code` with each span blanked to spaces, its line breaks kept, so what is left of the stripped text
-// once the statements it leaves to run are set aside can be read for anything else.
 function blankedOutside(code, spans) {
   let out = code
   for (const { start, end } of spans) out = out.slice(0, start) + out.slice(start, end).replace(NOT_LINE_BREAK, ' ') + out.slice(end)
   return out
 }
 
-// A run statement's text for the signature: each run of blanks and comments holding a comment or what stripping
-// erased (an inline `type A`, where `body` and `code` differ) one blank, all else as written, strings too. So a
-// load only reformatted still differs (`{ B, }` for `{ B }`): that withholds a stamp, never gives a wrong one.
+// What stripping erased, an inline `type A`, is where `body` and `code` differ.
 function runtimeText(body, code, comments, { start, end }) {
   const commented = new Uint8Array(end - start)
   for (const comment of comments) {
@@ -119,9 +110,7 @@ function runtimeText(body, code, comments, { start, end }) {
   return out
 }
 
-// Each enum a program declares, exported or in a namespace, a module or `declare global`: stripping erases it, but
-// tsc writes a const enum's member into the code reading it (`E.A` as `1`), from any enum's (`A = Other.A`), so a
-// change runs elsewhere. Statement lists alone hold one, walked as a work list, as namespaces nest.
+// Statement lists alone hold an enum, walked as a work list, as namespaces nest.
 function enumsOf(program) {
   const found = [], lists = [program.body]
   while (lists.length > 0) {
@@ -135,9 +124,8 @@ function enumsOf(program) {
   return found
 }
 
-// proveTypeOnly with the stripping given: exported for tests alone, not by the package. The text is compared
-// unit for unit with what stripping leaves of it, which says nothing of a file it is a lossy decoding of: a
-// file's bytes are read as its text only where they are UTF-8.
+// Exported for tests alone, not by the package. Bytes are read as text only where they are UTF-8: what
+// stripping leaves of a lossy decoding says nothing of the file.
 export function proveWith(text, stripTypeScriptTypes) {
   if (text instanceof Uint8Array) return isUtf8(text) ? proveWith(utf8toString(text), stripTypeScriptTypes) : refused('unparsed', null)
   if (typeof text !== 'string') throw new TypeError(`a text must be a string or its UTF-8 bytes, not ${typeof text}`)
@@ -156,8 +144,6 @@ export function proveWith(text, stripTypeScriptTypes) {
   const tree = parsed(parseSync, body)
   if (tree === null) return refused('unparsed', null)
   if (tree.errors.length > 0) return refused('unparsed', shift + (tree.errors[0].labels?.[0]?.start ?? 0))
-  // `erased` statements strip to blanks; `runtime` ones stripping leaves to run -- a module load or
-  // `export {}`. Anything else is code, which no declaration file of types alone holds.
   const erased = [], runtime = []
   for (const statement of tree.program.body) {
     const kind = strippedAs(statement)
@@ -169,9 +155,8 @@ export function proveWith(text, stripTypeScriptTypes) {
   if (at !== -1) return refused('disagree', shift + at)
   const left = leftover(blankedOutside(stripped.code, runtime))
   if (left !== -1) return refused('disagree', shift + left)
-  // The runtime a change must leave untouched, in source order: the hashbang, directives and pragmas as stripping
-  // kept them (none within an erased statement), statements left to run and enums through runtimeText, an enum as
-  // the text has it, not blanked. `loads`: a statement runs, as it runs otherwise per module format.
+  // No directive or pragma lies within an erased statement, which stripping blanks; an enum is read from the
+  // text, not blanked.
   const prologue = tree.program.body[0]?.start ?? stripped.code.length
   const hashbang = tree.program.hashbang ? [tree.program.hashbang] : []
   const steering = tree.comments.filter(({ start, end }) => steers(stripped.code.slice(start, end), start < prologue))

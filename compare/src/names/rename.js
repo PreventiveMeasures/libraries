@@ -1,7 +1,3 @@
-// The old side of a file minified on both sides given the new side's names:
-// both analyzed, variables paired by their lines, the names given checked not
-// to read wrongly, and the result checked again by oxc (bindsAlike).
-
 import { getOxc } from '#oxc'
 import { analyze, minifiedTopLevel, ownTopLevel } from './analyze.js'
 import { bindsAlike } from './binds.js'
@@ -10,9 +6,7 @@ import { misread } from './misread.js'
 import { pairing } from './pairing.js'
 import { APART, Broken, holds } from './syntax.js'
 
-// Each old variable's name: its counterpart's, else its own, or one apart where the new side has its own. Those
-// misread yield, weak pairs first, else those fewest lines pair, a pair a few lines say giving way to one most do;
-// null where none can.
+// Pairs misread give way, weak ones first, else those fewest lines pair; null where none can.
 function givenNames(a, b, { map, support, weak }) {
   const apart = (name) => {
     let named = name + APART
@@ -67,14 +61,13 @@ function renamedNames(before, after, { extension = 'js', otherExtension = extens
   // class's alone: one only where a name renamed is one's.
   const naming = changed.some((variable) => variable.naming || paired.map.get(variable)?.naming)
   const reads = changed.length === 0 ? [] : [...new Set([...a.reads, ...b.reads])].filter((read) => read !== 'name' || naming).toSorted()
-  // A script's top level taken as its own, as all `why` says, where a name there changed or took one from there.
   const root = (variable) => variable.scope.parent === null
   const assumed = changed.some((variable) => (scripts[0] && root(variable)) || (scripts[1] && paired.map.has(variable) && root(paired.map.get(variable)))) ? why : []
   return { text, renamed, apart: changed.length - renamed, kind: { module: a.module, commonjs: a.commonjs, own: a.own }, reads, assumed }
 }
 
-// Any failure gives no names, and tells what failed. oxc is loaded first, out
-// of the try: one missing is thrown, not taken for a text it could not read.
+// oxc is loaded out of the try: one missing is thrown, not taken for a text it
+// could not read.
 export function renameMap(before, after, options = {}) {
   getOxc()
   try {

@@ -1,6 +1,4 @@
-// same-bytes.js on Node, by its memcmp: three or four times as fast again
-// past a few hundred bytes. The one module here only Node runs, as
-// package.json imports picks it under the `node` condition.
+// Node's memcmp: three or four times as fast again as same-bytes.js past a few hundred bytes.
 
 import { Buffer } from 'node:buffer'
 

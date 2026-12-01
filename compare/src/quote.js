@@ -1,6 +1,5 @@
-// Paths as git's quote_c_style writes them under core.quotePath: C-quoted when
-// holding a control, `"`, `\` or anything past ASCII, each UTF-8 byte of such
-// a character escaped by its C letter or in octal. A space stays bare.
+// git's quote_c_style under core.quotePath: C-quoted when holding a control, `"`, `\` or anything past ASCII,
+// each UTF-8 byte of such a character escaped by its C letter or in octal. A space stays bare.
 
 import { utf8fromString } from '@exodus/bytes/utf8.js'
 

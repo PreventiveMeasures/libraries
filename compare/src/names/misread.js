@@ -1,5 +1,4 @@
-// The variables the names given would read wrongly: two of a scope named
-// alike, a `var` named as a block's it hoists past, a body's as its parameter,
+// Read wrongly: two of a scope named alike, a `var` named as a block's it hoists past, a body's as its parameter,
 // or a name read resolving to another variable, a global's to any.
 
 import { hoistedPast, resolve } from './syntax.js'

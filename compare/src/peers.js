@@ -1,6 +1,5 @@
-// pretty.js's optional peers, loaded on first use. oxfmt it can't do without:
-// one missing is thrown as the environment's error, not taken for a file that
-// won't format. css-tree checks CSS: null where missing, so CSS is refused.
+// A missing oxfmt is thrown as the environment's error, not taken for a file that won't format; a missing
+// css-tree refuses CSS alone.
 let csstree, format
 
 export async function loadFormatter() {

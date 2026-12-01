@@ -1,7 +1,3 @@
-// A text's scopes and variables, each name read a variable's or a global's, or
-// `{ reason }` where names can't all be followed. Renamable (`aside`): short and
-// declared, and no script's global, export's or import's own name, or shorthand.
-
 import { getOxc } from '#oxc'
 import { MINIFIED, NAME_READS, RENAMED_MAX_LENGTH, declared, hoistedPast, holds, resolve, saysStrict } from './syntax.js'
 
@@ -49,7 +45,6 @@ function declare(s, where, node) {
 
 const fnOf = (where) => (where.fn ? where : fnOf(where.parent))
 
-// Two variables that must keep one name, read from then on as the first.
 function join(s, kept, gone) {
   if (kept === gone || !s.variables.includes(gone)) return
   for (const path of gone.through ?? []) (kept.through ??= []).push(path)
@@ -100,9 +95,7 @@ function anonymous(node) {
   return ANONYMOUS.has(node?.type) && !node.id
 }
 
-// The names functions and classes are named by, as `.name` reads them: a
-// declaration's or an expression's own, or the one an unnamed one is bound to
-// (`var f = () => {}`, `f = function () {}`, `(f = class {}) => f`).
+// The names functions and classes are named by, as `.name` reads them.
 function namingNames(node, s) {
   switch (node.type) {
     case 'FunctionDeclaration': case 'FunctionExpression': case 'ClassDeclaration': case 'ClassExpression': if (node.id) s.naming.add(node.id); break
@@ -113,8 +106,6 @@ function namingNames(node, s) {
   }
 }
 
-// Names a variable is set by after its declaration: an assignment's, an
-// update's, or a loop's that declares none.
 function writtenNames(node, s) {
   switch (node.type) {
     case 'AssignmentExpression': for (const id of declared(node.left)) s.writing.add(id); break
@@ -124,8 +115,6 @@ function writtenNames(node, s) {
   }
 }
 
-// Names that are no variable's (keys, labels), names kept, and the properties
-// names are read through.
 function otherNames(node, s) {
   switch (node.type) {
     case 'ExportDefaultDeclaration': if (node.declaration.id) s.keeping.add(node.declaration.id); break
@@ -152,7 +141,6 @@ function otherNames(node, s) {
   }
 }
 
-// What a node declares, or why its names can't all be followed.
 function visit(node, where, s) {
   switch (node.type) {
     case 'JSXElement': case 'JSXFragment': return 'jsx'
@@ -193,7 +181,6 @@ function enterFunction(node, where, s) {
   } else if (node.body) s.work.push([node.body, parameters])
 }
 
-// A node's children, each with the scope it is read in.
 function enter(node, where, s) {
   if (FUNCTIONS.has(node.type) || node.type === 'ClassExpression') {
     enterFunction(node, where, s)
@@ -235,7 +222,6 @@ function walk(program) {
   return s
 }
 
-// Each name read resolved outward from where it is read, else a global's.
 // `eval(...)` reads names by their spelling, wherever `eval` is declared.
 function resolved(program, s) {
   const globals = [], occurrences = [...s.declarations].map(([node, [variable, where]]) => [node, variable, where])
@@ -286,7 +272,6 @@ const minified = (name) => name.length <= RENAMED_MAX_LENGTH && MINIFIED.test(na
 // A short minified name, declared, and kept by no export, import or shorthand.
 const renamable = (variable) => minified(variable.name) && !variable.kept
 
-// A script whose top level a minifier renamed: many names there, every one short.
 // A minifier renames a script's top level only told that no other script reads
 // it, as a bundle's chunk loaded as a module is; globals others read are few.
 const MANY_TOP_LEVEL = 16
@@ -295,8 +280,8 @@ export function minifiedTopLevel(analysis) {
   return top.length >= MANY_TOP_LEVEL && top.every((variable) => minified(variable.name))
 }
 
-// A script's analysis with its top level its own, as a module's: renamable there
-// too. Still read as a script, `this` and all, but no global of it set aside.
+// Its top level renamable, as a module's, but still read as a script, `this`
+// and all.
 export function ownTopLevel(analysis) {
   if (analysis.reason || analysis.own) return analysis
   for (const variable of analysis.variables) variable.aside = renamable(variable)

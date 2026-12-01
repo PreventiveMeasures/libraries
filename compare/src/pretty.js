@@ -1,7 +1,3 @@
-// A file formatted by oxfmt, used only where checks apart from oxfmt find it differs in layout
-// alone: a script's syntax tree as oxc parses it, a style sheet's as css-tree does (an optional peer,
-// CSS refused without it), JSON's strings and comments as written.
-
 import { getOxc } from '#oxc'
 import { indentless, sameCss } from './css.js'
 import { loadCssTree, loadFormatter } from './peers.js'
@@ -72,9 +68,8 @@ const BOOLEANS = new Map([['0', true], ['1', false]])
 const BOOLEAN_LITERALS = new Map([...BOOLEANS].map(([raw, value]) => [raw, { type: 'Literal', value }]))
 const booleanRaw = (node) => (node?.type === 'UnaryExpression' && node.operator === '!' && node.argument?.type === 'Literal'
   && typeof node.argument.value === 'number' && BOOLEANS.has(node.argument.raw) ? node.argument.raw : null)
-// A template without substitutions on one line, as a minifier may write a string (`\`div\``): the string it reads
-// as, in double quotes, its escapes as written but for a backtick's, a `$`'s and a `'`'s, which such a string needs
-// none of. Null for any other, and for one over more lines, whose line breaks a string would escape.
+// As a minifier may write a string (`\`div\``). A double-quoted string needs no escape of a backtick, a `$` or a
+// `'`; one over more lines stays a template, as a string would escape its line breaks.
 const plainTemplate = (node) => node?.type === 'TemplateLiteral' && node.expressions.length === 0 && typeof node.quasis[0]?.value.cooked === 'string'
   && !/[\n\r\u{2028}\u{2029}]/u.test(node.quasis[0].value.raw)
 function templateString(node) {
@@ -86,8 +81,6 @@ function templateString(node) {
 // directive (`"use strict"`), is held as: no template there is read as a string.
 const HOLDERS = new Set(['TaggedTemplateExpression', 'ExpressionStatement'])
 const holds = (node, key) => (node.type === 'TaggedTemplateExpression' && key === 'quasi') || (node.type === 'ExpressionStatement' && key === 'expression')
-// A node as the literal it reads as, where `reads` says the text may write one otherwise: `!0` and `!1`
-// (`booleans`), a template (`templates`) but where `held`.
 function literal(node, reads, held) {
   const raw = reads.booleans ? booleanRaw(node) : null
   if (raw !== null) return BOOLEAN_LITERALS.get(raw)
@@ -99,9 +92,8 @@ const protoKey = (node) => !node.computed && (node.key?.name === '__proto__' || 
 const fields = (node) => Object.keys(node).filter((key) => !POSITION.has(key) && !(node.type === 'Literal' && (key === 'raw' || key === 'regex' || (key === 'value' && node.regex)))
   && !(node.type === 'Property' && key === 'shorthand' && !protoKey(node)))
 
-// A property written out in full whose value is the name its key is (`{ x: x }`, or `{ x: x = 1 }` in a
-// pattern), as its shorthand reads (`{ x }`, `{ x = 1 }`): an edit writing it so, from its key to that name's
-// end, the two written alike with blanks and a `:` alone between; null for any other, `__proto__` among them.
+// `{ x: x }` as `{ x }`, and `{ x: x = 1 }` in a pattern as `{ x = 1 }`: an edit, null for any other,
+// `__proto__` among them.
 function longhand(text, node) {
   if (node.type !== 'Property' || node.shorthand || node.method || node.kind !== 'init' || node.key?.type !== 'Identifier' || protoKey(node)) return null
   const name = node.value?.type === 'AssignmentPattern' ? node.value.left : node.value
@@ -114,7 +106,6 @@ function sameTree(a, b, reads) {
   const work = [[a, b, false]]
   while (work.length > 0) {
     let [x, y, held] = work.pop()
-    // Read as literals where the two differ in kind alone: one alike compares as it is.
     if ((reads.booleans || reads.templates) && x?.type !== y?.type) {
       x = literal(x, reads, held)
       y = literal(y, reads, held)
@@ -138,7 +129,6 @@ function sameTree(a, b, reads) {
   return true
 }
 
-// Each node of a syntax tree given to `each`.
 export function visit(program, each) {
   const work = [program]
   while (work.length > 0) {
@@ -152,7 +142,7 @@ export function visit(program, each) {
   }
 }
 
-// Each node of a syntax tree as `pick` makes it, but where it makes null, in no order.
+// In no order.
 function picked(program, pick) {
   const found = []
   visit(program, (node) => {
@@ -162,7 +152,7 @@ function picked(program, pick) {
   return found
 }
 
-// `text` with each of `edits`, `[from, to, put]`, none overlapping another.
+// `edits` are `[from, to, put]`, none overlapping another.
 function edited(text, edits) {
   let from = 0, out = ''
   for (const [start, end, put] of edits.toSorted(([x], [y]) => x - y)) {
@@ -172,8 +162,6 @@ function edited(text, edits) {
   return out + text.slice(from)
 }
 
-// Each node of a syntax tree that reads as a literal written otherwise, as `reads` says the text may write
-// one (literal), `[node, literal]`: `!0` and `!1` as `true` and `false`, a template as its string.
 // `also` is given every node, as one walk serves both.
 function readings(program, reads, also = () => {}) {
   const found = [], held = new Set()
@@ -189,9 +177,6 @@ function readings(program, reads, also = () => {}) {
   return found
 }
 
-// A script as the formatter may write it, off its syntax tree, with `extra` edits: regular expression flags sorted
-// (`/x/yu` as `/x/uy`), `{ x: x }` as `{ x }` (longhand), literals as `reads` says (readings), and with `types`,
-// `;` ending a member and no `|` or `&` leading a union or intersection, found anywhere as oxc's spans hold them.
 function respelled(text, program, types, reads, extra = []) {
   const edits = [...extra]
   const found = readings(program, reads, (node) => {
@@ -208,14 +193,12 @@ function respelled(text, program, types, reads, extra = []) {
   return edited(text, edits)
 }
 
-// A syntax tree's imports, in the order the text has them.
 const imports = (program) => picked(program, (node) => (node.type === 'ImportDeclaration' ? node : null)).toSorted((x, y) => x.start - y.start)
-// An import's default where it imports that alone, `import a, {} from` among them; null for any other.
+// `import a, {} from` imports its default alone too.
 const defaultAlone = ({ specifiers }) => (specifiers.length === 1 && specifiers[0].type === 'ImportDefaultSpecifier' ? specifiers[0] : null)
 
-// The empty braces oxfmt dropped after a default the file imports (`import a, {} from`, as TypeScript writes
-// `import a, { type B }` once it erases the type), as edits out of its form: each where the copy's import at its
-// place (as the tree check pairs them) is that default alone from that module; a copy keeping them reads otherwise.
+// The empty braces oxfmt drops after a default (`import a, {} from`, as TypeScript writes `import a, { type B }`
+// once it erases the type). Imports are paired by place, as the tree check pairs them.
 function droppedBraces(text, code, program, copy) {
   if (!/,\s*\{\s*\}\s*from/u.test(text)) return []
   const [olds, news] = [imports(program), imports(copy)]
@@ -231,9 +214,8 @@ function droppedBraces(text, code, program, copy) {
   return dropped
 }
 
-// A safeguard on oxfmt's own output, not a comparison of any two texts: exported
-// for tests alone, not by the package. CSS is read by `csstree` where given; a
-// script's text by `tree`, its syntax tree as parsed, where given.
+// A safeguard on oxfmt's own output, not a comparison of any two texts: not
+// exported by the package.
 export function sameCode(text, formatted, extension = 'js', csstree = null, tree = parsed(text, extension)) {
   if (extension === 'css') return csstree !== null && sameCss(csstree, text, formatted)
   if (extension === 'json') return sameList(jsonForm(text), jsonForm(formatted))
@@ -248,15 +230,13 @@ export function sameCode(text, formatted, extension = 'js', csstree = null, tree
   return form(text, before, droppedBraces(text, formatted, before.program, after.program)) === form(formatted, after) && sameList(comments(before), comments(after)) && sameTree(before.program, after.program, reads)
 }
 
-// A name as written from where it starts, escapes and all.
 const NAME = /(?:\\u\{[\dA-Fa-f]+\}|\\u[\dA-Fa-f]{4}|[$\p{ID_Continue}\u{200C}\u{200D}])+/uy
 // What oxfmt may write after a block comment the file has after it: an operator, `,`, `?` or `:`.
 const MOVED = /[\t ]*([!%&*+,\-/:<=>?^|~]+|in(?:stanceof)?(?![$\p{ID_Continue}]))/uy
 const MARK = /[!%&*+,\-/:<=>?^|~]/u
 const NAME_PART = /[$\p{ID_Continue}]/u
 
-// Each name of a syntax tree, `[where it starts, what it reads, as written]`, in order: a shorthand
-// property's key and value, one name, once.
+// `[start, name, as written]`; a shorthand property's key and value are one name, once.
 function names(text, program) {
   const found = new Map()
   visit(program, (node) => {
@@ -268,7 +248,6 @@ function names(text, program) {
   return [...found.values()].toSorted(([x], [y]) => x - y)
 }
 
-// Where the blanks on its line before `at` start.
 function blanksFrom(text, at) {
   let from = at
   while (from > 0 && (text[from - 1] === ' ' || text[from - 1] === '\t')) from--
@@ -309,9 +288,7 @@ function asWritten(text, code, extension, tree) {
   return edited(code, edits)
 }
 
-// A script's `!0` and `!1`, where it writes them so, and templates written as the literals they read as
-// (readings), from its syntax tree as parsed (`tree`), with `extra` edits: a word set apart from a word it
-// follows, as a minifier writes `return!0`.
+// A literal is set apart from a word it follows, as a minifier writes `return!0`.
 function asLiterals(text, tree, extra = []) {
   const reads = { booleans: /![01]/u.test(text), templates: text.includes('`') }
   if (tree === null || !(reads.booleans || reads.templates)) return edited(text, extra)
@@ -343,14 +320,11 @@ function breakAfterComments(code, extension) {
   return out + code.slice(from)
 }
 
-// A kind of file a copy of can be checked, `{ csstree }`, css-tree where it reads a style sheet: scripts,
-// JSON, and CSS where css-tree is there to read it; null for any other.
 export async function checkedKind(extension) {
   const csstree = extension === 'css' ? await loadCssTree() : null
   return SCRIPTS.has(extension) || extension === 'json' || csstree ? { csstree } : null
 }
 
-// What `run` returns, or null where it throws.
 export function attempt(run) {
   try {
     return run()
@@ -359,23 +333,20 @@ export function attempt(run) {
   }
 }
 
-// Only what can be checked is formatted (checkedKind).
 // oxfmt is loaded outside the try: one missing is thrown, not taken for a file that won't format.
 export async function format(text, extension) {
   const kind = await checkedKind(extension)
   if (!kind) return { error: 'unsupported' }
   const oxfmt = await loadFormatter()
-  // A script's syntax tree, read once for its copy's check: its `!0`, `!1` and templates written as the
-  // literals they read as before oxfmt formats it, where it has no types (asLiterals). A check that fails
-  // in itself, its stack say, refuses the copy as one that finds it changed would.
+  // A check that fails in itself, its stack say, refuses the copy as one that finds it changed would.
   let tree
   try {
     tree = SCRIPTS.has(extension) ? parsed(text, extension) : null
   } catch {
     return { error: 'pretty-mismatch' }
   }
-  // The file formatted from `input`: oxfmt's copy as it is, or where the check refuses it, as the file
-  // writes what oxfmt respelled: a copy the check takes respelled nothing so, as its text would differ.
+  // asWritten only where oxfmt's copy is refused: a copy the check takes respelled nothing so, as its text
+  // would differ.
   const printed = async (input) => {
     const result = await oxfmt(`pretty.${extension}`, input, extension === 'css' ? CSS_OPTIONS : PRETTY_OPTIONS).catch(() => null)
     if (result === null || result.errors.length > 0) return { error: 'unformattable' }
@@ -385,8 +356,8 @@ export async function format(text, extension) {
     }
     return attempt(() => checked(result.code) ?? checked(asWritten(text, result.code, extension, tree))) ?? { error: 'pretty-mismatch' }
   }
-  // Its properties written out in full that read as their shorthand written so first (longhand), as oxfmt
-  // keeps `{ x: x }`, and a file that writes `{ x }` would print apart; else as it was, where that fails.
+  // Longhands written as their shorthand first, as oxfmt keeps `{ x: x }` and a file that writes `{ x }`
+  // would print apart; else as it was, where that fails.
   const literals = typed(extension) ? null : tree
   const short = tree === null ? [] : picked(tree.program, (node) => longhand(text, node))
   const result = short.length > 0 ? await printed(asLiterals(text, literals, short)) : null

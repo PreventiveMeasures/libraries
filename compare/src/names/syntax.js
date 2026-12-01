@@ -1,5 +1,3 @@
-// Which names renaming touches, and the rules of the language it leans on.
-
 // A minifier's names: short and ASCII, so that none is renamed to or from one
 // a reader can't tell apart (a Cyrillic a, U+0430, or a zero-width joiner).
 export const RENAMED_MAX_LENGTH = 3
@@ -7,7 +5,6 @@ export const MINIFIED = /^[A-Za-z_$][\w$]*$/u
 // Properties code reads names through, which renaming changes: as a member's
 // or a pattern's key, or any string written out (not `'' + f`).
 export const NAME_READS = new Set(['name', 'toString', 'stack', 'callee', 'caller'])
-// What a name renamed apart ends in: `e_old`, then `e_old2`.
 export const APART = '_old'
 // Words no variable may be named, in strict code or in a module.
 export const RESERVED = new Set(`await break case catch class const continue debugger default delete do else enum export extends false finally for
@@ -20,7 +17,6 @@ export function holds(condition, what) {
   if (!condition) throw new Broken(what)
 }
 
-// The names a pattern declares: `{ a, b: [c, ...d] = e }` declares a, c and d.
 export function declared(pattern, out = []) {
   switch (pattern?.type) {
     case 'Identifier': out.push(pattern); break
@@ -41,15 +37,13 @@ export function saysStrict(statements) {
   return false
 }
 
-// The variable a name read in `from` stands for, or null for a global's;
-// `names` gives a scope's names, its own unless others are asked after.
+// null for a global's.
 export function resolve(name, from, names = (at) => at.names) {
   for (let at = from; at; at = at.parent) if (names(at).has(name)) return names(at).get(name)
   return null
 }
 
-// The variables of `name` a `var` hoists past up to its function: each a
-// redeclaration that does not compile, but past a `catch` whose simple
+// Each a redeclaration that does not compile, but past a `catch` whose simple
 // parameter it is, or one of its name beyond such a one.
 export function hoistedPast(variable, path, name, named) {
   const met = []

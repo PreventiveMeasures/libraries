@@ -1,11 +1,5 @@
-// Two trees taken from different roots lined up: the directory one's files sit
-// under in the other (`root`), and each old path as the new tree lays it out.
-
 import { layoutDir, outside, throughRoot } from './root.js'
 
-// Each old path as the new tree lays it out: through the root where the new
-// tree has it there, else as it is where it has that, else through the root,
-// one outside it a `../` further out, clear of every path taken.
 function rootPaths(base, other, root) {
   const paths = new Map(), taken = new Set()
   let moved = 0

@@ -1,6 +1,3 @@
-// A rename written as `git diff --stat` writes one: the directories both share,
-// what changed, and the rest.
-
 export function renameParts(from, to, { extension = true } = {}) {
   const a = from.split('/'), b = to.split('/')
   let head = 0

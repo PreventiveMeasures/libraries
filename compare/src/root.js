@@ -1,6 +1,4 @@
-// A path through the root two trees are lined up by (layout.js treeLayout), and what a view shows of it: an old
-// directory as the new tree lays it out, the root as a heading reads it. Apart from what finds the root, so a view
-// given its trees lined up loads none of that.
+// Apart from layout.js, so a view given its trees lined up loads none of what finds the root.
 
 export function throughRoot(root, path) {
   if (!root) return path
@@ -8,7 +6,6 @@ export function throughRoot(root, path) {
   return path.startsWith(root.base) ? path.slice(root.base.length) : null
 }
 
-// A path outside a root as one inside it reaches it.
 export const outside = (root, path) => `${'../'.repeat(root.base.split('/').length - 1)}${path}`
 
 export function layoutDir({ root, paths }, dir, files) {

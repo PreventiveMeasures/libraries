@@ -1,17 +1,12 @@
-// One shortest edit script between two lines' words (Myers): which of them it
-// keeps. Where each step's paths end, one per diagonal walked, is kept in one
-// row, `reached` telling where a step's run starts and its lowest diagonal.
+// Myers' shortest edit script. Where each step's paths end, one per diagonal walked, is kept in one row, `ends`,
+// `reached` telling where a step's run starts and its lowest diagonal.
 
-// Where the path on diagonal `k` ended at a step, as `reached` tells.
 const endOf = (ends, { lo, start }, k) => ends[start + (k - lo) / 2]
 
-// The diagonal a script reaches diagonal `k` from at step `d`: of those either
-// side, the one whose path ends further on, as the step before tells.
 function from(k, d, { low, high }, ends, before) {
   return k === -d || k - 1 < low || (k !== d && k + 1 <= high && endOf(ends, before, k - 1) < endOf(ends, before, k + 1)) ? k + 1 : k - 1
 }
 
-// The words a script keeps, walked back from its end; the shared ends kept outright.
 function mark(kept, ends, reached, { first, n, m, d: edits, ...bounds }) {
   kept.a.fill(1, 0, first).fill(1, n)
   kept.b.fill(1, 0, first).fill(1, m)
@@ -26,9 +21,7 @@ function mark(kept, ends, reached, { first, n, m, d: edits, ...bounds }) {
   for (let at = first; at < x; at++) kept.a[at] = kept.b[at] = 1
 }
 
-// The words of each of two lines the script keeps, marked in `kept`, their
-// shared ends matched outright; and the work it took, the diagonals off both
-// middles never walked, each word read twice over to mark and range it.
+// The work it took counts each word twice over, to mark and range it.
 export function script(a, b, kept) {
   let first = 0, m = b.length, n = a.length, steps = 2 * (n + m)
   while (first < n && first < m && a[first] === b[first]) first++
