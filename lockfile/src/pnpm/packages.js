@@ -14,6 +14,10 @@ const SNAPSHOT = ['dependencies', 'optionalDependencies', 'optional', 'transitiv
 // pnpm 11 writes, and `runtime:` is a node, bun or deno binary; neither is read here.
 const SOURCES = new Set(['bitbucket', 'catalog', 'custom', 'file', 'git', 'github', 'gitlab', 'http', 'https', 'jsr', 'link', 'npm', 'ssh', 'workspace'])
 
+// pnpm 12.24 and later end a directory's path that ends in `(` or `)` in a `/`, which keeps it from reading as
+// peers (file_directory); earlier versions leave it off.
+const isDirectoryRef = (ref, directory) => ref === `file:${directory}` || (/[()]$/u.test(directory) && ref === `file:${directory}/`)
+
 // A key and its resolution say one thing twice, and pnpm's reader trusts either by case, so they are held to agree
 // as its writer makes them.
 function readVersion(name, ref, entry, resolution, where) {
@@ -33,7 +37,7 @@ function readVersion(name, ref, entry, resolution, where) {
     throw new LockfileError(`${quote(ref)} is from a runtime or a named registry, which is not supported`, where)
   }
   const agrees = scheme === 'file'
-    ? ref === (type === 'directory' ? `file:${entry.resolution.directory}` : tarball)
+    ? (type === 'directory' ? isDirectoryRef(ref, entry.resolution.directory) : ref === tarball)
     : type === 'git' || (type === 'tarball' && tarball !== undefined && !local)
   if (!agrees) throw new LockfileError(`${quote(ref)} is not where the resolution says the package comes from`, at(where, 'resolution'))
   if (type === 'directory') {

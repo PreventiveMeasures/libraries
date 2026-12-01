@@ -28,6 +28,12 @@
 // direct dependency was published; pnpm 9 writes its checksums bare, pnpm
 // 10 and later as integrities. pnpm 9 takes the settings from package.json
 // and has neither the limit nor the resolution mode to set.
+//
+// The run of the parentheses project, by the latest pnpm, depends on
+// directories whose paths end in `)` and `(`, which pnpm 12.24 and later
+// key with a `/` after the path, one of them with a peer; on one with
+// parentheses inside its path, which is keyed as it is; and on a package
+// that has the first as a peer, whose peers pnpm hashes for that path.
 
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -46,6 +52,7 @@ const RUNS = [
   { name: 'pnpm-12-env-only', pnpm: '12.6.0', bare: true, config: true },
   { name: 'pnpm-9-hooks', pnpm: '9.15.9', hooks: true },
   { name: 'pnpm-12-hooks', pnpm: '12.6.0', hooks: true },
+  { name: 'pnpm-12-parentheses', pnpm: '12.25.1', parentheses: true },
 ]
 
 const HOOKS = {
@@ -153,12 +160,26 @@ function layHooks(dir, run) {
   write(dir, 'pnpm-workspace.yaml', `${workspace.join('\n')}\n`)
 }
 
+const PARENTHESES = {
+  'package.json': {
+    name: 'parentheses',
+    version: '0.0.0',
+    private: true,
+    dependencies: { tail: 'file:./c/t(2)', left: 'file:./d/left(', prov: 'file:./a(1)b/prov', user: 'file:./user', 'is-number': '7.0.0' },
+  },
+  'c/t(2)/package.json': { name: 'tail', version: '1.0.0' },
+  'd/left(/package.json': { name: 'left', version: '1.0.0', peerDependencies: { 'is-number': '*' } },
+  'a(1)b/prov/package.json': { name: 'prov', version: '1.0.0' },
+  'user/package.json': { name: 'user', version: '1.0.0', peerDependencies: { tail: '*' } },
+}
+
 for (const run of RUNS) {
   const dir = mkdtempSync(join(tmpdir(), `${run.name}-`))
   const pnpm = (...args) => execFileSync('npx', ['-y', `pnpm@${run.pnpm}`, ...args, `--config.store-dir=${dir}.store`], { cwd: dir, stdio: 'inherit' })
   try {
     if (run.bare) write(dir, 'package.json', { name: 'bare', version: '0.0.0', private: true })
     else if (run.hooks) layHooks(dir, run)
+    else if (run.parentheses) for (const [name, content] of Object.entries(PARENTHESES)) write(dir, name, content)
     else lay(dir, run)
     if (!run.bare) pnpm('install')
     if (run.config) pnpm('add', '--config', CONFIG)

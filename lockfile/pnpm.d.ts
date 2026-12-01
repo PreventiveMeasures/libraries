@@ -60,7 +60,7 @@ export interface PnpmEnvImporter {
 /**
  * Where a package comes from: `tarball` an http(s) URL or `file:` and a path from the lockfile's
  * directory, undefined for the registry's for its name; `path` a subdirectory within the package;
- * `directory` from the lockfile's, `.` for its own
+ * `directory` from the lockfile's, `.` for its own, without the `/` its key may have after a `(` or `)`
  */
 export type PnpmResolution =
   | {

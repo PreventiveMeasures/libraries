@@ -721,6 +721,28 @@ describe('a package is held to what pnpm writes', () => {
     refuses(edit(['    resolution: {tarball: https://example.com/f.tgz}', "    resolution: {tarball: 'file:f.tgz'}"]), 'packages["f@https://example.com/f.tgz"].resolution: "https://example.com/f.tgz" is not where the resolution says the package comes from')
   })
 
+  // pnpm 12.24 and later key a directory whose path ends in `(` or `)` with a
+  // `/` after the path, as `file:c/t(2)` reads as peers; pnpm 11 keys
+  // `file:d/left(` as it is, which pnpm 12.25.1 installs from all the same.
+  it('with a directory whose path ends in a parenthesis, keyed with a `/` after it', () => {
+    const at = (path, ref) => edit(
+      ['        specifier: file:d\n        version: file:d', `        specifier: 'file:${path}'\n        version: 'file:${ref}'`],
+      ['  d@file:d:\n    resolution: {directory: d, type: directory}', `  'd@file:${ref}':\n    resolution: {directory: '${path}', type: directory}`],
+      ['  d@file:d: {}', `  'd@file:${ref}': {}`],
+    )
+    for (const [path, ref] of [['c/t(2)', 'c/t(2)/'], ['d/left(', 'd/left(/'], ['d/(r)', 'd/(r)/'], ['d/left(', 'd/left('], ['a(1)b/d', 'a(1)b/d']]) {
+      const lock = parse(at(path, ref))
+      assert.equal(lock.importers['.'].devDependencies.d, `d@file:${ref}`, ref)
+      assert.equal(lock.packages[`d@file:${ref}`].resolution.directory, path, ref)
+    }
+    const elsewhere = (ref) => `packages[${shown(`d@file:${ref}`)}].resolution: ${shown(`file:${ref}`)} is not where the resolution says the package comes from`
+    refuses(at('d', 'd/'), elsewhere('d/'))
+    refuses(at('a(1)b/d', 'a(1)b/d/'), elsewhere('a(1)b/d/'))
+    refuses(at('c/t(2)', 'c/t(2)//'), elsewhere('c/t(2)//'))
+    refuses(at('c/t(2)/', 'c/t(2)/'), 'packages["d@file:c/t(2)/"].resolution.directory: "c/t(2)/" is not a relative path in normal form')
+    refuses(at('c/t(2)', 'c/t(2)'), 'packages["d@file:c/t(2)"]: "d@file:c/t(2)" carries a peer or patch suffix, which only a snapshot key does')
+  })
+
   it('from no named registry or runtime', () => {
     const at = (key) => edit(['f@https://example.com/f.tgz:\n    resolution', `'${key}':\n    resolution`], ['version: https://example.com/f.tgz', `version: '${key}'`], ['  f@https://example.com/f.tgz: {}', `  '${key}': {}`])
     refuses(at('f@myreg:1.0.0'), 'packages["f@myreg:1.0.0"]: "myreg:1.0.0" is from a runtime or a named registry, which is not supported')

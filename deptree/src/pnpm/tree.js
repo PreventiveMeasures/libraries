@@ -207,7 +207,7 @@ async function buildHoisted({ lockfile, checks, settings, host, project, install
 // hoisted; `reads` are the packages `fixes` read the files of (binReads)
 async function buildIsolated({ lockfile, checks, settings, host, project, installed, manifests, names, skipped, unwalked, fetching }) {
   const { major } = host
-  const { nodes, direct, hoisting } = await buildGraph(lockfile, skipped, settings.virtualStoreDirMaxLength, major)
+  const { nodes, direct, hoisting } = await buildGraph(lockfile, skipped, settings.virtualStoreDirMaxLength, host.pnpm)
   for (const node of nodes.values()) checkSource(node, installed)
   const { byDir, tarballs } = await fetchNodes(nodes, checks, project, host, fetching)
   const links = linksOf(byDir, direct, settings, names, major, hoisting)
