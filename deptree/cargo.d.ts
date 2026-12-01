@@ -5,10 +5,9 @@
  * import { buildCargoTree } from '@preventive/deptree/cargo.js'
  * ```
  *
- * Each .crate is fetched through `@preventive/upstream`: from cargo's own cache ($CARGO_HOME/registry/cache)
- * where one there has the lockfile's checksum, which is never written, else its own (`setCacheDir`). That
- * is the one place a filesystem is touched. Nothing is left to a guess: what cargo would read otherwise,
- * or what this cannot reproduce exactly, is refused.
+ * Packages come from crates.io alone, each .crate held to the lockfile's checksum. Whatever that cargo would
+ * vendor otherwise, or this cannot build exactly, is refused with a DeptreeError, a LockfileError or a
+ * TomlError saying where.
  *
  * @module @preventive/deptree/cargo.js
  */
@@ -17,78 +16,71 @@ import type { NodeType, Vfs } from '@preventive/vfs';
 
 export { LockfileError, TomlError } from '@preventive/lockfile/cargo.js';
 
-// Where `@preventive/upstream` caches .crate files: setCacheDir() the default, false none, as until set
+/**
+ * Sets the directory `@preventive/upstream` caches .crate files in: `setCacheDir()` its default, `false`
+ * none, as until set
+ *
+ * Cargo's own cache ($CARGO_HOME/registry/cache) is read first, and never written.
+ */
 export { setCacheDir } from '@preventive/upstream/npm.js';
 
-/** The machine cargo would vendor on */
+/** The machine cargo would vendor on; Windows is refused */
 export interface CargoHost {
   /** The exact cargo that vendors, 1.94.0 to 1.99.x; from 1.97 each .cargo-checksum.json has a `$comment` */
   cargo: string;
-  /** As Node names it, `linux` or `darwin`; Windows is refused, as cargo unpacks and names files otherwise there */
+  /** As Node names it, such as `linux` */
   os: string;
 }
 
 /**
- * The project's root, by paths from `/`: a Vfs, or anything with these methods, such as a view of a
- * directory on disk. Read as UTF-8: Cargo.lock, the Cargo.toml of every path package cargo reads and of
- * each directory between one and the root, the directories workspace.members takes, and .cargo/config or
- * .cargo/config.toml. A link at or on the way to any of them is refused; nothing is written.
+ * The project's root, by paths from `/`: a Vfs, or anything with these methods; nothing is written to it
+ *
+ * Each method throws an error whose `code` is ENOENT, ENOTDIR or ELOOP for a path that leads nowhere.
  */
 export interface CargoProject {
   readdir(path: string): string[];
   lstat(path: string): { type: NodeType };
   stat(path: string): { type: NodeType };
-  /** Throws with `code` ENOENT, ENOTDIR or ELOOP for a path that leads nowhere */
   readFile(path: string): Uint8Array;
 }
 
-/**
- * The files `cargo vendor` reads at the project's root, taken to be the workspace's, with no workspace
- * above it: given as text (`lockfile`, `manifests` and `config`) or read from `project`
- *
- * The path packages are the members (the root's, each directory workspace.members takes and exclude does
- * not, each path dependency of a member in the root and not excluded), and every other package cargo reads
- * from a path: path dependencies of members, each `[patch]` from a path, and their normal and build path
- * dependencies. Each inherits from the root's `[workspace]` where cargo has it inherit.
- *
- * Refused, as cargo reads it otherwise: a `**` or `[` in a members glob, a path that is absolute, leads
- * out of the project or has a `..` after a name, a package.workspace pointing elsewhere than the root,
- * and a `[workspace]` between a package and the root. Refused, as cargo refuses it: a glob that takes
- * nothing, a member without a Cargo.toml or with a `[workspace]`, a root excluded from its workspace, a
- * default member that is no member, and a path dependency or `[patch]` to no package or another of the
- * name. Of the config, `[patch]` is read and `paths` and `include` refused; settings from anywhere else
- * are taken to be at their defaults.
- */
-export type CargoTreeOptions = CargoTreeGiven | CargoTreeRead;
-
+/** What both ways of giving the files take */
 interface CargoTreeCommon {
   host: CargoHost;
   /**
-   * A Vfs to mount the tree into, at the project's root (it may be `project`), or a new one. One that
-   * holds a `vendor` (on macOS, a name that is one there) is refused before anything is fetched. Nothing
-   * there is written over, and a refusal leaves it as it was.
+   * A Vfs to mount the tree into, at the project's root, beside what it holds (default: a new one)
+   *
+   * One holding a `vendor` is refused before anything is fetched, and a refusal leaves it as it was.
    */
   vfs?: Vfs;
 }
 
+/** The files given as text */
 export interface CargoTreeGiven extends CargoTreeCommon {
+  /** Cargo.lock */
   lockfile: string;
-  /**
-   * Each Cargo.toml cargo reads, and none else, by directory: `.` for the root, and each other's path
-   * from it with no `.`, `..` or empty segment
-   */
+  /** Each Cargo.toml cargo reads, and no other, by its directory: `.` for the root, else its path from there */
   manifests: Record<string, string> | Map<string, string>;
   /** .cargo/config.toml */
   config?: string;
   project?: undefined;
 }
 
+/** The files read from `project`, as cargo reads them; none of them may be given */
 export interface CargoTreeRead extends CargoTreeCommon {
   lockfile?: undefined;
   manifests?: undefined;
   config?: undefined;
   project: CargoProject;
 }
+
+/**
+ * The files `cargo vendor` reads, given as text or read from `project`
+ *
+ * The project's root is taken to be the workspace's, with no workspace above it. Of the config, `[patch]` is
+ * followed and `paths` and `include` refused; settings from anywhere else are at their defaults.
+ */
+export type CargoTreeOptions = CargoTreeGiven | CargoTreeRead;
 
 /** What was vendored */
 export interface CargoTreeStats {
@@ -119,6 +111,7 @@ export interface CargoInstalled {
   homepage: string | undefined;
 }
 
+/** The tree built */
 export interface CargoTree {
   /** The one given, the tree mounted into it, or a new one */
   vfs: Vfs;
@@ -128,28 +121,11 @@ export interface CargoTree {
 }
 
 /**
- * The vendor directory `cargo vendor` makes, with `host.cargo` and none of its options, in a project
- * with no vendor directory yet: `vendor/<directory>` for each package but path ones, and nothing else
+ * Build the vendor directory `cargo vendor` makes, with `host.cargo` and none of its options, in a project
+ * with no vendor directory yet: a directory in vendor/ for each package but path ones, and nothing else
  *
- * A package's directory is its name, or `<name>-<version>` for all but the greatest version of the name
- * by the semver crate's order. The lockfile is held to the manifests, as cargo resolves anew one out of
- * date with them: every package's (a vendored one's from its .crate) laid over it by `linkCargo`, each
- * path dependency to the package its path leads to, every path package of it one cargo reads, and every
- * member in it.
- *
- * Each .crate is fetched from crates.io, held to the lockfile's sha256, and unpacked as cargo unpacks
- * it: `<name>-<version>/` taken off; anything under a `.git`, a .gitattributes, .gitignore or .cargo-ok
- * passed over; directories 0o755 or their own entry's mode, files their mode within 0o777, as a 0o022
- * umask leaves them; then a .cargo-checksum.json, 0o644, as cargo writes it. Refused:
- * - what `@preventive/archive`'s readers refuse, such as a `..` name or two entries of one name that differ
- * - what cargo reads otherwise: more than one gzip member, a gzip header CRC or reserved flag, a pax size
- * - what cargo refuses: past 512 MiB unpacked (or twenty times the .crate), an entry not under
- *   `<name>-<version>` or not a file or directory, a .crate's own .cargo-checksum.json
- * - what cargo fails on as any user but root: a file without its owner's read, a directory with anything
- *   in it without its owner's read and search, or written into after its entry without its owner's write
- * - on macOS, two names that are one there
- *
- * A package from git, or from a registry but crates.io, is refused.
+ * The lockfile is held to the manifests, as cargo resolves anew one out of date with them, and each .crate is
+ * unpacked as cargo unpacks it, with the .cargo-checksum.json cargo writes.
  *
  * @param options - The files and where to build
  * @returns The tree, what it holds, and its packages

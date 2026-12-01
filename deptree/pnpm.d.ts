@@ -1,15 +1,14 @@
 /**
- * The node_modules tree `pnpm install --frozen-lockfile --ignore-scripts` makes, built in memory from a
- * pnpm lockfile: with the isolated linker of pnpm 10, 11 or 12, or the hoisted one of pnpm 10 or 11
+ * The node_modules tree a frozen, script-less install of pnpm 10, 11 or 12 makes, built in memory from its
+ * lockfile
  *
  * ```js
  * import { buildPnpmTree, findPnpmProjects } from '@preventive/deptree/pnpm.js'
  * ```
  *
- * Packages come from https://registry.npmjs.org/ alone, through `@preventive/upstream`, each tarball
- * held to the lockfile's integrity and each patch to its hash, applied only where every hunk matches.
- * Nothing is left to a guess: whatever this does not build exactly as that pnpm would is refused with
- * a DeptreeError saying where.
+ * The hoisted linker is built for pnpm 10 and 11 alone. Packages come from https://registry.npmjs.org/ alone,
+ * each tarball held to the lockfile's integrity. Whatever that pnpm would install otherwise, or this cannot
+ * build exactly, is refused with a DeptreeError saying where.
  *
  * @module @preventive/deptree/pnpm.js
  */
@@ -17,34 +16,22 @@
 import type { CacheOptions, PackageBugs, PackageRepository } from '@preventive/upstream/npm.js';
 import type { NodeType, Vfs } from '@preventive/vfs';
 
-/** What the lockfile reader and the YAML parser refuse with, as the `cause` of a DeptreeError naming the file */
+/** What the lockfile and YAML readers throw, as the `cause` of a DeptreeError naming the file */
 export { LockfileError, YamlError } from '@preventive/lockfile/pnpm.js';
 
 /**
- * Sets where `@preventive/upstream` caches the tarballs it fetches, or with false unsets it
+ * Sets the directory `@preventive/upstream` caches what it fetches in: `setCacheDir()` its default, `false`
+ * none, as until set
  *
- * Before the network, a tarball is taken from npm's cache ($npm_config_cache or ~/.npm),
- * ~/.audit/cache/tgz, or upstream's or stasis's default cache, where one has the lockfile's integrity,
- * none of which is written. Unset, which it is until set, nothing is written, and a tarball is fetched
- * every time.
+ * npm's and other tools' caches are read first, and never written.
  */
 export { setCacheDir } from '@preventive/upstream/npm.js';
 
-/**
- * The machine pnpm would install on
- *
- * An optional package the host cannot run is left out, as pnpm leaves it out; supportedArchitectures in
- * the settings widens what is taken. Windows is refused, as pnpm links there with junctions to absolute
- * paths.
- */
+/** The machine pnpm would install on, which decides the optional packages left out; Windows is refused */
 export interface PnpmHost {
-  /**
-   * The pnpm that installs, a 10.x, 11.x or 12.x, each built for as it differs (12 checked from 12.8.1)
-   *
-   * Default: the one the root package.json's packageManager pins, which pnpm switches to.
-   */
+  /** A 10.x, 11.x or 12.x (default: the one the root package.json's packageManager pins) */
   pnpm?: string;
-  /** The exact Node it runs on (default: the settings' nodeVersion, or pnpm 11's engines.runtime pin, else any) */
+  /** The exact Node pnpm runs on, or left out for any; where nodeVersion is set, engines are held to that */
   node?: string;
   /** As Node names it, such as `linux` */
   os: string;
@@ -66,58 +53,28 @@ export interface PnpmProject {
   readFile(path: string): Uint8Array;
 }
 
-/**
- * How the tree is built: from the files an install reads, given as text (PnpmTreeGiven) or read from
- * `project` as pnpm reads them from disk (PnpmTreeRead)
- *
- * Settings are read as `pnpm install` reads them for the host's pnpm: pnpm 10 the .npmrc, then
- * pnpm-workspace.yaml, then package.json's `pnpm` field, each over the one before; pnpm 11 and 12
- * pnpm-workspace.yaml alone, and of the .npmrc only its registries. Settings from anywhere else are at
- * their defaults. Each setting that can change the tree is held to what is built, and each other one is
- * passed over.
- */
-export type PnpmTreeOptions = PnpmTreeGiven | PnpmTreeRead;
-
-export type PnpmLayoutOptions = PnpmTreeOptions & { sizeEstimateOnly: true; vfs?: undefined };
-
-export type PnpmLazyOptions = PnpmTreeOptions & { lazy: true; sizeEstimateOnly?: false; vfs?: undefined };
-
 /** What both ways of giving the files take */
 interface PnpmTreeCommon {
   host: PnpmHost;
   /**
-   * A Vfs to mount the tree into at its root, the lockfile's directory, beside what it holds
+   * A Vfs to mount the tree into at its root, beside what it holds (default: a new one)
    *
-   * Default: a new one. One holding a node_modules anywhere is refused before anything is fetched;
-   * nothing in it is written over, and a refusal leaves it as it was.
+   * One holding a node_modules is refused before anything is fetched, and a refusal leaves it as it was.
    */
   vfs?: Vfs;
-  /**
-   * Fetch each registry package's version document, through getMeta of `@preventive/upstream`, for its
-   * commit, repository, homepage and bugs; its dist has to be the lockfile's (default: true)
-   */
+  /** Fetch version documents, for `commit`, `repository`, `homepage` and `bugs` (default: true) */
   metadata?: boolean;
-  /**
-   * Where tarballs and version documents are kept: setCacheDir's (the default), a store with `read` and
-   * `write`, or false for nowhere
-   */
+  /** Where tarballs and version documents are cached: setCacheDir's (default), a store, or false for none */
   cache?: CacheOptions['cache'];
   /**
-   * Lay out the directories and links alone, fetching no tarball: each copy is listed with the size
-   * its version document gives (default: false)
+   * Lay out the directories and links alone, fetching version documents and no tarball (default: false)
    *
-   * A package's files are not checked, but where they could change the layout, which is refused.
+   * A package's files go unchecked, so a lockfile refused for them may yet be laid out.
    */
   sizeEstimateOnly?: boolean;
-  /**
-   * Lay out the directories and links alone, fetching nothing, and unpack each package into the tree
-   * once asked for by `unpack`, held then to every check the full tree holds it to (default: false)
-   */
+  /** Lay out the directories and links alone, unpacking a package once `unpack` asks for it (default: false) */
   lazy?: boolean;
-  /**
-   * Build the tree `--prod` makes, from the lockfile pnpm leaves of it, each project's devDependencies
-   * dropped; all else is held to the whole lockfile (default: false)
-   */
+  /** Build the tree `--prod` makes, without each project's devDependencies (default: false) */
   production?: boolean;
 }
 
@@ -125,18 +82,15 @@ interface PnpmTreeCommon {
 export interface PnpmTreeGiven extends PnpmTreeCommon {
   /** pnpm-lock.yaml */
   lockfile: string;
-  /**
-   * Each project's package.json, by its directory from the lockfile's as its importer is keyed, `.` for
-   * the root: every project pnpm would find (findPnpmProjects), and no other
-   */
+  /** Each project's package.json by its directory, `.` for the root, as findPnpmProjects lists them */
   manifests: Record<string, string> | Map<string, string>;
   /** pnpm-workspace.yaml */
   workspace?: string;
   /** The .npmrc beside the lockfile */
   npmrc?: string;
-  /** Each patch patchedDependencies names, by the path it names it by, and no other */
+  /** Each patch patchedDependencies names, by the path it names it by */
   patches?: Record<string, string> | Map<string, string>;
-  /** Read only for the directories a `link:` or an override leads to, where it is given */
+  /** Read only for the directories a `link:` or an override leads to */
   project?: PnpmProject;
 }
 
@@ -148,6 +102,28 @@ export interface PnpmTreeRead extends PnpmTreeCommon {
   npmrc?: undefined;
   patches?: undefined;
   project: PnpmProject;
+}
+
+/**
+ * The files an install reads, given as text or read from `project`
+ *
+ * Settings are read where `host.pnpm` reads them: pnpm 10 the .npmrc, pnpm-workspace.yaml and package.json's
+ * `pnpm` field, pnpm 11 and 12 pnpm-workspace.yaml and the .npmrc's registries. Settings from anywhere else
+ * are at their defaults. Each that can change the tree is followed or refused.
+ */
+export type PnpmTreeOptions = PnpmTreeGiven | PnpmTreeRead;
+
+/** With `sizeEstimateOnly`, which takes no `vfs` */
+export type PnpmLayoutOptions = PnpmTreeOptions & { sizeEstimateOnly: true; vfs?: undefined };
+
+/** With `lazy`, which takes no `vfs` */
+export type PnpmLazyOptions = PnpmTreeOptions & { lazy: true; sizeEstimateOnly?: false; vfs?: undefined };
+
+/** What findPnpmProjects reads */
+export interface PnpmProjectsOptions {
+  project: PnpmProject;
+  /** Default: the pnpm the root package.json's packageManager pins */
+  host?: Pick<PnpmHost, 'pnpm'>;
 }
 
 /** What a build counts */
@@ -162,7 +138,7 @@ export interface PnpmTreeStats {
   skipped: number;
   /** Those installed though the host does not take their platform or engines, which pnpm warns of */
   incompatible: number;
-  /** The packages fetched, each once; with `sizeEstimateOnly` by their version document, with `lazy` as unpacked */
+  /** The packages fetched, each once; with `sizeEstimateOnly` by version document, with `lazy` as unpacked */
   tarballs: number;
   /** The snapshots a patch is applied to */
   patched: number;
@@ -176,11 +152,11 @@ export interface PnpmTreeStats {
 
 /** A snapshot in the tree, as an SBOM would list it */
 export interface PnpmInstalled {
-  /** Where its files are, from the lockfile's directory: node_modules/.pnpm/<dir>/node_modules/<name>, or a hoisted copy's */
+  /** Where its files are, from the lockfile's directory */
   path: string;
-  /** The lockfile's snapshot key, its peers and patch hash in it */
+  /** The lockfile's snapshot key */
   key: string;
-  /** The package's own, which its package.json is held to */
+  /** The package's own */
   name: string;
   /** Undefined for a package installed from a directory */
   version: string | undefined;
@@ -194,22 +170,24 @@ export interface PnpmInstalled {
   repository: string | PackageRepository | undefined;
   homepage: string | undefined;
   bugs: string | PackageBugs | undefined;
-  /** Whether `--prod` would leave it out; hoisted, by name and version */
+  /** Whether `--prod` would leave it out */
   dev: boolean;
   /** Whether optional dependencies alone reach it, as the lockfile records */
   optional: boolean;
-  /** The patch applied, by pnpm's hash and the path the settings name it by (the first, of two of one text) */
+  /** The patch applied: pnpm's hash of it, and the path the settings name it by */
   patch: { hash: string; path: string } | undefined;
 }
 
+/** The tree built */
 export interface PnpmTree {
   /** The one given, the tree mounted into it, or a new one */
   vfs: Vfs;
   stats: PnpmTreeStats;
-  /** Each snapshot in the tree in lockfile order; with the hoisted linker each copy, in the order pnpm makes them */
+  /** Each snapshot in the tree, in lockfile order; with the hoisted linker, each copy */
   installed: PnpmInstalled[];
 }
 
+/** A snapshot laid out, with its size */
 export interface PnpmLaidOut extends PnpmInstalled {
   /** Its version document's dist.unpackedSize, or a directory's files' bytes */
   size: number | undefined;
@@ -225,40 +203,22 @@ export interface PnpmLayout {
 /** With `lazy`: a new Vfs of the tree's directories and links, which `unpack` writes packages into */
 export interface PnpmLazyTree extends PnpmTree {
   /**
-   * Unpack the packages at `paths`, as `installed` lists them, a few fetched at a time
+   * Unpack the packages at `paths`, as `installed` lists them
    *
-   * Each is unpacked once, however often asked for, and written whole or not at all; one refused rejects
-   * this call and each later one asking for it, with the DeptreeError the full tree is refused with. A
-   * path the tree has no package at is a TypeError.
+   * Each is unpacked once, however often asked for, and whole or not at all. One refused rejects this call
+   * and each later one asking for it, as the full tree is refused; a path with no package is a TypeError.
    *
-   * @returns Their entries in that order, with what each version document says where `metadata` fetched it
+   * @returns Their entries in that order, now with what each version document says
    */
   unpack(paths: Iterable<string>): Promise<PnpmInstalled[]>;
 }
 
 /**
- * Build the node_modules tree a frozen, script-less install of `host.pnpm` makes
+ * Build the node_modules tree `pnpm install --frozen-lockfile --ignore-scripts` makes with `host.pnpm`
  *
- * Rooted at the lockfile's directory, with relative links, a `link:` leading where the lockfile says,
- * outside the tree. No .bin is written, nor pnpm's state, but each file a bin pnpm links runs is left as
- * linking leaves it: executable, and with a CRLF `#!` line made LF but by pnpm 12. Every file is its own,
- * as where pnpm clones or copies from its store. pnpm 11's and 12's ways of linking bins and hoisting
- * are built as each makes them; the hoisted linker as @yarnpkg/nm hoists, where packageImportMethod is
- * copy, clone or clone-or-copy, refused past 50,000,000 weighted steps or 100,000 packages.
- *
- * The lockfile is held to what a frozen install holds it to: the settings it was resolved with
- * (catalogs, overrides, package extensions, patches, autoInstallPeers, dedupePeers,
- * peersSuffixMaxLength, optional dependencies left out), and each project's package.json read through
- * pnpm's read-package hook; with pnpm 11 and 12 to their further checks. It is held to more where every
- * lockfile pnpm writes and package the registry serves holds: each tarball gzipped, under one
- * directory, with no link or device, and with a package.json for exactly its name and version, whose
- * platforms, bins, bundled and other dependencies are what the lockfile records. On macOS, two names of
- * one directory that differ only in case or normalization are refused.
- *
- * Refused, among the rest: a setting not built for, a pnpmfile, an injected dependency, a package from
- * anywhere but the registry, a `file:` tarball, another package manager or a runtime to download, a
- * lockfile not up to date, two projects of one name, a patch that does not hash or apply or would change
- * a bin between two links, and a file whose mode would turn on the order a directory is read in.
+ * Rooted at the lockfile's directory, with relative links, a `link:` one to a directory the tree does not
+ * hold. No .bin is written, nor pnpm's state. The lockfile is held to the settings and to each project's
+ * package.json as a frozen install holds it, and each package to the lockfile.
  *
  * @param options - The files, the host, and how to build
  * @returns The tree, its counts, and the snapshots installed
@@ -268,23 +228,11 @@ export function buildPnpmTree(options: PnpmLayoutOptions): Promise<PnpmLayout>;
 export function buildPnpmTree(options: PnpmLazyOptions): Promise<PnpmLazyTree>;
 export function buildPnpmTree(options: PnpmTreeOptions): Promise<PnpmTree>;
 
-export interface PnpmProjectsOptions {
-  /** Read for pnpm-workspace.yaml, the root package.json and the directories pnpm walks into */
-  project: PnpmProject;
-  /** Default: the pnpm the root package.json's packageManager pins */
-  host?: Pick<PnpmHost, 'pnpm'>;
-}
-
 /**
  * The directories of the projects pnpm finds, by which buildPnpmTree takes their package.json given
  *
- * pnpm-workspace.yaml's `packages` globs are followed as that pnpm follows them: `*`, `**` as a whole
- * name, and a leading `!`, never into a node_modules or bower_components or a dotted name no glob spells.
- * Refused: a root with no manifest, a manifest that is a link or not package.json, a project found
- * through a link, a path a lockfile could not key an importer by, and a pnpm-workspace.yaml pnpm refuses.
- *
- * @param options - The project, and the pnpm whose finding is followed
- * @returns `.` first, then each project, in the order that pnpm finds them
+ * @returns `.` first, then each other project's directory
+ * @throws DeptreeError where pnpm refuses the workspace, or this cannot find its projects as pnpm does
  */
 export function findPnpmProjects(options: PnpmProjectsOptions): string[];
 
