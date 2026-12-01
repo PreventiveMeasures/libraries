@@ -1,19 +1,33 @@
+/**
+ * A package's GitHub repo, read off its package.json or a registry document of a version
+ *
+ * ```js
+ * import { getRepo } from '@preventive/upstream/package.js'
+ * ```
+ *
+ * @module @preventive/upstream/package.js
+ */
+
+/** Where a package's GitHub repo is */
 export interface PackageRepoLink {
-  // `owner/name`, by GitHub's own rules.
-  github?: string
-  // Where in that repo the package sits, `/`-separated, as the tree path
-  // itself (a homepage URL's decoded; a `repository.directory`'s `\` read
-  // as `/`, its empty and `.` parts dropped); `''` at its root, where
-  // `repository.directory` declares it (`./`, `/`, `/.`, `.`, `''`). Absent
-  // where unknown: neither field names a directory in it (one with a `..`
-  // part names none), and whenever `github` is absent.
-  directory?: string
-  // `https://github.com/<github>`, whenever there is a `github`.
-  url?: string
+  /** `owner/name`, by GitHub's own rules */
+  github?: string;
+  /**
+   * Where in the repo the package sits, as a tree path: `/`-separated, decoded, `''` at its root
+   *
+   * From `repository.directory`, else a homepage's `tree/<ref>/` path; absent where neither names one in the repo
+   * (a `..` names none).
+   */
+  directory?: string;
+  /** `https://github.com/<github>` */
+  url?: string;
 }
 
-// Read off `repository`, `bugs` and `homepage`, in that order, from a
-// package.json or the registry's document for a version of one. Both
-// fields absent where nothing in it names a GitHub repo; a throw only
-// for something that is not an object at all.
-export function getRepo(pkg: object): PackageRepoLink
+/**
+ * The GitHub repo `pkg` names in `repository`, `bugs` or `homepage`, the first that does
+ *
+ * Empty where none does.
+ *
+ * @throws Unless `pkg` is an object, and not an array
+ */
+export function getRepo(pkg: object): PackageRepoLink;
