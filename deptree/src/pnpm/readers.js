@@ -34,6 +34,9 @@ export const readers = {
   list: (value, where, expected = 'a list of strings') => [...checked(Array.isArray(value) && value.every((item) => typeof item === 'string'), value, expected, where)],
   globs: (value, where) => [...checked(Array.isArray(value) && value.every((item) => typeof item === 'string' && item !== ''), value, 'a list of non-empty strings', where)],
   mapping: (value, where) => checked(value !== null && typeof value === 'object' && !Array.isArray(value), value, 'a mapping', where),
+  minutes: (value, where) => checked(typeof value === 'number' && Number.isFinite(value) && value >= 0, value, 'a non-negative number of minutes', where),
+  strictBoolean: (value, where) => checked(typeof value === 'boolean', value, 'true or false', where),
+  noProxy: (value, where) => checked(value === null || typeof value === 'string' || typeof value === 'boolean', value, 'a string, true or false', where),
   importMethod: oneOf(IMPORT_METHODS),
   onFail: oneOf(ON_FAIL),
   linkWorkspacePackages(value, where) {
@@ -145,6 +148,12 @@ const READ_11 = {
   pmOnFail: { kind: 'onFail' },
   runtimeOnFail: { kind: 'onFail' },
   linkWorkspacePackages: { kind: 'linkWorkspacePackages' },
+  // Leave the tree as it is, but fail pnpm 11 and 12 where invalid, as from 11.29 and 12.23 (a string or
+  // a number pnpm may yet take, but not always, is refused).
+  minimumReleaseAge: { kind: 'minutes' },
+  strictSsl: { kind: 'strictBoolean' },
+  noProxy: { kind: 'noProxy' },
+  localAddress: { kind: 'text' },
 }
 
 // The tree follows the lockfile, as pnpm 11's and 12's do with trustLockfile,

@@ -222,11 +222,22 @@ describe('checkProjects for pnpm 12', () => {
     checkProjects(lockfile, manifests, { hook: createHook({ overrides: [], ignored: [] }), host: HOST_12, settings: { ...SETTINGS, ...settings } })
   }
 
-  it('holds the root alone to its engines.node, with engineStrict alone', () => {
-    check12({ ...MANIFEST, engines: { pnpm: '>=13', node: '<10' } })
+  it('holds every project to its engines.pnpm, and its engines.node with engineStrict alone, whatever its platform', () => {
+    check12({ ...MANIFEST, engines: { pnpm: '>=12', node: '<10' } })
+    assert.throws(() => check12({ ...MANIFEST, os: ['win32'], engines: { pnpm: '>=13' } }), /^DeptreeError: manifests\["\."\]: its engines\.pnpm, ">=13", does not take pnpm 12\.8\.1, which pnpm refuses$/u)
     assert.throws(() => check12({ ...MANIFEST, os: ['win32'], engines: { node: '<10' } }, { engineStrict: true }), /^DeptreeError: manifests\["\."\]: its engines\.node, "<10", does not take Node 24\.15\.0, which engineStrict refuses$/u)
     assert.throws(() => check12({ ...MANIFEST, engines: { node: 'node >= 0.8' } }, { engineStrict: true }), /pnpm 12 reads otherwise than npm's semver/u)
-    run({ engines: { node: '<10', pnpm: '>=13' } }, { engineStrict: true })
+    assert.throws(() => check12({ ...MANIFEST, engines: { pnpm: 'pnpm >= 12' } }), /its engines\.pnpm, "pnpm >= 12", pnpm 12 reads otherwise than npm's semver/u)
+    run({ engines: { node: '<10' } })
+    assert.throws(() => run({ engines: { pnpm: '>=13' } }), /^DeptreeError: manifests\["packages\/x"\]: its engines\.pnpm, ">=13", does not take pnpm 12\.8\.1, which pnpm refuses$/u)
+    assert.throws(() => run({ os: ['win32'], engines: { node: '<10' } }, { engineStrict: true }), /^DeptreeError: manifests\["packages\/x"\]: its engines\.node, "<10", does not take Node 24\.15\.0/u)
+  })
+
+  it('holds a pnpm 11 project to its engines whatever its platform', () => {
+    const host = { ...HOST, pnpm: '11.28.0', major: 11 }
+    assert.throws(() => check({ ...MANIFEST, os: ['win32'], engines: { pnpm: '>=12' } }, { host }), /^DeptreeError: manifests\["\."\]: its engines\.pnpm, ">=12", does not take pnpm 11\.28\.0, which pnpm refuses$/u)
+    assert.throws(() => check({ ...MANIFEST, cpu: ['s390x'], engines: { node: '<10' } }, { host, engineStrict: true }), /^DeptreeError: manifests\["\."\]: its engines\.node, "<10"/u)
+    check({ ...MANIFEST, os: ['win32'], engines: { pnpm: '>=12' } })
   })
 
   it('takes a project the lockfile has no importer for where it has no dependencies, peers aside', () => {

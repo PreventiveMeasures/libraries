@@ -84,9 +84,13 @@ describe('skippedSnapshots for pnpm 11', () => {
     assert.deepEqual([...skippedSnapshots(lock, on11).incompatible], ['c@1.0.0'])
   })
 
+  // As pnpm 11.29.0 and 12.25.1 install: an os named alone is no platform,
+  // as from 11.28.12 and 12.19, but for a package that declares one.
   it('infers an optional package\'s platform from its name', () => {
-    const lock = lockfile({ root: { optionalDependencies: ['bin-win32-x64', 'bin-linux-x64', 'bin-x64'] }, graph: { 'bin-win32-x64@1.0.0': {}, 'bin-linux-x64@1.0.0': {}, 'bin-x64@1.0.0': {} }, snapshotMeta: { 'bin-win32-x64@1.0.0': '    optional: true\n', 'bin-linux-x64@1.0.0': '    optional: true\n', 'bin-x64@1.0.0': '    optional: true\n' } })
-    assert.deepEqual(skipped11(lock), ['bin-win32-x64@1.0.0'])
+    const names = ['bin-win32-x64', 'bin-linux-x64', 'bin-x64', 'get-windows', 'arm64-tool-darwin']
+    const meta = { 'arm64-tool-darwin@1.0.0': '    libc: [glibc]\n' }
+    const lock = lockfile({ root: { optionalDependencies: names }, graph: Object.fromEntries(names.map((name) => [`${name}@1.0.0`, {}])), meta, snapshotMeta: Object.fromEntries(names.map((name) => [`${name}@1.0.0`, '    optional: true\n'])) })
+    assert.deepEqual(skipped11(lock), ['bin-win32-x64@1.0.0', 'arm64-tool-darwin@1.0.0'])
     assert.deepEqual([...skippedSnapshots(lock, on10).skipped], [], 'pnpm 10 infers nothing')
   })
 

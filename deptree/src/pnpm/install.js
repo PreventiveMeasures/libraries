@@ -38,12 +38,14 @@ function inferPlatform(name) {
   return { os: pick(OS_WORDS), cpu: pick(CPU_WORDS), libc: pick(LIBC_WORDS) }
 }
 
-// pnpm 11's effectivePlatform, for a package checked as optional.
+// pnpm 11's effectivePlatform, for a package checked as optional: one that declares no platform takes
+// one from its name only where an os is named with a cpu or libc, as from 11.28.12 and 12.19.
 function effectivePlatform(pkg) {
   if (pkg.os !== undefined && pkg.cpu !== undefined && pkg.libc !== undefined) return pkg
   const inferred = inferPlatform(pkg.name)
   const declares = pkg.os !== undefined || pkg.cpu !== undefined || pkg.libc !== undefined
-  if (inferred.os === undefined && (!declares || (inferred.cpu === undefined && inferred.libc === undefined))) return pkg
+  const target = inferred.os !== undefined && (inferred.cpu !== undefined || inferred.libc !== undefined)
+  if (declares ? Object.values(inferred).every((value) => value === undefined) : !target) return pkg
   return { ...pkg, os: pkg.os ?? inferred.os, cpu: pkg.cpu ?? inferred.cpu, libc: pkg.libc ?? inferred.libc }
 }
 
@@ -76,8 +78,13 @@ function platformList(value, where) {
   throw new DeptreeError('expected a string or a list of them', where)
 }
 
-function checkRoot12(manifest, where, context) {
-  const range = manifest.engines?.node
+// pnpm 12 holds every project to its engines, as from 12.19: its engines.pnpm always, its engines.node with engineStrict.
+function checkEngines12(manifest, where, context) {
+  const { pnpm, node: range } = manifest.engines ?? {}
+  if (typeof pnpm === 'string' && pnpm !== '') {
+    checkSure12(pnpm, where, 'its engines.pnpm')
+    if (!satisfies(context.host.pnpm, pnpm, { includePrerelease: true })) throw new DeptreeError(`its engines.pnpm, ${quote(pnpm)}, does not take pnpm ${context.host.pnpm}, which pnpm refuses`, where)
+  }
   if (!context.settings.engineStrict || typeof range !== 'string' || range === '') return
   const node = nodeOf(context)
   checkSure12(range, where)
@@ -85,14 +92,15 @@ function checkRoot12(manifest, where, context) {
 }
 
 // As pnpm's packageIsInstallable: a platform the host is not only warns, and
-// is found first, so the engines are then not checked.
-export function checkProject(manifest, where, { host, settings, root }) {
+// is found first, so that pnpm 10 then checks no engines; pnpm 11 checks
+// them all the same, as from 11.28.12.
+export function checkProject(manifest, where, { host, settings }) {
   if (host.major >= 12) {
-    if (root) checkRoot12(manifest, where, { host, settings })
+    checkEngines12(manifest, where, { host, settings })
     return
   }
   const platform = { os: platformList(manifest.os, `${where}.os`), cpu: platformList(manifest.cpu, `${where}.cpu`), libc: platformList(manifest.libc, `${where}.libc`) }
-  if (!takesPlatform(platform, host, settings.supportedArchitectures)) return
+  if (host.major < 11 && !takesPlatform(platform, host, settings.supportedArchitectures)) return
   const { engines } = manifest
   if (engines == null) return
   const node = nodeOf({ host, settings })

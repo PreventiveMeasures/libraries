@@ -11,7 +11,7 @@ import { binReads, binTargets, hoistedBinReads, hoistedBinTargets, requiresBuild
 import { buildGraph } from './graph.js'
 import { hoist } from './hoist.js'
 import { checkNoneDropped, hoistedBuilds, hoistedLayout, hoistedModules, mayDrop, packageIdOf, prodPackages, workspaceHoists } from './hoisted.js'
-import { checkLocalOverrides, createFreshnessCheck, readDirectoryPackage, readLinked } from './local.js'
+import { checkLocalChildren, checkLocalOverrides, createFreshnessCheck, readDirectoryPackage, readLinked } from './local.js'
 import { createPatchedCheck, skippedSnapshots } from './install.js'
 import { lazyUnpacker } from './lazy.js'
 import { checkFetched, createPeerDrop, fetchPackage } from './package.js'
@@ -270,6 +270,7 @@ export async function buildPnpmTree(options) {
   const directories = createDirectoryCheck(lockfile, { host, hook, project, installed, settings, fresh, drops })
   checkProjects(lockfile, manifests, { hook, extensions, host, settings, env, directories })
   checkOptional(lockfile)
+  if (major >= 11) checkLocalChildren(lockfile, { overrides, extensions })
   const names = settings.hoistWorkspacePackages ? workspaceNames(manifests) : new Map()
   const skippedOf = (walked) => skippedSnapshots(walked, { host, settings })
   const peers = { ...host, resolvePeersFromWorkspaceRoot: settings.resolvePeersFromWorkspaceRoot }

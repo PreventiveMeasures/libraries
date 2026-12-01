@@ -2,7 +2,7 @@
 // pnpm 12's bin_resolver crate, which reads a package.json unnormalized.
 
 import { compareVersions, valid } from '@preventive/upstream/semver.js'
-import { basename, compareNames, join } from '@preventive/vfs/path.js'
+import { basename, compareNames, join, normalize } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { checkNesting } from '../manifest.js'
 import { within } from '../mount.js'
@@ -28,11 +28,25 @@ function inPackage(dir, rel, where) {
 // Stands for the commands of a directory whose bins are not known here.
 export const UNKNOWN = { unknown: true }
 
-// As tinyglobby's `**` finds them, or with `dots` as pnpm 12's walk does.
-function filesUnder(files, base, dir, { dots = false } = {}) {
+const ROOTED = /^(?:\/|[A-Za-z]:)/u
+
+// pnpm 11's and 12's normalizeBinPath: a `\` taken for a `/`, a `..` going no
+// higher than the package, and an absolute path or a drive's passed over.
+function binTarget(dir, rel, where) {
+  if (typeof rel !== 'string') throw new DeptreeError(`${quote(String(rel))} is not a path, which pnpm fails on`, where)
+  const given = rel.replaceAll('\\', '/')
+  if (ROOTED.test(given)) return undefined
+  const path = normalize(`/${given}`).slice(1)
+  if (path === '' || ROOTED.test(path)) return undefined
+  if (path.endsWith('/')) throw new DeptreeError(`${quote(rel)} ends in a slash, which is not supported`, where)
+  return `${dir}/${path}`
+}
+
+// As tinyglobby's `**` finds them, which pnpm 12 does too from 12.23.
+function filesUnder(files, base, dir) {
   const prefix = dir === base ? '' : `${dir.slice(base.length + 1)}/`
-  const found = [...files].filter(([path, file]) => file.data !== undefined && path.startsWith(prefix)).map(([path]) => path.slice(prefix.length))
-  return dots ? found : found.filter((rest) => !rest.split('/').some((name) => name.startsWith('.')))
+  return [...files].filter(([path, file]) => file.data !== undefined && path.startsWith(prefix)).map(([path]) => path.slice(prefix.length))
+    .filter((rest) => !rest.split('/').some((name) => name.startsWith('.')))
 }
 
 // Which of two of one name wins turns on the order directories are read in.
@@ -81,8 +95,8 @@ function commands12(dir, manifest, files, base, where) {
     const commands = []
     for (const [command, rel] of entries) {
       const unscoped = command[0] === '@' && command.includes('/') ? command.slice(command.indexOf('/') + 1) : command
-      if (!safeName(unscoped) || rel.startsWith('/')) continue
-      const target = inPackage(dir, rel, where)
+      if (!safeName(unscoped)) continue
+      const target = binTarget(dir, rel, where)
       if (target !== undefined) commands.push({ ...common, name: unscoped, target })
     }
     return commands
@@ -92,7 +106,7 @@ function commands12(dir, manifest, files, base, where) {
   const root = inPackage(dir, binDir, where)
   if (root === undefined || binDir.startsWith('/')) return []
   if (files === undefined) return [UNKNOWN]
-  return filesAsCommands(filesUnder(files, base, root, { dots: true }).filter((path) => safeName(basename(path))), root, common)
+  return filesAsCommands(filesUnder(files, base, root).filter((path) => safeName(basename(path))), root, common)
 }
 
 const uriSafe = (name) => name === encodeURIComponent(name) || name === '$'
@@ -117,7 +131,7 @@ export function commandsOf(dir, manifest, files, base, where, major) {
         if (major >= 11) continue
         throw new DeptreeError(`a bin named ${quote(name)} is not supported`, where)
       }
-      const target = inPackage(dir, rel, where)
+      const target = major >= 11 ? binTarget(dir, rel, where) : inPackage(dir, rel, where)
       if (target !== undefined) commands.push({ ...common, name, target })
     }
     return commands
@@ -127,7 +141,9 @@ export function commandsOf(dir, manifest, files, base, where, major) {
   const root = inPackage(dir, binDir, where)
   if (root === undefined) return []
   if (files === undefined) return [UNKNOWN]
-  return filesAsCommands(filesUnder(files, base, root), root, common)
+  // pnpm 11 passes over a file whose name is no command's, as pnpm 12 does.
+  const found = filesUnder(files, base, root)
+  return filesAsCommands(major >= 11 ? found.filter((path) => uriSafe(basename(path))) : found, root, common)
 }
 
 // compareCommandsInConflict, which pnpm keeps the greater of (pnpm 12's

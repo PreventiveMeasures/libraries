@@ -220,7 +220,7 @@ export function checkProjects(lockfile, manifests, { hook, extensions = [], host
     const where = `manifests[${quote(id)}]`
     const root = id === '.'
     if (extensionsOf(extensions, manifest, where).length > 0) throw new DeptreeError('a package extension names this project, whose package.json pnpm extends too, which is not supported', where)
-    checkProject(manifest, where, { host, settings, root })
+    checkProject(manifest, where, { host, settings })
     checkRuntimes(manifest, where, { host, root, onFail: root ? settings.runtimeOnFail : undefined })
     const importer = lockfile.importers[id]
     if (host.major >= 12 && importer.made) {

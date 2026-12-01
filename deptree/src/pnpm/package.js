@@ -18,8 +18,9 @@ function nameOf(stored) {
 }
 
 // A `\` is refused: pnpm 10 and 11 drop a name's first segment at one as at a `/` and, in a name with a `.\`,
-// turn each into a `/`; pnpm 12 takes every one for a separator, and fails on a `..` that makes
-function filesOf(entries, where) {
+// turn each into a `/`; pnpm 12 takes every one for a separator, and fails on a `..` that makes. pnpm 12
+// fails on a file whose path in the package has a `:`.
+function filesOf(entries, where, major) {
   const files = new Map()
   const tops = new Set()
   for (const entry of entries) {
@@ -30,6 +31,7 @@ function filesOf(entries, where) {
     if (tops.size > 1 || tops.has('')) throw new DeptreeError('the tarball has files under more than one directory, or at its top', where)
     const name = nameOf(entry.storedName)
     if (!isInside(name)) throw new DeptreeError(`${quote(entry.storedName)} names no file in the package`, where)
+    if (major >= 12 && name.includes(':')) throw new DeptreeError(`${quote(entry.storedName)} has a colon, which pnpm 12 fails on`, where)
     const file = { data: entry.data, mode: (entry.mode & 0o111) === 0 ? 0o644 : 0o755 }
     const earlier = files.get(name)
     if (earlier !== undefined && !sameFile(earlier, file)) throw new DeptreeError(`${quote(name)} is in the tarball twice`, where)
@@ -134,7 +136,7 @@ export function checkFetched(node, got, { lockfile, hook, fresh, drops }) {
 
 export async function fetchPackage(pkg, where, major, fetching) {
   const { entries, about } = await fetchTarball(pkg.name, pkg.version, pkg.resolution.integrity, where, fetching)
-  const files = filesOf(entries, where)
+  const files = filesOf(entries, where, major)
   const manifest = readManifest(files, pkg, where)
   checkManifest(manifest, pkg, where, major, true)
   return { files, manifest, about }

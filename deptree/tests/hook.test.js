@@ -22,6 +22,23 @@ describe('createHook', () => {
     assert.deepEqual(hook(overrides)({ name: 'root', version: '2.0.0', dependencies: { ms: '1.0.0', foo: '^1.0.0' } }, 'x').dependencies, { ms: '2.1.3', foo: '2.0.0' })
   })
 
+  // As pnpm 11.29.0 and 12.25.1 install, either order: the first that no
+  // other is narrower than, as from 11.28.13 and 12.22.
+  it('takes, for pnpm 11 and 12, the override no other is narrower than, whatever their order', () => {
+    const hook11 = (overrides, major = 11) => createHook({ overrides: listOverrides(overrides, {}, major), ignored: [], major })
+    for (const major of [11, 12]) {
+      for (const overrides of [{ ms: '2.1.3', 'ms@^2.1.0': '2.1.2' }, { 'ms@^2.1.0': '2.1.2', ms: '2.1.3' }]) {
+        assert.deepEqual(hook11(overrides, major)({ dependencies: { ms: '^2.1.0' } }, 'x').dependencies, { ms: '2.1.2' })
+      }
+      assert.deepEqual(hook11({ 'ms@<2': '1.0.0', ms: '2.1.3' }, major)({ dependencies: { ms: '1.0.0' } }, 'x').dependencies, { ms: '1.0.0' })
+      // Neither is narrower than the other, by both ranges: the first is taken.
+      assert.deepEqual(hook11({ 'root@^1>ms': '1.0.0', 'root>ms@^2': '2.0.0' }, major)({ name: 'root', version: '1.0.0', dependencies: { ms: '^2.0.0' } }, 'x').dependencies, { ms: '1.0.0' })
+      assert.deepEqual(hook11({ 'root>ms@^2': '2.0.0', 'root@^1>ms': '1.0.0' }, major)({ name: 'root', version: '1.0.0', dependencies: { ms: '^2.0.0' } }, 'x').dependencies, { ms: '2.0.0' })
+      assert.deepEqual(hook11({ 'ms@^2': '2.0.0', 'ms@2': '2.0.0' }, major)({ dependencies: { ms: '^2.0.0' } }, 'x').dependencies, { ms: '2.0.0' })
+      assert.throws(() => hook11({ 'ms@^2': '2.1.0', 'ms@2': '2.0.0' }, major)({ dependencies: { ms: '^2.0.0' } }, 'x'), /^DeptreeError: x: which of the overrides "ms@\^2", "ms@2" pnpm 1[12] takes turns on how their ranges nest, which is not followed here$/u)
+    }
+  })
+
   it('overrides a peer in place where the override is a range, and as a dependency where it is not', () => {
     const read = hook({ react: '18.2.0', 'react-dom': 'npm:react-dom@18.2.0', gone: '-' })({ peerDependencies: { react: '^18.0.0', 'react-dom': '^18.0.0', gone: '*' } }, 'x')
     assert.deepEqual(read, { peerDependencies: { react: '18.2.0', 'react-dom': '^18.0.0' }, dependencies: { 'react-dom': 'npm:react-dom@18.2.0' } })

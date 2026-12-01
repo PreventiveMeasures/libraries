@@ -25,13 +25,13 @@ function noEnvironment(value, where) {
 const KEBAB = /^[a-z][\da-z]*(?:-[\da-z]+)*$/u
 const camelCase = (key) => key.replace(/-+([a-z\d])/gu, (_, char) => char.toUpperCase())
 
-// pnpm 11 reads an .npmrc for credentials and registries alone; a registry
-// that names a variable is passed over.
+// pnpm 11 reads an .npmrc for credentials and registries alone. A registry
+// that names a variable fails pnpm 11 and 12 where it is unset, as from 11.28.12 and 12.19.
 function checkNpmrcRegistries(text) {
   for (const { key, value, line } of parseNpmrc(text)) {
-    if ((key !== 'registry' && !/^@[^:]+:registry$/u.test(key)) || fromEnvironment(value)) continue
+    if (key !== 'registry' && !/^@[^:]+:registry$/u.test(key)) continue
     const where = `.npmrc:${line}: ${key}`
-    checkRegistry(plain(value, where), where)
+    checkRegistry(plain(noEnvironment(value, where), where), where)
   }
 }
 

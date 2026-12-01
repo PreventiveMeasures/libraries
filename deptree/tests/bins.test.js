@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { DeptreeError } from '../pnpm.js'
 import { checkPatchOfBins, fixBin } from '../src/pnpm/bins.js'
+import { commandsOf } from '../src/pnpm/commands.js'
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -87,5 +88,23 @@ describe('checkPatchOfBins', () => {
       assert.throws(() => checkY({ 'node_modules/q/package.json': bundledOf(fields) }), /^DeptreeError: y: the patch changes the commands that name "node_modules\/q\/[qr]\.js", or the name or version they are ranked by/u, JSON.stringify(fields))
     }
     checkY({ 'node_modules/q/package.json': bundledOf({ description: 'd' }) })
+  })
+})
+
+// As pnpm 11.29.0 and 12.25.1 link them: a `\` taken for a `/`, a `..` going no higher than the package, an
+// absolute or drive path passed over, as from 11.28.11 and 12.18; under directories.bin, no file whose name
+// is no command's, nor a dotted one, which pnpm 12 skips from 12.23.
+describe('commandsOf', () => {
+  const targets = (manifest, files, major) => commandsOf('d', manifest, files, 'd', 'x', major).map(({ name, target }) => `${name} ${target}`)
+  const bin = { back: 'bin\\back.js', abs: '/abs/a.js', drive: 'C:drive.js', dots: '../../../x/y.js', mid: 'q/../../z.js', slashes: './/w.js', up: '..' }
+  const dir = filesOf({ 'bin/ok': '', 'bin/.hidden': '', 'bin/.dot/inner': '', 'bin/has space': '', 'bin/café': '', 'bin/sub/deep': '' })
+
+  it('reads a bin\'s path as pnpm 11 and 12 do', () => {
+    for (const major of [11, 12]) {
+      assert.deepEqual(targets({ name: 'p', bin }, undefined, major), ['back d/bin/back.js', 'dots d/x/y.js', 'mid d/z.js', 'slashes d/w.js'], `pnpm ${major}`)
+      assert.deepEqual(targets({ name: 'p', directories: { bin: 'bin' } }, dir, major), ['ok d/bin/ok', 'deep d/bin/sub/deep'], `pnpm ${major}`)
+    }
+    assert.deepEqual(targets({ name: 'p', bin: { back: 'bin\\back.js', mid: 'q/../z.js' } }, undefined, 10), ['back d/bin\\back.js', 'mid d/z.js'])
+    assert.deepEqual(targets({ name: 'p', directories: { bin: 'bin' } }, dir, 10), ['ok d/bin/ok', 'has space d/bin/has space', 'café d/bin/café', 'deep d/bin/sub/deep'])
   })
 })

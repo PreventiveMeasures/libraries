@@ -137,10 +137,24 @@ describe('readSettings', () => {
   // its registries, and nothing of the package.json, `resolutions` none.
   it('reads settings as pnpm 11 does', () => {
     const manifest = { resolutions: { ms: '2.1.2' }, pnpm: { overrides: { ms: '2.1.3' }, nodeLinker: 'hoisted' } }
-    const npmrc = 'hoist=false\nnode-linker=hoisted\nregistry=${REGISTRY}\n//registry.npmjs.org/:_authToken=${NPM_TOKEN}\n'
+    const npmrc = 'hoist=false\nnode-linker=hoisted\n//registry.npmjs.org/:_authToken=${NPM_TOKEN}\n'
     assert.deepEqual(read({ manifest, npmrc, major: 11 }), DEFAULTS)
+    for (const line of ['registry=${REGISTRY}', '@acme:registry=${REGISTRY}']) {
+      assert.throws(() => read({ npmrc: `${line}\n`, major: 11 }), /^DeptreeError: \.npmrc:1: .*registry: "\$\{REGISTRY\}" is taken from the environment, which is not read here$/u, line)
+    }
     assert.deepEqual({ ...read({ workspace: 'overrides:\n  ms: 2.1.3\n', major: 11 }).overrides }, { ms: '2.1.3' })
     assert.throws(() => read({ npmrc: 'registry=https://npm.example.com/\n', major: 11 }), /packages are fetched from https:\/\/registry\.npmjs\.org\/ alone/u)
+  })
+
+  // Real installs of pnpm 11.29.0 and 12.25.1 fail on these, but 12 on a localAddress of 5.
+  it('refuses a setting that leaves the tree as it is where pnpm 11 and 12 fail on its value', () => {
+    for (const major of [11, 12]) {
+      for (const [line, found] of [['minimumReleaseAge: -5', '-5'], ['minimumReleaseAge: "1440"', '"1440"'], ['strictSsl: maybe', '"maybe"'], ['noProxy: 5', '5'], ['localAddress: 5', '5']]) {
+        assert.throws(() => read({ workspace: `${line}\n`, major }), new RegExp(`^DeptreeError: pnpm-workspace\\.yaml: ${line.split(':')[0]}: expected .*, found ${RegExp.escape(found)}$`, 'u'), line)
+      }
+      assert.deepEqual(read({ workspace: 'minimumReleaseAge: 0\nstrictSsl: false\nnoProxy: localhost\nlocalAddress: 127.0.0.1\n', major }), { ...DEFAULTS })
+    }
+    assert.deepEqual(read({ workspace: 'minimumReleaseAge: -5\nstrictSsl: maybe\n', major: 10 }), DEFAULTS, 'pnpm 10 passes over them')
   })
 
   // pnpm 11 passes over a kebab-case key of pnpm-workspace.yaml; of its own

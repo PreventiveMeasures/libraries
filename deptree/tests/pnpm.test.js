@@ -665,6 +665,20 @@ describe('buildPnpmTree refuses', () => {
     }
   })
 
+  // Real installs of pnpm 12.17.0 and 12.25.1 fail on a `:` in a file's
+  // path, but in its top directory's or a directory entry's; 11.29.0 takes it.
+  it('a colon in a file\'s path, which pnpm 12 fails on', async () => {
+    const json = { name: 'package/package.json', data: '{"name":"b","version":"1.0.0"}' }
+    for (const name of ['package/a:b.js', 'package/C:x.js', 'package/d:x/a.js']) {
+      const bytes = await compress(rawTar([json, { name, data: '' }]), 'gzip')
+      const pattern = new RegExp(`^DeptreeError: "b@1\\.0\\.0": ${RegExp.escape(JSON.stringify(name))} has a colon, which pnpm 12 fails on$`, 'u')
+      await assert.rejects(only([{ name: 'b', version: '1.0.0', bytes, integrity: sri(bytes) }], { host: HOST_12 }), pattern)
+      await only([{ name: 'b', version: '1.0.0', bytes, integrity: sri(bytes) }], { host: HOST_11 })
+    }
+    const top = await compress(rawTar([{ name: 'pack:age/package.json', data: json.data }, { name: 'pack:age/a.js', data: '' }]), 'gzip')
+    await only([{ name: 'b', version: '1.0.0', bytes: top, integrity: sri(top) }], { host: HOST_12 })
+  })
+
   // Stricter than pnpm, which passes over most of these.
   it('a tarball that is not one npm packs, or whose package.json the lockfile does not agree with', async () => {
     const json = new TextEncoder().encode('{"name":"b","version":"1.0.0"}')

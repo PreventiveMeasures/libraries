@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { parsePnpmLockfile } from '@preventive/lockfile/pnpm.js'
+import { listExtensions } from '../src/pnpm/extensions.js'
+import { checkLocalChildren } from '../src/pnpm/local.js'
 import { listOverrides, parseSelector } from '../src/pnpm/overrides.js'
 
 // As pnpm 10 parses them (@pnpm/parse-overrides): a parent ends at a `>`
@@ -62,5 +65,54 @@ describe('listOverrides for pnpm 11', () => {
     assert.equal(listOverrides({ 'foo@': '1.2.3' }, {})[0].converge, undefined, 'pnpm 10 reads it as foo alone')
     assert.throws(() => list({ 'foo@': '^1.2.3' }), /"\^1\.2\.3" is not the exact version pnpm 11 holds a converging override to/u)
     assert.throws(() => list({ 'bar>foo@': '1.2.3' }), /an empty range with a parent is refused by pnpm 11/u)
+  })
+})
+
+// As pnpm 11.29.0's and 12.25.1's frozen installs take them, or fail with
+// ERR_PNPM_LOCAL_SUBDEP_NOT_ALLOWED, from a lockfile pnpm 10 wrote.
+describe('checkLocalChildren', () => {
+  const I = `sha512-${'A'.repeat(86)}==`
+  const locked = ({ links = '', peer = '' } = {}) => parsePnpmLockfile(`lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    dependencies:
+      a:
+        specifier: 1.0.0
+        version: 1.0.0${links ? `\n      t:\n        specifier: link:vendor/t\n        version: link:vendor/t` : ''}
+
+  packages/p: {}
+
+packages:
+
+  a@1.0.0:
+    resolution: {integrity: ${I}}${peer ? `\n    peerDependencies:\n      t: '*'` : ''}
+${links ? '' : '\n  t@file:vendor/t:\n    resolution: {directory: vendor/t, type: directory}\n'}
+snapshots:
+
+  a@1.0.0:
+    dependencies:
+      t: ${links || 'file:vendor/t'}
+${links ? '' : '\n  t@file:vendor/t: {}\n'}`).lockfile
+  const check = (lockfile, overrides = {}, extensions = {}) => checkLocalChildren(lockfile, { overrides: listOverrides(overrides, {}, 11), extensions: listExtensions(extensions, 11) })
+
+  it('takes a project, a peer an importer links too, or what an override or a package extension names', () => {
+    check(locked({ links: 'link:packages/p' }))
+    check(locked({ links: 'link:vendor/t', peer: true }))
+    check(locked({ links: 'link:vendor/t' }), { t: 'link:./vendor/t' })
+    check(locked({ links: 'link:vendor/t' }), { 'a@1>t': 'link:vendor/t/' })
+    check(locked(), { t: 'file:./vendor/t' })
+    check(locked({ links: 'link:vendor/t' }), {}, { 'a@1': { dependencies: { t: 'link:vendor/t' } } })
+  })
+
+  it('refuses any other', () => {
+    const refused = /^DeptreeError: snapshots\["a@1\.0\.0"\]: its "t" is the directory "vendor\/t", which no project, override or package extension gives it, and which pnpm 11 and 12 refuse$/u
+    assert.throws(() => check(locked({ links: 'link:vendor/t' })), refused)
+    assert.throws(() => check(locked({ links: 'link:vendor/t', peer: false })), refused)
+    assert.throws(() => check(locked()), refused)
+    assert.throws(() => check(locked({ links: 'link:vendor/t' }), { 'b>t': 'link:vendor/t', t: 'link:vendor/u' }), refused)
+    assert.throws(() => check(locked({ links: 'link:vendor/t' }), {}, { 'a@2': { dependencies: { t: 'link:vendor/t' } } }), refused)
+    assert.throws(() => check(locked({ links: 'link:vendor/t' }), { 't@^1': 'link:vendor/t' }), /an override with a range for "t" names its directory/u)
   })
 })
