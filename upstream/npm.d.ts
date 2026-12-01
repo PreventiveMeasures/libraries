@@ -8,8 +8,8 @@
  * `setCacheDir()` sets where every module of this package caches: nothing is written to a cache until it is called.
  * Names and versions are checked before any request. A scoped package is read with its scope's own token where it
  * is set, `ACME_CORP_NPM_TOKEN`, else `NPM_TOKEN_ACME_CORP`, for `@acme-corp/x` (`.` and `-` read as `_`;
- * `STASIS_NPM_TOKEN` is for every scope, not `@stasis`'s own), else with `PREVENTIVE_MEASURES_NPM_TOKEN`,
- * `STASIS_NPM_TOKEN` or `NPM_TOKEN`, the first set.
+ * `PREVENTIVE_MEASURES_NPM_TOKEN` and `STASIS_NPM_TOKEN` are for every scope, not `@preventive-measures`'s or
+ * `@stasis`'s own), else with `PREVENTIVE_MEASURES_NPM_TOKEN`, `STASIS_NPM_TOKEN` or `NPM_TOKEN`, the first set.
  *
  * @module @preventive/upstream/npm.js
  */

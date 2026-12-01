@@ -4,10 +4,12 @@ import { show } from '../args.js'
 import { NPM_REGISTRY, buildUrl, request } from '../http.js'
 
 // @acme-corp/x is read with ACME_CORP_NPM_TOKEN, else NPM_TOKEN_ACME_CORP, where
-// set. STASIS_NPM_TOKEN is stasis's token for every scope, never @stasis's own.
+// set. PREVENTIVE_MEASURES_NPM_TOKEN and STASIS_NPM_TOKEN are for every scope,
+// never @preventive-measures's or @stasis's own.
+const SHARED = new Set(['PREVENTIVE_MEASURES', 'STASIS'])
 function scopeToken(name) {
   const org = name.slice(1, name.indexOf('/')).toUpperCase().replaceAll(/[.-]/gu, '_')
-  return (org === 'STASIS' ? undefined : process.env[`${org}_NPM_TOKEN`]) || process.env[`NPM_TOKEN_${org}`]
+  return (SHARED.has(org) ? undefined : process.env[`${org}_NPM_TOKEN`]) || process.env[`NPM_TOKEN_${org}`]
 }
 
 const npmToken = (name) => scopeToken(name) || process.env.PREVENTIVE_MEASURES_NPM_TOKEN || process.env.STASIS_NPM_TOKEN || process.env.NPM_TOKEN

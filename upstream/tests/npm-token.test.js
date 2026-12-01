@@ -12,7 +12,7 @@ import { withNpmToken } from '../src/npm/registry.js'
 process.env.HOME = join(tmpdir(), `upstream-npm-token-test-${process.pid}`)
 process.env.npm_config_cache = join(process.env.HOME, '.npm')
 delete process.env.NPM_CONFIG_CACHE
-const NAMES = ['PREVENTIVE_MEASURES_NPM_TOKEN', 'STASIS_NPM_TOKEN', 'NPM_TOKEN', 'ACME_NPM_TOKEN', 'ACME_CORP_NPM_TOKEN', 'NPM_TOKEN_ACME', 'NPM_TOKEN_ACME_CORP', 'NPM_TOKEN_STASIS']
+const NAMES = ['PREVENTIVE_MEASURES_NPM_TOKEN', 'STASIS_NPM_TOKEN', 'NPM_TOKEN', 'ACME_NPM_TOKEN', 'ACME_CORP_NPM_TOKEN', 'NPM_TOKEN_ACME', 'NPM_TOKEN_ACME_CORP', 'NPM_TOKEN_STASIS', 'NPM_TOKEN_PREVENTIVE_MEASURES', 'PREVENTIVE_NPM_TOKEN']
 for (const name of Object.keys(process.env)) if (name.toUpperCase().includes('NPM_TOKEN')) delete process.env[name]
 
 const TOKEN = 'npm_TestToken0123456789'
@@ -207,6 +207,18 @@ describe('NPM_TOKEN', () => {
     process.env.NPM_TOKEN_STASIS = 'npm_E'
     assert.equal(auth('@stasis/x'), 'Bearer npm_E', "NPM_TOKEN_STASIS is @stasis's own")
     assert.equal(auth('@other/x'), 'Bearer npm_B')
+  })
+
+  it("is never PREVENTIVE_MEASURES_NPM_TOKEN as @preventive-measures's own, which is for every scope", () => {
+    const auth = (name) => withNpmToken(name, `https://registry.npmjs.org/${name}/latest`).headers?.Authorization
+    Object.assign(process.env, { PREVENTIVE_MEASURES_NPM_TOKEN: 'npm_A', NPM_TOKEN_PREVENTIVE_MEASURES: 'npm_E', NPM_TOKEN: 'npm_C' })
+    assert.equal(auth('@preventive-measures/x'), 'Bearer npm_E', 'NPM_TOKEN_PREVENTIVE_MEASURES before it')
+    assert.equal(auth('@preventive.measures/x'), 'Bearer npm_E')
+    assert.equal(auth('@other/x'), 'Bearer npm_A')
+    delete process.env.NPM_TOKEN_PREVENTIVE_MEASURES
+    assert.equal(auth('@preventive-measures/x'), 'Bearer npm_A')
+    process.env.PREVENTIVE_NPM_TOKEN = 'npm_P'
+    assert.equal(auth('@preventive/x'), 'Bearer npm_P', "@preventive's own")
   })
 
   it('stays out of an error', async () => {
