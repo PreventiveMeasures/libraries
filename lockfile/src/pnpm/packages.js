@@ -7,6 +7,8 @@ import { fromBase32Bare, isHash, packageKeyOf, refToKey, splitPackageKey, splitS
 import { readRelative, readResolution } from './resolution.js'
 
 const INFO = ['resolution', 'version', 'name', 'engines', 'cpu', 'os', 'libc', 'deprecated', 'hasBin', 'bundledDependencies', 'peerDependencies', 'peerDependenciesMeta']
+// A lockfile of 13.0 records a directory's specifiers too.
+export const INFO_13 = [...INFO, 'specifiers']
 const SNAPSHOT = ['dependencies', 'optionalDependencies', 'optional', 'transitivePeerDependencies']
 
 // The prefixes pnpm keeps from naming a registry (RESERVED_VERSION_PREFIXES): after one, a key's source is a
@@ -46,8 +48,20 @@ function readVersion(name, ref, entry, resolution, where) {
 
 const names = (value, where) => texts(value, where, checkName)
 
-function readInfo(key, entry, where) {
-  record(entry, where, INFO)
+// What a directory's package.json declares, which pnpm records in 13.0 and
+// holds a frozen install to.
+function readSpecifiers(value, where, resolution) {
+  record(value, where, ['dependencies', 'optionalDependencies', 'injected'])
+  if (resolution.type !== 'directory') throw new LockfileError('a package not from a directory has no specifiers', where)
+  return {
+    dependencies: textMap(orEmpty(value.dependencies), at(where, 'dependencies'), checkName),
+    optionalDependencies: textMap(orEmpty(value.optionalDependencies), at(where, 'optionalDependencies'), checkName),
+    injected: field(value, 'injected', where, (list, here) => texts(list, here, checkName)) ?? [],
+  }
+}
+
+function readInfo(key, entry, where, fields) {
+  record(entry, where, fields)
   const { name, ref } = splitPackageKey(key, where)
   if (entry.name !== undefined && entry.name !== name) throw new LockfileError(`expected the name in the key, ${quote(name)}`, at(where, 'name'))
   const resolution = readResolution(entry.resolution, at(where, 'resolution'))
@@ -65,6 +79,7 @@ function readInfo(key, entry, where) {
     bundledDependencies: bundled === undefined || bundled === true ? bundled : names(bundled, at(where, 'bundledDependencies')),
     peerDependencies: textMap(orEmpty(entry.peerDependencies), at(where, 'peerDependencies'), checkName),
     peerDependenciesMeta: readPeersMeta(entry.peerDependenciesMeta, at(where, 'peerDependenciesMeta')),
+    specifiers: field(entry, 'specifiers', where, (value, here) => readSpecifiers(value, here, resolution)),
   }
 }
 
@@ -207,12 +222,12 @@ function patchOf(info, patches, where) {
   return patches.has(info.name) ? info.name : undefined
 }
 
-export function readPackages(doc, prefix, patches, current) {
+export function readPackages(doc, prefix, patches, current, fields = INFO) {
   const infos = new Map()
   const versioned = new Map()
   const packagesAt = at(prefix, 'packages')
   for (const [key, entry, where] of entries(orEmpty(doc.packages), packagesAt)) {
-    const info = readInfo(key, entry, where)
+    const info = readInfo(key, entry, where, fields)
     infos.set(key, info)
     if (entry.version !== undefined && key === `${info.name}@${info.version}`) versioned.set(key, at(where, 'version'))
   }

@@ -134,6 +134,10 @@ function derive(get) {
     runtimeOnFail: get('runtimeOnFail'),
     packageImportMethod: get('packageImportMethod') ?? 'auto',
     nodeLinker: get('nodeLinker') ?? 'isolated',
+    lockfileFormat: get('lockfile')?.format,
+    autoDedupe: get('autoDedupe') ?? false,
+    dedupeInjectedDeps: get('dedupeInjectedDeps') ?? true,
+    dedupePeerDependents: get('dedupePeerDependents') ?? true,
   }
 }
 
