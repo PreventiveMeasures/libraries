@@ -21,7 +21,6 @@ export function slideRuns(lines, changed, otherChanged) {
   // `kept` counts the lines this file keeps before `start`, which says what the run faces
   let end = 0, kept = 0, start = 0
 
-  // The run [start, end) moves a line later where the line leaving its front is the one joining its back
   const later = () => {
     if (end === n || lines[start] !== lines[end]) return false
     changed[start++] = 0

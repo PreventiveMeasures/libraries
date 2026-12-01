@@ -15,7 +15,6 @@ function lineCount(value, name) {
   return value
 }
 
-// -q, with no search: identical text, or one pass to the first line that differs.
 // Which files differ is not said, as this was never told their names.
 function brief(a, b, comparison) {
   if (a === b) return ''
@@ -27,8 +26,6 @@ export function diff(a, b, { format = 'unified', context = 3, label = null, hori
   if (format === 'brief') return brief(a, b, options)
   const print = printer(format)
   const from = splitRecords(a), to = splitRecords(b)
-  // A run slides into the shared ends only as far as the context printed there, or `horizon` if more,
-  // as diff does: why `diff` and `-U0` can agree where `-u` does not
   const reach = format === 'normal' ? lineCount(horizon, 'horizon') : Math.max(lineCount(horizon, 'horizon'), lineCount(context, 'context'))
   return print(from, to, diffLines(from, to, { ...options, horizon: reach }), { context, label })
 }
@@ -39,7 +36,6 @@ export function changeSet(a, b, { horizon = 3, ...options } = {}) {
     .map(({ a0, a1, b0, b1 }) => ({ a0, a1, b0, b1, remove: from.slice(a0, a1), insert: to.slice(b0, b1) }))
 }
 
-// A caller's change set is held to what the search's own is held to before a line is printed
 export function formatChangeSet(a, b, blocks, { format = 'unified', context = 3, label = null, ...comparison } = {}) {
   const print = printer(format)
   const from = splitRecords(a), to = splitRecords(b)

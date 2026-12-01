@@ -9,9 +9,8 @@ export class FormatError extends Error {
 
 const KIND = { ' ': 'kept', '-': 'removed', '+': 'added' }
 
-// What was printed, read back, has to give the blocks, and every line has to be one of the files' own:
-// a removed or kept line the first's, an added line the second's, and a kept line in a context hunk that
-// removes nothing the second's. That holds under any comparison, where rebuilding the second would not.
+// Every line printed has to be one of the files' own, a kept line in a context hunk that removes nothing the
+// second's: that holds under any comparison, where rebuilding the second would not.
 function verifyRendering(a, b, blocks, body) {
   if (blocks.length === 0 && body === '') return
   let files
@@ -56,8 +55,8 @@ function groupHunks(blocks, context, aLength, bLength) {
   return hunks
 }
 
-// `label(index)` is what -p puts after a hunk's ranges, or null for nothing. The two lines a diff opens
-// with are not taken: a label reading like diff content would ride through the check untouched.
+// The two lines a diff opens with are not taken: a label reading like diff content would ride through the
+// check untouched.
 const hunkFormat = (printHunk) => (a, b, blocks, { context, label = null }) => {
   let out = ''
   for (const hunk of groupHunks(blocks, context, a.length, b.length)) out += printHunk(a, b, hunk, label ? label(hunk.a0) : null)

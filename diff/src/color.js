@@ -1,5 +1,4 @@
-// Which format a text is in and what part each line plays, named as node:util's styleText names styles;
-// nothing here paints. Read from the markers alone, so a patch shown by `cat` reads as a diff that ran.
+// Read from the markers alone, so a patch shown by `cat` reads as a diff that ran.
 
 import { CONTEXT_FENCE, NORMAL_COMMAND, UNIFIED_HUNK } from './markers.js'
 
@@ -23,7 +22,6 @@ const RULES = {
 const MARKERS = [['context', CONTEXT_FENCE], ['unified', UNIFIED_HUNK], ['normal', NORMAL_COMMAND]]
 const formatOf = (lines) => MARKERS.find(([, marker]) => lines.some((line) => marker.test(line)))?.[0] ?? null
 
-// A diff quoted in a message is read as one, and the lines around it take no style
 export const diffFormat = (text) => formatOf(text.split('\n'))
 
 export function diffLineStyles(text) {

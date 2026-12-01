@@ -1,6 +1,3 @@
-// A diff read back, in any of the three formats: each file's hunks as written, every line with its tag,
-// and the change set they describe, whose blocks hold the lines they remove and insert.
-
 import { splitRecords } from './compare.js'
 import { CONTEXT_FENCE, CONTEXT_NEW, CONTEXT_OLD, NORMAL_COMMAND, UNIFIED_HUNK } from './markers.js'
 
@@ -148,7 +145,6 @@ function parseContext(lines, at) {
   return { hunk: { oldStart, newStart, label: fence[1] || null, lines: interleave(lhs, rhs) }, next: fresh.next }
 }
 
-// A side ends at a range line, a fence, or a line that is not one of its own
 function readSide(lines, at, tag) {
   const out = []
   let i = at
@@ -167,7 +163,6 @@ function readSide(lines, at, tag) {
   return { lines: out, next: i }
 }
 
-// The two sides as one list: context once, each side's changes in turn
 function interleave(lhs, rhs) {
   const out = []
   let i = 0, j = 0

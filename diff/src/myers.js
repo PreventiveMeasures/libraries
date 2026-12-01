@@ -1,5 +1,5 @@
 // Myers' O(ND) difference algorithm in its linear-space variation (Algorithmica 1, 1986), on lines
-// interned to integers. No change set is returned before it is replayed against `a` and gives `b`.
+// interned to integers.
 
 import { lineComparisonKey } from './compare.js'
 import { slideRuns } from './slide.js'
@@ -12,8 +12,6 @@ function costLimit(total) {
   return Math.max(256, limit)
 }
 
-// `slide` settles a run that could sit in more than one place (slide.js), as every diff format does.
-// `horizon` is how many of the lines the two files share at each end the search and the slide may use.
 export function diffLines(a, b, { ignoreCase = false, whitespace = 'none', minimal = false, discard = true, slide = true, horizon = Infinity } = {}) {
   const key = lineComparisonKey({ ignoreCase, whitespace })
   // Equal files skip interning, but only when comparing is free: under a key, the scan would cost as much
@@ -22,7 +20,6 @@ export function diffLines(a, b, { ignoreCase = false, whitespace = 'none', minim
   const changedA = new Uint8Array(A.length)
   const changedB = new Uint8Array(B.length)
   const view = inView(a, b, horizon)
-  // The search is given the lines in view less those set aside, by index; one set aside is changed without it
   const [asideA, asideB] = minimal || !discard ? [null, null] : setAside(A, B, classes, view)
   const xs = searched(view.lo, view.hiA, asideA, changedA), ys = searched(view.lo, view.hiB, asideB, changedB)
   compareSequences(xs.map((i) => A[i]), ys.map((i) => B[i]), xs, ys, changedA, changedB, minimal)
@@ -37,9 +34,8 @@ export function diffLines(a, b, { ignoreCase = false, whitespace = 'none', minim
   return blocks
 }
 
-// What the search and the slide see: a[lo..hiA) and b[lo..hiB), the shared start and then the shared end
-// set aside but for `horizon` lines of each (GNU's find_identical_ends). Shared is the same text, which is
-// the same line under any comparison.
+// GNU's find_identical_ends, but for `horizon` lines of each end. Shared is the same text, which is the same
+// line under any comparison.
 function inView(a, b, horizon) {
   const shorter = Math.min(a.length, b.length)
   let start = 0
@@ -157,14 +153,12 @@ function compareSequences(A, B, xs, ys, changedA, changedB, minimal) {
     if (xoff === xlim) { for (; yoff < ylim; yoff++) changedB[ys[yoff]] = 1; continue }
     if (yoff === ylim) { for (; xoff < xlim; xoff++) changedA[xs[xoff]] = 1; continue }
     const { xmid, ymid, loMinimal, hiMinimal } = middleSnake(search, xoff, xlim, yoff, ylim, findMinimal)
-    // The right half first, so the left is taken next
     stack.push({ xoff: xmid, xlim, yoff: ymid, ylim, minimal: hiMinimal })
     stack.push({ xoff, xlim: xmid, yoff, ylim: ymid, minimal: loMinimal })
   }
 }
 
-// A point on some shortest path, or past the cost limit the furthest either search reached, splitting the
-// problem in two. Diagonals are numbered absolutely, so a subproblem needs no coordinate shift.
+// Diagonals are numbered absolutely, so a subproblem needs no coordinate shift.
 function middleSnake(search, xoff, xlim, yoff, ylim, findMinimal) {
   const { A, B, fd, bd, base, limit } = search
   const dmax = xlim - yoff, dmin = xoff - ylim
@@ -202,8 +196,8 @@ function middleSnake(search, xoff, xlim, yoff, ylim, findMinimal) {
   }
 }
 
-// The forward or backward point that got furthest, whichever made more progress: any point a search
-// reached is on a valid path, so the halves either side still compose into a correct change set
+// Any point a search reached is on a valid path, so the halves either side still compose into a correct
+// change set
 function splitAtFurthest(search, bounds) {
   const { fd, bd, base } = search
   const { xoff, xlim, yoff, ylim, fmin, fmax, bmin, bmax } = bounds
@@ -225,7 +219,6 @@ function splitAtFurthest(search, bounds) {
   return { xmid: bxbest, ymid: bxybest - bxbest, loMinimal: false, hiMinimal: true }
 }
 
-// Runs of changed lines, paired up: a[a0..a1) replaced by b[b0..b1), either side empty but not both
 function collectBlocks(changedA, changedB) {
   const blocks = []
   const M = changedB.length, N = changedA.length
@@ -241,8 +234,7 @@ function collectBlocks(changedA, changedB) {
   return blocks
 }
 
-// The guarantee: what lies between the blocks has to be the same lines in `a` and `b`, under the
-// comparison in force. The strings are compared, not interned ids, so the interning is checked too.
+// The strings are compared, not interned ids, so the interning is checked too.
 export function verifyChangeSet(a, b, blocks, key = null) {
   const equal = equalUnder(key)
   let ai = 0, bi = 0
