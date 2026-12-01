@@ -1,5 +1,4 @@
-// Stage 4: what `pod install` generates in Pods/ beside the pods: the Pods project, every target's support files
-// and the header links, all worked out before anything is written.
+// What `pod install` generates in Pods/ beside the pods, all worked out before anything is written.
 
 import { existsSync } from 'node:fs'
 import { join, posix } from 'node:path'
@@ -16,12 +15,10 @@ import { podSettings } from './settings-pod.js'
 import { analyze } from './targets.js'
 import { configText } from './xcconfig.js'
 
-// What load.js reads for this stage: a podspec's JSON as a spec, and the app's project.
+// For load.js, which imports a stage by its entry alone.
 export { readSpec } from './spec.js'
 export { readUserProject } from './user-project.js'
 
-// Where importers find a pod's module map: in its support files for a framework, else linked among its
-// headers, the private ones where the pod brings its own.
 function moduleMapLink(target) {
   if (target.framework) return `Target Support Files/${target.label}/${target.label}.modulemap`
   const store = target.accessors.some((accessor) => accessor.moduleMap !== undefined) ? 'Private' : 'Public'
@@ -43,8 +40,8 @@ function podfileRef(project, dir) {
   project.mainGroup.children.push({ isa: 'PBXFileReference', explicitFileType: 'text.script.ruby', includeInIndex: '1', indentWidth: '2', lastKnownFileType: 'text', name: 'Podfile', path: pathFrom(project.dir, join(dir, 'Podfile')), sourceTree: 'SOURCE_ROOT', tabWidth: '2', xcLanguageSpecificationIdentifier: 'xcode.lang.ruby' })
 }
 
-// The links of Pods/Headers as `[path, target]`. Where several headers come to one path, the last is linked, as
-// CocoaPods' `ln -sf` of each in turn leaves it. A library's module map and umbrella header link where written.
+// As `[path, target]`. Where several headers come to one path, the last is linked, as CocoaPods' `ln -sf` of each
+// in turn leaves it.
 function headerLinks(targets, sandbox) {
   const links = new Map()
   for (const target of targets) {
@@ -107,7 +104,6 @@ export function generate(input) {
   project.developmentPods = newGroup(project.mainGroup, 'Development Pods')
   podfileRef(project, dir)
   const files = new Map()
-  // A file of a target's support files, by its name there.
   const write = (target, name, text) => files.set(`Target Support Files/${target.label}/${name}`, text)
   for (const target of podTargets) addPodFiles(project, target)
   for (const target of podTargets) addPodTarget(project, target, write)

@@ -1,6 +1,3 @@
-// What an installation is made from, read off the disk: the Podfile.lock, pod.config.json, the app's project, and
-// each pod's podspec as the JSON the lockfile has the checksum of (stage 1, podspec/).
-
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 
@@ -24,8 +21,7 @@ function projectOf(dir, config) {
   return { name: names[0], dir: dirname(path), ...readUserProject(text.toString('utf8'), names[0]) }
 }
 
-// `dir` is the directory of the Podfile.lock. Each pod has its podspec's JSON and root spec, its directory and that
-// from Pods/, and whether it is local, built where it is.
+// `dir` is the directory of the Podfile.lock. A local pod is built where it is.
 export async function load(dir) {
   const lockText = read(join(dir, 'Podfile.lock'))
   if (lockText === undefined) throw new PodError('the directory has no Podfile.lock', dir)

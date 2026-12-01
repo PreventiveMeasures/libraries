@@ -1,9 +1,7 @@
-// The orders every stage sorts by: Ruby's of strings, and Pod::Version's of versions.
-
 // Ruby's order of strings, by their UTF-8 bytes.
 export const byBytes = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b))
 
-// Pod::Version's order, by the numbers a version is made of.
+// Pod::Version's order.
 export function compareVersions(a, b) {
   const x = String(a).split('.').map(Number)
   const y = String(b).split('.').map(Number)

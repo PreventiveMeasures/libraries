@@ -1,5 +1,5 @@
-// Stage 3: a downloaded pod's prepare_command, run as CocoaPods runs it, by bash in the pod's directory under
-// `set -e`, CDPATH unset and COCOAPODS_VERSION set. No hash holds what it makes, so only `allowed` pods run one.
+// A downloaded pod's prepare_command, run as CocoaPods runs it, by bash in the pod's directory under `set -e`,
+// CDPATH unset and COCOAPODS_VERSION set. No hash holds what it makes, so only `allowed` pods run one.
 
 import { spawnSync } from 'node:child_process'
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -45,8 +45,7 @@ function read(dir, prefix, contents) {
   return contents
 }
 
-// deptree's `prepare`: the download written out, the command run in it, and the result read back. `allowed` are
-// the config's `prepareCommands`, `version` the lockfile's CocoaPods.
+// deptree's `prepare`. `allowed` are the config's `prepareCommands`, `version` the lockfile's CocoaPods.
 export function prepareDownload(allowed, version) {
   return ({ name, command, contents }) => {
     const dir = mkdtempSync(join(tmpdir(), 'pod-prepare-'))

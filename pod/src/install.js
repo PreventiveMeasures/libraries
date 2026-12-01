@@ -1,6 +1,5 @@
 // `pod install` without CocoaPods, so that the app's project, which `pod install` integrated once, builds as it
-// is. Its stages import none of one another: podspecs to JSON (podspec/, by load.js), the pods' sources laid out
-// (sources/), each prepare_command run on the way (prepare/), and what CocoaPods generates beside them (generate/).
+// is. Its stages, podspec/, sources/, prepare/ and generate/, import none of one another.
 
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -12,8 +11,7 @@ import { layoutPods } from './sources/sources.js'
 
 const walk = (dir, prefix = '') => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(join(dir, entry.name), `${prefix}${entry.name}/`) : [`${prefix}${entry.name}`])) : [])
 
-// Writes only the files that changed, so a build sees only those changed, and removes what is no longer
-// generated. Returns the number of files written.
+// Only the files that changed are written, so a build sees only those changed.
 function writeGenerated(sandbox, files, links) {
   let written = 0
   for (const [path, content] of files) {

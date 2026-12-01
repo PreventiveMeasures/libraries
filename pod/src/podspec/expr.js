@@ -1,5 +1,4 @@
-// The values of a podspec read without Ruby: literals, the few names and calls it may read, and conditions over
-// them. Both sides of a `&&`, a `||` and a `?:` are read, so one that is refused refuses the podspec.
+// Both sides of a `&&`, a `||` and a `?:` are read, so one that is refused refuses the podspec.
 
 import { call, defined, environment, global, helper, isHelper } from './calls.js'
 import { PLATFORMS, SYMBOL } from './json.js'
@@ -170,7 +169,6 @@ function compared(p) {
   return ordered(p, value, sum(p), operator)
 }
 
-// `==` and `!=`, of texts, symbols, numbers, true, false and nil alone, which are told apart as Ruby does.
 function equal(p) {
   const value = compared(p)
   if (!is(p, '==') && !is(p, '!=')) return value

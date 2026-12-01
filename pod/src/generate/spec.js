@@ -37,7 +37,6 @@ function specOf(hash, parent, where) {
   return spec
 }
 
-// The root spec of a podspec's JSON, held to be of `name` at `version`.
 export function readSpec(bytes, name, version, where) {
   let json
   try {
@@ -133,7 +132,6 @@ export function consumerOf(spec, platform) {
   return values
 }
 
-// The attributes of the root alone.
 export function rootOf(root, where) {
   const { attributes } = root
   const license = attributes.license

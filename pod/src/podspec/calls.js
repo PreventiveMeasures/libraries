@@ -1,6 +1,3 @@
-// The calls a podspec read without Ruby may make: File's, Dir.glob and JSON.parse; ENV and globals; and the
-// helpers of the lockfile's React Native, rn.js's.
-
 import { dirname, isAbsolute, resolve } from 'node:path'
 
 import { PodError } from '../error.js'
@@ -15,8 +12,7 @@ function readFile(p, path) {
   return content
 }
 
-// `File.<method>(...)`, `Dir.glob(...)` and `JSON.parse(...)`, from the podspec's directory, as CocoaPods reads
-// a podspec in it. Files are read and listed, never run.
+// From the podspec's directory, as CocoaPods reads a podspec in it. Files are read and listed, never run.
 export function call(p, receiver, method, args) {
   const strings = args.every((arg) => typeof arg === 'string')
   const one = strings && args.length === 1
@@ -41,7 +37,6 @@ export function call(p, receiver, method, args) {
   return fail(p, `the call \`${receiver}.${method}\``)
 }
 
-// The lockfile's React Native, for `what` of the podspec; refused where its version is not known.
 function reactNativeOf(p, token, what) {
   const version = p.context.reactNative
   const known = version === undefined ? undefined : reactNative(version)
@@ -49,8 +44,7 @@ function reactNativeOf(p, token, what) {
   throw new PodError(`line ${token.line}: ${what}, which is known only of React Native ${KNOWN}: the lockfile has ${version === undefined ? 'no React-Core' : `React-Core at ${version}`}`, p.where)
 }
 
-// `ENV['NAME']`: as pod.config.json's `env` gives it; else as the lockfile's React Native leaves it once
-// use_react_native! has run; else not set, null. What is read is recorded in `p.env`.
+// `ENV['NAME']`, as React Native leaves it once use_react_native! has run where the config gives none.
 export function environment(p, name, token) {
   let value = null
   if (p.context.env.has(name)) value = p.context.env.get(name)
@@ -65,8 +59,7 @@ export function environment(p, name, token) {
 
 export const isHelper = (name) => HELPERS.has(name)
 
-// A global as `[value]` where it is set: by this podspec, else by the Podfile, as `globals` gives it. One that
-// another podspec set is not known.
+// As `[value]` where set, so that one set to nil is told from one not set; one another podspec set is not known.
 function globalOf(p, name) {
   if (p.globals.has(name)) return [p.globals.get(name)]
   return p.context.globals?.has(name) ? [p.context.globals.get(name)] : []
@@ -78,12 +71,11 @@ export function global(p, token) {
   return value
 }
 
-// The helper of the lockfile's React Native, or undefined where that version has none of the name.
 function helperOf(p, token, name = token.value) {
   return reactNativeOf(p, token, `\`${name}\` is React Native's`).helpers[name]
 }
 
-// One of React Native's helpers, called with `args` in their places and `options` by name.
+// `options` are the arguments by name.
 export function helper(p, token, args, options) {
   const called = helperOf(p, token) ?? fail(p, `\`${token.value}\`, which React Native ${p.context.reactNative} has not`, token)
   p.helpers.add(token.value)

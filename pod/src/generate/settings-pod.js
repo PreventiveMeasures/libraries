@@ -1,5 +1,4 @@
-// A pod target's build settings, BuildSettings::PodTargetSettings of its library: its .xcconfig, and what a
-// target that depends on it or links it imports of it.
+// A pod target's build settings, BuildSettings::PodTargetSettings of its library.
 
 import { basename, extname, posix } from 'node:path'
 
@@ -59,7 +58,7 @@ function vendored(target) {
 const xcframeworkNames = (xcframeworks, framework, dynamic) => [...new Set(xcframeworks.filter((one) => one.framework === framework && one.dynamic === dynamic).map((one) => (framework ? one.name : linkerName(one.slices[0].binary))))]
 const frameworksOf = (target) => target.consumers.flatMap((consumer) => consumer.frameworks)
 
-// What other targets read of a target's, each computed when first read. `targets` are all the pod targets.
+// `targets` are all the pod targets.
 export function podSettings(target, targets) {
   const builtDynamic = target.shouldBuild && !target.static
   const ownBuildDir = `${BUILD_DIR}/${target.label}`

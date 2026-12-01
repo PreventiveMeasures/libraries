@@ -1,5 +1,4 @@
-// An app target's Pods target in the Pods project, as AggregateTargetInstaller adds it: what the app links, with
-// its support files; and the dependencies between targets.
+// An app target's Pods target in the Pods project, as AggregateTargetInstaller adds it.
 
 import { join } from 'node:path'
 
@@ -76,7 +75,6 @@ export function addAggregateTarget(project, aggregate, write) {
     setAll(native, 'MODULEMAP_FILE', `Target Support Files/${aggregate.label}/${aggregate.label}.modulemap`)
     addFile(native, 'Headers', addSupport(`${aggregate.label}-umbrella.h`, support.umbrellaHeader(aggregate)), { ATTRIBUTES: [aggregate.framework ? 'Public' : 'Project'] })
   }
-  // The input and output file lists of the app's script phase, for each of its configurations.
   const lists = (kind, inputs, outputs) => {
     if (Number(project.objectVersion) < 50) return
     const script = `\${PODS_ROOT}/Target Support Files/${aggregate.label}/${aggregate.label}-${kind}.sh`

@@ -7,8 +7,7 @@ import { helpersOf } from './rn-core.js'
 // What use_react_native! sets from what the Podfile gave it, which no lockfile records.
 const PODFILE = new Set(['APP_PATH', 'REACT_NATIVE_PATH'])
 
-// The environment after use_react_native!, where the Podfile and shell set none of it. USE_FRAMEWORKS is by
-// `frameworks`, and what asks for prebuilt pods by what the lockfile has prebuilt.
+// The environment after use_react_native!, where the Podfile and shell set none of it.
 function environment(family, { frameworks, prebuilt }) {
   const env = { RCT_NEW_ARCH_ENABLED: '1', RCT_FABRIC_ENABLED: '1', RCT_AGGREGATE_PRIVACY_FILES: '1' }
   if (typeof frameworks === 'string') env.USE_FRAMEWORKS = frameworks
@@ -26,8 +25,6 @@ export const KNOWN = '0.78.0 to 0.78.3, 0.83.0 to 0.83.10, 0.85.0 to 0.86.3, 0.8
 // The helpers of every family: what a podspec may ask `defined?` of.
 export const HELPERS = new Set(FAMILIES.flatMap(([family]) => Object.keys(helpersOf(family))))
 
-// React Native's part of `version`, or undefined where it is not known: `env(context)`, what it leaves set;
-// `podfile`, what it has of the Podfile; and its `helpers` by name.
 export function reactNative(version) {
   const family = FAMILIES.find(([, versions]) => versions.test(version))?.[0]
   return family === undefined ? undefined : { env: (context) => environment(family, context), podfile: PODFILE, helpers: helpersOf(family) }

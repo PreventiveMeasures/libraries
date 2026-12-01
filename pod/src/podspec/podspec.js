@@ -1,5 +1,5 @@
-// Stage 1: each pod's podspec as the JSON CocoaPods keeps of it, Pods/Local Podspecs/<name>.podspec.json, from a
-// JSON podspec or one read without Ruby (read.js), held to the lockfile's checksum.
+// Each pod's podspec as the JSON CocoaPods keeps of it, Pods/Local Podspecs/<name>.podspec.json, held to the
+// lockfile's checksum.
 
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
@@ -23,15 +23,13 @@ const FILES = {
   },
 }
 
-// What a podspec is read in, read.js's `context`: of the lockfile, and of the config's `env` and `globals`.
+// What a podspec is read in, read.js's `context`.
 export function contextOf(lock, config) {
   const prebuilt = { core: lock.roots['React-Core-prebuilt'] !== undefined, deps: lock.roots.ReactNativeDependencies !== undefined }
   const globals = new Map(Object.entries(config.globals).map(([name, value]) => [name, toMaps(value)]))
   return { env: new Map(Object.entries(config.env)), globals, reactNative: lock.roots['React-Core']?.version, prebuilt, frameworks: config.frameworks, cocoapods: lock.cocoapods }
 }
 
-// Where a pod's podspec is looked for, the first there taken: committed in `podspecs`, as JSON or Ruby; else
-// where the lockfile has the pod from.
 function podspecFiles(root, dir, podspecs) {
   const files = [join(podspecs, `${root.name}.podspec.json`), join(podspecs, `${root.name}.podspec`)]
   if (root.external?.type === 'podspec') files.push(resolve(dir, root.external.podspec))
@@ -42,8 +40,7 @@ function podspecFiles(root, dir, podspecs) {
   return files
 }
 
-// Each form CocoaPods may have kept the podspec in `file` in, as bytes: a JSON one as it is and as CocoaPods
-// rewrites it; a Ruby one as read.js reads it.
+// Each form CocoaPods may have kept the podspec in: a JSON one as it is and as CocoaPods rewrites it.
 function podspecForms(file, where, context) {
   const bytes = readFileSync(file)
   const text = bytes.toString('utf8')
@@ -58,8 +55,7 @@ function podspecForms(file, where, context) {
   }
 }
 
-// The JSON of the lockfile's `root`, the form of its podspec whose sha1 is the lockfile's checksum. `dir` is the
-// lockfile's directory, `podspecs` that of the committed podspecs, `context` contextOf's.
+// `dir` is the lockfile's directory, `podspecs` that of the committed podspecs, `context` contextOf's.
 export function podspecOf(root, dir, podspecs, where, context) {
   const files = podspecFiles(root, dir, podspecs)
   const file = files.find((path) => existsSync(path))

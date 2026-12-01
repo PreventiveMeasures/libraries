@@ -44,7 +44,6 @@ function definitionsOf(name, type) {
   return [`${definition}=1`, ...(type === 'debug' ? ['DEBUG=1'] : []), '$(inherited)']
 }
 
-// A configuration for each of the project's, with `settingsOf(type, name)`.
 const configurationList = (project, settingsOf) => ({
   isa: 'XCConfigurationList',
   buildConfigurations: Object.entries(project.configurations).map(([name, type]) => ({ isa: 'XCBuildConfiguration', name, buildSettings: settingsOf(type, name) })),
@@ -78,7 +77,6 @@ export function newProject(dir, configurations, objectVersion, deploymentTarget)
   return project
 }
 
-// A group of `parent`; with `dir`, one whose files are in that directory. `isa` makes a variant group.
 export function newGroup(parent, name, dir, isa = 'PBXGroup') {
   const group = { isa, children: [], name, sourceTree: '<group>', _real: dir ?? parent._real }
   if (dir !== undefined) group.path = pathFrom(parent._real, dir)
@@ -88,7 +86,6 @@ export function newGroup(parent, name, dir, isa = 'PBXGroup') {
 export const groupNamed = (parent, name) => parent.children.find((child) => child.isa === 'PBXGroup' && (child.name ?? child.path) === name)
 export const pathFrom = (from, to) => relative(from, to).split(sep).join('/') || '.'
 
-// A file's reference in `group`, by its path from the group's directory, typed by its extension.
 export function newFile(project, group, path) {
   if (project.refs.has(path)) return project.refs.get(path)
   const from = isAbsolute(path) ? pathFrom(group._real, path) : path
@@ -172,7 +169,6 @@ function productsGroup(project) {
   return project.products
 }
 
-// A native target with its product, its configurations of `settings`, and its phases.
 export function newTarget(project, name, productType, productFile, settings, deploymentTarget) {
   const product = { isa: 'PBXFileReference', explicitFileType: productType === 'bundle' ? 'wrapper.cfbundle' : FILE_TYPES[extname(productFile).slice(1)], includeInIndex: '0', name, path: productFile, sourceTree: 'BUILT_PRODUCTS_DIR' }
   productsGroup(project).children.push(product)

@@ -1,5 +1,3 @@
-// What CocoaPods reads of vendored binaries: whether a Mach-O file is a dylib, and an .xcframework's slices.
-
 import { closeSync, openSync, readFileSync, readSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 

@@ -1,6 +1,3 @@
-// A pod's resources in the Pods project: which paths get a reference, the variant groups of .lproj files, the
-// project's known regions, and the references a target's phases take.
-
 import { readFileSync } from 'node:fs'
 import { join, posix } from 'node:path'
 

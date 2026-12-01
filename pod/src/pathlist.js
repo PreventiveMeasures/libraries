@@ -9,7 +9,7 @@ import { expandBraces, matcher } from '@preventive/deptree/src/cocoapods/fnmatch
 import { PodError, quote } from './error.js'
 import { byBytes } from './order.js'
 
-// Ruby's sort_by(&:upcase), each path's key computed once.
+// Ruby's sort_by(&:upcase).
 const byUpcase = (paths) => paths.map((path) => [path, Buffer.from(path.toUpperCase())]).sort(([, a], [, b]) => Buffer.compare(a, b)).map(([path]) => path)
 
 // PathList#read_file_system: `**/*` with FNM_DOTMATCH. Links are not entered, but a link to a directory is

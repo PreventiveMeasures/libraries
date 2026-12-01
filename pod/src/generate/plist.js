@@ -79,7 +79,6 @@ export function parseAscii(text, where) {
 const ENTITIES = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" }
 const unescapeXml = (text) => text.replaceAll(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/giu, (all, decimal, hex, name) => (decimal ? String.fromCodePoint(Number(decimal)) : hex ? String.fromCodePoint(Number.parseInt(hex, 16)) : ENTITIES[name] ?? all))
 
-// Of the elements an Info.plist is made of.
 export function parseXml(text, where) {
   const tokens = text.replaceAll(/<\?[^>]*\?>|<!DOCTYPE[^>]*>|<!--.*?-->/gsu, '').matchAll(/<(\/?)([\w-]+)[^>]*?(\/?)>|([^<]+)/gu)
   const stack = [{ tag: 'root', items: [] }]

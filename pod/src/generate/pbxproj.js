@@ -11,7 +11,6 @@ const PHASE_NAMES = { PBXHeadersBuildPhase: 'Headers', PBXSourcesBuildPhase: 'So
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value) && typeof value.isa === 'string'
 const nameOf = (object) => object.name ?? object.path?.split('/').at(-1) ?? PHASE_NAMES[object.isa]
 
-// Every object the project holds, once each, by what holds it.
 function collect(root) {
   const objects = new Map()
   const visit = (object, owner) => {

@@ -1,5 +1,5 @@
-// Stage 2: the pods' sources laid out in Pods/ as CocoaPods leaves them, by @preventive/deptree: each downloaded
-// from the :http archive its podspec names, held to its sha256, prepared and cleaned.
+// The pods' sources laid out in Pods/ as CocoaPods leaves them, by @preventive/deptree: each downloaded from the
+// :http archive its podspec names, held to its sha256.
 
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -28,7 +28,7 @@ function write(vfs, from, to) {
   }
 }
 
-// Pods/Manifest.lock, CocoaPods' record of what it last installed; undefined where it is missing or unreadable.
+// Pods/Manifest.lock, CocoaPods' record of what it last installed.
 function readManifest(sandbox) {
   const manifest = join(sandbox, 'Manifest.lock')
   return existsSync(manifest) ? parsePodfileLock(readFileSync(manifest, 'utf8')).catch(() => undefined) : undefined
@@ -37,11 +37,8 @@ function readManifest(sandbox) {
 // Whether `pod` is in Pods/ as the lockfile has it, by the manifest's `root` of it: CocoaPods downloads it no more.
 const installed = (pod, root) => root !== undefined && root.version === pod.version && root.checksum === pod.checksum && root.pods.length === pod.specs.length && root.pods.every((name) => pod.specs.includes(name)) && isThere(pod.dir)
 
-// `pods` are each pod's name, version, checksum, specs and directory, whether it is local, and the JSON of its
-// podspec where it is by :podspec. `prepare` runs a prepare_command, for deptree. Returns the pods downloaded.
 export async function layoutPods({ sandbox, lockfile, cocoapods, platform, pods }, github, prepare) {
   const before = await readManifest(sandbox)
-  // The pods the last installation downloaded that this one does not have.
   for (const root of Object.values(before?.roots ?? {})) {
     if (root.external?.type !== 'path' && !pods.some((pod) => pod.name === root.name)) rmSync(join(sandbox, root.name), { recursive: true, force: true })
   }

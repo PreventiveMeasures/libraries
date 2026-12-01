@@ -1,6 +1,3 @@
-// What the build settings of pod and app targets share: values written as an .xcconfig takes them, and the specs'
-// xcconfigs merged into one.
-
 import { byBytes } from '../order.js'
 import { mergeSettings, newConfig } from './xcconfig.js'
 
@@ -42,7 +39,6 @@ function quoteArray(values) {
   }).join(' ')
 }
 
-// An object whose properties are each computed once, when first read.
 export function lazy(definitions) {
   const out = {}
   for (const [name, compute] of Object.entries(definitions)) {

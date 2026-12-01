@@ -21,8 +21,7 @@ export const plain = (value) => (typeof value === 'string' && value.startsWith(S
 
 export const newSpec = (parent, name, kind = 'library') => ({ attributes: new Map([['name', name], ...(kind === 'test' ? [['test_type', 'unit']] : [])]), subspecs: [], parent, kind })
 
-// A JSON value with its objects as Maps. JSON.parse puts integer keys first, losing their order, so `refuse`,
-// where given, is called on one.
+// JSON.parse puts integer keys first, losing their order, so `refuse`, where given, is called on one.
 export function toMaps(value, refuse) {
   if (Array.isArray(value)) return value.map((item) => toMaps(item, refuse))
   if (value === null || typeof value !== 'object') return value
@@ -60,7 +59,7 @@ export function setAttribute(spec, writer, value, platform, fail) {
   return void spec.attributes.get(platform).set(name, stored)
 }
 
-// Specification#dependency: a name and its requirements, each a string.
+// Specification#dependency.
 export function addDependency(spec, args, platform, fail) {
   const [name, ...requirements] = args
   if (typeof name !== 'string' || requirements.some((one) => typeof one !== 'string')) fail('a dependency that is not a name and requirements')
@@ -138,8 +137,7 @@ export function specJson(root) {
   return [false, true].map((compact) => `${pretty(hash, '', compact)}\n`)
 }
 
-// Specification.from_hash of a JSON podspec CocoaPods did not write: its attributes in their order, and the
-// specs inside it.
+// Specification.from_hash of a JSON podspec CocoaPods did not write.
 function fromHash(hash, parent, kind) {
   if (hash === null || typeof hash !== 'object' || Array.isArray(hash)) throw new PodError('its podspec is no hash of attributes')
   const refuse = () => {

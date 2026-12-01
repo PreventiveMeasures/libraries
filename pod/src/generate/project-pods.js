@@ -1,5 +1,4 @@
-// A pod in the Pods project, as FileReferencesInstaller and PodTargetInstaller add it: its group of files, its
-// target and build phases, its resource bundles' targets, and its script phases.
+// A pod in the Pods project, as FileReferencesInstaller and PodTargetInstaller add it.
 
 import { readFileSync } from 'node:fs'
 import { extname, join, posix } from 'node:path'
@@ -35,8 +34,8 @@ function commonDir(paths) {
   return dir === '' || dir === '.' ? undefined : dir
 }
 
-// The references of an accessor's files. A local pod's sources and resources are grouped as its directories
-// are, from the one they share down to an .lproj; others go in `key`'s group of the spec. A reference is reused.
+// A local pod's sources and resources are grouped as its directories are, from the one they share down to an
+// .lproj; others go in `key`'s group of the spec.
 function addPaths(project, target, podGroup, accessor, given, key, reflect) {
   const paths = allowablePaths(target.list, given)
   if (paths.length === 0) return []
@@ -182,8 +181,6 @@ function addBundles(project, target, addSupport) {
   return bundles
 }
 
-// The phases that copy a pod's dSYMs and its .xcframeworks' slices, and its own `[CP-User]` script phases, each
-// where its podspec puts it.
 function addScriptPhases(native, target, addSupport, lists) {
   const move = (phase, kind, before) => {
     const at = native.buildPhases.findIndex((one) => one.isa === `PBX${kind}BuildPhase`)
@@ -193,7 +190,6 @@ function addScriptPhases(native, target, addSupport, lists) {
     native.buildPhases.splice(at, 0, phase)
   }
   const scriptOf = (base) => `\${PODS_ROOT}/Target Support Files/${target.label}/${base}.sh`
-  // A phase that runs the support script `base`.sh, whose text is `text`.
   const runs = (name, base, text, inputs, outputs) => {
     addSupport(`${base}.sh`, text)
     const phase = newPhase('ShellScript', { name, shellPath: '/bin/sh', shellScript: `"${scriptOf(base)}"\n`, showEnvVarsInLog: '0', ...lists(base, inputs, outputs) })

@@ -1,5 +1,3 @@
-// The operators and the few methods of a value that a podspec read without Ruby may use.
-
 import { byBytes, compareVersions } from '../order.js'
 import { strip } from './json.js'
 import { changed, fail, text } from './parse.js'
@@ -8,7 +6,6 @@ const isList = Array.isArray
 const isText = (value) => typeof value === 'string'
 const isHash = (value) => value instanceof Map
 
-// `+`, of two strings or two lists; and `-`, of two lists of text.
 export function plus(p, value, other, token) {
   if (token.type === '-') return [value, other].every((side) => isList(side) && side.every(isText)) ? value.filter((item) => !other.includes(item)) : fail(p, 'a `-` of what is not two lists of text', token)
   if (isText(value) && isText(other)) return value + other

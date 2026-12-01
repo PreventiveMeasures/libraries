@@ -19,7 +19,6 @@ const WORDS = new Set(['then', 'else', 'elsif', 'do', 'and', 'or', 'not'])
 // The blocks whose `end` is not told from their words alone, which a branch passed over may not have.
 const BLOCKS = new Set(['case', 'while', 'until', 'for', 'begin', 'def', 'class', 'module'])
 
-// The context where none is given: no variable of the environment, and no React Native.
 const ALONE = { env: new Map(), prebuilt: {} }
 // What prints, of Ruby's own and of `Pod::UI`.
 const OUTPUT = new Set(['puts', 'print', 'warn'])
@@ -121,7 +120,6 @@ function each(p, value, refuse) {
   }
 }
 
-// Whether `value` is, or has in it, the text `wanted`.
 const has = (value, wanted) => value === wanted || (Array.isArray(value) && value.some((item) => has(item, wanted))) || (value instanceof Map && [...value.values()].some((item) => has(item, wanted)))
 const hasIn = (spec, wanted) => has(spec.attributes, wanted) || spec.subspecs.some((child) => hasIn(child, wanted))
 
@@ -148,7 +146,6 @@ function read(p) {
   if (is(p, '.') && p.tokens[p.at + 1].value === 'each') each(p, value, (what) => fail(p, what, token))
 }
 
-// A statement that is no condition.
 function simple(p) {
   if (!is(p, 'name') && !is(p, 'global')) {
     read(p)
@@ -257,8 +254,8 @@ function statement(p) {
   return void endStatement(p)
 }
 
-// The two forms of specJson of the podspec at `path`, whose text is `source`. `files` is `{ read, glob, kind }` and
-// `context` what it is read in, both podspec.js's; `conditions` says what of the context it was read by.
+// `files` is `{ read, glob, kind }` and `context` what it is read in, both podspec.js's; `conditions` says what of
+// the context it was read by.
 export function podspecJson(path, source, files, where, context = ALONE) {
   const p = { tokens: tokenize(source, where), at: 0, where, path, dir: dirname(path), files, context, locals: new Map(), globals: new Map(), specs: new Map(), env: new Map(), helpers: new Set(), state: { changes: 0, braces: 0 }, frozen: /^#\s*frozen_string_literal:\s*true/mu.test(source) }
   let root

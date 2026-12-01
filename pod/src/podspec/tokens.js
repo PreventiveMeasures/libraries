@@ -1,6 +1,3 @@
-// The tokens of a podspec in read.js's form: names, literals, punctuation and the operators of a
-// condition. Anything else of Ruby is refused, with its line.
-
 import { fail as refuse } from './parse.js'
 
 const ESCAPES = { n: '\n', t: '\t', r: '\r', s: ' ', e: '\u001B', 0: '\0', a: '\u0007', b: '\b', f: '\f', v: '\v' }
@@ -13,7 +10,6 @@ const fail = (t, what) => refuse(t, what, t)
 const push = (t, type, value, extra) => t.tokens.push({ type, value, line: t.line, ...extra })
 const lineEnd = (t) => (t.source.indexOf('\n', t.at) === -1 ? t.source.length : t.source.indexOf('\n', t.at))
 
-// Where the `}` of an interpolation from `from` is on its line, past the strings and braces in it; else -1.
 function closing(source, from) {
   let depth = 0
   for (let at = from; at < source.length && source[at] !== '\n'; at++) {
@@ -27,7 +23,6 @@ function closing(source, from) {
   return -1
 }
 
-// A double-quoted string's body to `close`, its escapes taken and each `#{...}` kept as `{ code }` to read.
 function interpolated(t, close) {
   const parts = ['']
   const { source } = t
@@ -96,7 +91,6 @@ function words(t, match) {
   t.at = end + 1
 }
 
-// A heredoc, word list, string, command, symbol or number at `rest`; false where there is none.
 function literal(t, rest) {
   let match
   if ((match = /^<<([~-]?)(['"]?)([A-Za-z_]\w*)\2/u.exec(rest)) !== null && t.tokens.at(-1)?.type !== 'name') {
@@ -153,7 +147,6 @@ export function tokenize(source, where, line = 1) {
       t.line++
     } else if (literal(t, rest)) continue
     else if ((match = /^(\$?)([A-Za-z_]\w*(?:[?!](?![=~]))?)/u.exec(rest)) !== null) {
-      // A name, or with a `$` a global.
       push(t, match[1] === '' ? 'name' : 'global', match[2])
       t.at += match[0].length
     } else if (!REFUSED.test(rest) && (match = PUNCTUATION.find((one) => rest.startsWith(one))) !== undefined) {

@@ -1,5 +1,4 @@
-// pod.config.json, beside the Podfile.lock: what the Podfile said that the lockfile does not record. Every option
-// has a default; an unknown or mistyped one is an error.
+// pod.config.json, beside the Podfile.lock: what the Podfile said that the lockfile does not record.
 
 import { PodError, quote } from './error.js'
 
