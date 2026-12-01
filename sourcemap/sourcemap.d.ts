@@ -1,55 +1,72 @@
-// The typed contract for sourcemap.js, hand-written because the package is
-// plain JavaScript; edges.d.ts is the other door's. A change to an exported
-// signature belongs in the same commit as the change here.
+/**
+ * Source map reader: a map's source files, each with its path, package and content
+ *
+ * ```js
+ * import { readSourceMap, SourceMapError } from '@preventive/sourcemap'
+ * ```
+ *
+ * Reading a map needs no parser; `@preventive/sourcemap/edges.js` reads the imports between its files.
+ *
+ * @module @preventive/sourcemap
+ */
 
-// The package a file lies in, as the last node_modules on its path names
-// it. `root` is the package's directory, `path` the file's path inside it.
-// `version` where the path spells one: pnpm's store, and bun's and deno's
-// on its plan, keep each package under <name>@<version>; a plain
-// node_modules does not say.
-export interface SourcePackage {
-  name: string
-  version: string | null
-  root: string
-  path: string
+export interface ReadOptions {
+  /**
+   * Where the map file is, `/`-separated, from whatever the caller counts from: a package root, a project
+   *
+   * Its sources are resolved against it, as the format resolves them against the map's URL.
+   */
+  path?: string;
 }
 
-// One distinct entry of the map's `sources`.
+/**
+ * The package a file lies in, as the last `node_modules` on its path names it
+ */
+export interface SourcePackage {
+  name: string;
+  /** Where the path spells it, as pnpm's, bun's and deno's stores keep `<name>@<version>`; else null */
+  version: string | null;
+  /** The package's directory */
+  root: string;
+  /** The file's path inside it */
+  path: string;
+}
+
+/**
+ * One distinct entry of the map's `sources`
+ */
 export interface SourceFile {
-  // The entry as the map lists it, `sourceRoot` in front; null for a null one.
-  source: string | null
-  // The entry as a /-separated path: webpack:// (named from webpack's
-  // context) and file:// dropped, then, unless absolute, resolved against
-  // the map's own path where one was given, and normalized; `../` above
-  // that is kept. A URL is a path under its scheme and host, which no `..`
-  // climbs above, as no `..` climbs above a drive or `/`. A name with any other scheme (data:, a bundler's virtual
-  // module) is no file, and is kept as it is. Null for a null entry.
-  path: string | null
-  package: SourcePackage | null
-  // Its sourcesContent entry.
-  content: string | null
-  // Whether ignoreList (or x_google_ignoreList) names it.
-  ignored: boolean
+  /** The entry as the map lists it, `sourceRoot` in front; null for a null one */
+  source: string | null;
+  /**
+   * The entry as a normalized `/`-separated path, or null for a null entry
+   *
+   * A relative one is resolved against `ReadOptions.path`, a `../` above it kept; a `webpack://` one is from webpack's
+   * context; a `file:` URL is its path. Other URLs stay URLs, no `..` climbing above their host. A name under any other
+   * scheme (`data:`, a bundler's virtual module) is no file, and kept as it is.
+   */
+  path: string | null;
+  package: SourcePackage | null;
+  /** Its `sourcesContent` entry */
+  content: string | null;
+  /** Whether `ignoreList` (or `x_google_ignoreList`) names it */
+  ignored: boolean;
 }
 
 export interface SourceMap {
-  // One per distinct `sources` string, across an index map's sections too,
-  // in the order first listed.
-  files: SourceFile[]
+  /** One a distinct `sources` string, across an index map's sections too, in the order first listed */
+  files: SourceFile[];
 }
 
-export interface ReadOptions {
-  // Where the map file is, /-separated, relative to whatever the caller
-  // counts from: a package root, a project. Its sources are resolved
-  // against it, as the format resolves them against the map's URL.
-  path?: string
-}
+/**
+ * Read a version 3 source map whole, an index map too
+ *
+ * @param input - JSON text (a leading `)]}'` line skipped), its UTF-8 bytes, or the object `JSON.parse` made of it
+ * @throws SourceMapError where the map cannot be read, its `mappings` included
+ */
+export function readSourceMap(input: string | Uint8Array | object, options?: ReadOptions): SourceMap;
 
-// A map read whole: JSON text (a leading `)]}'` line skipped), its UTF-8
-// bytes, or the object JSON.parse made of it.
-export function readSourceMap(input: string | Uint8Array | object, options?: ReadOptions): SourceMap
-
-// What readSourceMap throws for a map it cannot read.
+/** Thrown at a source map that cannot be read */
 export class SourceMapError extends Error {
-  name: 'SourceMapError'
+  name: 'SourceMapError';
 }
