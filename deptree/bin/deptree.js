@@ -45,10 +45,12 @@ it. A pod by a git tag, which the lockfile holds no commit for, is not
 built.
 
 Tarballs, zips, crates, podspecs and archives are kept in ${defaultCacheDir ?? 'no cache, as no home directory is known'}.
-A scoped package is fetched with PREVENTIVE_MEASURES_NPM_TOKEN,
-STASIS_NPM_TOKEN or NPM_TOKEN, else with a ~/.npmrc line of nothing but
-//registry.npmjs.org/:_authToken=npm_\u2026; a Soldeer git dependency or a
-pod with GITHUB_TOKEN or GH_TOKEN, else anonymously.
+A scoped package is fetched with its scope's token where it is set, as
+ACME_CORP_NPM_TOKEN for @acme-corp/x, else with
+PREVENTIVE_MEASURES_NPM_TOKEN, STASIS_NPM_TOKEN or NPM_TOKEN, else with a
+~/.npmrc line of nothing but //registry.npmjs.org/:_authToken=npm_\u2026; a
+Soldeer git dependency or a pod with GITHUB_TOKEN or GH_TOKEN, else
+anonymously.
 
   --pnpm, --yarn, --npm, --soldeer, --cargo, --cocoapods <version>
                      the one that installed: by default the one
