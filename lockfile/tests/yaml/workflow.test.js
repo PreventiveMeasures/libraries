@@ -128,6 +128,9 @@ describe('workflow: what GitHub reads past what pnpm writes', () => {
     assert.deepEqual(parse('a: &x |\n  text\nb: *x\n'), { a: 'text\n', b: 'text\n' })
     // Anchors are a document's own.
     assert.throws(() => parseYamlStream('a: &x 1\n---\nb: *x\n', { workflow: true }), /unknown alias "\*x" at line 3/u)
+    // Named again once its node is read, an anchor names the new node.
+    assert.deepEqual(parse('a: &x\n  b: 1\nc: &x 2\nd: *x\n'), { a: { b: 1 }, c: 2, d: 2 })
+    assert.deepEqual(parse('&x k: &x v\nz: *x\n'), { k: 'v', z: 'v' })
   })
 
   it('scalars typed as without it', () => {
@@ -164,6 +167,15 @@ describe('workflow: what it still refuses', () => {
     ['a: & 1', /expected an anchor's name, found "& 1"/u, 0],
     ['a: &x 1\nb: &y *x', /^an alias with an anchor is not supported at line 2$/u, 1],
     ['- &x *x', /an alias with an anchor is not supported/u, 0],
+    // Nor one inside the node its anchor names, a cycle to YAML, once read as an earlier node of that name; nor
+    // the anchor named again inside its node, whose later aliases the yaml package reads as the inner node and
+    // js-yaml as the outer.
+    ['a: &x\n  b: *x', /^alias "\*x" inside the node it names is not supported at line 2$/u, 1],
+    ['x: &x 1\na: &x\n  b: *x', /^alias "\*x" inside the node it names is not supported at line 3$/u, 2],
+    ['x: &x 1\na: &x\n  - c:\n      - *x', /alias "\*x" inside the node it names is not supported at line 4/u, 3],
+    ['a: &x\n  b: &x 1\nd: *x', /^anchor "&x" again inside the node it names is not supported at line 2$/u, 1],
+    ['a: &x\n  &x b: 1', /anchor "&x" again inside the node it names is not supported at line 2/u, 1],
+    ['- &x\n  - &x\n    - 1', /anchor "&x" again inside the node it names is not supported at line 2/u, 1],
     // What doesn't close.
     ['a: "x\n  y', /^a quoted scalar that does not close at line 1$/u, 0],
     ["a: 'x\n---\nb: 1", /a quoted scalar that does not close at line 1/u, 0],

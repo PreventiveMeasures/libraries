@@ -5,7 +5,7 @@ import { hex } from '../excerpt.js'
 import { MAX_LINE, UNWRITTEN } from '../lines.js'
 import { YamlError, excerpt } from './error.js'
 import { parseInline, readKey, setKey } from './scalar.js'
-import { checkExpanded, closingQuote, noTab, readAlias, readAnchor, readFlowLines, readPlainLines, readQuotedLines } from './workflow.js'
+import { anchored, checkExpanded, closingQuote, noTab, readAlias, readAnchor, readFlowLines, readPlainLines, readQuotedLines } from './workflow.js'
 
 const MAX_DEPTH = 64
 // A tab is let through to the parser, to be read in a block scalar's text alone (workflow.js noTab).
@@ -29,7 +29,7 @@ function readOptions(options) {
 
 export function parseYamlStream(text, options = {}) {
   if (typeof text !== 'string') throw new TypeError('expected a string')
-  const doc = { text, pos: 0, number: -1, line: undefined, ...readOptions(options), anchors: null, aliased: false }
+  const doc = { text, pos: 0, number: -1, line: undefined, ...readOptions(options), anchors: null, open: null, aliased: false }
   if (doc.workflow) doc.advance = () => advance(doc)
   advance(doc)
   const docs = []
@@ -48,7 +48,7 @@ function parseDocument(doc) {
   const first = peek(doc)
   if (first === undefined) throw new YamlError('empty document', doc.line?.number)
   if (first.indent !== 0) throw new YamlError('the document does not start at column 0', first.number)
-  if (doc.workflow) Object.assign(doc, { anchors: new Map(), aliased: false })
+  if (doc.workflow) Object.assign(doc, { anchors: new Map(), open: new Set(), aliased: false })
   const value = parseNode(doc, 0, 0)
   if (doc.aliased) checkExpanded(value)
   if (peek(doc) !== undefined) throw new YamlError('unexpected content after the document', doc.line.number)
@@ -124,7 +124,7 @@ function parseMapping(doc, indent, depth, first) {
       if (entry === null) throw new YamlError(`expected a mapping key, found ${excerpt(line.text)}`, line.number)
       advance(doc)
       // An anchor before a key is the key's, as YAML has it, named before its value.
-      if (entry.anchor) doc.anchors.set(entry.anchor, entry.key)
+      if (entry.anchor) anchored(doc, entry.anchor, line.number, () => entry.key)
       setKey(map, entry.key, parseValue(doc, entry.rest, indent, depth, line), line.number)
       lines?.set(entry.key, line.number)
       return
@@ -218,9 +218,8 @@ const foldedBreaks = (breaks, more, indented) => more === null || more || indent
 // `text` is what follows `key: ` or `- ` on its owner's line, read past.
 function workflowValue(doc, text, indent, depth, owner) {
   const { anchor, rest } = readAnchor(text, owner.number)
-  const value = workflowNode(doc, rest.startsWith('#') ? '' : rest, indent, depth, owner)
-  if (anchor !== null) doc.anchors.set(anchor, value)
-  return value
+  const read = () => workflowNode(doc, rest.startsWith('#') ? '' : rest, indent, depth, owner)
+  return anchor === null ? read() : anchored(doc, anchor, owner.number, read)
 }
 
 function workflowNode(doc, rest, indent, depth, owner) {

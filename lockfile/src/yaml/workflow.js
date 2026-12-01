@@ -21,11 +21,23 @@ export function readAnchor(text, line) {
   return { anchor: m[1], rest }
 }
 
+// While its node is read, an anchor's name is held: an alias to it there is a cycle to YAML, and later aliases of
+// the same name anchored again there name the inner node to some readers, the outer to others.
+export function anchored(doc, name, line, read) {
+  if (doc.open.has(name)) throw new YamlError(`anchor ${excerpt(`&${name}`)} again inside the node it names is not supported`, line)
+  doc.open.add(name)
+  const value = read()
+  doc.open.delete(name)
+  doc.anchors.set(name, value)
+  return value
+}
+
 // Not a copy, as js-yaml reads it.
 export function readAlias(doc, text, line) {
   if (/^\*[^ ,[\]{}]+ *:(?: |$)/u.test(text)) throw new YamlError('an alias as a key is not supported', line)
   const m = /^\*([^ ,[\]{}]+)(?: +#.*| *)$/u.exec(text)
   if (m === null) throw new YamlError(`unexpected ${excerpt(text)} after an alias`, line)
+  if (doc.open.has(m[1])) throw new YamlError(`alias ${excerpt(`*${m[1]}`)} inside the node it names is not supported`, line)
   if (!doc.anchors.has(m[1])) throw new YamlError(`unknown alias ${excerpt(`*${m[1]}`)}`, line)
   doc.aliased = true
   return doc.anchors.get(m[1])

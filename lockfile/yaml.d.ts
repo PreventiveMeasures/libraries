@@ -20,9 +20,10 @@ export interface YamlOptions {
    * Also read what GitHub reads in a workflow or an action's metadata (default: false)
    *
    * Empty values as null, `>` folded and multi-line scalars, flow collections over lines, anchors and
-   * aliases in block context (an alias is the very value its anchor names; a document they would expand
-   * past 2^20 nodes or 128 levels is refused), and tabs in a block scalar's text. Scalars are typed as
-   * without it, and tags, merge keys, directives and end markers are still refused.
+   * aliases in block context (an alias is the very value its anchor names; one inside that value, the same
+   * anchor named again there, and a document they would expand past 2^20 nodes or 128 levels are refused),
+   * and tabs in a block scalar's text. Scalars are typed as without it, and tags, merge keys, directives and
+   * end markers are still refused.
    */
   workflow?: boolean;
   /**
