@@ -18,6 +18,8 @@ const PKG_DIR = new URL('../', import.meta.url)
 const SRC_DIR = new URL('src/', PKG_DIR)
 
 const manifest = JSON.parse(readFileSync(new URL('package.json', PKG_DIR), 'utf8'))
+// The usage examples in a .d.ts import the package by its own name, at one of its entry points.
+const isOwnEntry = (name, spec) => name.endsWith('.d.ts') && (spec === manifest.name ? Object.hasOwn(manifest.exports, '.') : spec.startsWith(`${manifest.name}/`) && Object.hasOwn(manifest.exports, `./${spec.slice(manifest.name.length + 1)}`))
 
 // The front doors are what the manifest exports; the modules behind them are
 // src/, recursively, so a module that moves into a subdirectory goes on
@@ -86,6 +88,7 @@ describe('compare/ is self-contained', () => {
     it(`${nameOf(file)} imports nothing outside compare/ but what it declares`, () => {
       const source = readFileSync(file, 'utf8')
       for (const spec of specifiersOf(source)) {
+        if (isOwnEntry(nameOf(file), spec)) continue
         if (spec.startsWith('.')) {
           const target = new URL(spec, file)
           assert.ok(target.href.startsWith(PKG_DIR.href), `${nameOf(file)} imports ${spec}, outside compare/`)
