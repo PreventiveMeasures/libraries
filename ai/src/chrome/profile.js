@@ -4,13 +4,8 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { assert } from '#assert'
 import { localStateFor } from './model.js'
 
-// The scratch profile a browser is pointed at: where it goes, what it starts with, and making sure
-// it is gone again -- including when nothing gets to ask politely. index.js drives the browser
-// inside it.
-
-// Scratch profiles, so they can be removed again. Removing one never touches the model: the
-// component tree inside it is a SYMLINK, and a recursive delete unlinks the link rather than
-// following it.
+// Removing a profile never touches the model: the component tree inside it is a SYMLINK, and a
+// recursive delete unlinks the link rather than following it.
 const profiles = new Set()
 
 // Our own directory in the temp dir, for the sweep to read alone. Per user, as a shared /tmp would
@@ -48,8 +43,7 @@ export function removeProfileDir(dir) {
   rmSync(dir, { recursive: true, force: true })
 }
 
-// Take the shared directory too, once it is empty. Non-recursive, so a profile still in it -- this
-// process's or another's -- is ENOTEMPTY and stays.
+// Non-recursive, so a profile still in it, this process's or another's, is ENOTEMPTY and stays.
 export function pruneProfileRoot() {
   try { rmdirSync(profileRoot()) } catch { /* still in use, or already gone */ }
 }
@@ -57,13 +51,10 @@ export function pruneProfileRoot() {
 export function dropProfile(dir) {
   profiles.delete(dir)
   try { removeProfileDir(dir) } catch { /* already gone, or not ours to touch */ }
-  // Nothing of ours is left in this process to clean up after.
   if (profiles.size === 0) setExitCleanup(false)
 }
 
-// Whether the process that made a profile is still running: 'alive', 'dead', or 'unknown' where
-// there is no marker to read. EPERM means a process by that number exists and is someone else's,
-// which is still alive.
+// EPERM means a process by that number exists and is someone else's, which is still alive.
 function owner(dir) {
   let pid
   try { pid = Number(readFileSync(join(dir, OWNER_FILE), 'utf8')) } catch { return 'unknown' }
@@ -71,9 +62,9 @@ function owner(dir) {
   try { process.kill(pid, 0); return 'alive' } catch (err) { return err.code === 'EPERM' ? 'alive' : 'dead' }
 }
 
-// Best effort, on launch: clear what earlier runs left behind. A marker whose process is gone
-// settles it outright -- that profile is nobody's, however recent. Age only decides for a directory
-// with no marker to go on, which is also the one made moments ago by a process still writing it.
+// A marker whose process is gone settles it outright: that profile is nobody's, however recent. Age
+// only decides for a directory with no marker to go on, which is also the one made moments ago by a
+// process still writing it.
 export function sweepStaleProfiles() {
   const now = Date.now()
   let dirs = []
@@ -117,7 +108,6 @@ function onSignal(signal) {
 const signalHandlers = new Map(EXIT_SIGNALS.map((signal) => [signal, () => onSignal(signal)]))
 let exitHookInstalled = false
 
-// Installs the exit and signal hooks, or with `false` takes them out again.
 function setExitCleanup(install) {
   if (exitHookInstalled === install) return
   exitHookInstalled = install
@@ -142,9 +132,6 @@ function ourProfileRoot() {
   return root
 }
 
-// A profile for a browser to be pointed at, and everything that has to be true before one is: the
-// strays cleared, an exit that takes this one with it, and the state Chrome reads at startup
-// already in place.
 export function claimProfile(modelDir, baseModel) {
   sweepStaleProfiles()
   setExitCleanup(true)

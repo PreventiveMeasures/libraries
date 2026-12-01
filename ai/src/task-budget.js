@@ -1,9 +1,8 @@
 import { canTaskBudget } from './models.js'
 import { buildRequestBody, checkResponse, isMaxTokensTruncation, sendRequest } from './providers.js'
 
-// --task-budget as issueTurn's two flags: `always` for every request, `onError` for a retry of a
-// truncated one. Both false on a model without the beta, so one setting covers a mixed-model run
-// without a 400.
+// Both false on a model without the beta, so one --task-budget covers a mixed-model run with no
+// 400.
 export function resolveTaskBudget(model, mode) {
   const supported = canTaskBudget(model)
   return {
@@ -12,7 +11,6 @@ export function resolveTaskBudget(model, mode) {
   }
 }
 
-// One turn's request, retried with task_budget on a truncation in error mode.
 // `failedAttemptResponse` is the truncated attempt's, whose usage the caller still counts.
 export async function issueTurn({ model, maxTokens, systemPrompt, messages, think, effort, tools, label, turn, taskBudgetAlways, taskBudgetOnError, debug, retries }) {
   const send = async (useTaskBudget) => {

@@ -6,15 +6,14 @@ const heads = new Map()
 const NOOP = () => {}
 
 // Everything ahead of the per-request content in the rendered prefix, which a cache entry is keyed
-// on: the model, then the tools, which render before the system prompt.
+// on. Tools render before the system prompt.
 export function prefixKey(model, tools, systemPrompt) {
   const toolNames = tools ? tools.map((tool) => tool.name).join(',') : ''
   return `${model}\u0000${toolNames}\u0000${systemPrompt}`
 }
 
-// Returns the function that releases the waiters. The head gets a real one and must call it once
-// its response is in (a rejected request releases too, or every sibling would hang behind a
-// failure); everyone else gets a no-op, having already waited.
+// The head must call the returned release once its response is in, a rejected one too, or every
+// sibling hangs behind a failure. A waiter gets a no-op.
 export async function claimPrefix(key) {
   const head = heads.get(key)
   if (head) {

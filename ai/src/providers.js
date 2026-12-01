@@ -13,9 +13,6 @@ import { cachesConversation, chatCompletionsInitialUserMessage, chatCompletionsS
 // Responses API takes them flat.
 const functionTool = (tool) => ({ name: tool.name, description: tool.description, parameters: tool.input_schema })
 
-// The effort a non-Anthropic request carries, or undefined: none without thinking, 'high' by
-// default, never Anthropic's 'manual', and a level the model's `efforts` lacks refused by name
-// rather than rounded. The caller writes it in its own shape.
 function resolveEffort({ think, effort, model }) {
   if (!think) {
     if (effort) throw new Error('Thinking not enabled')
@@ -23,7 +20,6 @@ function resolveEffort({ think, effort, model }) {
   }
   if (effort === 'manual') throw new Error('Manual effort unsupported on non-Anthropic providers')
   const allowed = effortsFor(model)
-  // A model that thinks with no knob to set: send no level, and refuse one asked for.
   if (allowed?.length === 0) {
     if (effort) throw new Error('Model does not support effort')
     return undefined
@@ -35,9 +31,8 @@ function resolveEffort({ think, effort, model }) {
   return level
 }
 
-// The chat-completions body, for the id the endpoint sees and its route's system message.
 // `max_completion_tokens`, as OpenAI deprecated `max_tokens` and OpenRouter followed; the flat
-// `reasoning_effort` any backend reads, narrowed by the registry `model`.
+// `reasoning_effort`, as any backend reads it.
 function chatCompletionsBody(wireModel, system, model, maxTokens, messages, { think = false, effort, tools } = {}) {
   const body = { model: wireModel, max_completion_tokens: maxTokens, messages: [system, ...messages] }
   if (tools) body.tools = tools.map((tool) => ({ type: 'function', function: functionTool(tool) }))
@@ -47,11 +42,10 @@ function chatCompletionsBody(wireModel, system, model, maxTokens, messages, { th
 }
 
 const bearerAuth = (key) => ({ Authorization: `Bearer ${key}` })
-// An adapter's fixed endpoint, and the key it reads from `keyEnv` for `authHeader` to send.
 const endpoint = (url, keyEnv, authHeader = bearerAuth) => ({ url, authHeader, apiKey: () => env(keyEnv) })
 
-// What a compaction item is called. `compaction` is the API reference's name, and OpenAI's own Codex
-// client reads `compaction_summary` as the same item, so a response may carry either.
+// `compaction` is the API reference's name, and OpenAI's own Codex client reads
+// `compaction_summary` as the same item, so a response may carry either.
 const COMPACTION_TYPES = new Set(['compaction', 'compaction_summary'])
 const isCompaction = (item) => COMPACTION_TYPES.has(item?.type)
 
@@ -67,9 +61,8 @@ function fromLatestCompaction(messages) {
   return latest > 0 ? messages.slice(latest) : [...messages]
 }
 
-// The OpenAI Responses wire format, for the direct route, which strips the namespace, and a
-// gateway's, which keeps it. Both resolve `wireModelFor` first: a `-pro` id becomes its base model
-// plus `reasoning.mode`.
+// `modelId` strips the namespace on the direct route and keeps it on a gateway's. Both resolve
+// `wireModelFor` first: a `-pro` id becomes its base model plus `reasoning.mode`.
 function openaiResponsesShape(modelId) {
   return {
     buildRequestBody(model, maxTokens, systemPrompt, messages, { think = false, effort, tools } = {}) {
@@ -134,43 +127,37 @@ function openaiResponsesShape(modelId) {
     },
 
     appendToolResults(messages, json, toolCalls, results) {
-      // Every output item goes back verbatim -- with a reasoning item's `encrypted_content`, under
-      // `store: false` its only copy -- then a function_call_output per call.
+      // Every output item goes back verbatim: under `store: false`, a reasoning item's
+      // `encrypted_content` has no other copy.
       for (const item of json.output ?? []) messages.push(item)
       for (let i = 0; i < toolCalls.length; i++) {
         messages.push({ type: 'function_call_output', call_id: toolCalls[i].id, output: results[i] })
       }
     },
 
-    // Responses carries the same split as the gateway route, in its own block naming. Only gpt-5.6
-    // and later read the marker; everything else here falls through to a concatenated string.
+    // Only gpt-5.6 and later read the marker; everything else here gets a concatenated string.
     buildInitialUserMessage: responsesInitialUserMessage,
   }
 }
 
-// A Responses body, told apart from a chat-completions one for the gateway's response parsing. Both
-// spell a bare failure `{ error }`, but that case is handled identically either way, so only the
-// positive markers matter.
+// Both formats spell a bare failure `{ error }`, but it is handled identically either way, so only
+// the positive markers matter.
 const isResponsesResponse = (json) => Array.isArray(json?.output) || typeof json?.status === 'string'
 
 
-// Which wire format a response came back in. The two are self-identifying -- Messages replies carry
-// a `content` block array (or `type: 'error'`), chat-completions replies carry `choices` -- so the
-// parsing side dispatches on the response itself and needs no model threaded through it.
+// Messages replies carry a `content` block array (or `type: 'error'`), so the parsing side
+// dispatches on the response itself and needs no model threaded through it.
 const isAnthropicResponse = (json) => json?.type === 'error' || Array.isArray(json?.content)
 
-// The namespace a gateway serves over Responses, as it serves isAnthropicRoute's over Messages.
 const isOpenAIRoute = (model) => model.startsWith('openai/')
 
-// A gateway fronting several upstreams: the namespace picks the provider, whose own endpoint, body,
-// headers and parsing the route speaks (Cloudflare AI Gateway and LiteLLM serve Anthropic natively
-// only). With no `origin`, the part before `/v1`, setProvider refuses it by name.
+// The namespace picks the upstream, whose own endpoint, body, headers and parsing the route speaks
+// (Cloudflare AI Gateway and LiteLLM serve Anthropic natively only). `origin` is the part before
+// `/v1`.
 function gatewayAdapter({ origin, apiUrlEnv, apiKeyEnv }) {
   // The id stays namespaced: on a gateway it is the routing key the operator configured, not a
   // model name the upstream API resolves.
   const messages = anthropicShape((model) => model)
-  // Namespace kept for the same reason, but a row served as a mode on another model still resolves
-  // to that base -- see openaiResponsesShape.
   const responses = openaiResponsesShape(wireModelFor)
   const chat = CHAT_COMPLETIONS_SHAPE
   const shapes = { messages, responses, chat }
@@ -186,8 +173,7 @@ function gatewayAdapter({ origin, apiUrlEnv, apiKeyEnv }) {
     chat: origin ? `${origin}/v1/chat/completions` : '',
   }
   return {
-    // Kept for setProvider's "is this gateway configured" check; urlFor is what actually goes on
-    // the wire.
+    // For setProvider's "is this gateway configured" check; urlFor is what goes on the wire.
     url: urls.chat,
     urlFor: (model) => urls[routeOf(model)],
     apiUrlEnv,
@@ -213,8 +199,8 @@ function gatewayAdapter({ origin, apiUrlEnv, apiKeyEnv }) {
   }
 }
 
-// The chat-completions half of a gateway. Moonshot direct spreads chatCompletionsBase instead: it
-// wants the concatenating user message, not the prefix/suffix split this adds.
+// Moonshot direct spreads chatCompletionsBase instead: it wants the concatenating user message, not
+// the prefix/suffix split this adds.
 const CHAT_COMPLETIONS_SHAPE = {
   ...chatCompletionsBase('max_completion_tokens'),
 
@@ -227,14 +213,9 @@ const CHAT_COMPLETIONS_SHAPE = {
     return body
   },
 
-  // The user message is the second shape a gateway can carry a breakpoint on, after the system
-  // message built in buildRequestBody above. The concatenating version from chatCompletionsBase
-  // stays right for every route that reads no breakpoint.
   buildInitialUserMessage: chatCompletionsInitialUserMessage,
 }
 
-// One entry per provider, its endpoint and auth with the wire format it speaks: a new provider is
-// one entry here.
 const ADAPTERS = {
   anthropic: {
     ...endpoint('https://api.anthropic.com/v1/messages', 'ANTHROPIC_API_KEY', anthropicAuthHeader),
@@ -254,7 +235,6 @@ const ADAPTERS = {
   // their side.
   openrouter: {
     ...CHAT_COMPLETIONS_SHAPE,
-    // See OPENAI_API_URL above for the origin/path split these two share.
     ...endpoint((env('OPENROUTER_API_URL') || 'https://openrouter.ai/api') + '/v1/chat/completions', 'OPENROUTER_API_KEY'),
     apiUrlEnv: 'OPENROUTER_API_URL',
 
@@ -268,9 +248,7 @@ const ADAPTERS = {
     },
   },
 
-  // The same wire format pointed at a gateway of your own -- LiteLLM, Portkey, a self-hosted proxy.
-  // No default origin: AI_GATEWAY_API_URL names it, and setProvider refuses the provider until it
-  // does.
+  // A gateway of your own: LiteLLM, Portkey, a self-hosted proxy. No default origin.
   gateway: gatewayAdapter({
     origin: env('AI_GATEWAY_API_URL'),
     apiUrlEnv: 'AI_GATEWAY_API_URL',
@@ -317,20 +295,15 @@ const ADAPTERS = {
     },
   },
 
-  // Chrome's on-device model, taken whole from src/chrome/: no endpoint or key, a `preflight` that
-  // looks for resident weights instead, and a `send` through the browser.
   chrome: CHROME_ADAPTER,
 
-  // Moonshot's own platform (platform.kimi.ai / api.moonshot.ai), the direct route to Kimi K3.
-  // OpenAI-compatible chat completions, so the whole response side is shared -- see
-  // chatCompletionsBase.
+  // Moonshot's own platform (platform.kimi.ai / api.moonshot.ai): OpenAI-compatible.
   moonshot: {
     ...chatCompletionsBase('max_completion_tokens'),
     ...endpoint('https://api.moonshot.ai/v1/chat/completions', 'MOONSHOT_API_KEY'),
 
-    // The shared system-message rule, keyed on the namespaced id: a plain string for everything
-    // here, decided in one place. kimi-k3 has no off switch, so think=false sends no effort (its
-    // row refuses --no-think).
+    // The system message is keyed on the namespaced id: a plain string for every row here. kimi-k3
+    // has no off switch, so think=false sends no effort (its row refuses --no-think).
     buildRequestBody(model, maxTokens, systemPrompt, messages, opts) {
       return chatCompletionsBody(stripNamespace(model, 'moonshotai/'), chatCompletionsSystemMessage(model, systemPrompt), model, maxTokens, messages, opts)
     },
@@ -339,8 +312,6 @@ const ADAPTERS = {
 
 let provider
 
-// What every adapter with an endpoint has to have before a run starts: a key, and a URL to send it
-// to. The default preflight, so selection has one shape.
 function httpPreflight(name, adapter) {
   const key = adapter.apiKey()
   assert(key, `Missing API key for ${name}`)
@@ -350,8 +321,6 @@ function httpPreflight(name, adapter) {
   return key
 }
 
-// What an adapter needs before the first turn, checked at selection: a key and a URL, or the
-// adapter's own `preflight`, which may return no key.
 export function setProvider(name) {
   assert(Object.hasOwn(ADAPTERS, name), `Unknown provider: ${name}. Use: ${Object.keys(ADAPTERS).join(', ')}`)
   const adapter = ADAPTERS[name]
@@ -359,21 +328,18 @@ export function setProvider(name) {
   provider = { ...adapter, name, apiKeyValue }
 }
 
-// Release what EVERY adapter holds open, not only the selected one's: a run that used chrome and
-// moved on still has a browser keeping node alive. A later turn reopens it.
+// EVERY adapter, not only the selected one: a run that used chrome and moved on still has a browser
+// keeping node alive. A later turn reopens it.
 export async function closeProvider() {
   await Promise.all(Object.values(ADAPTERS).map((adapter) => adapter.close?.()))
 }
 
-// What a turn cost: nothing on an adapter running the weights locally, whatever the table prices
-// the model at, and null for an unpriced row elsewhere, as unknown is not free.
+// Null for an unpriced row, as unknown is not free.
 export function turnCost(model, usage) {
   if (provider?.runsLocally) return 0
   return calculateCost(model, usage)
 }
 
-// The wire format a history entry is written under, for isResumableHistory: the provider's name,
-// and a gateway's route after it, so no partial is replayed into another format's body.
 export function providerStamp(model) {
   // Undefined before setProvider: callers gate on a falsy stamp rather than a thrown TypeError.
   if (!provider) return undefined
@@ -385,13 +351,12 @@ export function getProvider() {
   return provider
 }
 
-// The dispatch surface: each call goes to the active adapter, so a caller never sees its shape.
 const delegate = (method) => (...args) => provider[method](...args)
 
 export const buildRequestBody = delegate('buildRequestBody')
 
-// Per-request headers, auth plus the adapter's extras (anthropic-beta for task_budget): per
-// request, as a gateway authenticates an anthropic/* model the Messages way and the rest by Bearer.
+// Per request, as a gateway authenticates an anthropic/* model the Messages way and the rest by
+// Bearer.
 export function buildRequestHeaders(opts = {}) {
   return {
     'Content-Type': 'application/json',
@@ -400,19 +365,13 @@ export function buildRequestHeaders(opts = {}) {
   }
 }
 
-// Where this model's request goes. Fixed for every adapter that speaks one wire format; per-model
-// for a gateway, which speaks two.
 export function buildRequestUrl(model) {
   return provider.urlFor?.(model) ?? provider.url
 }
 
-// Where a turn goes: a POST, or the adapter's own `send` (the browser), so issueTurn is one path.
-// `retries` reaches fetchJSON alone: a browser has no upstream to re-ask.
 export async function sendRequest(model, body, { taskBudget = false, debug, label, retries } = {}) {
   if (provider.send) return await provider.send(model, body, { debug, label })
   const headers = buildRequestHeaders({ taskBudget, model })
-  // One last look at the body, for an adapter that has to ask the endpoint something before it can
-  // finish one. Everyone else sends what they built.
   const sent = provider.finalizeBody ? await provider.finalizeBody(body) : body
   return await fetchJSON(buildRequestUrl(model), { method: 'POST', headers, body: JSON.stringify(sent) }, { debug, label, retries })
 }
@@ -420,21 +379,15 @@ export async function sendRequest(model, body, { taskBudget = false, debug, labe
 export const checkResponse = delegate('checkResponse')
 export const extractResponseText = delegate('extractResponseText')
 
-// `{ id, name, args }`, or `{ id, name, argsError }` for malformed args; `id` is what the provider
-// matches a result by (`tool_use_id`, `call_id`, `tool_call_id`).
+// `id` is what the provider matches a result by: `tool_use_id`, `call_id` or `tool_call_id`.
 export const extractToolCalls = delegate('extractToolCalls')
 export const appendToolResults = delegate('appendToolResults')
 
-// Compactions the provider made while serving a response. Only OpenAI's Responses API compacts, so
-// every other adapter reports none.
+// Only OpenAI's Responses API compacts.
 export const countCompactions = (json) => provider.countCompactions?.(json) ?? 0
 
-// Output item types in a response that this client has no reading of, for the adapters whose
-// format can grow new ones. Every other adapter reports none.
 export const unhandledOutputTypes = (json) => provider.unhandledOutputTypes?.(json) ?? []
 
-// The first user message as the provider wants it: for a list of blocks, a cache marker where the
-// adapter reads one, closing the block before the per-request tail.
 export const buildInitialUserMessage = delegate('buildInitialUserMessage')
 
 export function normalizeOneUsage(data) {

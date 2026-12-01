@@ -5,9 +5,8 @@ import { env } from '#env'
 import { assert } from '#assert'
 import { componentFor, specNamesFor } from '../models.js'
 
-// Where the on-device weights are; index.js drives the browser. Chrome keeps them under the USER
-// DATA DIR (component_updater's DIR_COMPONENT_USER) rather than the profile inside it, so a scratch
-// profile sees none of them.
+// Chrome keeps the on-device weights under the USER DATA DIR (component_updater's
+// DIR_COMPONENT_USER) rather than the profile inside it, so a scratch profile sees none of them.
 
 // Two stores, different shapes: nano_v3 lives under the first, the gemma models under the second,
 // keyed by a content hash above the version.
@@ -40,7 +39,6 @@ const USER_DATA_DIRS = {
   ],
 }
 
-// Whether a path sits inside a root, and where.
 function positionIn(root, dir) {
   if (!root || !dir) return undefined
   const rel = relative(root, dir)
@@ -61,14 +59,12 @@ function activeUserDataDir(modelDir) {
     roots.find((dir) => MODEL_COMPONENTS.some((component) => existsSync(join(dir, component))))
 }
 
-// What to link into a scratch profile, as {from, rel} pairs. Only the ONE model asked for, so
-// nothing else is in front of the browser, and mirrored rather than flattened, since Chrome reads
-// the shape each store nests in.
+// Only the ONE model asked for, so nothing else is in front of the browser, and mirrored rather
+// than flattened, since Chrome reads the shape each store nests in.
 export function graftPlan(modelDir) {
   return graftPlanIn(activeUserDataDir(modelDir), modelDir)
 }
 
-// The decision, separated from finding the profile it applies to.
 export function graftPlanIn(userDataDir, modelDir) {
   if (!userDataDir) return []
   const plan = []
@@ -92,9 +88,9 @@ function optimizationGuidePrefs(modelDir, baseModel) {
   } catch { return {} }
 }
 
-// The launched model's ledger entry, by the most trusted answer found: the row's component id, the
-// hash the path sits under (OptGuideManifestModel/<hash>/<version>), or the version a flat path
-// stops at, which two components can share.
+// Most trusted first: the row's component id, the hash the path sits under
+// (OptGuideManifestModel/<hash>/<version>), or the version a flat path stops at, which two
+// components can share.
 function findLedgerEntry(ledger, modelDir, baseModel) {
   if (!ledger || !modelDir) return undefined
   const parts = new Set(modelDir.split(/[/\\]/u))
@@ -135,8 +131,7 @@ function modelComponentRoots() {
     .filter((root) => existsSync(root))
 }
 
-// Directories holding weights, across both layouts. A superseded or interrupted install leaves one
-// with no weights in it, so the file decides.
+// A superseded or interrupted install leaves a directory without weights, so the file decides.
 function candidateModelDirs(root, depth = 2) {
   const found = []
   let entries = []
@@ -181,9 +176,8 @@ export function identifiesAs(dir, baseModel) {
   return acceptedNames(baseModel).some((name) => normalizeSpec(name) === wanted)
 }
 
-// Weights for a base model spec, or the newest installed when none is named. A named spec that
-// cannot be identified is an error rather than a fallback: the turn would be labelled and CACHED
-// under a row another model answered.
+// A named spec that cannot be identified is an error rather than a fallback: the turn would be
+// labelled and CACHED under a row another model answered.
 export function findModelDir(baseModel) {
   const override = env('CHROME_MODEL_DIR')
   if (override) {

@@ -1,6 +1,6 @@
-// The cache's filesystem over OPFS, the origin's private storage, in a secure context: handles
-// walked a segment at a time, absence a NotFoundError, nothing above the root, and
-// `FileSystemHandle.move()` not in every engine (see writeAtomic and move).
+// Over OPFS, the origin's private storage, in a secure context: absence is a NotFoundError,
+// nothing is above the root, and `FileSystemHandle.move()` is not in every engine (see writeAtomic
+// and move).
 
 const segments = (path) => String(path).split('/').filter((part) => part && part !== '.')
 
@@ -29,7 +29,6 @@ export async function readText(path) {
   return await (await (await dir.getFileHandle(name, { create: false })).getFile()).text()
 }
 
-// Null only for missing or empty, as the Node half does.
 export async function readTextOrNull(path) {
   try {
     return await readText(path) || null
@@ -85,7 +84,7 @@ export async function writeAtomic(path, data) {
     canMove = true
   } catch (err) {
     if (canMove) throw err
-    // No move() in this engine: take the fallback, and stop paying for a temp file from here on.
+    // No move() in this engine.
     canMove = false
     await dir.removeEntry(tmpName).catch(() => {})
     await writeAtomic(path, data)
@@ -107,7 +106,6 @@ export async function move(from, to) {
   const handle = await sourceDir.getFileHandle(source.at(-1))
     .catch(async (err) => {
       if (!isMissing(err)) throw err
-      // Not a file, so move()-only.
       const asDir = await dirAt(source, false)
       if (!canRetitle(asDir)) {
         throw new Error(`Cannot move the directory ${from}: this browser has no FileSystemHandle.move()`)

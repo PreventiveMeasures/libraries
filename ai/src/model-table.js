@@ -1,6 +1,6 @@
-// Ladders a row's `efforts` can name, by top rung. OpenAI gates the high end per model, never per
-// route: `max` is gpt-5.6 and gpt-6, `xhigh` reaches back through 5.5, 5.4 and 5.3-codex. Neither
-// has `manual`, Anthropic's fixed-budget marker, so only a row naming it offers it.
+// OpenAI gates the high end per model, never per route: `max` is gpt-5.6 and gpt-6, `xhigh` reaches
+// back through 5.5, 5.4 and 5.3-codex. Neither has `manual`, Anthropic's fixed-budget marker, so
+// only a row naming it offers it.
 export const EFFORTS_THROUGH_MAX = ['low', 'medium', 'high', 'xhigh', 'max']
 const EFFORTS_THROUGH_XHIGH = ['low', 'medium', 'high', 'xhigh']
 
@@ -19,7 +19,7 @@ const XAI_LONG_CONTEXT = { above: 199_999, input: 2, output: 2 }
 const OPENAI_COMPACTION = { inputCap: 922_000 }
 const OPENAI_COMPACTION_400K = { inputCap: 272_000 }
 
-// A model, and the `-pro` row OpenRouter serves as reasoning.mode=pro on it, with no off switch.
+// The `-pro` row OpenRouter serves as reasoning.mode=pro on the model.
 const withPro = (id, row) => [[id, row], [`${id}-pro`, { ...row, noThink: 'unsupported', wireModel: id, reasoningMode: 'pro' }]]
 
 // Prices in dollars per million tokens: every paid model OpenRouter serves, plus the `vendorOnly`
@@ -59,9 +59,9 @@ export const MAIN_MODELS = [
   ...withPro('openai/gpt-6-astra', { input: 10, output: 50, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }),
   ...withPro('openai/gpt-6.1-sol', { input: 2, output: 10, cacheReadPrice: 0.1, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }),
   ...withPro('openai/gpt-6-sol', { input: 2, output: 10, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'explicit', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }),
-  // 4 / 20 is Sol's PROMOTIONAL rate, which OpenAI's pricing page publishes as its table price and
-  // says holds until 2026-11-30 -- the one promotion in the openai rows. Recheck after that date:
-  // the rate it reverts to is not published, so a lapse cannot be priced in advance.
+  // 4 / 20 is Sol's PROMOTIONAL rate, published on OpenAI's pricing page as its table price until
+  // 2026-11-30: the one promotion in the openai rows. Recheck after that date; the rate it reverts
+  // to is not published.
   ...withPro('openai/gpt-5.6-sol', { input: 4, output: 20, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'explicit', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }),
   ...withPro('openai/gpt-5.6-terra', { input: 2, output: 12, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'explicit', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }),
   ...withPro('openai/gpt-5.6-luna', { input: 0.2, output: 1.2, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'explicit', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }),
@@ -118,12 +118,10 @@ export const MAIN_MODELS = [
   ['meta/muse-ember', { input: 0.1, output: 0.5, cacheReadPrice: 0.004, longContext: { above: 200_000, input: 3, output: 3 }, maxTokens: 128 * 1024, noThink: 'unsupported' }],
 ]
 
-// Models that run on this machine, which OpenRouter has no endpoint for: Chrome's on-device models,
-// and the local builds Ollama serves.
+// Models that run on this machine, which OpenRouter has no endpoint for.
 export const LOCAL_MODELS = [
-  // Chrome's built-in on-device models. Unpriced like every other local row: nobody sells them, and
-  // the provider says a local run costs nothing. `baseModel`/`specNames`/`modelVersion`/`component`
-  // are Chrome's own spellings, read in src/chrome/.
+  // Chrome's on-device models, unpriced: nobody sells them, and the provider says a local run costs
+  // nothing. `baseModel`/`specNames`/`modelVersion`/`component` are Chrome's own spellings.
   ['chrome/gemini-nano-v3', { maxTokens: 4096, canThink: false, baseModel: 'nano_v3', specNames: ['v3Nano'], modelVersion: 'v3', component: 'nano_v3_gpu_component' }],
   ['chrome/gemma-4-e2b-it', { maxTokens: 4096, canThink: false, baseModel: 'gemma4_2b', specNames: ['gemma4-2b-it'], modelVersion: 'v4', component: 'gemma4_component' }],
   ['chrome/gemma-4-e4b-it', { maxTokens: 4096, canThink: false, baseModel: 'gemma4_4b', specNames: ['gemma-4-E4B-it'], modelVersion: 'v4_4b', component: 'gemma4_4b_component' }],

@@ -9,15 +9,9 @@ import {
 } from './providers.js'
 import { issueTurn, resolveTaskBudget } from './task-budget.js'
 
-// One conversation with a model, end to end: a turn per request, the caller's tool calls handed
-// back and their results threaded on, and what it cost. Reading the text is the caller's.
 const DEFAULT_MAX_TOOL_TURNS = 30
 
-// `model` (optional) prices each response as it is read, into `cost` wherever the provider did not
-// report one. A sum cannot be priced afterwards: a long-context tier is chosen per request, and
-// the sum's prompt is every request's prompt added together.
 export function normalizeUsage(data, model) {
-  // New format: array of { request, response } turns; null when none of them carries a usage.
   if (Array.isArray(data)) {
     let total = null
     for (const turn of data) {
@@ -26,7 +20,6 @@ export function normalizeUsage(data, model) {
     }
     return total
   }
-  // Old format: single response object
   const usage = normalizeOneUsage(data)
   return usage && price(usage, model)
 }
@@ -37,30 +30,26 @@ function price(usage, model) {
   return usage
 }
 
-// One conversation to `{ text, error, usage, history }`, looping while the model calls `tools`, for
-// at most `maxToolTurns` requests, not tool calls. `partial` is the cache options a resume reads
-// and each turn writes; `onStart` gets the resumed turns, for tools with state to rebuild.
+// `maxToolTurns` counts requests, not tool calls.
 export async function ask({ model, maxTokens, systemPrompt, userContent, think = false, effort, tools, handleToolCall, maxToolTurns = DEFAULT_MAX_TOOL_TURNS, partial, onStart, debug, debugRequests, label, taskBudget = 'never', retries, ...rest }) {
   assert(!('userContentSuffix' in rest), 'userContentSuffix is gone \u2014 pass userContent as [preamble, suffix] instead')
   assert(Boolean(tools) === Boolean(handleToolCall), 'tools and handleToolCall must be both provided or both omitted')
-  // `retries` is RETRIES when omitted, and checked before anything is sent: NaN or -1 would compare
-  // false against every attempt and quietly mean zero.
+  // Checked before anything is sent: NaN or -1 would compare false against every attempt and
+  // quietly mean zero.
   assert(retries === undefined || (Number.isSafeInteger(retries) && retries >= 0), 'retries must be a non-negative integer')
   const totalUsage = emptyUsage()
   const history = []
   const texts = []
   const done = () => ({ text: texts.filter(Boolean).join('\n'), usage: totalUsage, history })
-  // One provider and one model for the whole conversation, so the wire-format stamp every entry
-  // carries is resolved once.
+  // Resolved once: one provider and one model serve the whole conversation.
   const stamp = providerStamp(model)
   const { always: taskBudgetAlways, onError: taskBudgetOnError } = resolveTaskBudget(model, taskBudget)
 
-  // What the entry is keyed on: the whole user message, so a request that sent its shared part and
-  // tail as separate blocks still resumes under the key its final result will be cached at.
+  // The whole user message, so a request that sent its shared part and tail as separate blocks
+  // still resumes under the key its final result will be cached at.
   const keyContent = flattenUserContent(userContent)
-  // Per-turn partial writes are best-effort resilience: a disk error (permissions, ENOSPC) must not
-  // abort a conversation in progress, so log and carry on -- the final write still gets its chance.
-  // setPartial recovers an oversized history's JSON.stringify overflow internally.
+  // Best effort: a disk error (permissions, ENOSPC) must not abort a conversation in progress, and
+  // the final write still gets its chance.
   const savePartial = async () => {
     if (!partial) return
     try {
@@ -74,8 +63,8 @@ export async function ask({ model, maxTokens, systemPrompt, userContent, think =
   await onStart?.(previous ?? [])
 
   let messages
-  // Replay the cached turns, their usage left out: it was paid, and counted, by the run that made
-  // them. `messages` is rebuilt from the last entry's snapshot, since a request is provider-shaped.
+  // Usage left out: it was paid, and counted, by the run that made the turns. `messages` is rebuilt
+  // from the last entry's snapshot, since a request is provider-shaped.
   if (previous) {
     for (const entry of previous) {
       history.push(entry)
@@ -107,8 +96,7 @@ export async function ask({ model, maxTokens, systemPrompt, userContent, think =
       model, maxTokens, systemPrompt, messages, think, effort, tools, label, turn,
       taskBudgetAlways, taskBudgetOnError, debug, retries,
     }).finally(() => release?.())
-    // task-budget=error path: the failed attempt's tokens still got paid for, so account for both
-    // responses in the running total.
+    // The truncated attempt's tokens were paid for too.
     if (failedAttemptResponse) addUsage(totalUsage, normalizeUsage(failedAttemptResponse, model))
     const usage = normalizeUsage(response, model)
     addUsage(totalUsage, usage)
@@ -152,9 +140,8 @@ export async function ask({ model, maxTokens, systemPrompt, userContent, think =
   return { text: null, error: 'Max tool call turns reached', usage: totalUsage, history }
 }
 
-// The partial this run picks up from, or null for a fresh start. Reading it here rather than taking
-// one from the caller keeps the shape check, the provider check and the disposal of a bad one in
-// one place, where no caller can skip them.
+// Read here rather than taken from the caller, so the shape check, the provider check and the
+// disposal of a bad partial are in one place, where no caller can skip them.
 async function resumeFrom(keyContent, partial, stamp, { debug, label }) {
   if (!partial) return null
   const history = await takePartial(keyContent, partial)
@@ -169,9 +156,8 @@ async function resumeFrom(keyContent, partial, stamp, { debug, label }) {
   return history
 }
 
-// Whether a partial is safe to replay: every entry an object with a `response` and a `messages`
-// array, stamped `provider` when one is given (blocks are adapter-shaped), the last no `error` and
-// with a result per tool call -- else a resume re-surfaces, or masks, the failure.
+// Blocks are adapter-shaped, hence `provider`. The last entry needs no `error` and a result per
+// tool call, or a resume re-surfaces, or masks, the failure.
 export function isResumableHistory(history, { provider } = {}) {
   if (!Array.isArray(history) || history.length === 0) return false
   if (!history.every((e) => e && typeof e === 'object' && e.response && typeof e.response === 'object' && Array.isArray(e.messages))) return false
@@ -183,9 +169,8 @@ export function isResumableHistory(history, { provider } = {}) {
   return tc.length === 0 || tc.length === rs.length
 }
 
-// Per-attempt cost log: `usage.cost` when set, by OpenRouter or ask()'s pricing, else priced here,
-// 0 for an unknown model. `pass` names the caller (`[debug] Post-process tokens for ...`), to tell
-// several passes over one `label` apart.
+// `usage.cost` is set by OpenRouter or by ask()'s pricing. `pass` tells several passes over one
+// `label` apart.
 export function logTurnCost(label, model, usage, pass) {
   const cost = usage.cost > 0 ? usage.cost : (turnCost(model, usage) ?? 0)
   const what = pass ? `${pass} tokens` : 'Tokens'

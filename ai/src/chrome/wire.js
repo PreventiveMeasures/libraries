@@ -2,10 +2,6 @@ import { env } from '#env'
 import { modelVersionFor } from '../models.js'
 import { chatCompletionsBase } from '../wire-formats.js'
 
-// What goes to the browser and what comes back -- index.js is the transport, this is the shape.
-// Chat-completions, so the usage, the cache and a partial history read back like any other
-// provider's.
-
 // Chrome's Prompt API documents no function calling, and unreleased `AIPromptAPIToolUse` runs the
 // tool inside the page rather than in the caller. So tools ride `responseConstraint`: prose, a list
 // of calls, or both.
@@ -66,7 +62,6 @@ function parseConstrained(raw) {
   return { calls, text: parsed.text ?? '' }
 }
 
-// Reshape the page's result as a chat-completions response.
 export function toChatCompletions(result, constrained) {
   if (result.error) return { error: result.error }
   const message = { role: 'assistant', content: result.text ?? '' }
@@ -105,8 +100,7 @@ export const CHROME_SHAPE = {
     // refusal.
     const offered = tools?.length ? tools : undefined
     const system = offered ? `${systemPrompt}\n\n${toolInstructions(offered)}` : systemPrompt
-    // The last message is the turn being asked, everything before it is history. `maxTokens` is
-    // unused: the Prompt API has no output cap.
+    // `maxTokens` is unused: the Prompt API has no output cap.
     return {
       model,
       // Part of the request rather than a launch setting: it changes what the model produces, so a

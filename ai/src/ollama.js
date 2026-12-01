@@ -1,10 +1,6 @@
 import { env } from '#env'
 import { ollamaEquivalents } from './models.js'
 
-// Asking the local server what it has, so a turn can be served by a better build of the model it
-// asked for. providers.js is the adapter; this is the one thing the adapter cannot answer on its
-// own.
-
 // Read per call rather than at module load, so the cache below stays keyed to the origin actually
 // asked rather than the one that happened to be set first.
 export function ollamaOrigin() {
@@ -42,11 +38,8 @@ export async function installedTags(origin = ollamaOrigin()) {
   return await probes.get(origin)
 }
 
-// The tag to actually post. Separated from the probe so the rule is testable without a server: an
-// alternative is taken only when it is installed, and the tag asked for is always a valid answer.
 export function preferredTag(tag, installed) {
-  // The row's own tag is what gets posted when nothing better is there; the rest are the same build
-  // under another name, taken when the server has one.
+  // The first is the row's own tag; the rest are the same build under another name.
   const [canonical, ...others] = ollamaEquivalents(tag)
   return others.find((name) => installed.has(name)) ?? canonical
 }

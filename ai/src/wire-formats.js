@@ -1,17 +1,13 @@
 import { canAdaptive, canTaskBudget, needsBetweenToolsNoThink, needsExplicitNoThink } from './models.js'
 import { ANTHROPIC_SYSTEM_CACHE, cachesConversation, chatCompletionsInitialUserMessage, flattenUserContent } from './prompt-cache.js'
 
-// Wire formats the adapters are assembled from, so providers.js stays the registry and dispatch:
-// Anthropic Messages, which two adapters build, and the truncation every format reports alike.
-
-// Truncation error shape shared by every adapter: same sentence, differing only in the output-cap
-// field that adapter actually sent. task-budget.js gates its error-mode retry on the shape rather
-// than one exact wording, so renaming an adapter's cap field can't silently disable that retry.
+// task-budget.js gates its error-mode retry on this prefix rather than one exact wording, so
+// renaming an adapter's cap field can't silently disable that retry.
 const TRUNCATION_PREFIX = 'Response truncated: hit '
 export const truncationError = (maxTokensField) => `${TRUNCATION_PREFIX}${maxTokensField} limit`
 export const isMaxTokensTruncation = (error) => typeof error === 'string' && error.startsWith(TRUNCATION_PREFIX)
-// A model's tool-call args string, parsed. Malformed JSON is the model's, not a bug, so it comes
-// back as `argsError` for the caller's retry rather than a throw.
+// Malformed JSON is the model's, not a bug, so it comes back as `argsError` for the caller's retry
+// rather than a throw.
 export function parseArgs(raw, name) {
   try { return { args: JSON.parse(raw) } } catch (err) {
     return { argsError: `Tool call ${name}: malformed JSON args (${err.message})` }
@@ -26,23 +22,19 @@ export function stripNamespace(model, prefix) {
 export function toAnthropicModel(model) {
   return stripNamespace(model, 'anthropic/').replaceAll(/(\d+)\.(\d+)/gu, '$1-$2')
 }
-// The Anthropic Messages wire format -- body, headers and parsing -- shared by the direct adapter and
-// by a gateway routing an anthropic/* model. Only the endpoint differs between them, so nothing
-// here may assume api.anthropic.com.
+// The Messages format is shared by the direct adapter and a gateway routing an anthropic/* model,
+// so nothing here may assume api.anthropic.com.
 export const anthropicAuthHeader = (key) => ({ 'x-api-key': key, 'anthropic-version': '2023-06-01' })
 
-// `modelId` maps the registry id onto whatever the endpoint expects. api.anthropic.com takes the
-// bare hyphenated name; a gateway matches on the namespaced id the operator configured, so it
-// passes the id through.
+// `modelId`: api.anthropic.com takes the bare hyphenated name; a gateway matches on the namespaced
+// id the operator configured, so it passes the id through.
 export function anthropicShape(modelId) {
   return {
     buildRequestBody(model, maxTokens, systemPrompt, messages, { think = false, effort, tools, taskBudget = false, turn = 0 } = {}) {
       const systemContent = [{ type: 'text', text: systemPrompt, cache_control: ANTHROPIC_SYSTEM_CACHE }]
       const body = { model: modelId(model), max_tokens: maxTokens, system: systemContent, messages: [...messages] }
       if (tools) body.tools = tools
-      // The conversation tail, at the default 5-minute TTL. One rule for both routes that reach
-      // this code -- direct and gateway -- so the same model caches the same way whichever way it is
-      // reached.
+      // The conversation tail, at the default 5-minute TTL.
       if (cachesConversation({ turn })) body.cache_control = { type: 'ephemeral' }
       if (think) {
         if (canAdaptive(model) && effort !== 'manual') {
@@ -72,7 +64,6 @@ export function anthropicShape(modelId) {
 
     extraHeaders({ taskBudget = false } = {}) {
       if (!taskBudget) return null
-      // The beta that gates the `output_config.task_budget` body field.
       return { 'anthropic-beta': 'task-budgets-2026-03-13' }
     },
 
@@ -100,14 +91,12 @@ export function anthropicShape(modelId) {
       })
     },
 
-    // The same split, in the same `text` blocks, as the gateway's chat route: see prompt-cache.js.
+    // Messages names its blocks `text`, as chat completions does.
     buildInitialUserMessage: chatCompletionsInitialUserMessage,
   }
 }
 
 
-// The response parsing and threading every chat-completions backend shares, spread into each
-// adapter. `maxTokensField` is the field it caps output with, which a truncation message names.
 export function chatCompletionsBase(maxTokensField) {
   return {
     checkResponse(json) {

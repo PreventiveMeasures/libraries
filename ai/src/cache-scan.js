@@ -4,13 +4,8 @@ import { FALLBACK_SUFFIX, cacheDir, cacheKey, isSidecar, modelDirName, modelSubd
 import { join, move, moveIfExists, readDirOrEmpty, readText } from '#fs'
 import { canAdaptive } from './models.js'
 
-// The two scans over what a cache has accumulated: listing a config's entries, and recomputing
-// every key after the way keys are built changed. Apart from cache.js, as these read the STORED
-// REQUEST back, with the provider shapes in it.
-
-// The request type back out of a subdirectory name. The prompt hash is a fixed 8 hex chars, so the
-// type is everything before the last dash -- dashes inside a type (`null-low`) survive. A name
-// modelSubdir didn't write matches nothing, and is left alone rather than guessed about.
+// modelSubdir's `<type>-<prompt hash>`, a dash inside a type (`null-low`) included. A name it
+// didn't write matches nothing, and is left alone rather than guessed about.
 const SUBDIR_RE = /^(?<type>.+)-[0-9a-f]{8}$/u
 
 function flattenContent(content) {
@@ -19,8 +14,8 @@ function flattenContent(content) {
   return null
 }
 
-// Extract the cacheKey inputs from an Anthropic request body. Returns null for non-Anthropic
-// requests (OpenRouter puts the system message inside `messages`, not at the top level).
+// Null for a non-Anthropic request: OpenRouter puts the system message inside `messages`, not at
+// the top level.
 function anthropicRequestKey(req, model) {
   if (!req || typeof req !== 'object' || !req.system) return null
   const systemPrompt = flattenContent(req.system)
@@ -44,9 +39,6 @@ function anthropicRequestKey(req, model) {
   return { systemPrompt, userContent, think, effort }
 }
 
-// A stored request's userContent: its first `role: 'user'` entry, in `messages` or Responses'
-// `input`, with split blocks flattened back to the string the key was hashed over. Null for a shape
-// without one.
 function requestUserContent(req) {
   // Chrome's Prompt API body: history in `initialPrompts`, the asked turn here.
   if (typeof req?.prompt === 'string') return req.prompt
@@ -54,24 +46,22 @@ function requestUserContent(req) {
   return user ? flattenContent(user.content) : null
 }
 
-// The request a cache entry was keyed from. Cache JSON is either a single { request, response } or
-// an array of turns, and serializeHistory nulls `request` on every entry but the first, so only
-// json[0].request is reliable -- fine, the key was hashed from the first turn's request.
+// Cache JSON is a single { request, response } or an array of turns, of which only the first keeps
+// its request (serializeHistory) -- the one the key was hashed from.
 function storedRequest(json) {
   const firstTurn = Array.isArray(json) ? json[0] : json
   return firstTurn?.request ?? firstTurn
 }
 
-// The key of a directory entry that is an entry's `.json`, or null. Not a sidecar: renaming a
-// rejected-response dump to a recomputed key would make it a `<key>.json` every later run loads.
+// Not a sidecar: renaming a rejected-response dump to a recomputed key would make it a `<key>.json`
+// every later run loads.
 function entryKey(file) {
   if (!file.isFile() || !file.name.endsWith('.json') || isSidecar(file.name)) return null
   return file.name.slice(0, -'.json'.length)
 }
 
-// The `{ key, userContent }` of a config's entries whose key reproduces from their own userContent,
-// which drops other think/effort, a bundleId and a foreign unique-rerun key. No `.md` is read
-// (getCached does that). Fans out under `concurrency`, so `out` is in no set order.
+// Only entries whose key reproduces from their own userContent, which drops other think/effort, a
+// bundleId and a foreign unique-rerun key. In no set order. No `.md` is read (getCached does that).
 export async function listCacheEntries(type, model, systemPrompt, { think = false, effort, concurrency = 20 } = {}) {
   await runTypeMigrations(type, model, systemPrompt)
   const dir = join(cacheDir(), await modelSubdir(type, model, systemPrompt))
@@ -96,9 +86,8 @@ export async function listCacheEntries(type, model, systemPrompt, { think = fals
   return out
 }
 
-// Recompute every key of the model's entries from the logged Anthropic request, after cacheKey
-// changed, and rename what no longer matches. `skipType` names the types not to touch, the caller's
-// to say: one keyed on a bundleId cannot be recomputed from the stored request.
+// For use after cacheKey changed. `skipType` is the caller's to say: a type keyed on a bundleId
+// cannot be recomputed from the stored request.
 export async function rehashCache(model, { skipType = () => false } = {}) {
   const modelDir = join(cacheDir(), modelDirName(model))
 

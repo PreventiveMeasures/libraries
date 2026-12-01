@@ -8,10 +8,6 @@ import { chromePreflight, findModelDir, graftPlan } from './model.js'
 import { claimProfile, dropProfile, pruneProfileRoot } from './profile.js'
 import { CHROME_SHAPE, explainCreateFailure, toChatCompletions } from './wire.js'
 
-// One entry point for the provider: CHROME_ADAPTER at the foot of this file, which providers.js takes
-// whole. model.js, profile.js and wire.js are not re-exported -- a caller that wants one reaches for
-// it by name.
-
 // Chrome's built-in Prompt API (developer.chrome.com/docs/ai/prompt-api) over CDP, via
 // playwright-core. Branded Chrome only: Chromium has no binding, and Chrome for Testing pins the
 // performance class to kGpuBlocked, a CPU backend most machines lack.
@@ -49,7 +45,7 @@ function enabledFeatures(baseModel) {
 }
 
 // Playwright's software-GL defaults. Both have to go for Chrome to reach a real GPU; see
-// launchPersistentContext for why that is not optional.
+// launchOptions for why that is not optional.
 const SOFTWARE_GL = ['--enable-unsafe-swiftshader', '--use-angle=swiftshader-webgl']
 
 export const IGNORED_DEFAULT_ARGS = [...SOFTWARE_GL, PLAYWRIGHT_ENABLE_FEATURES]
@@ -96,8 +92,6 @@ async function launch(baseModel, debug) {
   // A persistent context rather than launch(): the profile has to exist before Chrome starts so the
   // component tree can be grafted into it.
   const profile = claimProfile(modelDir, baseModel)
-  // Everything below can throw -- a missing peer, a browser that will not start, a page that will
-  // not navigate -- and the profile goes with it.
   try {
     return await openBrowser(profile, modelDir, baseModel, debug)
   } catch (err) {
@@ -116,7 +110,6 @@ export function launchArgs(modelDir, baseModel) {
     // Besides naming the borrowed weights, this waives the base-model version check Chrome applies
     // to a profile that has registered no component of its own.
     `--optimization-guide-ondevice-model-execution-override=${modelDir}`,
-    // Both lists replace playwright's.
     `--disable-features=${DISABLED_FEATURES.join(',')}`,
     `--enable-features=${enabledFeatures(baseModel).join(',')}`,
     // Eligibility needs a performance class, and a profile without one runs a GPU benchmark for it
@@ -130,8 +123,7 @@ export function launchArgs(modelDir, baseModel) {
   ]
 }
 
-// What the browser is launched with, out here for the same reason the switch list is: a guarantee
-// nothing asserts is a guarantee until someone edits it.
+// Out here for a test to assert: a guarantee nothing asserts is a guarantee until someone edits it.
 export function launchOptions(modelDir, baseModel) {
   return {
     ...chromeTarget(),
@@ -207,7 +199,6 @@ function armIdleClose() {
   clearTimeout(idleClose)
   const ms = Number(env('CHROME_IDLE_MS') ?? 10_000)
   if (!(ms > 0)) return
-  // unref'd, so the timer is never itself what keeps the process alive.
   idleClose = setTimeout(() => {
     if (turns.size === 0) closeChrome().catch(() => {})
   }, ms)
@@ -340,7 +331,6 @@ export async function sendChromeTurn(model, body, { debug, label } = {}) {
     const result = await tab.evaluate(turnInPage, turnRequest(body))
     if (result.error?.availability) explainCreateFailure(result.error, model, baseModel)
     if (debug) {
-      // The first turn pays the load inside create; prompt is the model working.
       console.debug(`[chrome] create=${result.createMs ?? '-'}ms prompt=${result.promptMs ?? '-'}ms`)
     }
     return toChatCompletions(result, Boolean(body.responseConstraint))

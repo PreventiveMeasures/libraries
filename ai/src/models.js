@@ -5,18 +5,12 @@ const DEFAULT_MAX_TOKENS = 64 * 1024
 
 const MODELS = new Map([...MAIN_MODELS, ...LOCAL_MODELS, ...FREE_MODELS])
 
-// The names the price table knows, in its order: what to OFFER (the server's console suggests from
-// it), never what to allow -- `--model` takes any string, and an unknown one simply has no price.
 export const KNOWN_MODELS = [...MODELS.keys()]
 
 const LISTING_PROVIDERS = ['anthropic', 'openai', 'openrouter', 'ollama', 'chrome', 'moonshot']
 
-// The providers that make the models they serve, and the namespace those models carry.
 const OWN_NAMESPACE = { anthropic: 'anthropic/', openai: 'openai/', moonshot: 'moonshotai/' }
 
-// The models a provider serves, every model when none is named: OpenRouter the main list bar the
-// `vendorOnly` rows, a maker its own namespace bar `openRouterOnly`, Ollama its tag table's, Chrome
-// its on-device rows. `free` means OpenRouter's free rows, as in validateModel.
 function servedRows(provider, free) {
   if (free) return provider === undefined || provider === 'openrouter' ? FREE_MODELS : []
   const rows = [...MAIN_MODELS, ...LOCAL_MODELS]
@@ -36,8 +30,7 @@ export function supportedModels({ provider, free = false } = {}) {
   }))
 }
 
-// What a caller gets when it names no model. A row of the model table, so the price, the output cap
-// and the thinking rules all resolve for it.
+// A row of the model table, so the price, the output cap and the thinking rules all resolve for it.
 export const DEFAULT_MODEL = 'anthropic/claude-opus-5.5'
 
 const BLOCKED = new Set([
@@ -58,7 +51,6 @@ export function resolveModel(model) {
   return MODEL_ALIASES.get(model) ?? model
 }
 
-// The row an id names, aliases resolved.
 const rowFor = (model) => MODELS.get(resolveModel(model))
 
 // Whether the registry knows the id. Every other lookup gives an unknown one a default -- it still
@@ -69,9 +61,6 @@ export function isRecognizedModel(model) {
   return MODELS.has(id) || BLOCKED.has(id)
 }
 
-// What to say when a --think / --effort request names an id the registry doesn't recognise. `flag`
-// is the part of the request that was refused, since that is the half of the command line to change
-// if the id is right.
 export function unknownModelMessage(model, flag) {
   return `Unknown model ${model} \u2014 it is not in the model registry, so ${flag} cannot be applied to it. Check the spelling, or add a row for it to the model table in \`ai/src/model-table.js\`.`
 }
@@ -92,7 +81,7 @@ export function getMaxTokens(model) {
 }
 
 // A row's `canThink`: absent for extended thinking ({ type: 'enabled', budget_tokens }), 'adaptive'
-// for adaptive thinking ({ type: 'adaptive' }), false for none. An id with no row does not think.
+// for adaptive thinking ({ type: 'adaptive' }), false for none.
 export function canThink(model) {
   const row = MODELS.get(model)
   return row !== undefined && row.canThink !== false
@@ -124,8 +113,7 @@ export function canDisableThink(model) {
 }
 
 // The models that take Anthropic's `task-budgets-2026-03-13` beta, its header and
-// `output_config.task_budget`. Callers gate on it, so `--task-budget=always` no-ops rather than
-// 400s on a mixed-model run. Exported for a caller's --help to render.
+// `output_config.task_budget`. Exported for a caller's --help to render.
 export const TASK_BUDGET_MODELS = new Set([
   'anthropic/claude-opus-5.5',
   'anthropic/claude-fable-5.2',
@@ -147,14 +135,13 @@ export function canTaskBudget(model) {
 
 export const TASK_BUDGET_MODES = ['never', 'always', 'error']
 
-// Every effort level the CLI accepts. 'manual' is Anthropic's fixed-budget marker rather than a
-// rung on the ladder -- the non-Anthropic adapters reject it. Exported so the CLI's option check and
-// the server's request validation read one array instead of mirroring a literal that can drift.
+// 'manual' is Anthropic's fixed-budget marker rather than a rung on the ladder; the non-Anthropic
+// adapters reject it. Exported so the CLI's option check and the server's request validation read
+// one array instead of mirroring a literal that can drift.
 export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max', 'manual']
 
-// The levels a model's reasoning knob takes: the row's `efforts`, else EFFORTS_THROUGH_MAX; empty
-// for a row with no knob, undefined for an id with no row. Keyed by model, not route: K3 takes the
-// same three via Moonshot or a gateway. Tolerates a non-string: the server checks effort first.
+// Empty for a row with no knob. Keyed by model, not route: K3 takes the same three via Moonshot
+// or a gateway.
 export function effortsFor(model) {
   const row = rowFor(model)
   return row && (row.efforts ?? EFFORTS_THROUGH_MAX)
@@ -277,25 +264,22 @@ export function readsCacheBreakpoint(model) {
   return Boolean(rowFor(model)?.cacheBreakpoint)
 }
 
-// Whether the model has an effort knob: every thinking model but a non-adaptive Anthropic one,
-// which takes a fixed budget_tokens instead, and a row naming an empty `efforts`.
+// A non-adaptive Anthropic model takes a fixed budget_tokens instead.
 export function canEffort(model) {
   if (!canThink(model)) return false
   if (model.startsWith('anthropic/') && !canAdaptive(model)) return false
   return MODELS.get(model).efforts?.length !== 0
 }
 
-// The think/effort that will hit the wire. The defaults are folded in here so every cache key
-// reflects the request shape: a no-effort run and an effort=high one cannot share a slot.
+// The defaults are folded in here so every cache key reflects what hits the wire.
 export function normalizeThinkEffort(model, think, effort) {
   const useThink = Boolean(think) && canThink(model)
   const useEffort = useThink && canEffort(model) ? (effort ?? 'high') : undefined
   return { useThink, useEffort }
 }
 
-// normalizeThinkEffort for a request about to go out: what the model drops is an error, not a
-// silent downgrade. An id with no row drops both, like a model that cannot reason, so it is named
-// unknown rather than send the caller to read capabilities instead of the id they typed.
+// An id with no row drops both, like a model that cannot reason, so it is named unknown rather than
+// send the caller to read capabilities instead of the id they typed.
 export function resolveThinkEffort(model, think, effort) {
   const { useThink, useEffort } = normalizeThinkEffort(model, think, effort)
   const known = isRecognizedModel(model)
@@ -312,9 +296,8 @@ export function resolveThinkEffort(model, think, effort) {
   return { useThink, useEffort }
 }
 
-// Canonical usage-accumulator shape -- what the provider adapters' normalizeOneUsage emits and
-// calculateCost consumes. They live here, next to the price table, so a caller can sum usage
-// without pulling in the conversation loop.
+// What the adapters' normalizeOneUsage emits and calculateCost consumes. Here, by the price table,
+// so a caller can sum usage without pulling in the conversation loop.
 const USAGE_FIELDS = ['input', 'output', 'cacheRead', 'cacheWrite5m', 'cacheWrite1h', 'cost']
 
 export function emptyUsage() {
@@ -326,9 +309,8 @@ export function addUsage(total, usage) {
   for (const field of USAGE_FIELDS) total[field] += usage[field]
 }
 
-// Anthropic's cache multipliers on base input: read 0.10x, 5m write 1.25x, 1h write 2.00x; a row's
-// flat `cacheReadPrice` / `cacheWritePrice` (per Mtok) replaces the read / 5m rate. Prices ONE
-// request: the tier reads the prompt, and a sum's is every request's (normalizeUsage prices each).
+// Anthropic's cache multipliers on base input: read 0.10x, 5m write 1.25x, 1h write 2.00x. A row's
+// flat `cacheReadPrice` / `cacheWritePrice` (per Mtok) replaces the read / 5m rate.
 export function calculateCost(model, usage) {
   const prices = MODELS.get(model)
   if (!prices) return null

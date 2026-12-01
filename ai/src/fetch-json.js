@@ -6,7 +6,7 @@ export const RETRIES = 2
 const delay = (ms) => new Promise((resolve) => { setTimeout(resolve, ms) })
 
 // The hard ceiling on in-flight model requests, which every fetchJSON passes: a caller's own queue
-// cannot cap the fan-out inside one of its slots. Unbounded until setFetchConcurrency() narrows it.
+// cannot cap the fan-out inside one of its slots.
 let queue = new Queue(Infinity)
 
 export function setFetchConcurrency(limit) {
@@ -19,9 +19,7 @@ export function setFetchConcurrency(limit) {
 const TRANSIENT_CODES = ['upstream_unavailable']
 
 function namesTransientCode(body) {
-  // Cheap gate first: an echoed request body runs to megabytes and there is nothing to parse unless
-  // the token is somewhere in it. The parse is what actually decides -- the gate only avoids paying
-  // for it.
+  // Cheap gate first, as an echoed request body runs to megabytes. The parse is what decides.
   if (!TRANSIENT_CODES.some((code) => body.includes(code))) return false
   let json
   try { json = JSON.parse(body) } catch { return false }
@@ -47,8 +45,8 @@ export function parseRetryAfter(value, now = Date.now()) {
   return clamp(at - now)
 }
 
-// Exponential and jittered: 1s, 2s, 4s, 8s, 16s, then capped. A whole concurrency window is usually
-// rejected together, and the jitter keeps it from retrying in lockstep.
+// A whole concurrency window is usually rejected together, and the jitter keeps it from retrying in
+// lockstep.
 const BASE_DELAY = 1000
 const MAX_DELAY = 30_000
 const JITTER = 0.25
@@ -87,7 +85,7 @@ function retryReason(err) {
 }
 
 // `retries` is per request, as one run can hold a batch that should outlast a flaky upstream and an
-// interactive request that should fail at once. Omitted, RETRIES; ask() checks it is a count.
+// interactive request that should fail at once. ask() checks it is a count.
 export async function fetchJSON(url, options, { debug, label, retries = RETRIES } = {}) {
   await queue.claim()
   try {
@@ -107,9 +105,7 @@ export async function fetchJSON(url, options, { debug, label, retries = RETRIES 
         }
         return await res.json()
       } catch (err) {
-        // A transient failure gets the `retries` budget, backing off; anything else -- a bad
-        // request or key, a dropped socket -- a flat second and at most RETRIES tries, so
-        // `retries: 0` retries nothing.
+        // Anything not transient (a bad request or key, a dropped socket) waits a flat second.
         const transient = err instanceof UpstreamError && isTransientHttpFailure(err.status, err.body)
         const kind = transient ? 'transient' : 'other'
         const attempt = used[kind]

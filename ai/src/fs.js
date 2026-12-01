@@ -21,7 +21,7 @@ export async function readText(path) {
 export async function readTextOrNull(path) {
   for (let attempt = 0; ; attempt++) {
     try {
-      // We don't expect and don't load empty files, those can be failed writes or failed responses
+      // An empty file is a failed write or a failed response.
       return await readText(path) || null
     } catch (err) {
       if (isMissing(err)) return null

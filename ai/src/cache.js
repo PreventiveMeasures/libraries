@@ -17,8 +17,7 @@ export function cacheDir() {
   return root
 }
 
-// Some helpers below are exported for cache-scan.js alone, to address an entry as this file lays it
-// out. The history helpers are re-exported for the callers and tests that import them from here.
+// Re-exported for the tests; several exports below are for cache-scan.js alone.
 export { dropRequestsAfterFirst, isMaxStringLengthError, stripThinkingSignatures } from './cache-history.js'
 
 let uniqueRerun
@@ -27,8 +26,7 @@ export function setUniqueRerun(key) {
   uniqueRerun = key
 }
 
-// Process-wide tally of the run's cache lookups: a hit is an entry the caller used, a miss is none
-// or one it rejected. Monotonic: a caller diffs two getCacheStats() snapshots for a window.
+// A hit is an entry the caller used; a miss, none or one it rejected.
 const cacheStats = { hits: 0, misses: 0 }
 
 export function recordCacheHit() {
@@ -44,8 +42,7 @@ export function getCacheStats() {
 }
 
 // Web Crypto, which a page has and node:crypto is not: byte-identical to
-// `createHash('sha256').update(str).digest('hex')`, so every existing key still resolves. Async
-// only because `subtle.digest` is.
+// `createHash('sha256').update(str).digest('hex')`, so every existing key still resolves.
 const utf8 = new TextEncoder()
 
 async function sha256(data) {
@@ -53,8 +50,6 @@ async function sha256(data) {
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-// The model's directory under the cache root: `/` folded to `-`, and anything else outside a
-// filename-safe charset refused.
 export function modelDirName(model) {
   const safeModel = model.replaceAll('/', '-')
   assert(/^[a-zA-Z0-9._:-]+$/u.test(safeModel), `Invalid model name: ${model}`)
@@ -70,8 +65,8 @@ export async function modelSubdir(type, model, systemPrompt) {
   return join(safeModel, `${type}-${promptHash}`)
 }
 
-// `new -> old` for a type a caller renamed, so its cache is not orphaned: the prompt, and so the
-// hash and every key, is unchanged, and the directory moves whole, any failure surfacing.
+// `new -> old` for a type a caller renamed: the prompt, and so every key, is unchanged, so the
+// directory moves whole.
 const TYPE_RENAMES = new Map([
   ['solidity.security', 'solidity'],
 ])
@@ -104,9 +99,7 @@ async function tryRead(path) {
   }
 }
 
-// Cache options from normalizeThinkEffort()'s resolved values, so the key is what hits the wire.
-// `bundleId` is for a caller whose requests vary on what the message does not carry (a workspace
-// reached through tools, say); omitted when undefined, so other keys stay as they were.
+// From normalizeThinkEffort()'s resolved values, so the key is what hits the wire.
 export function buildCacheOpts(type, { model, systemPrompt, useThink, useEffort, bundleId }) {
   const opts = { type, model, systemPrompt, think: useThink, effort: useEffort }
   if (bundleId !== undefined) opts.bundleId = bundleId
@@ -117,9 +110,7 @@ export async function cacheKey(systemPrompt, userContent, { think = false, effor
   const info = { systemPrompt, userContent }
   if (think) info.think = true
   if (effort) info.effort = effort
-  // Distinguishes one caller's inputs from another's without putting the id in userContent (the
-  // model message). Omitted when absent so callers that pass none hash the exact same shape and
-  // keep their entries.
+  // Omitted when absent, so callers that pass none hash the same shape and keep their entries.
   if (bundleId !== undefined) info.bundleId = bundleId
   if (uniqueRerun) info.uniqueRerun = uniqueRerun
   return await sha256(JSON.stringify(info))
@@ -139,8 +130,6 @@ export async function readCachedJSON(dir, key) {
   return await readJSON(join(dir, `${key}.json`))
 }
 
-// Resolve `(dir, key)` from a userContent + cacheOpts pair. `subdir` is returned alongside because
-// the legacy-fallback path in getCached needs to compose `<root>/old/<subdir>/<key>.md` directly.
 async function resolveCachePaths(userContent, { type, model, systemPrompt, think, effort, bundleId }) {
   const subdir = await modelSubdir(type, model, systemPrompt)
   const key = await cacheKey(systemPrompt, userContent, { think, effort, bundleId })
@@ -154,7 +143,6 @@ async function readEntry(userContent, opts) {
   const fromMd = await tryRead(mdPath)
   if (fromMd) return { userContent, text: fromMd, json: await readCachedJSON(dir, key), key }
 
-  // Legacy location: ./old/file.md
   const legacyPath = join(cacheDir(), 'old', subdir, `${key}.md`)
   const result = await tryRead(legacyPath)
   if (result) {
@@ -166,9 +154,6 @@ async function readEntry(userContent, opts) {
   return null
 }
 
-// The entry for this request, or null. `validate` judges an entry, returning what the caller needs
-// or falsy, and makes the lookup a REQUEST, counted as one hit or miss. A LIST of `userContent` is
-// candidates tried in order, one request; the winner carries `value`.
 export async function getCached(userContent, opts, { validate } = {}) {
   await runTypeMigrations(opts.type, opts.model, opts.systemPrompt)
   for (const candidate of Array.isArray(userContent) ? userContent : [userContent]) {
@@ -184,9 +169,7 @@ export async function getCached(userContent, opts, { validate } = {}) {
   return null
 }
 
-// Returns the key, as getCached stamps it on a hit, so a later scan can recognise fresh writes too.
-// `fallback` is the record of why another model gave `result` (setFallback), written beside it;
-// without one, a record from before is stale and goes.
+// Without a `fallback`, a record from before is stale and goes.
 export async function setCache(userContent, result, history, opts, { fallback } = {}) {
   // Serialised before touching disk, so an overflow that cannot be recovered throws before a
   // dangling `.md` is written.
@@ -209,7 +192,6 @@ export async function setCache(userContent, result, history, opts, { fallback } 
 // A partial: the JSON history without its `.md`, written per turn so an interrupted chat resumes
 // from its last completed turn. setCache's `.md` supersedes it, with no finalise step.
 async function readPartial(dir, key) {
-  // A `.md` companion means the cache is final -- defer to getCached.
   if (await tryRead(join(dir, `${key}.md`))) return null
   const json = await readCachedJSON(dir, key)
   return Array.isArray(json) ? json : null
@@ -222,9 +204,8 @@ export async function getPartial(userContent, opts) {
 
 const taken = new Set()
 
-// One process resumes a given partial once. The run that takes it goes on to overwrite it turn by
-// turn, so a caller that asks the same thing again -- retrying after an answer it rejected -- must
-// start fresh instead of being handed back the answer it just threw away.
+// Once per process: the run that takes a partial overwrites it turn by turn, so a retry after an
+// answer it rejected would be handed back the answer it just threw away.
 export async function takePartial(userContent, opts) {
   const { subdir, dir, key } = await resolveCachePaths(userContent, opts)
   const id = `${subdir}/${key}`
@@ -243,11 +224,8 @@ export async function setPartial(userContent, history, opts) {
 // in cache-scan.js skip every sidecar.
 const INVALID_SUFFIX = '.invalid.json'
 
-// Why another model answered this request instead (`{ retries, reason }`), kept beside its
-// entry: by setFallback for an entry the answer went elsewhere, by setCache for one it is in.
 export const FALLBACK_SUFFIX = '.fallback.json'
 
-// The files kept beside an entry that are not one.
 export function isSidecar(fileName) {
   return fileName.endsWith(INVALID_SUFFIX) || fileName.endsWith(FALLBACK_SUFFIX)
 }
@@ -260,16 +238,13 @@ export async function setFallback(userContent, opts, record) {
   await writeFallback(dir, key, record)
 }
 
-// The record, while the entry holds no answer of its own; null otherwise.
 export async function getFallback(userContent, opts) {
   const { dir, key } = await resolveCachePaths(userContent, opts)
   if (await tryRead(join(dir, `${key}.md`))) return null
   return await readJSON(join(dir, `${key}${FALLBACK_SUFFIX}`))
 }
 
-// Keep a response the run couldn't use, for a person to read -- not an empty one (`text` ''),
-// recorded as `censored`; a null `text` is a failed REQUEST. Overwrites the last rejection, and a
-// failed write only warns: diagnostics never break a run.
+// Not an empty response (`text` ''), recorded as `censored`; a null `text` is a failed REQUEST.
 let announcedInvalid = false
 export async function setInvalid(userContent, history, opts, { reason, text }) {
   if (typeof text === 'string' && text.trim() === '') return
@@ -280,8 +255,7 @@ export async function setInvalid(userContent, history, opts, { reason, text }) {
     await ensureDir(dir)
     await writeAtomic(path, json)
     // Once per process: a line per rejection would double the warning the pass already printed, and
-    // what the operator needs is to learn the convention exists, not to be told again for every
-    // file.
+    // the operator only needs to learn the convention exists.
     if (!announcedInvalid) {
       announcedInvalid = true
       console.warn(`[cache] rejected responses are kept for inspection as *${INVALID_SUFFIX} (never read back), e.g. ${path}`)
@@ -291,14 +265,12 @@ export async function setInvalid(userContent, history, opts, { reason, text }) {
   }
 }
 
-// setInvalid for a call site that ends in a throw: the response kept, the Error to raise returned.
 export async function invalidResponseError(error, userContent, history, opts) {
   await setInvalid(userContent, history, opts, { reason: error })
   return new Error(error)
 }
 
-// Take a key's entry out of service, keeping what it held: the answer goes, and the history moves
-// to `.invalid.json` bare, not in setInvalid's envelope -- a rename costs one syscall whatever it
+// The history moves bare, not in setInvalid's envelope: a rename costs one syscall whatever it
 // weighs, and one too big to re-serialise is the kind that gets rejected.
 export async function invalidateCacheEntry(userContent, opts) {
   const { dir, key } = await resolveCachePaths(userContent, opts)
