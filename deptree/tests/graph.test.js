@@ -35,7 +35,7 @@ const THROUGH_M = {
   snapshotMeta: { 'k@1.0.0': '    optional: true\n', 'm@1.0.0': '    optional: true\n', 'n@1.0.0': '    optional: true\n' },
 }
 const hoisted = async (lock, { skipped = new Set(), major } = {}) => {
-  const { nodes, direct, hoisting } = await buildGraph(lock, skipped, 120, major)
+  const { nodes, direct, hoisting } = await buildGraph(lock, skipped, 120, `${major ?? 10}.0.0`)
   const links = hoist(new Map([...nodes.values()].map((node) => [node.dir, node])), direct, settings, new Map(), major, hoisting)
   return Object.fromEntries([...links].map(([path, dir]) => [path.slice('node_modules/.pnpm/node_modules/'.length), dir.split('/')[2]]))
 }
@@ -127,15 +127,17 @@ describe('skippedSnapshots for pnpm 12', () => {
   })
 })
 
-// `file:a:b` and `file:a?b` are one directory, `:` and `?` both made `+`;
-// pnpm 10 and 11 place no snapshot they skip; pnpm 12 hoists from those.
+// `file:a:b` and `file:a?b` are one directory, `:` and `?` both made `+`,
+// until pnpm 11.28.5 and 12.10.0 hash each by its key; pnpm 10 and 11 place
+// no snapshot they skip; pnpm 12 hoists from those.
 describe('buildGraph', () => {
   it('holds to one directory each only the snapshots pnpm places', async () => {
     const lock = { packages: { 'a@file:a:b': { name: 'a' }, 'a@file:a?b': { name: 'a' } }, importers: { '.': {} } }
     const skipped = new Set(['a@file:a?b'])
-    for (const major of [10, 11]) assert.deepEqual([...(await buildGraph(lock, skipped, 120, major)).nodes.keys()], ['a@file:a:b'], `pnpm ${major}`)
-    await assert.rejects(buildGraph(lock, skipped, 120, 12), /^DeptreeError: "node_modules\/\.pnpm\/a@file\+a\+b\/node_modules\/a": "a@file:a:b" and "a@file:a\?b" would be installed in one directory$/u)
-    await assert.rejects(buildGraph(lock, new Set(), 120, 10), /would be installed in one directory/u)
+    for (const pnpm of ['10.0.0', '11.0.0']) assert.deepEqual([...(await buildGraph(lock, skipped, 120, pnpm)).nodes.keys()], ['a@file:a:b'], pnpm)
+    await assert.rejects(buildGraph(lock, skipped, 120, '12.9.1'), /^DeptreeError: "node_modules\/\.pnpm\/a@file\+a\+b\/node_modules\/a": "a@file:a:b" and "a@file:a\?b" would be installed in one directory$/u)
+    await assert.rejects(buildGraph(lock, new Set(), 120, '11.28.4'), /would be installed in one directory/u)
+    for (const pnpm of ['11.28.5', '12.10.0', '12.25.1']) assert.equal((await buildGraph(lock, new Set(), 120, pnpm)).nodes.size, 2, pnpm)
   })
 })
 
@@ -189,7 +191,7 @@ describe('hoist for pnpm 12', () => {
   })
 
   it('refuses two projects whose names are one folded, both hoisted', async () => {
-    const { nodes, direct, hoisting } = await buildGraph(lock, new Set(), 120, 12)
+    const { nodes, direct, hoisting } = await buildGraph(lock, new Set(), 120, '12.0.0')
     const projects = new Map([['packages/a', 'Tool'], ['packages/b', 'tool']])
     assert.throws(() => hoist(nodes, direct, settings, projects, 12, hoisting), /^DeptreeError: manifests\["packages\/b"\]\.name: its name and "packages\/a"'s are one with their case folded, of which pnpm 12 hoists one by an order not known here$/u)
     // Where its patterns leave one out, pnpm 12 hoists the other.
@@ -201,7 +203,7 @@ describe('hoist for pnpm 12', () => {
 
 describe('hoist by the graph', () => {
   const links = async (lock, { skipped = new Set(), projects = new Map(), major } = {}) => {
-    const { nodes, direct, hoisting } = await buildGraph(lock, skipped, 120, major)
+    const { nodes, direct, hoisting } = await buildGraph(lock, skipped, 120, `${major ?? 10}.0.0`)
     const hoistedLinks = hoist(new Map([...nodes.values()].map((node) => [node.dir, node])), direct, settings, projects, major, hoisting)
     return Object.fromEntries([...hoistedLinks].map(([path, dir]) => [path.slice('node_modules/.pnpm/node_modules/'.length), dir.startsWith('node_modules/') ? dir.split('/')[2] : dir]))
   }

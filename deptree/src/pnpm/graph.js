@@ -22,12 +22,13 @@ function hoistingOf(lockfile, all) {
 // `direct` has devDependencies first, as pnpm spreads them, for hoisting to
 // walk. pnpm 12 hoists from the snapshots instead, where skipped ones hold
 // directories too.
-export async function buildGraph(lockfile, skipped, maxLength, major = 10) {
+export async function buildGraph(lockfile, skipped, maxLength, pnpm = '10.0.0') {
+  const major = Number.parseInt(pnpm, 10)
   const all = new Map()
   const keyByDir = new Map()
   for (const [key, pkg] of Object.entries(lockfile.packages)) {
     if (major < 12 && skipped.has(key)) continue
-    const store = `${VIRTUAL_STORE}/${await depPathToFilename(key, maxLength, major)}`
+    const store = `${VIRTUAL_STORE}/${await depPathToFilename(key, maxLength, pnpm)}`
     const dir = `${store}/node_modules/${pkg.name}`
     if (keyByDir.has(dir)) throw new DeptreeError(`${quote(keyByDir.get(dir))} and ${quote(key)} would be installed in one directory`, quote(dir))
     keyByDir.set(dir, key)

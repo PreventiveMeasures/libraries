@@ -32,10 +32,16 @@
 // 10 and later as integrities. pnpm 9 takes the settings from package.json
 // and has neither the limit nor the resolution mode to set.
 //
+// The two runs of the parentheses project, by the latest pnpm, depend on
+// directories whose paths end in `)` and `(`, which pnpm 12.24 and later
+// key with a `/` after the path, one of them with a peer; on one with
+// parentheses inside its path, which is keyed as it is; and on a package
+// that has the first as a peer, whose peers pnpm hashes for that path.
+//
 // The runs with `format` set `lockfile.format: v13` and write the lockfile
 // of `lockfileVersion: '13.0'`, by the latest pnpm, whose variant of the
 // format alone is read: the workspace, the config dependency and pinned
-// pnpm, and the small project.
+// pnpm, the small project and the parentheses project.
 // Each of them is installed again from the lockfile alone, frozen, and
 // what pnpm reads it as, which it keeps in node_modules/.pnpm/lock.yaml in
 // v9's shape, is recorded beside it: both texts, `lockfile` and `read`, by
@@ -64,6 +70,8 @@ const RUNS = [
   { name: 'pnpm-13', pnpm: '12.25.1', format: 'v13' },
   { name: 'pnpm-13-env', pnpm: '12.25.1', packageManager: 'pnpm@12.25.1', config: true, format: 'v13' },
   { name: 'pnpm-13-hooks', pnpm: '12.25.1', hooks: true, format: 'v13' },
+  { name: 'pnpm-12-parentheses', pnpm: '12.25.1', parentheses: true },
+  { name: 'pnpm-13-parentheses', pnpm: '12.25.1', parentheses: true, format: 'v13' },
 ]
 
 const FORMAT = (run) => (run.format === undefined ? [] : ['lockfile:', `  format: ${run.format}`])
@@ -174,6 +182,25 @@ function layHooks(dir, run) {
   write(dir, 'pnpm-workspace.yaml', `${workspace.join('\n')}\n`)
 }
 
+const PARENTHESES = {
+  'package.json': {
+    name: 'parentheses',
+    version: '0.0.0',
+    private: true,
+    dependencies: { tail: 'file:./c/t(2)', left: 'file:./d/left(', prov: 'file:./a(1)b/prov', user: 'file:./user', 'is-number': '7.0.0' },
+  },
+  'c/t(2)/package.json': { name: 'tail', version: '1.0.0' },
+  'd/left(/package.json': { name: 'left', version: '1.0.0', peerDependencies: { 'is-number': '*' } },
+  'a(1)b/prov/package.json': { name: 'prov', version: '1.0.0' },
+  'user/package.json': { name: 'user', version: '1.0.0', peerDependencies: { tail: '*' } },
+}
+
+// The parentheses project, laid out in `dir` for `run`.
+function layParentheses(dir, run) {
+  for (const [name, content] of Object.entries(PARENTHESES)) write(dir, name, content)
+  if (run.format !== undefined) write(dir, 'pnpm-workspace.yaml', `${FORMAT(run).join('\n')}\n`)
+}
+
 const only = process.argv.slice(2)
 const unknown = only.find((name) => !RUNS.some((run) => run.name === name))
 if (unknown !== undefined) throw new Error(`no run is named ${unknown}`)
@@ -186,6 +213,7 @@ for (const run of runs) {
   try {
     if (run.bare) write(dir, 'package.json', { name: 'bare', version: '0.0.0', private: true })
     else if (run.hooks) layHooks(dir, run)
+    else if (run.parentheses) layParentheses(dir, run)
     else lay(dir, run)
     if (!run.bare) pnpm('install')
     if (run.config) pnpm('add', '--config', CONFIG)

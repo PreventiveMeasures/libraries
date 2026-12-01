@@ -1,0 +1,63 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      is-number:
+        specifier: 7.0.0
+        version: 7.0.0
+      left:
+        specifier: file:./d/left(
+        version: file:d/left(/(is-number@7.0.0)
+      prov:
+        specifier: file:./a(1)b/prov
+        version: file:a(1)b/prov
+      tail:
+        specifier: file:./c/t(2)
+        version: file:c/t(2)/
+      user:
+        specifier: file:./user
+        version: file:user(65435581665753bf47b3daaab03ae304)
+
+packages:
+
+  is-number@7.0.0:
+    resolution: {integrity: sha512-41Cifkg6e8TylSpdtTpeLVMqvSBEVzTttHvERD741+pnZ8ANv0004MRL43QKPDlK9cGvNp6NZWZUBlbGXYxxng==}
+    engines: {node: '>=0.12.0'}
+
+  left@file:d/left(/:
+    resolution: {directory: d/left(, type: directory}
+    peerDependencies:
+      is-number: '*'
+
+  prov@file:a(1)b/prov:
+    resolution: {directory: a(1)b/prov, type: directory}
+
+  tail@file:c/t(2)/:
+    resolution: {directory: c/t(2), type: directory}
+
+  user@file:user:
+    resolution: {directory: user, type: directory}
+    peerDependencies:
+      tail: '*'
+
+snapshots:
+
+  is-number@7.0.0: {}
+
+  left@file:d/left(/(is-number@7.0.0):
+    dependencies:
+      is-number: 7.0.0
+
+  prov@file:a(1)b/prov: {}
+
+  tail@file:c/t(2)/: {}
+
+  user@file:user(65435581665753bf47b3daaab03ae304):
+    dependencies:
+      tail: file:c/t(2)/
