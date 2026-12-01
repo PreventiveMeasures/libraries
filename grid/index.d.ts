@@ -7,9 +7,9 @@
  * import { evaluate } from '@preventive/grid'
  * ```
  *
- * `buildTable` once per task and dataset; `select` once per request; `evaluate` over requests whose
- * matches are known, for tuning. Every model call goes through `@preventive/ai`, whose disk cache
- * makes a run resumable and a re-run free; set its directory (`setCacheDir`) before calling anything.
+ * `buildTable` once per task and dataset, `select` per request, `evaluate` over requests whose matches are
+ * known. Every model call goes through `@preventive/ai` and its disk cache, so a re-run is free: set its
+ * provider and cache directory (`setProvider`, `setCacheDir`) first.
  *
  * @module @preventive/grid
  */
@@ -18,8 +18,9 @@ import type { Usage } from '@preventive/ai';
 
 /** What the dataset is searched for, known before the dataset or any request is */
 export interface Task {
-  /** Stable: part of every cache key */
+  /** Seeds the shuffles: a new one misses every cached search and rerank answer */
   id: string;
+  /** The task, as every prompt states it */
   prompt: string;
   /** The question a match is judged on */
   question: string;
@@ -42,7 +43,7 @@ export interface Question {
 export interface Row {
   id: string;
   taskId: string;
-  /** The entry, read by the last stages alone */
+  /** The entry's text */
   entry: string;
   summary: string;
   /** One per question, in question order */
@@ -65,7 +66,7 @@ export interface Tally {
   misses: number;
 }
 
-/** The ask() the phases call, as `@preventive/ai` has it; a scripted one stands in for it in tests */
+/** `@preventive/ai`'s `ask()` as the phases call it, or a stand-in for it */
 export type Ask = (request: {
   model: string;
   maxTokens: number;
@@ -80,19 +81,19 @@ export type Ask = (request: {
 /** What every phase takes */
 interface PhaseOptions {
   model: string;
-  /** Thinking settings, handed to the layer */
   think?: boolean | undefined;
   effort?: string | undefined;
-  /** Spent into */
+  /** Added to by every call */
   tally: Tally;
   /** Default: `@preventive/ai`'s */
   ask?: Ask | undefined;
 }
 
+/** A Tally at zero */
 export declare function newTally(): Tally;
 
 /**
- * Phase 0: the questions every row answers, and what its summary focuses on, proposed once per task
+ * The questions every row answers, and what its summary focuses on, proposed once per task
  *
  * @returns The focus, and at most `maxQuestions` (default: 8) questions
  */
@@ -102,10 +103,10 @@ export declare function proposeQuestions(options: PhaseOptions & {
 }): Promise<{ focus: string; questions: Question[] }>;
 
 /**
- * Phase 1: every entry into a row, `concurrency` (default: 20) calls at a time
+ * Every entry into a row, `concurrency` (default: 20) calls at a time
  *
- * `summarize: false` answers the questions alone, for extra columns over a compacted dataset.
- * `onRow` sees each row as it lands, in completion order.
+ * `summarize: false` answers the questions alone, for extra columns over a compacted dataset. `onRow` sees
+ * each row as it lands.
  *
  * @returns The rows, in input order
  */
@@ -119,10 +120,7 @@ export declare function compact(options: PhaseOptions & {
   onRow?: ((row: Row, done: number, total: number) => void) | undefined;
 }): Promise<Row[]>;
 
-/**
- * How copies are found, by text alone: Jaccard similarity over word shingles, with MinHash in bands
- * choosing which pairs are compared
- */
+/** How copies are found: the Jaccard similarity of word shingles, MinHash in bands picking the pairs compared */
 export interface DedupeOptions {
   /** The similarity at which two entries are copies (default: 0.8) */
   threshold?: number | undefined;
@@ -135,17 +133,19 @@ export interface DedupeOptions {
 }
 
 /**
- * The copies among `entries`, with no model call; deterministic
+ * The copies among `entries`, by their text alone; deterministic
  *
  * @returns A Map from each group's first id, in input order, to its copies' ids; an entry in no group is absent
+ * @throws TypeError on an option out of range, or an id that repeats
  */
 export declare function groupDuplicates(entries: Entry[], options?: DedupeOptions | undefined): Map<string, string[]>;
 
 /**
- * Phases 0 and 1, with the copies grouped between them: the table for one task over one dataset
+ * The table for one task over one dataset: `proposeQuestions`, then `compact` over the entries
+ * `groupDuplicates` finds no copy of
  *
- * One row per entry in input order, the distinct entries alone compacted; `onRow` counts those.
- * `model` defaults to `@preventive/ai`'s DEFAULT_MODEL, and `tally` is made when omitted.
+ * One row per entry, in input order; a copy carries the summary and answers of the row it copies, and `onRow`
+ * counts only the rows compacted. `model` defaults to `@preventive/ai`'s DEFAULT_MODEL.
  */
 export declare function buildTable(options: Partial<PhaseOptions> & {
   task: Task;
@@ -199,18 +199,18 @@ export interface SearchOptions {
   pick?: number | undefined;
   /** Shuffles per stage (default: 3) */
   rounds?: number | undefined;
-  /** Picks a row needs to survive a stage, never more than `rounds` (default: a majority of them) */
+  /** Picks a row needs to survive a stage, at most `rounds` (default: half of them, rounded up) */
   minVotes?: number | undefined;
-  /** Put the request ahead of the page as the shared prompt-cache prefix (default: from the second stage) */
+  /** Put the request before the page, as the shared prompt-cache prefix (default: from `narrow`'s second stage) */
   requestFirst?: boolean | undefined;
   concurrency?: number | undefined;
 }
 
 /**
- * One stage: `rounds` shuffles of `rows` seeded by `seed` (default: 0), paged, every page asked once
+ * One stage: `rounds` shuffles of `rows`, seeded by `seed` (default: 0), paged, and every page asked for picks
  *
- * `mode: 'full'` pages the entries rather than the summaries. Where fewer rows reach the vote threshold
- * than `fill`, the best of the rest picked at all follow them, up to it.
+ * `mode: 'full'` pages the entries rather than the summaries. Where fewer than `fill` rows have the votes, the
+ * best of the others picked at all make up the count.
  *
  * @returns The rows with enough votes, best first, and how many pages were asked
  */
@@ -240,8 +240,10 @@ export interface Stage {
  * Stages of `search` until at most `target` rows are left, `maxStages` (default: 6) have run, or one
  * stopped shrinking the set
  *
- * Shuffles are seeded from the task and each stage's rows, never the request, so every request sees the
- * same first-stage pages. No stage cuts below `target` while rows that were picked at all remain.
+ * Shuffles are seeded from the task and the stage's rows, never the request, so requests share the first
+ * stage's pages as a prompt-cache prefix. No stage cuts below `target` while rows picked at all remain.
+ *
+ * @returns At most `target` candidates, and each stage's numbers
  */
 export declare function narrow(options: PhaseOptions & SearchOptions & {
   task: Task;
@@ -254,7 +256,7 @@ export declare function narrow(options: PhaseOptions & SearchOptions & {
   label?: string | undefined;
 }): Promise<{ candidates: Candidate[]; stages: Stage[] }>;
 
-/** A finalist as the full-text stage scores it */
+/** A finalist as `score` scores it */
 export interface Result {
   id: string;
   /** 0 to 100, on an absolute scale */
@@ -263,9 +265,9 @@ export interface Result {
   reason: string;
   /** The span quoted for it */
   evidence: string;
-  /** Whether `evidence` is in the entry word for word */
+  /** Whether `evidence` is found in the entry, case and spacing aside */
   grounded: boolean;
-  /** Those it reached the stage with */
+  /** The votes it reached `score` with */
   votes: number;
   summary: string;
   /** The ids of the copies it stands for */
@@ -275,7 +277,7 @@ export interface Result {
 }
 
 /**
- * Phase 5: every candidate in full against the request in full
+ * Scores every candidate, read in full, against the request
  *
  * @returns The results best first: by score, a grounded reading ahead of an ungrounded one, then votes
  */
@@ -296,11 +298,12 @@ export interface RerankOptions {
 }
 
 /**
- * Phase 5b: the window of `results` ordered listwise, with the entries read from `rows` by id
+ * Orders the top `window` of `results` listwise, reading their entries from `rows`
  *
  * Fewer than two in the window, or no rounds, leaves the order as it was.
  *
- * @returns The results, the window ordered and the rest unchanged after it, and how many were ordered
+ * @returns The results, the window ordered and the rest after it as they were, and how many were ordered
+ * @throws Error where a result in the window has no row
  */
 export declare function rerank(options: PhaseOptions & RerankOptions & {
   task: Task;
@@ -311,16 +314,16 @@ export declare function rerank(options: PhaseOptions & RerankOptions & {
 
 /** The models a run uses */
 export interface Models {
-  /** The schema, the gate and the finalists (default: `@preventive/ai`'s DEFAULT_MODEL) */
+  /** The gate, `score` and `rerank` (default: `@preventive/ai`'s DEFAULT_MODEL) */
   strong?: string | undefined;
-  /** The pages (default: `strong`) */
+  /** The summary search (default: `strong`) */
   search?: string | undefined;
-  /** Whatever the gate sends over the whole dataset again (default: `search`) */
+  /** The extra columns and the full-text search the gate can ask for (default: `search`) */
   cheap?: string | undefined;
 }
 
 /**
- * The pipeline for one request against one table
+ * One request against a table: `gate`, `narrow`, `score` and `rerank`
  *
  * Copies are skipped, and the row they copy carries their ids in its result.
  */
@@ -333,14 +336,14 @@ export declare function select(options: {
   models?: Models | undefined;
   /** Cut the results (default: all of them) */
   topK?: number | undefined;
-  /** The fraction of rows that reach the full-text stage (default: 0.01) */
+  /** The fraction of rows that reach `score` (default: 0.01) */
   final?: number | undefined;
   /** Never fewer than this reach it (default: 20) */
   minFinal?: number | undefined;
   /** False skips the gate and runs the summary search alone (default: true) */
   useGate?: boolean | undefined;
   search?: SearchOptions | undefined;
-  /** False keeps the pointwise order */
+  /** False keeps `score`'s order */
   rerank?: RerankOptions | false | undefined;
   concurrency?: number | undefined;
   think?: boolean | undefined;
