@@ -1,9 +1,7 @@
 import { newTally } from './call.js'
 import { select } from './select.js'
 
-// A run measured against requests whose matches are known: recall, precision and reciprocal rank at the
-// cut. A miss is `belowCut` where it reached the finalists and was scored under it, `dropped` where no
-// stage carried it there, as the two call for different fixes; a result counts for its copies too.
+// `belowCut` and `dropped` are kept apart, as the two call for different fixes
 
 const ratio = (part, whole) => (whole === 0 ? 0 : part / whole)
 
@@ -42,7 +40,7 @@ function checkCases(cases) {
 
 const mean = (runs, key) => runs.reduce((sum, run) => sum + run[key], 0) / runs.length
 
-// Cases one after another, each fanning out inside, select() with no cut so that a miss can be placed
+// Cases in turn, as each fans out inside; select() gets no cut, so that a miss can be placed
 export async function evaluate({ cases, topK, onCase, tally = newTally(), ...options }) {
   checkCases(cases)
   const runs = []

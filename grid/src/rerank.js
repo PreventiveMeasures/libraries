@@ -4,11 +4,11 @@ import { mapLimit } from './pool.js'
 import { blocks, listBlock, requestBlock, rerankSystem } from './prompts.js'
 import { hashSeed, random, shuffle } from './random.js'
 
-// Phase 5b: the top `window` of the pointwise ranking read side by side, as two pointwise readings share
-// no scale (RankGPT, Sun et al. 2023). What a list puts first is favoured, so it is shuffled `rounds`
-// times and ranked by mean position (permutation self-consistency, Tang et al. 2023).
+// Listwise, as two pointwise readings share no scale (RankGPT, Sun et al. 2023). What a list puts first
+// is favoured, so it is shuffled `rounds` times and ranked by mean position (permutation
+// self-consistency, Tang et al. 2023).
 
-// An order naming no candidate is re-asked; the ones a partial order leaves out follow those it names
+// A partial order is no re-ask: the candidates it leaves out follow those it names
 function readOrder(size) {
   return (text) => {
     const json = expectObject(extractJSON(text), 'order')
@@ -19,7 +19,6 @@ function readOrder(size) {
   }
 }
 
-// One round's position for each finalist: as listed, then those left out in their pointwise order
 function positions(listed, head, order) {
   const places = new Map()
   for (const [index, n] of order.entries()) places.set(listed[n - 1].id, index + 1)
@@ -32,8 +31,6 @@ function positions(listed, head, order) {
   return places
 }
 
-// `rows` give the entries, which a result does not carry. The window is ordered by mean position, then
-// pointwise score, each carrying its mean as `listRank`; the rest follow unchanged.
 export async function rerank({ task, request, results, rows, model, window = 20, rounds = 3, concurrency = 20, think, effort, tally, ask }) {
   const head = results.slice(0, window)
   if (head.length < 2 || rounds < 1) return { results, reranked: 0 }

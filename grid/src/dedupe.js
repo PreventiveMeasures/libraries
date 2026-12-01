@@ -1,15 +1,13 @@
 import { FNV_OFFSET, FNV_PRIME, hashSeed, random } from './random.js'
 
-// Near-duplicate entries, grouped by text alone before anything is compacted, as each copy would be paid
-// for and take a seat on every page: word shingles, MinHash signatures and banded LSH choose which pairs
-// to compare by exact Jaccard (Broder 1997; Leskovec et al., "Mining of Massive Datasets", ch. 3).
+// Copies are grouped before anything is compacted, as each would be paid for and take a seat on every
+// page. MinHash and banded LSH after Broder 1997 and Leskovec et al., "Mining of Massive Datasets", ch. 3.
 
-// Case and punctuation folded away: a copy that differs by a comma is a copy
+// A copy that differs by a comma is a copy
 export const words = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
 
-// The sorted distinct 32-bit hashes of each run of `k` words, hashed over the words' own hashes; a text
-// under `k` words is one shingle. A typed array, as sixteen million shingles fit in four bytes each where
-// a Set each would not, and two sorted sets' Jaccard is one merge pass.
+// Sorted and distinct in a typed array, as sixteen million shingles fit in four bytes each where a Set
+// each would not, and two sorted sets' Jaccard is one merge pass
 export function shingles(list, k) {
   if (list.length === 0) return new Uint32Array(0)
   const wordHashes = Uint32Array.from(list, hashSeed)
@@ -25,7 +23,7 @@ export function shingles(list, k) {
   return hashed.filter((h, i) => i === 0 || h !== hashed[i - 1])
 }
 
-// |A and B| / |A or B| over two sorted distinct arrays; two empty sets count as identical
+// `a` and `b` sorted and distinct; two empty sets count as identical
 export function jaccard(a, b) {
   let i = 0
   let j = 0
@@ -62,8 +60,7 @@ function saltsFor(count) {
   return Uint32Array.from({ length: count }, () => Math.floor(rng() * 4294967296))
 }
 
-// The least value of each hash function over the set: two signatures agree in a position with the
-// probability of their sets' Jaccard similarity
+// Two signatures agree in a position with the probability of their sets' Jaccard similarity
 function signature(set, salts) {
   const sig = new Uint32Array(salts.length).fill(0xFFFFFFFF)
   for (const shingle of set) {
@@ -75,7 +72,7 @@ function signature(set, salts) {
   return sig
 }
 
-// Disjoint sets whose root is the least index, so a group's canonical entry is its first in input order
+// The root is the least index, so a group's canonical entry is its first in input order
 function unionFind(size) {
   const parent = Array.from({ length: size }, (_, i) => i)
   const find = (index) => {
@@ -94,8 +91,7 @@ function unionFind(size) {
   return { find, unite }
 }
 
-// Exact copies, by a hash of the folded text, which is compared again on a match, as twenty thousand
-// texts stand a real chance of a collision. Returns the distinct texts' shingle sets, by index.
+// The text is compared again on a hash match, as twenty thousand texts stand a real chance of a collision
 function exactPass(entries, shingle, unite) {
   const seen = new Map()
   const sets = new Map()
@@ -121,8 +117,6 @@ function exactPass(entries, shingle, unite) {
 // another band they share.
 const REPRESENTATIVES = 8
 
-// Each distinct text compared by exact Jaccard with the groups in its buckets, and united with the first
-// at the threshold
 function nearPass({ sets, threshold, hashes, bands, find, unite }) {
   const salts = saltsFor(hashes)
   const rows = hashes / bands
@@ -154,9 +148,9 @@ function checkOptions({ threshold, shingle, hashes, bands }) {
   }
 }
 
-// A Map from each group's first id in input order to its copies' ids. At five-word shingles one word in
-// a hundred changed leaves 0.9 against the 0.8 threshold; a pair at similarity s shares a bucket with
-// probability 1 - (1 - s^4)^16 under the defaults: all but certain at 0.8, one in sixteen at 0.3.
+// At five-word shingles one word in a hundred changed leaves 0.9 against the 0.8 threshold; a pair at
+// similarity s shares a bucket with probability 1 - (1 - s^4)^16 under the defaults: all but certain at
+// 0.8, one in eight at 0.3.
 export function groupDuplicates(entries, { threshold = 0.8, shingle = 5, hashes = 64, bands = 16 } = {}) {
   checkOptions({ threshold, shingle, hashes, bands })
   if (new Set(entries.map((entry) => entry.id)).size !== entries.length) throw new TypeError('groupDuplicates: entry ids must be distinct')

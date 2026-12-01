@@ -1,7 +1,7 @@
 import { oneLine } from './json.js'
 
-// Every prompt the phases send, worded in one file. A system prompt carries the task and nothing of one
-// entry or request, as the layer marks it for a long-lived prompt-cache entry.
+// A system prompt carries the task and nothing of one entry or request, as the layer marks it for a
+// long-lived prompt-cache entry.
 
 const taskLines = (task) => `Task: ${task.prompt.trim()}\nMain question: ${task.question.trim()}`
 
@@ -11,7 +11,6 @@ export const blocks = (...parts) => parts.map((part, i) => (i < parts.length - 1
 
 const questionLines = (questions) => questions.map((q) => `${q.id}. ${q.text}`).join('\n')
 
-// Phase 0: everything the search later reads is what this schema carries
 export function proposeSystem(maxQuestions) {
   return `You design a compact index of a large dataset for one fixed task. Each entry of the dataset will be reduced, before any request is seen, to a summary of one or two sentences and short answers to a fixed list of questions. Later, a reader holding only those summaries and answers, never the full entries, must pick the entries that best match a request under the task's main question.
 
@@ -27,7 +26,6 @@ Return only JSON: {"focus":"...","questions":["...","..."]} with at most ${maxQu
 
 export const proposeUser = taskLines
 
-// Phase 1; `summarize` off is the supplement pass, answers alone
 export function compactSystem({ task, focus, questions, summarize }) {
   const count = questions.length
   const summaryAsk = summarize ? `Write a summary of the entry in one or two sentences, focused on: ${oneLine(focus)}\nThen answer` : 'Answer'
@@ -44,8 +42,8 @@ Return only JSON: ${shape} with exactly ${count} answers, in the order of the qu
 
 export const compactUser = (entry) => `Entry:\n${entry.text}`
 
-// Phase 6, run first: extra columns cost one cheap pass, reading the full entries the path the compaction
-// exists to avoid, so they are asked apart
+// Extra columns cost one cheap pass, reading the full entries the path the compaction exists to avoid,
+// so the two are asked apart
 export function gateSystem({ task, focus, questions, maxExtra }) {
   return `A dataset was compacted for a task before any request was seen: every entry became a summary and short answers to fixed questions. A request has now arrived, and the search over the dataset will read those summaries and answers, not the entries.
 ${taskLines(task)}
@@ -62,7 +60,7 @@ Return only JSON: {"extraQuestions":["..."],"fullScan":false,"reason":"one sente
 
 export const requestBlock = (request) => `Request:\n${request.text}`
 
-// Phases 2-4: the limit is a ceiling, not a quota, so a page of nothing promotes nothing
+// The limit is a ceiling, not a quota, so a page of nothing promotes nothing
 export function searchSystem({ task, mode }) {
   const rows = mode === 'full'
     ? 'Each row is one full entry of the dataset.'
@@ -91,8 +89,8 @@ export function pageBlock({ page, columns, mode, cap }) {
   return `Page of ${page.length} rows; pick at most ${cap}.\n${head}\n${body}`
 }
 
-// Phase 5: the evidence is asked for as a sentence and as a span copied word for word, which can be
-// checked against the entry without another call
+// The evidence is asked for as a span copied word for word too, which can be checked against the entry
+// without another call
 export function scoreSystem(task) {
   return `You judge one candidate entry of a dataset against a request, under a task.
 ${taskLines(task)}
@@ -103,7 +101,7 @@ Return only JSON: {"score":<0-100>,"reason":"...","evidence":"..."}`
 
 export const candidateBlock = (row) => `Candidate:\n${row.entry}`
 
-// Phase 5b: the prompt says the order carries nothing, as the list is shuffled between rounds
+// The prompt says the order carries nothing, as the list is shuffled between rounds
 export function rerankSystem(task) {
   return `You order a short list of candidate entries of a dataset by how well each matches a request, under a task.
 ${taskLines(task)}

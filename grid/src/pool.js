@@ -1,6 +1,5 @@
-// `fn` over every item, at most `limit` in flight, results in input order. The first failure stops the
-// pool, which rejects with it once every started item has settled: no call then writes the cache or the
-// tally behind a caller that has moved on. The transport has its own ceiling; this one bounds memory.
+// The first failure rejects only once every started item has settled: no call then writes the cache or
+// the tally behind a caller that has moved on. The transport has its own ceiling; this one bounds memory.
 export async function mapLimit(items, limit, fn) {
   const results = Array.from({ length: items.length })
   let next = 0

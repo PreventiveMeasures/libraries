@@ -1,10 +1,9 @@
-// The JSON a model was asked for, out of what it sent: a fence or a sentence around it is no error worth
-// a re-ask. Its shape is the caller's to check, where what counts as valid is known.
+// A fence or a sentence around the JSON is no error worth a re-ask. Its shape is the caller's to check,
+// where what counts as valid is known.
 
 const FENCE = /```(?:json)?\s*([\s\S]*?)```/u
 
-// From the first opening bracket to the last closing one; an object is tried before an array, so
-// "the picks [below]" ahead of an object does not win over it
+// An object is tried before an array, so "the picks [below]" ahead of an object does not win over it
 function outermost(text, open, close) {
   const start = text.indexOf(open)
   if (start < 0) return null
@@ -28,29 +27,27 @@ export function extractJSON(text) {
   throw new SyntaxError('no JSON in the response')
 }
 
-// Each shape check throws what was expected, which the re-ask then carries
 export function expectObject(value, what) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError(`expected a JSON object with ${what}`)
   return value
 }
 
-// A string trimmed, and anything else as '', so `true` or an object never reads as text
+// Anything but a string as '', so `true` or an object never reads as text
 export const textOf = (value) => (typeof value === 'string' ? value.trim() : '')
 
-// The same, where a blank is a re-ask
 export function requiredText(value, what) {
   const text = textOf(value)
   if (!text) throw new TypeError(`expected ${what}`)
   return text
 }
 
-// The non-empty strings of a list, trimmed; one blank answer among eight is not worth a re-ask
+// One blank answer among eight is not worth a re-ask
 export function stringList(value) {
   if (!Array.isArray(value)) return []
   return value.map(textOf).filter(Boolean)
 }
 
-// The same, where every member has to be a sentence: a question dropped would read as fewer asked for
+// A question dropped would read as fewer asked for
 export function sentenceList(value, what) {
   if (!Array.isArray(value)) throw new TypeError(`expected a list of ${what}`)
   const kept = stringList(value)
@@ -58,21 +55,20 @@ export function sentenceList(value, what) {
   return kept
 }
 
-// A finite number, or a string holding one, else undefined: Number(null) is 0 and Number(true) 1, and
-// either read as a score would demote a finalist for a malformed answer
+// Not Number(value): Number(null) is 0 and Number(true) 1, and either read as a score would demote a
+// finalist for a malformed answer
 export function numberOf(value) {
   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined
   if (typeof value === 'string' && /^-?\d+(?:\.\d+)?$/u.test(value.trim())) return Number(value)
   return undefined
 }
 
-// A whole number from 1 to `size` by numberOf's rules, so `true` or `[1]` is never the first row
+// By numberOf's rules, so `true` or `[1]` is never the first row
 export function ordinalOf(value, size) {
   const n = numberOf(value)
   return n !== undefined && Number.isInteger(n) && n >= 1 && n <= size ? n : undefined
 }
 
-// The members of `list` whose `ordinal` is one on a page of `size`, each ordinal's first alone, as [n, member]
 export function distinctOrdinals(list, size, ordinal = (member) => member) {
   const seen = new Set()
   return list.flatMap((member) => {

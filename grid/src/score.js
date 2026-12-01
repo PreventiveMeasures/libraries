@@ -3,7 +3,6 @@ import { expectObject, extractJSON, numberOf, requiredText } from './json.js'
 import { mapLimit } from './pool.js'
 import { blocks, candidateBlock, requestBlock, scoreSystem } from './prompts.js'
 
-// Phase 5: each finalist in full against the request in full, on an absolute scale a caller cuts by.
 // The request is the shared prefix of every call.
 
 // A score that is no number is re-asked rather than coerced, and so is a missing reason or evidence,
@@ -17,9 +16,8 @@ function readScore(text) {
   return { score: Math.min(100, Math.max(0, value)), reason, evidence }
 }
 
-// Whether the evidence is in the entry word for word, folded for case, quotes and spaces, the quote
-// shorn of its wrapping marks and final stop alone (so `C++` keeps its pluses), and each span of a quote
-// with an ellipsis there in turn: a quote that is not there was reasoned about something unsaid
+// A quote is shorn of its wrapping marks and final stop alone, so `C++` keeps its pluses. One that is
+// not in the entry was reasoned about something unsaid.
 const fold = (text) => text.toLowerCase().replace(/[‘’]/gu, "'").replace(/[“”]/gu, '"').replace(/\s+/gu, ' ')
 const WRAPPING = /^[\s"'`«»]+|[\s"'`«»]+$/gu
 const STOP = /[.,;:!?]+$/u
@@ -39,7 +37,6 @@ export function isQuoted(evidence, entry) {
   return spans.length > 0 && spans.every((span) => haystack.includes(span))
 }
 
-// Best first: by score, a grounded reading ahead of an ungrounded one, then the search's votes
 export async function score({ task, request, candidates, model, concurrency = 20, think, effort, tally, ask }) {
   const systemPrompt = scoreSystem(task)
   const scored = await mapLimit(candidates, concurrency, async ({ row, votes }) => {

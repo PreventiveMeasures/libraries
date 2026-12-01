@@ -4,17 +4,14 @@ import {
 } from '@preventive/ai'
 import { extractJSON } from './json.js'
 
-// The usage summed over a run's calls, how many went to the model, and the disk cache's hits and misses
 export function newTally() {
   return { usage: emptyUsage(), calls: 0, hits: 0, misses: 0 }
 }
 
-// Appended on the one re-ask a malformed response gets, which is under a key of its own
 const NUDGE = '\n\nReturn only the JSON asked for, with no other text before or after it.'
 
-// One model call: the disk cache (its directory set by the caller, through ai's setCacheDir), the layer on
-// a miss, and the cache written. `parse` throws on text it cannot use, and judges a cached entry the same
-// way, so one written under a laxer reader reads as a miss. `ask` stands in for the layer's in tests.
+// The cache directory is the caller's to set, through ai's setCacheDir. `parse` throws on text it cannot
+// use, and judges a cached entry the same way, so one written under a laxer reader reads as a miss.
 export async function call({ type, model, systemPrompt, userContent, parse = extractJSON, think = false, effort, maxTokens, label = type, retries, tally, ask = askModel }) {
   const { useThink, useEffort } = normalizeThinkEffort(model, think, effort)
   const opts = buildCacheOpts(type, { model, systemPrompt, useThink, useEffort })
@@ -42,7 +39,7 @@ export async function call({ type, model, systemPrompt, userContent, parse = ext
     return parsed.value
   }
 
-  // Kept for a person to read, then asked once more; a second malformed answer is the model's answer
+  // Kept for a person to read
   await setInvalid(key, first.history, opts, { reason: parsed.error.message, text: first.text })
   const nudged = Array.isArray(userContent) ? [...userContent.slice(0, -1), userContent.at(-1) + NUDGE] : userContent + NUDGE
   const second = await issue(ask, { ...request, userContent: nudged }, tally)

@@ -4,7 +4,6 @@ import { mapLimit } from './pool.js'
 import { blocks, pageBlock, requestBlock, searchSystem } from './prompts.js'
 import { hashSeed, paginate, random, shuffle } from './random.js'
 
-// Phases 2 to 4: pages of rows against the request over several shuffles, repeated on the survivors.
 // A page is a relative judgement, so a row survives on votes across the rounds' page contexts: one that
 // looks good only beside junk is picked in one shuffle and not the next, a true match in every one.
 
@@ -14,7 +13,7 @@ function clampScore(value) {
   return score === undefined ? 5 : Math.min(10, Math.max(1, score))
 }
 
-// The best `cap` picks where the model picked past its limit; as the call's parse, cached responses too
+// Cut to `cap` in the call's parse, so a cached response is cut too
 function readPicks(size, cap) {
   return (text) => {
     const json = expectObject(extractJSON(text), 'picks')
@@ -32,9 +31,7 @@ const FULL_ROW_FRAME = 16
 // stage, and the request once the pages are this request's own
 const layout = (page, request, requestFirst) => (requestFirst ? blocks(requestBlock(request), page) : blocks(page, requestBlock(request)))
 
-// One stage: `rounds` shuffles of the rows, paged, every page asked once, by count and in full mode also
-// by characters. `minVotes` is a majority of the rounds, never more than them. `fill` hands on the best
-// of the rows picked at all, up to it, when fewer reach the threshold: rounds can each pick another set.
+// Rounds can each pick another set, leaving fewer than `fill` at the threshold
 export async function search({ task, request, rows, columns = [], model, mode = 'summary', pageSize = 200, pageChars = 80_000, pick = 0.2, rounds = 3, minVotes = Math.ceil(rounds / 2), fill, seed = 0, requestFirst = false, concurrency = 20, think, effort, tally, ask, label = 'search' }) {
   const systemPrompt = searchSystem({ task, mode })
   const needed = Math.max(1, Math.min(minVotes, rounds))
@@ -58,7 +55,7 @@ export async function search({ task, request, rows, columns = [], model, mode = 
       }
     })
   }
-  // Every row picked at all, best first: the survivors are a prefix, and the fill follows them
+  // Votes first, so the survivors are a prefix and the fill follows them
   const ranked = [...tallies.values()]
     .filter((entry) => entry.votes > 0)
     .map(({ row, votes, total }) => ({ row, votes, score: total / votes }))
@@ -68,9 +65,8 @@ export async function search({ task, request, rows, columns = [], model, mode = 
   return { survivors, pages }
 }
 
-// Stages until at most `target` rows are left or one stops shrinking the set, seeded from the task and
-// the rows, never the request. The pick ceiling rises to what keeping `target` rows needs, and a later
-// stage picking nothing keeps what it was handed: only a first stage picking nothing means nothing.
+// The pick ceiling rises to what keeping `target` rows needs. A later stage picking nothing keeps what it
+// was handed: only a first stage picking nothing means nothing.
 export async function narrow({ rows, target, maxStages = 6, requestFirst = false, pick = 0.2, ...opts }) {
   const stages = []
   let current = rows.map((row) => ({ row, votes: 0, score: 0 }))

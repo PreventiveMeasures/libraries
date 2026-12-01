@@ -25,7 +25,7 @@ export function random(seed) {
   }
 }
 
-// Fisher-Yates over a copy; the input is never reordered in place.
+// Fisher-Yates
 export function shuffle(items, rng) {
   const out = [...items]
   for (let i = out.length - 1; i > 0; i--) {
@@ -37,8 +37,8 @@ export function shuffle(items, rng) {
   return out
 }
 
-// Pages of at most `size` items and `maxWeight` by `weigh`. An item heavier than the budget gets a page
-// of its own rather than being dropped: a page too long fails loudly, where a skipped entry never would.
+// An item heavier than the budget gets a page of its own rather than being dropped: a page too long
+// fails loudly, where a skipped entry never would.
 export function paginate(items, { size = Infinity, maxWeight = Infinity, weigh = () => 0 } = {}) {
   const pages = []
   let page = []

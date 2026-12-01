@@ -4,9 +4,6 @@ import { compact } from './compact.js'
 import { groupDuplicates } from './dedupe.js'
 import { proposeQuestions } from './schema.js'
 
-// The table for one task over one dataset, all plain data: the questions proposed, the copies grouped,
-// one entry of each group compacted. Every entry keeps a row in input order; a copy's carries its
-// original's summary and answers and names it as `dupOf`, and the original lists its copies.
 export async function buildTable({ task, entries, model = DEFAULT_MODEL, maxQuestions, dedupe = {}, concurrency, think, effort, tally = newTally(), ask, onRow }) {
   const { focus, questions } = await proposeQuestions({ task, model, maxQuestions, think, effort, tally, ask })
   const groups = dedupe === false ? new Map() : groupDuplicates(entries, dedupe)

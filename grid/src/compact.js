@@ -3,11 +3,9 @@ import { expectObject, extractJSON, requiredText, textOf } from './json.js'
 import { mapLimit } from './pool.js'
 import { compactSystem, compactUser } from './prompts.js'
 
-// Phase 1: one call per entry, all sharing the system prompt that holds the task and the questions. An
-// entry is never truncated: one a model cannot take fails, rather than a prefix compacted as the whole.
+// An entry is never truncated: one a model cannot take fails, rather than a prefix compacted as the whole.
 
-// The i-th answer is the i-th question's, a blank one "unknown"; a short list pads and a long one is cut,
-// as nothing could say whose the extras are. No list at all is the wrong shape, and re-asked.
+// A long list is cut, as nothing could say whose the extras are
 const answerAt = (value) => textOf(value) || 'unknown'
 
 function readRow(count, summarize) {
@@ -20,7 +18,6 @@ function readRow(count, summarize) {
   }
 }
 
-// `summarize` off is a request's supplement pass, with answers alone; `onRow` sees each row as it lands
 export async function compact({ task, focus, questions, entries, model, summarize = true, concurrency = 20, think, effort, tally, ask, onRow }) {
   const systemPrompt = compactSystem({ task, focus, questions, summarize })
   const parse = readRow(questions.length, summarize)
