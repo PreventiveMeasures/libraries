@@ -31,8 +31,6 @@ function localPaths(name, version, integrity) {
 const own = (object, key) => (Object.hasOwn(object, key) ? object[key] : undefined)
 const stringOr = (value) => (typeof value === 'string' ? value : undefined)
 
-// A string as it is, or an object's strings under `keys`, the rest undefined:
-// none where it is neither, or names none of them.
 function linkOf(value, keys) {
   if (typeof value === 'string') return value
   if (!isPlainObject(value)) return undefined
@@ -67,9 +65,6 @@ async function npmCachedVersion(name, version, given) {
 
 const countOr = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : undefined)
 
-// With a `dist` npm's own cache matches, its document (npmCachedVersion), no other cache read or written; else
-// getVersion's. Its dist, and where it has them, a full commit gitHead, repository, homepage and bugs in a
-// package.json's shapes, and a count for unpackedSize.
 export async function getMeta(name, version, options = {}) {
   assertPackage('getMeta', name, version)
   assertArgs('getMeta', options, { dist: null, cache: optional(assertCache) })

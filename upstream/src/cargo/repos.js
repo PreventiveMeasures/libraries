@@ -12,9 +12,7 @@ const PER_REQUEST = 100
 const PACE_MS = 1000 // crates.io asks for a request a second at most, and a user agent.
 const USER_AGENT = '@preventive/upstream (https://github.com/PreventiveMeasures/libraries)'
 
-// One request for up to a hundred crates: each name -> the GitHub repo its
-// `repository` names, or null where it names none. A crate crates.io
-// leaves out of its answer is one it does not have, null too.
+// A crate crates.io leaves out of its answer is one it does not have.
 async function askCrates(method, names) {
   const url = buildUrl(CRATES_API, ['api', 'v1', 'crates'], { 'ids[]': names, per_page: PER_REQUEST })
   const answer = await request(url, { as: 'json', headers: { 'User-Agent': USER_AGENT } })
@@ -27,9 +25,6 @@ async function askCrates(method, names) {
   return found
 }
 
-// Name -> its GitHub repo, or null where crates.io has no such crate or it names none, through the cache or a
-// `cache` store (readRecord), which keep only a repo found, a month. A failed request throws, or with `soft`
-// leaves its names out; `cachedOnly` asks nothing.
 export async function lookUpCrateRepos(method, names, { soft = false, cachedOnly = false, cache } = {}) {
   const repos = await readRepos(DIR, names, cache)
   if (cachedOnly) return repos

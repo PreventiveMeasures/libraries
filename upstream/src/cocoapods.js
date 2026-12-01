@@ -42,9 +42,6 @@ const ARCHIVES = 'cocoapods/archives'
 const MAVEN_FACEBOOK = `${MAVEN_CENTRAL}/maven2/com/facebook/`
 const MAVEN_ARCHIVE = /\.(?:tar\.gz|zip)$/u
 
-// As the URL parser writes it back out, so what its text is checked for, a prefix above all, holds of what is
-// fetched; and as buildUrl writes it, with no query, fragment, credentials or port, and nothing in a segment
-// but what buildUrl lets through.
 export function isPodArchiveUrl(value) {
   const parsed = typeof value === 'string' ? URL.parse(value) : null
   if (parsed === null || parsed.toString() !== value) return false
@@ -60,9 +57,6 @@ export function isPodArchiveUrl(value) {
 }
 const assertPodArchiveUrl = assertion('an https URL of a GitHub repository\'s, with a path under it, or of a .tar.gz or a .zip under Maven Central\'s com/facebook/', isPodArchiveUrl)
 
-// An archive a podspec's source names by :http, held to the sha256 the podspec gives: a sha1 alone, which two
-// archives made to collide share, is not taken. GitHub's redirect (to codeload.github.com or its files) and Maven
-// Central's (to repo.reactnative.dev) are followed: the bytes are held to the hash whoever answers.
 export async function getPodArchive(url, sha256) {
   assertPodArchiveUrl('getPodArchive', 'url', url)
   assertSha256('getPodArchive', 'sha256', sha256)
@@ -72,9 +66,6 @@ export async function getPodArchive(url, sha256) {
   })
 }
 
-// Trunk has no hash to check a podspec against, so the caller brings one,
-// as Podfile.lock records it. The CDN redirects to jsDelivr, which is
-// followed: whoever answers, the bytes are held to the checksum.
 export async function getPodspec(name, version, checksum) {
   assertPod('getPodspec', name, version)
   assertSha1('getPodspec', 'checksum', checksum)

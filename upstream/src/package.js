@@ -36,9 +36,7 @@ function repoSubdirectory(value) {
   return isRepoPath(path) ? path : undefined // No empty, `.`, `..` or `.git` part: a path inside the repo.
 }
 
-// `repository.directory`, `\` read as `/` (only a homepage's `%5C` is a name's own), empty and `.` parts dropped:
-// one of nothing else (`./`, `/`, `.`, `''`) is the repo's root, `''`, and one with a `..` part names none.
-// A package.json that declares none says nothing of where in the repo it sits.
+// `\` read as `/`: only a homepage's `%5C` is a name's own.
 function declaredDirectory(value) {
   if (typeof value !== 'string') return undefined
   const parts = value.replaceAll('\\', '/').split('/').filter((part) => part !== '' && part !== '.')

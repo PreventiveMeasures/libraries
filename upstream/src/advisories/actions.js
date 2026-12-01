@@ -65,9 +65,8 @@ async function actionRows(asked, details) {
 // no one: a private, internal or gone one (401, 404), or a moved one's redirect.
 const NOT_SERVED = new Set([301, 302, 307, 308, 401, 404])
 
-// Whether github.com serves `repo` to anyone, asked as `git ls-remote` asks over protocol v2, whose ref
-// advertisement is its capabilities alone: by a GET left unread, as a HEAD is refused (403). Any other answer
-// (a 403 or 429 of a rate limit, a 5xx) or a failure throws, before OSV is asked anything.
+// Asked as `git ls-remote` asks over protocol v2, whose ref advertisement is its capabilities alone: by a GET
+// left unread, as a HEAD is refused (403).
 async function servesAnyone(repo) {
   const [owner, name] = repo.split('/')
   const url = buildUrl(GITHUB_WEB, [owner, `${name}.git`, 'info', 'refs'], { service: 'git-upload-pack' })
@@ -81,9 +80,7 @@ async function servesAnyone(repo) {
 // Kept by the name in lowercase, as GitHub takes it in any case.
 const PUBLIC = { dir: 'github/public', atOnce: RECORDS_AT_ONCE, serves: servesAnyone, key: (name) => name.toLowerCase() }
 
-// GitHub repositories as dependencies: OSV's records of them as Actions, of those github.com serves to anyone
-// but those `internal`, which OSV is not asked of either; and every range their own advisories list, whichever
-// package it names.
+// A repository's own advisories count every range they list, whichever package it names.
 export const GITHUB = {
   repositoryOnly: true,
   assertName: assertRepo,

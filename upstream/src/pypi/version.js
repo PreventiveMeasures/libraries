@@ -2,7 +2,6 @@ import { compareVersions, parseVersion } from '@preventive/lockfile/pep440.js'
 
 import { assertion, matches } from '../args.js'
 
-// PEP 440 versions, by @preventive/lockfile, and GitHub's ranges of them.
 export { compareVersions }
 
 // 256 at most, before any regex runs.
@@ -24,8 +23,6 @@ const OPERATORS = {
   '>=': (cmp) => cmp >= 0,
 }
 
-// Undefined where a part isn't an operator and a version, or the range is
-// over 1,024 characters.
 function requirementsOf(text) {
   if (text.length > 1024) return undefined
   const parts = text.split(',').map((part) => PART.exec(part))
@@ -39,10 +36,9 @@ export function readRange(text) {
   return parts && ((version) => parts.every(([operator, against]) => OPERATORS[operator](compareVersions(version, against))))
 }
 
-// Whether a range is lower bounds alone, each below `version`.
 export const lowerBoundsBelow = (range, version) => requirementsOf(range)?.every(([operator, against]) => (operator === '>=' || operator === '>') && compareVersions(against, version) < 0) === true
 
-// Its release numbers; none where it has an epoch, which no line spans.
+// None where it has an epoch, which no line spans.
 export function releaseOf(version) {
   const { epoch, release } = parseVersion(version)
   return epoch === '0' ? release.map(BigInt) : undefined

@@ -91,12 +91,8 @@ const NAMES = new Set(KNOWN.filter((known) => typeof known === 'string'))
 const PATTERN = new RegExp(KNOWN.filter((known) => typeof known !== 'string').map(({ source }) => `(?:${source})`).join('|'), 'u')
 const isKnown = (name) => NAMES.has(name) || PATTERN.test(name)
 
-// Whether `name` is one of `names`, each a name or a pattern.
 const isOf = (names, name) => names.some((known) => (typeof known === 'string' ? known === name : known.test(name)))
 
-// The lockfile a file of this name is, `{ format, locks }`, `locks` the name
-// of the file beside it that it locks where its pattern names one; or
-// undefined.
 export function lockfileOf(name) {
   for (const [format, { lockfiles }] of isKnown(name) ? TOOLS : []) {
     for (const known of lockfiles) {
@@ -106,6 +102,4 @@ export function lockfileOf(name) {
   }
 }
 
-// The formats of the lockfiles that lock a project of a file of this name,
-// in FORMATS' order, none where it is no project file.
 export const projectFormats = (name) => (isKnown(name) ? TOOLS.filter(([, { projects }]) => isOf(projects, name)).map(([format]) => format) : [])

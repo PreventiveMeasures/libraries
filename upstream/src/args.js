@@ -56,8 +56,6 @@ export function assertArgs(method, options, spec, name) {
   for (const [key, check] of Object.entries(spec)) check?.(method, label(key), options[key])
 }
 
-// The names a resolve*Repos call is given, each checked and given once,
-// and its options.
 export function assertNames(method, what, names, options, assertName) {
   assert.ok(isIterable(names), `${method}: ${what} must be an iterable of names`)
   assertArgs(method, options, { cachedOnly: optional(assertBoolean) })
@@ -95,15 +93,12 @@ export const assertPackageVersion = assertion('an exact semver version', isExact
 export const assertGhsa = assertion('a GHSA id', isGhsa)
 export const assertCrateName = assertion('a crate name', matches(/^[A-Za-z][\w-]{0,63}$/u))
 export const assertCrateVersion = assertion('a semver version', matches(/^(?=.{5,256}$)(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][\dA-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][\dA-Za-z-]*))*)?(?:\+[\dA-Za-z-]+(?:\.[\dA-Za-z-]+)*)?$/u))
-// Soldeer's own rule for a name: 3 to 100 of lowercase letters, digits and
-// `-`, starting with one of them or `@`, ending with a letter or digit.
+// Soldeer's own rule for a name.
 export const assertSoldeerName = assertion('a Soldeer package name', matches(/^(?=.{3,100}$)[@\da-z][\da-z-]*[\da-z]$/u))
 // Soldeer takes any version but an empty one. Its registry has semver
 // (`5.7.0-rc.0`, `1.0.2-solc-0.8-simulate`), bare numbers and commit hashes.
 export const assertSoldeerVersion = assertion('letters, digits, `.`, `_`, `+` and `-`', matches(/^(?=.{1,128}$)[\dA-Za-z][\w.+-]*$/u))
-// A root's name as Podfile.lock has it, and @preventive/lockfile reads it:
-// printable ASCII but for spaces, parentheses, slashes and backslashes, no
-// `.` first, which the spec linter refuses, and 1024 characters at most.
+// A root's name as Podfile.lock has it, and @preventive/lockfile reads it; the spec linter refuses a `.` first.
 export const assertPodName = assertion('a pod\'s root name', matches(/^(?=.{1,1024}$)(?!\.)[!-'*-.0-[\]-~]+$/u))
 // Pod::Version's pattern, as Podfile.lock writes a version.
 export const assertPodVersion = assertion('a CocoaPods version', matches(/^(?=.{1,256}$)\d+(?:\.[\dA-Za-z-]+)*(?:\+[\dA-Za-z.-]+)?$/u))
@@ -112,7 +107,6 @@ export const assertGemName = assertion('a gem name', matches(/^(?=.{1,256}$)(?=[
 // As Gemfile.lock writes one: no `-`, which Bundler reads as the start of a
 // platform.
 export const assertGemVersion = assertion('a RubyGems version', (value) => isGemVersion(value) && !value.includes('-'))
-// A package's name and version, as a registry's getters take them.
 const assertNameVersion = (assertName, assertVersion) => (method, name, version) => {
   assertName(method, 'name', name)
   assertVersion(method, 'version', version)

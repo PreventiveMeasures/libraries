@@ -6,8 +6,6 @@ import { SOLDEER_API, SOLDEER_REVISIONS, buildUrl, request } from './http.js'
 
 const DIR = 'soldeer/zips' // No expiry: the registry refuses a version it already has.
 
-// Where the registry keeps the version's zip; it says nothing of what the
-// zip hashes to.
 async function zipUrl(name, version) {
   const json = await request(buildUrl(SOLDEER_API, ['api', 'v1', 'revision-cli'], { project_name: name, revision: version }), { as: 'json' })
   const revision = json?.data?.[0]
@@ -17,8 +15,6 @@ async function zipUrl(name, version) {
   return revision.url
 }
 
-// The registry has no hash to check a zip against, so the caller brings
-// one, as soldeer.lock records it.
 export async function getZip(name, version, checksum) {
   assertSoldeerPackage('getZip', name, version)
   assertSha256('getZip', 'checksum', checksum)

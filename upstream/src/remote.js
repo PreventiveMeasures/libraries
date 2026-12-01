@@ -6,8 +6,7 @@ import { isRepo } from './args.js'
 const gitUrlRegex = /^(?i:(?:git\+)?(?:https?|git|ssh)):\/\/(?:[\w.~%!$&'()*+,;=:-]*@)?(?i:github\.com)(?::\d{1,5})?\/(?<repo>[\w-]+\/[\w.-]+?)(?:\.git)?\/?$/u
 const scpRegex = /^(?i:git\+ssh:\/\/)?git@(?i:github\.com):(?<repo>[\w-]+\/[\w.-]+?)(?:\.git)?$/u
 
-// A repo with every trailing `.git` dropped, so none ends in one: in a loop,
-// as a regex would backtrack over a long run of them in a crafted URL.
+// In a loop, as a regex would backtrack over a long run of `.git` in a crafted URL.
 export function withoutDotGit(repo) {
   while (repo?.endsWith('.git')) repo = repo.slice(0, -4)
   return repo

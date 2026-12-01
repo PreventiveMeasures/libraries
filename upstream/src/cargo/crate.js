@@ -62,7 +62,6 @@ export async function getCrate(name, version, checksum) {
   return await verifiedDownload({ method: 'getCrate', dir: DIR, what: `${name}@${version}`, ext: 'crate', algorithm: 'sha256', expected, local: await localPaths(name, version), locate })
 }
 
-// A crate's versions on crates.io, yanked or not; null where it has none.
 async function indexVersions(name, cache) {
   const kept = await readRecord(INDEX_DIR, name, cache, INDEX_TTL_MS)
   if (isStrings(kept?.published) && isStrings(kept.yanked)) return kept

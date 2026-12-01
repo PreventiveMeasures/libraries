@@ -22,8 +22,7 @@ const isTop = matches(/^(?!(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))[\da-z][\w.-]
 
 export const objectId = (type, content) => createHash('sha1').update(`${type} ${content.length}\0`).update(content).digest()
 
-// Git keeps no empty directory: in a tarball, one is a submodule. Each as
-// [the directory holding it, its name, its path].
+// Git keeps no empty directory: in a tarball, one is a submodule.
 function emptyDirs(dir, prefix = '') {
   return [...dir].flatMap(([name, entry]) => {
     if (!(entry instanceof Map)) return []
@@ -105,9 +104,6 @@ async function mend(dir, sha, listed, base = '', above = []) {
   }
 }
 
-// One entry of a tarball into `root`, the tree being built, whose top
-// directory is `top`, the first entry's: a reason where git writes no such
-// entry there, else nothing.
 function take(root, { storedName, storedLinkname, typeflag, storedMode, uid, gid, uname, gname, data, pax, extended, magic, octal }, top) {
   const path = nameOf(storedName)
   const flag = extended.find(({ kind }) => kind !== 'pax')
@@ -136,7 +132,7 @@ function take(root, { storedName, storedLinkname, typeflag, storedMode, uid, gid
 
 // The id of the git tree a gzipped tarball holds as `git archive` writes one, else a reason. What it can't show
 // (a submodule's commit, then mend's) comes from `list`, a tree's listing by id as GitHub's trees API answers it,
-// walked from `expected`. A symlink may climb `symlinksAbove` levels above the root, none unless given.
+// walked from `expected`.
 export async function gitTreeOfTarball(gzipped, { expected, list, symlinksAbove = 0 } = {}) {
   let tar
   try {
@@ -182,9 +178,7 @@ export async function gitTreeOfTarball(gzipped, { expected, list, symlinksAbove 
 // GitHub lists a subtree's mode as `040000`, which git writes `40000`.
 const LISTED = new Set(['100644 blob', '100755 blob', '120000 blob', '040000 tree', '160000 commit'])
 
-// The id of the tree a listing such as GitHub's names, its entries
-// { path, mode, type, sha }, or null where one is not an entry a tree can
-// hold, or a name is there twice.
+// The id of the tree a listing such as GitHub's names, its entries { path, mode, type, sha }.
 export function gitTreeOfListing(entries) {
   if (!entries.every((entry) => isEntry(entry) && LISTED.has(`${entry.mode} ${entry.type}`))) return null
   const dir = new Map(entries.map(({ path, mode, sha }) => [nameOf(path), { mode: mode.replace(/^0/u, ''), id: Buffer.from(sha, 'hex') }]))

@@ -3,8 +3,6 @@ import { compareVersions as compareGemVersions, exclusionsOf, lowerBoundsBelow a
 import { compareVersions as compareSemver, isExactVersion } from '../semver.js'
 import { inRange, isOpenAbove, npmRange, overlap } from './common.js'
 
-// Of two releases, the number they first differ in, the major's or the
-// minor's; -1 where neither does, as one line.
 function lineAt(a, b) {
   for (const at of [0, 1]) if ((a[at] ?? 0n) !== (b[at] ?? 0n)) return at
   return -1

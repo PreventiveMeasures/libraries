@@ -1,4 +1,3 @@
-// `fn` over `items`, at most `limit` at a time; results in `items` order.
 export async function pool(items, limit, fn) {
   const results = []
   let next = 0

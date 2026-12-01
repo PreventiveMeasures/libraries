@@ -26,8 +26,6 @@ export function checkedDist(method, name, version, dist) {
 
 const distOf = (method, name, version, json) => checkedDist(method, name, version, { tarball: json.dist?.tarball, integrity: json.dist?.integrity })
 
-// Whether a version document is one to keep, or to take as kept: for that
-// name and version, with a dist that passes.
 function isKeepable(method, name, version, json) {
   if (json?.name !== name || json.version !== version) return false
   try {
@@ -38,8 +36,7 @@ function isKeepable(method, name, version, json) {
   }
 }
 
-// The registry's document, kept whole in `cache` once it is keepable; one
-// whose dist is refused is answered all the same.
+// One whose dist is refused is answered all the same.
 async function keepDocument(method, name, version, json, cache) {
   assert.ok(json.version === version, `${method}: the registry answered for ${name}@${show(json.version)}, not ${name}@${version}`)
   if (isKeepable(method, name, version, json)) await writeJSON(DIR, `${name}@${version}`, json, cache)
@@ -55,17 +52,13 @@ export async function getVersionDocument(method, name, version, cache) {
   return json && await keepDocument(method, name, version, json, cache)
 }
 
-// The dist of a version document a cache answers, where it is that
-// version's, its dist passes, and its tarball and integrity are `given`'s
-// (checkedDist): a cache never supplies a dist, only confirms one.
+// A cache never supplies a dist, only confirms one.
 export function matchingDist(method, name, version, json, given) {
   if (!isKeepable(method, name, version, json)) return undefined
   const dist = distOf(method, name, version, json)
   return dist.integrity === given.integrity && dist.tarball === given.tarball ? dist : undefined
 }
 
-// A version's document and its checked dist: with `given`, a kept one that matches it (matchingDist), asking
-// nothing; else the registry's, kept in place of any other, which throws where it does not match `given`.
 export async function getVersion(method, name, version, given, cache) {
   if (given !== undefined) {
     const kept = await readJSON(DIR, `${name}@${version}`, cache)

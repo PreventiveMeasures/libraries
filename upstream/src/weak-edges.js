@@ -67,8 +67,6 @@ export const weakEdges = Object.freeze([
   },
 ].map(rule => Object.freeze({ ...rule, from: Object.freeze(rule.from), to: Object.freeze(rule.to) })))
 
-// Do not guess ownership from a partial or shortened path. A nested dependency
-// must be passed as its own package, not as node_modules/... inside its parent.
 function normalizedPath(path) {
   return typeof path === 'string' && !path.includes('\\') && !path.includes(':')
     && path.split('/').every(part => part !== '' && part !== '.' && part !== '..' && part !== 'node_modules')

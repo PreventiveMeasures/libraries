@@ -14,9 +14,8 @@ const DIGESTS = {
   tree: gitTreeOfTarball,
 }
 
-// Bytes whose `algorithm` hash is `expected`, from the registry or the caller, never a disk. From `local`, other
-// tools' caches, and with `ours` ours and stasis's, read only, a mismatch passed over; else the cache set or a
-// `cache` store, a mismatch thrown; else `locate`'s, kept as `entry`. A tree's options are gitTreeOfTarball's.
+// `expected` comes from the registry or the caller, never a disk; `local` is other tools' caches. A tree's options
+// are gitTreeOfTarball's.
 export async function verifiedDownload({ method, dir, what, entry = what, ext, algorithm, expected, local = [], ours = false, cache, locate, options = {}, list, symlinksAbove }) {
   assert.ok(Object.hasOwn(DIGESTS, algorithm) && typeof expected === 'string' && expected !== '', `${method}: nothing to check ${what} against`)
   const digest = (bytes) => DIGESTS[algorithm](bytes, { expected, list, symlinksAbove })

@@ -13,8 +13,6 @@ const ECOSYSTEMS = { npm: NPM, cargo: CARGO, composer: COMPOSER, gem: GEM, ruby:
 const byNumbers = new Intl.Collator('en', { numeric: true }).compare
 const assertEcosystem = assertOneOf(new Set(Object.keys(ECOSYSTEMS)))
 
-// Ecosystem -> name -> { versions, github?, internal? }, every package
-// checked first. A name is internal where any of its spellings is.
 function collect(packages) {
   assert.ok(isIterable(packages), 'advisories: packages must be an iterable of { ecosystem, name, github?, versions }')
   const byEcosystem = new Map()
@@ -44,9 +42,6 @@ function collect(packages) {
 const SOURCES = ['registry', 'osv', 'packagist', 'rubysec', 'repository']
 const worse = (a, b) => (b === undefined || (a !== undefined && SEVERITIES.indexOf(a) < SEVERITIES.indexOf(b)) ? a : b)
 
-// An advisory's rows as one: the first by source, filled from the rest,
-// with the worst severity, the highest CVSS, and every range, CWE and
-// version. `informational` only where every row has it.
 function joinRows(rows, asked) {
   const all = rows.toSorted((a, b) => SOURCES.indexOf(a.source) - SOURCES.indexOf(b.source))
   const [head, ...rest] = all
@@ -77,8 +72,7 @@ function joinRows(rows, asked) {
   return joined
 }
 
-// One row per advisory id; records of other ids that name it as an alias
-// stay rows of their own.
+// Records of other ids that name one as an alias stay rows of their own.
 function oneRowPerAdvisory(rows, asked) {
   const byId = Map.groupBy(rows, (row) => `${row.name}\0${row.id}`)
   return [...byId.values()].map((same) => (same.length === 1 ? same[0] : joinRows(same, asked.get(same[0].name))))

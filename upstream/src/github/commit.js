@@ -1,7 +1,3 @@
-// A commit's tree, held to the commit's id: the commit object itself, as
-// git fetches it from github.com over its protocol v2, and hashed, where
-// the API's answer for a commit is GitHub's word for what is in it.
-
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
@@ -67,9 +63,7 @@ function packOf(bytes, method) {
   assert.fail(`${method}: GitHub answered with no packfile`)
 }
 
-// The bytes of the commit `sha` in the pack, an object of the commit type
-// whose `commit <size>\0` and bytes hash to it. The pack is held to its
-// trailer, the sha1 of the rest; an object is read a zlib stream at a time.
+// The pack is held to its trailer, the sha1 of the rest; an object is read a zlib stream at a time.
 function commitIn(pack, sha, method) {
   assert.ok(pack.length >= 32 && pack.toString('latin1', 0, 4) === 'PACK' && [2, 3].includes(pack.readUInt32BE(4)), `${method}: GitHub's packfile is no packfile`)
   const end = pack.length - 20
@@ -107,8 +101,6 @@ function commitIn(pack, sha, method) {
 // A sha1 alone: GitHub keeps no repository in sha256.
 const assertCommit = assertion('a full commit sha1', isSha1)
 
-// The API's token, where the client has one, is sent as git sends one, by Basic. A redirect is not followed:
-// one for a repository renamed or transferred throws, as getRepo is the call that follows it.
 export async function getCommitTree(headers, options) {
   assertArgs('getCommitTree', options, { repo: assertRepo, sha: assertCommit })
   const { repo, sha } = options

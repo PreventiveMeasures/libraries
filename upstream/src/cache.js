@@ -101,8 +101,7 @@ export async function readCache(dir, key) {
   return path && await readRegularFile(path)
 }
 
-// With `compressed`, the file is decompressed first, to no more than a file
-// read; one that is not gzip, fails its CRC, or runs past that, is a miss.
+// Decompressed to no more than a file read.
 export async function readCacheJSON(dir, key, { compressed = false } = {}) {
   const bytes = await readCache(dir, key)
   try {
@@ -132,15 +131,11 @@ export async function writeCacheJSON(dir, key, value, { compressed = false } = {
   return await writeCache(dir, key, compressed ? await compress(json) : json)
 }
 
-// A call's `cache` option: a store of the caller's, with read and write,
-// to keep what the call caches in place of the cache set; or false, for
-// the cache set to be read and nothing written. `cache` below is that.
+// A call's `cache` option, which `cache` below is: a store of the caller's in place of the cache set, or false,
+// for the cache set to be read and nothing written.
 export const assertCache = assertion('false, or a store with read and write', (value) => value === false || (typeof value?.read === 'function' && typeof value?.write === 'function'))
-// Options of `cache` alone.
 export const assertCacheOptions = (method, options) => assertArgs(method, options, { cache: optional(assertCache) })
 
-// What is kept as `dir` and `name`: in a `cache` store, else in the cache
-// set, as `fromDisk` and `toDisk` read and write it.
 async function read(dir, name, cache, fromDisk) {
   assert.ok(DIRS.has(dir), `Unexpected cache entry: ${dir}`)
   return cache ? await cache.read(dir, name) : await fromDisk()
@@ -154,7 +149,6 @@ async function write(dir, name, value, cache, toDisk) {
   return true
 }
 
-// JSON, as it is in a store, and in the cache set gzipped where `dir` is.
 const jsonFile = (dir, name) => (GZIP_DIRS.has(dir) ? { file: `${name}.json.gz`, compressed: true } : { file: `${name}.json` })
 
 export function readJSON(dir, name, cache) {
@@ -167,8 +161,7 @@ export function writeJSON(dir, name, value, cache) {
   return write(dir, name, value, cache, () => writeCacheJSON(dir, file, value, { compressed }))
 }
 
-// Bytes, in the cache set as `file`. A store may keep what it is given and
-// answer what it keeps, so bytes cross it as a copy each way; what it
+// A store may keep what it is given and answer what it keeps, so bytes cross it as a copy each way; what it
 // answers that is not bytes is none.
 export async function readBytes(dir, name, file, cache) {
   const bytes = await read(dir, name, cache, () => readCache(dir, file))
@@ -178,7 +171,6 @@ export async function readBytes(dir, name, file, cache) {
 
 export const writeBytes = (dir, name, file, bytes, cache) => write(dir, name, cache ? new Uint8Array(bytes) : bytes, cache, () => writeCache(dir, file, bytes))
 
-// A record, kept as readJSON and writeJSON keep it, for `ttl`.
 export async function readRecord(dir, name, cache, ttl = RECORD_TTL_MS) {
   const record = await readJSON(dir, name, cache)
   const age = typeof record?.at === 'number' ? Date.now() - record.at : Number.NaN
@@ -188,14 +180,11 @@ export async function readRecord(dir, name, cache, ttl = RECORD_TTL_MS) {
 
 export const writeRecord = (dir, name, value, cache) => writeJSON(dir, name, { at: Date.now(), name, ...value }, cache)
 
-// Name -> the GitHub repo kept for it (readRecord), for those of `names`
-// that have one.
 export async function readRepos(dir, names, cache) {
   const entries = await pool(names, RECORDS_AT_ONCE, (name) => readRecord(dir, name, cache))
   return new Map(names.flatMap((name, i) => (isRepo(entries[i]?.github) ? [[name, entries[i].github]] : [])))
 }
 
-// An answer into `repos`, and kept (writeRecord) where it found a repo.
 export async function addRepos(dir, repos, answer, cache) {
   for (const [name, github] of answer) repos.set(name, github)
   await pool([...answer].filter(([, github]) => github), RECORDS_AT_ONCE, ([name, github]) => writeRecord(dir, name, { github }, cache))

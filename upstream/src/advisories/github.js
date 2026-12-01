@@ -23,8 +23,7 @@ const isRepoAdvisory = (advisory) => advisory && typeof advisory === 'object' &&
 
 export const assertClient = assertion('a GitHub client from createClient', (value) => typeof value?.listRepoAdvisories === 'function' && typeof value.getRepo === 'function')
 
-// What is kept of a listing. One whose only fault is a description is
-// answered but not kept.
+// One whose only fault is a description is answered but not kept.
 function digest(repo, list) {
   return list.flatMap((advisory) => {
     assert.ok(isRepoAdvisory(advisory), `advisories: malformed advisory from ${repo}`)
@@ -64,8 +63,6 @@ async function listingOf(github, repo) {
   return { repo: moved, list: await github.listRepoAdvisories({ repo: moved }) }
 }
 
-// A repository's listing and the name it has now, one cache entry for every
-// spelling; none for one gone, blocked or redirected elsewhere, and not kept.
 async function listAdvisories(github, repo, cache) {
   const name = repo.toLowerCase()
   const entry = await readRecord(DIR, name, cache, LISTING_TTL_MS)
@@ -79,7 +76,6 @@ async function listAdvisories(github, repo, cache) {
   return { repo: found.repo, advisories }
 }
 
-// A range semver can't read, or none, covers every version.
 export const bySemver = (covers) => (asked, range) => covered(asked, npmRange(range), covers)
 
 function fromRepository(repo, name, advisory, range, versions, details) {
@@ -98,8 +94,6 @@ function fromRepository(repo, name, advisory, range, versions, details) {
   }
 }
 
-// A row per advisory, range and asked name `takes` it for, a range with no
-// end of its own one per line its patched versions end (see patched.js).
 export async function repositoryAdvisories(github, asked, { repoOf, takes = () => true, versionsIn = bySemver(), bound = boundSemverRange, details, cache }) {
   const namesOf = Map.groupBy([...asked.keys()].filter(repoOf), (name) => repoOf(name).toLowerCase())
   const listed = await pool([...namesOf.values()], REPOS_AT_ONCE, async (names) => ({ names, ...(await listAdvisories(github, repoOf(names[0]), cache)) }))
@@ -123,8 +117,7 @@ async function reposOf(asked, known, lookUp, cache) {
   return (name) => known.get(name) ?? found.get(name)
 }
 
-// With `repoAdvisories`, what each package's repository publishes for it,
-// in versions `rows` don't already report under that GHSA.
+// What each package's repository publishes for it, in versions `rows` don't already report under that GHSA.
 export async function withRepositories(rows, asked, { github, repoAdvisories, known, details, cache }, { github: ecosystem, lookUp, versionsIn, bound, nameKey = (name) => name }) {
   if (!repoAdvisories) return rows
   const reported = new Set(rows.flatMap((row) => [row.id, row.ghsa, ...row.aliases].filter(isGhsa).flatMap((id) => row.versions.map((version) => `${row.name} ${id} ${version}`))))

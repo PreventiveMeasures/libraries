@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 import { show } from '../args.js'
 import { NPM_REGISTRY, buildUrl, request } from '../http.js'
 
-// The first of these that is set and not empty.
 const npmToken = () => process.env.PREVENTIVE_MEASURES_NPM_TOKEN || process.env.STASIS_NPM_TOKEN || process.env.NPM_TOKEN
 
 // Private packages are always scoped.

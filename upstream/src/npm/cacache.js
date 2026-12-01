@@ -30,8 +30,6 @@ async function lastEntry(root, key) {
   return entry
 }
 
-// The body npm keeps for `url`, beside what it kept of the response, or
-// null: none kept, one deleted, or content gone or not its sha512.
 export async function readNpmCached(root, url) {
   const entry = await lastEntry(root, `${KEY}${url}`)
   const integrity = typeof entry?.integrity === 'string' ? entry.integrity : ''

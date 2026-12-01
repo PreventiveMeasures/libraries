@@ -31,7 +31,6 @@ const ORIGINS = new Set([NPM_REGISTRY, GITHUB_API, OSV_API, OSV_EXPORTS, CRATES_
 const isSegment = matches(/^(?!\.\.?$)(?:[\w.~@-]|%[\dA-F]{2})+$/u)
 const isQueryKey = matches(/^[a-z_]+(?:\[\])?$/u)
 const isQueryValue = (value) => (typeof value === 'string' && value !== '') || (Number.isSafeInteger(value) && value >= 0)
-// Only a `key[]` repeats, and it always does.
 const isQuery = ([key, value]) => isQueryKey(key) && (key.endsWith('[]') ? Array.isArray(value) && value.length > 0 && value.every(isQueryValue) : isQueryValue(value))
 // A line break in a value would start a header of its own.
 const isHeader = ([name, value]) => /^[A-Za-z][\w-]*$/u.test(name) && matches(/^[ -~]*$/u)(value)
@@ -42,7 +41,6 @@ const LIMITS = {
 }
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
-// `headers` are the response's, where there was one to read them from.
 export class HttpError extends Error {
   constructor(status, message, headers) {
     super(message)
@@ -92,7 +90,6 @@ export async function send(url, { method = 'GET', headers = {}, body, redirect =
   assert.ok(['manual', 'follow'].includes(redirect), `Unexpected redirect mode: ${redirect}`)
   assert.ok(Object.hasOwn(LIMITS, as), `Unexpected response type: ${as}`)
   assert.ok(Object.entries(headers).every(isHeader), 'Unexpected header')
-  // Bytes as they are, under the type `headers` give; anything else as JSON.
   const json = body === undefined ? {} : body instanceof Uint8Array ? { body } : { headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
   return await fetch(url, { method, headers, redirect, signal: AbortSignal.timeout(LIMITS[as].ms), ...json })
 }
@@ -126,8 +123,7 @@ function parse(bytes, url, as) {
   }
 }
 
-// Read as the caller says, not by content type, which proxies drop or
-// rewrite; answered with the response's headers.
+// Read as the caller says, not by content type, which proxies drop or rewrite.
 export async function requestWithHeaders(url, options) {
   const res = await send(url, options)
   if (!res.ok) {
@@ -140,8 +136,7 @@ export async function requestWithHeaders(url, options) {
 
 export const request = async (url, options) => (await requestWithHeaders(url, options)).body
 
-// Whether `url` answers a HEAD with a 2xx. No body is read; a redirect is
-// not followed, and counts as no.
+// A redirect is not followed, and counts as no.
 export async function answersHead(url) {
   const res = await send(url, { method: 'HEAD', as: 'json' })
   await res.body?.cancel()

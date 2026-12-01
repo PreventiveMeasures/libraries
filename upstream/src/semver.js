@@ -3,14 +3,12 @@ import { createRequire } from 'node:module'
 import { basename, dirname, resolve } from 'node:path'
 import requirePeer from './semver-peer.cjs'
 
-// npm's own semver, the one `npm audit` uses, borrowed from the npm next to node rather than a dependency; where
-// there is no npm, as in a bundled serverless function, the `semver` package, an optional peer dependency.
+// npm's own semver, the one `npm audit` uses; a bundled serverless function has no npm to borrow it from.
 
 // Plain releases semver.valid answers unchanged, so it need not be loaded for them: no leading zeros, at most 15
 // digits a part (under Number.MAX_SAFE_INTEGER). Anything else, or a call with options, goes to semver.
 const PLAIN_RELEASE = /^(?:0|[1-9]\d{0,14})\.(?:0|[1-9]\d{0,14})\.(?:0|[1-9]\d{0,14})$/u
 
-// What load() returns if it is semver, or null if it is not or throws.
 function attempt(load) {
   try {
     const lib = load()

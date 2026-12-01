@@ -87,7 +87,6 @@ async function createBranch(headers, options) {
   return await call(headers, repoApi(repo, ['git', 'refs']), { method: 'POST', body: { ref: `refs/heads/${branch}`, sha } })
 }
 
-// A signed commit; the branch must already exist.
 async function createCommit(headers, options) {
   assertArgs('createCommit', options, { repo: assertRepo, branch: assertRef, message: null, additions: null, deletions: null, expectedHeadOid: optional(assertSha) })
   const { repo, branch } = options

@@ -21,7 +21,6 @@ const isPrerelease = (version) => /[A-Za-z]/u.test(version)
 // Gem::Version#partition_segments: numbers and runs of letters.
 const partition = (version) => (version.match(/\d+|[A-Za-z]+/gu) ?? []).map((part) => (/^\d/u.test(part) ? BigInt(part) : part))
 
-// Runs of `.` and `0` as [start, end), in one pass.
 const zeroRuns = (text) => Array.from(text.matchAll(/[.0]+/gu), (m) => [m.index, m.index + m[0].length])
 
 function startIn(text, [from, to], follows) {
@@ -91,8 +90,6 @@ const OPERATORS = {
   '<=': (cmp) => cmp <= 0,
 }
 
-// Undefined where a part isn't a requirement, or the range is over 1,024
-// characters.
 function requirementsOf(text) {
   if (text.length > 1024) return undefined
   const parts = text.split(',').map((part) => REQUIREMENT.exec(part))
@@ -100,8 +97,7 @@ function requirementsOf(text) {
   return parts.map(([, operator = '=', against]) => [operator, against])
 }
 
-// A test of a range, each version read once. A prerelease meets one as any
-// version does: only Gem::Dependency sets them apart.
+// A prerelease meets a range as any version does: only Gem::Dependency sets them apart.
 export function readRange(text) {
   const parts = requirementsOf(text)
   if (parts === undefined) return undefined
@@ -114,14 +110,10 @@ export function readRange(text) {
   }
 }
 
-// Whether a range is lower bounds alone, `!=` among them, each below
-// `version`.
 export const lowerBoundsBelow = (range, version) => requirementsOf(range)?.every(([operator, against]) => operator === '!=' || ((operator === '>=' || operator === '>') && compareVersions(against, version) < 0)) === true
 
-// Of a range lowerBoundsBelow takes, whether a version meets each lower
-// bound, and the `!=` it keeps.
+// Both only of a range lowerBoundsBelow takes.
 export const meetsLowerBounds = (range, version) => requirementsOf(range).every(([operator, against]) => operator === '!=' || OPERATORS[operator](compareVersions(version, against)))
 export const exclusionsOf = (range) => requirementsOf(range).filter(([operator]) => operator === '!=').map((part) => part.join(' '))
 
-// Its numbers before any letters, as Gem::Version reads it.
 export const releaseOf = (version) => numeric(read(version))

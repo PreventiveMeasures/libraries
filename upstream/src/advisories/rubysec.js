@@ -22,8 +22,6 @@ const FILE = /^(?<dir>gems|rubies)\/(?<name>[^/]+)\/(?<id>[\w.-]+)\.yml$/u
 const isFile = (entry) => Array.isArray(entry) && entry.length === 4 && ['gems', 'rubies'].includes(entry[0]) && typeof entry[1] === 'string' && typeof entry[2] === 'string' && isSha(entry[3])
 const isDigest = (value) => value?.v === VERSION && isId(value.id) && isStrings(value.aliases) && isText(value.title) && isStrings(value.unaffected) && isStrings(value.patched)
 
-// Each advisory file's directory, gem or engine, id and blob, from one listing
-// of the repository.
 async function listRepository(github, cache) {
   const kept = await readRecord('rubysec/index', 'gems', cache, LISTING_TTL_MS)
   if (kept?.v === VERSION && isSha(kept.oid) && Array.isArray(kept.files) && kept.files.every(isFile)) return kept
@@ -48,7 +46,6 @@ function listing(github, cache) {
 
 // One value or a list of them, as Array() reads it.
 const list = (value) => (value == null ? [] : [value].flat())
-// `CVE-2024-1` of `2024-1` and of `CVE-2024-1` alike.
 const ids = (prefix, values) => values.filter((value) => value !== '').map((value) => (String(value).startsWith(prefix) ? String(value) : `${prefix}${value}`))
 const score = (value) => (typeof value === 'number' ? value : (/^(?:\d+\.?\d*|\.\d+)$/u.test(value ?? '') ? Number(value) : undefined))
 // bundler-audit's criticality, from a v3 score (or a v4's), else a v2's.
@@ -124,7 +121,6 @@ function toRow(name, advisory, asked, details, versionOf) {
   }
 }
 
-// The listing first, then the files of the asked names under `dir` alone.
 export async function rubysecRows(github, asked, { details, cache }, dir = 'gems', versionOf = (version) => version) {
   const { oid, files } = await listing(github, cache)
   const wanted = files.filter(([under, name]) => under === dir && asked.has(name))

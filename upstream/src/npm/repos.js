@@ -9,13 +9,10 @@ import { getDocument } from './registry.js'
 
 const DIR = 'npm/repos'
 const CONCURRENCY = 8
-// Stamped on each entry, raised when getRepo would answer differently: 2 `repository` before `bugs`; 3 a
-// shorthand's `.git` dropped, URLs read past whitespace, `repository.directory`'s `\` as `/`; 4 a declared root
-// as `''`, none declared left out, not read as the root, and a declared directory's empty and `.` parts dropped.
+// Stamped on each entry, raised when getRepo would answer differently.
 const VERSION = 4
 
-// A slug a lookup gives: getRepo answers no repo ending in `.git`, the
-// suffix it drops (withoutDotGit; `.GIT` it keeps, and so does this).
+// getRepo answers no repo ending in `.git` (withoutDotGit); `.GIT` it keeps, and so does this.
 const isLookedUpRepo = (github) => isRepo(github) && !github.endsWith('.git')
 // A write takes no slug a read would discard: whatever it writes reads back.
 const assertLookedUpRepo = assertion('"owner/name" with no trailing ".git"', isLookedUpRepo)
@@ -30,8 +27,7 @@ export async function getGitHub(name) {
   return link
 }
 
-// An entry under another VERSION, resolved by other rules, is a miss, as is one naming a repo or a directory no
-// lookup gives. One without `directory` is a package whose place in its repo is unknown.
+// One without `directory` is a package whose place in its repo is unknown.
 export async function readPackageRepoCache(name) {
   assertPackageName('readPackageRepoCache', 'name', name)
   const entry = await readRecord(DIR, name)
@@ -54,8 +50,6 @@ export async function resolvePackageRepos(packageNames, options = {}) {
   return new Map(names.flatMap((name, i) => (found[i] ? [[name, found[i]]] : [])))
 }
 
-// Through the cache. Null for a package the registry does not have, or
-// one naming no GitHub repo; any other failure throws.
 async function lookUpPackageRepo(name) {
   const stored = await readPackageRepoCache(name)
   if (stored) return stored

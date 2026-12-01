@@ -11,7 +11,6 @@ export const isId = matches(/^(?=.{1,128}$)[A-Z][\dA-Z]*(?:-[\dA-Za-z]+)+$/u)
 export const isCve = matches(/^CVE-\d{4}-\d{4,}$/u)
 export const isUrl = (text) => /^https?:$/u.test(URL.parse(text)?.protocol)
 
-// The repository's page for a GHSA where `repo` is given, else the database's.
 export function advisoryUrl(ghsa, repo) {
   assert.ok(isGhsa(ghsa) && (repo === undefined || isRepo(repo)), `advisories: no GitHub advisory page for ${show(ghsa)} on ${show(repo)}`)
   return repo === undefined ? `https://github.com/advisories/${ghsa}` : `https://github.com/${repo}/security/advisories/${ghsa}`
@@ -73,9 +72,7 @@ export function metrics({ severity, score, vector, cwe }) {
   }
 }
 
-// Those of `asked` served to anyone (`serves`), which alone OSV is asked of.
-// Only public ones are kept, a month, as `key` spells them: one not public is
-// asked again each time, so one made public is asked of OSV at once.
+// Only public ones are kept: one not public is asked again each time, so one made public is asked of OSV at once.
 export async function publicOnly(asked, cache, { dir, atOnce, serves, key = (name) => name }) {
   const names = [...asked.keys()]
   const kept = await pool(names, atOnce, (name) => readRecord(dir, key(name), cache))

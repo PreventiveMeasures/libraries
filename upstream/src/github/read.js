@@ -56,8 +56,6 @@ async function listUserRepos(headers, options) {
 const REPO_BY_ID = /^https:\/\/api\.github\.com\/repositories\/([1-9]\d{0,14})$/u
 const REDIRECTS = new Set([301, 302, 307, 308])
 
-// With `followRedirect`, GitHub's redirect for a repository renamed or transferred is followed, once, on its API
-// alone, the answer held to the id it names, not the name asked; any other redirect, or a second, is refused.
 async function getRepo(headers, options) {
   assertArgs('getRepo', options, { repo: assertRepo, followRedirect: optional(assertBoolean) })
   const { repo, followRedirect } = options
@@ -124,9 +122,6 @@ const COMPARED = {
 }
 const isCount = (value) => Number.isSafeInteger(value) && value >= 0
 
-// How `head` stands to `base` as GitHub's compare tells it, refused unless its status, counts, merge base and
-// base agree. GitHub answers for a commit of any fork of the repo too: whether one is the repo's own is whether
-// a ref of the repo has it in its history.
 async function compareCommits(headers, options) {
   assertArgs('compareCommits', options, { repo: assertRepo, base: assertRevision, head: assertRevision })
   const { repo, base, head } = options
@@ -141,9 +136,8 @@ async function compareCommits(headers, options) {
   return { status, aheadBy, behindBy, mergeBase }
 }
 
-// GitHub's object for the path first, so a directory, symlink or submodule is refused. Past 1 MB it holds no
-// content (`encoding: none`) and the blob it names is read, which a push to the ref since cannot change. Either
-// way the bytes must hash to that blob.
+// Past 1 MB GitHub's object holds no content (`encoding: none`) and the blob it names is read, which a push to
+// the ref since cannot change.
 async function getRepoFile(headers, options) {
   assertArgs('getRepoFile', options, { repo: assertRepo, path: assertPath, ref: optional(assertRef) })
   const { repo, path, ref } = options
@@ -159,9 +153,8 @@ async function getRepoFile(headers, options) {
   return decode(bytes, url)
 }
 
-// Follows the redirect to codeload.github.com; held to the tree id, which names its content, and cached by it for
-// good. What a tarball cannot show (gitTreeOfTarball) comes from GitHub's listings of the trees, a directory at a
-// time, as a recursive listing of a large tree is cut short.
+// Follows the redirect to codeload.github.com. Trees are listed a directory at a time, as a recursive listing of
+// a large tree is cut short.
 async function treeTarball(method, headers, repo, tree, symlinksAbove) {
   const listings = new Map()
   const list = (sha) => {
@@ -178,9 +171,7 @@ async function commitTree(method, headers, repo, sha) {
   return commit.tree.sha
 }
 
-// A full sha only, so the bytes are that commit's, not wherever a ref points
-// now. Its tree's tarball, not its own, in which `git archive` rewrites the
-// files marked `export-subst`.
+// A full sha only, so the bytes are that commit's, not wherever a ref points now.
 async function getRepoTarball(headers, options) {
   assertArgs('getRepoTarball', options, { repo: assertRepo, sha: assertSha, symlinksAbove: optional(assertLevels) })
   const { repo, sha, symlinksAbove } = options
@@ -220,9 +211,8 @@ async function listRepoDir(headers, options) {
   return await listTree('listRepoDir', headers, options.repo, tree)
 }
 
-// A tree and every tree under it in one listing, or null where GitHub cut it short (past 100,000 entries or 7 MB).
-// Each tree in it has to hash from its entries, so none is left out, changed or added: an entry is filed under the
-// path before its last `/`, a tree's own with a `/` after it, so `/x` or `a//x` is in no tree.
+// An entry is filed under the path before its last `/`, a tree's own with a `/` after it, so `/x` or `a//x` is in
+// no tree.
 async function listTreeDeep(method, headers, repo, tree) {
   const listing = await call(headers, repoApi(repo, ['git', 'trees', tree], { recursive: 1 }))
   if (listing?.truncated === true) return null
@@ -238,9 +228,6 @@ async function listTreeDeep(method, headers, repo, tree) {
   return entries
 }
 
-// Each file in `tree`, at `base` in the repo: from listTreeDeep, or where GitHub cuts that short, from its own
-// listing and each subtree's in turn, as GitHub advises for a large tree. A node_modules, of packages installed,
-// is not the repo's own.
 async function* filesIn(method, headers, repo, tree, base) {
   const deep = await listTreeDeep(method, headers, repo, tree)
   for (const { path, mode, type, sha } of deep ?? await listTree(method, headers, repo, tree)) {
@@ -253,9 +240,6 @@ async function* filesIn(method, headers, repo, tree, base) {
 
 const assertPaths = assertion('an array of paths inside a repository', (value) => Array.isArray(value) && value.every(isRepoPath))
 
-// Every entry of a commit's tree by its path, as listTreeDeep lists it; where GitHub cuts that short, the tree's
-// own listing, then each tree in it the same way, only those `paths` are in if given, `maxTrees` at most. Whether
-// some were left unlisted is `cut`.
 async function listRepoTree(headers, options) {
   assertArgs('listRepoTree', options, { repo: assertRepo, sha: assertSha, paths: optional(assertPaths), maxTrees: optional(assertNumber) })
   const { repo, sha, paths, maxTrees = MAX_TREES } = options
@@ -333,9 +317,6 @@ async function getCollaboratorPermission(headers, options) {
   return body
 }
 
-// The repository's copy is the maintainer's latest text, there from the
-// start; the global database has it only once GitHub has reviewed it, and
-// is the fallback for a repository that is gone, not for one that failed.
 async function getAdvisory(headers, options) {
   assertArgs('getAdvisory', options, { ghsa: assertGhsa, repo: optional(assertRepo) })
   const { ghsa, repo } = options

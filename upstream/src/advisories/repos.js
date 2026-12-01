@@ -14,8 +14,6 @@ import { githubRepoOfUrl } from '../remote.js'
 
 const PACKAGES_AT_ONCE = 8
 
-// Name -> its GitHub repo, or null for none, fetched where not kept; only
-// one found is kept, a month.
 async function cachedRepos(dir, names, fetch, cache) {
   const repos = await readRepos(dir, names, cache)
   await addRepos(dir, repos, await fetchEach(names.filter((name) => !repos.has(name)), fetch), cache)
@@ -45,8 +43,7 @@ async function fetchSoldeerRepo(name) {
   return githubRepoOfUrl(answer.data[0]?.github_url) ?? null
 }
 
-// The podspec's `source` by :git, else :http, else its `homepage`. Trunk's
-// CDN redirects to jsDelivr.
+// Trunk's CDN redirects to jsDelivr.
 async function fetchPodRepo(name, version) {
   const url = buildUrl(COCOAPODS_CDN, specPath(name, version).map(encodeSegment))
   const podspec = await request(url, { as: 'json', redirect: 'follow' }).catch(recover(isNotFound, null))
@@ -95,8 +92,6 @@ async function fetchPypiRepo(name, version) {
   return links.map(([, url]) => repoOfLink(url)).find((repo) => repo !== undefined) ?? null
 }
 
-// From the newest version asked's document, kept for good; null where the
-// registry hasn't that version.
 async function npmRepo(name, version, cache) {
   const json = await getVersionDocument('advisories', name, version, cache)
   return (json && getRepo(json).github) ?? null

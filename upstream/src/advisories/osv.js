@@ -94,8 +94,7 @@ const namesIn = (record, ecosystem) => (Array.isArray(record.affected) ? record.
 const isKept = (value) => value && typeof value === 'object' && typeof value.at === 'number' && value.records && typeof value.records === 'object'
   && Object.values(value.records).every((record) => typeof record?.modified === 'string' && isStrings(record.names))
 
-// Each package name OSV has in `ecosystem`: from its list of records, each
-// record read again only once it is modified.
+// From OSV's list of records, each record read again only once it is modified.
 async function osvNames(ecosystem, cache) {
   const kept = await readJSON('osv/names', ecosystem, cache)
   const records = isKept(kept) ? kept.records : {}
@@ -161,8 +160,7 @@ async function idsOf(queries, what) {
   return ids
 }
 
-// Every record OSV has of each name, for an ecosystem whose versions it
-// can't match: [{ record, names }], withdrawn ones left out.
+// For an ecosystem whose versions OSV can't match.
 export async function packageRecords(osv, names) {
   const byId = new Map()
   for (const [j, ids] of (await idsOf(names.map((name) => ({ package: { name, ecosystem: osv } })), (at) => names[at])).entries()) {
@@ -197,9 +195,9 @@ async function aliasesOnGithub(record, cache) {
   return aliases
 }
 
-// OSV gives a GHSA the ids of every record it joins it with, as GHSA-37ch-88jc-xwx2 (CVE-2026-4867 on GitHub)
-// has GHSA-9wv6-86v2-598j's CVE-2024-45296. Where it names another GHSA, the GHSAs and CVEs GitHub's own record
-// doesn't name are `related`, not aliases; other ids (MAL-, PYSEC-...) stay. As OSV has it where GitHub has none.
+// OSV gives a GHSA the ids of every record it joins it with. Where it names another GHSA, the GHSAs and CVEs
+// GitHub's own record doesn't name are `related`, not aliases; other ids (MAL-, PYSEC-...) stay. As OSV has it
+// where GitHub has none.
 async function apart(record, cache) {
   if (!isGhsa(record.id) || !record.aliases.some((id) => isGhsa(id))) return record
   const own = await aliasesOnGithub(record, cache)
@@ -209,8 +207,6 @@ async function apart(record, cache) {
   return related.length > 0 ? { ...record, aliases: record.aliases.filter((id) => !isRelated(id)), related } : record
 }
 
-// Whether a version is `>=`, `<` or `<=` a bound, as an ecosystem orders
-// them; undefined where it can't read either.
 const MEETS = { '>=': (cmp) => cmp >= 0, '<': (cmp) => cmp < 0, '<=': (cmp) => cmp <= 0 }
 const meetsBy = (isVersion, compare) => (version, operator, bound) => (isVersion(version) && isVersion(bound) ? MEETS[operator](compare(version, bound)) : undefined)
 const semverMeets = meetsBy(isExactVersion, compareSemver)
@@ -259,16 +255,13 @@ const intervalsOf = (entries) => entries.flatMap((entry) => (Array.isArray(entry
 // As GitHub writes a range, `>= 1.0.0, < 1.2.6`; `0` is the first version.
 const written = ({ from, end }) => (end === undefined ? `>= ${from}` : [...(from === '0' ? [] : [`>= ${from}`]), end.join(' ')].join(', '))
 
-// Whether an interval may hold a version: it does where its order can't
-// tell.
+// Where the order can't tell, it may.
 function mayHold(ecosystem, version, { type, from, end }) {
   const meets = type === 'SEMVER' ? semverMeets : ORDERS[ecosystem]
   if (meets === undefined) return true
   return (from === '0' || meets(version, '>=', from) !== false) && (end === undefined || meets(version, ...end) !== false)
 }
 
-// OSV's ranges of a package, those holding one of the versions it reports,
-// else all of them.
 function rangeOf(ecosystem, entries, versions) {
   const intervals = intervalsOf(entries)
   const holding = intervals.filter((interval) => versions.some((version) => mayHold(ecosystem, version, interval)))

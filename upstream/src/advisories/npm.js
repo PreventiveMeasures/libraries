@@ -107,7 +107,6 @@ async function osvOfPublic(asked, options) {
   return told.size > 0 ? await osvRows({ osv: 'npm' }, told, options) : []
 }
 
-// What `npm audit` asks, and with `osv`, OSV's records of public packages.
 export const NPM = {
   github: 'npm',
   lookUp: npmRepos,

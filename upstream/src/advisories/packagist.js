@@ -18,7 +18,6 @@ const isAdvisory = (advisory, name) => advisory && typeof advisory === 'object' 
   && [advisory.cve, advisory.link, advisory.severity].every((value) => value == null || typeof value === 'string')
   && Array.isArray(advisory.sources) && isStrings(advisory.sources.map((source) => source?.remoteId))
 
-// Its one GHSA, from its sources or its link, where it has one.
 function ghsaOf({ sources, link }) {
   const ghsas = new Set([...sources.map((source) => source.remoteId), /\/(GHSA[\w-]+)$/u.exec(link ?? '')?.[1]].filter(isGhsa))
   return ghsas.size === 1 ? [...ghsas][0] : undefined

@@ -25,8 +25,7 @@ function electronGetPaths(url) {
   return [absolute(process.env.electron_config_cache), cacheDirFor('electron')].filter(Boolean).map((root) => join(root, dir, posix.basename(url)))
 }
 
-// As @electron/get downloads it for install.js. The redirect to GitHub's asset
-// host is followed: the bytes are held to `checksum` wherever they come from.
+// As @electron/get downloads it for install.js.
 export async function getElectronZip(version, platform, arch, checksum, options = {}) {
   const method = 'getElectronZip'
   assertElectronVersion(method, 'version', version)
