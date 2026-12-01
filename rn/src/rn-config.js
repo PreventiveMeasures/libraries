@@ -15,17 +15,15 @@ const boolean = [(value) => typeof value === 'boolean', 'true or false']
 const listOf = (valid) => (value) => Array.isArray(value) && value.every(valid)
 // As Metro lists extensions: no leading dot, no directory.
 const extensions = [listOf((value) => typeof value === 'string' && /^[^./\\][^/\\]*$/u.test(value)), 'a list of extensions, each without its dot ("riv")']
-// A scale as Metro's assetResolutions has it (the 0.75 of `@0.75x`), as a string or a number.
+// A scale as Metro's assetResolutions has it (the 0.75 of `@0.75x`).
 const isScale = (value) => (typeof value === 'number' && Number.isFinite(value) && value > 0) || (typeof value === 'string' && /^\d+(?:\.\d+)?$/u.test(value) && Number(value) > 0)
 const nonEmpty = (what) => [(value) => typeof value === 'string' && value !== '', what]
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const switches = [(value) => isObject(value) && Object.entries(value).every(([name, on]) => name !== '' && typeof on === 'boolean'), 'an object of Babel plugins, each true (run it on every file) or false (never)']
 const globs = [listOf((value) => typeof value === 'string' && isPathGlob(value)), 'a list of globs of paths from the project root, each a directory\'s files too ("src", "src/**/*.js", "node_modules")']
 const packages = [listOf((value) => typeof value === 'string' && /^(?:@[^/]+\/[^/]+|[^@/.][^/]*)$/u.test(value) && globRegExp(value) !== null), 'a list of globs of packages\' names ("react-native", "@react-native/*")']
-// What `development` and `production` may set; the first three in place of the top level's (OVERRIDDEN).
 const MODE = { babel: switches, esm: boolean, inlineRequires: boolean, allowedPaths: globs, disallowedPaths: globs, allowedModules: packages, disallowedModules: packages }
 const OVERRIDDEN = ['babel', 'esm', 'inlineRequires']
-// Each option's [validator, description]; a section is an object of its own options.
 const OPTIONS = {
   metroConfig: [(value) => typeof value === 'boolean' || (typeof value === 'string' && value !== ''), 'true, false or the path of a Metro config'],
   assetExts: extensions,
@@ -56,7 +54,6 @@ const OPTIONS = {
 }
 const MODES = ['development', 'production']
 
-// The first error of `values` as `options`, each named after `prefix`; or null.
 const errorIn = (options, values, prefix) => Object.entries(values).map(([key, value]) => errorOf(options, key, value, `${prefix}${key}`)).find((error) => error !== null) ?? null
 
 function errorOf(options, key, value, name) {
@@ -85,32 +82,28 @@ export function readRnConfig(projectRoot, fail) {
   return config
 }
 
-// The config of a dev build (or a release build): its section's options, else the top level's.
 export function inMode(config, dev) {
   const { development, production, ...rest } = config
   return { ...rest, ...(dev ? development : production) }
 }
 
-// The Babel plugins a dev build (or a release build) switches, as [[name, on]] in order.
 export const babelSwitchesOf = (config, dev) => Object.entries(inMode(config, dev).babel ?? {})
 
-// metroOptions()'s `file`: --metro-config, else metroConfig (true is null: the one Metro finds).
+// metroOptions()'s `file`; null is the one Metro finds.
 export const metroConfigOf = (flag, { metroConfig = true }) => flag ?? (metroConfig === true ? null : metroConfig)
 
 const LISTS = ['assetExts', 'sourceExts', 'assetResolutions']
-// metroOptions()'s list, Metro's default where it has none (no config loaded).
+// Metro's default where no config was loaded.
 const listIn = (metro, key) => (key === 'assetExts' ? metro.assetExts : metro.resolver[key]) ?? defaults[key]
-// `base`, then each of `more` it lacks, once.
 export const added = (base, more) => [...base, ...new Set(more).difference(new Set(base))]
-// Whether two lists build alike: sourceExts in order, as imports try them so; the rest as sets.
+// sourceExts in order, as imports try them so; the rest as sets.
 function alike(key, a, b) {
   const [ours, theirs] = [a, b].map((list) => new Set(list.map(String)))
   return key === 'sourceExts' ? isDeepStrictEqual([...ours], [...theirs]) : ours.symmetricDifference(theirs).size === 0
 }
 const shown = (list) => (list.length > 5 ? `${list.slice(0, 5).join(', ')} and ${list.length - 5} more` : list.join(', '))
 
-// The error if the Metro config sets the list `key` unlike every default, with or without rn.config.json's
-// `additions`, or null. This lets asset-exts.js trust rn.config.json without reading the Metro config.
+// So that asset-exts.js can trust rn.config.json without reading the Metro config.
 function conflictOf(metro, key, additions) {
   const current = listIn(metro, key).map(String)
   if (metro.defaultLists.some((base) => alike(key, current, base[key]) || alike(key, current, added(base[key], additions)))) return null
@@ -121,7 +114,6 @@ function conflictOf(metro, key, additions) {
   return `${RN_CONFIG}: ${key} is Metro's defaults${additions.length === 0 ? '' : ` and ${shown(additions)}`}, and ${metro.file}'s resolver.${key} ${how}: set it in one of them, or alike in both`
 }
 
-// metroOptions()'s `metro` with the config's list additions and maxWorkers; `metro` itself if it has none.
 export function extendedMetro(metro, config, fail) {
   const [assetExts, sourceExts, assetResolutions] = LISTS.map((key) => {
     const additions = (config[key] ?? []).map(String)
@@ -137,8 +129,6 @@ export function extendedMetro(metro, config, fail) {
   return { ...metro, assetExts, resolver: { ...metro.resolver, sourceExts, assetResolutions }, maxWorkers: config.maxWorkers ?? metro.maxWorkers }
 }
 
-// A boolean option: --flagName if given, else the config's `name` (in the section for `dev`, if given
-// and set there), else `unset`. `by` names its source for errors.
 export function flagOf(flag, config, name, dev, { flagName = name, unset = false } = {}) {
   if (flag !== undefined) return { on: flag, by: `--${flag ? '' : 'no-'}${flagName}`, flag: true }
   const mode = dev ? 'development' : 'production'
@@ -146,12 +136,9 @@ export function flagOf(flag, config, name, dev, { flagName = name, unset = false
   return { on: config[name] ?? unset, by: `${RN_CONFIG}'s ${name}`, flag: false }
 }
 
-// Its `on` is null where neither the flag nor the config sets them.
 export const inlineRequiresOf = (flag, config, dev) => flagOf(flag, config, 'inlineRequires', dev, { flagName: 'inline-requires', unset: null })
 
-// metroOptions()'s `metro` with inline requires as `wanted(dev)` (inlineRequiresOf()'s) sets them,
-// else as the Metro config does. Its transformRefusal() refuses them without metro-transform-plugins,
-// against the Metro config's own getTransformOptions, or with `esm(dev)` (flagOf()'s) on.
+// `wanted(dev)` is inlineRequiresOf()'s; `esm(dev)`, flagOf()'s.
 export function withInlineRequires(metro, wanted, esm = () => ({ on: false })) {
   const inlined = (entryPath, target) => {
     const { on } = wanted(target.dev)

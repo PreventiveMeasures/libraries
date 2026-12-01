@@ -1,5 +1,5 @@
-// Bundles with esbuild over the module graph Metro resolves, in the layout of Metro's serializer
-// (serializer.js): the prelude, the polyfills, the modules run before the entry, then the entry.
+// In the layout of Metro's serializer: the prelude, the polyfills, the modules run before the entry, then
+// the entry.
 
 import { dirname, relative, resolve } from 'node:path'
 
@@ -29,7 +29,6 @@ const LOWERED = Object.fromEntries(
 )
 // Babel's output of a TS file is JS, which esbuild still loads as TS: keep each import, define fields.
 export const TS_AS_JS = { compilerOptions: { verbatimModuleSyntax: true, useDefineForClassFields: true } }
-// Fails on bytes that aren't UTF-8 instead of decoding them to U+FFFD.
 const decoder = new TextDecoder('utf-8', { fatal: true })
 // eslint-disable-next-line require-unicode-regexp -- esbuild's filters are Go regexps, which take no `u`
 export const ANY = /.*/
@@ -54,11 +53,9 @@ const BABEL_LOWERS = {
   'transform-async-generator-functions': { 'async-generator': false, 'for-await': false },
 }
 
-// esbuild's `supported`: LOWERED, and what the entry's Babel config lowers (loweredOf()).
 export const supportedOf = (babel, lowered) => (babel === null ? {} : { ...LOWERED, ...lowered })
 
-// The options of bundle() and rn-serve's bundlers, with defaults. `esm` becomes false or the Set of files left
-// CommonJS (`commonJs`, kept across builds).
+// `esm` becomes false or the Set of files left CommonJS (`commonJs`, kept across builds).
 export function withDefaults(options) {
   const given = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined))
   return {
@@ -68,13 +65,12 @@ export function withDefaults(options) {
     babel: null,
     babelPlugins: null,
     keepPlugins: false,
-    // (file, specifier) => the specifier an alias rewrites it to, or null.
     aliases: null,
     // Metro's assetRegistryPath and getModulesRunBeforeMainModule (react-native's where null), and getPolyfills'.
     assetRegistryPath: null,
     runBeforeMain: null,
     polyfills: [],
-    // Metro's resolver options, and its blockList: RegExps of files Metro doesn't see.
+    // blockList: RegExps of files Metro doesn't see.
     assetExts: defaults.assetExts,
     resolver: {},
     blockList: null,
@@ -88,7 +84,7 @@ export function withDefaults(options) {
     store: null,
     kept: null,
     checkImports: false,
-    // (path) => the errors of rn.config.json's restrictions of a file the build takes (restrictions.js), or null.
+    // restrictions.js's restrictionsOf().
     restrict: null,
     ...given,
     esm: given.esm === true ? (given.commonJs ?? new Set()) : false,
@@ -110,8 +106,8 @@ export async function bundle(options) {
   })
 }
 
-// Builds until esbuild links. With `esm`, a file it finds no matching export in is left CommonJS
-// (the import undefined, as in Metro), with a warning, and the build is made again.
+// With `esm`, a file esbuild finds no matching export in is left CommonJS, as in Metro, and the build is made
+// again.
 const FILE = new Set(['', 'file'])
 export async function linking({ esm, cache, projectRoot }, build) {
   const warnings = []
@@ -147,7 +143,7 @@ const realSources = (file) => {
   return { path: file.path, text, contents: encoder.encode(text) }
 }
 
-// loweredAt() of the entry, kept in `store` if given to spare a later run loading the config.
+// Kept in `store` to spare a later run loading the config.
 export async function loweredOf({ babel, babelPlugins, host = diskHost, projectRoot, entry, store }) {
   if (babel === null) return {}
   const path = host.realpath(resolve(projectRoot, entry))
@@ -155,7 +151,6 @@ export async function loweredOf({ babel, babelPlugins, host = diskHost, projectR
   return await (store === null ? lowered() : store.keep('lowered', path, lowered))
 }
 
-// esbuild's `supported` for what the Babel config of `path` lowers (BABEL_LOWERS).
 export async function loweredAt(babelPlugins, path) {
   const plugins = (await babelPlugins?.(path)) ?? new Map()
   return Object.assign({}, ...Object.entries(BABEL_LOWERS).flatMap(([key, features]) => (plugins.has(key) ? [features] : [])))
@@ -184,8 +179,8 @@ export function buildOptions({ entry, outfile, projectRoot, define, minify, babe
   }
 }
 
-// The esbuild plugin resolving imports as Metro does, loading only what Metro resolves. Each build makes its
-// state as it starts, except the first if given; graph.onProgress(loaded, resolved) reports progress.
+// Each build makes its state as it starts, but the first if given. graph.onProgress(loaded, resolved) reports
+// progress.
 export function metroGraph(run, first = null) {
   const { host, projectRoot, entry, polyfills } = run
   let next = first
@@ -195,7 +190,6 @@ export function metroGraph(run, first = null) {
   // on load, to fail as the host does.
   let resolved = new Map()
   let loaded = 0
-  // ES modules' imports and exports, for checkImports.
   let esModules = new Map()
   const file = (path) => {
     if (!resolved.has(path)) resolved.set(path, run.kept?.(path) === undefined ? host.readFileAsync?.(path).catch(() => null) : null)
@@ -272,8 +266,7 @@ export function metroGraph(run, first = null) {
   return graph
 }
 
-// With checkImports, warnings of imports of names not exported, unless esbuild links the modules and
-// reports them itself.
+// Where esbuild links the modules, it reports them itself.
 export function importWarnings({ checkImports, projectRoot, host }, modules, graph, linked) {
   if (!checkImports || linked) return []
   const source = (path) => {
@@ -290,21 +283,19 @@ export function importWarnings({ checkImports, projectRoot, host }, modules, gra
 // bundle doesn't depend on where the project is.
 const named = (projectRoot, path, namespace) => ({ path: posixRelative(projectRoot, path), namespace })
 
-// onResolve's result for resolvedModule()'s module. Where Metro resolves nothing, esbuild fails to as well:
-// an error, unless the import is in a try block, an optional dependency as in Metro.
+// Where Metro resolves nothing, esbuild fails to as well: an error, unless the import is in a try block, an
+// optional dependency as in Metro.
 export function resolvedAs(projectRoot, found, file) {
   if (found === null) return undefined
   if (found.kind === 'empty') return { path: 'empty', namespace: EMPTY }
   return found.kind === 'asset' ? named(projectRoot, found.key, ASSET) : file(found.key)
 }
 
-// as(), or the errors where rn.config.json's restrictions forbid any of the module's files.
 function taken(state, found, as) {
   const errors = state.forbidden(found)
   return errors.length === 0 ? as() : { errors: errors.map((text) => ({ text })) }
 }
 
-// The onLoad of a file esbuild resolved where Metro resolves nothing (resolvedAs() left it to esbuild).
 export const notResolved = (projectRoot, path) => ({ errors: [{ text: `esbuild resolved ${relative(projectRoot, path)} where Metro resolves nothing` }] })
 
 export function assetLoaded(projectRoot, path, assetSource) {
@@ -312,8 +303,6 @@ export function assetLoaded(projectRoot, path, assetSource) {
   return { contents: assetSource(asset), loader: 'js', resolveDir: dirname(asset) }
 }
 
-// loadFile() through options.cache while the contents are the same, then options.store, which keeps the
-// result unless it failed or is `uncacheable`. A file that isn't UTF-8 fails to load.
 export async function loadCached(options, path, bytes) {
   const contents = utf8(bytes)
   if (contents === null) return { errors: [{ text: 'Not UTF-8: the file has bytes UTF-8 has no character of', location: { file: posixRelative(options.projectRoot, path) } }] }

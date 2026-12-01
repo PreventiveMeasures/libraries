@@ -84,7 +84,6 @@ function svgViewBox(value = '') {
   return values.length === 4 && values.every(Number.isFinite) && values[2] > 0 && values[3] > 0 ? { width: values[2], height: values[3] } : null
 }
 
-// By the root tag's width and height, else its viewBox: scaled to the one given, else as it is.
 function parseSvg(content) {
   const header = content.toString('utf8', 0, 64 * 1024)
   const start = header.search(/<svg[\s>]/u)
@@ -126,7 +125,6 @@ function parseTiff(content) {
   return size.width !== undefined && size.height !== undefined ? size : null
 }
 
-// The first VP8X, VP8L or VP8 chunk's.
 function parseWebp(content) {
   if (content.length < 20 || ascii(content, 0, 4) !== 'RIFF' || ascii(content, 8, 12) !== 'WEBP') return null
   let offset = 12
@@ -160,8 +158,7 @@ const tryParse = (parser, content) => {
   }
 }
 
-// Metro's getAssetSize: null for a type that is no image's, else by the type's parser, then by
-// the first other that reads the bytes.
+// Metro's getAssetSize.
 export function imageSize(type, bytes, filePath) {
   if (!PARSERS.has(type)) return null
   if (bytes.length === 0) throw new Error(`Image asset \`${filePath}\` cannot be an empty file.`)

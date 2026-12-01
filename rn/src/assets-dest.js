@@ -8,7 +8,6 @@ const DENSITIES = new Map([['0.75', 'ldpi'], ['1', 'mdpi'], ['1.5', 'hdpi'], ['2
 const DRAWABLE_TYPES = new Set(['gif', 'heic', 'heif', 'jpeg', 'jpg', 'ktx', 'png', 'webp', 'xml'])
 const CATALOG_TYPES = new Set(['png', 'jpg', 'jpeg'])
 
-// The indices of the scales iOS takes: 1x to 3x, else the first above, else the largest.
 function iosScales(scales) {
   const kept = [...scales.keys()].filter((index) => [1, 2, 3].includes(scales[index]))
   if (kept.length > 0 || scales.length === 0) return kept
@@ -43,8 +42,8 @@ export function assetDestPath(asset, scale, platform) {
   return join(asset.httpServerLocation.slice(1).replaceAll('../', '_'), scaledName(asset.name, scale, asset.type))
 }
 
-// Each file to copy, plus Android's raw/keep.xml; a file reached twice goes where it last goes.
-// Scales are kept by value, so each file of a kept scale is copied.
+// A file reached twice goes where it last goes. Scales are kept by value, so each file of a kept scale is
+// copied.
 export function assetsDestFiles(assets, platform) {
   const copies = new Map()
   for (const asset of assets) {
@@ -61,8 +60,6 @@ export function assetsDestFiles(assets, platform) {
   return files
 }
 
-// iOS's png and jpg assets as image sets of an asset catalog, named as on Android, with each
-// set's Contents.json; `rest` are the other assets, for --assets-dest.
 export function assetCatalogFiles(assets) {
   const inCatalog = (asset) => CATALOG_TYPES.has(asset.type)
   const files = assets.filter(inCatalog).flatMap((asset) => {

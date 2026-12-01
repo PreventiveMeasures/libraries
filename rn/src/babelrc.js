@@ -1,10 +1,8 @@
-// Babel's .babelrc lookup for one build, reading each directory once.
-
 import { readFileSync, readdirSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 
-// -> (filename) => whether the lookup finds a .babelrc*, .babelignore or package.json Babel takes, up to the
-// file's package root. Where it finds none, babelrc: false loads the same options.
+// Babel's .babelrc lookup, up to the file's package root. Where it finds nothing, babelrc: false loads the
+// same options.
 export function babelrcFinder() {
   const known = new Map()
   const finds = (directory) => {

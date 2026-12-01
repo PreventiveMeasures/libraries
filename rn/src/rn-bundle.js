@@ -1,7 +1,3 @@
-// rn-bundle (usage in bin/rn-bundle.js): resolves to its exit code, 1 for a usage error, a failed
-// build or --self-test differences. It stops the Babel workers it made; NODE_ENV and BABEL_ENV are the
-// build's while it runs (buildEnvOf()'s), then as they were.
-
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -39,7 +35,6 @@ const OPTIONS = {
   'babel-aliases': { type: 'string' },
 }
 
-// A usage error or failed build, reported as `rn-bundle: <message>`.
 class Failed extends Error {}
 
 const fail = (message) => {
@@ -60,7 +55,6 @@ function argsOf(argv) {
 }
 
 export async function rnBundle(argv, { cwd = process.cwd(), stderr = process.stderr } = {}) {
-  // Each Babel target's close() for its workers.
   const closing = []
   const before = { NODE_ENV: process.env.NODE_ENV, BABEL_ENV: process.env.BABEL_ENV }
   try {
@@ -128,7 +122,7 @@ async function run(args, { cwd, stderr, closing }) {
     projectRoot: cwd,
     stripFlow: timedBefore(babel?.profile ?? null, 'flow-remove-types', flowStripper(project, babel !== null)),
     ...babel,
-    // Imports are checked with esm, and with inline requires (never both: transformRefusal).
+    // Never both (transformRefusal).
     esm: esm.on,
     checkImports: esm.on || inlineRequires !== null,
     restrict: restrictionsOf(rnConfig, cwd, dev),
@@ -144,7 +138,6 @@ async function run(args, { cwd, stderr, closing }) {
     polyfills: metro.polyfills(platform),
     aliases: args['babel-aliases'] === undefined ? null : babelAliases(cwd, args['babel-aliases'], fail),
   }
-  // Each module as this build loaded it, for --self-test to compare.
   const ours = args['self-test'] ? new Map() : null
   const result = await built(stderr, { ...options, cache: ours })
   // Its workers stopped once it's built: V8 keeps their heaps' pages for the process's other isolates,
@@ -160,7 +153,6 @@ async function run(args, { cwd, stderr, closing }) {
   return reported(await differences(esbuild, ours, theirs), ours.size, cwd, stderr)
 }
 
-// bundle()'s result; esbuild's errors written out, and failed on.
 async function built(stderr, options) {
   try {
     return await bundle(options)
@@ -207,7 +199,6 @@ function writeOutputs(cwd, args, result) {
   if (args['assets-dest'] !== undefined) copy(resolve(cwd, args['assets-dest']), assetsDestFiles(assets, args.platform))
 }
 
-// Reports --self-test's differences among `size` modules; 1 if any.
 function reported(found, size, cwd, stderr) {
   if (found.length === 0) {
     stderr.write(`rn-bundle: --self-test: each of ${size} modules is as Babel makes it with each of the config's plugins\n`)

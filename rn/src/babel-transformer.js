@@ -1,6 +1,3 @@
-// Transforms a file with the project's @babel/core and config, in one of babelWorkers()'s
-// workers or on the main thread.
-
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 
@@ -13,8 +10,6 @@ const COMMONJS = 'transform-modules-commonjs'
 const BLOCK_SCOPING = 'transform-block-scoping'
 const LET = /\b(?:let|const)\b/u
 
-// -> { transform, fingerprint }: transform({ source, filename, without }) gives { code, imports, module?,
-// uncacheable?, spent? } or { error, loc? }. The options are Babel's plus cli.js's projectBabel() ones.
 export function transformerOf({ corePath, options, profile, fingerprintOf = null }) {
   const { ownPlugins = [], keepPlugins = false, inlineRequires = null, fingerprinter: _fingerprinter, oneBuild = false, switches = [], processEnv: _processEnv, ...given } = options
   const core = createRequire(corePath)(corePath)
@@ -32,7 +27,6 @@ export function transformerOf({ corePath, options, profile, fingerprintOf = null
     if (!syntaxes.has(plugin)) syntaxes.set(plugin, plugin.manipulateOptions === undefined ? null : loadPlugin(() => ({ name: `${plugin.key}:syntax`, manipulateOptions: plugin.manipulateOptions })))
     return syntaxes.get(plugin)
   }
-  // Within one build, Babel's .babelrc lookup is skipped where it would find nothing.
   const finds = oneBuild && given.babelrc !== false ? babelrcFinder() : null
   // Babel caches plugin descriptors by the input array: keep these lists across files, while still
   // loading each file's config. Only the project's own files get Fast Refresh's plugins.
@@ -44,8 +38,6 @@ export function transformerOf({ corePath, options, profile, fingerprintOf = null
   const gate = keepPlugins ? () => {} : resolverGate(core, cwd, () => profiler?.skip())
   const quiet = keepPlugins ? () => false : workletsGate({ cwd, envName: given.envName })
   const listOf = lister()
-  // The config's plugins, less those switched off and, unless switched on, those in `without` or quiet;
-  // then those switched on that the config lacks, in order.
   const run = (source, filename, without) => {
     const switched = switchedOf()
     if (switched.errors.length > 0) throw new Error(switched.errors[0])
@@ -114,9 +106,8 @@ export function memoizeHelpers(core) {
 }
 const MEMOIZED = new WeakSet()
 
-// Records in a file's metadata its import and export-from specifiers (not type-only ones), as Metro's
-// importLocationsPlugin does, for bundle.js to resolve as ESM imports; whether an ES module uses
-// `module` or `exports` unbound, which esbuild won't bind; and its esModuleOf() record.
+// As Metro's importLocationsPlugin, for bundle.js to resolve as ESM imports; and whether an ES module uses
+// `module` or `exports` unbound, which esbuild won't bind.
 const IMPORTS = {
   name: 'rn-bundle-imports',
   visitor: {
@@ -144,7 +135,6 @@ export function gatedInlining(plugin) {
     const calls = new Set(['require', ...(options.inlineableCalls ?? [])])
     const ignored = new Set(options.ignoredRequires ?? [])
     const isResolve = (callee) => callee.type === 'MemberExpression' && callee.object.type === 'Identifier' && calls.has(callee.object.name) && callee.property.type === 'Identifier' && callee.property.name === 'resolve'
-    // The string module name of require(name) or require(require.resolve(name)), else null.
     const moduleOf = (node) => {
       if (node?.type !== 'CallExpression' || node.callee.type !== 'Identifier' || !calls.has(node.callee.name)) return null
       const [first] = node.arguments
@@ -166,8 +156,7 @@ export function gatedInlining(plugin) {
   }
 }
 
-// Times, in the file being transformed, each plugin's visitors and hooks by key (each call net of the
-// plugin calls it makes), and Babel's own work outside plugins by babel-worker.js's OWN names.
+// Each call net of the plugin calls it makes; Babel's own work by babel-worker.js's OWN names.
 function profilerOf(corePath) {
   // By key: [calls, own ms, whether it worked in the file (a visitor, parser or printer ran)].
   let plugins = new Map()
@@ -179,7 +168,6 @@ function profilerOf(corePath) {
   // The time of finished nested calls, and how deep in timed calls we are.
   let inner = 0
   let depth = 0
-  // fn's call, then count(its time net of the timed calls it made).
   const measure = (fn, self, args, count) => {
     const start = performance.now()
     const before = inner
@@ -222,7 +210,6 @@ function profilerOf(corePath) {
       return performance.now()
     },
     time: (name, start) => add(own, name, performance.now() - start),
-    // The options transformSync takes, with each plugin timed, inside the config's own visitor wrapper if any.
     timing: (options) => {
       for (const plugin of options.plugins) {
         plugins.set(plugin.key, [0, 0, false])
@@ -246,7 +233,6 @@ function profilerOf(corePath) {
 function resolverGate(core, cwd, skip) {
   const t = core.types
   const gated = new WeakSet()
-  // The resolvePath of the project's module-resolver, if the plugin's Program visitor is that module's.
   const resolvePathOf = (enter) => {
     try {
       const resolver = createRequire(join(cwd, 'package.json'))('babel-plugin-module-resolver')
@@ -259,7 +245,6 @@ function resolverGate(core, cwd, skip) {
   }
   // As module-resolver's matchesPattern.
   const transforms = ({ callee }, patterns) => t.isImport(callee) || patterns.some((pattern) => (t.isMemberExpression(callee) ? t.matchesPattern(callee, pattern) : t.isIdentifier(callee) && !pattern.includes('.') && callee.name === pattern))
-  // The [node, container, key] sites whose string module-resolver maps; null where no string names an alias.
   const sitesOf = (node, { alias, transformFunctions }) => {
     let named = false
     const sites = []

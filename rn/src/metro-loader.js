@@ -1,6 +1,4 @@
-// Metro's resolution and transforms for another tool's esbuild build (a test runner's): metroGraph()'s
-// onResolve and onLoad, without its graph, polyfills or prelude. It reads no rn.config.json, whose
-// restrictions are for the app's bundles, not tests and what they import.
+// metroGraph()'s onResolve and onLoad, without its graph, polyfills or prelude.
 
 import { isAbsolute, join, resolve } from 'node:path'
 
@@ -31,9 +29,6 @@ export function createMetroLoader(options) {
   if (aliases !== null && typeof aliases !== 'function') refuse("aliases is babel-aliases.js's createAliases() of the aliases")
   if (assetSource !== null && typeof assetSource !== 'function') refuse("assetSource is a function of an asset's path to its module's source")
   const project = peers(projectRoot, fail)
-  // As in rn-bundle, NODE_ENV and BABEL_ENV the build's for the Babel config and its plugins, without
-  // setting this process's. Babel's config is taken not to change while the loader lives: a .babelrc made
-  // later isn't seen.
   const define = defines(dev, [], fail)
   const shellBabelEnv = process.env.BABEL_ENV
   const envFor = (forDev) => buildEnvOf(forDev, defines(forDev, [], fail), shellBabelEnv)
@@ -42,12 +37,10 @@ export function createMetroLoader(options) {
     target.babel.close()
     fail("aliases map the imports where no Babel runs: the project's Babel config has its aliases")
   }
-  // Loaded files and resolutions are cached across the builds the loader serves.
   const run = withDefaults({ projectRoot, esbuild, stripFlow: flowStripper(project, target !== null), babel: target?.babel, babelPlugins: target?.babelPlugins, sourcemap, cache: new Map() })
   const resolveModule = createMetroResolver({ ...resolver, host: diskHost, dev })
   const resolution = importResolution(resolveModule, { platform, aliases })
   const assetOf = assetSource ?? metroAssets(resolveModule, projectRoot, platform)
-  // As in metroGraph(), load() takes only files Metro resolved.
   const resolved = new Set()
   const file = (path) => {
     resolved.add(path)
@@ -58,7 +51,6 @@ export function createMetroLoader(options) {
     define,
     tsconfigRaw: target === null ? undefined : TS_AS_JS,
     supported: () => (supported ??= loweredAt(run.babelPlugins, join(projectRoot, 'index.js')).then((lowered) => supportedOf(run.babel, lowered))),
-    // An import from another namespace (stdin's) resolves as from a file in resolveDir.
     resolve({ path, importer, namespace, resolveDir, kind, pluginData }) {
       const dir = resolveDir || projectRoot
       if (kind === 'entry-point') {

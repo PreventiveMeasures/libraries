@@ -1,6 +1,3 @@
-// An ES module's named imports and exports, read from Babel's AST without types, for esm-imports.js to
-// check each import against what its module exports.
-
 const TYPE_KINDS = new Set(['type', 'typeof'])
 const nameOf = (node) => (node.type === 'StringLiteral' ? node.value : node.name)
 const boundBy = (node) => {
@@ -18,8 +15,7 @@ function declaredBy(declaration) {
   return VALUE_DECLARATIONS.has(declaration.type) && !declaration.declare && declaration.id?.type === 'Identifier' ? [declaration.id.name] : []
 }
 
-// -> { imports: [{ specifier, names }], exports, stars } (`stars`: the modules of `export *`), or null for a
-// script or a file with no value import or export. A namespace import names nothing.
+// From Babel's AST. A namespace import names nothing.
 export function esModuleOf(program) {
   if (program.sourceType === 'script') return null
   const imports = []

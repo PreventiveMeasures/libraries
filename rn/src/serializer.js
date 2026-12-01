@@ -1,5 +1,3 @@
-// What Metro's serializer puts around a React Native app's modules, as @react-native/metro-config sets it
-// up: the prelude, the polyfills, the modules run before the entry, then the entry.
 // Ported from Metro 0.87's getPreludeCode and getAppendScripts (MIT, Copyright (c) Meta Platforms, Inc. and affiliates).
 
 import { jsval } from './jsval.js'
@@ -13,8 +11,7 @@ export const GLOBAL = "typeof globalThis !== 'undefined' ? globalThis : typeof g
 // Metro's getPreludeCode, with only the globals metro-runtime's require reads.
 export const prelude = (dev, nodeEnv) => `var __BUNDLE_START_TIME__=globalThis.nativePerformanceNow?nativePerformanceNow():Date.now(),__DEV__=${dev},process=globalThis.process||{},__METRO_GLOBAL_PREFIX__='';process.env=process.env||{};process.env.NODE_ENV=process.env.NODE_ENV||${jsval(nodeEnv)};`
 
-// The setup module and asset registry of the react-native the entry resolves. Without react-native, the
-// old registry path, for the resulting error to name.
+// Without react-native, the old registry path, for the resulting error to name.
 export function reactNativeOf(resolveModule, host, entryPath, platform) {
   let entry
   try {

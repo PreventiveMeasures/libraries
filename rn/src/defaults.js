@@ -1,5 +1,4 @@
-// React Native's Metro config defaults (metro-config 0.87 under @react-native/metro-config 0.88),
-// and the disk as the default host.
+// React Native's Metro config defaults (metro-config 0.87 under @react-native/metro-config 0.88).
 
 import { readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'

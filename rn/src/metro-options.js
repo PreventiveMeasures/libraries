@@ -1,5 +1,4 @@
-// Loads a project's Metro config as Metro does (its metro-config's loadConfig) into rn-bundle's and
-// rn-serve's options. An option they can't honor is an error unless it is a default (Metro's or
+// An option rn-bundle or rn-serve can't honor is an error unless it is a default (Metro's or
 // @react-native/metro-config's) or doesn't affect the build.
 
 import { existsSync, realpathSync } from 'node:fs'
@@ -10,7 +9,6 @@ import { locateThrough, tryResolve } from './cli.js'
 import { defaults } from './defaults.js'
 
 const under = (section, keys) => keys.map((key) => `${section}.${key}`)
-// Options never refused, whatever their values.
 const ACCEPTED = new Set([
   // Those rn-bundle and rn-serve honor; getTransformOptions by what it gives (transformRefusal).
   'maxWorkers',
@@ -22,25 +20,21 @@ const ACCEPTED = new Set([
   ...under('resolver', ['platforms', 'useWatchman', 'requireCycleIgnorePatterns', 'unstable_incrementalResolution']),
   ...under('transformer', ['optimizationSizeLimit', 'unstable_workerThreads', 'unstable_compactOutput', 'hermesParser']),
 ])
-// Also never refused: the watcher's options; the dev server's when only bundling; when serving,
-// its port (taken), client logs and hotkeys.
 const SERVED = new Set(['server.port', 'server.forwardClientLogs', 'server.useGlobalHotkey'])
 const accepted = (path, serving) => ACCEPTED.has(path) || path.startsWith('watcher.') || (serving ? SERVED.has(path) : path.startsWith('server.') || path.startsWith('symbolicator.'))
 // Refused only of a minified bundle.
 const MINIFIER = new Set(['transformer.minifierPath', 'transformer.minifierConfig'])
 const SECTIONS = new Set(['resolver', 'serializer', 'server', 'symbolicator', 'transformer', 'watcher'])
-// Explanations for options whose names don't say what they do.
 const WHY = new Map([
   ['transformer.babelTransformerPath', "a Babel transformer of its own, not the project's Babel config as @react-native/metro-babel-transformer runs it"],
   ['transformer.unstable_allowRequireContext', 'require.context'],
   ['projectRoot', 'where the project is: it is where the command runs (and a config in another directory has that for it)'],
 ])
 
-// Metro's transformHelpers' baseIgnoredInlineRequires, used when the config sets no nonInlinedRequires.
+// Metro's transformHelpers' baseIgnoredInlineRequires.
 const NOT_INLINED = ['React', 'react', 'react/jsx-dev-runtime', 'react/jsx-runtime', 'react-compiler-runtime', 'react-native']
 
-// Asks getTransformOptions as Metro does. getDependencies resolves to none, since the bundle's
-// dependencies aren't known before it builds; `dependencies` says whether it was called.
+// getDependencies resolves to none, as the bundle's dependencies aren't known before it builds.
 async function transformOf(getTransformOptions, entryPath, { platform, dev }, hot) {
   let dependencies = false
   const given = await getTransformOptions([entryPath], { dev, hot, platform }, () => {
@@ -50,8 +44,7 @@ async function transformOf(getTransformOptions, entryPath, { platform, dev }, ho
   return { transform: given?.transform ?? {}, dependencies }
 }
 
-// Inline requires as metro-transform-plugins (`plugin`) applies them after Babel, as getTransformOptions'
-// `transform` sets them (inlineRequires aside).
+// metro-transform-plugins (`plugin`) inlines requires after Babel.
 const inliningOf = (plugin, transform = {}) => ({
   plugin,
   options: { ignoredRequires: transform.nonInlinedRequires || NOT_INLINED, memoizeCalls: transform.unstable_memoizeInlineRequires || false, nonMemoizedModules: transform.unstable_nonMemoizedInlineRequires || [] },
@@ -60,8 +53,8 @@ const inliningOf = (plugin, transform = {}) => ({
 
 const NONE = () => Promise.resolve(null)
 
-// Each async (entryPath, { platform, dev }) => inliningOf()'s or null: `inlineRequires` as getTransformOptions
-// sets them, `inlining` on whatever it sets (for rn.config.json's inlineRequires). Null without the plugin.
+// `inlineRequires` as getTransformOptions sets them; `inlining` on whatever it sets, for rn.config.json's
+// inlineRequires.
 function inliningsOf(getTransformOptions, plugin, hot) {
   if (plugin === null) return { inlineRequires: NONE, inlining: NONE }
   if (typeof getTransformOptions !== 'function') return { inlineRequires: NONE, inlining: () => Promise.resolve(inliningOf(plugin)) }
@@ -75,20 +68,18 @@ function inliningsOf(getTransformOptions, plugin, hot) {
   }
 }
 
-// A package as the Metro at `metro` (a path, or null) requires it.
 const besideMetro = (metro, name) => (metro === null ? null : tryResolve(createRequire(metro), name))
 
 // @react-native/metro-config's getTransformOptions in 0.76 to 0.88.
 const reactNativeTransformOptions = () => Promise.resolve({ transform: { experimentalImportSupport: false, inlineRequires: true } })
 
-// Metro's default blockList (metro-config's exclusionList()): __tests__ directories.
+// Metro's default blockList (metro-config's exclusionList()).
 const METRO_BLOCK_LIST = Object.freeze([new RegExp(`(\\${sep}__tests__\\${sep}.*)$`, 'u')])
 
-// A config's options by path: `section.key` within a section, else the key.
 const byPath = (config) => new Map(Object.entries(config).flatMap(([key, value]) => (SECTIONS.has(key) && value !== null && typeof value === 'object' ? Object.entries(value).map(([inner, each]) => [`${key}.${inner}`, each]) : [[key, value]])))
 
-// Whether an option is at a default: functions and RegExps by source (each load of a config makes
-// its own), a key set to undefined as a missing one.
+// Functions and RegExps by source, as each load of a config makes its own; a key set to undefined as a
+// missing one.
 function same(a, b) {
   if (a === b) return true
   if (typeof a === 'function' || typeof b === 'function') return typeof a === typeof b && String(a) === String(b)
@@ -98,7 +89,6 @@ function same(a, b) {
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) => same(a[key], b[key]))
 }
 
-// The options of `config` this command can't honor that differ from every default, as [path, value].
 // An option no default has is left alone, as Metro only warns of it.
 function refusedOptions(config, baselines, serving) {
   const bases = baselines.map(byPath)
@@ -128,14 +118,13 @@ const realPathOf = (path) => {
   }
 }
 
-// Metro's blockList, one RegExp or several, as stateless RegExps (no g or y flag).
+// Stateless, so test() keeps no lastIndex.
 const patterns = (blockList) => {
   const list = [blockList ?? []].flat()
   return list.length === 0 ? null : list.map((pattern) => new RegExp(pattern.source, pattern.flags.replaceAll(/[gy]/gu, '')))
 }
 
-// @react-native/metro-config's serializer.getPolyfills: the project's @react-native/js-polyfills
-// (through its @react-native/metro-config); none if it has none.
+// @react-native/metro-config's serializer.getPolyfills.
 function reactNativePolyfills(project, fail) {
   const list = locateThrough(project, '@react-native/js-polyfills', ['@react-native/metro-config'])
   if (list === null) return []
@@ -144,8 +133,8 @@ function reactNativePolyfills(project, fail) {
   return Array.isArray(paths) && paths.every((path) => typeof path === 'string') ? paths : fail(`${list} lists no polyfills`)
 }
 
-// Without a config: Metro's defaults as @react-native/metro-config sets them, with react-native's
-// own modules before the entry and asset registry; `inlinings`, inliningsOf()'s.
+// Metro's defaults as @react-native/metro-config sets them, with react-native's own modules before the
+// entry and asset registry.
 function fallback(project, fail, resolver = {}, inlinings = inliningsOf(null, project.locate?.('metro-transform-plugins') ?? null, false)) {
   let polyfills = null
   return {
@@ -169,13 +158,11 @@ function fallback(project, fail, resolver = {}, inlinings = inliningsOf(null, pr
   }
 }
 
-// The metro-resolver of the project's Metro, which a config's resolveRequest runs through.
 function metroResolverOf(project, fromConfig, metro, fail) {
   const found = besideMetro(metro, 'metro-resolver') ?? tryResolve(fromConfig, 'metro-resolver')
   return found === null ? fail('resolver.resolveRequest runs through metro-resolver, as Metro has it: npm i -D metro-resolver') : project.load(found)
 }
 
-// Metro's defaults, plus @react-native/metro-config's merged over them if the project has it and it loads.
 async function baselinesOf(metro, project, cwd) {
   const metroDefaults = await metro.getDefaultConfig(cwd)
   const reactNative = locateThrough(project, '@react-native/metro-config')
@@ -187,9 +174,8 @@ async function baselinesOf(metro, project, cwd) {
   }
 }
 
-// The project's Metro config as bundle() and createDevBundler() take it: `file`, else the one Metro
-// finds, else none if false. A refusal is the error message of what this command can't honor:
-// minifyRefusal for minifier options when not minifying, transformRefusal per bundle, else null.
+// `file`, else the one Metro finds; none if false. minifyRefusal and transformRefusal are error messages,
+// or null.
 export async function metroOptions(cwd, project, fail, { file = null, name, serving = false, minify = false }) {
   // React Native's defaults with no metro-config loaded: package exports read, and requires inlined by
   // metro-transform-plugins: the project's, else rn's, else its Metro's (which pnpm only exposes there).

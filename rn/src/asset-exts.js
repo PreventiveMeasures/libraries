@@ -1,5 +1,4 @@
-// A project's asset extensions, read without running its Metro config, for tools that must not run
-// it (stasis). rn-bundle and rn-serve load the config instead (metro-options.js).
+// Nothing here runs the project's Metro config: this is for tools that must not (stasis).
 
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -20,8 +19,6 @@ function locateOxc(projectRoot) {
   return fromHere(path)
 }
 
-// Metro's asset extensions plus rn.config.json's assetExts if set, else plus those the Metro config adds,
-// parsed with oxc-parser where available, else a regex.
 export function readMetroAssetExts(projectRoot, { file = null, oxc } = {}) {
   const rnConfig = readRnConfig(projectRoot, (message) => {
     throw new Error(message)

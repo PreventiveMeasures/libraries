@@ -1,18 +1,14 @@
-// rn.config.json's `babel`: plugins switched off (never run) or on (run on every file, even where rn would
-// skip it or have esbuild lower its syntax; added after the config's plugins if it lacks them). A plugin is
-// named by its key ("transform-classes") or by its package or path; named twice, the later wins.
+// rn.config.json's `babel`: a plugin switched on runs on every file, even where rn would skip it or have
+// esbuild lower its syntax, after the config's plugins if they lack it.
 
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 
-// Set in a switched-on plugin's options by babelPlugins(), for load.js.
 export const FORCED = Symbol('rn: switched on in rn.config.json')
 
-// [[name, on]] -> { off, on } (Sets of keys), `added` (those on, in order) and `errors`. A plugin that
-// fails to load without options takes them from its entry in the Babel config (`config`), if any.
+// `entries` is [[name, on]], each named by its plugin key, package or path.
 export function switchesOf(core, entries, options, config) {
   const load = (plugin) => core.loadOptionsSync({ ...options, babelrc: false, configFile: false, plugins: [plugin] }).plugins[0] ?? null
-  // The Babel config's own plugin entries, with their options.
   let items = null
   const errors = []
   const loaded = (name) => {
@@ -21,7 +17,6 @@ export function switchesOf(core, entries, options, config) {
     } catch (error) {
       // No module of that name: it is a plugin key.
       if (error.code === 'MODULE_NOT_FOUND') return null
-      // The config's entry for it, by name as written or as resolved.
       let resolved = null
       try {
         resolved = createRequire(join(options.cwd, 'package.json')).resolve(name)

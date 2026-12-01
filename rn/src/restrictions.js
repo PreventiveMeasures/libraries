@@ -1,6 +1,5 @@
-// rn.config.json's allowedPaths, disallowedPaths, allowedModules and disallowedModules: globs of the files
-// a build may take, each rule checked on its own. Paths are real paths from the project root, modules the
-// names of the packages files are of (packagesOf()).
+// rn.config.json's allowedPaths, disallowedPaths, allowedModules and disallowedModules, each rule checked on
+// its own. Paths are real paths from the project root; modules, packagesOf()'s names.
 
 import { dirname, isAbsolute, join, relative } from 'node:path'
 
@@ -8,7 +7,6 @@ import { memo } from './resolve.js'
 
 const RN_CONFIG = 'rn.config.json'
 
-// A glob less a leading `./` and a trailing `/`.
 const trimmed = (glob) => glob.replace(/^(?:\.\/)+/u, '').replace(/\/+$/u, '')
 
 // The globs supported, which every glob reads alike: names of letters, digits and `_.@+-`, with `*`, `?`, `**`
@@ -19,8 +17,8 @@ const isSimple = (glob) => SIMPLE.test(glob) && !/[^/]\*\*|\*\*[^/]/u.test(glob)
 // No prototype: a name such as `constructor` or `__proto__` is no token.
 const TOKENS = { __proto__: null, '**/': '(?:.*/)?', '**': '.*', '*': '[^/]*', '?': '[^/]', '{': '(?:', ',': '|', '}': ')' }
 
-// A path glob as a RegExp, or null where it is unsupported. `**` matches dot files too (Node's misses pnpm's
-// .pnpm). With `within`, a glob also matches what is inside a directory it matches (`secrets` all of secrets/).
+// `**` matches dot files too (Node's misses pnpm's .pnpm). With `within`, a glob also matches what is inside
+// a directory it matches (`secrets` all of secrets/).
 export function globRegExp(glob, within = false) {
   const bare = trimmed(glob)
   if (!isSimple(bare)) return null
@@ -29,8 +27,7 @@ export function globRegExp(glob, within = false) {
   return new RegExp(within ? `^(?:${source})(?:/.*)?$` : `^${source}$`, 'su')
 }
 
-// Whether a glob of paths is one a path from the project root may match: relative, of `/`s, and with no `.`,
-// `..` (but leading ones, out of the project) or empty name, which no such path has.
+// A path from the project root has no `.`, `..` (but leading ones, out of the project) or empty name.
 export function isPathGlob(glob) {
   if (glob === '' || isAbsolute(glob) || globRegExp(glob) === null) return false
   const names = trimmed(glob).split('/')
@@ -38,8 +35,6 @@ export function isPathGlob(glob) {
   return names.slice(0, names.length - inside.length).every((name) => name === '..') && inside.every((name) => name !== '' && name !== '.' && name !== '..')
 }
 
-// The package a file at `path` is installed in by its innermost node_modules directory, { dir, name }: its
-// directory, and the name it is installed under; null where it is in none.
 export function installedOf(path) {
   const parts = path.split(/[/\\]/u)
   const at = parts.lastIndexOf('node_modules') + 1
@@ -48,9 +43,8 @@ export function installedOf(path) {
   return { dir: parts.slice(0, end).join('/'), name: parts.slice(at, end).join('/') }
 }
 
-// -> (path) => a file's package name: an installed package's package.json name (an npm alias installs it
-// under another), else the name it is installed under; outside node_modules, the nearest package.json's
-// name; null where none has one. Reads through `host`, so a watcher sees each package.json.
+// An installed package's name is its package.json's, as an npm alias installs it under another. Reads
+// through `host`, so a watcher sees each package.json.
 export function packagesOf(host) {
   const named = new Map()
   const nameIn = (dir) => memo(named, dir, () => manifestName(host, join(dir, 'package.json')) ?? (dirname(dir) === dir ? null : nameIn(dirname(dir))))
@@ -72,8 +66,6 @@ function manifestName(host, path) {
   }
 }
 
-// -> (path, module) => the errors of the rules the file breaks, or null where the config sets none. The
-// build's section (development or production) adds its rules to the top level's.
 export function restrictionsOf(config, projectRoot, dev) {
   const mode = dev ? 'development' : 'production'
   const rules = [...rulesOf(config, ''), ...rulesOf(config[mode] ?? {}, `${mode}.`)]
@@ -84,14 +76,12 @@ export function restrictionsOf(config, projectRoot, dev) {
   }
 }
 
-// Each rule `options` sets, as (name, module) => its error or null. Module rules check a package by both its
-// package.json name and the name it is installed under, as these can differ (aliases, git or tarball
-// dependencies): either name forbidden forbids it, and only both allowed allows it.
+// Module rules check a package by both its package.json name and the name it is installed under, as these can
+// differ (aliases, git or tarball dependencies): either name forbidden forbids it, and only both allowed allows it.
 function rulesOf(options, prefix) {
   const globs = (key) => options[key].map((glob) => ({ glob, test: globRegExp(glob, key.endsWith('Paths')) }))
   const matching = (list, value) => list.find(({ test }) => test.test(value))
   const named = (key) => `${RN_CONFIG}'s ${prefix}${key}`
-  // `module`, and the name it is installed under where that differs, each with its error wording.
   const namesOf = (name, module) => {
     const installed = installedOf(name)?.name
     const of = { value: module, text: `is of ${module}` }

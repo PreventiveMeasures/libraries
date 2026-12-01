@@ -1,14 +1,13 @@
-// A bundle's source map as `react-native bundle --sourcemap-output` writes it: absolute source paths, with
-// node_modules on the ignore list (MIT, Copyright (c) Meta Platforms, Inc. and affiliates). The dev
-// server's is rn-serve's source-map.js.
+// As `react-native bundle --sourcemap-output` writes a source map: absolute source paths, with node_modules on
+// the ignore list (MIT, Copyright (c) Meta Platforms, Inc. and affiliates).
 
 import { relative, resolve } from 'node:path'
 
-// bundle()'s namespaces: a polyfill's or asset's source is its file, from the project root.
+// bundle()'s namespaces.
 const NAMESPACED = /^metro-([a-z]+):(.*)$/su
 const THIRD_PARTY = /(?:^|[/\\])node_modules[/\\]/u
 
-// esbuild's map of a bundle written to `outDir`, with each file's source path through `sourceOf`.
+// `text` is esbuild's map of a bundle written to `outDir`.
 export function remapped(text, { outDir, projectRoot, excludeSource = false }, sourceOf) {
   const map = JSON.parse(text)
   const ignored = []
@@ -22,7 +21,6 @@ export function remapped(text, { outDir, projectRoot, excludeSource = false }, s
   return JSON.stringify({ version: map.version, sources, ...(!excludeSource && { sourcesContent: map.sourcesContent }), names: map.names, mappings: map.mappings, ...(ignored.length > 0 && { x_google_ignoreList: ignored }) })
 }
 
-// Sources relative to `sourcesRoot` if given, as `react-native bundle` writes them.
 export function metroSourceMap(text, { outDir, projectRoot, sourcesRoot = null }) {
   return remapped(text, { outDir, projectRoot }, (path) => (sourcesRoot === null ? path : relative(sourcesRoot, path)))
 }

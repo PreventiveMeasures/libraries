@@ -1,6 +1,3 @@
-// Babel transforms in worker threads, each loading the project's @babel/core and config once
-// (babel-transformer.js); a build's first files are transformed on the main thread instead.
-
 import { enableCompileCache } from 'node:module'
 import { availableParallelism } from 'node:os'
 import { isAbsolute, relative } from 'node:path'
@@ -9,21 +6,18 @@ import { Worker, parentPort, workerData } from 'node:worker_threads'
 
 import { transformerOf } from './babel-transformer.js'
 
-// 3 workers with 4+ CPUs, else 1. Metro's getMaxWorkers (6 of 8 CPUs) made builds slower: the main
-// thread can't keep more busy, and each worker costs ~300 MB and Babel's startup. On 4 CPUs, a
-// React Native build took 0.4-0.7 s less with 3 than with 2, and no less with 4.
+// Metro's getMaxWorkers (6 of 8 CPUs) made builds slower: the main thread can't keep more busy, and each
+// worker costs ~300 MB and Babel's startup. On 4 CPUs, a React Native build took 0.4-0.7 s less with 3
+// than with 2, and no less with 4.
 export function defaultWorkers(cores = availableParallelism()) {
   return cores >= 4 ? 3 : 1
 }
 
-// Files queued on each worker before another is started.
 const BACKLOG = 8
 // Configuration and transform setup give even tiny files some work, in source-character units.
 const FILE_COST = 1024
-// Files transformed on the main thread before a worker is started, and until it is ready:
-// its ~300 ms startup doesn't pay off for a few files.
+// A worker's ~300 ms startup doesn't pay off for a few files.
 const IN_BAND = 16
-// A worker's first message: its config is loaded.
 const READY = 'ready'
 // Each worker's young generation, in MB: 16 MB semi-spaces. Node's default with 16 GB of RAM, 192 MB
 // (64 MB semi-spaces), let 3 workers hold ~400 MB more for no faster a build: Babel's garbage is a
@@ -36,12 +30,8 @@ const sourceSize = (source = '') => {
   return map < 0 ? source.length : map
 }
 
-// Whether this process runs with `env`'s values of process.env (NODE_ENV, BABEL_ENV); null, its own.
 export const isOwnEnv = (env) => env === null || Object.entries(env).every(([name, value]) => process.env[name] === value)
 
-// -> async (source, filename, without = []) => { code, imports, uncacheable? }, on up to `max` workers
-// (defaultWorkers() if null). `warm` starts them all now; `eager` starts them all once a build passes
-// IN_BAND files, rather than one per BACKLOG. Has close(), and fingerprint() with a fingerprinter.
 export function babelWorkers(corePath, options, profile = null, max = null, { warm = false, eager = false } = {}) {
   const most = max ?? defaultWorkers()
   // options.processEnv: what of process.env the workers run with, as the config and its plugins read it; where
@@ -96,7 +86,6 @@ export function babelWorkers(corePath, options, profile = null, max = null, { wa
   let handled = 0
   const ask = async (message) => {
     if (!inBandOk || (handled >= IN_BAND && workers.some(({ ready }) => ready))) return inWorker(message)
-    // Past IN_BAND, start a worker if there is none (or it died); `eager`, each.
     if (++handled >= IN_BAND) while (workers.length < (eager ? most : 1)) made()
     // No fingerprint: the main thread has loaded more than Babel. A failure to load is each file's.
     inBand ??= Promise.try(() => transformerOf({ corePath, options, profile: profile !== null }))
@@ -117,7 +106,6 @@ export function babelWorkers(corePath, options, profile = null, max = null, { wa
   return transform
 }
 
-// Babel's own work outside its plugins.
 const OWN = ['config', 'parsing', 'scopes', 'printing']
 
 // plugins and own map a key to { files, calls, ms }, `files` counting those where a plugin's visitors
@@ -126,8 +114,6 @@ export function newProfile() {
   return { files: 0, ms: 0, plugins: new Map(), own: new Map(), before: new Map() }
 }
 
-// fn, with each call timed in profile.before under name (main-thread work before Babel, such as
-// stripping Flow); fn itself where profile or fn is null.
 export function timedBefore(profile, name, fn) {
   if (profile === null || fn === null) return fn
   const sum = { files: 0, ms: 0 }
@@ -143,7 +129,7 @@ export function timedBefore(profile, name, fn) {
   }
 }
 
-// Adds a file's times (profilerOf() in babel-transformer.js) to the profile.
+// `spent` is profilerOf()'s, in babel-transformer.js.
 function addSpent(profile, { ms, plugins, own }) {
   profile.files++
   profile.ms += ms
@@ -155,8 +141,6 @@ function addSpent(profile, { ms, plugins, own }) {
   }
 }
 
-// A table of each plugin's time, most first, then Babel's own work and the rest, then main-thread work
-// before Babel (no share of Babel's time). Plugin keys that are paths are shown relative to root.
 export function profileReport({ files, ms, plugins, own, before = new Map() }, root) {
   const line = (...cells) => cells.map((cell, i) => String(cell).padStart([8, 6, 7, 9, 0][i])).join('  ')
   const row = (name, entry) => line(Math.round(entry.ms), ms > 0 ? ((100 * entry.ms) / ms).toFixed(1) : '0.0', entry.files ?? '', entry.calls ?? '', name)

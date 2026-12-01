@@ -1,9 +1,6 @@
-// rn-bundle --self-test: compares each module's Babel output between two builds.
-
 import { aliasing } from './babel-aliases.js'
 
-// Compares two builds' caches: ours, and one with keepPlugins (every config plugin run), each module
-// reprinted by esbuild. -> [{ path, line, ours, kept }]: each differing module's first differing line.
+// rn-bundle --self-test: `kept` is the cache of a build with keepPlugins (every config plugin run).
 export async function differences(esbuild, ours, kept) {
   const found = []
   for (const path of [...new Set([...ours.keys(), ...kept.keys()])].toSorted()) {
@@ -34,8 +31,6 @@ const MAP = /\/\/# sourceMappingURL=data:[^\n]*\n?$/u
 // eslint-disable-next-line require-unicode-regexp -- esbuild's filters are Go regexps, which take no `u`
 const ANY = /.*/
 
-// The module as esbuild prints it, without its inline source map and with imports through `mapped` if
-// given; as it is where esbuild fails on it.
 async function printed(esbuild, contents, mapped = null) {
   const text = typeof contents === 'string' ? contents : UTF8.decode(contents)
   const code = text.replace(MAP, '')

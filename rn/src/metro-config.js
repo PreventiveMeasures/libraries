@@ -1,5 +1,4 @@
-// Reads a metro.config.js's assetExts from its source, without running it (which needs Metro).
-// Pure: asset-exts.js reads the files.
+// metro.config.js's assetExts, read from its source as running it needs Metro. Nothing here reads a disk.
 
 const LIST_METHODS = new Set(['concat', 'filter', 'slice'])
 
@@ -15,10 +14,9 @@ const string = (node) => (node.type === 'Literal' && typeof node.value === 'stri
 const method = (node) => (node.type === 'CallExpression' && node.callee.type === 'MemberExpression' && !node.callee.computed ? node.callee.property.name : undefined)
 const named = (node) => (node.type === 'Identifier' ? node.name : node.type === 'MemberExpression' && !node.computed ? node.property.name : undefined)
 
-// The extensions a config's AST adds to assetExts; what it spreads in is taken as Metro's defaults.
+// What a config spreads into assetExts is taken as Metro's defaults.
 export function metroAssetExts(program) {
   const declarators = []
-  // Each value assigned to assetExts, and each push() or unshift() to it as an array of its arguments.
   const lists = []
   walk(program, (node) => {
     if (node.type === 'VariableDeclarator' && node.id.type === 'Identifier' && node.init) declarators.push(node)
@@ -68,8 +66,7 @@ const unclear = (before) => /['"`/]/u.test(before.slice(before.lastIndexOf('\n')
   || before.lastIndexOf('/*') > before.lastIndexOf('*/')
   || before.split('`').length % 2 === 0
 
-// The regex fallback: reads only `assetExts: [...x.assetExts, 'ext', ...]`, and gives null if
-// assetExts is mentioned anywhere else, as that could change the list in ways only a parser sees.
+// Any other mention of assetExts could change the list in ways only a parser sees.
 export function scanMetroAssetExts(source) {
   const exts = []
   const rest = source.replaceAll(SPREAD_AND_STRINGS, (match, strings, index) => {

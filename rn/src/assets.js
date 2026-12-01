@@ -11,7 +11,6 @@ import { jsval } from './jsval.js'
 
 const DEFAULT_ASSET_EXTS = new Set(defaults.assetExts)
 
-// Whether any dot-suffix of the name is an asset extension: `a.tar.gz` for `gz` or `tar.gz`.
 export function isAssetFile(filePath, assetExts = DEFAULT_ASSET_EXTS) {
   const exts = assetExts instanceof Set ? assetExts : new Set(assetExts)
   const parts = basename(filePath).split('.')
@@ -21,8 +20,7 @@ export function isAssetFile(filePath, assetExts = DEFAULT_ASSET_EXTS) {
 const PLATFORM_FILE = /^(.+?)(?:\.([^.]+))?\.([^.]+)$/u
 const SCALED = /^(.+?)(?:@([\d.]+)x)?$/u
 
-// AssetPaths.tryParse: `a@2x.ios.png` is the asset `a.png` at scale 2 for ios; another
-// platform's suffix is part of the name. Null without an extension.
+// AssetPaths.tryParse: another platform's suffix is part of the name.
 export function parseAssetPath(filePath, platform = null) {
   const match = PLATFORM_FILE.exec(basename(filePath))
   if (match === null) return null
@@ -33,8 +31,6 @@ export function parseAssetPath(filePath, platform = null) {
   return { assetName: join(dirname(filePath), `${name}.${type}`), name, platform: own ? suffix : null, resolution: Number.isNaN(resolution) ? 1 : resolution, type }
 }
 
-// The real paths an asset import resolves to, itself and its scale variants; null if none
-// exists or it names a variant.
 export function assetFiles(host, filePath, assetResolutions) {
   const ext = extname(filePath)
   const base = join(dirname(filePath), basename(filePath, ext))
@@ -43,8 +39,7 @@ export function assetFiles(host, filePath, assetResolutions) {
   return files.length > 0 ? files.map((file) => host.realpath(file)) : null
 }
 
-// getAbsoluteAssetRecord: the asset's files in its directory (the platform's, if it has any) by
-// scale, ties in libuv's readdir order (bytewise).
+// getAbsoluteAssetRecord: ties in libuv's readdir order (bytewise).
 export function assetRecord(assetPath, { platform = null, host = diskHost } = {}) {
   const own = parseAssetPath(assetPath, platform)
   if (own === null) throw new Error(`invalid asset file path: ${assetPath}`)
@@ -63,7 +58,7 @@ export function assetRecord(assetPath, { platform = null, host = diskHost } = {}
   return { files: byScale.map(({ file }) => file), scales: byScale.map(({ scale }) => scale) }
 }
 
-// getAssetData, with no asset data plugins. `urlPath` is the asset's posix path below `publicPath`.
+// getAssetData.
 export function assetData(assetPath, { urlPath, platform = null, publicPath = '/assets', host = diskHost } = {}) {
   if (typeof urlPath !== 'string') throw new TypeError('assetData: urlPath is required')
   const { files, scales } = assetRecord(assetPath, { platform, host })
@@ -88,8 +83,8 @@ export function assetData(assetPath, { urlPath, platform = null, publicPath = '/
   }
 }
 
-// The module Metro builds for an asset. React Native's `assetRegistryPath` is
-// `react-native/Libraries/Image/AssetRegistry` up to 0.86, `react-native/asset-registry` from 0.87.
+// React Native's `assetRegistryPath` is `react-native/Libraries/Image/AssetRegistry` up to 0.86,
+// `react-native/asset-registry` from 0.87.
 export function assetModule(data, assetRegistryPath) {
   if (typeof assetRegistryPath !== 'string' || assetRegistryPath === '') throw new TypeError('assetModule: assetRegistryPath is required')
   const { files: _files, fileSystemLocation: _location, path: _path, ...descriptor } = data

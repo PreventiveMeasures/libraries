@@ -5,7 +5,7 @@ import { dirname, relative, resolve } from 'node:path'
 
 const isRelativePath = (path) => /^\.?\.\//u.test(path)
 
-// [RegExp, (groups) => target] of an alias, as the plugin's normalizeOptions makes them.
+// As the plugin's normalizeOptions makes it.
 function matcher(key, value) {
   if (!key.startsWith('^') && !key.endsWith('$')) return [new RegExp(`^${RegExp.escape(key)}(/.*|)$`, 'u'), ([, rest]) => `${value}${rest}`]
   let regExp
@@ -20,7 +20,6 @@ function matcher(key, value) {
   return [regExp, (groups) => parts.map((part) => part.replaceAll(/\\\d+/gu, (n) => groups[n.slice(1)] || '')).join('\\')]
 }
 
-// What createAliases() takes as `alias`.
 export const isAliasMap = (alias) => alias !== null && typeof alias === 'object' && !Array.isArray(alias) && Object.values(alias).every((value) => typeof value === 'string')
 
 export function createAliases(alias, cwd) {
@@ -41,8 +40,7 @@ export function createAliases(alias, cwd) {
   }
 }
 
-// createAliases() of { alias, cwd }, memoized by object and by value (a load cache restores equal
-// copies); null where it throws.
+// Memoized by value too, as a load cache restores equal copies.
 export function aliasing(of) {
   if (OF.has(of)) return OF.get(of)
   const key = JSON.stringify([of.alias, of.cwd])

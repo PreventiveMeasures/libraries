@@ -1,6 +1,4 @@
-// Loads each file for esbuild: strips Flow, then, with Babel, has esbuild lower what Babel's preset
-// throws on or a config plugin would lower the same way, and runs the Babel config without those
-// plugins, chaining source maps. With `esm` (a Set of files kept CommonJS), esbuild links the rest.
+// options.esm: false, or the Set of files kept CommonJS, esbuild linking the rest.
 
 import { Buffer } from 'node:buffer'
 import { extname, relative } from 'node:path'
@@ -57,8 +55,8 @@ const MODULE = /^(?:import(?!\s*\()|export)\b/mu
 // runtime) uses, as Babel's TS plugin does.
 const USE_REACT = 'typeof React;\n'
 
-// Returns { contents, loader } or { errors }. With `keepPlugins` (--self-test), Babel keeps the plugins
-// it would skip as having nothing to do (INERT, idle(), module-resolver), though not LOWERS.
+// With `keepPlugins` (--self-test), Babel keeps the plugins it would skip as having nothing to do (INERT,
+// idle(), module-resolver), though not LOWERS.
 export async function loadFile(options, path, contents) {
   const loader = LOADERS.get(extname(path)) ?? 'jsx'
   if (options.babel !== null && loader !== 'json') return await throughBabel(options, path, contents, loader)
@@ -81,8 +79,6 @@ export async function loadFile(options, path, contents) {
 
 const lineOf = (error, contents) => ({ line: error.loc.line, column: error.loc.column, lineText: contents.split('\n')[error.loc.line - 1] })
 
-// The source for Babel, the plugins it can skip, and module-resolver's aliases where the bundle maps
-// them itself (resolverOf()).
 async function forBabel(options, path, contents, loader) {
   // @react-native/babel-preset's codegen reads a native component's props from its types.
   if (contents.includes('codegenNativeComponent')) return { code: contents, without: [], aliases: null }
@@ -134,13 +130,11 @@ const LEADING_COMMENTS = /^(?:#![^\n]*)?(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*/u
 // With @flow in its leading comments, `f<T>(x)` is a call, not `(f < T) > x`, as in @react-native/babel-preset.
 const isFlow = (code) => /@flow\b/u.test(LEADING_COMMENTS.exec(code)[0])
 
-// `contents` with its Flow types stripped, or null where it has none; throws flow-remove-types' errors.
 async function withoutFlow({ esbuild, stripFlow }, contents, path) {
   if (stripFlow === null || !(isFlow(contents) || (await parseErrors(esbuild, contents, 'jsx')) !== null)) return null
   return stripFlow(contents, path)
 }
 
-// The JS source for Babel, and the plugins Babel can skip; null leaves the file to Babel as is.
 async function javascript(options, plugins, contents, path) {
   const { supported, without } = lowering(plugins, INERT)
   // Successful lowering also proves this is JavaScript: don't parse it separately just to decide
@@ -178,9 +172,8 @@ async function javascript(options, plugins, contents, path) {
   return decorated(lowered) ? unlowered : { code: lowered, without }
 }
 
-// Strips TS as @react-native/babel-preset's TS plugin does: drops fields without a value and unused
-// imports (but React in TSX with JSX); ignores tsconfig, as Metro does. null leaves the file to Babel
-// when the config's TS plugin keeps things otherwise or the file has JSX pragmas, which esbuild drops.
+// As @react-native/babel-preset's TS plugin strips TS: fields without a value and unused imports (but React
+// in TSX with JSX) dropped; tsconfig ignored, as Metro does. esbuild would drop JSX pragmas.
 async function typescript(options, plugins, contents, loader, path) {
   const plugin = plugins.get('transform-typescript')
   if (contents.includes('@jsx') || TS_OPTIONS.some((option) => plugin?.[option] !== undefined)) return null
@@ -192,8 +185,7 @@ async function typescript(options, plugins, contents, loader, path) {
   return { code: await lower(options, contents, loader, path, { tsconfigRaw: tsconfigRaw(true) }), without: [] }
 }
 
-// What esbuild lowers before Babel given the config's plugins, and which of them Babel can then skip:
-// none switched on in rn.config.json, which Babel runs on the syntax as it is.
+// None switched on in rn.config.json is skipped: Babel runs it on the syntax as it is.
 function lowering(plugins, inert) {
   const supported = { ...BEFORE_BABEL }
   const without = inert.filter((key) => plugins.has(key) && !plugins.get(key)[FORCED])

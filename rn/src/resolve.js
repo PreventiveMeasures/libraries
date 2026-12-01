@@ -54,7 +54,6 @@ export function createMetroResolver({
     custom,
     dev,
     extra,
-    // Caches of package.json by file, package by path, real path by root, redirects by package.json.
     manifests: new Map(),
     packages: new Map(),
     roots: new Map(),
@@ -116,7 +115,6 @@ function resolveRequest(context, specifier) {
   return fromTargetPath(context, join(extra, subpath)) ?? FAILED
 }
 
-// Each node_modules from the origin up, then the other nodeModulesPaths: alone if not hierarchical.
 function nodeModulesDirs({ origin, nodeModulesPaths, disableHierarchicalLookup }) {
   if (disableHierarchicalLookup) return nodeModulesPaths
   const above = []
@@ -147,15 +145,13 @@ function packageTarget(context, rootPath, target) {
   return asset ?? (context.host.isFile(filePath) ? sourceFile(context, filePath) : null)
 }
 
-// As a file, then as a directory; a trailing slash asks for the directory.
+// A trailing slash asks for the directory.
 function resolveModulePath(context, toModuleName) {
   const redirected = redirect(context, isAbsolute(toModuleName) ? toModuleName : join(dirname(context.origin), toModuleName))
   if (redirected === false) return EMPTY
   return (redirected.endsWith(sep) ? null : resolveFile(context, dirname(redirected), basename(redirected))) ?? resolvePackageEntryPoint(context, redirected)
 }
 
-// With a package.json, its main module as a file or a directory's index, failing if neither
-// exists; without one, the directory's index.
 function resolvePackageEntryPoint(context, packagePath) {
   if (!context.host.isDirectory(packagePath)) return null
   const manifest = join(packagePath, 'package.json')
@@ -164,8 +160,6 @@ function resolvePackageEntryPoint(context, packagePath) {
   return resolveFile(context, dirname(main), basename(main)) ?? resolveFile(context, main, 'index') ?? FAILED
 }
 
-// The name itself, then for each source extension the platform, native and plain files, each
-// through its package's redirects.
 function resolveFile(context, dirPath, fileName) {
   const prefix = join(dirPath, fileName)
   if (isAssetFile(fileName, context.assetExts)) return assetResolution(context, prefix)
@@ -224,8 +218,7 @@ function packageOf(context, path) {
   })
 }
 
-// The browser-spec redirects of the object-valued mainFields, earlier fields winning: a string,
-// false for an empty module, or null for none.
+// The browser-spec redirects of the object-valued mainFields; false is the empty module.
 function match({ mainFields, redirects }, subpaths, pkg) {
   const map = memo(redirects, pkg, () => {
     const merged = new Map()

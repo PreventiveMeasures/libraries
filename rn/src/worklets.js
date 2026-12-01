@@ -1,5 +1,3 @@
-// Skips Reanimated's Babel plugin in files it would leave unchanged.
-
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
@@ -26,13 +24,10 @@ const NAMED = /(["'])((?:use|with|run|schedule|execute|create)[A-Z][A-Za-z]*)\1/
 const RELEASE = /prod|release|stag[ei]/iu
 const VALUE = /\bvalue\b/u
 
-// -> (plugin, source) => whether the plugin is Reanimated's and would leave the source as is: it has no
-// `worklet`, none of the names above, and (outside a release) no `value`.
+// -> (plugin, source) => whether the plugin is Reanimated's and would leave the source as is.
 export function workletsGate({ cwd, envName = '' }) {
   const byEnv = RELEASE.test(process.env.BABEL_ENV ?? '') || RELEASE.test(process.env.NODE_ENV ?? '')
   const release = byEnv && (RELEASE.test(envName) || !/dev/iu.test(envName))
-  // The names the plugin acts on, read from its files Babel loaded, else as the project resolves it; null
-  // if unreadable, which keeps the plugin.
   const wordsOf = (name) => {
     const file = new RegExp(String.raw`[\\/]${name}[\\/]plugin(?:\.js$|[\\/].*\.c?js$)`, 'u')
     const loaded = Object.keys(LOADED).filter((path) => file.test(path))

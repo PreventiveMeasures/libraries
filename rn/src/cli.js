@@ -1,6 +1,3 @@
-// What rn-bundle and rn-serve share: peer lookup (the project's, else rn/'s), Flow stripping,
-// the project's Babel config in worker threads, --babel-aliases and --define.
-
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
@@ -35,8 +32,6 @@ export function peers(cwd, fail) {
   return { fromProject, locate, load: fromHere, peer }
 }
 
-// A build's process.env.NODE_ENV: `define`'s, where a string (--define may set it), else development of a
-// dev build, else production.
 export function nodeEnvOf(dev, define) {
   try {
     const defined = JSON.parse(define?.['process.env.NODE_ENV'])
@@ -47,14 +42,13 @@ export function nodeEnvOf(dev, define) {
   return dev ? 'development' : 'production'
 }
 
-// NODE_ENV and BABEL_ENV as a build's code, and so its Babel config and plugins, see them: nodeEnvOf()'s, and Babel's
-// envName as Metro's transformer has it (development of a dev build, else the shell's BABEL_ENV, or production). The
-// shell's is given, not read: rn-serve, which sets its own to a dev build's, still has it for release builds.
+// BABEL_ENV as Metro's transformer has Babel's envName. The shell's is given, not read: rn-serve, which sets its
+// own to a dev build's, still has it for release builds.
 export function buildEnvOf(dev, define, shellBabelEnv) {
   return { NODE_ENV: nodeEnvOf(dev, define), BABEL_ENV: dev ? 'development' : shellBabelEnv || 'production' }
 }
 
-// __DEV__ and process.env.NODE_ENV as Metro's prelude sets them, unless a K=V pair overrides them.
+// __DEV__ and process.env.NODE_ENV as Metro's prelude sets them.
 export function defines(dev, pairs, fail) {
   const define = { __DEV__: String(dev), 'process.env.NODE_ENV': JSON.stringify(dev ? 'development' : 'production') }
   for (const pair of pairs) {
@@ -89,8 +83,6 @@ export function babelAliases(cwd, file, fail) {
   }
 }
 
-// A package as @react-native/metro-babel-transformer (the project's or its
-// @react-native/metro-config's) requires it, else the project's.
 function ofTransformer(project, name) {
   const transformer = locateThrough(project, '@react-native/metro-babel-transformer', ['@react-native/metro-config'])
   return (transformer === null ? null : tryResolve(createRequire(transformer), name)) ?? tryResolve(project.fromProject, name)
@@ -98,8 +90,7 @@ function ofTransformer(project, name) {
 
 const firstIn = (cwd, names) => names.map((name) => resolve(cwd, name)).find((file) => existsSync(file))
 
-// The project's Babel config as @react-native/metro-babel-transformer's getBabelRC finds it:
-// a babel.config.*, else a .babelrc(.js), else @react-native/babel-preset; null if none.
+// As @react-native/metro-babel-transformer's getBabelRC finds it.
 function babelConfigOf(cwd, project) {
   const configFile = firstIn(cwd, ['babel.config.js', 'babel.config.cjs', 'babel.config.mjs', 'babel.config.json'])
   if (configFile !== undefined) return { options: { configFile }, what: configFile }
@@ -112,9 +103,8 @@ function babelConfigOf(cwd, project) {
 // Metro's transform profiles, as `react-native bundle --unstable-transform-profile` takes them.
 export const TRANSFORM_PROFILES = ['default', 'hermes-stable', 'hermes-canary']
 
-// The project's Babel config, run by the @babel/core of Metro's transformer: ({ platform, dev, inlineRequires }) =>
-// bundle()'s Babel options, with workers per target; null without a config. ownPlugins(dev) run after the config's on
-// the project's own files (Fast Refresh). envFor(dev): the NODE_ENV and BABEL_ENV a target's Babel runs with, if given.
+// ownPlugins(dev) run after the config's on the project's own files (Fast Refresh). envFor(dev): the NODE_ENV
+// and BABEL_ENV a target's Babel runs with.
 export function projectBabel(cwd, project, fail, { sourceMaps = false, profile = false, ownPlugins = () => [], transformProfile = 'default', babelRCLookup = true, babelRuntime = true, keepPlugins = false, maxWorkers = null, fingerprinter = null, oneBuild = false, warm = false, eager = false, switches = () => [], envFor = null } = {}) {
   const config = babelConfigOf(cwd, project)
   if (config === null) return null
@@ -169,7 +159,6 @@ export function projectBabel(cwd, project, fail, { sourceMaps = false, profile =
     // Inline maps for esbuild, with no sourceRoot, which Metro ignores and esbuild would prefix
     // to every source. Without maps, Babel needn't read input maps.
     const maps = sourceMaps ? { sourceMaps: 'inline', sourceRoot: '' } : { inputSourceMap: false }
-    // rn.config.json's Babel plugins switched on and off for the build (babel-switches.js).
     const switched = switches(dev)
     const workerOptions = { ...options, compact: false, ...maps, ownPlugins: ownPlugins(dev), keepPlugins, inlineRequires, switches: switched, ...(processEnv !== null && { processEnv }) }
     const babel = babelWorkers(corePath, { ...workerOptions, fingerprinter, oneBuild }, timed, maxWorkers, { warm, eager })
@@ -177,8 +166,7 @@ export function projectBabel(cwd, project, fail, { sourceMaps = false, profile =
     return {
       profile: timed,
       babel,
-      // The config's plugins less those switched off, plus those switched on, FORCED; then Metro's
-      // inline-requires, which the workers run last.
+      // The workers run Metro's inline-requires last.
       babelPlugins: async (filename) => {
         const plugins = pluginsByKey((await targetOptions({ ...options, filename, ...(finds?.(filename) === false && { babelrc: false }) }))?.plugins ?? [])
         if (switched.length > 0) {
@@ -211,13 +199,10 @@ export function bigBuild({ locate }) {
   }
 }
 
-// Each plugin's options by key; a key shared by several named instances maps to { instances }.
 function pluginsByKey(plugins) {
   return new Map([...Map.groupBy(plugins, (plugin) => plugin.key)].map(([key, group]) => [key, group.length === 1 ? group[0].options : { instances: group.map((each) => each.options) }]))
 }
 
-// A package's path from the project, else from each of `through` in turn, each a
-// dependency of the one before; null if none has it.
 export function locateThrough({ fromProject }, name, through = []) {
   let from = fromProject
   for (const step of through) {

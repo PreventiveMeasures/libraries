@@ -22,7 +22,6 @@ function exportsMap(exportsField) {
   return flat.keys().some((key) => key.startsWith('.')) ? null : new Map([['.', Object.fromEntries(flat)]])
 }
 
-// What the pattern's `*` stands for in `subpath`, else null.
 function patternMatch(pattern, subpath) {
   const [base, trailer] = pattern.split('*')
   if (!subpath.startsWith(base)) return null
@@ -30,7 +29,6 @@ function patternMatch(pattern, subpath) {
   return subpath.slice(base.length, subpath.length - trailer.length)
 }
 
-// A conditional target narrowed by `conditions`: a string, null, NO_MATCH, or REFUSED if invalid.
 function reduce(value, conditions) {
   if (value === null || typeof value === 'string') return value
   if (typeof value !== 'object') return REFUSED
@@ -43,8 +41,7 @@ function reduce(value, conditions) {
   return NO_MATCH
 }
 
-// The target of `subpath`, as spelled (`to`) and with its `*` replaced (`path`), or null. An
-// exact key wins even when null; else the pattern with the longest base, then the longest pattern.
+// An exact key wins even when null; else the pattern with the longest base, then the longest pattern.
 function target(map, subpath, conditions) {
   if (!map.has(subpath) && !map.keys().some((key) => key.split('*').length === 2 && patternMatch(key, subpath) !== null)) return null
   const reduced = new Map(map.entries().map(([key, value]) => [key, reduce(value, conditions)]))
@@ -57,7 +54,7 @@ function target(map, subpath, conditions) {
   return { to, path: key === subpath ? to : to.replaceAll('*', patternMatch(key, subpath)) }
 }
 
-// The package-relative target of `subpath` (`.` or `./x`), null, or FAILED.
+// `subpath` is `.` or `./x`.
 export function exportsTarget(exportsField, subpath, conditions) {
   const map = exportsMap(exportsField)
   if (!(map instanceof Map)) return map
@@ -67,7 +64,6 @@ export function exportsTarget(exportsField, subpath, conditions) {
   return found.path
 }
 
-// The package-relative target of a `#` specifier, or null.
 export function importsTarget(importsField, specifier, conditions) {
   if (importsField === null || typeof importsField !== 'object' || Array.isArray(importsField)) return null
   const keys = Object.keys(importsField)

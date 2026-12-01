@@ -1,6 +1,3 @@
-// babel-plugin-module-resolver in a project's Babel config: per file, whether Babel runs it or the
-// bundle maps its aliases as it resolves imports (babel-aliases.js), for a file loadFile() loads.
-
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 
@@ -38,13 +35,11 @@ const ESCAPED = { b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '\n': ''
 // as one), so a failing match takes linear time.
 const BODIES = { "'": /(?:\\(?:\r\n|[^])|[^\\\n\r'])*'/uy, '"': /(?:\\(?:\r\n|[^])|[^\\\n\r"])*"/uy, '`': /(?:\\[^]|[^\\`$]|\$(?!\{))*`/uy }
 
-// prepare() by options object; Babel's helpers by project root.
 const PREPARED = new WeakMap()
 const HELPERS = new Map()
 
-// How module-resolver (`options`, undefined if not configured) applies to the file at `path`:
-// 'babel' to keep it in Babel, null if it maps nothing there, or { alias, cwd } for the bundle to
-// apply instead, where that is provably the same. `code` is Babel's input, if given.
+// 'babel' to keep module-resolver in Babel, null if it maps nothing in the file, or { alias, cwd } for the
+// bundle to apply instead, where that is provably the same. `code` is Babel's input, if given.
 export function resolverOf(options, contents, plugins, path, projectRoot, code = null) {
   if (options === undefined) return 'babel'
   const { aliased, mapped, calls, writes } = memo(PREPARED, options, () => prepare(options))
@@ -64,7 +59,6 @@ export function resolverOf(options, contents, plugins, path, projectRoot, code =
   return mapped
 }
 
-// What resolverOf() reads of the options.
 function prepare(options) {
   const { alias, cwd, transformFunctions } = options
   // Aliases alone, as the bundle maps them.
@@ -77,14 +71,11 @@ function prepare(options) {
     // The cwd defaults to the process's, as module-resolver's does (Babel runs in rn's process).
     mapped: mappable ? { alias, cwd: cwd || process.cwd() } : null,
     calls: mappable ? callsOf(transformFunctions ?? []) : null,
-    // writesAliased()'s answers.
     writes: new Map(),
   }
 }
 
-// (string) => whether an alias matches it, as module-resolver's normalizeAlias has them: a key starting
-// `^` or ending `$` is a RegExp of its own; the others match themselves and what is under them.
-// Null if a key is no valid RegExp.
+// As module-resolver's normalizeAlias has the aliases.
 function aliasesOf(alias) {
   const keys = [alias ?? {}].flat().flatMap((each) => Object.keys(each))
   const patterns = keys.filter((key) => key.startsWith('^') || key.endsWith('$'))
@@ -99,8 +90,7 @@ function aliasesOf(alias) {
   }
 }
 
-// A call of CALLS or transformFunctions (less require) in the file's text, as Babel's
-// matchesPattern takes the callee: gaps and parentheses between tokens, then `(` or type
+// As Babel's matchesPattern takes the callee: gaps and parentheses between tokens, then `(` or type
 // arguments; or a member followed by `[`, which may name anything (`jest[('mock')]`).
 function callsOf(transformFunctions) {
   const closed = String.raw`${GAP}(?:\)${GAP})*`
@@ -112,8 +102,7 @@ function callsOf(transformFunctions) {
   return new RegExp(String.raw`(?<![\w$.])(?:${forms.join('|')})`, 'u')
 }
 
-// The file's strings: one from each unescaped quote, or a template (transform-template-literals
-// makes it one), its escapes decoded and a template's line breaks read as `\n`.
+// One from each unescaped quote, or a template, which transform-template-literals makes a string.
 function stringsIn(contents) {
   const strings = new Set()
   for (const { index, 0: quote } of contents.matchAll(/['"`]/gu)) {
@@ -128,13 +117,11 @@ function stringsIn(contents) {
   return [...strings]
 }
 
-// Each instance's options of the file's plugin `key`.
 function instances(plugins, key) {
   const given = plugins.get(key)
   return given === undefined ? [] : (given.instances ?? [given])
 }
 
-// Whether `of` gives the same for both; false if it throws.
 function sameFor(of, specifier, mapped) {
   try {
     return of(specifier) === of(mapped)
@@ -143,8 +130,6 @@ function sameFor(of, specifier, mapped) {
   }
 }
 
-// Checks (specifier, mapped) => whether the file's plugins (by key) treat both alike; null if
-// some plugin may not.
 function readers(plugins, path) {
   const reads = []
   for (const key of plugins.keys()) {
@@ -188,7 +173,6 @@ function writesAliased(writes, aliased, plugins, contents, projectRoot) {
   })
 }
 
-// The names of Babel's helpers, as the project's @babel/core has them; null if not found.
 function helpersOf(projectRoot) {
   return memo(HELPERS, projectRoot, () => {
     try {
