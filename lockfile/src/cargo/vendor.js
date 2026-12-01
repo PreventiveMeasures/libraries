@@ -1,6 +1,3 @@
-// Cargo finds a vendored package by the name and version its Cargo.toml
-// gives, not by its directory's name.
-
 import { LockfileError, at, attempt, quote, raise } from '../error.js'
 import { isHexSha256, isSegment, isWithin } from '../names.js'
 import { field, isMapping } from '../shape.js'
@@ -17,15 +14,12 @@ function identify(text, where) {
   return { name, version: field(pkg, 'version', here, checkCrateVersion) ?? '0.0.0' }
 }
 
-// The keys written, each a string a colon follows: more than JSON.parse
-// leaves, which takes the last of a key given twice.
 function keysWritten(text) {
   let written = 0
   for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?/gsu)) if (match[1] !== undefined) written++
   return written
 }
 
-// `package` is null for a git source; cargo 1.9x adds a `$comment`.
 function readChecksum(text, where) {
   const value = attempt(() => JSON.parse(text), (error) => raise(`not JSON: ${error.message}`, where))
   if (!isMapping(value)) throw new LockfileError('expected an object', where)
@@ -44,14 +38,11 @@ function readChecksum(text, where) {
   return { checksum: value.package ?? undefined, files }
 }
 
-// One `.cargo-checksum.json`, as readCargoVendor reads each.
 export function parseCargoChecksum(text) {
   if (typeof text !== 'string') throw new TypeError('expected the text of a .cargo-checksum.json')
   return readChecksum(text, undefined)
 }
 
-// `vendor`: the directories a directory source reads, every one not starting
-// with `.` that holds a Cargo.toml.
 export function readCargoVendor(lock, vendor) {
   if (typeof vendor !== 'object' || vendor === null) throw new TypeError('expected the vendor directory, by directory')
   const found = new Map()

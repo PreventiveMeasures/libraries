@@ -1,7 +1,3 @@
-// The packages a lockfile holds: one for each of its `snapshots`, the `packages` entry it is of folded in, as pnpm
-// reads them. A snapshot is a package as resolved in one place in the tree, its peers and patch in its key; the
-// entry is what the package is wherever it is. Every snapshot has its entry and every entry a snapshot.
-
 import { LockfileError, at, attempt, quote } from '../error.js'
 import { readLists } from '../graph.js'
 import { checkName, checkRegistryTarball, checkVersion, isVersion, joinRelative } from '../names.js'
@@ -19,8 +15,7 @@ const SNAPSHOT = ['dependencies', 'optionalDependencies', 'optional', 'transitiv
 const SOURCES = new Set(['bitbucket', 'catalog', 'custom', 'file', 'git', 'github', 'gitlab', 'http', 'https', 'jsr', 'link', 'npm', 'ssh', 'workspace'])
 
 // A key and its resolution say one thing twice, and pnpm's reader trusts either by case, so they are held to agree
-// as its writer makes them: a registry version is a tarball with an integrity, npm's registry's of the name and
-// version; `file:` the very directory or tarball; anything else is fetched from elsewhere, its version in a field.
+// as its writer makes them.
 function readVersion(name, ref, entry, resolution, where) {
   const { type, tarball } = resolution
   const local = tarball?.startsWith('file:')
@@ -73,8 +68,6 @@ function readInfo(key, entry, where) {
   }
 }
 
-// A mapping by package name, each a record of the `fields` named, as
-// `read(item, where)` makes it.
 export const byName = (fields, read) => (value, where) => mapping(orEmpty(value), where, (item, here, name) => {
   record(item, here, fields)
   checkName(name, here)
@@ -83,8 +76,7 @@ export const byName = (fields, read) => (value, where) => mapping(orEmpty(value)
 
 const readPeersMeta = byName(['optional'], (item, here) => ({ optional: flag(item.optional, at(here, 'optional')) }))
 
-// What a dependency's reference leads to: the key of a snapshot, or `link:` and a directory linked in place, which
-// the lockfile does not hold; written relative to `base`, handed back relative to the lockfile's directory.
+// A `link:` is written relative to `base`, and handed back relative to the lockfile's directory.
 export function target(ref, alias, base, snapshots, where) {
   if (ref.startsWith('link:')) return `link:${joinRelative(base, readRelative(ref.slice(5), where))}`
   const key = refToKey(ref, alias)
@@ -114,16 +106,12 @@ function readSnapshot(entry, where, snapshots) {
 // from pnpm 9, a sha256 in hex cut to 16 bytes from pnpm 10.
 const isPeersHash = (group) => isHash(group, 16, fromBase32Bare) || isHash(group, 16, fromHex)
 
-// The name a peer group starts with, before its version or source; `''`
-// where it has none.
 function nameOf(group) {
   const sep = group.indexOf('@', 1)
   return sep === -1 ? '' : group.slice(0, sep)
 }
 
-// A snapshot key but for its peers, and its peers by name, `peers`, which
-// is undefined where one hash stands in for them; or undefined for what
-// does not read as a key, or names a peer twice, as pnpm writes none.
+// pnpm writes no key that names a peer twice.
 function variantOf(key) {
   const split = attempt(() => splitSnapshotKey(key), () => undefined)
   if (split === undefined) return undefined
@@ -177,9 +165,6 @@ function checkPeers(groups, snapshot, pkg, infos, known, merges, where, current)
     else keys.add(`${info.name}@${info.version}`)
   }
   const transitive = snapshot.transitivePeerDependencies
-  // Of an install that left devDependencies out, pnpm 11.28 and 12.7.0 on drop from the current lockfile the edge
-  // to an optional peer only they install, but keep the keys that name it: an optional peer of the package, or
-  // one among its transitivePeerDependencies, of no edge of its name, naming nothing the lockfile holds.
   const leftOut = (group, name) => current && !Object.hasOwn(edges, name) && !known().has(group)
     && ((Object.hasOwn(pkg.peerDependencies, name) && pkg.peerDependenciesMeta[name]?.optional === true) || transitive.includes(name))
   for (const group of groups) {
@@ -197,11 +182,9 @@ function checkPeers(groups, snapshot, pkg, infos, known, merges, where, current)
 
 const unexplained = (group, where) => new LockfileError(`the peer ${quote(group)} is not one of its dependencies, nor a peer of theirs it resolves`, where)
 
-// Each peer checkPeers left, merged into a dependency or, as any snapshot key may name a peer resolved for the
-// dependencies, where the snapshot lists its name so, into any snapshot of its package and patch; else one
-// checkPeers found the install left out.
+// As any snapshot key may name a peer resolved for the dependencies, one in transitivePeerDependencies may be
+// merged into any snapshot of its package and patch.
 function checkMerges(merges, packages) {
-  // The snapshots by package and patch; made where first asked for.
   let byPackage
   for (const { group, edges, transitive, where, leftOut } of merges) {
     const into = Object.values(edges).filter((to) => !to.startsWith('link:'))
@@ -214,9 +197,7 @@ function checkMerges(merges, packages) {
   }
 }
 
-// The selector of the patch pnpm applies to a package, as getPatchInfo
-// finds it: its name and version, else its name alone. A package of no
-// version a selector of a version may name is not decided here.
+// pnpm's getPatchInfo.
 function patchOf(info, patches, where) {
   if (info.version === undefined && patches.keys().some((selector) => selector.startsWith(`${info.name}@`))) {
     throw new LockfileError(`a package of no version in the lockfile, which a patch of a version of ${quote(info.name)} may be of`, where)
@@ -226,13 +207,8 @@ function patchOf(info, patches, where) {
   return patches.has(info.name) ? info.name : undefined
 }
 
-// `prefix` is where the document is, for messages; `patches` its patchedDependencies, by selector, each of which
-// patches a package, and a package with a patch hash is patched by one. `current` is as parsePnpmLockfile's.
 export function readPackages(doc, prefix, patches, current) {
   const infos = new Map()
-  // Where a registry package has its version in a field too, until a
-  // snapshot of it is found with a source in its peers: a registry package
-  // is one whose key is its name and version.
   const versioned = new Map()
   const packagesAt = at(prefix, 'packages')
   for (const [key, entry, where] of entries(orEmpty(doc.packages), packagesAt)) {
@@ -242,8 +218,7 @@ export function readPackages(doc, prefix, patches, current) {
   }
   const snapshotsAt = at(prefix, 'snapshots')
   const snapshots = record(orEmpty(doc.snapshots), snapshotsAt)
-  // What a peer of a peer may be named by: a snapshot, a package, or a
-  // package's name and version; made where first asked for.
+  // What a peer of a peer may be named by.
   let named
   const known = () => (named ??= new Set([...Object.keys(snapshots), ...infos.keys(), ...infos.values().map((info) => `${info.name}@${info.version}`)]))
   const seen = new Set()

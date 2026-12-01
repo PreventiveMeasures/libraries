@@ -12,7 +12,6 @@ const URL_SPEC = /^(?:[Gg][Ii][Tt]\+)?[A-Za-z]+:/u
 const SCP = /^[^@]+@[^.:]+\.[^:]+:.+$/iu
 const FILE_TYPE = /\.(?:tgz|tar\.gz|tar)$/iu
 
-// Whether npm takes a `file:` path for a tarball, or for a directory.
 export const isTarball = (path) => FILE_TYPE.test(path)
 
 // The protocols npm-package-arg reads as git's: not `git+file:`, nor any
@@ -21,9 +20,7 @@ export const GIT_PROTOCOL = /^git(?:\+(?:https?|rsync|ftp|ssh))?:/u
 
 const unread = (spec, why) => new LockfileError(`${quote(spec)} is ${why}`)
 
-// A path as fromFile takes it, its `.` and `..` resolved as a URL resolves
-// them, from `from`; one from the root, a drive or the home directory is
-// not the lockfile's to hold.
+// fromFile, its `.` and `..` resolved as a URL resolves them.
 function fromFile(spec, from) {
   const type = FILE_TYPE.test(spec) ? 'file' : 'directory'
   if (/^file:/iu.test(spec) && !spec.startsWith('file:')) throw unread(spec, 'a path whose "file:" npm reads in another case otherwise')
@@ -100,7 +97,6 @@ function fromArgument(arg, from, semver) {
   return resolve(checkName(name, undefined), sep > 0 ? arg.slice(sep + 1) || '*' : '*', from, semver)
 }
 
-// An alias is for a package of the registry, by name.
 function fromAlias(spec, from, semver) {
   const sub = fromArgument(spec.slice(4), from, semver)
   if (sub.type === 'alias') throw unread(spec, 'an alias of an alias, which npm refuses')
@@ -108,11 +104,7 @@ function fromAlias(spec, from, semver) {
   return { type: 'alias', sub }
 }
 
-// The spec a dependency on `name` of the package at `from` gives, `''` read
-// as `*`; by `semver`, where given, which kind of spec of the registry it
-// is. A LockfileError, with no place, where npm reads none.
+// A LockfileError, with no place, where npm reads none.
 export const readSpec = (name, spec, from, semver) => resolve(name, spec || '*', from, semver)
 
-// A resolved URL, as npm reads one to compare with a spec: a repository
-// or a tarball.
 export const readResolved = (resolved) => resolve(undefined, resolved, '.', undefined)

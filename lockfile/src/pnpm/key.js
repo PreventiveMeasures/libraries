@@ -1,6 +1,6 @@
-// pnpm's keys, read with @pnpm/deps.path 1001.x's scan, so a key splits where it does for pnpm, and held to what
-// pnpm writes: `name@version`, or `name@` and a source; a snapshot's then `(patch_hash=...)` where patched and a
-// `(...)` for each peer, which nest, or one hash in their place past `peersSuffixMaxLength`.
+// pnpm's keys, read with @pnpm/deps.path 1001.x's scan, so a key splits where it does for pnpm: `name@version`,
+// or `name@` and a source; a snapshot's then `(patch_hash=...)` where patched and a `(...)` for each peer, which
+// nest, or one hash in their place past `peersSuffixMaxLength`.
 
 import { fromBase32 } from '@exodus/bytes/base32.js'
 import { LockfileError, attempt, quote } from '../error.js'
@@ -8,9 +8,8 @@ import { checkName } from '../names.js'
 
 const PATCH = '(patch_hash='
 
-// pnpm's indexOfDepPathSuffix: where the run of balanced groups that ends
-// the key begins, and where its peers begin, past the patch hash when it
-// leads the run; either is the key's length where there is none.
+// pnpm's indexOfDepPathSuffix, and where the peers begin, past the patch
+// hash when it leads the run.
 function suffixOf(key) {
   const none = { start: key.length, peers: key.length }
   if (!key.endsWith(')')) return none
@@ -27,15 +26,13 @@ function suffixOf(key) {
   return none
 }
 
-// pnpm's removeSuffix: the package key under a snapshot key.
+// pnpm's removeSuffix.
 export function packageKeyOf(key) {
   if (typeof key !== 'string') throw new TypeError('expected a string')
   return key.slice(0, suffixOf(key).start)
 }
 
-// Groups one after the other, each balanced and not empty, none of them a
-// second patch hash; the scan above has only found where they start. Each,
-// without its parentheses.
+// The scan above has only found where the groups start.
 function readGroups(suffix, key, where) {
   const groups = []
   let [open, start] = [0, 0]
@@ -49,7 +46,6 @@ function readGroups(suffix, key, where) {
   return groups
 }
 
-// The package key, the patch hash when there is one, and the peers.
 export function splitSnapshotKey(key, where) {
   const { start, peers } = suffixOf(key)
   let hash
@@ -61,13 +57,12 @@ export function splitSnapshotKey(key, where) {
   return { base: key.slice(0, start), patchHash: hash, peers: readGroups(key.slice(peers), key, where) }
 }
 
-// A bare hash as pnpm writes one: lowercase hex, or base32 unpadded, of so
-// many bytes. Either decoder takes either case, and refuses all else.
+// A bare hash as pnpm writes one: lowercase hex, or base32 unpadded. Either
+// decoder takes either case, and refuses all else.
 export const fromBase32Bare = (hash) => fromBase32(hash, { padding: false })
 
 export const isHash = (hash, bytes, decode) => attempt(() => hash === hash.toLowerCase() && decode(hash).length === bytes, () => false)
 
-// A package key's name, checked, and what follows its `@`.
 export function splitPackageKey(key, where) {
   const sep = key.indexOf('@', 1)
   if (sep === -1 || sep === key.length - 1) throw new LockfileError(`${quote(key)} is not a key of the form name@version`, where)
@@ -75,7 +70,6 @@ export function splitPackageKey(key, where) {
   return { name: checkName(key.slice(0, sep), where), ref: key.slice(sep + 1) }
 }
 
-// pnpm's refToRelative, but for `link:`: the key a dependency's reference names. A bare version is the alias's
-// own (`react: 18.2.0`); one that names its package first, by an `@` before any `:` or `(`, is an alias for that
-// package (`my-q: q@1.5.1`).
+// pnpm's refToRelative, but for `link:`. A reference that names its package first, by an `@` before any `:` or
+// `(`, is an alias for that package (`my-q: q@1.5.1`).
 export const refToKey = (ref, alias) => (/^[^:(]*@/u.test(ref) ? ref : `${alias}@${ref}`)

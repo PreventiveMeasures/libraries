@@ -1,6 +1,4 @@
-// Cargo's feature resolver (core/resolver/features.rs) over linkCargo's graph. Resolver 2 and 3 keep host and target
-// apart, and leave out platforms not built for and dev-dependencies not built; resolver 1 unifies it all. It walks only
-// what the build's own resolve turns on (activate.js); more is refused, as cargo would resolve it anew.
+// Cargo's feature resolver (core/resolver/features.rs), over what the build's own resolve turns on (activate.js).
 
 import { parsePlatform, platformMatches } from '../crate/cargo-platform.js'
 import { LockfileError, quote } from '../error.js'
@@ -94,9 +92,6 @@ function membersWithFeatures(graph, options) {
   return roots
 }
 
-// What a table the platforms leave undecided is taken as: on, for what a
-// build may turn on, or off, for what it turns on for certain. Given only
-// with platforms, and needed where one is known in part.
 function readUndecided(options, platforms) {
   const { undecided: given } = options
   if (given === undefined) {
@@ -109,8 +104,7 @@ function readUndecided(options, platforms) {
 }
 
 // Cargo's FeatureResolver, method for method. `fk` is what a package is
-// built for, `normal` or `host`; `saved(fk)` is `normal` alone where
-// resolver 1 unifies the two.
+// built for, `normal` or `host`.
 class FeatureResolver {
   constructor(graph, targeted, options) {
     this.graph = graph
@@ -144,8 +138,7 @@ class FeatureResolver {
     return this.graph.packages[key].manifest.features
   }
 
-  // What a package built for `fk` depends on, and what each is built for:
-  // the same at every activation, so worked out once.
+  // The same at every activation, so worked out once.
   deps(key, fk) {
     const id = `${fk} ${key}`
     if (!this.depsOf.has(id)) {
@@ -222,15 +215,11 @@ class FeatureResolver {
     }
   }
 
-  // But built for the host only where its library is a proc-macro, or where
-  // dev targets are built and one is a proc-macro, which pulls the library
-  // along; and for the target too, in case it has more targets.
   builtKinds(key) {
     const { procMacro, procMacroTarget } = this.graph.packages[key].manifest
     return procMacro || (procMacroTarget && this.dev) ? ['normal', 'host'] : ['normal']
   }
 
-  // A root with any proc-macro target is resolved for the host too.
   resolveRoot(key, values) {
     for (const fk of this.trackForHost && this.graph.packages[key].manifest.procMacroTarget ? ['normal', 'host'] : ['normal']) {
       for (const value of values) this.activateValue(key, fk, value)
@@ -238,8 +227,7 @@ class FeatureResolver {
     }
   }
 
-  // What cargo's unit graph reaches from `starts`, along what `follow` takes;
-  // dev-dependencies only from a start's own targets.
+  // As cargo's unit graph: dev-dependencies only from a start's own targets.
   reach(starts, follow) {
     const reached = new Map()
     const visit = (key, fk) => {
@@ -259,9 +247,7 @@ class FeatureResolver {
     return reached
   }
 
-  // Listed from the packages built, which under resolver 1 may be fewer than the roots resolved. Two names for one
-  // package are looked for from each member's library or binary, and its tests where dev targets are built, not from
-  // what is listed for the target in case a proc-macro has more targets.
+  // Listed from the packages built, which under resolver 1 may be fewer than the roots resolved.
   result(built) {
     const libraries = built.map((key) => [key, this.graph.packages[key].manifest.procMacro ? 'host' : 'normal'])
     this.reach(libraries, (key, dep) => this.checkNamed(key, dep))
@@ -274,9 +260,7 @@ class FeatureResolver {
     return result
   }
 
-  // Cargo refuses to build a crate whose declarations the build turns on, of
-  // any kind or platform, name one package two ways, `-` read as `_`. The
-  // library is taken to be named after its package.
+  // The library is taken to be named after its package.
   checkNamed(key, dep) {
     const named = (item) => item.name.replaceAll('-', '_')
     const other = this.graph.packages[key].dependencies.find((item) => this.targeted.has(item) && item.resolved === dep.resolved && named(item) !== named(dep))

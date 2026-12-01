@@ -4,9 +4,7 @@
 
 import { LockfileError, at, quote } from '../error.js'
 
-// getBundler: the package whose tarball a node comes in, that of a node it is in first; else its parent, where that
-// bundles it by name, or where what depends on it comes in the parent's tarball itself. `path` is shared down the
-// walk, which npm ends where it comes round.
+// getBundler. `path` is shared down the walk, which npm ends where it comes round.
 function bundlerOf(node, path = new Set()) {
   if (path.has(node)) return undefined
   path.add(node)
@@ -21,18 +19,14 @@ function bundlerOf(node, path = new Set()) {
 // A bundler lists what it bundles, so a node under none comes in none.
 const underBundler = ({ parent }) => parent !== undefined && (parent.bundleDependencies !== undefined || underBundler(parent))
 
-// The bundler of a node, a package or a link, if any.
 const bundlerIn = (node) => (underBundler(node) ? bundlerOf(node) : undefined)
 
-// Whether a node comes in the tarball of a package: inDepBundle, of a
-// bundler other than the project.
 export function inDepBundle(node, root) {
   const bundler = bundlerIn(node)
   return bundler !== undefined && bundler !== root
 }
 
-// A package bundled in another's tarball comes from it, and from nothing
-// else; the project's own it bundles are installed as any other.
+// The project's own bundled packages are installed as any other.
 function checkBundled(node, root) {
   const bundler = bundlerIn(node)
   if (node.inBundle !== (bundler !== undefined)) {

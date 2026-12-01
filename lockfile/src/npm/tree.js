@@ -12,8 +12,6 @@ const WHERE = 'packages'
 
 const IN_NODE_MODULES = /^(?:(.+)\/)?node_modules\/((?:@[^/]+\/)?[^/]+)$/u
 
-// A location from the lockfile's directory: the project's own, a directory
-// a link leads to, or a folder of a node_modules, the package it is of.
 function placeOf(location, where) {
   if (location === '') return { kind: 'root', parent: undefined, folder: undefined }
   checkRelative(location, where)
@@ -36,8 +34,6 @@ function readNode(location, entry, where) {
   return Object.assign(node, { kind: 'link', targetLocation: readLink(entry, where), target: undefined })
 }
 
-// A package, or a link, in the node_modules of its parent, which npm takes
-// two names in other cases in as one.
 function place(node, nodes) {
   const parent = nodes.get(node.parentLocation)
   if (parent === undefined) throw new LockfileError(`in the node_modules of ${quote(node.parentLocation)}, which the lockfile does not have`, node.where)
@@ -58,8 +54,7 @@ function link(node, nodes) {
   target.links.push(node)
 }
 
-// The nearest directory of the tree a directory is in; none out of the
-// project's, which npm leaves to itself.
+// None out of the project's, which npm leaves to itself.
 function fsParentOf(node, nodes) {
   const segments = node.location.split('/')
   while (segments.pop() !== undefined && segments.at(-1) !== '..') {
@@ -71,14 +66,11 @@ function fsParentOf(node, nodes) {
 
 export const resolveParent = (node) => node.parent ?? node.fsParent
 
-// What a node stands for: a package, or a directory; a link's, what it
-// leads to.
 export const packageOf = (node) => (node.kind === 'link' ? node.target : node)
 
-// A node's location as a directory: `.` for the project's own.
 export const directoryOf = (node) => node.location || '.'
 
-// Node#resolve: the first of the name in a node_modules up the tree.
+// Node#resolve.
 function resolve(node, name) {
   const key = name.toLowerCase()
   for (let from = node; from !== undefined; from = resolveParent(from)) {
@@ -88,8 +80,7 @@ function resolve(node, name) {
   return undefined
 }
 
-// Every node by location, the project's own, which npm writes only where it
-// has something to say, among them.
+// npm writes the project's own entry only where it has something to say.
 export function readNodes(packages) {
   const nodes = new Map()
   for (const [location, entry, where] of entries(packages, WHERE)) nodes.set(location, readNode(location, entry, where))
@@ -126,7 +117,6 @@ export function readWorkspaces(nodes) {
 
 const LISTS = { __proto__: null, workspace: 'workspaces', peer: 'peerDependencies', peerOptional: 'peerDependencies', prod: 'dependencies', optional: 'optionalDependencies', dev: 'devDependencies' }
 
-// Where an edge is written in the lockfile.
 export const edgeAt = (edge) => (edge.type === 'workspace' ? at(edge.from.where, 'workspaces') : at(at(edge.from.where, LISTS[edge.type]), edge.name))
 
 // Node#loadDeps: a name's one edge is of the last list that has it, of the peer dependencies, the optional ones
@@ -152,7 +142,6 @@ function loadEdges(node, workspaces, legacyPeerDeps) {
   }
 }
 
-// Each node's edges, and where each leads: a node, or nothing.
 export function loadGraph(nodes, workspaces, legacyPeerDeps) {
   for (const node of nodes.values()) if (node.kind !== 'link') loadEdges(node, workspaces, legacyPeerDeps)
   for (const node of nodes.values()) {

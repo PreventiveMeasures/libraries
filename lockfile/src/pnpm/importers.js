@@ -1,7 +1,3 @@
-// The projects a lockfile installs, by directory from the lockfile's, in the shape pnpm reads them into:
-// `specifiers` for every dependency, then the targets of each kind, one kind to an alias, as pnpm's writer
-// lists one. The env document has one importer, `.`, with two kinds of its own.
-
 import { LockfileError, at } from '../error.js'
 import { checkName, checkRelative } from '../names.js'
 import { KINDS } from '../graph.js'
@@ -30,13 +26,8 @@ function readDependencies(importer, kinds, id, where, snapshots) {
   return result
 }
 
-// What a dependency's meta may carry into the lockfile: `injected`, a workspace package installed as a copy, a
-// `file:` snapshot, rather than linked; and `node`, the Node executable its bins are run with, where it is not
-// the one pnpm runs on.
 const readMeta = byName(['injected', 'node'], (item, here) => ({ injected: field(item, 'injected', here, boolean) ?? false, node: field(item, 'node', here, text) }))
 
-// `publishDirectory` is the subdirectory a project is linked by instead of
-// its own, unless `linkDirectory` is false.
 function readImporter(importer, id, where, snapshots) {
   record(importer, where, FIELDS)
   if (importer.linkDirectory !== undefined && importer.linkDirectory !== false) {

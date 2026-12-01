@@ -1,6 +1,4 @@
-// An entry of `packages`, read with every field npm writes for its kind: a link; a directory a link leads to, or
-// the project's own, which npm reads as a project; or a package in a node_modules. npm writes a field only where
-// it has a value: no empty list, no false flag, no empty string.
+// npm writes a field only where it has a value: no empty list, no false flag, no empty string.
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkName, checkRegistryTarball, checkRelative, checkRepo, checkVersion, isCommit, isHttpUrl, isSegment, isWithin, readIntegrities } from '../names.js'
@@ -8,7 +6,6 @@ import { boolean, field, flag, mapping, record, refuse, text, textMap, texts } f
 import { fromHostedUrl } from './hosted.js'
 import { GIT_PROTOCOL, isTarball } from './spec.js'
 
-// The flags npm writes of how a node is depended on.
 export const FLAGS = ['dev', 'optional', 'devOptional', 'peer']
 
 const MANIFEST = [
@@ -22,13 +19,11 @@ const FIELDS = {
   package: [...MANIFEST, 'resolved', 'integrity', 'inBundle'],
 }
 
-// Fields npm writes that are refused here, and why.
 const REFUSED = {
   hasShrinkwrap: 'a shrinkwrap of its own, which is not supported',
   extraneous: 'nothing leads to it, and npm prunes it rather than install it',
 }
 
-// A list or mapping, which npm leaves out where it is empty.
 function filled(value, where) {
   if (typeof value === 'object' && value !== null && Object.keys(value).length === 0) {
     throw new LockfileError(`expected what npm writes, which leaves an empty ${Array.isArray(value) ? 'sequence' : 'mapping'} out`, where)
@@ -43,18 +38,16 @@ const readName = (value, where) => checkName(text(value, where), where)
 const names = (value, where) => texts(filled(value, where), where, checkName)
 const strings = (value, where) => texts(filled(value, where), where)
 
-// A sequence of strings, which old manifests have, or what `read` reads.
+// Old manifests have a sequence of strings.
 const stringsOr = (read) => (value, where) => (Array.isArray(value) ? strings(value, where) : read(value, where))
 
-// Of a peer, whether it is optional: what else the package.json says of
-// it, npm writes as it is and passes over.
+// What else the package.json says of a peer, npm writes as it is and passes over.
 const peersMeta = filledMapping((item, where, name) => {
   checkName(name, where)
   return { optional: field(record(item, where), 'optional', where, boolean) ?? false }
 })
 
-// A URL, or a type and a URL, of which npm reads those two and passes over
-// whatever else the package.json says; or a sequence of either.
+// npm reads the type and the URL, and passes over whatever else the package.json says.
 function funding(value, where) {
   if (typeof value === 'string') return text(value, where)
   record(filled(value, where), where)
@@ -100,7 +93,6 @@ const READERS = {
   workspaces: readWorkspaces,
 }
 
-// npm leaves devOptional out where dev or optional is set.
 function readFlags(entry, where) {
   const flags = Object.fromEntries(FLAGS.map((name) => [name, flag(entry[name], at(where, name))]))
   if (flags.devOptional && (flags.dev || flags.optional)) throw new LockfileError('set beside dev or optional, where npm leaves it out', at(where, 'devOptional'))
@@ -110,8 +102,6 @@ function readFlags(entry, where) {
 // npm checks a tarball with the strongest of its integrities.
 const readIntegrity = (value, where) => readIntegrities(value, where) && value
 
-// A tarball on disk, from the lockfile's directory, or by an http(s) URL,
-// which npm reads as a repository where it is one on a git host.
 function checkTarball(tarball, name, version, where) {
   if (tarball.startsWith('file:')) {
     if (!isTarball(tarball)) throw new LockfileError(`${quote(tarball)} is a directory, which npm packs again at every install: not supported`, where)
@@ -123,9 +113,6 @@ function checkTarball(tarball, name, version, where) {
   checkRegistryTarball(tarball, name, version, where)
 }
 
-// Where a package's files come from: a tarball, by URL, by a `file:` path from the lockfile's directory, or from
-// the registry for its name and version where npm leaves the URL out; or a commit of a repository. Undefined where
-// there is neither, as for a package bundled in another.
 function readResolution(entry, where, name, version) {
   const resolvedAt = at(where, 'resolved')
   const resolved = field(entry, 'resolved', where, text)
@@ -142,25 +129,20 @@ function readResolution(entry, where, name, version) {
   return { type: 'tarball', tarball: resolved, integrity }
 }
 
-// The name of the folder a location ends in, as npm reads one: a scope's
-// folder and the one in it.
 export function folderName(location) {
   const segments = location.split('/')
   const base = segments.at(-1)
   return segments.at(-2)?.startsWith('@') ? `${segments.at(-2)}/${base}` : base
 }
 
-// A link: where it leads, from the lockfile's directory, which npm writes
-// as `''` for the project's own, as a key of `packages` is.
+// npm writes `''` for the project's own, as a key of `packages` is.
 export function readLink(entry, where) {
   record(entry, where, FIELDS.link, REFUSED)
   if (entry.link !== true) throw refuse('true', entry.link, at(where, 'link'))
   return entry.resolved === '' ? '' : checkRelative(entry.resolved, at(where, 'resolved'))
 }
 
-// A project's directory, or a package; `folder` the name its location
-// gives it, undefined for the project's own. A bundle of a directory but
-// the project's is not supported.
+// `folder` is the name its location gives it, undefined for the project's own.
 export function readEntry(entry, where, kindOf, folder) {
   record(entry, where, FIELDS[kindOf], REFUSED)
   const read = Object.create(null)

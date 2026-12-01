@@ -45,8 +45,7 @@ function checkUrl(value, where) {
   return url
 }
 
-// A dependency's features, `public`, which is read and dropped, and its
-// default features.
+// `public` is read and dropped.
 function readFeatures(value, where, edition) {
   const features = field(value, 'features', where, strings) ?? []
   for (const [index, feature] of features.entries()) {
@@ -93,8 +92,6 @@ export function readSpec(value, where, name, edition) {
   return { package: read('package', checkCrateName) ?? name, version, source, optional: read('optional', boolean) ?? false, defaultFeatures, features }
 }
 
-// A table of the `fields` alone that inherits from the workspace, by
-// `workspace = true`, which a workspace root has to be given for.
 export function checkInherits(value, where, fields, workspace) {
   table(value, where, fields)
   if (value.workspace !== true) throw refuse('true', value.workspace, at(where, 'workspace'))

@@ -1,5 +1,3 @@
-// Entries into packages: one object under all patterns of an entry, as in yarn.
-
 import { toBase64 } from '@exodus/bytes/base64.js'
 import { fromHex } from '@exodus/bytes/hex.js'
 import { LockfileError, at, quote } from '../error.js'
@@ -17,7 +15,6 @@ function splitPattern(pattern, where) {
   return { name: checkName(pattern.slice(0, sep), where), range: pattern.slice(sep + 1) }
 }
 
-// What an `npm:` alias asks for, split as a pattern is; its name unchecked.
 function aliasOf(range) {
   if (!range.startsWith('npm:')) return undefined
   const target = range.slice(4)
@@ -53,7 +50,7 @@ const HOSTED = {
   bitbucket: { host: 'bitbucket.org', archive: (path) => [`https://bitbucket.org/${path}/get/`, '.tar.gz'] },
 }
 
-// yarn's explodeHostedGitFragment: `user/repo`, the last two segments.
+// yarn's explodeHostedGitFragment.
 function hostedPath(range) {
   const parts = range.split('@')
   const fragment = parts.length > 2 ? `${parts[1]}@${parts[2]}` : range
@@ -61,14 +58,12 @@ function hostedPath(range) {
   return segments.length < 2 ? undefined : segments.slice(-2).join('/')
 }
 
-// The directory a `file:` or `link:` range names, from the lockfile's.
 function directory(range) {
   const path = range.replace(/^(?:file|link):/u, '')
   return path.startsWith('/') ? `/${path.split('/').filter((segment) => segment !== '' && segment !== '.').join('/')}` : resolvePath('.', path)
 }
 
-// yarn cleans a version before it writes one: SemVer 2.0.0, which semver.valid
-// reads too, with no `v` or space around it. A manifest's it cleans loosely.
+// yarn cleans a version before it writes one.
 function readVersion(value, where, semver) {
   const version = checkVersion(value, where)
   if (semver !== undefined && semver.valid(version) === null) throw new LockfileError(`${quote(version)} is not a version semver reads`, where)
@@ -88,7 +83,6 @@ function readTarball(tarball, sha1, integrity, resolvedAt, integrityAt) {
   return { type: 'tarball', tarball, sha1, integrity }
 }
 
-// Undefined for a directory, which yarn reads again at every install.
 function readResolution(fields, where) {
   const resolvedAt = at(where, 'resolved')
   const integrityAt = at(where, 'integrity')
@@ -104,7 +98,6 @@ function readResolution(fields, where) {
   return { type: 'git', repo: checkRepo(url, resolvedAt), commit: hash }
 }
 
-// One string for each source, `file:./x` and `file:x` alike.
 function fetchedFrom(resolution) {
   if (resolution === undefined) return undefined
   return resolution.type === 'git' ? `${resolution.repo}#${resolution.commit}` : resolution.tarball.replace(/^file:\.\//u, 'file:')
@@ -129,8 +122,6 @@ function checkNames(patterns, fields, where) {
   return registry[0]?.[1]
 }
 
-// Whether a pattern that names a source resolves from it, as yarn writes:
-// a tarball, a repository at a commit, or nothing for a directory.
 function resolvesFrom({ range, source }, resolution) {
   const url = range.split('#')[0]
   if (source === 'file' || source === 'link') return resolution === undefined
@@ -154,8 +145,8 @@ function checkDirectories(patterns, where) {
   if (other !== undefined) throw new LockfileError(`${quote(first.key)} and ${quote(other.key)} share an entry, where yarn writes one for each`, where)
 }
 
-// Registry patterns are given a tarball from a URL. An entry that has them
-// beside patterns that name a source goes back, for a resolution to explain.
+// An entry with registry patterns beside patterns that name a source is
+// handed back, for a resolution to explain.
 function checkSources(patterns, resolution, { asks, version }, where) {
   const sources = patterns.filter((pattern) => pattern.source !== 'registry')
   const strayed = sources.find((pattern) => !resolvesFrom(pattern, resolution))
@@ -177,7 +168,6 @@ function checkSources(patterns, resolution, { asks, version }, where) {
   return undefined
 }
 
-// A request: a dependency of an entry, its pattern, and where it is listed.
 function readDependencies(value, where, requests) {
   const dependencies = Object.create(null)
   for (const [name, range, here] of entries(orEmpty(value), where)) {
@@ -206,8 +196,7 @@ function readPackage({ keys, fields }, where, semver) {
   return { pkg, patterns, handed, requests }
 }
 
-// yarn gives a registry pattern of a range the first package of its name and
-// version it resolves, of whichever entry. Without semver, a tag is a guess.
+// Without semver, a tag is a guess.
 const TAG = /^(?![vV=]?\d|[xX*](?:\.|$))[A-Za-z][\w.-]*$/u
 export function isRange(range, semver) {
   if (semver !== undefined) return semver.validRange(range) !== null
@@ -222,7 +211,6 @@ function checkRace(pkg, patterns, prior, semver, where) {
 
 const integrities = ({ integrity }) => (integrity === undefined ? new Map() : readIntegrities(integrity))
 
-// A dependency list, in no order.
 const listed = (dependencies) => JSON.stringify(Object.entries(dependencies).sort(([a], [b]) => (a < b ? -1 : 1)))
 
 export function checkLists(pkg, other, of, where) {
@@ -246,7 +234,7 @@ function checkSame(pkg, other, where) {
 }
 
 // `mixed`: entries with a registry pattern beside a source, or none, and
-// `other`, one of the same source. yarn writes one for each `resolved`.
+// `other`, one of the same source.
 export function readPackages(list, semver) {
   const packages = Object.create(null)
   const patterns = []

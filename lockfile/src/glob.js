@@ -1,11 +1,10 @@
-// The minimatch yarn 1 and npm read workspace globs with, a path segment at a time: `**` as null, and `*`
-// and `?` within one, which, as `**`, match no segment that starts with `.`. Any other character the two read
-// otherwise than as itself is refused: a `#`, which starts a comment to yarn 1, and finds nothing to npm either.
+// The minimatch yarn 1 and npm read workspace globs with, in which `*`, `?` and `**` match no segment that
+// starts with `.`. Any other character the two read otherwise than as itself is refused: a `#`, which starts a
+// comment to yarn 1, and finds nothing to npm either.
 
 import { LockfileError, quote } from './error.js'
 
-// Whether the code points of `name` match those of `pattern`, `*` any run
-// and `?` any one: the last `*` taken one further at a time, in O(n*m).
+// The last `*` taken one further at a time, in O(n*m).
 function wildcard(pattern, name) {
   let [i, j, star, mark] = [0, 0, -1, 0]
   while (j < name.length) {

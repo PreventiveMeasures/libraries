@@ -4,15 +4,13 @@
 
 const SEPARATOR = /[\\/]/u
 
-// The next component and what follows its separator.
 function component(rest, verbatim) {
   const at = verbatim ? rest.indexOf('\\') : rest.search(SEPARATOR)
   return at === -1 ? [rest, ''] : [rest.slice(0, at), rest.slice(at + 1)]
 }
 
-// parse_prefix: its length, and whether it is verbatim; undefined for none.
-// Rust reads `/` as `\` in its first 8 bytes, which is as far as the
-// prefixes it knows by their text reach.
+// parse_prefix. Rust reads `/` as `\` in its first 8 bytes, which is as far
+// as the prefixes it knows by their text reach.
 function windowsPrefix(path) {
   const head = path.slice(0, 8).replaceAll('/', '\\')
   if (!head.startsWith('\\\\')) return /^[A-Za-z]:/u.test(path) ? { length: 2, verbatim: false } : undefined
@@ -31,9 +29,6 @@ function windowsPrefix(path) {
   return server !== '' && share !== '' ? { length: 3 + server.length + share.length, verbatim: false } : undefined
 }
 
-// The last component, where it is a name; undefined where the path ends in
-// none: it is empty, or ends in `..`, a root or a prefix, or `.` after a
-// verbatim prefix. A `.` elsewhere is no component.
 export function fileName(path, windows) {
   const prefix = windows ? windowsPrefix(path) : undefined
   const verbatim = prefix?.verbatim === true

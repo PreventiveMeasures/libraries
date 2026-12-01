@@ -9,7 +9,6 @@ const LOCAL = /^(?:\d{4}-\d\d-\d\d(?:[Tt]\d\d:\d\d:\d\d(?:\.\d+)?)?|\d\d:\d\d:\d
 const NO_SECONDS = /^(?:\d{4}-\d\d-\d\d[Tt])?\d\d:\d\d(?:[Zz]|[+-]\d\d:\d\d)?$/u
 const DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 
-// undefined where not RFC 3339; `unsupported` lists why one is not read.
 function partsOf(text) {
   const m = DATETIME.exec(text)
   if (m === null) return undefined
@@ -51,10 +50,8 @@ export class TomlDateTime {
   }
 }
 
-// Whether `text` is a date-time the parser reads, its date in the calendar.
 export const isDateTime = (text) => partsOf(text)?.unsupported.length === 0
 
-// Of the reasons a date-time is not read, one alone is named.
 export function readDateTime(token, src) {
   if (!/^(?:\d{4}-\d\d-\d\d|\d\d:\d\d)/u.test(token)) return undefined
   const parts = partsOf(token)

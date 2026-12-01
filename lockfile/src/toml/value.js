@@ -1,5 +1,4 @@
-// `src` is { text, pos, line }, `line` counting from zero. Where a line's key
-// goes is parse.js's to say; an inline table's keys are set here.
+// `src` is { text, pos, line }, `line` counting from zero.
 
 import { hex } from '../excerpt.js'
 import { take } from '../lines.js'
@@ -83,9 +82,8 @@ function readMultilineEscape(src) {
 
 const tripled = (src, quote) => src.text[src.pos + 1] === quote && src.text[src.pos + 2] === quote
 
-// A literal string's run takes backslashes in, so only a basic one stops. A multi-line string drops a line break
-// just after its opening quotes, and reads CRLF as LF, as tomllib does; up to two quotes before the closing three
-// are content.
+// A multi-line string drops a line break just after its opening quotes, and reads CRLF as LF, as tomllib does; up
+// to two quotes before the closing three are content.
 const CLOSE = { __proto__: null, '"': /"/uy, "'": /'/uy, '"""': /"{3,5}/uy, "'''": /'{3,5}/uy }
 function readString(src, quote) {
   const multiline = tripled(src, quote)
@@ -177,12 +175,9 @@ function readArray(src, depth) {
 
 export const isTable = (value) => typeof value === 'object' && value !== null && Object.getPrototypeOf(value) === null
 
-// Every table written inline, `{ ... }`, wherever it is.
 const INLINE = new WeakSet()
 export const isInlineTable = (value) => INLINE.has(value)
 
-// A dotted key goes only through tables dotted keys made, which are `made`;
-// `refused` says why another is not one.
 export function putDotted(src, table, made, keys, value, refused) {
   let at = table
   for (const key of keys.slice(0, -1)) {
@@ -194,7 +189,6 @@ export function putDotted(src, table, made, keys, value, refused) {
   setKey(src, at, keys.at(-1), value)
 }
 
-// An inline table's dotted keys go only through tables they made, `open`.
 const inlineKind = (value) => (Array.isArray(value) ? 'an array' : isTable(value) ? 'an inline table' : 'a value')
 const inlineRefused = (key, next) => `${excerpt(key)} is ${inlineKind(next)}, which a dotted key cannot add to`
 
@@ -246,7 +240,7 @@ function readHeader(src) {
 }
 
 // `header` is always an own property, so that one set on Object.prototype
-// cannot turn a header into a key; undefined for a line with neither.
+// cannot turn a header into a key.
 export function readLine(src) {
   skipSpaces(src)
   const char = src.text[src.pos]

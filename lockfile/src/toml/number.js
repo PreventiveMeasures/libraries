@@ -1,7 +1,3 @@
-// An integer is a number within +/-(2^53 - 1) and a bigint past that, up to
-// TOML's 64 bits, so none is rounded. A float is a TomlFloat, so that `1.0`
-// is not the integer `1`; one that would be Infinity or 0 is refused.
-
 import { assert, excerpt } from './error.js'
 
 const DECIMAL = /^[+-]?(?:0|[1-9](?:_?\d)*)$/u

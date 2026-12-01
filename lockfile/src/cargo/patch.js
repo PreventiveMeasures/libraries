@@ -6,7 +6,6 @@ import { ANY_REGISTRY, keyOf, parseLockSource, patchKey, patchUrl, patchedAs, so
 
 const PATH = 'path'
 
-// What parseCargoManifest gives as a dependency's source.
 const SOURCE = {
   __proto__: null,
   registry: { registry: false, index: false },
@@ -20,7 +19,6 @@ function checkSource(source) {
   if (!fits) throw new TypeError('expected a source, as parseCargoManifest gives one')
 }
 
-// As linkCargo matches a [patch] table to a dependency.
 export function patchesCargoSource(key, source) {
   if (typeof key !== 'string') throw new TypeError('expected the key of a [patch] table')
   checkSource(source)
@@ -39,7 +37,6 @@ export const identify = (pkg, where) => ({
   identity: pkg.source === undefined ? PATH : parseLockSource(pkg.source, where, false).identity,
 })
 
-// Of two tables at one URL, cargo keeps the later by key.
 function tablesByUrl(patch, where, label) {
   const tables = new Map()
   for (const key of Object.keys(patch).toSorted()) {
@@ -50,9 +47,6 @@ function tablesByUrl(patch, where, label) {
   return tables
 }
 
-// The config's tables override the root's entry by entry. Two tables for
-// one source by URLs that differ until canonical replace each other in
-// cargo in hash order, so they are refused.
 function patchEntries(root, config) {
   const tables = tablesByUrl(orEmpty(config?.patch), at('config', 'patch'), "the config's ")
   for (const [url, table] of tablesByUrl(root.patch, 'patch', '')) {
@@ -81,7 +75,7 @@ export function readPatches(root, config) {
   })
 }
 
-// The first of `items` left without a slot by a maximum matching (Kuhn's).
+// Kuhn's maximum matching.
 function unmatched(items, slots, fits) {
   const holder = slots.map(() => undefined)
   const take = (item, seen) => slots.some((slot, index) => {

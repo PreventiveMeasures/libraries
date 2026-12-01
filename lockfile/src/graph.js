@@ -1,11 +1,7 @@
-// The graph both readers hand back: packages by key, each with targets, by
-// alias, of its dependencies and its optional ones; a `link:` is no key.
-
 import { LockfileError, at } from './error.js'
 
 export const KINDS = ['dependencies', 'devDependencies', 'optionalDependencies']
 
-// Dependencies and optional ones, each as `read` makes it, none in both.
 export function readLists(holder, where, read) {
   const [dependencies, optionalDependencies] = ['dependencies', 'optionalDependencies'].map((kind) => read(holder[kind], at(where, kind)))
   const both = Object.keys(optionalDependencies).find((alias) => alias in dependencies)
@@ -13,8 +9,6 @@ export function readLists(holder, where, read) {
   return { dependencies, optionalDependencies }
 }
 
-// The first of the packages the targets in `starts` lead to none of,
-// through the packages.
 export function unreached(starts, packages) {
   const reached = new Set()
   const visit = (targets) => {
@@ -28,9 +22,8 @@ export function unreached(starts, packages) {
   return Object.keys(packages).find((key) => !reached.has(key))
 }
 
-// The flags npm writes, by the kinds of the importers' lists `required`, `dev` and `optional` name: `dev`,
-// `optional` and `devOptional` where an install of no dev, no optional or neither dependencies leaves the
-// package out. A `link:` is no package, its importer reached as one. By package, so that its keys share them.
+// The flags npm writes. A `link:` is no package, its importer reached as one; by package, so that its keys
+// share them.
 export function flagsOf(packages, importers, { required = ['dependencies'], dev = ['devDependencies'], optional = ['optionalDependencies'] } = {}) {
   const reach = (kinds, through) => {
     const reached = new Set()

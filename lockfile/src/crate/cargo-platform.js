@@ -33,7 +33,7 @@ function parser(source) {
     if (peek()?.punct !== punct) refuse()
     pos++
   }
-  // A cfg and its key: the value has no `"`, and raw names match plain ones.
+  // The value has no `"`, and raw names match plain ones.
   const cfg = () => {
     const token = tokens[pos++]
     if (token?.ident === undefined) refuse()
@@ -43,7 +43,6 @@ function parser(source) {
     if (value === undefined) refuse()
     return { name: token.ident, value, key: `${token.ident}="${value}"` }
   }
-  // all(...) and any(...) of any number, a comma after each; not(...) of one.
   const expr = (depth = 0) => {
     const token = peek()
     if (token?.raw === false && ['all', 'any', 'not'].includes(token.ident)) {
@@ -78,15 +77,13 @@ function parse(source, read) {
   }
 }
 
-// `{ name }` for a target, `{ expr }` for cfg(...); undefined where the crate errs.
 export function parsePlatform(source) {
   const inner = /^cfg\((.*)\)$/su.exec(text(source))?.[1]
   if (inner === undefined) return /^[\w.-]+$/u.test(source) ? { name: source, expr: undefined } : undefined
   return parse(inner, (p) => ({ name: undefined, expr: p.expr() }))
 }
 
-// A line of `rustc --print cfg`, as a key into `target.cfg`; undefined
-// where the crate errs.
+// A line of `rustc --print cfg`, as a key into `target.cfg`.
 export function parseCfg(source) {
   return parse(text(source), (p) => p.cfg().key)
 }
@@ -110,7 +107,6 @@ function evaluate(expr, decide) {
   return EVAL[expr.op](expr, decide)
 }
 
-// `settles` where any item is; the other where every item is the other.
 function settle(list, decide, settles) {
   let open = false
   for (const item of list) {

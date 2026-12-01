@@ -1,6 +1,5 @@
-// What a name, a version, a path and an integrity have to look like. Each
-// is held to the form the lockfiles write and no looser one, so a value
-// read here means one thing to every reader downstream.
+// Held to the form the lockfiles write and no looser one, so a value read
+// here means one thing to every reader downstream.
 
 import { fromBase64 } from '@exodus/bytes/base64.js'
 import { LockfileError, attempt, quote } from './error.js'
@@ -21,8 +20,7 @@ export function checkName(name, where) {
 }
 
 // SemVer 2.0.0 exactly, as `semver.valid` reads it and hands it back
-// unchanged: no `v` or `=` in front and no spaces around, at most 256
-// characters, and no major, minor or patch past 2^53.
+// unchanged: no `v` or `=` in front and no spaces around.
 const NUMBER = '(0|[1-9]\\d*)'
 const PRERELEASE = '(?:0|[1-9]\\d*|\\d*[A-Za-z-][\\dA-Za-z-]*)'
 const SEMVER = new RegExp(`^${NUMBER}\\.${NUMBER}\\.${NUMBER}(?:-${PRERELEASE}(?:\\.${PRERELEASE})*)?(?:\\+[\\dA-Za-z-]+(?:\\.[\\dA-Za-z-]+)*)?$`, 'u')
@@ -35,16 +33,12 @@ export function isVersion(version) {
 
 export const checkVersion = checker(isVersion, 'a version')
 
-// A path from one directory to another as pnpm writes it: `/` between segments, `..` only at the start, no
-// `.` or empty segment, or `.` alone for the directory itself. Nothing absolute, a drive letter included, and
-// no backslash, a separator on Windows; no control or bidirectional character either.
+// Paths as pnpm writes them, from one directory to another; a backslash is a separator on Windows.
 const UNSAFE = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}\\]/u
 
-// One directory's or file's name in such a path.
 export const isSegment = (segment) => segment !== '' && segment !== '.' && segment !== '..' && !UNSAFE.test(segment)
 
-// A path within a directory, each of its segments one, and none of them a
-// drive, which Windows reads `C:/x` and `C:x` from, out of the directory.
+// Windows reads `C:/x` and `C:x` from a drive, out of the directory.
 export const isWithin = (path) => !/^[A-Za-z]:/u.test(path) && path.split('/').every(isSegment)
 
 export function checkRelative(value, where) {
@@ -62,17 +56,13 @@ export function checkRelative(value, where) {
   return path
 }
 
-// A path within a directory, a subdirectory of an archive or a repository
-// above all: one as above that never climbs out of it, whatever reads it
-// joins it to.
 export function checkWithin(value, where) {
   const path = checkRelative(value, where)
   if (path === '..' || path.startsWith('../')) throw new LockfileError(`${quote(path)} climbs out of the directory it is in`, where)
   return path
 }
 
-// `path`, relative to the directory `base` is, as a path relative to what
-// `base` is relative to; both are in the form above, and so is the answer.
+// Both are in the form checkRelative holds a path to, and so is the answer.
 export function joinRelative(base, path) {
   const segments = base === '.' ? [] : base.split('/')
   for (const segment of path === '.' ? [] : path.split('/')) {
@@ -82,12 +72,9 @@ export function joinRelative(base, path) {
   return segments.length === 0 ? '.' : segments.join('/')
 }
 
-// A path as a package manager reads one from `base`: no empty or `.`
-// segment, its `..` resolved.
 export const resolvePath = (base, path) => joinRelative(base, path.split('/').filter((segment) => segment !== '' && segment !== '.').join('/') || '.')
 
-// `path`, relative to what `base` is relative to, as a path from `base`;
-// neither leaves the directory they are relative to.
+// Neither leaves the directory they are relative to.
 export function relativeTo(base, path) {
   const from = base === '.' ? [] : base.split('/')
   const to = path === '.' ? [] : path.split('/')
@@ -98,16 +85,12 @@ export function relativeTo(base, path) {
 
 export const isCommit = (hash) => /^(?:[\da-f]{40}|[\da-f]{64})$/u.test(hash)
 
-// A sha256 in lowercase hex, as Cargo.lock and soldeer.lock write a checksum.
 export const isHexSha256 = (value) => /^[\da-f]{64}$/u.test(value)
 
-// A sha1 in lowercase hex, as yarn.lock, Podfile.lock and composer.lock write
-// one.
 export const isHexSha1 = (value) => /^[\da-f]{40}$/u.test(value)
 
-// A branch or tag name, as git check-ref-format takes one under refs/heads/
-// or refs/tags/: a rule for each alternative. A leading `-` git branch
-// refuses, and git checkout reads as an option.
+// git check-ref-format under refs/heads/ or refs/tags/, a rule for each alternative. A leading `-`
+// git branch refuses, and git checkout reads as an option.
 const BAD_REF = /^$|^@$|^-|[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control} ~^:?*[\\]|\.\.|@\{|^\/|\/$|\/\/|(?:^|\/)\.|\.lock(?:\/|$)|\.$/u
 
 export const checkRefName = checker((ref) => !BAD_REF.test(ref), 'a branch or tag name git takes')
@@ -120,13 +103,11 @@ const AS_OPTION = /^(?:[^/:]*:\/\/)?(?:[^/@]*@)?-/u
 // `ext::` runs a command.
 const HELPER = /^[\dA-Za-z][\d+.A-Za-z-]*::/u
 
-// Each `%XX` as the byte it stands for, as git decodes a URL before it
-// reads the user and the host in it: `ssh://%2doProxyCommand=x/repo` is of
-// the host `-oProxyCommand=x`.
+// git decodes a URL before it reads the user and the host in it:
+// `ssh://%2doProxyCommand=x/repo` is of the host `-oProxyCommand=x`.
 const decode = (repo) => repo.replace(/%([\dA-Fa-f]{2})/gu, (_, hex) => String.fromCodePoint(Number.parseInt(hex, 16)))
 
-// A repository, by URL or by path, that git reads as a place to fetch from
-// and as nothing else, whatever else it has in it: a path may have a space.
+// A path may have a space.
 export function checkRemote(value, where) {
   const repo = text(value, where)
   if (AS_OPTION.test(repo) || AS_OPTION.test(decode(repo))) throw new LockfileError(`${quote(repo)} has a "-" where git or ssh would read an option`, where)
@@ -134,15 +115,12 @@ export function checkRemote(value, where) {
   return repo
 }
 
-// A repository's URL, or scp's `user@host:path`, as a tool writes the one
-// it clones: as above, and with no space or control.
 export function checkRepo(value, where) {
   if (/[\s\p{Cc}]/u.test(text(value, where))) throw new LockfileError(`${quote(value)} is not a repository URL`, where)
   return checkRemote(value, where)
 }
 
-// Subresource integrity with one hash, as pnpm writes it: the algorithm, a
-// dash, and the digest of its size in base64, padded, each byte one way.
+// One hash, as pnpm writes it: the digest in base64, padded, each byte one way.
 const DIGEST = { __proto__: null, sha1: 20, sha256: 32, sha384: 48, sha512: 64 }
 
 const digestSize = (base64) => attempt(() => fromBase64(base64, { padding: true }).length, () => undefined)
@@ -157,8 +135,6 @@ export function checkIntegrity(value, where) {
   return value
 }
 
-// Subresource integrity of one hash or more, a space apart, as npm and yarn
-// write it, of no algorithm twice: each hash by its algorithm.
 export function readIntegrities(value, where) {
   const hashes = new Map()
   for (const part of text(value, where).split(' ')) {
@@ -169,26 +145,23 @@ export function readIntegrities(value, where) {
   return hashes
 }
 
-// A URL of a host git fetches from, or scp's `user@host:path`: a colon
-// before any slash, the host up to it, or in brackets with a colon in it.
+// scp's `user@host:path`, as git reads it: a colon before any slash, the
+// host up to it, or in brackets with a colon in it.
 const SCHEME = /^(?:https?|ssh|git|git\+ssh|ssh\+git):\/\/[^/]/u
 const SCP = /^(?:[^@/:\\]+@)?(?:\[[^\]/\\]+\]|[^@/:\\[\]]+):(?!:|\/\/)/u
 
-// `x:path` is a path on the drive x: to git and `tool` on Windows, and the
-// host x elsewhere; `user@x:path` and `[` with a colon are hosts to both.
+// `user@x:path`, and `[` with a colon in it, are hosts on Windows too.
 export function checkHostUrl(url, where, tool) {
   if (/^[^[]:(?!:)/u.test(url)) throw new LockfileError(`${quote(url)} is a path on a drive to ${tool} on Windows, and a host's to git elsewhere`, where)
   if (SCHEME.test(url) ? !URL.canParse(url) : !SCP.test(url) || url.includes('\\')) throw new LockfileError(`${quote(url)} is not a URL of a host that git fetches from: http(s), ssh, git, or user@host:path`, where)
   return url
 }
 
-// An http(s) URL that is the URL fetched as it is written: no space or
-// control, which the URL parser drops, or trims, where a reader of the
-// text would not.
+// No space or control, which the URL parser drops, or trims, where a reader
+// of the text would not.
 export const isHttpUrl = (value) => /^https?:\/\//u.test(value) && !/[\s\p{Cc}]/u.test(value) && URL.canParse(value)
 
-// As above, of its scheme in any case, which the URL parser lowers, as a
-// tool takes one a user wrote.
+// A scheme in any case, as a tool takes one a user wrote.
 export const isHttpUrlAnyCase = (value) => isHttpUrl(value.replace(/^https?:/iu, (scheme) => scheme.toLowerCase()))
 
 // npm's registry, by either of its names, and yarn's mirror of it, keep a

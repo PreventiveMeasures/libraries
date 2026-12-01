@@ -1,3 +1,6 @@
+// As Poetry 1.5 to 2.3 write it. Of lock-version 2.1, each package has the groups and markers Poetry installs
+// by; of 2.0 neither, and Poetry solves again for them.
+
 import { LockfileError, at, quote } from '../error.js'
 import { isHexSha256 } from '../names.js'
 import { checkVersion, versionKeyOf } from '../python/pep440.js'

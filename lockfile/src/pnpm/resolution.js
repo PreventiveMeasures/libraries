@@ -1,14 +1,12 @@
-// Where a package's files come from: the three kinds of resolution pnpm writes into a v9 lockfile, each with
-// every field it may carry. A field or a `type` beyond those, `revision`, a `binary`, a runtime's `variations`,
-// a `custom:` resolver's, is refused, since what it would fetch is not read here.
+// A field or a `type` beyond what pnpm writes into a v9 lockfile, `revision`, a `binary`, a runtime's
+// `variations`, a `custom:` resolver's, is refused, since what it would fetch is not read here.
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkIntegrity, checkRelative, checkRepo, checkWithin, isCommit, isHttpUrl } from '../names.js'
 import { field, flag, kind, record, text } from '../shape.js'
 
-// A tarball is fetched from an absolute http(s) URL or read from a local file, which pnpm writes as `file:`
-// and a path from the lockfile's directory. A URL relative to the registry is refused, as anything but pnpm
-// would read it as a path.
+// pnpm writes a local file as `file:` and a path from the lockfile's directory. A URL relative to the registry
+// is refused, as anything but pnpm would read it as a path.
 function checkTarball(value, where) {
   const tarball = text(value, where)
   if (tarball.startsWith('file:')) {
@@ -19,12 +17,10 @@ function checkTarball(value, where) {
   return tarball
 }
 
-// A path pnpm writes by path.relative, which is empty from a directory to
-// itself: that is read as `.`, as the directory itself is here.
+// pnpm writes it by path.relative, which is empty from a directory to itself.
 export const readRelative = (value, where) => (value === '' ? '.' : checkRelative(value, where))
 
-// `path` is a subdirectory of the tarball or repository that is the package, where it is not the root: a git
-// dependency's `#path:`, as given, from the root by a `/` or not. pnpm joins it to where it unpacks the
+// A git dependency's `#path:`, as given, from the root by a `/` or not. pnpm joins it to where it unpacks the
 // package, so it never climbs out of that.
 const readPath = (resolution, where) => field(resolution, 'path', where, (value, here) => {
   checkWithin(text(value, here).replace(/^\//u, ''), here)
@@ -52,15 +48,12 @@ function readGit(resolution, where) {
   return { type: 'git', repo, commit, path: readPath(resolution, where) }
 }
 
-// From the lockfile's directory, empty where it is that directory, as the
-// root project's `file:.` names it.
 function readDirectory(resolution, where) {
   record(resolution, where, ['type', 'directory'])
   return { type: 'directory', directory: readRelative(resolution.directory, at(where, 'directory')) }
 }
 
-// By `type`, compared as `===` compares it: a key of an object would take
-// the sequence `[git]` for `git`.
+// A key of an object would take the sequence `[git]` for `git`.
 const READERS = new Map([[undefined, readTarball], ['git', readGit], ['directory', readDirectory]])
 
 export function readResolution(value, where) {

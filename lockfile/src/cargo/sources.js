@@ -50,7 +50,6 @@ function apart(a, b, unrelated) {
   return down < 0 || down > far.up - near.up || !endsWith(far.parts, near.parts)
 }
 
-// Paths are apart only where both the Unix and the Windows readings are.
 export function differ(a, b) {
   if (a.key !== 'path' || b.key !== 'path') return a.key !== b.key
   return a.readings.every((x, index) => {

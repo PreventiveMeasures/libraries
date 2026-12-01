@@ -1,7 +1,3 @@
-// A pnpm lockfile, `lockfileVersion: '9.0'`, as pnpm 9 to 12 write it. The fields read are the ones below; any
-// other, at any depth, is refused rather than dropped, and so is any older format. With `current`, it is pnpm's
-// current lockfile, node_modules/.pnpm/lock.yaml, of an install that may have left devDependencies out (packages.js).
-
 import { parseYamlStream } from '../yaml/parse.js'
 import { fromHex } from '@exodus/bytes/hex.js'
 import { LockfileError, at, quote } from '../error.js'
@@ -31,15 +27,12 @@ const SETTINGS = {
 
 const readSettings = (value, where) => mapping(record(orEmpty(value), where, Object.keys(SETTINGS)), where, (item, here, key) => SETTINGS[key](item, here))
 
-// Each catalog, `default` among them, maps a name to the specifier the
-// catalog gives it and the version that resolved to.
 const readCatalogs = (value, where) => mapping(orEmpty(value), where, (names, here, catalog) => {
   text(catalog, here)
   return byName(['specifier', 'version'], (item, there) => ({ specifier: string(item.specifier, at(there, 'specifier')), version: text(item.version, at(there, 'version')) }))(names, here)
 })
 
-// A patch's selector: a name and a version, or a name for every version.
-// A range pnpm matches by semver, which is not read here.
+// pnpm matches a range by semver, which is not read here.
 function checkSelector(selector, where) {
   if (selector.indexOf('@', 1) === -1) return checkName(selector, where)
   if (!isVersion(splitPackageKey(selector, where).ref)) throw new LockfileError(`${quote(selector)} is not a name and a version, or a name alone, which is not supported`, where)
@@ -57,8 +50,7 @@ const readPatches = (value, where) => mapping(orEmpty(value), where, (item, here
   return { hash, path: full ? checkRelative(item.path, at(here, 'path')) : undefined }
 })
 
-// A digest of what rewrote the manifests pnpm resolved from: pnpm 9 writes
-// an md5 bare, in hex or base32, and pnpm 10 and later a sha256 integrity.
+// pnpm 9 writes an md5 bare, in hex or base32, and pnpm 10 and later a sha256 integrity.
 function readChecksum(value, where) {
   const checksum = text(value, where)
   if (isHash(checksum, 16, fromHex) || isHash(checksum, 16, fromBase32Bare)) return checksum
@@ -66,9 +58,8 @@ function readChecksum(value, where) {
   return checkIntegrity(checksum, where)
 }
 
-// When a direct dependency was published, by its package key, where pnpm resolved by time
-// (`resolution-mode=time-based`): a UTC timestamp, as the registry gives it. A date that would roll over,
-// February 30th or 24:00, is refused rather than read as another.
+// UTC, as the registry gives it. A date that would roll over, February 30th or 24:00, is refused rather than
+// read as another.
 const TIMESTAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/u
 
 const readTime = (value, where, packages) => mapping(orEmpty(value), where, (item, here, key) => {
@@ -142,12 +133,11 @@ export function parsePnpmLockfile(source, options = {}) {
   separator.lastIndex = lead.length
   const found = separator.exec(source)
   if (found === null) throw new LockfileError('expected the env document the first "---" starts to end at a line of "---"')
-  // Spaces and line ends alone: anything else, the YAML would refuse or read.
+  // Anything else, the YAML would refuse or read.
   const alone = /^(?: *\r?\n)* *$/u.test(source.slice(separator.lastIndex))
   const docs = parseYamlStream(alone ? source.slice(0, found.index + 1) : source)
   if (docs.length !== (alone ? 1 : 2)) {
     throw new LockfileError(`expected the env document${alone ? '' : ' and the lockfile'} between lines of "---" alone, found ${docs.length} documents`)
   }
-  // What the env document locks, all required, no install leaves out.
   return { lockfile: alone ? undefined : readDocument(docs[1], '', false, current), env: readDocument(docs[0], 'env', true, false) }
 }

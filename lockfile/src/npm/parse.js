@@ -1,7 +1,3 @@
-// A package-lock.json of `lockfileVersion: 3`, as npm 9 to 12 write it, or 2, as npm 7 and 8 do: the tree laid out
-// as npm loads it, each dependency found where npm finds it and held to what it asks for and the flags npm writes.
-// Any other version, any field not read here, and a package with a shrinkwrap of its own are refused.
-
 import { LockfileError, quote } from '../error.js'
 import { checkOptions, checkSemver, flag, kind, record, refuse, text } from '../shape.js'
 import { checkBundles } from './bundles.js'
@@ -25,9 +21,7 @@ function readOptions(options) {
   return { semver: checkVersions ? semver : undefined, legacyPeerDeps, npm }
 }
 
-// lockfileVersion 2 is 3 with the tree again under `dependencies`, as npm
-// 6 reads one; 1 is that tree alone, which npm 7 and later make packages
-// of from what is installed, and the registry.
+// npm 7 and later make packages of a version 1 tree from what is installed, and the registry.
 function readVersion(doc) {
   const version = record(doc, undefined).lockfileVersion
   if (version !== 2 && version !== 3) throw new LockfileError(`unsupported version: expected 2 or 3, found ${kind(version)}`, 'lockfileVersion')
@@ -50,8 +44,6 @@ function readHeader(doc, root) {
   return { name, version: root.version }
 }
 
-// A Target: a location in `packages`, or `link:` and the directory of an
-// importer.
 const targetOf = (node) => (node.kind === 'link' ? `link:${directoryOf(node.target)}` : node.location)
 
 function edgesOf(node) {
@@ -62,7 +54,6 @@ function edgesOf(node) {
   return edges
 }
 
-// What an importer and a package have alike, as npm reads it.
 function manifestOf(node) {
   const { name, version, os, cpu, libc, license, funding, deprecated, hasInstallScript, flags } = node
   return {

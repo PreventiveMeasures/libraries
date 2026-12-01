@@ -1,5 +1,5 @@
-// Cargo.lock versions 3 and 4. A package's `dependencies` name others as briefly as tells them apart: the name, then
-// the version, then the source. Cargo drops an edge it cannot find that way, or finds two of; this refuses it.
+// A package's `dependencies` name others as briefly as tells them apart: the name, then the version, then the
+// source. Cargo drops an edge it cannot find that way, or finds two of; this refuses it.
 
 import { LockfileError, at, quote, raise } from '../error.js'
 import { checkRepo, isCommit, isHexSha256 } from '../names.js'
@@ -8,8 +8,7 @@ import { parseToml } from '../toml/parse.js'
 import { array, checkCrateName, checkCrateVersion, checkListedOnce, kind, string, strings, table } from './shape.js'
 
 // Two sources are one where cargo holds them so: of one kind, asking for the same branch, tag or rev, at the same
-// canonical URL (github.com's in https and lower case, no trailing `/` or `.git`), whatever the commit. `identity` is
-// that, as a string.
+// canonical URL, whatever the commit.
 
 const REFERENCES = ['branch', 'tag', 'rev']
 
@@ -70,9 +69,6 @@ export function sourceIdentity(source, parent) {
   return cratesIo(source) ? identity('registry', CRATES_IO) : ANY_REGISTRY
 }
 
-// Cargo matches a [patch] table to a dependency by canonical URL, whatever
-// the kind or git reference; a registry known by name alone by its name. A
-// path dependency is patched by no table.
 const tableUrl = (key) => (key === 'crates-io' ? CRATES_IO : URL.parse(key))
 
 export function patchKey(key) {
@@ -122,9 +118,7 @@ function readPackage(value, where, fields = PACKAGE) {
     throw new LockfileError(`a ${parsed === undefined ? 'path' : 'git'} package has no checksum`, at(where, 'checksum'))
   }
   if (checksum !== undefined && !isHexSha256(checksum)) throw new LockfileError(`${quote(checksum)} is not a sha256 checksum`, at(where, 'checksum'))
-  // A registry gives each package's checksum, which cargo checks the download
-  // with, and refuses a lockfile that has none of; [[patch.unused]] may lack
-  // one.
+  // [[patch.unused]] may lack one.
   if (checksum === undefined && parsed !== undefined && parsed.scheme !== 'git' && fields === PACKAGE) {
     throw new LockfileError("expected a checksum, which cargo checks a registry's package with, and refuses the lockfile without", where)
   }
@@ -185,5 +179,4 @@ function readUnused(value) {
   return array(value.unused, 'patch.unused').map((item, index) => lockedOf(readPackage(item, `patch.unused[${index}]`, UNUSED)))
 }
 
-// What Cargo.lock says of a package.
 export const lockedOf = ({ name, version, source, checksum }) => ({ name, version, source, checksum })

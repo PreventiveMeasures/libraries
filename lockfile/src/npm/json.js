@@ -20,7 +20,6 @@ function toRecords(value, depth) {
   return record
 }
 
-// The first line the text has otherwise than npm writes it.
 function difference(text, written) {
   const lines = text.split('\n')
   const expected = written.split('\n')

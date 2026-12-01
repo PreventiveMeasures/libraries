@@ -1,7 +1,3 @@
-// The lockfile's edges tied to the manifests' declarations, as cargo ties them: by name, version requirement and
-// source. A declaration is active where the lockfile's resolve, every member's every feature on, turns it on; the
-// lockfile's edges are exactly the active declarations'.
-
 import { LockfileError, at, quote } from '../error.js'
 import { checkOptions, optional } from '../shape.js'
 import { activate } from './activate.js'
@@ -33,9 +29,6 @@ function checkLinks(packages) {
   }
 }
 
-// `ambiguous`: declarations more than one edge could be; `patched`: those
-// resolved through a [patch], by table and package key. The lockfile
-// resolves the dev-dependencies of members alone.
 function linkPackages(lock, manifests, members, context) {
   const packages = Object.create(null)
   const ambiguous = new Map()
@@ -82,7 +75,6 @@ export function linkCargo(lock, manifests, options) {
   const locked = new Map(Object.entries(lock.packages).map(([key, pkg]) => [key, identify(pkg, key)]))
   const patches = readPatches(root, config)
   const { packages, ambiguous, patched } = linkPackages(lock, manifests, members, { locked, patches: Map.groupBy(patches, (patch) => patch.target) })
-  // The lockfile resolves what every feature of every member turns on.
   const roots = new Map(members.map((key) => [key, Object.keys(packages[key].manifest.features).map(featureValue)]))
   const why = (dep, key) => {
     if (ambiguous.has(dep)) return `${quote(dep.name)} could be any of ${ambiguous.get(dep).map(quote).join(', ')}`
@@ -97,8 +89,6 @@ export function linkCargo(lock, manifests, options) {
   return { resolver: resolverOf(root), root: rootKey, members: [...members], packages }
 }
 
-// The edges `dep` could be, by name, requirement and source, or as offered
-// by a [patch] of its source, which `slot` then names.
 function candidates(dep, key, { locked, patches }, where) {
   const requirement = optional(parseRequirement)(dep.version, where)
   const wanted = sourceIdentity(dep.source, locked.get(key).identity)

@@ -88,8 +88,6 @@ class Activation {
   }
 }
 
-// `why(dep, key)` words the refusal of a declaration turned on that is not
-// one package of the lockfile.
 export function activate(packages, roots, why) {
   return new Activation(packages, why).run(roots)
 }

@@ -1,6 +1,3 @@
-// A lockfile read a line at a time, as yarn.lock and foundry.lock are, and
-// the strings in a line that JSON writes.
-
 import { LockfileError, attempt, quote } from './error.js'
 import { hex } from './excerpt.js'
 
@@ -11,8 +8,7 @@ export const fail = (detail, number) => new LockfileError(`${detail} at line ${M
 // U+2029, which end a line to a YAML 1.1 reader and some others, as a lone CR does to yarn.
 export const UNWRITTEN = /[\p{Cc}\p{Cs}\uFEFF\uFFFE\uFFFF\u2028\u2029]/u
 
-// npm and yarn read a file with all three of these anywhere in it, in a
-// string too, as a merge conflict, and merge its sides into one.
+// npm and yarn read all three anywhere, in a string too, as a conflict, and merge its sides into one.
 const CONFLICT = ['<<<<<<<', '=======', '>>>>>>>']
 
 export function checkConflict(text, tool) {
@@ -21,16 +17,15 @@ export function checkConflict(text, tool) {
   }
 }
 
-// A JSON file's line end after `{` and the indentation of the line after, which
-// `tool` writes it again with: npm as json-parse-even-better-errors finds them,
-// Composer as JsonFile::detectIndenting does.
+// What `tool` writes the file again with, as npm's json-parse-even-better-errors and Composer's
+// JsonFile::detectIndenting find it.
 export function jsonLayout(text, tool) {
   const format = /^\{(\r?\n)([\t ]+)"/u.exec(text)
   if (format === null) throw fail(`expected "{" alone on the first line and an indented key on the next, as ${tool} writes the file`, 0)
   return format.slice(1)
 }
 
-// A sticky `re` read at `src.pos`, which it moves past the match.
+// `re` is sticky.
 export function take(src, re) {
   re.lastIndex = src.pos
   const m = re.exec(src.text)
@@ -38,7 +33,6 @@ export function take(src, re) {
   return m
 }
 
-// What follows `pos`, for a message.
 export const rest = (line, pos) => (pos < line.length ? quote(line.slice(pos)) : 'the end of the line')
 
 export const indentOf = (line) => /^ */u.exec(line)[0].length
@@ -48,12 +42,10 @@ export const indentOf = (line) => /^ */u.exec(line)[0].length
 // below that, as yaml/parse.js holds one: no tool writes one near it.
 export const MAX_LINE = 2 ** 20
 
-// `forbidden` is what no line may have, refused by its code point.
 export const lines = (text, forbidden) => ({ text, forbidden, pos: 0, number: -1, line: undefined, crlf: undefined })
 
-// The next line into `src.line`, undefined past the last. Every line ends
-// alike: a tool keeps the line ends of the file it rewrites, and git may
-// check one out with CRLF throughout.
+// Every line ends alike: a tool keeps the line ends of the file it rewrites,
+// and git may check one out with CRLF throughout.
 export function advance(src) {
   const { text, pos } = src
   src.line = undefined
@@ -71,9 +63,7 @@ export function advance(src) {
   src.line = line
 }
 
-// The string opening at `pos`, as JSON.stringify writes it and no other way, and the position past its
-// closing quote; a backslash escapes the character after it. Without one, the text is the value, as a
-// line's controls and lone surrogates are refused before.
+// Without a backslash, the text is the value, as a line's controls and lone surrogates are refused before.
 export function readJsonString(line, pos, number) {
   let end = pos + 1
   while (end < line.length && line[end] !== '"') end += line[end] === '\\' ? 2 : 1

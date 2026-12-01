@@ -19,9 +19,7 @@ function fromPath(node) {
 
 const describe = (node) => quote(node.location)
 
-// A version, a range or a tag of the registry: a version or a range by semver, where it is given; a tag where the
-// package came from a URL, as one from the registry does. What is in the folder of the name is what npm takes, an
-// alias among them.
+// What is in the folder of the name is what npm takes, an alias among them.
 function registryValid(child, { fetchSpec, kind }, semver) {
   if (kind === undefined || (kind === 'range' && fetchSpec === '*')) return undefined
   if (kind === 'tag') return child.kind === 'link' || !/^https?:/u.test(child.resolution?.tarball ?? '') ? `is a tag, which npm holds met by a tarball from a URL alone, and ${describe(child)} is none` : undefined
@@ -29,8 +27,6 @@ function registryValid(child, { fetchSpec, kind }, semver) {
   return semver.satisfies(version ?? '', fetchSpec, true) ? undefined : `is not satisfied by ${describe(child)}, ${version ?? 'of no version'}`
 }
 
-// A repository, by the ssh URL of one on a host npm knows or else by its
-// URL, at a commit where it names one, and in a range of versions.
 function gitValid(child, requested, semver) {
   const { resolution, version } = child
   if (child.kind === 'link' || resolution?.type !== 'git') return `asks for a git repository, and ${describe(child)} is from none`
@@ -44,8 +40,7 @@ function gitValid(child, requested, semver) {
   return `asks for a version of the repository ${describe(child)} is not, ${version ?? 'of no version'}`
 }
 
-// depValid: why a node does not meet what a spec asks for, or undefined
-// where it does.
+// depValid.
 function depValid(child, requested, semver) {
   switch (requested.type) {
     case 'registry':
@@ -66,9 +61,7 @@ function depValid(child, requested, semver) {
   }
 }
 
-// What npm passes over of a node that meets a spec, and this holds it to:
-// the package an alias names, and the commit a repository on no host npm
-// knows is asked at, which npm compares of one on a host alone.
+// What npm passes over of a node that meets a spec, and this holds it to.
 function passedOver(child, requested) {
   const { name } = packageOf(child)
   if (requested.type === 'alias' && name !== requested.sub.name) return `asks for ${quote(requested.sub.name)}, and ${describe(child)} is ${quote(name)}, which npm does not check`
@@ -79,9 +72,8 @@ function passedOver(child, requested) {
   return undefined
 }
 
-// Why npm does not take an edge as met by the node it leads to, or undefined where it does: Edge#valid, of the
-// edge's spec or else acceptDependencies', and where `strict`, what npm passes over too. A spec not read here
-// throws a LockfileError of no place.
+// Edge#valid, of the edge's spec or else acceptDependencies'. A spec not read here throws a LockfileError of no
+// place.
 function problem(edge, semver, strict) {
   const { from, to, spec } = edge
   if (edge.type.startsWith('peer') && to.parent === from && from.parent !== undefined) {
@@ -97,9 +89,8 @@ function problem(edge, semver, strict) {
   return `${quote(spec)} ${first}, so npm would install another`
 }
 
-// Edge#valid, as npm has it, of an edge that leads to a node. A spec this
-// does not read is taken as not met, as npm takes one it cannot read; npm
-// reads a few this does not.
+// A spec this does not read is taken as not met, as npm takes one it cannot
+// read; npm reads a few this does not.
 export function isValid(edge, semver) {
   return attempt(() => problem(edge, semver, false) === undefined, (error) => {
     if (error instanceof LockfileError) return false
@@ -117,8 +108,6 @@ function check(edge, semver) {
   if (why !== undefined) throw new LockfileError(why, where)
 }
 
-// What npm's Edge#valid and buildIdealTree's problem edges are, from the
-// project.
 export function checkEdges(nodes, semver) {
   const reached = new Set([nodes.get('')])
   for (const node of reached) {

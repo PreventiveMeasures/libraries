@@ -4,13 +4,11 @@
 
 const trimGit = (project) => (project?.endsWith('.git') ? project.slice(0, -4) : project)
 
-// The user and project, where there are both, `.git` off the project.
 function repo(user, project, committish) {
   const trimmed = trimGit(project)
   return user && trimmed ? { user, project: trimmed, committish } : undefined
 }
 
-// `/user/project`, but where the path goes on to `skip`.
 const userProject = (skip) => (url) => {
   const [, user, project, aux] = url.pathname.split('/', 4)
   return aux === skip ? undefined : repo(user, project, url.hash.slice(1))
@@ -100,9 +98,6 @@ function fromShortcut(parsed) {
   return { user: slash > -1 ? decode(path.slice(0, slash)) || null : null, project, committish: decode(parsed.hash.slice(1)) || null }
 }
 
-// The repository a spec or a resolved URL names, or undefined where it is on
-// no host npm knows: the host's name, the user and project, and the
-// committish after `#`, or null.
 export function fromHostedUrl(arg) {
   if (!arg) return undefined
   const url = correctProtocol(isShorthand(arg) ? `github:${arg}` : arg)
@@ -123,8 +118,6 @@ export function fromHostedUrl(arg) {
   }
 }
 
-// The ssh URL npm clones a repository from, which it compares two by: the
-// committish only where `committish` says.
 export function sshOf({ type, user, project, committish }, withCommittish) {
   const hash = withCommittish && committish ? `#${committish}` : ''
   return type === 'gist' ? `git@${HOSTS[type].domain}:${project}.git${hash}` : `git@${HOSTS[type].domain}:${user}/${project}.git${hash}`

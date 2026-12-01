@@ -1,26 +1,17 @@
-// What `workflow` reads beyond what pnpm writes (parse.js), as GitHub reads a workflow or an action's metadata:
-// scalars and flow collections over more than one line, folded as YAML folds them, and anchors and aliases. Each
-// holds the line it starts on, and refuses a tab outside a block scalar's text, as parse.js does a line's.
-
 import { YamlError, excerpt } from './error.js'
 import { unescapeDouble } from './scalar.js'
 
-// The bounds a document's aliases are held to, as though each were a copy
-// of what its anchor names: the nodes it comes to, and how deep.
 const MAX_EXPANDED = 2 ** 20
 const MAX_EXPANDED_DEPTH = 128
 
-// A document marker, `---` or `...`, which ends what is read over lines.
 const isMarker = (line) => line.indent === 0 && /^(?:---|\.\.\.)(?: |$)/u.test(line.text)
 
-// A tab is read in a block scalar's text and a comment line alone: YAML
-// refuses one that indents, and GitHub's workflows have them in scripts.
+// YAML refuses a tab that indents, and GitHub's workflows have them in scripts.
 export function noTab(line) {
   if (line.text.includes('\t')) throw new YamlError('U+0009 is not allowed outside a block scalar', line.number)
 }
 
-// An anchor a node starts with, `&name` and the spaces after it, and what
-// follows it, which YAML holds to be no alias.
+// YAML holds what follows an anchor to be no alias.
 export function readAnchor(text, line) {
   if (!text.startsWith('&')) return { anchor: null, rest: text }
   const m = /^&([^ ,[\]{}]+)(?: +|$)/u.exec(text)
@@ -30,8 +21,7 @@ export function readAnchor(text, line) {
   return { anchor: m[1], rest }
 }
 
-// What an alias names: the very value its anchor's node is, not a copy, as
-// js-yaml reads it.
+// Not a copy, as js-yaml reads it.
 export function readAlias(doc, text, line) {
   if (/^\*[^ ,[\]{}]+ *:(?: |$)/u.test(text)) throw new YamlError('an alias as a key is not supported', line)
   const m = /^\*([^ ,[\]{}]+)(?: +#.*| *)$/u.exec(text)
@@ -41,9 +31,6 @@ export function readAlias(doc, text, line) {
   return doc.anchors.get(m[1])
 }
 
-// Where a quote opening `text` at `from` closes on it, or -1: a `''` in a
-// single-quoted scalar is one quote, a `\` in a double-quoted one escapes
-// what follows.
 export function closingQuote(text, from = 1) {
   const quote = text[0]
   for (let at = from; at < text.length; at++) {
@@ -56,8 +43,7 @@ export function closingQuote(text, from = 1) {
   return -1
 }
 
-// A double-quoted line's trailing spaces taken off, but one escaped
-// (`\ `), and whether it ends with an escaped line break (a lone `\`).
+// An escaped space (`\ `) is kept; a lone `\` at the end escapes the line break.
 function lineEnd(text, double) {
   const trailing = / *$/u.exec(text).index
   const escapes = /\\*$/u.exec(text.slice(0, trailing))[0].length
@@ -65,9 +51,8 @@ function lineEnd(text, double) {
   return { text: text.slice(0, trailing), escaped: false }
 }
 
-// A quoted scalar's lines, its quotes off, folded as YAML folds them: the spaces around each break taken off, a break
-// a space, an empty line a break, an escaped break nothing. An empty line after an escaped break is refused: YAML and
-// libyaml read it a break, js-yaml nothing.
+// As YAML folds: the spaces around each break taken off, a break a space, an empty line a break, an escaped break
+// nothing. An empty line after an escaped break is refused: YAML and libyaml read it a break, js-yaml nothing.
 function fold(lines, double, number) {
   let empties = 0, escaped = false, text = ''
   for (const [at, raw] of lines.entries()) {
@@ -84,8 +69,7 @@ function fold(lines, double, number) {
   return text
 }
 
-// A quoted scalar that doesn't close on its owner's line (`first`), its lines read till it does: its text folded and
-// unescaped, nothing but a comment after it. Each line's escapes are read on it first, so a bad one is told there.
+// Each line's escapes are read on it first, so a bad one is told there.
 export function readQuotedLines(doc, first, owner) {
   const double = first[0] === '"', lines = [first.slice(1)], numbers = [owner.number]
   for (let line = doc.line; ; line = doc.advance()) {
@@ -103,9 +87,6 @@ export function readQuotedLines(doc, first, owner) {
   }
 }
 
-// A plain scalar's lines: `first`, its owner's, and those after it deeper than `indent` and not a comment, folded as
-// YAML folds them, the spaces around each break taken off, a break a space and an empty line a break. A comment ends
-// it, on its first line too.
 export function readPlainLines(doc, first, indent) {
   if (/(?:^| )#/u.test(first)) return first
   let breaks = 0, text = first.replace(/ +$/u, '')
@@ -147,9 +128,8 @@ function flowScan(text, open, last) {
   return { open, kept: text, last, comment: false }
 }
 
-// A flow collection's text from its owner's line (`first`) to its close, lines joined by a space, comments off, but a
-// plain scalar's folded; refused, as js-yaml refuses them, a plain scalar going on past a comment or no deeper than
-// `indent`, and a key over lines. A tab is read in a blank or comment line, as peek reads it, but not one folded in.
+// A plain scalar going on past a comment or no deeper than `indent`, and a key over lines, are refused, as js-yaml
+// refuses them. A tab is read in a blank or comment line, as peek reads it, but not one folded in.
 export function readFlowLines(doc, first, owner, indent) {
   let breaks = 0, ended = false, last = null, plain = false, scan = flowScan(first, 0, null), tabbed = null, text = ''
   for (let line = owner; ;) {
@@ -185,9 +165,8 @@ export function readFlowLines(doc, first, owner, indent) {
   }
 }
 
-// A document as a caller walking it comes to, each alias a copy of what its anchor names: refused past MAX_EXPANDED
-// nodes, or MAX_EXPANDED_DEPTH deep, twice as deep as one can be written, as a "billion laughs" is, though no copy is
-// made. Each node is counted once, however many aliases name it, its size and height kept.
+// A caller walking the document comes to each alias as a copy, as in a "billion laughs", though no copy is made
+// here. MAX_EXPANDED_DEPTH is twice as deep as one can be written.
 export function checkExpanded(value) {
   const known = new Map()
   const walk = (node, depth) => {

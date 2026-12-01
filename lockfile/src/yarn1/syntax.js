@@ -40,7 +40,6 @@ function readKey(line, pos, number) {
 }
 
 // @yarnpkg/parsers, yarn 2+'s reader of v1, takes a bare `null...` as null.
-// The value ends the line.
 function readValue(line, pos, number) {
   const [value, end] = readString(line, pos, number)
   if (value.startsWith('null') && line[pos] !== '"') throw fail(`${quote(value)} is bare, and read as null by some readers`, number)
@@ -69,7 +68,6 @@ function readHeader(src) {
   }
 }
 
-// The lines `indent` spaces in below line `number`, read into a fresh map.
 function readBlock(src, indent, empty, number, read) {
   const map = Object.create(null)
   for (let line = src.line; line?.startsWith(' ') && indentOf(line) > indent - 2; line = src.line) {
@@ -121,7 +119,6 @@ function readEntry(src, seen) {
   return { keys, fields: readFields(src, number) }
 }
 
-// Each entry: its patterns, and fields that are strings or null-prototype maps.
 export function readEntries(text) {
   checkConflict(text, 'yarn')
   const src = lines(text, UNWRITTEN)

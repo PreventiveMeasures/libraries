@@ -12,7 +12,7 @@ import { checkLists } from './packages.js'
 const AGGREGATOR = 'workspace-aggregator-00000000-0000-0000-0000-000000000000'
 
 // Each request, on each path yarn may make it by, leads where the first rule
-// to match resolves it. Hands back the patterns asked for as they are.
+// to match resolves it.
 function checkApplied(packages, { importers, workspaces, rules, aggregated }, explained) {
   const tests = rules.map((rule) => rule.tests)
   const consume = (masks, name) => name.split('/').reduce((states, segment) => states.map((mask, i) => step(tests[i], mask, segment)), masks)
@@ -51,7 +51,6 @@ function checkApplied(packages, { importers, workspaces, rules, aggregated }, ex
   const aggregator = consume(initial, AGGREGATOR)
   const own = new Map()
   const linked = []
-  // A rule gives its pattern's entry, or one standing in for a workspace.
   const gives = (rule, entry) => packages[rule.target] === entry || explained.get(entry)?.sources[0] === rule.target
   const request = (node, kind, alias, masks) => {
     const target = node[kind][alias]
@@ -130,7 +129,6 @@ function standsIn(pkg, project, where) {
   return rule
 }
 
-// `project` is undefined without manifests: no resolution explains an entry.
 export function checkResolutions({ packages, patterns, mixed }, project, semver) {
   const explained = new Map()
   for (const { pkg, registry, sources, other } of mixed) {

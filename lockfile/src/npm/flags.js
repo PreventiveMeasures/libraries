@@ -1,6 +1,4 @@
-// The flags npm writes of how each node is depended on, which it leaves
-// one out by under --omit, as Arborist's calcDepFlags works them out from
-// the tree; in three ways, as npm's versions have had it.
+// Arborist's calcDepFlags, in the three ways npm's versions have had it.
 
 import { LockfileError, at } from '../error.js'
 import { FLAGS } from './entries.js'
@@ -8,7 +6,6 @@ import { packageOf, resolveParent } from './tree.js'
 
 const ALL = [...FLAGS, 'extraneous']
 
-// Every flag set but on the project, where none is.
 const initial = (nodes) => new Map([...nodes.values()].map((node) => [node, Object.fromEntries(ALL.map((flag) => [flag, node.kind !== 'root']))]))
 
 // resetParents: a flag a node is without, the nodes it is in are without.
@@ -17,9 +14,7 @@ function resetParents(flags, node, flag) {
   for (let parent = resolveParent(node); parent !== undefined && flags.get(parent)[flag]; parent = resolveParent(parent)) flags.get(parent)[flag] = false
 }
 
-// What an edge of `type` from a node of the flags `own` unsets of what it leads to, by Edge#dev, #optional and
-// #peer: a flag both are without, and devOptional where neither is dev or optional. An optional peer leaves it
-// extraneous.
+// By Edge#dev, #optional and #peer. An optional peer leaves it extraneous.
 function unsetBy(own, type) {
   const [dev, optional, peer] = [type === 'dev', type === 'optional' || type === 'peerOptional', type.startsWith('peer')]
   return {
@@ -64,8 +59,7 @@ function calcFlags(nodes, assign) {
 }
 
 // treeverse's depth descent: a stack, from which each node is visited once,
-// and its children pushed in order, so visited last first. `children` is
-// given what the visit gave.
+// and its children pushed in order, so visited last first.
 function descend(tree, visit, children) {
   const stack = [tree]
   const seen = new Set()
@@ -113,8 +107,6 @@ function calcFlagsBefore(nodes) {
   return flags
 }
 
-// The first node whose flags are not those `flags` gives it, as npm writes them, and why: devOptional only where
-// neither dev nor optional is. `npm` names the npm that sets them.
 function mismatch(nodes, flags, npm) {
   for (const node of nodes.values()) {
     const own = flags.get(node)
@@ -131,15 +123,14 @@ function mismatch(nodes, flags, npm) {
 // 11.6.0. npm 11.6.1 and 11.6.2, which mark what a peer leads to peer whatever else leads to it, are not read here.
 const VERSIONS = [(nodes) => calcFlags(nodes, false), (nodes) => calcFlags(nodes, true), calcFlagsBefore]
 
-// The way an npm, 9 or later but 11.6.1 and 11.6.2, works the flags out.
+// `npm` is 9 or later, but 11.6.1 and 11.6.2.
 function calcOf(npm) {
   const [major, minor, patch] = npm.split('.').map(Number)
   if (major > 11 || (major === 11 && minor >= 18)) return VERSIONS[0]
   return VERSIONS[major === 11 && (minor > 6 || (minor === 6 && patch >= 3)) ? 1 : 2]
 }
 
-// Each node's flags as npm sets them: as `npm` does, where given; else as one version of npm does, and where none,
-// the refusal is the latest version's. `name` names the npm in a refusal.
+// Without `npm`, as any version does; where none, the refusal is the latest version's.
 export function checkFlags(nodes, npm, name = npm === undefined ? 'npm' : `npm ${npm}`) {
   const calc = npm === undefined ? VERSIONS[0] : calcOf(npm)
   const error = mismatch(nodes, calc(nodes), name)

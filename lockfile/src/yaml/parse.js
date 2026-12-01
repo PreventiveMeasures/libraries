@@ -1,6 +1,5 @@
 // The subset of YAML pnpm writes lockfiles in, plus comments: block and flow collections, plain and quoted scalars,
-// `|` block scalars, and `? key` for a key over 1024 characters; anything else is refused, as are the plain scalars
-// scalar.js names. With `workflow`, the YAML GitHub reads a workflow in too (workflow.js), as yaml.d.ts says.
+// `|` block scalars, and `? key` for a key over 1024 characters.
 
 import { hex } from '../excerpt.js'
 import { MAX_LINE, UNWRITTEN } from '../lines.js'
@@ -39,7 +38,6 @@ export function parseYamlStream(text, options = {}) {
   return docs
 }
 
-// Steps over a `---` line when one is next, and says whether it did.
 function skipMarker(doc) {
   if (peek(doc) !== undefined || doc.line === undefined) return false
   advance(doc)
@@ -58,9 +56,8 @@ function parseDocument(doc) {
   return value
 }
 
-// Moves `doc.line` on to the next line, undefined past the last, and returns
-// it. Lines are read only as the parser gets to them, so what a text costs
-// in memory is what the document holds, not an object for each of its lines.
+// Lines are read only as the parser gets to them, so what a text costs in
+// memory is what the document holds, not an object for each of its lines.
 function advance(doc) {
   const { text, pos } = doc
   doc.line = undefined
@@ -75,16 +72,15 @@ function advance(doc) {
   let start = pos
   while (text[start] === ' ') start++
   const line = text.slice(start, end)
-  // Refused everywhere, tabs and other control characters among them, but with `workflow` a tab.
   const char = (doc.workflow ? WORKFLOW_UNWRITTEN : UNWRITTEN).exec(line)?.[0]
   if (char !== undefined) throw new YamlError(`${hex(char)} is not allowed`, number)
   doc.line = { indent: start - pos, text: line, number }
   return doc.line
 }
 
-// The next line of the document with something on it, blank and comment lines skipped; a `---` line ends it, for the
-// stream reader to step over, refused with more than spaces after it, as js-yaml reads `---x: 1` as `---` then `x: 1`.
-// `...` ends it even where a key could be read (js-yaml writes `... k` bare): that and a `%` directive are refused.
+// Undefined at a `---` line too, for the stream reader to step over; one with more than spaces after it is refused,
+// as js-yaml reads `---x: 1` as `---` then `x: 1`. `...` ends a document even where a key could be read (js-yaml
+// writes `... k` bare).
 function peek(doc) {
   let line = doc.line
   while (line !== undefined && (line.text === '' || line.text[0] === '#' || (doc.workflow && /^[\t ]*$/u.test(line.text)))) line = advance(doc)
@@ -107,8 +103,6 @@ function parseNode(doc, indent, depth) {
   return doc.workflow ? workflowValue(doc, line.text, line.indent - 1, depth, line) : parseInline(line.text, line.number)
 }
 
-// Every line at the indent is an entry, but from where `stop` says; a deeper
-// one after the last is an error.
 function parseBlock(doc, indent, entry, stop) {
   let line
   for (line = peek(doc); line?.indent === indent; line = peek(doc)) {
@@ -118,7 +112,6 @@ function parseBlock(doc, indent, entry, stop) {
   if (line?.indent > indent) throw new YamlError('bad indentation', line.number)
 }
 
-// `first`, the first line's key, read already where it has one.
 function parseMapping(doc, indent, depth, first) {
   const map = Object.create(null)
   const lines = doc.lines && new Map()
@@ -146,8 +139,7 @@ function parseMapping(doc, indent, depth, first) {
   return map
 }
 
-// `underKey`, a sequence under a key at the key's own column, which ends
-// where the mapping's next key is.
+// `underKey`: a sequence at its key's own column, which ends where the mapping's next key is.
 function parseSequence(doc, indent, depth, underKey = false) {
   const list = []
   const lines = doc.lines && []
@@ -160,8 +152,7 @@ function parseSequence(doc, indent, depth, underKey = false) {
   return list
 }
 
-// What follows `key: `, `- ` or `: `: a block scalar, a node on the line, or, when nothing does, the deeper block
-// below. YAML lets a sequence under a key sit at the key's own column; after `- ` such entries are the same sequence's.
+// YAML lets a sequence under a key sit at the key's own column; after `- ` such entries are the same sequence's.
 function parseValue(doc, rest, indent, depth, owner) {
   if (doc.workflow) return workflowValue(doc, rest, indent, depth, owner)
   if (isBlockScalar(rest)) return readLiteral(doc, rest, indent, owner)
@@ -186,17 +177,16 @@ function parseCompact(doc, line, indent, depth) {
   return parseNode(doc, line.indent + spaces, depth + 1)
 }
 
-// `|` with an optional indentation digit and chomping indicator: `-` drops every trailing line break, `+` keeps all,
-// neither keeps one. Its lines are all deeper than the block, blank ones too; without the digit, indented as the
-// deepest up to the first not blank, as YAML and js-yaml have it. A break is counted until something follows it.
+// Chomping: `-` drops every trailing line break, `+` keeps all, neither keeps one. Without an indentation digit,
+// indented as the deepest line up to the first not blank, as YAML and js-yaml have it.
 function readLiteral(doc, header, indent, owner) {
   const { folded, digit, chomp } = blockHeader(doc, header, owner)
   let inner = indent + Number(digit)
   let known = digit !== ''
   let breaks = 0
   let body = ''
-  // Where `folded`, whether the last line with something on it was indented
-  // past the rest, which keeps the breaks around it; null before the first.
+  // Whether the last line with something on it was indented past the rest,
+  // which keeps the breaks around it when folded.
   let more = null
   for (let line = doc.line; line !== undefined && (line.text === '' || line.indent > indent); line = advance(doc)) {
     if (!known) inner = Math.max(inner, line.indent)
@@ -214,9 +204,6 @@ function readLiteral(doc, header, indent, owner) {
   return chomp === '+' ? body + '\n'.repeat(breaks) : chomp === '-' ? body : body && `${body}\n`
 }
 
-// `|`, or with `workflow`, `>` too, spaces or a comment after it, and the
-// indicators in either order: whether it folds, its indentation digit and
-// its chomping.
 function blockHeader(doc, header, owner) {
   const m = doc.workflow ? /^([|>])(?:([1-9])([+-]?)|([+-])([1-9]?))?(?: +#.*| *)$/u.exec(header) : /^\|([1-9]?)([+-]?)$/u.exec(header)
   if (m === null) throw new YamlError(`unsupported block scalar ${excerpt(header)}`, owner.number)
@@ -224,13 +211,11 @@ function blockHeader(doc, header, owner) {
   return { folded: m[1] === '>', digit: m[2] ?? m[5] ?? '', chomp: m[3] || m[4] || '' }
 }
 
-// What a folded block scalar's `breaks` before a line come to: a space between two lines of its text, one break
-// fewer past an empty line, and all of them before its first or around one indented past the rest.
+// Folded, `breaks` before a line come to a space between two lines of text, one break fewer past an empty line,
+// and all of them before the first or around one indented past the rest.
 const foldedBreaks = (breaks, more, indented) => more === null || more || indented ? '\n'.repeat(breaks) : breaks === 1 ? ' ' : '\n'.repeat(breaks - 1)
 
-// A value as `workflow` reads it, `text` what follows `key: ` or `- ` on its owner's line, read past: an anchor,
-// then an alias, a block scalar, a flow collection, a scalar over its lines, or, where nothing is, the deeper block
-// below or a sequence under a key at its column; else null.
+// `text` is what follows `key: ` or `- ` on its owner's line, read past.
 function workflowValue(doc, text, indent, depth, owner) {
   const { anchor, rest } = readAnchor(text, owner.number)
   const value = workflowNode(doc, rest.startsWith('#') ? '' : rest, indent, depth, owner)
@@ -256,8 +241,6 @@ function workflowNode(doc, rest, indent, depth, owner) {
   return parseNode(doc, next.indent, depth + 1)
 }
 
-// An entry after `- `, or an explicit key's value after `: `, as `workflow` reads it: an anchor, then a node starting
-// mid-line, reread as though its line started there, or a value, its lines held deeper than the `-`'s column.
 function workflowCompact(doc, line, indent, depth, spaces) {
   const text = line.text.slice(spaces)
   const { anchor, rest } = readAnchor(text, line.number)
@@ -267,8 +250,7 @@ function workflowCompact(doc, line, indent, depth, spaces) {
     doc.line = { ...line, indent: column, text: rest }
     return parseNode(doc, column, depth + 1)
   }
-  // A mapping, at the column after the indicator, an anchor before its
-  // first key that key's (keyOf).
+  // An anchor before the first key is that key's (keyOf).
   if (rest !== '' && !rest.startsWith('#') && readKey(rest, line.number) !== null) {
     doc.line = { ...line, indent: column, text }
     return parseNode(doc, column, depth + 1)
@@ -277,8 +259,6 @@ function workflowCompact(doc, line, indent, depth, spaces) {
   return workflowValue(doc, text, indent, depth, line)
 }
 
-// A mapping's key at the start of a line, and what follows it; with
-// `workflow`, an anchor before the key too, which is the key's.
 function keyOf(doc, line) {
   if (!doc.workflow || !line.text.startsWith('&')) return readKey(line.text, line.number)
   const { anchor, rest } = readAnchor(line.text, line.number)

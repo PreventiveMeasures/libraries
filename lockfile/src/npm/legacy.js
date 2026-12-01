@@ -41,16 +41,14 @@ function chosenEdges(node, semver) {
   return chosen
 }
 
-// A path, from the lockfile's directory, as npm saves it in a `file:` spec:
-// path.relative from the directory `dir`.
+// As npm saves a path in a `file:` spec: path.relative from `dir`.
 function savedPath(dir, path) {
   const relative = relativeTo(dir, path)
   return `file:${relative === '.' ? '' : relative}`
 }
 
-// npm-package-arg's type of what an edge asks for, its saveSpec where it
-// is a tarball, and the raw `name@spec` it writes as `from`. A path is
-// written from the node that asks for it.
+// npm-package-arg's type, saveSpec of a tarball, and the raw `name@spec` npm
+// writes as `from`. A path is written from the node that asks for it.
 function specOf(node, edge) {
   const dir = directoryOf(edge.from)
   const requested = readSpec(node.folder, edge.spec, dir, undefined)
@@ -60,9 +58,6 @@ function specOf(node, edge) {
   return { type: requested.type, raw }
 }
 
-// What an entry says of where a package comes from, by the edge npm writes it by, or its own resolved where no
-// edge is met: a tarball by the spec, from a repository its resolved with what was asked for, else its version,
-// under its own name for an alias, with the tarball from a URL beside it. A link names the directory it leads to.
 function headOf(node, edge, escape) {
   if (node.kind === 'link') return { version: `file:${escape(node.target.location)}` }
   const { resolution } = node
@@ -77,11 +72,8 @@ function headOf(node, edge, escape) {
   return { version, resolved: own === 'remote' ? resolved : undefined }
 }
 
-// Of each distinct head, one.
 const distinct = (heads) => [...new Map(heads.map((head) => [JSON.stringify(head), head])).values()]
 
-// A value as npm writes it of a node, or none where `expected` is
-// undefined.
 function expectValue(value, expected, where, node) {
   if (value === expected) return
   const written = expected === undefined ? 'none' : typeof expected === 'string' ? quote(expected) : String(expected)
@@ -90,9 +82,6 @@ function expectValue(value, expected, where, node) {
 
 const expect = (entry, key, expected, where, node) => expectValue(entry[key], expected, at(where, key), node)
 
-// A `file:` spec as npm writes it under `requires`, from the directory
-// that asks for it to where the spec leads from there. A path npm would
-// write by where the project is, or the home directory, is refused.
 function fileSpec(edge, dir, escape, where) {
   const { path } = placed(() => readSpec(edge.name, edge.spec, dir, undefined), where)
   return escape(savedPath(dir, path))
@@ -124,9 +113,6 @@ function checkRequires(value, node, escape, where) {
   if (missing !== undefined) throw new LockfileError(`expected ${quote(missing)}, which ${describe(node)} asks for`, where)
 }
 
-// The tree under `written`, as npm writes it: an entry of each node in the
-// node_modules of `node`, but of a link to a directory the tree is in
-// there already, of those `above` it.
 function checkTree(written, node, where, above, context) {
   const kids = new Set([...node.children.values()].filter((kid) => !above.includes(packageOf(kid).location)))
   if (kids.size === 0) return expectValue(written, undefined, where, node)
@@ -143,8 +129,6 @@ function checkTree(written, node, where, above, context) {
   if (missing !== undefined) throw new LockfileError(`expected ${quote(missing.folder)}, as npm writes ${quote(missing.location)} of packages`, where)
 }
 
-// The tarball's URL, which npm, set to, leaves out of every entry: the
-// first entry that has it, or not, says which, as `context` keeps.
 function checkResolved(value, expected, where, node, context) {
   if (expected !== undefined && value === undefined) {
     if (context.resolved !== undefined) throw new LockfileError(`expected ${quote(expected)}: npm leaves it out of every entry or of none, and ${context.resolved} has it`, where)
@@ -157,8 +141,7 @@ function checkResolved(value, expected, where, node, context) {
   context.resolved ??= where
 }
 
-// What an entry of a node says whatever entry it is under: the heads npm
-// may write it by, and whether a tarball bundles it.
+// The same whatever entry it is under, so worked out once.
 function ownOf(node, context) {
   const { semver, escape, own, root } = context
   if (!own.has(node)) {
@@ -184,8 +167,7 @@ function checkEntry(entry, node, where, path, context) {
   checkTree(entry.dependencies, target, at(where, 'dependencies'), path, context)
 }
 
-// The tree, `#` in a path written as it is, or as `%23` where `escaped`;
-// `seen.hash` set where a `#` is met, so the other way could read otherwise.
+// `seen.hash` is set where a `#` is met, so the other way could read otherwise.
 function check(written, nodes, semver, escaped, seen = {}) {
   const escape = (path) => {
     if (!path.includes('#')) return path
@@ -200,9 +182,7 @@ function check(written, nodes, semver, escaped, seen = {}) {
 // npm 9 does.
 const ESCAPING = '9.0.0'
 
-// The tree under `dependencies` of a lockfile of version 2, from the nodes
-// as loaded and checked: as `npm` writes it, where given; else as one
-// version of npm does, and where none, the refusal is the latest one's.
+// Without `npm`, as any version writes it; where none, the refusal is the latest one's.
 export function checkLegacy(written, nodes, semver, npm) {
   if (npm !== undefined) return check(written, nodes, semver, escapesHash(npm))
   const seen = { hash: false }

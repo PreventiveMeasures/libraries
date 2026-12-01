@@ -1,6 +1,3 @@
-// yarn.lock names no projects, so their manifests come by directory. A name of
-// a workspace with no entry links it, held to the range only with semver.
-
 import { LockfileError, at, quote } from '../error.js'
 import { KINDS, unreached } from '../graph.js'
 import { checkName, checkRelative, isName, resolvePath } from '../names.js'
@@ -22,8 +19,8 @@ function fromLockfile(range, dir, where) {
   return `${prefix}${dotted ? './' : ''}${target}`
 }
 
-// Whether yarn links a workspace for a range, as it does where its version
-// satisfies the range; without semver, known of that very version alone.
+// yarn links a workspace where its version satisfies the range; without
+// semver, that is known of that very version alone.
 const links = (workspace, range, semver) => (semver === undefined ? workspace.version === range || undefined : semver.satisfies(workspace.version, range, { loose: true }))
 
 // yarn writes no entry for what it links.
@@ -34,7 +31,6 @@ function checkLinked({ name, range, pattern, where }, workspaces, semver) {
   }
 }
 
-// A request with no entry is for a workspace, which only the manifests name.
 function linkWorkspace({ name, range, pattern, where }, workspaces, semver) {
   const workspace = workspaces?.get(name)
   if (workspace === undefined) throw new LockfileError(`${quote(pattern)} is not a pattern of the lockfile${workspaces === undefined ? ", nor a workspace's, as only the manifests may say" : ''}`, where)
@@ -44,12 +40,10 @@ function linkWorkspace({ name, range, pattern, where }, workspaces, semver) {
   return `link:${workspace.dir}`
 }
 
-// Every request with no entry, linked; refused where there are no manifests.
 export function linkRequests(requests, packages, workspaces, semver) {
   for (const request of requests) if (!(request.pattern in packages)) request.targets[request.name] = linkWorkspace(request, workspaces, semver)
 }
 
-// What a request leads to: its entry, or the workspace yarn links for it.
 function resolveRequest(request, { packages, workspaces, semver }) {
   if (!(request.pattern in packages)) return linkWorkspace(request, workspaces, semver)
   checkLinked(request, workspaces, semver)
@@ -107,8 +101,7 @@ function checkReached(importers, packages, rules) {
   if (stray !== undefined) throw new LockfileError('nothing asks for it: no manifest, no package and no resolution', at('', stray))
 }
 
-// yarn's extractWorkspaces: globs, or `packages` and `nohoist` lists of them;
-// it has workspaces in a private project alone.
+// yarn's extractWorkspaces: globs, or `packages` and `nohoist` lists of them.
 function readGlobs(root, where) {
   const value = root.workspaces
   if (value === undefined) return []
@@ -145,8 +138,7 @@ function readVersion(value, where, semver) {
   return clean
 }
 
-// yarn reads a workspace that its globs find, outside node_modules, with a
-// name and a version; it reads no field of these typos, but warns.
+// yarn reads a workspace outside node_modules alone, and no field of TYPOS, but warns.
 function readWorkspace(dir, manifest, here, globs, semver) {
   for (const typo of Object.keys(TYPOS)) if (Object.hasOwn(manifest, typo)) throw new LockfileError(`a field yarn does not read, for ${quote(TYPOS[typo])}`, at(here, typo))
   if (checkRelative(dir, here) === '.') return undefined
@@ -159,7 +151,6 @@ function readWorkspace(dir, manifest, here, globs, semver) {
   return { name, dir, version: readVersion(manifest.version, at(here, 'version'), semver) }
 }
 
-// Also hands resolutions.js the workspaces by name, and the root's resolutions.
 export function readImporters(manifests, packages, requests, semver) {
   record(manifests, WHERE)
   const rootAt = at(WHERE, '.')

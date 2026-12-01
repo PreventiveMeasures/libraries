@@ -1,14 +1,9 @@
-// A platform a build is for, as `rustc --print cfg` prints it, or known in
-// part, and the [target.<platform>] tables of a manifest matched against it
-// by cargo-platform's rules.
-
 import { parseCfg, parsePlatform, platformMatches } from '../crate/cargo-platform.js'
 import { at, quote, raise } from '../error.js'
 import { isStrings } from './shape.js'
 
 const NAME = /^[A-Z_a-z]\w*$/u
 
-// `{ name, cfg, decides }`, as platformMatches takes it.
 export function readPlatform(value, where) {
   if (typeof value !== 'object' || value === null || !Array.isArray(value.cfg) || !(value.name === undefined || typeof value.name === 'string')) {
     throw new TypeError(`expected ${where} as { name, cfg }`)
@@ -21,7 +16,6 @@ export function readPlatform(value, where) {
   return { name: value.name, cfg: new Set(keys), decides: decides === undefined ? undefined : new Set(decides) }
 }
 
-// Whether a platform read leaves anything undecided.
 export const undecided = (platform) => platform.name === undefined || platform.decides !== undefined
 
 export function matchCargoPlatform(platform) {

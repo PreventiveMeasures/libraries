@@ -4,7 +4,6 @@
 const MAX = 2n ** 64n - 1n
 
 const NUMBER = '0|[1-9]\\d*'
-// A prerelease identifier with a letter, or a number with no leading zero.
 const IDENTIFIER = `\\d*[A-Za-z-][\\dA-Za-z-]*|${NUMBER}`
 const PRE = `(?:${IDENTIFIER})(?:\\.(?:${IDENTIFIER}))*`
 const BUILD = '[\\dA-Za-z-]+(?:\\.[\\dA-Za-z-]+)*'
@@ -18,7 +17,7 @@ const LONE_WILD = new RegExp(`^ *${WILD} *$`, 'u')
 // would otherwise be quadratic; a prerelease comes only after a patch.
 const COMPARATOR = new RegExp(`^ *(?:(>=|<=|=|>|<|~|\\^) *)?(${NUMBER})(?:\\.(?:(${WILD})(?:\\.${WILD})?|(${NUMBER})(?:\\.(?:(${WILD})|(${NUMBER})(?:-(${PRE}))?(?:\\+${BUILD})?))?))? *$`, 'u')
 
-// A u64, or null past it, read without a bigint of every digit.
+// Null past a u64, read without a bigint of every digit.
 function u64(digits) {
   if (digits === undefined) return undefined
   if (digits.length > 20) return null
@@ -33,7 +32,6 @@ export function text(value) {
   return value
 }
 
-// { major, minor, patch, pre, build }, or undefined where the crate errs.
 export function parseVersion(source) {
   const match = VERSION.exec(text(source))
   if (match === null) return undefined
@@ -53,8 +51,6 @@ function comparator(source) {
 
 const MOST = 32
 
-// Comparators a comma apart, at most 32; a lone wildcard is none at all.
-// Undefined where the crate errs.
 export function parseVersionReq(source) {
   if (LONE_WILD.test(text(source))) return []
   const written = source.split(',', MOST + 1)
@@ -65,7 +61,6 @@ export function parseVersionReq(source) {
 
 const sign = (a, b) => (a === b ? 0 : a < b ? -1 : 1)
 
-// Prerelease precedence; none at all is a release, above any prerelease.
 function comparePre(a, b) {
   if (a === b) return 0
   if (a === '') return 1
@@ -83,8 +78,8 @@ function comparePre(a, b) {
   return left.length === right.length ? 0 : -1
 }
 
-// How the version stands to what the comparator names, as `sign` says: past a part the comparator leaves out, 0 for
-// the same prerelease, and NaN, which no comparison holds, for another. A comparator with no patch has no prerelease.
+// Past a part the comparator leaves out, 0 for the same prerelease, and NaN, which no comparison holds, for another.
+// A comparator with no patch has no prerelease.
 function order(cmp, ver) {
   for (const part of ['major', 'minor', 'patch']) {
     if (cmp[part] === undefined) return ver.pre === cmp.pre ? 0 : Number.NaN
@@ -113,15 +108,13 @@ const MATCH = new Map([
   ['^', caret],
 ])
 
-// Copies of what the parsers make, each field read once, so that what is
-// matched is what was checked; undefined for anything else.
+// Each field read once, so that what is matched is what was checked.
 function versionOf(value) {
   const { major, minor, patch, pre, build } = value ?? {}
   const valid = isU64(major) && isU64(minor) && isU64(patch) && typeof pre === 'string' && PRERELEASE.test(pre) && typeof build === 'string' && METADATA.test(build)
   return valid ? { major, minor, patch, pre, build } : undefined
 }
 
-// A patch only after a minor and with no wildcard, a prerelease only after it.
 function comparatorOf(value) {
   const { op, major, minor, patch, pre } = value ?? {}
   const valid = MATCH.has(op) && isU64(major) && (minor === undefined || isU64(minor)) && (patch === undefined || (minor !== undefined && op !== '*' && isU64(patch))) && typeof pre === 'string' && PRERELEASE.test(pre) && (pre === '' || patch !== undefined)
@@ -137,7 +130,6 @@ function comparatorsOf(value) {
   return list.includes(undefined) ? undefined : list
 }
 
-// A prerelease matches only where a comparator names its very version.
 export function matches(comparators, version) {
   const list = comparatorsOf(comparators)
   if (list === undefined) throw new TypeError('expected comparators, as parseVersionReq makes')

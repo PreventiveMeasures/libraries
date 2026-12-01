@@ -1,5 +1,3 @@
-// One line's worth of value: a scalar, or a flow collection of scalars.
-
 import { take } from '../lines.js'
 import { YamlError, excerpt } from './error.js'
 
@@ -51,8 +49,7 @@ function resolve(text, src) {
 
 const found = (src) => (src.pos < src.text.length ? excerpt(src.text.slice(src.pos)) : 'the end of the line')
 
-// A double-quoted scalar's text, its quotes off, unescaped: for one read
-// over more than one line (workflow.js).
+// `raw` without its quotes.
 export const unescapeDouble = (raw, line) => unescape(raw, { line })
 
 function matchScalar(src, context) {
@@ -85,12 +82,8 @@ const PAIR = /: +/uy
 const KEY_END = /:(?: +(?:#.*)?|$)/uy
 const LINE_END = /(?: +#.*| *)$/uy
 
-// How deep flow collections nest, where `workflow` reads them nested.
 const MAX_FLOW_DEPTH = 64
 
-// `[a, b]` or `{a: 1, b: 2}`, of scalars alone, up to `closer`; where
-// `workflow` reads it, of flow collections too, and a comma after the
-// last.
 function readFlow(src, closer) {
   const collection = closer === ']' ? [] : Object.create(null)
   if (src.workflow && ++src.depth > MAX_FLOW_DEPTH) throw new YamlError('nested too deep', src.line)
@@ -115,22 +108,16 @@ function readFlow(src, closer) {
   return collection
 }
 
-// An entry of a flow collection: a scalar, or where `workflow` reads it, a
-// flow collection.
 function readItem(src) {
   const char = src.text[src.pos]
   if (src.workflow && (char === '[' || char === '{')) return readFlow(src, char === '[' ? ']' : '}')
   return readScalar(src, 'flow')
 }
 
-// A key's `:`, spaces before it too (`{a : 1}`); right before its value
-// after a quoted key (`{"a":1}`), as JSON writes it.
+// After a quoted key, `:` may be right before its value (`{"a":1}`), as JSON writes it.
 const COLON = / *:(?=[ ,\]}]|$)/uy
 const QUOTED_COLON = / *:/uy
 
-// An entry of a flow collection as `workflow` reads it, as YAML has it: a
-// mapping's key with its value left empty, or its `:` too (`{a: , b}`),
-// null, and a sequence's `a: 1` a mapping of that one key.
 function readEntry(src, collection, closer) {
   const quoted = src.text[src.pos] === '"' || src.text[src.pos] === "'"
   const item = readItem(src)
@@ -151,9 +138,8 @@ export function parseInline(text, line, workflow = false) {
   return value
 }
 
-// `key: rest` or `key:` at the start of a line, a comment after the colon counting as nothing; null for no mapping
-// entry. YAML holds such a key to 1024 characters, quotes included, counted in UTF-16 units, as the yaml package
-// counts to refuse a longer one and js-yaml's writer to put one after `? ` instead.
+// YAML holds such a key to 1024 characters, quotes included, counted in UTF-16 units, as the yaml package counts
+// to refuse a longer one and js-yaml's writer to put one after `? ` instead.
 export function readKey(text, line) {
   const src = { text, pos: 0, line }
   const key = matchScalar(src, 'block')

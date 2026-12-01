@@ -1,7 +1,3 @@
-// Cargo.toml, as far as resolution reads it, and the library and build
-// script it names. Sections that bear on none of it, [badges], [lints],
-// [profile], [[bin]] and metadata, are not looked into.
-
 import { fileName } from '../crate/path.js'
 import { matches, parseVersion, parseVersionReq } from '../crate/semver.js'
 import { LockfileError, at, attempt, quote } from '../error.js'
@@ -35,7 +31,7 @@ const checkResolver = checker((text) => text in RESOLVERS, 'a resolver: expected
 const readResolver = (value, where) => RESOLVERS[checkResolver(value, where)]
 
 // As cargo's RustVersion: a version, or a bare `1` or `1.70`, with no
-// pre-release or build metadata; as a version, the parts not given 0.
+// pre-release or build metadata.
 function rustVersion(text) {
   const version = parseVersion(text)
   if (version !== undefined) return version.pre === '' && version.build === '' ? version : undefined
@@ -52,9 +48,8 @@ function pathOrFlag(value, where) {
   return value
 }
 
-// Cargo names a build script's target after its file, and crashes on a path
-// that names none, on Windows or elsewhere: one that is empty, or ends in
-// `..`, a root, or on Windows a drive, a share or another prefix.
+// Cargo names a build script's target after its file: none where the path is
+// empty, or ends in `..`, a root, or on Windows a drive, a share or another prefix.
 const namesFile = (path) => [false, true].every((windows) => fileName(path, windows) !== undefined)
 
 function readBuild(value, where) {
@@ -71,8 +66,6 @@ function readLibName(value, where) {
   return name
 }
 
-// `[lib] name`, or the package's, `-` read as `_`, as cargo names the
-// library; its path as written. A filesystem says whether there is one.
 function readLib(doc, name) {
   const lib = orEmpty(doc.lib)
   return { name: field(lib, 'name', 'lib', readLibName) ?? name.replaceAll('-', '_'), path: field(lib, 'path', 'lib', string) }
@@ -139,9 +132,7 @@ function readWorkspace(value) {
 
 const readPatch = (value) => tableOf(value, 'patch', (key) => key, (deps, here) => tableOf(deps, here, checkCrateName, readSpec))
 
-// Cargo's config merge, `first` the closer: tables key by key, arrays joined
-// with the closer's last, and of two other values the closer; a table or
-// array against another kind is refused, as cargo refuses it.
+// `first` is the closer, whose array items go last.
 function mergeConfig(first, then, where) {
   if (isTable(first) && isTable(then)) {
     const merged = Object.assign(Object.create(null), then)
@@ -155,7 +146,6 @@ function mergeConfig(first, then, where) {
   return first
 }
 
-// `texts`: the closest config file first, a `--config` value before them all.
 export function parseCargoConfig(texts) {
   if (!isStrings(texts)) throw new TypeError('expected the texts of the config files')
   let patch
