@@ -12,8 +12,8 @@ import { withNpmToken } from '../src/npm/registry.js'
 process.env.HOME = join(tmpdir(), `upstream-npm-token-test-${process.pid}`)
 process.env.npm_config_cache = join(process.env.HOME, '.npm')
 delete process.env.NPM_CONFIG_CACHE
-const NAMES = ['PREVENTIVE_MEASURES_NPM_TOKEN', 'STASIS_NPM_TOKEN', 'NPM_TOKEN', 'ACME_NPM_TOKEN', 'ACME_CORP_NPM_TOKEN']
-for (const name of Object.keys(process.env)) if (name.toUpperCase().endsWith('NPM_TOKEN')) delete process.env[name]
+const NAMES = ['PREVENTIVE_MEASURES_NPM_TOKEN', 'STASIS_NPM_TOKEN', 'NPM_TOKEN', 'ACME_NPM_TOKEN', 'ACME_CORP_NPM_TOKEN', 'NPM_TOKEN_ACME', 'NPM_TOKEN_ACME_CORP', 'NPM_TOKEN_STASIS']
+for (const name of Object.keys(process.env)) if (name.toUpperCase().includes('NPM_TOKEN')) delete process.env[name]
 
 const TOKEN = 'npm_TestToken0123456789'
 const BEARER = `Bearer ${TOKEN}`
@@ -179,12 +179,33 @@ describe('NPM_TOKEN', () => {
     assert.ok(calls.every(([, sent]) => sent === BEARER))
   })
 
+  it('is NPM_TOKEN_<scope> where <scope>_NPM_TOKEN is unset or empty', () => {
+    const auth = (name) => withNpmToken(name, `https://registry.npmjs.org/${name}/latest`).headers?.Authorization
+    Object.assign(process.env, { NPM_TOKEN_ACME: 'npm_T', PREVENTIVE_MEASURES_NPM_TOKEN: 'npm_A', NPM_TOKEN: 'npm_C' })
+    assert.equal(auth('@acme/x'), 'Bearer npm_T')
+    assert.equal(auth('@other/x'), 'Bearer npm_A')
+    assert.equal(auth('acme'), undefined, 'not for an unscoped name')
+    process.env.ACME_NPM_TOKEN = ''
+    assert.equal(auth('@acme/x'), 'Bearer npm_T', 'past an empty ACME_NPM_TOKEN')
+    process.env.ACME_NPM_TOKEN = 'npm_S'
+    assert.equal(auth('@acme/x'), 'Bearer npm_S', 'second to ACME_NPM_TOKEN')
+    delete process.env.ACME_NPM_TOKEN
+    process.env.NPM_TOKEN_ACME = ''
+    assert.equal(auth('@acme/x'), 'Bearer npm_A', 'not when empty')
+    process.env.NPM_TOKEN_ACME_CORP = 'npm_D'
+    assert.equal(auth('@acme-corp/x'), 'Bearer npm_D')
+    assert.equal(auth('@acme.corp/x'), 'Bearer npm_D', '. and - read as _')
+  })
+
   it("is never STASIS_NPM_TOKEN as @stasis's own, which is stasis's for every scope", () => {
     const auth = (name) => withNpmToken(name, `https://registry.npmjs.org/${name}/latest`).headers?.Authorization
     Object.assign(process.env, { PREVENTIVE_MEASURES_NPM_TOKEN: 'npm_A', STASIS_NPM_TOKEN: 'npm_B', NPM_TOKEN: 'npm_C' })
     assert.equal(auth('@stasis/x'), 'Bearer npm_A')
     delete process.env.PREVENTIVE_MEASURES_NPM_TOKEN
     assert.equal(auth('@stasis/x'), 'Bearer npm_B')
+    assert.equal(auth('@other/x'), 'Bearer npm_B')
+    process.env.NPM_TOKEN_STASIS = 'npm_E'
+    assert.equal(auth('@stasis/x'), 'Bearer npm_E', "NPM_TOKEN_STASIS is @stasis's own")
     assert.equal(auth('@other/x'), 'Bearer npm_B')
   })
 

@@ -47,8 +47,8 @@ function writeDisk(root, entries) {
 // The CLI with its caches and tokens under `home` alone, on any platform.
 const CLI = join(import.meta.dirname, '..', 'bin', 'deptree.js')
 function cli(home, args, { node = [], env = {} } = {}) {
-  // Every scope's own token too, as @acme's ACME_NPM_TOKEN.
-  const outer = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().endsWith('NPM_TOKEN')))
+  // Every scope's own token too, as @acme's ACME_NPM_TOKEN or NPM_TOKEN_ACME.
+  const outer = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().includes('NPM_TOKEN')))
   const tokens = { GITHUB_TOKEN: undefined, GH_TOKEN: undefined, NPM_CONFIG_CACHE: undefined, CARGO_HOME: undefined, FORCE_COLOR: undefined }
   const caches = { HOME: home, XDG_CACHE_HOME: join(home, 'xdg'), LOCALAPPDATA: join(home, 'local'), npm_config_cache: join(home, 'cache'), NO_COLOR: '1' }
   const r = spawnSync(process.execPath, [...node, CLI, ...args], { env: { ...outer, ...tokens, ...caches, ...env }, encoding: 'utf8', timeout: 30_000 })
