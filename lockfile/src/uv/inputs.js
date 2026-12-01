@@ -1,7 +1,3 @@
-// What uv resolved from, which it compares with the workspace to tell whether
-// the lockfile is fresh: [options], [manifest], `conflicts`, and each package's
-// [package.metadata]. A requirement is uv's own table of one.
-
 import { LockfileError, at } from '../error.js'
 import { DIGESTS, checkHash, checkPath, checkSubdirectory } from '../python/files.js'
 import { checkMarker, checkNormalName, checkRequirementText } from '../python/pep508.js'
@@ -12,8 +8,7 @@ import { isTable } from '../toml/value.js'
 import { byName, checkTime, checkUrl, names } from './shape.js'
 import { readGit } from './source.js'
 
-// One package as a whole, by `package` alone, as uv writes for workspace
-// members that conflict, or its extra or its group.
+// `package` alone, uv writes for workspace members that conflict.
 function readConflictItem(value, where) {
   table(value, where, ['package', 'extra', 'group'])
   if (value.extra !== undefined && value.group !== undefined) throw new LockfileError('an extra and a group, of which uv takes one', where)
@@ -52,7 +47,6 @@ function readRequirement(value, where, fields = REQUIREMENT) {
   return { name: checkNormalName(value.name, at(where, 'name')), extras, groups, marker: field(value, 'marker', where, checkMarker), source: readRequirementSource(value, where) }
 }
 
-// A build constraint is a requirement with its `hashes`, `algorithm:digest`.
 function readBuildConstraint(value, where) {
   const requirement = readRequirement(value, where, [...REQUIREMENT, 'hashes'])
   return { ...requirement, hashes: field(value, 'hashes', where, stringsOf((hash, place) => checkHash(hash, place, DIGESTS))) ?? [] }
@@ -61,8 +55,6 @@ function readBuildConstraint(value, where) {
 const requirements = arrayOf(readRequirement)
 const groupsOf = (value, where) => byName(value, where, requirements)
 
-// What a [[manifest.dependency-metadata]] gives in place of a package's
-// own, its requirements in PEP 508's text.
 function readStaticMetadata(value, where) {
   table(value, where, ['name', 'version', 'requires-dist', 'requires-python', 'provides-extras'])
   return {
@@ -75,7 +67,7 @@ function readStaticMetadata(value, where) {
 }
 
 // uv 0.12 writes an override of one package's dependencies as a table of
-// `package` and `dependencies`; that is not read here.
+// `package` and `dependencies`.
 const overrides = arrayOf((item, where) => {
   if (isTable(item) && Object.hasOwn(item, 'package')) throw new LockfileError('an override of one package\'s dependencies, which is not read here', where)
   return readRequirement(item, where)
@@ -108,14 +100,13 @@ export function readMetadata(value = Object.create(null), where) {
   }
 }
 
-// One of the values uv writes of a resolver mode.
 const mode = (...values) => (value, where) => {
   if (!values.includes(string(value, where))) throw new LockfileError(`expected one of ${values.join(', ')}`, where)
   return value
 }
 const prerelease = mode('disallow', 'allow', 'if-necessary', 'explicit', 'if-necessary-or-explicit')
 
-// An ISO 8601 duration, as jiff writes a span.
+// As jiff writes a span.
 const checkSpan = checker((text) => /^P(?!$)(?:\d+Y)?(?:\d+M)?(?:\d+W)?(?:\d+D)?(?:T(?=\d)(?:\d+H)?(?:\d+M)?(?:\d+(?:\.\d{1,9})?S)?)?$/u.test(text), 'an ISO 8601 duration')
 
 function cutoff(value, where) {

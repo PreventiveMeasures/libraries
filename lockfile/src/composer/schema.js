@@ -13,7 +13,6 @@ const TYPES = {
   null: [(value) => value === null, 'null'],
 }
 
-// A value as a part of the schema holds it to, in the schema's own words.
 function check(value, schema, where) {
   const types = [schema.type].flat()
   if (!types.some((type) => TYPES[type][0](value))) throw refuse(types.map((type) => TYPES[type][1]).join(' or '), value, where)
@@ -37,8 +36,6 @@ const STRINGS = { type: 'array', items: STRING }
 const PATH = { type: ['string', 'boolean'] }
 const INLINE = { type: 'object', required: ['name', 'version'], properties: { name: STRING, version: STRING } }
 
-// Of each type of repository, what the schema has of it beside its type
-// and these.
 const EVERY = { name: STRING, canonical: BOOLEAN, only: STRINGS, exclude: STRINGS }
 const VCS = { url: STRING, 'no-api': BOOLEAN, 'secure-http': BOOLEAN, 'svn-cache-credentials': BOOLEAN, 'trunk-path': PATH, 'branches-path': PATH, 'tags-path': PATH, 'package-path': STRING, depot: STRING, branch: STRING, unique_perforce_client_name: STRING, p4user: STRING, p4password: STRING }
 const REPOSITORIES = {
@@ -50,8 +47,6 @@ const REPOSITORIES = {
   package: { package: { ...INLINE, type: ['object', 'array'], items: INLINE } },
 }
 
-// One of the types above, named or not; of a map, `anonymous`, the key
-// names it.
 function checkRepository(value, where, anonymous) {
   check(value, { type: 'object' }, where)
   const type = value.get('type')
@@ -60,9 +55,8 @@ function checkRepository(value, where, anonymous) {
   if (anonymous && value.has('name')) throw new LockfileError('a name, where the key names a repository, which Composer\'s schema refuses', at(where, 'name'))
 }
 
-// A list of repositories, each of which may instead disable one by its
-// name, `{"packagist.org": false}`; or a map of them by name, a repository
-// or false.
+// An item of a list may instead disable a repository by name,
+// `{"packagist.org": false}`.
 function checkRepositories(value, where) {
   check(value, { type: ['object', 'array'] }, where)
   if (Array.isArray(value)) {
@@ -76,9 +70,8 @@ function checkRepositories(value, where) {
   }
 }
 
-// The schema's pattern of the root's version, before it is normalized: nothing
-// after it but a stability and build metadata, but of a branch. A line end,
-// which PCRE's `.` and `$` read otherwise, readVersion refuses anyway.
+// The schema's pattern. A line end, which PCRE's `.` and `$` read otherwise,
+// readVersion refuses anyway.
 const VERSION = /^[vV]?\d+(?:[.-]\d+){0,3}[._-]?(?:(?:[sS][tT][aA][bB][lL][eE]|[bB][eE][tT][aA]|[bB]|[rR][cC]|[aA][lL][pP][hH][aA]|[aA]|[pP][aA][tT][cC][hH]|[pP][lL]|[pP])(?:[.-]?\d+)*)?(?:[.-]?[dD][eE][vV]|\.x-dev)?(?:\+.*)?$|^dev-.*$/su
 
 const FIELDS = {

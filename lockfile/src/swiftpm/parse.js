@@ -1,6 +1,3 @@
-// Package.resolved: SwiftPM writes version 1 of a root package of tools
-// version below 5.6, 2 below 5.10, and 3, with originHash, of the rest.
-
 import { toHex } from '@exodus/bytes/hex.js'
 import { LockfileError, quote } from '../error.js'
 import { isHexSha256 } from '../names.js'
@@ -12,7 +9,6 @@ const FIELDS = { __proto__: null, 1: ['object', 'version'], 2: ['pins', 'version
 
 const checkOriginHash = checkerOf(text)(isHexSha256, 'a sha256 in lowercase hex, as SwiftPM writes originHash')
 
-// By identity, sorted and told apart as SwiftPM does, ignoring ASCII case.
 function readPins(list, where, read) {
   if (sequence(list, where).length === 0) throw new LockfileError('no pins, where SwiftPM removes the file instead', where)
   const pins = Object.create(null)

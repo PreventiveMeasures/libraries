@@ -1,11 +1,7 @@
-// Where a pin's package comes from, and the identity SwiftPM knows it by.
-
 import { LockfileError, quote } from '../error.js'
 import { checkHostUrl, checkRepo } from '../names.js'
 import { checkerOf, text } from '../shape.js'
 
-// A remote repository's URL, in printable ASCII but `\`: SwiftPM finds the
-// identity in it by grapheme clusters, and on Windows by `\` too.
 export function checkLocation(value, where) {
   const location = checkRepo(value, where)
   if (/^(?:\/|file:)/iu.test(location)) throw new LockfileError(`${quote(location)} is a repository on the machine that wrote the lockfile, by its path, which reads on that machine alone`, where)
@@ -18,8 +14,7 @@ const REGISTRY = /^(?=[^.]{1,39}\.)[\dA-Za-z](?:-?[\dA-Za-z])*\.(?=[^.]{1,100}$)
 
 export const checkRegistryIdentity = checkerOf(text)((identity) => REGISTRY.test(identity), 'a registry\'s package, scope.name')
 
-// PackageIdentityParser's: the last component, but a `/` that ends the
-// location, less `.git`, in lowercase; and held to the identity written.
+// PackageIdentityParser's.
 export function checkIdentity(location, where, written = undefined) {
   const end = location.endsWith('/') ? location.length - 1 : location.length
   const last = location.slice(location.lastIndexOf('/', end - 1) + 1, end)

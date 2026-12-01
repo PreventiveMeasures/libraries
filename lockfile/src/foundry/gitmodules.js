@@ -1,6 +1,5 @@
-// .gitmodules, by submodule name: where each is in the repository and where
-// git fetches it from, held to what git's submodule commands and git config
-// read alike, and what they do not ignore with a warning.
+// Held to what git's submodule commands and git config read alike, and what
+// they do not ignore with a warning.
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkHostUrl, checkRefName, checkRelative, checkRepo } from '../names.js'
@@ -51,8 +50,6 @@ function checkSubmoduleName(name, where) {
 const HFS_IGNORED = /[\u200C-\u200F\u202A-\u202E\u206A-\u206F\uFEFF]/gu
 const isDotGit = (segment) => /^(?:\.git|git~1)[ .]*$/u.test(segment.replaceAll(HFS_IGNORED, '').toLowerCase())
 
-// Below the repository's root, `.git` none of its directories; git ignores
-// one that starts with "-".
 export function checkSubmodulePath(value, where) {
   const path = checkRelative(value, where)
   const segments = path.split('/')
@@ -62,7 +59,6 @@ export function checkSubmodulePath(value, where) {
   return path
 }
 
-// What git takes for a url at all, of a host or not.
 function readUrl(value, where) {
   if (typeof value === 'string' && value.startsWith('-')) throw new LockfileError(`${quote(value)} starts with "-", which git ignores the url for`, where)
   return checkRepo(value, where)
@@ -74,9 +70,6 @@ function checkUrl(value, where) {
   return checkHostUrl(url, where, 'git')
 }
 
-// One header for each submodule, and a key once in it: git's submodule
-// commands read the first of two, git config the last. `where` is '' for
-// .gitmodules alone, and `file` undefined then too.
 function group(entries, where, file) {
   const submodules = new Map()
   for (const { section, subsection, header, key, value, line } of entries) {

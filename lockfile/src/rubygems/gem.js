@@ -1,8 +1,4 @@
-// A gem's name, as RubyGems takes one, and its platform, as Gem::Platform
-// reads one and writes it back: RubyGems 3 and 4 each their own way.
-
-// Letters, digits, `.`, `-` and `_`, a letter among them, and none of the
-// three others first: Gem::SpecificationPolicy#validate_name.
+// Gem::SpecificationPolicy#validate_name.
 export const isGemName = (name) => /^[A-Za-z\d][\w.-]*$/u.test(name) && /[A-Za-z]/u.test(name)
 
 // Ruby's String#split on `-`, which drops the empty strings at the end.
@@ -90,7 +86,7 @@ function split3(text) {
   return { cpu, os: parts[0] }
 }
 
-// RubyGems 4: the CPU, and all after it, less any `-` at the end.
+// As RubyGems 4 splits a platform.
 function split4(text) {
   let end = text.length
   while (text[end - 1] === '-') end--
@@ -99,8 +95,7 @@ function split4(text) {
   return sep === -1 ? { cpu: trimmed || undefined } : { cpu: trimmed.slice(0, sep), os: trimmed.slice(sep + 1) }
 }
 
-// [cpu, os, version] as Gem::Platform.new(text) of RubyGems 3.4 to 3.6, or of
-// 4, reads them, each undefined where there is none: of neither `ruby` nor
+// Gem::Platform.new of RubyGems 3.4 to 3.6, or of 4; not of `ruby` or
 // `current`, which it reads as no platform and as the host's.
 function platformParts(text, rubygems) {
   const { cpu, os, version } = rubygems === 3 ? split3(text) : split4(text)
@@ -111,19 +106,17 @@ function platformParts(text, rubygems) {
   return [os === undefined ? lone : x86, name, osVersion]
 }
 
-// Gem::Platform#to_s: the parts there are, `-` between them, or of a lone
-// OS, RubyGems 4 none.
+// Gem::Platform#to_s.
 export function platformOf(text, rubygems) {
   const parts = platformParts(text, rubygems)
   return parts.filter((part) => part !== undefined).join(rubygems === 4 && parts[0] === undefined ? '' : '-')
 }
 
-// A platform as RubyGems writes one: what RubyGems 3 and 4 both read it as,
-// written back the same, and so the platform a gem's file is named by.
+// Written back the same by both RubyGems, and so the platform a gem's file is
+// named by.
 export const isPlatform = (text) => text !== 'ruby' && text !== 'current' && /^[\w.-]+$/u.test(text) && platformOf(text, 3) === text && platformOf(text, 4) === text
 
-// Gem::Platform#normalized_linux_version: a libc less a `gnu` at its start
-// and an `eabi` or `eabihf` at its end; undefined where none is left.
+// Gem::Platform#normalized_linux_version.
 function libcOf(version) {
   const rest = version?.replace(/^gnu/u, '').replace(/eabi(?:hf)?$/u, '')
   return rest === '' ? undefined : rest
@@ -135,8 +128,6 @@ function libcOf(version) {
 const ALL = Symbol('all')
 const ARM = Symbol('arm')
 
-// Platforms as what a gem's is held to: by OS, then by CPU, and of all and
-// of the ARMs, the versions there are, and the libcs of them.
 export function platformSet(platforms) {
   const byOs = new Map()
   for (const platform of platforms) {
@@ -152,17 +143,14 @@ export function platformSet(platforms) {
   return byOs
 }
 
-// Whether `locked` takes a gem's version of its OS, as RubyGems before 3.3.23
-// or since compares them: where either is none, or both the same; of Linux, a
-// libc the same but for `gnu` and `eabi`, or a musl one of the gem's.
+// As RubyGems before 3.3.23 or since compares an OS's versions.
 function takesVersion(locked, os, version) {
   if (locked === undefined) return false
   if (version === undefined || locked.versions.has(undefined) || locked.versions.has(version)) return true
   return os === 'linux' && (locked.libcs.has(libcOf(version)) || ['musl', 'musleabi', 'musleabihf'].some((libc) => locked.versions.has(`${libc}${version}`)))
 }
 
-// The platform Bundler 2.2 takes a gem as of too, of its OS's version
-// none, where GemHelpers.generic has one: [cpu, os].
+// GemHelpers.generic of Bundler 2.2, where it has one: [cpu, os].
 function genericOf(cpu, os) {
   if (os === 'java' || os === 'mswin64') return [undefined, os]
   if (os === 'mswin32' && cpu === 'x86') return [cpu, os]
@@ -170,9 +158,7 @@ function genericOf(cpu, os) {
   return undefined
 }
 
-// Whether a set takes a platform of these parts, as Gem::Platform#=== matches
-// them: of one OS, the CPU, any where either is none or universal, an ARM any
-// ARM, and a version that takes it; or of a universal mingw, any mingw.
+// Gem::Platform#===.
 function takes(set, cpu, os, version) {
   const cpus = set.get(os)
   const keys = cpu === undefined || cpu === 'universal' ? [ALL] : [cpu, undefined, 'universal', ...(cpu === 'arm' ? [ARM] : [])]
@@ -180,8 +166,6 @@ function takes(set, cpu, os, version) {
   return os.startsWith('mingw') && ['mingw', 'mingw32'].some((name) => set.get(name)?.has(cpu === 'universal' ? ALL : 'universal'))
 }
 
-// Whether Bundler may install a gem of `platform` for one of a set: as
-// RubyGems takes it, or Bundler 2.2 its generic platform.
 export function platformServed(set, platform) {
   const [cpu, os, version] = platformParts(platform, 3)
   const generic = genericOf(cpu, os)

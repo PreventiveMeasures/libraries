@@ -1,13 +1,11 @@
-// The text YAMLHelper's convert_hash writes for what yaml.js read, quoted as
-// the CocoaPods that wrote the file quotes: a Podfile.lock is it byte for byte
-// but for line ends, which leaves each value one way to be written.
+// YAMLHelper's convert_hash, quoting as the CocoaPods that wrote the file does:
+// a Podfile.lock is its output byte for byte but for line ends.
 
 import { LockfileError, quote } from '../error.js'
 import { fail } from '../lines.js'
 import { compareCodePoints } from '../order.js'
 
-// The sections a Podfile.lock lays out first, in this order, a blank line
-// between each.
+// Laid out first, in this order.
 export const SECTIONS = ['PODS', 'DEPENDENCIES', 'SPEC REPOS', 'EXTERNAL SOURCES', 'CHECKOUT OPTIONS', 'SPEC CHECKSUMS', 'PODFILE CHECKSUM', 'COCOAPODS']
 
 // The strings YAMLHelper single-quotes, as YAML would type them: from 1.5,
@@ -53,7 +51,7 @@ function processString(text, rules) {
 // to U+03C3 wherever it is, never to U+03C2.
 const downcase = (text) => text.replaceAll('\u03A3', '\u03C3').toLowerCase()
 
-// YAMLHelper's sorting_string: what an entry sorts by.
+// YAMLHelper's sorting_string.
 function sortingString(node) {
   if (node.kind === 'seq') return node.items.length === 0 ? '' : sortingString(node.items[0])
   if (node.kind === 'map') return node.entries.map(({ key }) => downcase(String(key.value))).sort(compareCodePoints)[0] ?? ''
@@ -64,8 +62,6 @@ function sortingString(node) {
   return downcase(node.value)
 }
 
-// Sorted by what the node of each sorts by, and as they were where that
-// is the same, as JS sorts.
 function sorted(list, nodeOf = (item) => item) {
   return list.map((item) => [sortingString(nodeOf(item)), item]).sort((a, b) => compareCodePoints(a[0], b[0])).map(([, item]) => item)
 }
@@ -78,7 +74,6 @@ function processScalar(node, rules) {
 
 const isCollection = (node) => node.kind !== 'scalar'
 const size = (node) => (node.kind === 'seq' ? node.items.length : node.entries.length)
-// Every line but the first two spaces deeper.
 const indent = (text) => text.replaceAll('\n', '\n  ')
 
 // Each of YAMLHelper's process_ methods ends with a strip, of no effect on
@@ -111,7 +106,6 @@ function processHash(entries, rules, hint, separator = '\n') {
   }).join(separator)
 }
 
-// The text the CocoaPods of `rules` writes for `root`.
 export const layout = (root, rules) => `${processHash(root.entries, rules, SECTIONS, '\n\n')}\n`
 
 export function checkLayout(text, root, rules, crlf, writer) {

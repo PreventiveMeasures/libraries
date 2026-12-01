@@ -1,7 +1,3 @@
-// poetry.lock, `lock-version` 2.0 or 2.1, as Poetry 1.5 to 2.3 write it. Of
-// 2.1, from Poetry 2, each package has its groups and where each needs it,
-// which Poetry installs by; of 2.0 neither, and Poetry solves again for them.
-
 import { LockfileError, at, quote } from '../error.js'
 import { isHexSha256 } from '../names.js'
 import { checkVersion, versionKeyOf } from '../python/pep440.js'
@@ -33,8 +29,6 @@ function readMetadata(value) {
   return { lockVersion: readLockVersion(value['lock-version'], here('lock-version')), pythonVersions: text(value['python-versions'], here('python-versions')), contentHash }
 }
 
-// Each group's marker, by group; a string is every group's. A group the
-// table leaves out needs it everywhere: undefined.
 function readMarkers(value, groups, where) {
   const every = typeof value === 'string' ? checkMarker(value, where) : undefined
   const markers = Object.create(null)
@@ -47,8 +41,8 @@ function readMarkers(value, groups, where) {
   return markers
 }
 
-// A group's name, as Poetry writes it, in normal form; another it reads
-// as that, which would be read here as another group.
+// In normal form, as Poetry writes it: another it reads as that would be read
+// here as another group.
 function readGroups(value, where) {
   const groups = strings(value, where, checkNormalName)
   if (groups.length === 0) throw new LockfileError('expected a group at least', where)
@@ -80,7 +74,6 @@ function readPackage(value, where, lockVersion) {
   }
 }
 
-// The root's extras: the packages, by name, each turns on.
 function readRootExtras(value, names) {
   const known = (name, where) => {
     if (!names.has(normalName(checkName(name, where)))) throw new LockfileError(`${quote(name)} names no package in the lockfile`, where)
@@ -89,7 +82,7 @@ function readRootExtras(value, names) {
   return tableOf(value, 'extras', checkNormalName, stringsOf(known))
 }
 
-// Poetry's identity of a package: its name, version and source.
+// Poetry's identity of a package.
 const identity = (pkg) => JSON.stringify([normalName(pkg.name), versionKeyOf(pkg.version), pkg.source ?? null])
 
 export function parsePoetryLock(text_) {

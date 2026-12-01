@@ -1,7 +1,3 @@
-// Gemfile.lock, or gems.locked, as Bundler 2.2 to 4.0 write it: the sources and
-// their gems, the platforms, the Gemfile's dependencies, the checksums, and the
-// Ruby and Bundler; every dependency held to the gems locked under its name.
-
 import { LockfileError, at, quote } from '../error.js'
 import { fail } from '../lines.js'
 import { platformServed, platformSet } from '../rubygems/gem.js'
@@ -16,7 +12,6 @@ function required(sections, name) {
   return section
 }
 
-// Sorted, each once; `ruby` for gems of no platform.
 function readPlatforms(section) {
   const platforms = section.lines.map(({ text }) => text)
   if (platforms.length === 0) throw fail('no platform under PLATFORMS', section.number)
@@ -28,7 +23,6 @@ function readPlatforms(section) {
   return platforms
 }
 
-// Every gem of a platform is one Bundler locked for one of PLATFORMS.
 function checkPlatforms(specs, platforms) {
   const set = platformSet(platforms)
   for (const [key, { platform }] of Object.entries(specs)) {
@@ -36,15 +30,12 @@ function checkPlatforms(specs, platforms) {
   }
 }
 
-// What the Gemfile asks for, by name, sorted; `!` where it names the
-// source, which is then the source of the gems of that name.
 function readDependencies(section) {
   const list = section.lines.map(({ text, number }) => splitDependency(text, number, true))
   return readNamed(list, 'dependencies', 'the dependencies', (requirements, { pinned }) => ({ requirements, pinned }))
 }
 
-// RubyVersion#to_s of the Ruby it was locked with: its version, its
-// patchlevel, which Bundler 4 leaves out, and the engine's, if not Ruby.
+// RubyVersion#to_s, of which Bundler 4 leaves out the patchlevel.
 const RUBY = /^ruby \d+\.\d+\.\d+(?:\.[\dA-Za-z]+)*(?:p(?:-1|0|[1-9]\d*))?(?: \((?!ruby )[\w.-]+ [\w.-]+\))?$/u
 
 function readOne(section, name) {
@@ -52,11 +43,9 @@ function readOne(section, name) {
   return section.lines[0].text
 }
 
-// Bundler 2.2 to 2.7, and 4.0; there is no Bundler 3.
+// There is no Bundler 3.
 const BUNDLERS = /^(?:2\.[2-7]|4\.0)\./u
 
-// Either may be left out: Bundler compares a lockfile without them when it
-// would write it, and leaves one without them so where nothing else changes.
 function readVersions(sections) {
   const [ruby, bundled] = ['RUBY VERSION', 'BUNDLED WITH'].map((name) => (sections.has(name) ? readOne(sections.get(name), name) : undefined))
   if (ruby !== undefined && !RUBY.test(ruby)) throw new LockfileError(`${quote(ruby)} is not a Ruby as Bundler writes one, "ruby 3.3.6p108"`, 'rubyVersion')
@@ -65,8 +54,6 @@ function readVersions(sections) {
   return { rubyVersion: ruby, bundledWith: bundled }
 }
 
-// The keys of the specs of each name, which Bundler takes from one source,
-// at one version for each platform.
 function readGems(specs) {
   const gems = Object.create(null)
   const byPlatform = new Map()
@@ -82,9 +69,8 @@ function readGems(specs) {
   return gems
 }
 
-// What the Gemfile names no source of, with no `!`, Bundler 2 takes from one
-// default source: a lone `path`'s directory, else the Gemfile's own GEM source,
-// of no gems where of no remote, `local`. A git source is never the default.
+// Bundler 2 takes what the Gemfile names no source of from one default: a
+// lone `path`'s directory, else the Gemfile's own GEM source, never a git one.
 function checkDefaultSource({ specs, gems, dependencies, sources, local }) {
   let first
   for (const [name, { pinned }] of Object.entries(dependencies)) {
@@ -99,9 +85,8 @@ function checkDefaultSource({ specs, gems, dependencies, sources, local }) {
   }
 }
 
-// A requirement on a name is met by every gem locked under it, as Bundler
-// may install any of them, by its platform: checked against them as a set,
-// then, of one unmet, gem by gem for the first that does not meet it.
+// Every gem locked under a name must meet it, as Bundler may install any of
+// them, by its platform.
 function checkMet(name, requirements, { specs, gems, versions }, where) {
   const set = versions.get(name)
   if (set === undefined || requirements.every((text) => satisfiedByAll(set, parseRequirement(text)))) return
@@ -111,8 +96,7 @@ function checkMet(name, requirements, { specs, gems, versions }, where) {
   }
 }
 
-// Every edge leads to gems locked under its name, or, of the Gemfile, to
-// none where Bundler leaves out a platform's gem; every gem is reached.
+// The Gemfile's may name no gem, where Bundler leaves out a platform's.
 function checkGraph({ specs, gems, dependencies }) {
   const versions = new Map(Object.entries(gems).map(([name, keys]) => [name, versionSet(keys.map((key) => specs[key].version))]))
   const lock = { specs, gems, versions }

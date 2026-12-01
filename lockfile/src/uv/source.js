@@ -1,6 +1,5 @@
-// Where a uv.lock package comes from, `source = { kind = value }`, as uv's
-// SourceWire reads it; with `id`, the text uv shows it by, `virtual+.`, one
-// source to uv where it is one text here.
+// As uv's SourceWire reads it. `id`, the text uv shows a source by, `virtual+.`,
+// is one source to uv where it is one text here.
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkRepo, checkWithin, isCommit } from '../names.js'
@@ -18,9 +17,8 @@ const QUERY = new Set([...REFERENCES, 'subdirectory', 'path', 'lfs'])
 const notGit = (value, why, where) => new LockfileError(`${quote(value)} is not a git source: ${why}`, where)
 const NO_COMMIT = 'expected "#" and the full commit it resolved to'
 
-// `git+URL`: the repository, `?branch=`, `?tag=` or `?rev=`, `subdirectory=`,
-// `path=` to an archive in it, `lfs=true`, and `#` and the commit it resolved
-// to, which a requirement may not have yet.
+// A requirement's URL may not have the `#` and commit yet. `path=` is of an
+// archive in the repository.
 export function readGit(value, where) {
   const url = checkUrl(checkRepo(value, where), where, ['https:', 'http:', 'ssh:', 'file:'])
   const pairs = [...url.searchParams]
@@ -50,9 +48,8 @@ export function readGit(value, where) {
   }
 }
 
-// A remote registry by URL, what starts with a scheme as uv's split_scheme
-// finds one, of two characters or more, as one is a drive's; a local one by
-// path. A URL not in normal form, `https:/x`, is refused, not read as a path.
+// A scheme as uv's split_scheme finds one, of two characters or more, as one is a
+// drive's. A URL not in normal form, `https:/x`, is refused, not read as a path.
 function readRegistry(value, where) {
   if (/^[A-Za-z][\dA-Za-z+.-]+:/u.test(string(value, where))) return { type: 'registry', url: checkUrl(value, where).href, path: undefined }
   return { type: 'registry', url: undefined, path: checkPath(value, where) }
@@ -81,9 +78,8 @@ export function readSource(value, where) {
   return { ...source, id: idOf(source) }
 }
 
-// uv shows a source as its kind, `+`, and its URL or path; a URL's
-// subdirectory, which it leaves out, is added as a fragment, which no URL
-// here has.
+// uv leaves a URL's subdirectory out; it is added here as a fragment, which no
+// URL here has.
 function idOf(source) {
   if (source.type === 'registry') return `registry+${source.url ?? source.path}`
   if (source.type === 'git') return `git+${source.url}`

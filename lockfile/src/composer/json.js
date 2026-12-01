@@ -1,15 +1,14 @@
-// composer.lock exactly as Composer writes it: json_encode, pretty, slashes and
-// Unicode unescaped, in the indentation 2.6 and later keep, a line end after the
-// last `}`, CRLF too; JSON.parse takes more, and reads some of it otherwise.
+// composer.lock as Composer writes it: json_encode, pretty, slashes and Unicode
+// unescaped, in the indentation 2.6 and later keep. JSON.parse takes more, and
+// reads some of it otherwise.
 
 import { LockfileError, at, attempt, quote } from '../error.js'
 import { fail as failAt, jsonLayout, take } from '../lines.js'
 import { isMapping } from '../shape.js'
 import { fitsLong } from './php.js'
 
-// Arrays and objects nested in one another as deep as PHP's json_decode
-// reads them, at its depth of 512, of which the value about them is one;
-// nor does json_encode write deeper.
+// json_decode's depth of 512, of which the value about them is one; nor does
+// json_encode write deeper.
 const DEPTH = 511
 
 // Each object's keys in the file's order, which a record does not keep for
@@ -18,8 +17,7 @@ const ORDER = new WeakMap()
 
 export const keysOf = (record) => ORDER.get(record) ?? Object.keys(record)
 
-// `{}`, which readObject takes at the top alone: any other object it reads
-// has a key.
+// readObject takes `{}` at the top alone.
 export const isEmptyObject = (value) => isMapping(value) && keysOf(value).length === 0
 
 // The keys 0 to n, in order, which PHP writes as a list.
@@ -49,8 +47,6 @@ function expect(src, literal, what) {
   src.pos += literal.length
 }
 
-// A line end and the indentation of `depth`, or, of `depth` 0, the line
-// end after the last `}`; each depth's made once.
 function newline(src, depth) {
   src.lines[depth] ??= `${src.eol}${src.indent.repeat(depth)}`
   expect(src, src.lines[depth], () => (depth === 0 ? 'a line end' : `a line end and ${depth === 1 ? '' : `${depth} times `}${quote(src.indent)} of indentation`))
@@ -68,7 +64,6 @@ function readString(src) {
   if (text[end] !== '"') throw fail(src, 'a string with no closing quote')
   const raw = text.slice(pos, end + 1)
   src.pos = end + 1
-  // With no escape and nothing to escape in it, it is as it is written.
   if (!ESCAPED.test(raw)) return raw.slice(1, -1)
   const value = attempt(() => JSON.parse(raw), () => {
     throw fail(src, `${quote(raw)} is not a string as JSON writes it`, pos)
@@ -80,9 +75,8 @@ function readString(src) {
 
 const ESCAPED = /[\\\p{Cc}\u2028\u2029\p{Cs}]/u
 
-// A double as json_encode writes it: the shortest digits that read back
-// the same, as php_gcvt lays them out at a precision of 17, and no `.0`
-// for a whole one.
+// As json_encode writes a double: the shortest digits that read back the same,
+// as php_gcvt lays them out at a precision of 17, and no `.0` for a whole one.
 export function phpFloat(value) {
   if (value === 0) return Object.is(value, -0) ? '-0' : '0'
   const sign = value < 0 ? '-' : ''
@@ -97,13 +91,11 @@ export function phpFloat(value) {
 
 const NUMBER = /-?(?:0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?/uy
 
-// Whether PHP reads a number as an integer: one of neither a fraction nor
-// an exponent, that 64 bits hold.
+// What PHP reads as an integer, not a double.
 const isLong = ([raw, fraction, exponent]) => fraction === undefined && exponent === undefined && fitsLong(BigInt(raw))
 
-// PHP reads an integer as one where it fits in 64 bits, and as a double
-// past that; either is written back in one way alone. An integer is a
-// number, or a bigint past what a number holds exactly, as TOML's are.
+// Either is written back in one way alone. An integer is a number, or a bigint
+// past what a number holds exactly, as TOML's are.
 function readNumber(src) {
   const match = take(src, NUMBER)
   if (match === null) throw fail(src, `expected a value, found ${found(src)}`)
@@ -118,7 +110,6 @@ function readNumber(src) {
 
 const LITERALS = [['true', true], ['false', false], ['null', null]]
 
-// true, false or null, read; undefined for none.
 function readLiteral(src) {
   const literal = LITERALS.find(([word]) => src.text.startsWith(word, src.pos))
   if (literal !== undefined) src.pos += literal[0].length
@@ -139,9 +130,8 @@ function open(src, depth) {
   src.pos++
 }
 
-// PHP writes an array of the keys 0 to n, in order, as a list, and an empty
-// one as `[]`: a file Composer writes has neither as an object, but for an
-// empty one at the top, where Composer 2.8 and later write `{}` of three.
+// PHP writes an empty array as `[]`, but at the top Composer 2.8 and later
+// write `{}` of three.
 function readObject(src, depth) {
   const start = src.pos
   open(src, depth)
@@ -189,8 +179,6 @@ function readArray(src, depth) {
   return items
 }
 
-// Composer reads a file whose two sides of a merge conflict differ in
-// content-hash alone, and takes neither's.
 const CONFLICT = /^<<<<<<< /mu
 
 export function readJson(text) {
@@ -204,9 +192,8 @@ export function readJson(text) {
   return value
 }
 
-// composer.json as json_decode reads it, written as anyone may: of a key given
-// twice the last, in the first's place; an object a Map, an array an array, as
-// the schema tells them apart; an integer a bigint where 64 bits hold it.
+// composer.json as json_decode reads it: of a key given twice the last, in the
+// first's place; an object a Map, as the schema tells it from an array.
 const SPACE = /[ \t\n\r]*/uy
 
 const skip = (src) => take(src, SPACE)
@@ -267,9 +254,8 @@ function decodeValue(src, depth) {
   return isLong(match) ? BigInt(match[0]) : Number(match[0])
 }
 
-// Where a double past what one holds is, which PHP reads as INF and
-// json_encode refuses, and Composer's schema check, which encodes the
-// file, with it; of a key given twice, the last is what PHP keeps.
+// PHP reads it as INF, which json_encode refuses, and with it Composer's schema
+// check, which encodes the file.
 function findInfinite(value, where) {
   if (typeof value === 'number') return Number.isFinite(value) ? undefined : where
   if (!(value instanceof Map) && !Array.isArray(value)) return undefined
@@ -289,7 +275,6 @@ export function decodeJson(text, where) {
   return value
 }
 
-// Each UTF-16 code unit past ASCII as a \u escape, as PHP writes them.
 const unicode = (unit) => `\\u${unit.toString(16).padStart(4, '0')}`
 
 function escapeUnicode(text) {
@@ -303,9 +288,7 @@ function escapeUnicode(text) {
   return out
 }
 
-// json_encode with no flags, of what decodeJson reads: `/` escaped, and
-// anything past ASCII as \u escapes of UTF-16; an array of the keys 0 to
-// n as a list, and any other as an object.
+// json_encode with no flags, of what decodeJson reads.
 export function encodeJson(value) {
   if (value === null || typeof value === 'boolean') return String(value)
   if (typeof value === 'bigint') return value.toString()

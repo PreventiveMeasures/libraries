@@ -1,7 +1,3 @@
-// The shapes of the nodes yaml.js reads, each checked where it is read, as
-// shape.js checks the values other parsers hand back. A sequence or a mapping
-// left out is an empty one.
-
 import { at, quote } from '../error.js'
 import { checkerOf, primitives, text } from '../shape.js'
 
@@ -21,7 +17,6 @@ export function scalarOf(node, type, where) {
 
 export const textOf = (node, where) => text(scalarOf(node, 'string', where), where)
 
-// A reader of a string that `is` holds, refusing any other as not `what`.
 export const checker = checkerOf(textOf)
 
 export function itemsOf(node, where) {
@@ -30,7 +25,6 @@ export function itemsOf(node, where) {
   return node.items
 }
 
-// Each entry as `[key, value, where]`, its key the scalar it is.
 export function entriesOf(node, where) {
   if (node === undefined) return []
   if (node.kind !== 'map') throw refuse('a mapping', node, where)

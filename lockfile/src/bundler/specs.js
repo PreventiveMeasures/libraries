@@ -1,7 +1,3 @@
-// The gems of each source, by full name, as RubyGems names a gem's file:
-// `name-version`, or `name-version-platform`. Bundler writes each source's
-// sorted by it, and each gem's dependencies by name, its runtime ones alone.
-
 import { LockfileError, at, quote } from '../error.js'
 import { fail } from '../lines.js'
 import { isGemName, isPlatform } from '../rubygems/gem.js'
@@ -14,11 +10,8 @@ const checkGemName = checker(isGemName, 'a gem name')
 export const checkVersion = checker(isVersion, 'a version as RubyGems writes one')
 export const checkPlatform = checker(isPlatform, 'a platform as RubyGems writes one')
 
-// Of a gem as written, of no platform where none is written.
 const fullName = ({ name, version, platform = 'ruby' }) => (platform === 'ruby' ? `${name}-${version}` : `${name}-${version}-${platform}`)
 
-// A gem's name, version and platform as written, each held to RubyGems'
-// form: `ruby`, the platform of a gem of none, Bundler leaves out.
 function readLockName({ name, version, platform }, where) {
   checkGemName(name, where)
   checkVersion(version, where)
@@ -27,9 +20,8 @@ function readLockName({ name, version, platform }, where) {
   return { name, version, platform: platform ?? 'ruby' }
 }
 
-// Each `op version`, backwards as Bundler sorts them; none for any version,
-// `>= 0`. One may be written twice: Gem::Requirement drops a second of the
-// same text alone, and keeps both of `">= 1", ">=1"`.
+// One may be written twice: Gem::Requirement drops a second of the same text
+// alone, and keeps both of `">= 1", ">=1"`.
 function readRequirements(list, where) {
   for (const [index, text] of list.entries()) {
     if (parseRequirement(text) === undefined) throw new LockfileError(`${quote(text)} is not a requirement as Bundler writes one, "op version"`, where)
@@ -40,8 +32,6 @@ function readRequirements(list, where) {
   return list
 }
 
-// Dependencies by name, sorted, each name once, as Bundler writes a gem's
-// and the Gemfile's, `what`: what `read` makes of each one's requirements.
 export function readNamed(list, where, what, read = (requirements) => requirements) {
   const named = Object.create(null)
   let prior
@@ -55,8 +45,6 @@ export function readNamed(list, where, what, read = (requirements) => requiremen
   return named
 }
 
-// Every source's specs, by full name, each with the index of its source;
-// none of `local`, the Gemfile's own GEM source where it has no remote.
 export function readSpecs(raw, local) {
   const specs = Object.create(null)
   for (const [index, { specs: list }] of raw.entries()) {
@@ -78,9 +66,7 @@ export function readSpecs(raw, local) {
 
 const readChecksum = checker((value) => /^sha256=[\da-f]{64}$/u.test(value), 'a checksum as Bundler writes one, "sha256=" and the hex digest')
 
-// CHECKSUMS: a line for every spec, sorted, with the sha256 of its .gem
-// where Bundler knows it, which a git or path source's gem has none of; and
-// in Bundler 4, one of Bundler's own gem.
+// Bundler 4 adds a line of its own gem.
 export function readChecksums(lines, specs, sources) {
   let bundler
   let prior

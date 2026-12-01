@@ -1,13 +1,9 @@
-// What uv.lock's readers share: a URL and a timestamp as uv writes them,
-// and tables and lists keyed or made of names in normal form.
-
 import { LockfileError, quote } from '../error.js'
 import { checkNormalName } from '../python/pep508.js'
 import { isDateTime } from '../toml/datetime.js'
 import { checker, string, stringsOf, tableOf } from '../toml/shape.js'
 
-// A URL as the url crate writes it, as uv writes one: with no credentials,
-// which uv strips, and of a scheme it fetches over.
+// As the url crate writes it, as uv writes one.
 export function checkUrl(value, where, schemes = ['https:', 'http:', 'file:']) {
   const url = URL.parse(string(value, where))
   if (url === null || url.href !== value || !schemes.includes(url.protocol)) {
@@ -17,11 +13,9 @@ export function checkUrl(value, where, schemes = ['https:', 'http:', 'file:']) {
   return url
 }
 
-// As jiff writes a timestamp: UTC, to the second or a fraction of it.
+// As jiff writes a timestamp.
 export const checkTime = checker((text) => /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/u.test(text) && isDateTime(text), 'a UTC timestamp')
 
 export const names = stringsOf(checkNormalName)
 
-// A table by name in normal form, each item as `read` makes it; empty where
-// there is none.
 export const byName = (value, where, read) => tableOf(value, where, checkNormalName, read)

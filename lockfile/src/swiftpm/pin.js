@@ -1,6 +1,3 @@
-// A pin: of version 1 by location, with the package's name and a state of
-// three fields, null where none; of 2 and 3 by identity and kind.
-
 import { LockfileError, at, quote } from '../error.js'
 import { checkRefName, isCommit } from '../names.js'
 import { checkerOf, field, record, string, text } from '../shape.js'
@@ -19,8 +16,8 @@ const checkRevision = checker(isCommit, 'a full commit hash, as SwiftPM writes t
 // The one field of any text: nothing in it that hides or reorders it.
 const checkName = checker((name) => !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name), 'a package\'s name, of no control, format or line separator character')
 
-// A repository at a commit, by a version, a branch or neither; a field not
-// there is `absent`. A branch may be a short hash the manifest gives.
+// A field not there is `absent`. A branch may be a short hash the manifest
+// gives.
 function repository(pin, where, absent, identity, location, name) {
   const here = at(where, 'state')
   const state = record(pin.state, here, ['branch', 'revision', 'version'])
@@ -38,8 +35,6 @@ export function readLegacyPin(value, where) {
   return repository(pin, where, null, checkIdentity(location, at(where, 'repositoryURL')), location, name)
 }
 
-// By identity alone, at a version alone; with the repository's URL it was
-// looked up by, as `--replace-scm-with-registry` has SwiftPM do.
 function readRegistryPin(pin, where) {
   const identity = checkRegistryIdentity(pin.identity, at(where, 'identity'))
   if (string(pin.location, at(where, 'location')) !== '') throw new LockfileError(`${quote(pin.location)} where SwiftPM writes "", the location of no registry's package`, at(where, 'location'))

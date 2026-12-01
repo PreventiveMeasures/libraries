@@ -49,13 +49,12 @@ export function normalizeBranch(input) {
   return `${version.replaceAll('x', '9999999')}-dev`
 }
 
-// A `2.1.` of `2.1.x-dev` or `2.1-dev`; undefined of anything else.
 export function parseNumericAliasPrefix(branch) {
   const match = NUMERIC_PREFIX.exec(branch)
   return match === null ? undefined : `${match[1]}.`
 }
 
-// The normal form, or undefined where Composer throws.
+// VersionParser::normalize; undefined where it throws.
 export function normalize(input) {
   let version = trim(input)
   let match = AS.exec(version)
@@ -91,7 +90,7 @@ export function normalize(input) {
   return undefined
 }
 
-// The constraints: `[op, version]` for one, `{ all }` for anything, and
+// A constraint is `{ operator, version }`, `{ all }` for anything, or
 // `{ multi, conjunctive }` for several.
 const OPS = { '=': '==', '==': '==', '<': '<', '<=': '<=', '>': '>', '>=': '>=', '<>': '!=', '!=': '!=' }
 
@@ -104,8 +103,8 @@ export const constraintString = (c) => {
   return `${c.operator} ${c.version}`
 }
 
-// One more at `position`, the parts after it 0; a part PHP reads past an
-// integer is refused here, as Composer would write it as a float.
+// A part PHP reads past an integer is refused here, as Composer would write it
+// as a float.
 function manipulate(groups, position, increment = 0) {
   const parts = [...groups]
   for (let i = 4; i > 0; i--) {
@@ -134,7 +133,6 @@ const BASIC = regex(`^(<>|!=|>=?|<=?|==?)?${S}*([^\\n]*)`)
 const MODIFIED = regex(`-${MODIFIER}$`, 'i')
 const set = (value) => value !== undefined && value !== ''
 
-// `~` and `^`: from the version as written to below the next at `position`.
 function bounded(text, match, position) {
   const suffix = empty(match[5]) && empty(match[7]) && empty(match[8]) ? '-dev' : ''
   const low = normalize(`${text}${suffix}`.slice(1))
@@ -205,8 +203,7 @@ function parseOne(input) {
 const OR = regex(`${S}*\\|\\|?${S}*`)
 const AND = /(?<!^|as|[=>< ,]) *(?<!-)[, ](?!-) *(?!,|as|$)/u
 
-// Contiguous ranges of a disjunction as one: [>= 1 < 2] || [>= 2 < 3] as
-// [>= 1 < 3].
+// Contiguous ranges of a disjunction as one.
 function optimize(constraints) {
   let left = constraints[0]
   const merged = []
@@ -234,7 +231,7 @@ function create(constraints) {
   return { multi: optimized ?? constraints, conjunctive: false }
 }
 
-// What Composer makes of a constraint, or undefined where it throws.
+// VersionParser::parseConstraints; undefined where it throws.
 export function parseConstraints(text) {
   const groups = trim(text).split(OR).map((or) => or.split(AND).map(parseOne))
   if (groups.some((parts) => parts.includes(undefined))) return undefined
@@ -254,7 +251,7 @@ function compareBranches(a, b, operator) {
 
 const noEqual = (operator) => operator.replaceAll('=', '')
 
-// Constraint::matchSpecific: whether two intervals meet.
+// Constraint::matchSpecific.
 function matchSpecific(self, provider) {
   const isEqual = self.operator === '=='
   const isNotEqual = self.operator === '!='
@@ -288,7 +285,7 @@ export function matches(self, provider) {
   return matchSpecific(self, provider)
 }
 
-// Whether a version, normalized, is in what a constraint allows.
+// `version` normalized.
 export const allows = (c, version) => matches(c, constraint('==', version))
 
 export const exactly = (version) => constraint('==', version)

@@ -1,5 +1,4 @@
-// PEP 440 versions and specifiers as packaging reads them, no whitespace
-// around a version. A check takes a TOML value, refusing anything but a string.
+// PEP 440 as packaging reads it, but no whitespace around a version.
 
 import { LockfileError, quote } from '../error.js'
 import { checker } from '../toml/shape.js'
@@ -13,11 +12,10 @@ const VERSION = new RegExp(`^v?(?:(${NUMBER})!)?(${NUMBER}(?:\\.${NUMBER})*)(?:$
 
 const PRE_KINDS = { __proto__: null, alpha: 'a', a: 'a', beta: 'b', b: 'b', preview: 'rc', pre: 'rc', c: 'rc', rc: 'rc' }
 
-// A number in a version, without the leading zeros it may be written with.
 const int = (digits) => digits.replace(/^0+(?=\d)/u, '')
 
-// Undefined for what packaging doesn't read, and anything not ASCII: the
-// case-insensitive regex would take the long s for `s`, Kelvin for `k`.
+// ASCII alone: the case-insensitive regex would take the long s for `s`,
+// Kelvin for `k`.
 export function parseVersion(text) {
   const m = /^[\0-\u007F]*$/u.test(text) ? VERSION.exec(text) : null
   if (m === null) return undefined
@@ -43,7 +41,6 @@ export function normalVersion({ epoch, release, pre, post, dev, local }) {
   return text
 }
 
-// The release less its zeros at the end, which do not count.
 function significant(release) {
   let end = release.length
   while (end > 1 && release[end - 1] === '0') end--
@@ -56,8 +53,7 @@ export const versionKey = (parsed) => normalVersion({ ...parsed, release: signif
 // The key of a version known to be one.
 export const versionKeyOf = (version) => versionKey(parseVersion(version))
 
-// packaging's Version sort key: a dev-only release before pre-releases,
-// which sort by their letters; a local version after the public one.
+// packaging's Version sort key.
 function orderKey({ epoch, release, pre, post, dev, local }) {
   const [, kind, number] = /^(\D+)(\d+)$/u.exec(pre ?? '') ?? []
   return [
@@ -98,9 +94,7 @@ export function trimBlanks(text) {
   return text.slice(start, end)
 }
 
-// What each operator takes after it, as packaging's Specifier reads it: a
-// local version only after == and !=, a prefix with .* only there too, two
-// release numbers at least after ~=, and anything but spaces after ===.
+// As packaging's Specifier reads it.
 const PREFIX = /^v?(?:[0-9]+!)?[0-9]+(?:\.[0-9]+)*\.\*$/iu
 const OPERATOR = /^(===|~=|==|!=|<=|>=|<|>)[ \t]*(.*)$/su
 
@@ -114,8 +108,7 @@ function isClause(clause) {
   return parsed !== undefined && (operator !== '~=' || parsed.release.length >= 2) && (parsed.local === undefined || operator === '==' || operator === '!=')
 }
 
-// A list of specifiers a comma apart, spaces and tabs around each: what a
-// requires-python and a requirement's version take. Not empty.
+// An empty list is refused.
 export const isSpecifiers = (text) => text.split(',').every((clause) => isClause(trimBlanks(clause)))
 
 export const checkSpecifiers = checker(isSpecifiers, 'a list of version specifiers')

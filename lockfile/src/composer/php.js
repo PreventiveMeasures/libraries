@@ -1,6 +1,5 @@
-// What Composer takes from PHP: trim, strtolower, empty, version_compare, and
-// sort's and ksort's order. PHP's strings are bytes, of which PHP 8 reads ASCII
-// alone as a space, a digit or a letter, which holds of UTF-16 code units alike.
+// PHP's strings are bytes, of which PHP 8 reads ASCII alone as a space, a digit
+// or a letter, which holds of UTF-16 code units alike.
 
 import { compareCodePoints } from '../order.js'
 
@@ -40,7 +39,7 @@ const formOf = (word) => FORMS.find(([name]) => word.startsWith(name))?.[1] ?? -
 
 const sign = (difference) => (difference > 0 ? 1 : difference < 0 ? -1 : 0)
 
-// PHP_INT_MAX, and whether a PHP integer holds a value.
+// PHP_INT_MAX.
 export const LONG_MAX = 2n ** 63n - 1n
 export const fitsLong = (value) => value <= LONG_MAX && value >= -LONG_MAX - 1n
 
@@ -97,13 +96,10 @@ const OPERATORS = {
 // version_compare with an operator, of the ones Composer's constraints use.
 export const versionCompare = (version1, version2, operator) => OPERATORS[operator](compareVersions(version1, version2))
 
-// Strings in byte order, which is UTF-8's, which is code points'; a prefix
-// first: -1, 0 or 1.
+// Byte order, which is UTF-8's, which is code points'.
 export const compareBytes = (left, right) => sign(compareCodePoints(left, right))
 
-// What is_numeric_string takes: spaces about, a sign, digits with a point
-// or an exponent, and of those, which are integers a long holds and which
-// run past one, and to which side.
+// What is_numeric_string takes.
 const NUMERIC = /^[ \t\n\r\v\f]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?[ \t\n\r\v\f]*$/u
 
 function numeric(text) {
@@ -117,8 +113,7 @@ function numeric(text) {
   return { double: Number(trimmed), overflow: 0 }
 }
 
-// zendi_smart_strcmp, which sort and ksort order two strings by: as numbers
-// where both read as one, in byte order where either does not.
+// zendi_smart_strcmp, which sort and ksort order two strings by.
 export function compareStrings(left, right) {
   const a = numeric(left)
   const b = numeric(right)
@@ -148,9 +143,7 @@ function keyOf(text) {
   return fitsLong(value) ? value : text
 }
 
-// How ksort orders two keys, SORT_REGULAR: integers as numbers, strings as
-// compareStrings does, and an integer with a string as numbers where the
-// string reads as one, else as its digits.
+// ksort's order of two keys, SORT_REGULAR.
 export function compareKeys(left, right) {
   const a = keyOf(left)
   const b = keyOf(right)

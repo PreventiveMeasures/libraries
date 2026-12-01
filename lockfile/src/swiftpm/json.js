@@ -1,17 +1,14 @@
-// Package.resolved as SwiftPM writes it: JSON.parse's reading of the file,
-// held line by line to what the writer of its version writes of that.
+// JSON.parse's reading, held line by line to what SwiftPM's writer of its
+// version writes of that.
 
 import { LockfileError, at, attempt, quote, raise } from '../error.js'
 import { advance, fail, lines } from '../lines.js'
 
-// A control, which no field has; a lone surrogate; a byte order mark.
 const FORBIDDEN = /[\p{Cc}\p{Cs}\uFEFF]/u
 // The deepest a Package.resolved nests, a version 1 pin's state.
 const DEPTH = 5
 
-// Records of no prototype, strings as SwiftPM writes them, as JSON.stringify
-// writes back an escaped control or lone surrogate. Where a value is is made
-// only where needed: there are millions.
+// `where` is made only where needed: there are millions.
 function toRecords(value, parent, key, depth) {
   const where = () => (key === undefined ? undefined : typeof key === 'number' ? `${parent ?? ''}[${key}]` : at(parent ?? '', key))
   if (typeof value === 'string' && (!value.isWellFormed() || /\p{Cc}/u.test(value))) throw new LockfileError(`${quote(value)} escapes a control or a lone surrogate, which SwiftPM writes in no field`, where())
@@ -24,8 +21,6 @@ function toRecords(value, parent, key, depth) {
   return record
 }
 
-// The lines SwiftPM writes of `value`, each given to `line`: two spaces a
-// level, keys sorted, an empty container's brackets a blank line apart.
 function write(value, colon, head, indent, tail, line) {
   if (typeof value !== 'object' || value === null) {
     line(`${head}${JSON.stringify(value)}${tail}`)
@@ -53,8 +48,6 @@ export function readJson(text) {
   return { value: toRecords(value, undefined, undefined, 0), crlf: src.crlf === true }
 }
 
-// TSCBasic's JSON writes version 1, `"key": value`; JSONEncoder 2 and 3,
-// `"key" : value`. Line ends may follow the last `}`.
 export function checkLayout(text, { value, crlf }, version) {
   const eol = crlf ? '\r\n' : '\n'
   let pos = 0

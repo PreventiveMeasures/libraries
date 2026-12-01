@@ -1,6 +1,3 @@
-// soldeer.lock as Soldeer 0.4 to 0.12 write it: a format version, from 0.12,
-// and a table for each dependency, as toml_edit lays them out.
-
 import { LockfileError, at, quote } from '../error.js'
 import { checkRepo, isCommit, isHexSha256, isHttpUrlAnyCase } from '../names.js'
 import { compareCodePoints } from '../order.js'
@@ -9,7 +6,7 @@ import { parseToml } from '../toml/parse.js'
 import { isTable } from '../toml/value.js'
 import { checkConfig, claimFolder } from './config.js'
 
-// In the order Soldeer writes them; a dependency's kind is what it has.
+// In the order Soldeer writes them.
 const FIELDS = ['name', 'version', 'git', 'url', 'rev', 'checksum', 'integrity']
 const KINDS = {
   http: ['name', 'version', 'url', 'checksum', 'integrity'],
@@ -54,7 +51,7 @@ function readEntry(entry, index) {
   return [read, where]
 }
 
-// The text toml_edit's to_string_pretty makes of what was read.
+// toml_edit's to_string_pretty.
 function layout(version, entries) {
   const head = version === undefined ? [] : [`version = ${version}`]
   if (entries.length === 0) return `${[...head, 'dependencies = []'].join('\n')}\n`

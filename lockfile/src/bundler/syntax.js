@@ -1,16 +1,14 @@
-// Gemfile.lock laid out exactly as Bundler's LockfileGenerator writes it, each
-// line split into its parts. Bundler's LockfileParser skips a line or a section
-// it does not know, and reads one of another indentation as something else.
+// The layout of Bundler's LockfileGenerator. Bundler's LockfileParser skips a
+// line or a section it does not know, and reads one of another indentation as
+// something else.
 
 import { LockfileError, quote } from '../error.js'
 import { UNWRITTEN, advance, fail, indentOf, lines } from '../lines.js'
 
-// What Bundler refuses a lockfile for wherever it is, as a merge conflict.
 const CONFLICT = /<<<<<<<|=======|>>>>>>>|\|{7}/u
 
-// GEM's after the others, then the sections, in the order Bundler writes
-// them, each with the indentations of its lines: RUBY VERSION's and BUNDLED
-// WITH's three spaces in from Bundler 2, which Bundler 4 writes two in.
+// SECTIONS in the order Bundler writes them. RUBY VERSION and BUNDLED WITH are
+// three spaces in from Bundler 2, two from Bundler 4.
 const SOURCES = new Set(['GIT', 'PATH', 'GEM'])
 const SECTIONS = { PLATFORMS: [2], DEPENDENCIES: [2], CHECKSUMS: [2], 'RUBY VERSION': [2, 3], 'BUNDLED WITH': [2, 3] }
 const ORDER = Object.keys(SECTIONS)
@@ -21,8 +19,7 @@ function expectIndent(line, expected, number) {
   return line.slice(indent)
 }
 
-// `name (version)`, or `name (version-platform)`, split as Bundler splits it,
-// at the first `-` within the parentheses.
+// Split at the first `-` within the parentheses, as Bundler splits it.
 const LOCK_NAME = /^([^\s()]+) \(([^\s()]+)\)(?: (\S+))?$/u
 
 export function splitLockName(text, number, checksum) {
@@ -33,7 +30,6 @@ export function splitLockName(text, number, checksum) {
   return { name, version: sep === -1 ? both : both.slice(0, sep), platform: sep === -1 ? undefined : both.slice(sep + 1), checksum: rest, number }
 }
 
-// `name`, or `name (requirement, requirement)`, and `!` where pinned.
 const DEPENDENCY = /^([^\s()!]+)(?: \(([^()]+)\))?(!)?$/u
 
 export function splitDependency(text, number, pinned) {
@@ -42,11 +38,8 @@ export function splitDependency(text, number, pinned) {
   return { name: match[1], requirements: match[2]?.split(', ') ?? [], pinned: match[3] !== undefined }
 }
 
-// `key: value`, two spaces in.
 const OPTION = /^ {2}([a-z]+): (.+)$/u
 
-// A source: its options, in order, then `specs:` and each spec, four spaces
-// in, with its dependencies, six.
 function readSource(src) {
   const { line: type, number } = src
   const options = []
@@ -69,8 +62,6 @@ function readSource(src) {
   return { type, number, options, specs }
 }
 
-// A section's lines, each at an indentation `indents` takes, and with it,
-// and its number.
 function readLines(src, indents) {
   const list = []
   for (advance(src); src.line?.startsWith(' '); advance(src)) {
@@ -80,14 +71,12 @@ function readLines(src, indents) {
   return list
 }
 
-// RUBY VERSION and BUNDLED WITH at one indentation, as one Bundler writes both.
+// One Bundler writes both, at one indentation.
 function checkVersionsIndent(sections) {
   const [ruby, bundled] = ['RUBY VERSION', 'BUNDLED WITH'].map((name) => sections.get(name)?.lines[0])
   if (ruby !== undefined && bundled !== undefined && ruby.indent !== bundled.indent) throw fail(`${ruby.indent} spaces of indentation, and ${bundled.indent} under BUNDLED WITH`, ruby.number)
 }
 
-// The sources, then each section by its name; one blank line between two,
-// none elsewhere, and a line end after the last line.
 export function readSections(text) {
   const conflict = CONFLICT.exec(text)?.[0]
   if (conflict !== undefined) throw new LockfileError(`${quote(conflict)}, which Bundler reads as a merge conflict`)

@@ -1,7 +1,3 @@
-// composer.lock as Composer 2.0 to 2.10 write it, Locker::setLockData's fields
-// in its order: every package held to what Composer writes back of it, the
-// root's aliases and platform requirements, and the stability settings.
-
 import { LockfileError, at, quote } from '../error.js'
 import { boolean, checkOptions, isMapping, kind, mapping, record, refuse, sequence, string } from '../shape.js'
 import { isEmptyObject, readJson } from './json.js'
@@ -11,6 +7,7 @@ import { STABILITIES, resolve } from './pool.js'
 import { readComposerJson } from './root.js'
 import { DEFAULT_BRANCH_ALIAS, normalize } from './semver.js'
 
+// Locker::setLockData's fields, in its order.
 const TOP = ['_readme', 'content-hash', 'packages', 'packages-dev', 'aliases', 'minimum-stability', 'stability-flags', 'prefer-stable', 'prefer-lowest', 'platform', 'platform-dev', 'platform-overrides', 'plugin-api-version']
 const TOP_REFUSED = { hash: "`hash`, the md5 of composer.json that Composer 1.2 and older wrote, which is not read here" }
 const REQUIRED = TOP.filter((key) => key !== 'platform-overrides')
@@ -83,17 +80,14 @@ function readStabilityFlags(value, sorted) {
   }, entriesOf)
 }
 
-// The root's requirements of the platform, as it writes them, which
-// Locker parses as of a root at 1.0.0.
+// Locker parses these as of a root at 1.0.0.
 const readPlatform = (value, where) => mapping(map(value, where), where, (constraint, here, name) => {
   if (!isPlatform(name) || lower(name) !== name) throw new LockfileError(`${quote(name)} is not a platform package's name in lowercase, as Composer writes one`, here)
   readConstraint(constraint, here, '1.0.0')
   return constraint
 }, entriesOf)
 
-// config.platform, as PlatformRepository takes it: a version each platform
-// package is taken to be at, or false for one taken to be missing, which
-// php is not.
+// config.platform, as PlatformRepository takes it.
 function readOverrides(value) {
   const where = 'platform-overrides'
   if (value === undefined) return Object.create(null)
@@ -130,9 +124,8 @@ function checkSorted(items) {
 
 const ALIAS = ['package', 'version', 'alias', 'alias_normalized']
 
-// The root's `version as alias`, LockTransaction::getAliases, of require and
-// require-dev, by package as strcmp sorts. Its version may be a branch alias's,
-// or of `a || b as c` that took a, which Locker aliases the package by anyway.
+// LockTransaction::getAliases. Its version may be a branch alias's, or of
+// `a || b as c` that took a, which Locker aliases the package by anyway.
 function readAliases(value, byName) {
   const where = 'aliases'
   return sequence(value, where).map((item, index) => {
@@ -146,7 +139,6 @@ function readAliases(value, byName) {
     if (readVersion(version, at(here, 'version')) !== version) throw new LockfileError(`${quote(version)} is not a version normalized, as Composer writes it`, at(here, 'version'))
     if (['dev-master', 'dev-trunk', 'dev-default'].includes(version)) throw new LockfileError(`${quote(version)}, which Composer writes as ${DEFAULT_BRANCH_ALIAS}`, at(here, 'version'))
     const alias = string(item.alias, at(here, 'alias'))
-    // The root's `as`, which Composer reads with no space in it.
     if (/\s/u.test(alias)) throw new LockfileError(`${quote(alias)} has a space, which Composer's alias of a requirement cannot`, at(here, 'alias'))
     const normalized = readVersion(alias, at(here, 'alias'))
     if (item.alias_normalized !== normalized) throw new LockfileError(`expected ${quote(normalized)}, the alias normalized`, at(here, 'alias_normalized'))

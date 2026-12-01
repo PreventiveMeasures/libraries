@@ -1,11 +1,8 @@
-// A git config file, .gitmodules here, as config.c reads it to the character:
-// sections, keys and values, comments, quotes, escapes, and a backslash that
-// runs a value on to the next line. What it holds is for gitmodules.js.
+// A git config file as config.c reads it, to the character.
 
 import { LockfileError, quote } from '../error.js'
 
-// git's own ctype, ASCII alone: only these are space, and a key is letters,
-// digits and `-`, starting with a letter.
+// git's own ctype, ASCII alone.
 const SPACE = new Set([' ', '\t', '\n', '\r'])
 const isAlpha = (char) => /^[A-Za-z]$/u.test(char)
 const isKeyChar = (char) => /^[\dA-Za-z-]$/u.test(char)
@@ -33,8 +30,6 @@ function cursor(text, where) {
   return src
 }
 
-// `[name]` or `[name "subsection"]`; the name lowercased, the subsection with
-// a backslash's character for it.
 function readHeader(src) {
   let name = ''
   for (;;) {
@@ -116,9 +111,7 @@ function readEntry(src, first) {
   return { key, value: readValue(src), line }
 }
 
-// Each key in order: its section's name, lowercased, and subsection; the line
-// of their header, undefined before any; and its own line. A UTF-8 byte
-// order mark git skips at the start alone.
+// git skips a UTF-8 byte order mark at the start alone.
 export function readConfig(text, where) {
   // git reads a name or a value as a C string, which a NUL ends: what
   // follows it is read as something else, or not at all.

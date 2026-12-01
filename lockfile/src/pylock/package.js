@@ -1,7 +1,3 @@
-// One [[packages]] of a pylock.toml, as packaging's Pylock reads it: a VCS, a
-// directory or an archive, or an sdist and wheels, each file with its hashes,
-// and its name held to the package's name and version.
-
 import { LockfileError, at, quote } from '../error.js'
 import { checkRepo, isCommit } from '../names.js'
 import { DIGESTS, checkDigest, checkPath, checkSubdirectory, fileNameOf, parseSdistName, parseWheelName } from '../python/files.js'
@@ -12,15 +8,12 @@ import { arrayOf, boolean, entries, refuse, size, string, table, text } from '..
 
 const FILE_SCHEMES = ['https:', 'http:', 'file:']
 
-// A URL, as written, of the schemes a file is fetched by, or, for a VCS,
-// `schemes` null, any; parsed, for its path.
 function parseUrl(value, where, schemes = FILE_SCHEMES) {
   const url = URL.parse(text(value, where))
   if (url === null || (schemes !== null && !schemes.includes(url.protocol))) throw new LockfileError(`${quote(value)} is not a URL${schemes === null ? '' : ` of ${schemes.map((scheme) => scheme.slice(0, -1)).join(', ')}`}`, where)
   return url
 }
 
-// By algorithm, at least one, each digest of its size in lowercase hex.
 function readHashes(value, where) {
   const hashes = Object.create(null)
   for (const [algorithm, digest, here] of entries(value, where)) {
@@ -31,15 +24,12 @@ function readHashes(value, where) {
   return hashes
 }
 
-// A TOML date-time in UTC.
 function readTime(value, where) {
   if (!(value instanceof TomlDateTime)) throw refuse('a date-time', value, where)
   if (!/(?:Z|[+-]00:00)$/u.test(value.text)) throw new LockfileError(`${value.text} is not in UTC`, where)
   return value.text
 }
 
-// A file by URL or path, or both, and what else `fields` names; with the
-// URL's path, for the file's name.
 function readFile(value, where, fields) {
   table(value, where, ['url', 'path', 'size', 'upload-time', 'hashes', ...fields])
   if (value.url === undefined && value.path === undefined) throw new LockfileError('expected a url or a path', where)
@@ -54,8 +44,6 @@ function readFile(value, where, fields) {
   return { file, pathname: url?.pathname }
 }
 
-// A wheel's or an sdist's name, as given, or its path's or URL's, holds it
-// to the package: its name, and its version, where the package has one.
 function readDistribution(value, where, pkg, wheel) {
   const given = field(value, 'name', where, text)
   const { file, pathname } = readFile(value, where, ['name'])
@@ -112,7 +100,6 @@ export function readVcs(value, where) {
   }
 }
 
-// Each of a publisher's identities, its `kind` and its own keys as written.
 export const readAttestations = arrayOf((item, here) => {
   text(table(item, here).kind, at(here, 'kind'))
   return item

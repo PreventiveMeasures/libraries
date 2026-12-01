@@ -1,6 +1,5 @@
-// What `composer install` checks of the pool Locker::getLockedRepository loads,
-// aliases and the root package with it, as the solver does with every package
-// fixed and the platform aside; what is left is each requirement and its match.
+// What `composer install`'s solver checks of the pool Locker::getLockedRepository
+// loads, with every package fixed and the platform aside.
 
 import { LockfileError, at, quote } from '../error.js'
 import { keysOf } from './json.js'
@@ -11,9 +10,7 @@ import { DEFAULT_BRANCH_ALIAS, exactly, matches, normalizeBranch, parseNumericAl
 
 export const STABILITIES = { stable: 0, RC: 5, beta: 10, alpha: 15, dev: 20 }
 
-// AliasPackage: the package at another version, of whose links any of
-// `self.version` is of that version, and of a conflict, a provide or a
-// replace, of both.
+// AliasPackage.
 function aliasOf(base, version, pretty, root) {
   const links = Object.create(null)
   const isSelf = (link) => link.pretty === 'self.version'
@@ -26,9 +23,7 @@ function aliasOf(base, version, pretty, root) {
   return { name: base.name, version, exact: exactly(version), pretty, stability: parseStability(version), links, alias: root ? 'root' : 'branch', base, selfVersionRequires, where: base.where }
 }
 
-// ArrayLoader::getBranchAlias, of a dev version: the first of extra's
-// branch-alias for it, or 9999999-dev for the default branch, where its name is
-// not a number.
+// ArrayLoader::getBranchAlias.
 function branchAlias(pkg, where) {
   const { version } = pkg
   if (!version.startsWith('dev-') && !version.endsWith('-dev')) return undefined
@@ -50,8 +45,7 @@ function branchAlias(pkg, where) {
   return undefined
 }
 
-// BasePackage::getNames: its own, and what it provides, where asked, and
-// replaces.
+// BasePackage::getNames.
 function namesOf(entry, withProvides) {
   const names = new Set([entry.name])
   if (withProvides) for (const link of entry.links.provide) names.add(link.target)
@@ -66,8 +60,6 @@ function provides(entry, name, constraint) {
   return entry.links.provide.some(meets) || entry.links.replace.some(meets)
 }
 
-// The packages installed together, and Pool's index of them by each of
-// their names, in their order.
 function poolOf(entries) {
   const byName = new Map()
   for (const entry of entries) {
@@ -78,7 +70,7 @@ function poolOf(entries) {
 
 const named = (pool, name) => pool.byName.get(name) ?? []
 
-// Pool::whatProvides of a link, once for each link.
+// Pool::whatProvides.
 function whatProvides(pool, link) {
   if (!pool.provided.has(link)) pool.provided.set(link, named(pool, link.target).filter((entry) => provides(entry, link.target, link.constraint)))
   return pool.provided.get(link)
@@ -89,14 +81,12 @@ function describe(entry) {
   return `${entry.base?.pkg.name ?? entry.pkg.name} ${entry.alias === undefined ? entry.pkg.version : `${entry.pretty}, an alias of ${entry.base.pkg.version}`}`
 }
 
-// StabilityFilter::isPackageAcceptable: by the flag of any of its names that
-// has one, or by minimum-stability for one that has none.
+// StabilityFilter::isPackageAcceptable.
 function acceptable(entry, minimum, flags) {
   const stability = STABILITIES[entry.stability]
   return [...namesOf(entry, true)].some((name) => stability <= STABILITIES[Object.hasOwn(flags, name) ? flags[name] : minimum])
 }
 
-// Two of one name, or of a name one replaces, Composer installs neither of.
 function checkNames(bases) {
   const owners = new Map()
   for (const entry of bases) {
@@ -112,8 +102,6 @@ function checkNames(bases) {
   }
 }
 
-// Of each package, or of an alias where `self.version` makes its own; what
-// else of the name the lockfile has, of `everything`, is told.
 function checkRequires(entries, pool, mode, everything) {
   for (const entry of entries) {
     if (entry.alias !== undefined && !entry.selfVersionRequires) continue
@@ -141,9 +129,7 @@ function checkConflicts(pool) {
   }
 }
 
-// Locker::getMissingRequirementInfo: what the root requires, but of the
-// platform or at self.version, met by the packages installed with it, or
-// the root itself.
+// Locker::getMissingRequirementInfo.
 function checkRoot(root, pool, field) {
   for (const link of root.links[field]) {
     if (isPlatform(link.target) || link.pretty === 'self.version' || whatProvides(pool, link).length > 0) continue
@@ -151,8 +137,6 @@ function checkRoot(root, pool, field) {
   }
 }
 
-// What meets each requirement, of the packages installed with the one that
-// asks: by name, with no alias twice, and not the root.
 function edgesOf(entry, pool) {
   const edges = Object.create(null)
   for (const link of entry.links.require) {

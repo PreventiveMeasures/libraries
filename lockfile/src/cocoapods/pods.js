@@ -1,5 +1,4 @@
-// The strings PODS and DEPENDENCIES are made of, as Specification#to_s and
-// Dependency#to_s write them.
+// As Specification#to_s and Dependency#to_s write them.
 
 import { LockfileError, quote } from '../error.js'
 import { parseRequirement } from '../rubygems/version.js'
@@ -7,9 +6,8 @@ import { checkerOf, string } from '../shape.js'
 
 const checker = checkerOf(string)
 
-// A name's segments, `/` between a root's and its subspecs': printable ASCII
-// but a space, which would end the name, a parenthesis, which would start the
-// version, a slash or a backslash; no `.` first, which the spec linter refuses.
+// Printable ASCII but a space, which would end the name, a parenthesis, which
+// would start the version, `/` or `\`; no `.` first, which the spec linter refuses.
 const SEGMENT = String.raw`(?!\.)[!-'*-.0-[\]-~]+`
 const NAME = new RegExp(`^${SEGMENT}(?:/${SEGMENT})*$`, 'u')
 
@@ -32,7 +30,6 @@ const VERSION = /^\d+(?:\.[\dA-Za-z-]+)*(?:\+[\dA-Za-z.-]+)?$/u
 const isVersion = (version) => VERSION.test(version)
 const checkVersion = checker(isVersion, 'a version')
 
-// `Name (version)`, as PODS lists a pod.
 export function readPodString(text, where) {
   const m = /^(\S+) \((.+)\)$/u.exec(text)
   if (m === null) throw new LockfileError(`${quote(text)} is not a pod and its version, as CocoaPods writes them`, where)
@@ -40,8 +37,7 @@ export function readPodString(text, where) {
   return { name: checkPodName(m[1], where), version }
 }
 
-// Each `operator version`, as Gem::Requirement#as_list writes them: sorted,
-// and not `>= 0` alone, which is every version, and written as nothing.
+// As Gem::Requirement#as_list writes them.
 function readRequirements(text, where) {
   const requirements = text.split(', ')
   for (const [index, requirement] of requirements.entries()) {
@@ -52,8 +48,8 @@ function readRequirements(text, where) {
   return requirements
 }
 
-// `Name` or `Name (requirements)`; of the Podfile's, `Name (from ...)` too,
-// with what follows `from`, for external.js to hold to the external source.
+// Of the Podfile's, `Name (from ...)` too: external.js holds `description` to
+// the external source.
 export function readPodfileDependency(text, where) {
   const m = /^(\S+)(?: \((.+)\))?$/u.exec(text)
   if (m === null) throw new LockfileError(`${quote(text)} is not a dependency, as CocoaPods writes one`, where)
@@ -62,7 +58,6 @@ export function readPodfileDependency(text, where) {
   return { name, requirements: m[2] === undefined ? [] : readRequirements(m[2], where), description: undefined }
 }
 
-// A podspec's dependency, which names no external source.
 export function readDependency(text, where) {
   const { name, requirements, description } = readPodfileDependency(text, where)
   if (description !== undefined) throw new LockfileError(`${quote(text)} names an external source, which only the Podfile's dependencies do`, where)

@@ -1,6 +1,4 @@
-// PEP 508: a project's name, its normal form, environment markers and
-// requirements, as packaging reads them, a marker for its grammar alone. A
-// check takes a value of a TOML lockfile, and refuses any but a string.
+// PEP 508 as packaging reads it, a marker for its grammar alone.
 
 import { LockfileError, quote } from '../error.js'
 import { checker, string } from '../toml/shape.js'
@@ -35,7 +33,6 @@ const KEYWORDS = new Set(['and', 'or', 'in', 'not'])
 const TOKEN = /[ \t]*(?:([()])|('[^']*'|"[^"]*")|(===|==|!=|<=|>=|~=|<|>)|([A-Za-z_][\w.]*)|(.|$))/gsuy
 const MAX_DEPTH = 64
 
-// Each token by its kind: a bracket, `string`, `op`, a keyword or `variable`.
 function tokenize(text) {
   const tokens = []
   for (const [, bracket, quoted, operator, word, end] of text.matchAll(TOKEN)) {
@@ -50,8 +47,7 @@ function tokenize(text) {
   return tokens
 }
 
-// marker_or, from tokens[pos], to the position past it, or -1: for whether
-// it reads, `and` and `or` are alike.
+// marker_or; for whether it reads, `and` and `or` are alike.
 function readOr(tokens, pos, depth) {
   let at = readExpression(tokens, pos, depth)
   while (at !== -1 && (tokens[at] === 'and' || tokens[at] === 'or')) at = readExpression(tokens, at + 1, depth)
@@ -78,9 +74,7 @@ function isMarker(text) {
 
 export const checkMarker = checker(isMarker, 'an environment marker')
 
-// A requirement in PEP 508's text, as packaging reads it: a name, extras
-// in brackets, then a version specifier, in brackets or not, or `@` and a
-// URL, and `;` and a marker; after a URL, a space before the `;`.
+// After a URL, PEP 508 wants a space before the `;`.
 const REQUIREMENT = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?[ \t]*(?:\[([^\]]*)\])?[ \t]*(.*)$/su
 
 function isRequirement(text) {

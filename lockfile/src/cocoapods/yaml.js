@@ -1,19 +1,15 @@
-// The YAML of a Podfile.lock, as CocoaPods' YAMLHelper writes it and Psych
-// reads it back, each scalar typed as Psych types it: what YAMLHelper does not
-// write is refused, and layout.js refuses what it would lay out otherwise.
+// Only the YAML CocoaPods' YAMLHelper writes, each scalar typed as Psych types
+// it; layout.js refuses what YAMLHelper would lay out otherwise.
 
 import { quote } from '../error.js'
 import { advance, fail, indentOf, lines } from '../lines.js'
 import { PLAIN, SYMBOL } from './layout.js'
 import { psychRead } from './psych.js'
 
-// What YAMLHelper writes raw, all else escaped or refused: letters, marks,
-// numbers, punctuation, symbols and spaces; no control, format, private-use or
-// unassigned character, or line or paragraph separator, which String#inspect escapes.
+// What YAMLHelper writes raw; String#inspect escapes the rest.
 const FORBIDDEN = /[^\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}]/u
 
-// A double-quoted scalar of no escape but `\"` and `\\`, which JSON reads
-// as Psych does; and the first other escape of one, to refuse it.
+// Of no escape but `\"` and `\\`, which JSON reads as Psych does.
 const DOUBLE = /^"(?:[^"\\]|\\["\\])*"/u
 const ESCAPE = /^"(?:[^"\\]|\\["\\])*(\\[^"\\])/u
 const SINGLE = /^'((?:[^']|'')*)'/u
@@ -24,7 +20,6 @@ const MAX_KEY = 1024
 
 const isEntry = (text) => text === '-' || text.startsWith('- ')
 
-// The next line with anything on it, as `{ indent, text, number }`.
 function next(src) {
   for (advance(src); src.line !== undefined; advance(src)) {
     const indent = indentOf(src.line)
@@ -39,7 +34,6 @@ function next(src) {
 
 const scalar = (type, value, number) => ({ kind: 'scalar', type, value, line: number })
 
-// A quoted scalar at the start of `text`, and what follows it.
 function readQuoted(text, number) {
   const double = DOUBLE.exec(text)
   if (double !== null) return [scalar('string', JSON.parse(double[0]), number), text.slice(double[0].length)]
@@ -50,8 +44,7 @@ function readQuoted(text, number) {
   throw fail(`a quoted scalar with no closing quote in ${quote(text)}`, number)
 }
 
-// A plain scalar, of the characters YAMLHelper writes plain, as Psych
-// reads it: not where it would read the end of one, or a mapping.
+// Not where Psych would read the end of one, or a mapping.
 function readPlain(text, number) {
   if (SYMBOL.test(text)) return scalar('symbol', text.slice(1), number)
   if (!PLAIN.test(text) || text.endsWith(' ') || text.endsWith(':') || text.includes(': ')) {
@@ -62,8 +55,6 @@ function readPlain(text, number) {
   return scalar(type, value, number)
 }
 
-// A value on the line, after `key: ` or `- `, or on a line of its own:
-// an empty sequence or mapping, as YAMLHelper writes one, is `[]` or `{}`.
 function readValue(text, number) {
   if (text === '[]') return { kind: 'seq', items: [] }
   if (text === '{}') return { kind: 'map', entries: [] }
@@ -75,8 +66,6 @@ function readValue(text, number) {
   return readPlain(text, number)
 }
 
-// `key:` or `key: value` at the start of `text`, with the text of the
-// value, or null where `text` is not a mapping entry.
 function readKey(text, number) {
   let key
   let rest
@@ -100,8 +89,7 @@ function checkDepth(src, depth) {
   if (depth > MAX_DEPTH) throw fail('nested deeper than a Podfile.lock is', src.current.number)
 }
 
-// A mapping or a sequence whose lines are at `indent`, or an empty one,
-// which YAMLHelper writes on a line of its own under its key.
+// YAMLHelper writes an empty one on a line of its own under its key.
 function parseNode(src, indent, depth) {
   const { number, text } = src.current
   if (text !== '[]' && text !== '{}') return (isEntry(text) ? parseSeq : parseMap)(src, indent, depth)
@@ -109,9 +97,8 @@ function parseNode(src, indent, depth) {
   return readValue(text, number)
 }
 
-// A mapping at `indent`, its first entry already read where `entry` is, as in
-// a sequence's entry; a sequence under a key may sit at the key's own column.
-// A line deeper than the mapping ends it, and the file's end refuses it.
+// `entry`, where given, is the first entry, already read off a sequence's `- `.
+// A sequence under a key may sit at the key's own column.
 function parseMap(src, indent, depth, entry) {
   checkDepth(src, depth)
   const map = { kind: 'map', entries: [] }
@@ -154,7 +141,6 @@ function parseSeq(src, indent, depth) {
   return seq
 }
 
-// The mapping a Podfile.lock is, and whether its lines end in CRLF.
 export function parseCocoaYaml(text) {
   const src = lines(text, FORBIDDEN)
   next(src)

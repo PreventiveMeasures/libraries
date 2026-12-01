@@ -1,7 +1,3 @@
-// uv.lock, `version = 1`, as uv writes it. A package is its name, its version
-// and its source, and an edge names one as briefly as tells it apart: the name
-// alone where one package has it, else the version and the source too.
-
 import { LockfileError, at, quote, raise } from '../error.js'
 import { checkMarker, checkNormalName } from '../python/pep508.js'
 import { checkNormalVersion, checkSpecifiers, versionKeyOf } from '../python/pep440.js'
@@ -19,8 +15,7 @@ const PACKAGE = ['name', 'version', 'source', 'resolution-markers', 'dependencie
 const PACKAGE_REFUSED = { 'dependency-groups': '`dependency-groups` is an older spelling of `dev-dependencies`, which uv no longer writes' }
 const EDGE = ['name', 'version', 'source', 'extra', 'marker']
 
-// Revisions 1 to 3 add fields, which older ones lack; 4, which drops a
-// package's metadata, uv writes only as a preview.
+// uv writes revision 4, which drops a package's metadata, only as a preview.
 function checkRevision(value, where) {
   if (value === undefined) return 0
   if (value === 1 || value === 2 || value === 3) return value
@@ -77,7 +72,7 @@ const idOf = (name, key, sourceId) => `${name} ${key} ${sourceId}`
 
 // uv's PackageIdForDependency::unwire, strict: a source left out is the one
 // package of the name's, a version left out that package's, or none, of a
-// source tree of a dynamic version. `index` has them by name and by identity.
+// source tree of a dynamic version.
 function resolveEdge(edge, index) {
   const fail = (why) => raise(why, edge.where)
   const named = index.byName.get(edge.name) ?? fail(`${quote(edge.name)} names no package in the lockfile`)
@@ -102,8 +97,6 @@ function resolveAll(list, index, where) {
 
 const resolveLists = (lists, index, where) => mapping(lists, where, (list, here) => resolveAll(list, index, here))
 
-// The workspace's own packages: its members, each a source tree, or the
-// one at its root where it names none.
 function membersOf(manifest, read, lookup) {
   if (manifest.members.length === 0) return read.filter((pkg) => isTree(pkg.source) && pkg.source.path === '.').map((pkg) => pkg.key)
   return manifest.members.map((name, index) => {

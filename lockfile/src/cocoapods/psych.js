@@ -14,7 +14,6 @@ const INTEGERS = [
   /^[-+]?0x[\dA-Fa-f_,]+$/u,
 ]
 
-// `string`, `boolean`, or what else Psych reads `text` as, for a message.
 function typeOf(text) {
   if (text === '') return 'null'
   if (WORDY.test(text) || text.includes('\n')) {
@@ -32,8 +31,6 @@ function typeOf(text) {
   return 'string'
 }
 
-// What Psych reads `text` as: its type, as above, and of a string or a
-// boolean, its value.
 export function psychRead(text) {
   const type = typeOf(text)
   return { type, value: type === 'boolean' ? /^(?:yes|true|on)$/iu.test(text) : text }

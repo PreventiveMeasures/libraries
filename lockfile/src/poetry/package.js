@@ -1,6 +1,5 @@
-// One [[package]] of a poetry.lock, each field held to what Poetry's
-// _dump_package writes. A dependency is what it asks for, which Poetry solves
-// again: its constraint, Poetry's `>=1.5,<2.0 || >2.1`, is not read here.
+// Held to what Poetry's _dump_package writes. A dependency's constraint, which
+// Poetry solves again, is not read here.
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkRepo, isCommit, isWithin } from '../names.js'
@@ -12,15 +11,12 @@ import { arrayOf, boolean, checker, entries, oneOf, string, stringsOf, table, ta
 // The hashes Poetry takes from an index: hashlib's, by name.
 const HASHES = Object.fromEntries(['md5', 'sha1', 'sha224', 'sha256', 'sha384', 'sha512'].map((algorithm) => [algorithm, DIGESTS[algorithm]]))
 
-// A repository Poetry clones: a URL, or git's `user@host:path`.
 function checkRepository(value, where) {
   const url = URL.parse(checkRepo(text(value, where), where))
   if (!/^[\w.-]+@[\w.-]+:./u.test(value) && (url === null || !['https:', 'http:', 'ssh:', 'git:', 'file:'].includes(url.protocol))) throw new LockfileError(`${quote(value)} is not a repository URL`, where)
   return value
 }
 
-// The fields of each kind of dependency Poetry writes, beside the ones
-// every kind has.
 const OWN = { version: ['version'], path: ['path', 'develop'], url: ['url'], git: ['git', 'branch', 'tag', 'rev', 'subdirectory'] }
 const KINDS = Object.keys(OWN)
 const COMMON = new Set(['extras', 'optional', 'markers'])
@@ -40,8 +36,6 @@ function readKind(type, value, where) {
   }
 }
 
-// A constraint table, of one kind: a version, a path, a URL or a git
-// repository; a string is a version alone.
 function readConstraint(value, where) {
   if (typeof value === 'string') return { type: 'version', version: text(value, where), extras: [], optional: false, markers: undefined }
   table(value, where, DEPENDENCY)
@@ -57,8 +51,6 @@ function readConstraint(value, where) {
   }
 }
 
-// By name, as Poetry writes it: one constraint, or an array of them for a
-// name asked for more than one way, by marker.
 export function readDependencies(value, where) {
   const dependencies = Object.create(null)
   if (value === undefined) return dependencies
@@ -73,7 +65,6 @@ export function readDependencies(value, where) {
   return dependencies
 }
 
-// Each file by its name, with its hash.
 export function readFiles(value, where) {
   const seen = new Set()
   return arrayOf((item, here) => {
@@ -86,9 +77,8 @@ export function readFiles(value, where) {
   })(value, where)
 }
 
-// What each extra adds, in PEP 508's text, from the package's metadata, and
-// not the nearly anything Poetry's fallback reads. A name is in normal form, as
-// Poetry writes it; of two it reads as one, it keeps the last.
+// PEP 508, not the nearly anything Poetry's fallback reads. A name in normal
+// form, as Poetry writes it; of two it reads as one, it keeps the last.
 export const readExtras = (value, where) => tableOf(value, where, checkNormalName, stringsOf(checkRequirementText))
 
 const SOURCES = {
@@ -101,9 +91,6 @@ const SOURCES = {
 
 const readCommit = checker(isCommit, 'a full commit hash, as Poetry writes')
 
-// Where a package comes from, if not PyPI: an index by its URL and name, a
-// git repository at a commit, an archive by URL, or by path, or a
-// directory, paths from the lockfile's.
 export function readSource(value, where) {
   const type = string(table(value, where).type, at(where, 'type'))
   if (!Object.hasOwn(SOURCES, type)) throw new LockfileError(`expected one of ${Object.keys(SOURCES).join(', ')}`, at(where, 'type'))

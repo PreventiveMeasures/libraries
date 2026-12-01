@@ -1,13 +1,11 @@
-// EXTERNAL SOURCES and CHECKOUT OPTIONS: the options by symbol a Podfile gives
-// `pod`, as ExternalSources.from_params and cocoapods-downloader read them: a
-// `:podspec`, else a `:path`, else one way to download.
+// As ExternalSources.from_params and cocoapods-downloader read the options a
+// Podfile gives `pod`.
 
 import { LockfileError, quote } from '../error.js'
 import { checkRefName, checkRepo, isCommit, isHexSha1, isHexSha256, isHttpUrl } from '../names.js'
 import { checker, entriesOf, itemsOf, refuse, scalarOf, textOf } from './shape.js'
 
-// cocoapods-downloader's strategies, each with the options it takes, and
-// the field each is handed back as.
+// cocoapods-downloader's strategies, each with the options it takes.
 const FILE = ['type', 'flatten', 'sha1', 'sha256', 'headers']
 export const DOWNLOADS = {
   __proto__: null,
@@ -23,11 +21,8 @@ const BOOLEANS = new Set(['submodules', 'flatten', 'externals', 'checkout'])
 // What RemoteFile extracts, by `:type`.
 const FILE_TYPES = new Set(['zip', 'tgz', 'tar', 'tbz', 'txz', 'dmg'])
 
-// A sha1 in lowercase hex: a file's, a podspec's or the Podfile's.
 export const readSha1 = checker(isHexSha1, 'a sha1 in lowercase hex')
 
-// The options of a file held to a form: its digests, in lowercase hex,
-// and its `:type`.
 const FORMS = {
   __proto__: null,
   sha1: readSha1,
@@ -35,9 +30,8 @@ const FORMS = {
   type: checker((type) => FILE_TYPES.has(type), 'a type of file CocoaPods extracts'),
 }
 
-// The option that pins each strategy's download: `given`, a hash, short too and
-// in either case, or svn's number, not a name such as `main`, which locks
-// nothing; `kept`, what `git rev-parse HEAD`, `hg --debug id -i` or `svn export` write.
+// `given`, as a Podfile may: a hash, short too and in either case, or svn's
+// number; `kept`, as `git rev-parse HEAD`, `hg --debug id -i` or `svn export` write.
 export const PINS = {
   __proto__: null,
   git: {
@@ -60,16 +54,14 @@ export const PINS = {
   },
 }
 
-// The URL of a strategy that takes one of its own form.
 const URLS = {
   __proto__: null,
   http: checker(isHttpUrl, 'an http(s) URL'),
   scp: checker((url) => url.startsWith('scp://') && URL.canParse(url), 'an scp:// URL'),
 }
 
-// A path from the Podfile's directory, as the Podfile has it, `./`, `..` and a
-// `/` at the end and all; not one that reads on the machine that wrote it alone,
-// and with no backslash or empty segment.
+// From the Podfile's directory, as the Podfile has it, `./`, `..` and a `/` at
+// the end and all.
 function checkPath(path, where) {
   if (/^(?:\/|[A-Za-z]:)/u.test(path)) throw new LockfileError(`${quote(path)} is absolute, and only reads on the machine that wrote it`, where)
   if (path.startsWith('~')) throw new LockfileError(`${quote(path)} is from a home directory, and only reads on the machine that wrote it`, where)
@@ -96,9 +88,7 @@ function readOption(strategy, option, node, where) {
 
 const readUrl = (strategy, node, where) => checkRepo((URLS[strategy] ?? textOf)(node, where), where)
 
-// A mapping's options in order, each with its name, node and place, and whether
-// a string names it, as a Podfile may, not a symbol, as CocoaPods reads one; and
-// by name those a symbol names.
+// A Podfile may name an option by a string, where CocoaPods reads a symbol.
 function readOptions(node, where) {
   const list = []
   const symbols = Object.create(null)
@@ -111,9 +101,6 @@ function readOptions(node, where) {
   return { list, symbols }
 }
 
-// One way to download, with the options it takes alone: cocoapods-downloader
-// refuses any other. It reads an option a string names as the symbol, as
-// ExternalSources and Dependency#to_s do not, so that is refused too.
 function readDownload({ list, symbols: options }, where) {
   const names = Object.keys(options)
   const strategies = names.filter((name) => name in DOWNLOADS)
@@ -132,15 +119,13 @@ function readDownload({ list, symbols: options }, where) {
   return download
 }
 
-// An option CocoaPods carries: a string or a boolean, as it was given.
 function readCarried(node, where) {
   if (node?.kind === 'scalar' && (node.type === 'string' || node.type === 'boolean')) return node.value
   throw refuse('a string or a boolean', node, where)
 }
 
-// EXTERNAL SOURCES's entry of a root. What else is beside a `:podspec` or a
-// `:path`, CocoaPods carries and passes over, by symbol or by string, as Expo's
-// autolinking names `inhibit_warnings`: `options`, by name, each name once.
+// CocoaPods carries and passes over what else is beside a `:podspec` or a
+// `:path`, by symbol or by string, as Expo's autolinking names `inhibit_warnings`.
 export function readExternalSource(node, where) {
   const options = readOptions(node, where)
   const { symbols } = options
@@ -160,5 +145,4 @@ export function readExternalSource(node, where) {
   return { type, [type]: location, options: carried }
 }
 
-// CHECKOUT OPTIONS's entry of a root.
 export const readCheckout = (node, where) => readDownload(readOptions(node, where), where)

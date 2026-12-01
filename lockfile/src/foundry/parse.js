@@ -8,8 +8,6 @@ const OPTIONS = ['gitmodules', 'directory', 'checkUrls']
 const TYPES = ['rev', 'tag', 'branch']
 const WHERE = 'gitmodules'
 
-// A directory in the repository, from its root, in the form a path in
-// .gitmodules has.
 const isDirectory = (value) => typeof value === 'string' && (value === '.' || isWithin(value))
 
 function readOptions(options) {
@@ -22,13 +20,10 @@ function readOptions(options) {
   return { gitmodules, directory, checkUrls }
 }
 
-// forge build --locked holds the commit a submodule is at to this, as git
-// writes it: a short hash, which forge install writes for `@c93f771`, or any
-// other name for a commit, never matches.
+// A short hash, which forge install writes for `@c93f771`, or any other name
+// for a commit, never matches what forge build --locked compares it with.
 const readRev = checkerOf(string)(isCommit, 'a full commit hash, which forge build --locked compares the submodule\'s with')
 
-// serde's: `{ "rev": ... }` alone, or a tag or branch with the commit it was
-// at. forge checks a submodule out by the name of either, and a rev by itself.
 function readDependency(value, where) {
   const types = Object.keys(record(value, where, TYPES))
   if (types.length !== 1) throw new LockfileError(`expected one of "rev", "tag" and "branch", found ${types.length === 0 ? 'none' : types.map(quote).join(' and ')}`, where)
@@ -40,9 +35,8 @@ function readDependency(value, where) {
   return { type, name, rev: readRev(pinned.rev, at(here, 'rev')), url: undefined }
 }
 
-// Each dependency is a submodule .gitmodules maps, by its path from the
-// lockfile's directory as forge writes it; one the lockfile does not record is
-// let be, as git and forge pass over one whose gitlink is gone from the index.
+// A submodule the lockfile does not record is let be, as git and forge pass
+// over one whose gitlink is gone from the index.
 function addUrls(dependencies, gitmodules, directory, checkUrls) {
   const submodules = readGitmodules(gitmodules, WHERE, checkUrls)
   const names = new Map(Object.entries(submodules).map(([name, { path }]) => [path, name]))

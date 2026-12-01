@@ -1,6 +1,6 @@
-// foundry.lock exactly as forge's serde_json pretty printer writes it: objects of
-// strings, two spaces a level, three deep, ended at the last `}` but for line ends
-// an editor adds, and keys in any order, as forge 1.3.0 and 1.3.1 write a hash map's.
+// As forge's serde_json pretty printer writes foundry.lock, but for line ends an
+// editor adds after the last `}`; keys in any order, as forge 1.3.0 and 1.3.1
+// write a hash map's.
 
 import { quote } from '../error.js'
 import { advance, fail, lines, readJsonString, rest } from '../lines.js'
@@ -10,8 +10,7 @@ import { advance, fail, lines, readJsonString, rest } from '../lines.js'
 // not read at the start, and which is unseen anywhere else.
 const FORBIDDEN = /[\p{Cc}\p{Cs}\uFEFF]/u
 
-// A string as serde_json writes it, which JSON.stringify does too: the
-// escapes of `"`, `\` and controls, and no others.
+// serde_json escapes as JSON.stringify does: `"`, `\` and controls, and no others.
 function readString(line, pos, number) {
   if (line[pos] !== '"') throw fail(`expected a string, found ${rest(line, pos)}`, number)
   const [value, end] = readJsonString(line, pos, number)
@@ -19,7 +18,6 @@ function readString(line, pos, number) {
   return [value, end]
 }
 
-// Whether a comma ends the line, as one does an entry but the last.
 function readEnd(line, pos, number) {
   if (pos === line.length || (line[pos] === ',' && pos + 1 === line.length)) return pos < line.length
   throw fail(`expected "," or the end of the line, found ${rest(line, pos)}`, number)
@@ -36,8 +34,6 @@ function readValue(src, pos, indent) {
   throw fail(`expected a string or an object, found ${rest(line, pos)}`, number)
 }
 
-// An object whose `{` ends the line before, and whose `}` is `indent`
-// spaces in; and whether a comma follows that.
 function readObject(src, indent) {
   const object = Object.create(null)
   const seen = new Map()

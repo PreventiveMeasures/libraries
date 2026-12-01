@@ -1,6 +1,5 @@
-// The dependencies of soldeer.toml or foundry.toml, as parseToml reads them, each
-// held to its entry as Soldeer 0.12 holds it before it installs from the lockfile;
-// and the [soldeer] settings, none of which may have it install otherwise.
+// Each dependency held to its entry as Soldeer 0.12 holds it before it installs
+// from the lockfile; and no [soldeer] setting that may have it install otherwise.
 
 import { sanitizeWithOptions } from '../crate/sanitize-filename.js'
 import { matches, parseVersion, parseVersionReq } from '../crate/semver.js'
@@ -14,7 +13,6 @@ const OPTIONS = new Set(['version', 'url', 'git', 'rev', 'branch', 'tag', 'proje
 // A folder Soldeer names, on Unix and on Windows, as it runs on either.
 const folders = (name) => [false, true].map((windows) => sanitizeWithOptions(name, { windows, truncate: true, replacement: '-' }))
 
-// Where Soldeer would install what is called `name` in a folder taken.
 export function claimFolder(taken, base, name, where) {
   for (const [system, folder] of folders(base).entries()) {
     const other = taken.get(`${system}/${folder}`)

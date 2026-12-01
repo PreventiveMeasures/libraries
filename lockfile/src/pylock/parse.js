@@ -1,7 +1,3 @@
-// pylock.toml, PEP 751's lockfile, as uv and pip write it and packaging's
-// Pylock reads it. A package's `dependencies` name entries as briefly as tells
-// them apart, key by key; each has to find one, though no installer reads them.
-
 import { LockfileError, at, quote } from '../error.js'
 import { checkHttpUrl } from '../python/files.js'
 import { checkSpecifiers, checkVersion, versionKeyOf } from '../python/pep440.js'
@@ -17,15 +13,12 @@ import { readArchive, readAttestations, readDirectory, readSdist, readVcs, readW
 const TOP = ['lock-version', 'environments', 'requires-python', 'extras', 'dependency-groups', 'default-groups', 'created-by', 'packages', 'tool']
 const PACKAGE = ['name', 'version', 'marker', 'requires-python', 'dependencies', 'vcs', 'directory', 'archive', 'index', 'sdist', 'wheels', 'attestation-identities', 'tool']
 
-// Major version 1, which this reader knows the keys of; a minor version
-// past 0 may add keys, which are refused as any unknown key is.
+// A minor version past 0 may add keys, which are refused as any unknown key is.
 function checkLockVersion(value, where) {
   if (!/^1\.\d+$/u.test(string(value, where))) throw new LockfileError(`unsupported lock-version: expected "1.0", found ${quote(value)}`, where)
   return value
 }
 
-// Where it comes from: a VCS, a directory or an archive, one alone; or an
-// sdist, wheels, or both, from an index.
 function readOrigin(value, where, pkg) {
   const direct = ['vcs', 'directory', 'archive'].filter((key) => value[key] !== undefined)
   const sdist = readSdist(value.sdist, at(where, 'sdist'), pkg)
@@ -60,7 +53,6 @@ function readPackage(value, where) {
   }
 }
 
-// Whether a TOML value is another, key by key and item by item.
 function same(a, b) {
   if (a instanceof TomlDateTime || a instanceof TomlFloat) return b instanceof a.constructor && a.text === b.text
   if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((item, index) => same(item, b[index]))
@@ -68,9 +60,8 @@ function same(a, b) {
   return a === b
 }
 
-// The entry each of a package's `dependencies` names: every key it gives
-// is the entry's, as written, and one entry alone has them all. `byName`
-// has the index of each entry, by its name.
+// Every key a dependency gives is its entry's, and one entry alone has them
+// all, though no installer reads them. `byName` has entries' indexes by name.
 function resolveDependencies(value, where, raw, byName) {
   if (value === undefined) return []
   return arrayOf((item, here) => {
@@ -82,8 +73,7 @@ function resolveDependencies(value, where, raw, byName) {
   })(value, where)
 }
 
-// Two entries of a name and no marker are both installed everywhere, which
-// the spec requires an installer to refuse.
+// The spec requires an installer to refuse two entries of a name and no marker.
 function checkUnambiguous(packages) {
   const unmarked = new Map()
   for (const [index, pkg] of packages.entries()) {

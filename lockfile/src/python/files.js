@@ -1,7 +1,3 @@
-// A distribution's file: the name and version a wheel's or an sdist's name
-// gives, as packaging reads it, the name of the file a path or a URL ends
-// in, a path to one, and a hash in the hex a lockfile writes.
-
 import { LockfileError, attempt, quote } from '../error.js'
 import { checkRelative, checkWithin, isHttpUrl } from '../names.js'
 import { checkerOf } from '../shape.js'
@@ -21,8 +17,7 @@ export function parseWheelName(filename) {
   return parsed === undefined ? undefined : { name: normalName(name), version: parsed }
 }
 
-// As packaging's parse_sdist_filename: `.tar.gz` or `.zip`, and the name
-// and the version either side of the last `-`.
+// packaging's parse_sdist_filename.
 export function parseSdistName(filename) {
   const base = /^(.*)\.(?:tar\.gz|zip)$/su.exec(filename)?.[1]
   const sep = base?.lastIndexOf('-') ?? -1
@@ -42,8 +37,6 @@ export function checkDigest(algorithm, digest, size, where) {
   return digest
 }
 
-// `algorithm:digest`, as uv.lock and poetry.lock write a hash, of one of
-// the algorithms `sizes` names.
 export function checkHash(value, where, sizes) {
   const sep = string(value, where).indexOf(':')
   const algorithm = value.slice(0, sep)
@@ -54,23 +47,17 @@ export function checkHash(value, where, sizes) {
 
 export const checkHttpUrl = checkerOf(text)(isHttpUrl, 'an http(s) URL')
 
-// A path from the lockfile's directory, `/` between segments, as one that
-// reads the same on every machine: never absolute, which pylock.toml's
-// specification takes, and which reads on one machine alone.
+// Never absolute, though pylock.toml's specification takes one.
 export function checkPath(value, where) {
   if (/^(?:\/|\\|[A-Za-z]:)/u.test(string(value, where))) throw new LockfileError(`${quote(value)} is absolute, and only reads on the machine that wrote it`, where)
   return checkRelative(value, where)
 }
 
-// A subdirectory of an archive or a repository, which an installer joins
-// to where it unpacks or clones it: one that never climbs out of that.
+// An installer joins it to where it unpacks or clones.
 export const checkSubdirectory = (value, where) => checkWithin(checkPath(value, where), where)
 
 const lastSegment = (path) => path.slice(path.lastIndexOf('/') + 1)
 
-// The name of the file a lockfile gives by name, by path, or by URL, in
-// that order: the last segment of the path, or of the URL's `pathname`,
-// decoded; undefined where that does not decode.
 export function fileNameOf({ name, path, pathname }) {
   if (name !== undefined) return name
   if (path !== undefined) return lastSegment(path)

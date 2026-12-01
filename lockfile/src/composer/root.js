@@ -1,6 +1,5 @@
-// What `composer install` reads of composer.json, held to schema.js: the
-// content-hash Locker::isFresh compares, and the root as RootPackageLoader loads
-// it, its name, its links, and its version, which Composer else guesses from git.
+// The content-hash Locker::isFresh compares, and the root as RootPackageLoader
+// loads it, whose version, where none is given, Composer guesses from git.
 
 import { LockfileError, at, quote } from '../error.js'
 import { refuse, string } from '../shape.js'
@@ -24,9 +23,8 @@ function contentHash(config) {
   return md5(encodeJson(new Map([...relevant].sort(([a], [b]) => compareKeys(a, b)))))
 }
 
-// ValidatingArrayLoader::hasPackageNamingError, which RootPackageLoader
-// holds the root's name to, and each name it links to but a platform
-// package's.
+// ValidatingArrayLoader::hasPackageNamingError, which RootPackageLoader holds
+// the root's name to, and each name it links to but a platform package's.
 function checkRootName(value, where) {
   const name = checkName(value, where)
   if (/[A-Z]/u.test(name)) throw new LockfileError(`${quote(name)} has capitals, which Composer refuses in composer.json`, where)
@@ -37,9 +35,7 @@ function checkRootName(value, where) {
 // requirement, the whole of it or a part of it `|` or `,` sets apart.
 const ALIAS = /(?:^|\| *|, *)([^,\t\n\v\f\r #|]+)(?:#[^ ]+)? +as +([^,\t\n\v\f\r |]+)(?:$| *\|| *,)/u
 
-// ArrayLoader::parseLinks of the root's, an object of strings as Composer's
-// schema has it, with what RootPackageLoader refuses: a name it does not take,
-// and of a requirement, an alias not of two versions, or the root itself.
+// ArrayLoader::parseLinks, with what RootPackageLoader refuses.
 function readLinks(config, key, name, version) {
   const value = config.get(key)
   if (value === undefined) return []
@@ -69,7 +65,6 @@ function decode(text) {
   return config
 }
 
-// The content-hash of a composer.json, read or not.
 export const contentHashOf = (text) => contentHash(decode(text))
 
 export function readComposerJson(text) {

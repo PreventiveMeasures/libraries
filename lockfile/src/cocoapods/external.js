@@ -1,14 +1,9 @@
-// How an external source's three places in a Podfile.lock hold together:
-// DEPENDENCIES describes the options EXTERNAL SOURCES has, as Dependency#to_s
-// does, and CHECKOUT OPTIONS has what CocoaPods downloaded it by, from them.
-
 import { LockfileError, quote } from '../error.js'
 import { inspect } from './layout.js'
 import { DOWNLOADS, PINS, fieldOf } from './sources.js'
 
-// Dependency#external_source_description, but for a source it writes with
-// Hash#inspect, whose order is the Podfile's, which the lockfile does not
-// keep: undefined.
+// Dependency#external_source_description; undefined of a source it writes with
+// Hash#inspect, in the Podfile's order, which the lockfile does not keep.
 function describe(source) {
   if (source.type === 'git') {
     const refs = ['commit', 'branch', 'tag'].filter((ref) => source[ref] !== undefined).map((ref) => `, ${ref} \`${source[ref]}\``)
@@ -19,7 +14,6 @@ function describe(source) {
   return undefined
 }
 
-// A file's options, as EXTERNAL SOURCES has them, by name.
 const optionsOf = (source) => [[source.type, source.url], ...DOWNLOADS[source.type].map((option) => [option, source[fieldOf(option)]])].filter(([, value]) => value !== undefined)
 
 const inspectValue = (value) => (typeof value === 'boolean' ? String(value) : inspect(value))
@@ -28,9 +22,8 @@ const STRING = String.raw`"(?:[^"\\]|\\.)*"`
 const ENTRY = new RegExp(String.raw`(?::(\w+)=>|(\w+): )(${STRING}|true|false|\[(?:${STRING}(?:, ${STRING})*)?\])(?:, |$)`, 'uy')
 const ITEMS = new RegExp(STRING, 'gu')
 
-// The entries of Ruby's Hash#inspect of symbols, `{:http=>"...", :type=>
-// "tgz"}`, or from Ruby 3.4 `{http: "...", type: "tgz"}`, by key: one
-// style throughout.
+// Ruby's Hash#inspect of symbol keys, `{:http=>"..."}`, or from Ruby 3.4
+// `{http: "..."}`; one style throughout.
 function readInspected(inner) {
   if (inner.endsWith(', ')) return undefined
   const entries = new Map()
@@ -60,8 +53,7 @@ function matchesInspected(description, source) {
   })
 }
 
-// Whether `description`, of a dependency of the Podfile, is the one
-// Dependency#to_s writes of `source`.
+// As Dependency#to_s describes `source`.
 export function checkDescription(description, source, where) {
   const expected = describe(source)
   if (expected === undefined ? matchesInspected(description, source) : description === expected) return
@@ -69,8 +61,7 @@ export function checkDescription(description, source, where) {
   throw new LockfileError(`${quote(description)} is not ${what}, as CocoaPods describes the external source`, where)
 }
 
-// What the download came to, where CocoaPods keeps that, in the form it
-// writes it in.
+// Stands for what the download came to, in the form CocoaPods writes it in.
 const ANY = Symbol('any')
 
 // What CocoaPods may keep of a download by `external`: its options, where they
@@ -83,7 +74,6 @@ function keptOf(external) {
   return type === 'git' && external.branch !== undefined ? [{ ...external, branch: undefined, commit: ANY }, kept] : [kept]
 }
 
-// The first option `checkout` has otherwise than `kept`, and how.
 function differenceOf(checkout, kept) {
   const pin = PINS[checkout.type]
   for (const option of DOWNLOADS[checkout.type]) {
@@ -96,9 +86,7 @@ function differenceOf(checkout, kept) {
   return undefined
 }
 
-// CocoaPods keeps the options a file was downloaded by as they are, and of
-// git, hg and svn what keptOf says. A pod by `:path` it downloads not at
-// all, and a pod by `:podspec` by whatever source the podspec names.
+// A pod by `:podspec` CocoaPods downloads by whatever source the podspec names.
 export function checkCheckout(external, checkout, where, externalWhere) {
   if (external.type === 'path') {
     if (checkout !== undefined) throw new LockfileError('checkout options of a pod by :path, which CocoaPods keeps none of', where)

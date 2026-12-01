@@ -1,7 +1,3 @@
-// A Podfile.lock, as CocoaPods 1.5 to 1.17 write it: each of Lockfile.generate's
-// sections read and its values checked, the file held to the text CocoaPods
-// writes for them, and the sections to each other.
-
 import { toHex } from '@exodus/bytes/hex.js'
 import { LockfileError, at, quote } from '../error.js'
 import { fail } from '../lines.js'
@@ -16,7 +12,6 @@ import { parseCocoaYaml } from './yaml.js'
 
 const where = (section) => at('', section)
 
-// A sequence or a mapping CocoaPods leaves out where it would be empty.
 const isEmpty = (node) => (node?.items ?? node?.entries)?.length === 0
 
 function readSections(root) {
@@ -38,9 +33,8 @@ function readVersion(node) {
   return { version, rules: rulesOf(Number(m[2])) }
 }
 
-// What a pod depends on, each once, as Lockfile.generate lists what
-// Dependency#to_s writes of each: uniq, though a name may be in two, as
-// two platforms ask for it by two requirements.
+// Lockfile.generate takes uniq of what Dependency#to_s writes, so a name may be
+// in two, as two platforms ask for it by two requirements.
 function readDependencies(list, there) {
   const seen = new Set()
   return itemsOf(list, there).map((item, index) => {
@@ -53,7 +47,6 @@ function readDependencies(list, there) {
   })
 }
 
-// The pods by name, and where each is in PODS.
 function readPods(node) {
   const pods = Object.create(null)
   const placeOf = new Map()
@@ -72,7 +65,6 @@ function readPods(node) {
   return { pods, placeOf }
 }
 
-// The roots of the pods, each once, its pods at one version.
 function readRoots(pods, placeOf) {
   const roots = Object.create(null)
   for (const pod of Object.values(pods)) {
@@ -83,7 +75,6 @@ function readRoots(pods, placeOf) {
   return roots
 }
 
-// A section by root: what `read` makes of each, with where it is.
 function byRoot(node, section, read) {
   const map = new Map()
   for (const [key, value, here] of entriesOf(node, where(section))) {
@@ -94,7 +85,6 @@ function byRoot(node, section, read) {
 
 const readRepo = checker((repo) => !/\s/u.test(repo), 'a spec repo\'s URL or name')
 
-// SPEC REPOS, by root: the spec repo of each, by URL, or `trunk` for the CDN.
 function readSpecRepos(node) {
   const repos = new Map()
   for (const [key, list, here] of entriesOf(node, where('SPEC REPOS'))) {
@@ -110,9 +100,6 @@ function readSpecRepos(node) {
   return repos
 }
 
-// Each root's checksum, spec repo, external source and checkout options, from
-// the sections by root: each of a root of PODS, each root of a checksum and one
-// source, and an external one with the checkout options CocoaPods keeps of it.
 function checkRoots(roots, placeOf, { checksums, repos, externals, checkouts }) {
   for (const [map, property] of [[checksums, 'checksum'], [repos, 'repo'], [externals, 'external'], [checkouts, 'checkout']]) {
     for (const [root, { value, where: here }] of map) {
@@ -134,8 +121,6 @@ function checkRoots(roots, placeOf, { checksums, repos, externals, checkouts }) 
   }
 }
 
-// The Podfile's dependencies: each of a pod in PODS, each of an external
-// source as its root's is described, and every external source described.
 function checkPodfileDependencies(read, pods, roots, externals) {
   const described = new Set()
   for (const { name, description, where: here } of read) {
@@ -151,9 +136,7 @@ function checkPodfileDependencies(read, pods, roots, externals) {
   }
 }
 
-// Every pod is one the Podfile's dependencies lead to, as CocoaPods
-// resolves no other; a podspec's dependency may name none, as one of
-// another platform does.
+// A podspec's dependency may name no pod, as one of another platform does.
 function checkReached(dependencies, pods, placeOf) {
   const reached = new Set(dependencies.map((dependency) => dependency.name))
   for (const name of reached) {
@@ -163,7 +146,6 @@ function checkReached(dependencies, pods, placeOf) {
   if (missed !== undefined) throw new LockfileError(`${quote(missed.name)} is not one the Podfile's dependencies lead to, which CocoaPods would not install`, placeOf.get(missed.name))
 }
 
-// The Podfile's bytes, as CocoaPods hashes them.
 function podfileBytes(podfile) {
   if (podfile === undefined || podfile instanceof Uint8Array) return podfile
   if (typeof podfile !== 'string') throw new TypeError('expected the Podfile as a string or a Uint8Array')
@@ -177,8 +159,6 @@ async function checkPodfile(bytes, checksum) {
   if (digest !== checksum) throw new LockfileError(`not the sha1 of the Podfile given, ${digest}: the lockfile was written for another Podfile`, where('PODFILE CHECKSUM'))
 }
 
-// Each section read first, then the file held to its layout, then the
-// sections to each other.
 export async function parsePodfileLock(text, options = {}) {
   if (typeof text !== 'string') throw new TypeError('expected a string')
   const podfile = podfileBytes(checkOptions(options, ['podfile']).podfile)

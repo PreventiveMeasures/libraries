@@ -1,7 +1,3 @@
-// A uv.lock package's sdist and wheels, as uv writes them for its source: a
-// registry's by URL or by path, with a hash, a size and an upload time where it
-// gave them; a URL's, a path's or a git archive's by its hash; a tree's none.
-
 import { LockfileError, at, quote } from '../error.js'
 import { checkHash, checkPath, fileNameOf, parseWheelName } from '../python/files.js'
 import { versionKey } from '../python/pep440.js'
@@ -12,8 +8,6 @@ import { checkTime, checkUrl } from './shape.js'
 // The algorithms uv's HashDigest reads, blake2b as blake2b-256.
 const HASHES = { __proto__: null, md5: 32, sha256: 64, sha384: 96, sha512: 128, blake2b: 64 }
 
-// The path of the archive a source is itself: a URL's, a path's, or one in
-// a git repository; undefined for a registry or a source tree.
 function archiveOf(source) {
   if (source.type === 'url') return new URL(source.url).pathname
   return source.type === 'path' || source.type === 'git' ? source.path : undefined
@@ -21,17 +15,12 @@ function archiveOf(source) {
 
 const kindOf = (archive) => (archive === undefined ? undefined : archive.endsWith('.whl') ? 'wheel' : 'sdist')
 
-// Where a file of the source is: by `url` or `path` in a registry, by its
-// `url` for a URL's wheel, by `filename` for any other wheel, and by
-// nothing for the sdist a source is, which is the source's own archive.
 function locations(source, wheel) {
   if (source.type === 'registry') return source.url === undefined ? ['url', 'path'] : ['url']
   if (!wheel) return []
   return source.type === 'url' ? ['url'] : ['filename']
 }
 
-// A registry's file may have a hash, a size and an upload time; the file a
-// source is itself has its hash alone, always.
 function readFile(value, where, source, wheel) {
   const places = locations(source, wheel)
   const registry = source.type === 'registry'
@@ -61,8 +50,7 @@ export function readSdist(value, where, source) {
   return { url, path, hash, size: bytes, uploadTime }
 }
 
-// Each wheel is of the package, and its version is the package's, or the
-// package's less a local version, as uv holds it.
+// uv takes a wheel of the package's version less a local version too.
 export function readWheels(value, where, pkg) {
   if (value === undefined) return []
   const { source } = pkg

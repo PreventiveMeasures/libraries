@@ -1,6 +1,6 @@
-// One package of a composer.lock, as Locker::lockPackages writes it: what
-// ArrayDumper makes of what ArrayLoader reads, its time last. A field Composer
-// would write back otherwise, or not read, is refused; what it passes on is kept.
+// As Locker::lockPackages writes a package: what ArrayDumper makes of what
+// ArrayLoader reads. A field Composer would write back otherwise, or not read,
+// is refused; what it passes on is kept.
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkRefName, checkRelative, checkRemote, isCommit, isHexSha1, isHttpUrlAnyCase } from '../names.js'
@@ -9,12 +9,9 @@ import { keysOf } from './json.js'
 import { compareKeys, compareStrings, empty, lower, trim } from './php.js'
 import { normalize, parseConstraints, parseStability } from './semver.js'
 
-// A mapping's entries in the file's order, each with where it is. An empty
-// one is not read here: json.js refuses `{}` below the top.
+// An empty mapping is not read here: json.js refuses `{}` below the top.
 export const entriesOf = (value, where) => keysOf(value).map((key) => [key, value[key], at(where, key)])
 
-// A mapping with the `fields` named alone, each in its place in them;
-// `where` undefined for the top of the file.
 export function ordered(value, where, fields, refused = {}) {
   record(value, where)
   const step = (key) => (where === undefined ? key : at(where, key))
@@ -29,15 +26,12 @@ export function ordered(value, where, fields, refused = {}) {
   return value
 }
 
-// What Composer reads only where PHP's empty() is false of it, which is of
-// "0" too, and so writes no other way.
 function filled(value, where) {
   if (empty(string(value, where))) throw new LockfileError(`${quote(value)}, which Composer reads as no value and does not write`, where)
   return value
 }
 
-// A version or a constraint: no control character, where PCRE reads a
-// line end otherwise than the port of it here.
+// PCRE reads a line end otherwise than the port of it here.
 const CONTROL = /[\p{Cc}]/u
 
 export function plain(value, where) {
@@ -57,7 +51,6 @@ const list = (value, where) => {
 
 const strings = (value, where, check = string) => list(value, where).map((item, index) => check(item, `${where}[${index}]`))
 
-// Keys as ksort leaves them; `by` says whose sort it is.
 export function sortedKeys(value, where, by = 'Composer sorts the keys in') {
   const keys = keysOf(value)
   for (let i = 1; i < keys.length; i++) {
@@ -66,8 +59,6 @@ export function sortedKeys(value, where, by = 'Composer sorts the keys in') {
   return keys
 }
 
-// A version as a package is locked at: one Composer normalizes, as a tag
-// or a branch names it, with no alias, stability flag or space about it.
 function checkVersion(value, where) {
   const version = plain(value, where)
   const normalized = /\s|@(?:stable|rc|beta|alpha|dev)$/u.test(lower(version)) || version === '0' ? undefined : normalize(version)
@@ -75,15 +66,13 @@ function checkVersion(value, where) {
   return normalized
 }
 
-// Any version Composer reads, as an alias or the root's is: normalized.
 export function readVersion(value, where) {
   const normalized = normalize(plain(value, where))
   if (normalized === undefined) throw new LockfileError(`${quote(value)} is not a version Composer reads`, where)
   return normalized
 }
 
-// A constraint as ArrayLoader::createLink parses it, `self.version` being
-// `version`, as written, of the package that has it.
+// ArrayLoader::createLink: `self.version` is `version`, as written.
 export function readConstraint(value, where, version) {
   const self = plain(value, where) === 'self.version'
   const parsed = parseConstraints(self ? version : value)
@@ -113,8 +102,6 @@ const PLATFORM = /^(?:php(?:-64bit|-ipv6|-zts|-debug)?|hhvm|(?:ext|lib)-[a-z0-9]
 
 export const isPlatform = (name) => PLATFORM.test(lower(name))
 
-// The links of one type, as written, by target, and as Composer parses
-// them, `{ target, pretty, constraint }`.
 function readLinks(value, where, version) {
   const written = Object.create(null)
   sortedKeys(record(value, where), where)
@@ -127,8 +114,7 @@ function readLinks(value, where, version) {
   return { written, links }
 }
 
-// A path from the lockfile's directory, as Composer writes the one it was
-// given: `./` in front or not.
+// From the lockfile's directory, as Composer writes the one it was given.
 function checkPath(value, where) {
   const path = plain(value, where)
   if (path.startsWith('/') || /^[A-Za-z]:/u.test(path)) throw new LockfileError(`${quote(path)} is an absolute path, of the machine the lockfile was written on`, where)
@@ -163,9 +149,6 @@ const P4PORT = /^(?:(?:tcp|ssl)(?:4|6|46|64)?:)?(?:\[[0-9a-f:.]+\]|[a-z0-9._][a-
 // `://` is in it and a `:` comes before any `/`, but of a drive letter.
 const SCP = /^([\w.-]+@)?([\w.-]+):[^\s]/u
 
-// A repository to clone: a URL of a scheme its tool fetches over, git's scp
-// form, or a path from the lockfile's directory, which its tool reads as no
-// more than a place; not a file: URL or an absolute path, of one machine.
 function checkSourceUrl(value, where, type) {
   const url = notOption(value, where)
   if (type === 'perforce') {
@@ -176,7 +159,6 @@ function checkSourceUrl(value, where, type) {
   checkRemote(url, where)
   const scp = type === 'git' && !url.includes('://') && !/^[A-Za-z]:/u.test(url) ? SCP.exec(url) : null
   if (scp !== null) {
-    // `file:/srv/x`, of the host file to git, is a file: URL to a parser.
     if (scp[1] === undefined && /^(?:file|https?|ssh|git|ftps?)$/u.test(lower(scp[2]))) throw new LockfileError(`${quote(url)} is of the host ${scp[2]} to git, and a URL of ${lower(scp[2])}: to a URL parser`, where)
     return url
   }
@@ -194,8 +176,7 @@ function checkReference(value, where, type) {
   return reference
 }
 
-// A mirror Composer tries before or after the URL, Package::getUrls, held
-// to what the URL is held to, `check`, as it stands in for it.
+// Package::getUrls tries each in the URL's stead, so it is held to what the URL is.
 function readMirrors(value, where, check) {
   return list(value, where).map((item, index) => {
     const here = `${where}[${index}]`
@@ -223,17 +204,14 @@ function readSource(value, where) {
 
 const ARCHIVES = ['zip', 'tar', 'gzip', 'xz', 'rar', 'phar', 'file']
 
-// A dist's URL, or its mirror's: an http(s) one, of its scheme in any case,
-// as HttpDownloader fetches it, but of a path dist, or a path.
+// HttpDownloader fetches an http(s) URL of its scheme in any case.
 function checkDistUrl(value, where, type) {
   const url = notOption(value, where)
   if (type === 'path' || !isHttpUrlAnyCase(url)) checkPath(url, where)
   return url
 }
 
-// An archive by URL, or by path, as an artifact repository has it; a
-// directory by path. FileDownloader holds what it fetches to the sha1, in
-// lowercase, where one is given.
+// FileDownloader holds what it fetches to the sha1 where one is given.
 function readDist(value, where) {
   ordered(value, where, ['type', 'url', 'reference', 'shasum', 'mirrors'])
   const type = string(value.type, at(where, 'type'))
@@ -322,7 +300,6 @@ function checkTime(value, where) {
 
 const checkNotificationUrl = checkerOf(string)(isHttpUrlAnyCase, 'an http(s) URL, which Composer posts installs to')
 
-// The link types, by field of the package read and by key of the lockfile.
 export const LINKS = { require: 'require', conflict: 'conflict', provide: 'provide', replace: 'replace', requireDev: 'require-dev' }
 
 const FIELDS = [
@@ -338,7 +315,6 @@ const REFUSED = {
   'minimum-stability': "`minimum-stability`, which Composer reads of the project's composer.json alone",
 }
 
-// The package, and its links as Composer parses them, by field.
 export function readPackage(value, where, dev) {
   ordered(value, where, FIELDS, REFUSED)
   if (value.name === undefined) throw new LockfileError('expected a name', where)
