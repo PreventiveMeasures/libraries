@@ -1,19 +1,14 @@
-// The findings document the Download button writes: a header saying which selection of which reports it holds,
-// a summary, then a section per tier (write-md-finding.js). parse-deepview-md.js reads it back, so a value goes
-// on the page in a shape it can take off. `hooks` answer what only the caller knows; each is optional.
+// parse-deepview-md.js reads this document back, so a value goes on the page in a shape it can take off. `hooks`
+// answer what only the caller knows; each is optional.
 
 import { SEVERITIES, displayedSeverity, locationLabel } from './finding.js'
 import { SOURCE_LABELS, severityLabel } from './labels.js'
 import { analyzerText, findingHeading, groupSection, repoRef } from './write-md-finding.js'
 import { anchorSlug, cell, code, escapeBrackets, formatTimestamp, heading, joinBlocks, link, plural, table } from './md-text.js'
 
-// The first line, which the reader keys on: an HTML comment, invisible rendered. The reader matches the phrase
-// only, so a later version can say more after a comma.
+// Invisible rendered. The reader matches the phrase only, so a later version can say more after a comma.
 export const DOCUMENT_MARKER = '<!-- DeepView findings export -->'
 
-// What a caller can answer about a finding, and what is assumed when
-// it doesn't: a report's own link for a location or an evidence row
-// still links, nothing else does, and nothing is annotated.
 const DEFAULT_HOOKS = {
   annotation: () => null,
   location: (f) => (typeof f?.location === 'string' ? f.location : null),
@@ -22,8 +17,7 @@ const DEFAULT_HOOKS = {
   report: () => null,
 }
 
-// A finding's producer (`source`, null for the analyzer's own): its own marker, as a re-imported document stamps
-// each product's findings, else its report's, by the `report` hook's name where there are several.
+// A finding's own marker first, as a re-imported document stamps each product's findings.
 function sourceReader(reports, hooks) {
   const own = (f) => (typeof f?.source === 'string' && f.source ? f.source : null)
   if (reports.length === 1) return (f) => own(f) ?? reports[0].source ?? null
@@ -31,8 +25,8 @@ function sourceReader(reports, hooks) {
   return (f) => own(f) ?? byName.get(hooks.report(f)) ?? null
 }
 
-// The document's lens and layer, and whether the per-finding analyzer and report lines are written: only where
-// they vary, so a single-run report isn't told forty times which run it was.
+// The per-finding analyzer and report lines only where they vary, so a single-run report isn't told forty times
+// which run it was.
 function buildContext(doc, hooks, cases) {
   const revalidation = doc.view?.revalidation !== false
   const reports = (Array.isArray(doc.reports) ? doc.reports : []).filter((r) => r && typeof r === 'object')
@@ -51,9 +45,6 @@ function buildContext(doc, hooks, cases) {
   }
 }
 
-// The view the selection was made in, as one line: which triage
-// bucket, which severity lens (when the set carries corrections), and
-// whether the revalidation pass is applied (when it carries one).
 function viewText(view) {
   if (!view) return ''
   const parts = [view.bucket ? `${view.bucket} findings` : 'Live findings']
@@ -79,8 +70,8 @@ function includedText(counts) {
   return `${included} of ${plural(total, 'finding')} (${total - included} filtered out)`
 }
 
-// What was exported, from where, when, and under which view and filters, `none` said outright. `Analyzer` is left
-// out where it would say exactly what `Source` does; the reader takes a single analyzer as every finding's.
+// `Analyzer` is left out where it would say exactly what `Source` does; the reader takes a single analyzer as
+// every finding's.
 function headerList(doc, ctx, cases) {
   const rows = []
   const add = (label, value) => { if (value) rows.push(`- **${label}:** ${value}`) }
@@ -103,8 +94,6 @@ function headerList(doc, ctx, cases) {
   return rows.join('\n')
 }
 
-// The groups by the severity their primary case shows, in ladder order with an unknown tier last, as the report
-// spelt it, numbered through the document, each with its heading and anchor.
 function documentEntries(groups, ctx) {
   const buckets = Map.groupBy(groups, (g) => displayedSeverity(g[0], ctx.severityMode) ?? 'informational')
   const order = [...SEVERITIES, ...[...buckets.keys()].filter((s) => !SEVERITIES.includes(s))]
@@ -121,14 +110,13 @@ function documentEntries(groups, ctx) {
   return entries
 }
 
-// Findings per tier, in entry order, which is ladder order.
+// In entry order, which is ladder order.
 function severityCounts(entries) {
   const counts = new Map()
   for (const e of entries) counts.set(e.severity, (counts.get(e.severity) ?? 0) + 1)
   return counts
 }
 
-// What the summary counts of the reader's annotations, in its words.
 const ANNOTATION_COUNTS = [
   ['flagged', (a) => a.flagged === true],
   ['colour-marked', (a) => a.color],
@@ -143,9 +131,6 @@ function annotationSummary(entries, ctx) {
   return parts.length > 0 ? `Annotations: ${parts.join(', ')}.` : ''
 }
 
-// One row per finding, linked to its section, so a reader sees the whole
-// report on one screen and can jump. The confidence column appears only
-// when something has a confidence.
 function indexTable(entries) {
   const withConfidence = entries.some(({ group }) => group.some((f) => f.confidence != null))
   const headers = ['#', 'Severity', 'Finding', 'Location']
@@ -173,7 +158,7 @@ function summaryBlocks(entries, ctx) {
   return blocks
 }
 
-// A `## <Severity> (n)` section per tier present, its findings in the order they came, the caller's sort.
+// Within a tier, findings keep the caller's sort.
 function severitySections(entries, ctx) {
   const counts = severityCounts(entries)
   const blocks = []

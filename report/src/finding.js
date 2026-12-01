@@ -1,50 +1,40 @@
-// What a parsed finding is: the severity it shows, its revalidation stamp and run, its name and body. The viewer
-// (format.js re-exports all of it) and write-md.js both read findings through these; nothing here reads app state,
-// so a viewer switch is an argument (`displayedSeverity`, `runMetaLine`).
+// Nothing here reads app state, so a viewer switch is an argument (`displayedSeverity`, `runMetaLine`).
 
 import { fenceRanges, splitHeadingLine, splitUnfenced } from './md-structure.js'
 import { SOURCE_LABELS } from './labels.js'
 import { canonicalSeverity } from './severity.js'
 
-// Severity rank, higher is more severe: vulnerabilities over the bug tiers only DeepSec emits, informational last.
-// A new tier goes here and in SEVERITIES, which every other list keys off.
+// Only DeepSec emits the bug tiers. A new tier goes here and in SEVERITIES, which every other list keys off.
 export const SEVERITY_ORDER = {
   critical: 6, high: 5, medium: 4, low: 3,
   high_bug: 2, bug: 1, informational: 0,
 }
-// Highest-to-lowest iteration order.
 export const SEVERITIES = ['critical', 'high', 'medium', 'low', 'high_bug', 'bug', 'informational']
 
-// `correctedSeverity`, with its `correctedSeverityReason`, is a report's re-rating of `severity`. The id hashes
-// `severity`, so a dedupe keeps each report's correction in `f._correctedByReport`. Displays, counts and sorts read
-// severity through these helpers; the id and dedupe keys read it raw.
+// `correctedSeverity` is a report's re-rating of `severity`, which the id hashes, so a dedupe keeps each report's
+// in `f._correctedByReport`. Displays, counts and sorts read severity through these; ids and dedupe keys, raw.
 
-// Only a known tier counts: an unrecognised one would sort to rank 0 and
-// render an uncolored badge, so the intrinsic severity stands instead.
+// An unknown tier would sort as rank 0 under an uncolored badge, so the intrinsic severity stands instead.
 function validCorrected(corrected) {
   corrected = canonicalSeverity(corrected)
   return corrected != null && corrected in SEVERITY_ORDER ? corrected : null
 }
 
-// The finding's effective severity. It carries its own report's correction, being that report's finding, so no
-// report key is needed; divergence across reports comes from correctedVariants.
+// No report key: a finding carries its own report's correction. correctedVariants has the divergence.
 export function effectiveSeverity(f) {
   return validCorrected(f?.correctedSeverity) ?? canonicalSeverity(f?.severity)
 }
 
-// Whether the finding carries a valid correction that changes the tier, which shows the dual badge and the reason.
 export function hasSeverityCorrection(f) {
   const c = validCorrected(f?.correctedSeverity)
   return c != null && c !== canonicalSeverity(f?.severity)
 }
 
-// Every display, count and sort site reads severity through this with the
-// current lens (`state.severityMode`), not off `f.severity`.
+// `mode` is the viewer's lens, `state.severityMode`.
 export function displayedSeverity(f, mode) {
   return mode === 'original' ? canonicalSeverity(f?.severity) : effectiveSeverity(f)
 }
 
-// A deduped survivor's per-report map where the reports disagree (the "varies across reports" hint), else null.
 export function correctedVariants(f) {
   const byReport = f?._correctedByReport
   if (!byReport) return null
@@ -52,28 +42,25 @@ export function correctedVariants(f) {
   return tiers.size > 1 ? byReport : null
 }
 
-// What a second pass concluded of a finding, its reasoning in `revalidateVerdict` and `revalidateRecommendation`
-// and whose pass it was, keyed like `source`, in `revalidateSource`. `revalidation` marks the row that is the pass
-// itself; any other value is no stamp.
+// A second pass's verdict, with its reasoning in `revalidateVerdict` and `revalidateRecommendation` and whose pass
+// it was, keyed like `source`, in `revalidateSource`. `revalidation` marks the row that is the pass itself.
 export const REVALIDATE_KINDS = ['revalidation', 'refuted', 'unreachable', 'confirmed', 'partial', 'unknown']
 const REVALIDATE_SET = new Set(REVALIDATE_KINDS)
 
-// The outcome as written, '' for none; the viewer's `revalidateKind` adds the layer switch. Not case-folded: a
-// document's drifted spelling is folded where it is read (parse-deepview-fields.js readRevalidation).
+// The viewer's `revalidateKind` adds the layer switch. Not case-folded: a document's drifted spelling is folded
+// where it is read (parse-deepview-fields.js readRevalidation).
 export function revalidateKindOf(f) {
   return REVALIDATE_SET.has(f?.revalidate) ? f.revalidate : ''
 }
 
-// Whether a finding is on the app layer, the code as the application runs it: another product's finding (a
-// SOURCE_LABELS `source`), or the row that is DeepView's revalidation pass. Callers resolve `source` against the
-// report's marker first, and stamp the answer as `isApp`.
+// The app layer is the code as the application runs it. Callers resolve `source` against the report's marker
+// first, and stamp the answer as `isApp`.
 export function isAppFinding(f, source = f?.source) {
   return Object.hasOwn(SOURCE_LABELS, source) || revalidateKindOf(f) === 'revalidation'
 }
 
-// Security involvement, apart from the app layer and any corrected severity. An external report's finding counts by
-// its original severity, not its parser's report-level `type: security`; `security: false` opts out of the analyzer
-// default only.
+// Apart from the app layer. An external report's finding counts by its original severity, never a correction nor
+// its parser's report-level `type: security`.
 export function isSecurityFinding(f, source = f?._source ?? f?.source) {
   const external = typeof source === 'string' && source !== '' && source !== 'deepview'
   const analyzer = external ? source : f?.analyzer ?? f?.type ?? f?._analyzer
@@ -87,17 +74,16 @@ export function prettyModel(model) {
   return model.replace(/^[^/]+\//u, '').replace(/^claude-/u, '').replaceAll('-', ' ')
 }
 
-// The run a finding came from as one line, for every surface that prints one (card, table row, markdown export).
-// The revalidation pass's own row adds `revalidate` after its mode while the layer is applied (`revalidation`).
+// `revalidation`: whether the viewer applies the revalidation layer.
 export function runMetaLine(f, revalidation = true) {
   const pass = revalidation && revalidateKindOf(f) === 'revalidation' ? 'revalidate' : ''
   return [f?.type, pass, prettyModel(f?.model), f?.effort, f?.exportsMode]
     .filter(Boolean).join(' \u00B7 ')
 }
 
-// Isolate mode's `[export: <name>]` markers and `(<name>): ` lead-ins (src/isolate.js) off the text where they name
-// `exportName` or `methodName`; one naming another export is context and stays. In isolate mode a leading one comes
-// off whatever it names, and first, or the per-name strip could leave its `(...): ` lead-in stranded.
+// The markers the analyzer's isolate mode writes (src/isolate.js); one naming another export is context and stays.
+// In isolate mode a leading one comes off whatever it names, and first, or the per-name strip could strand its
+// `(...): ` lead-in.
 export function stripExportMarker(text, f) {
   if (!text) return text
   let result = text
@@ -116,9 +102,6 @@ export function stripExportMarker(text, f) {
   return result
 }
 
-// The export/method location as a label: `exportName.methodName` for a
-// class export with a specific method, one name when they agree, '' when
-// there is neither.
 export function findingDisplayName(f) {
   const e = f?.exportName
   const m = f?.methodName
@@ -130,20 +113,16 @@ export function firstLine(text) {
   return text ? (text.split('\n').find((line) => line.trim())?.trim() ?? '') : ''
 }
 
-// The `title` a finding carries, trimmed, or '' when there is none a reader can use.
 function ownTitle(f) {
   return typeof f?.title === 'string' ? f.title.trim() : ''
 }
 
-// What a finding is called: its `title`, else the first line of its description, where every markdown import puts
-// the heading and a JSON finding's one-paragraph description stands in for a name. Every surface names it so.
+// Every markdown import puts the heading on the description's first line, and a JSON finding's one-paragraph
+// description stands in for a name.
 export function findingTitle(f) {
   return ownTitle(f) || firstLine(stripExportMarker(f?.description, f))
 }
 
-// Title and body for a heading-over-body layout: the `title` over the description, less a first line repeating it;
-// else the first line over the rest, unless that leaves no body or the text opens on a fence, whose code would
-// then render as prose.
 export function splitDescription(f) {
   const text = stripExportMarker(f?.description, f) || ''
   const own = ownTitle(f)
@@ -154,16 +133,14 @@ export function splitDescription(f) {
   }
   const nl = text.indexOf('\n')
   if (nl < 0) return { title: '', body: text }
-  // A fence opening at index 0, as codeBlockSegments (format.js) reads it. The first line alone says so: a fence it
-  // opens is a range whether or not anything closes it.
+  // A fence on the first line would render its code as prose. The line alone says so, as codeBlockSegments
+  // (format.js) reads it: a fence it opens is a range whether or not anything closes it.
   if (fenceRanges(text.slice(0, nl))[0]?.[0] === 0) return { title: '', body: text }
   const body = text.slice(nl + 1).replace(/^\s+/u, '')
   if (!body) return { title: '', body: text }
   return { title: text.slice(0, nl).trim(), body }
 }
 
-// The description with the name in front of it, as a format without a `title` field writes it, for the surfaces
-// that show one blob per finding rather than a heading over a body.
 export function titledDescription(f) {
   const own = ownTitle(f)
   if (!own) return stripExportMarker(f?.description, f) || ''
@@ -171,9 +148,8 @@ export function titledDescription(f) {
   return body ? `${own}\n\n${body}` : own
 }
 
-// A description body as `[{ label, body }]` in document order: a paragraph opening on `**Label:**` is a section, as
-// every parser writes a narrative field, and consecutive other paragraphs are one prose block (`label` null), so
-// their spacing survives.
+// Every parser writes a narrative field as a `**Label:**` paragraph. Consecutive other paragraphs are one block
+// (`label` null), so their spacing survives.
 const SECTION_LABEL_RE = /^\*\*([^*\n]+):\*\*[ \t]*/u
 
 export function descriptionSections(body) {
@@ -194,14 +170,12 @@ export function descriptionSections(body) {
   return sections
 }
 
-// `file:line` of a finding or an evidence row, without the line where it isn't a number ('?' on imports), a range
-// (`10-20`) whole.
+// A `10-20` range prints whole; '?', an import's unknown line, not at all.
 export function locationLabel(x) {
   return Number.isFinite(parseInt(x?.line, 10)) ? `${x.file}:${x.line}` : (x?.file ?? '')
 }
 
-// An evidence row's note: `text` as parse-md.js writes it, or `observation` as a JSON report may call it. A row
-// with both reads as the observation over the text; non-strings are ignored.
+// `text` as parse-md.js writes it, or `observation` as a JSON report may call it.
 export function evidenceNote(row) {
   const str = (v) => (typeof v === 'string' ? v : '')
   return `${str(row?.observation)}\n${str(row?.text)}`.trim()

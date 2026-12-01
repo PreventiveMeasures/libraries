@@ -1,5 +1,5 @@
 // Claude Security's markdown findings (not in the README): `# Title` blocks of optional `## ` sections, a `---`
-// line and `**Label:** value` metadata. The site is the `## Location` line, else the first `## Evidence` row.
+// line and `**Label:** value` metadata.
 
 import { frozenIdBasis } from './parse-md-id.js'
 import { normalizeFindingSeverity } from './severity.js'
@@ -13,8 +13,7 @@ export function parseMarkdownFindings(content) {
   // These documents start on an h1; anything else is null, so the caller reports the JSON error instead.
   if (!text.startsWith('# ')) return null
 
-  // Each finding starts at a `# ` line outside fenced code, as a `# comment` in a shell or Python snippet is the
-  // snippet's. Empty chunks drop out.
+  // Outside fenced code, as a `# comment` in a shell or Python snippet is the snippet's.
   const findings = splitUnfenced(text, /^# /gmu).slice(1).filter((b) => b.trim()).map(parseBlock).filter(Boolean)
   if (findings.length === 0) return null
 
@@ -31,12 +30,10 @@ function parseBlock(block) {
   const sections = parseSections(sectionsText)
   const meta = labelledValues(metaText, /\*\*([^:]+):\*\*\s*(.+)/gu)
   const evidence = evidenceRows(sections.evidence || '')
-  // `## Location`, else the first `## Evidence` row, the primary site by the format's convention. Every row also
-  // lands on `finding.evidence`.
+  // The first `## Evidence` row is the primary site by the format's convention.
   const { file, line, locationLink } = parseLocation(sections.location || evidence[0]?.ref || '')
 
-  // Medium when missing or unrecognized, so an unparsable finding stays
-  // visible rather than dropping out silently.
+  // Medium, so an unparsable finding stays visible rather than dropping out silently.
   const sevRaw = (meta.severity || '').toLowerCase()
   const severity = VALID_SEVERITIES.has(sevRaw) ? sevRaw : 'medium'
 
@@ -46,16 +43,13 @@ function parseBlock(block) {
   if (locationLink) finding.location = locationLink
   if (evidence.length > 0) finding.evidence = evidence.map(evidenceEntry)
   // Fields, not description, as a native dump carries them, which render-finding.js can collapse into a <details>.
-  // The export writes them as sections that parse-deepview-fields.js narrativeSplit reads back as fields.
   if (sections['reproduction steps']) finding.reproduction = normalizeStepList(sections['reproduction steps'])
   if (sections['recommended fix']) finding.recommendation = sections['recommended fix']
   if (meta.repository) finding.repo = { github: meta.repository }
-  // Auxiliary metadata, kept as plain strings: nothing renders these
-  // specifically, but the markdown export prints what a finding carries.
+  // Nothing renders these specifically, but the markdown export prints what a finding carries.
   if (meta.branch) finding.branch = meta.branch
   if (meta['date created']) finding.dateCreated = meta['date created']
   if (meta.status) finding.status = meta.status
-  // The issue class the report filed it under, as written; not `type`, which names a native dump's analyzer run.
   if (meta.category) finding.category = meta.category
   // The id hashes parse-md-id.js's own frozen parse of the block as the fence-blind split this replaced cut it (at
   // any `# ` line, a snippet's comment too), so a finding keeps the id its triage was stored under. Read that
@@ -67,8 +61,6 @@ function parseBlock(block) {
   return normalizeFindingSeverity(finding)
 }
 
-// The sections half (before the first `---`) and the metadata half
-// (from there to the next `---` or the end).
 function splitBody(body) {
   const dashRe = /^---\s*$/mu
   const dashMatch = dashRe.exec(body)
@@ -80,16 +72,12 @@ function splitBody(body) {
   return { sectionsText, metaText }
 }
 
-// Named sections, split on `## Header`. Whatever precedes the first
-// heading is dropped.
 function parseSections(sectionsText) {
   const parts = sectionsText.split(/^## /mu).slice(1).map((part) => splitHeadingLine(part))
   return Object.fromEntries(parts.filter((p) => p.title).map((p) => [p.title.toLowerCase(), p.body.trim()]))
 }
 
-// A `## Location` line or `## Evidence` row: the file, the line from a `#L` anchor or a `:` suffix (a range kept
-// whole, the template's en or em dash as a hyphen), and the url, or else the raw text, which finding-id.js keys off
-// without a fileHash; `linked` says which.
+// Without a link the raw text stands in for the url, which finding-id.js keys off without a fileHash.
 function parseLocation(loc) {
   let file = '', line = '?', locationLink = ''
   // findMdLink reads a Next.js path such as `app/(main)/[id]/page.ts`, which a label stopping at `]` misses.
@@ -106,8 +94,7 @@ function parseLocation(loc) {
   // The path without backticks or markdown escapes, as the displays print it and a blob URL addresses it. The url
   // stays as written: reports don't escape there, and it keys the id.
   file = unescapeMd(file.replaceAll('`', '')).trim()
-  // A `:42` or `:10-20` suffix (or with an en or em dash): the line only where the anchor gave none, but shed from
-  // the path either way.
+  // A range is kept whole, the template's en or em dash as a hyphen.
   const colonMatch = file.match(/^(.+):(\d+)(?:\s*[-\u2013\u2014]\s*L?(\d+))?$/u)
   if (colonMatch) {
     file = colonMatch[1]
@@ -116,9 +103,8 @@ function parseLocation(loc) {
   return { file, line, locationLink, linked: link !== null }
 }
 
-// `## Reproduction steps` written as one list item: a run-in enumeration (`1. 1) Save 2) Restart`) becomes a line
-// per step, numbered as the report numbered them, and a lone step loses its marker. The run-in reading is tried
-// behind the item's marker, then at its start; the id reads the raw block, so this moves none.
+// A run-in enumeration in one list item (`1. 1) Save 2) Restart`) as a line per step. The id reads the raw block,
+// so this moves none.
 function normalizeStepList(text) {
   const lines = text.split('\n')
   const at = lines.findIndex((line) => line.trim())
@@ -140,11 +126,10 @@ function normalizeStepList(text) {
 
 // A run-in step marker, `2)` between blanks or ends; a number in parens (`curl(1)`, `(2) results`) is none.
 const RUN_IN_STEP_RE = /(?:^|[ \t])(\d{1,9})\)(?=[ \t]|$)/gu
-// The same marker, asked of a text's own start.
 const RUN_IN_HEAD_RE = /^\d{1,9}\)(?=[ \t]|$)/u
 
-// `1) Save 2) Restart` as a step per marker, or null unless the first marker opens the text, the numbers ascend
-// (so a cited `RFC 2616) ...` splits nothing) and no marker is empty (a truncated `1) Save 2)`).
+// Null unless the numbers ascend (so a cited `RFC 2616) ...` splits nothing) and no marker is empty (a truncated
+// `1) Save 2)`).
 function runInSteps(text) {
   const marks = [...text.matchAll(RUN_IN_STEP_RE)]
   if (marks.length === 0 || marks[0].index !== 0) return null
@@ -159,8 +144,7 @@ function runInSteps(text) {
   return steps
 }
 
-// `## Evidence` rows: each numbered or bulleted line a reference, the lines under it its note. Without markers, a
-// single line or the first line with a link is the one row; other prose is none and stays in the description.
+// Without markers, a single line or the first line with a link is the row; other prose stays in the description.
 const EVIDENCE_ITEM_RE = /^[ \t]*(?:\d+[.)]|[-*+])\s+/u
 
 function evidenceRows(text) {
@@ -179,8 +163,7 @@ function evidenceRows(text) {
   return rows.filter((r) => r.ref)
 }
 
-// One row as it lands on the finding: `url` only where the row had a link, as the raw-text fallback is an id
-// discriminator, not an href for a renderer.
+// `url` only where the row had a link: the raw-text fallback is an id discriminator, not an href for a renderer.
 function evidenceEntry({ ref, note }) {
   const { file, line, locationLink, linked } = parseLocation(ref)
   const entry = { file: file || 'unknown', line }
@@ -190,11 +173,9 @@ function evidenceEntry({ ref, note }) {
   return entry
 }
 
-// The title and sections, each labelled `**Label:**` as every parser writes a narrative field, the rest verbatim.
 function buildDescription(title, sections, hasEvidenceRows) {
   const bodyParts = [title]
   if (sections.details) bodyParts.push(sections.details)
-  // An Evidence section that parsed into rows is on `finding.evidence`; free prose that parsed into none stays.
   if (sections.evidence && !hasEvidenceRows) bodyParts.push(`**Evidence:**\n${sections.evidence}`)
   if (sections.impact) bodyParts.push(`**Impact:** ${sections.impact}`)
   return bodyParts.join('\n\n')

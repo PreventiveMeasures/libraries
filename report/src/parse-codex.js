@@ -1,5 +1,4 @@
-// Codex Security's CSV export: several scans, each `configured_scan_id` one, split into a report per scan named
-// `<repository>:<scan id after its first colon>`. A scan spanning repositories is refused.
+// Codex Security's CSV export, several scans to a file.
 
 import { normalizeFindingSeverity } from './severity.js'
 
@@ -34,14 +33,11 @@ function parseCsvRows(text) {
       field += c
     }
   }
-  // Trailing field / row (no final newline).
   if (field !== '' || row.length > 0) { row.push(field); rows.push(row) }
-  // Strip purely-empty trailing rows that come from a trailing newline.
   while (rows.length > 0 && rows.at(-1).length === 1 && rows.at(-1)[0] === '') rows.pop()
   return rows
 }
 
-// Rows as records keyed by the header, null-prototype: a column the file lacks is undefined, a short row's cell ''.
 function csvRecords(header, rows) {
   return rows.map((cells) => {
     const record = Object.create(null)
@@ -50,7 +46,6 @@ function csvRecords(header, rows) {
   })
 }
 
-// One `{ displayName, data }` per scan, `data` shaped as a JSON report.
 export function parseCodexCsvToScans(text) {
   const rows = parseCsvRows(text)
   if (rows.length < 2) throw new Error('Codex CSV: empty or missing header row')
@@ -59,8 +54,6 @@ export function parseCodexCsvToScans(text) {
     if (!header.includes(required)) throw new Error(`Codex CSV: missing required column "${required}"`)
   }
 
-  // Group rows by configured_scan_id; a row without one (a blank line
-  // included) is skipped.
   const byScan = Map.groupBy(csvRecords(header, body).filter((r) => r.configured_scan_id), (r) => r.configured_scan_id)
   if (byScan.size === 0) throw new Error('Codex CSV: no rows with a configured_scan_id')
 
@@ -83,8 +76,6 @@ export function parseCodexCsvToScans(text) {
 }
 
 function rowToFinding(r) {
-  // First non-empty path only; the siblings of a `path1 | path2 | ...`
-  // list are dropped.
   const file = r.relevant_paths.split(' | ').map((s) => s.trim()).find(Boolean) || 'unknown'
 
   // Title first, as every parser writes it, so the first line names the finding.
@@ -95,7 +86,7 @@ function rowToFinding(r) {
     // non-numeric id, URLs included (triage's client/triage.js).
     id: r.finding_url,
     file,
-    // No line numbers in the CSV: '?' as in markdown findings without a `#L<n>` anchor.
+    // The CSV has no line numbers.
     line: '?',
     severity: (r.severity || 'medium').toLowerCase(),
     description,

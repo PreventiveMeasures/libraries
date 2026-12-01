@@ -2,8 +2,6 @@
 // path with brackets (`app/(main)/[id]/page.ts`) was fixed, stamped as `_idBasis`. Every byte is in stored uuids:
 // change nothing, share nothing; tests/finding-id-piolium.test.js pins it. Severity and description come in live.
 
-// parseCodeRef as of the last commit before the link reading was fixed, with its own copies of the expressions,
-// so nothing can drift underneath it.
 function frozenCodeRef(raw) {
   let text = (raw || '').trim()
   let locationLink = ''
@@ -31,9 +29,8 @@ function frozenCodeRef(raw) {
   return { file, line: line || '?', locationLink }
 }
 
-// The object deriveFindingId hashes, keys in this order, which is part of the id: the link, or `piolium:<id>` for
-// an unlocated finding, else file and line, as deriveFindingId keyed these before. `lineBullet` is a `**Line:**`
-// value, the line where the reference has none.
+// Key order is part of the id, as deriveFindingId keyed these before. `lineBullet` is a `**Line:**` value, the
+// line where the reference has none.
 export function frozenIdBasis({ severity, description, ref, lineBullet = '', id = '' }) {
   const read = frozenCodeRef(ref)
   const file = read.file || 'unknown'

@@ -1,5 +1,5 @@
-// UTF-8 for the id hashing: triage's `common/utf8.js` without its decoder, as report/ imports nothing from outside.
-// A lone surrogate throws, where the WHATWG encoder would make it U+FFFD and an id hash a string nobody meant.
+// Triage's `common/utf8.js` without its decoder. A lone surrogate throws, where the WHATWG encoder would make it
+// U+FFFD and an id hash a string nobody meant.
 
 const encoder = new TextEncoder()
 

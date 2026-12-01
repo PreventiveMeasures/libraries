@@ -1,6 +1,5 @@
-// The reader for write-md.js's document, so an export reads back with each finding's id and fields, as `groups`
-// where an entry has cases. The marker line is the guard; a document of no findings is still its report. Neither
-// the reader's annotations nor the header's account of the export (view, filters, counts) come back.
+// A document of no findings is still a report. Neither the reader's annotations nor the header's account of the
+// export (view, filters, counts) come back.
 
 import { locationLabel } from './finding.js'
 import { H2_RE, H3_RE, H4_RE, H5_RE, normalizeNewlines, splitByHeading, splitLeading } from './md-structure.js'
@@ -10,12 +9,8 @@ import { normalizeFindingSeverity } from './severity.js'
 
 const MARKER_RE = /^<!--\s*DeepView findings export\b[^>]*-->/u
 const CASE_RE = /^Case \d+ of \d+(?:\s|$)/u
-// A fact line anywhere in the header list.
 const HEADER_FACT_RE = new RegExp(FACT_RE.source, 'gmu')
 
-// The sections under a case that are not the description's own nor a
-// narrative field: the evidence rows, the correction's reason, and the
-// reader's comment.
 const OWN_SECTIONS = new Set(['evidence', 'severity correction', 'comment'])
 
 export function parseDeepviewMarkdown(content) {
@@ -31,15 +26,12 @@ export function parseDeepviewMarkdown(content) {
   return assemble(readHeader(head), entries)
 }
 
-// `High (2)` -> 'high'. A section named after no tier passes its name
-// through as printed; the fact line under each finding is authoritative.
+// A section named after no tier passes its name through; the fact line under each finding is authoritative.
 function sectionTier(heading) {
   const m = /^(.*?)\s*\(\d+\)\s*$/u.exec(heading.trim())
   return tierOf(m ? m[1] : heading)
 }
 
-// The header list: the products the reports came from, the analyzers
-// named, the repository. The rest describes the export, not the findings.
 function readHeader(head) {
   const facts = new Map()
   for (const m of head.matchAll(HEADER_FACT_RE)) {
@@ -53,8 +45,6 @@ function readHeader(head) {
   }
 }
 
-// One `### N. <finding>` block: a finding, or one with a case per
-// `#### Case i of n` under it.
 function readEntry({ heading, body }, tier) {
   const title = heading.trim().replace(/^\d+\.\s+/u, '')
   const cases = splitByHeading(body, H4_RE).filter((s) => CASE_RE.test(s.heading.trim()))
@@ -62,13 +52,9 @@ function readEntry({ heading, body }, tier) {
   return cases.map((s) => readCase(s.body, H5_RE, title, tier))
 }
 
-// One case's text into a finding: the facts, the description its lead
-// and sections add up to, the evidence, the narrative fields. The
-// Analyzer fact rides beside it for `assemble` to settle report-level.
+// The Analyzer fact rides beside the finding for `assemble` to settle report-level.
 function readCase(body, sectionRe, entryTitle, tier) {
   const { title, facts, rest } = splitFacts(body)
-  // Its sections, `#### ` under a finding's heading and `##### ` under a case's, outside fences only, so such a
-  // line in a snippet stays there.
   const { head, subs } = splitLeading(rest, sectionRe)
   const sections = subs.map((s) => ({ label: s.heading.trim(), body: s.body.trim() }))
   const f = { file: 'unknown', line: '?' }
@@ -94,8 +80,8 @@ function readCase(body, sectionRe, entryTitle, tier) {
   return { finding: normalizeFindingSeverity(f), analyzer }
 }
 
-// The report's producer and run, from the per-finding Analyzer facts (a product all cases share is the report's,
-// a run or another product its finding's), else from the header's one analyzer or its Source.
+// A product all cases share is the report's; a run or another product, its finding's. The writer leaves the
+// per-finding Analyzer out where it doesn't vary, so then the header's one analyzer or its Source answers.
 function settleAnalyzers(header, cases) {
   const out = { source: null, run: {} }
   if (cases.some((c) => c.analyzer !== null)) {
@@ -114,14 +100,10 @@ function settleAnalyzers(header, cases) {
   return out
 }
 
-// The report: what the header and findings agree on at the top, then the
-// findings, grouped only where an entry had cases.
 function assemble(header, entries) {
   const cases = entries.flat()
   const { source, run } = settleAnalyzers(header, cases)
   const data = {}
-  // `type` is the run's, else the one mode every finding names (a deduplicated dump's header), else 'security' for
-  // a product's report.
   const modes = new Set(cases.map((c) => c.finding.type).filter(Boolean))
   const type = run.type ?? (modes.size === 1 ? [...modes][0] : null) ?? (source ? 'security' : null)
   if (type) data.type = type

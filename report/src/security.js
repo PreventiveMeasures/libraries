@@ -24,8 +24,8 @@ function securityGraph() {
   return { nodeFor, root, join, ids }
 }
 
-// Stamps `isSecurity` on the given findings across each row/link component, before any lens hides tabs. The
-// callbacks look up known links and rows, loading nothing; recomputed each call, so a removed link latches nothing.
+// Across each row/link component, before any lens hides tabs. The callbacks look up known links and rows, loading
+// nothing; recomputed each call, so a removed link latches nothing.
 export function stampSecurityGroups(groups, { source, linkedIds = () => [], knownRows = () => [] } = {}) {
   const { nodeFor, root, join, ids } = securityGraph()
   const findings = []

@@ -4,8 +4,7 @@
 
 const VALID_SEVERITIES = new Set(['critical', 'high', 'medium', 'low', 'high_bug', 'bug', 'informational'])
 
-// The object deriveFindingId hashes for a block, keys in this order, which is part of the id: the location where
-// there is a `## Location`, else file and line, as deriveFindingId keys a finding with no basis.
+// Key order is part of the id: the location, else file and line, as deriveFindingId keys a finding with no basis.
 export function frozenIdBasis(block) {
   const basis = frozenParse(block)
   if (!basis) return null
@@ -15,9 +14,8 @@ export function frozenIdBasis(block) {
     : { severity, description, file, line }
 }
 
-// The block's severity, description and location. `## Evidence` is outside the subset: a finding cited only there
-// keys by 'unknown' and '?', and findings alike in all the rest share an id. That is the rule: an id that leaves
-// data out is recoverable, one that moves is not.
+// `## Evidence` is outside the subset: a finding cited only there keys by 'unknown' and '?', and findings alike in
+// all the rest share an id. That is the rule: an id that leaves data out is recoverable, one that moves is not.
 function frozenParse(block) {
   const newlineIdx = block.indexOf('\n')
   const title = (newlineIdx === -1 ? block : block.slice(0, newlineIdx)).trim()
@@ -85,7 +83,6 @@ function parseLocation(loc) {
     file = loc.trim()
     locationLink = loc.trim()
   }
-  // A `:42` suffix on the path, the line only where no `#L<n>` anchor gave one.
   const colonMatch = file.match(/^(.+):(\d+)$/u)
   if (colonMatch) {
     file = colonMatch[1]

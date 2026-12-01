@@ -39,8 +39,8 @@ function assignReferences(row, finding, text, repoPrefixes) {
   const evidence = refs.flatMap((link) => link.evidence ?? [])
   if (evidence.length) {
     Object.assign(finding, { file: evidence[0].file, line: evidence[0].line, location: evidence[0].url, evidence })
-    // The commit the code was read at, not where the bug landed: lowercased and longest, and only when every
-    // evidence link names it. They share one repository, so a hash the longest one starts with is the same commit.
+    // The commit the code was read at, not where the bug landed. The links share one repository, so a hash the
+    // longest one starts with is the same commit.
     const commits = refs.filter((link) => link.evidence).map((link) => link.ref.toLowerCase())
     const longest = commits.reduce((a, b) => (b.length > a.length ? b : a))
     if (commits.every((ref) => isCommitHash(ref) && longest.startsWith(ref))) finding.auditedCommit = longest

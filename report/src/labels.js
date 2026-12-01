@@ -1,5 +1,4 @@
-// The words the markdown writer spells the app's enumerations with, one table per dimension. The viewer's export
-// dialog, analyzer dropdown and page header read them too, so the dialog and the file's header can't disagree.
+// The viewer's export dialog, analyzer dropdown and page header read these too, so none disagrees with the file.
 
 import { canonicalSeverity } from './severity.js'
 
@@ -15,9 +14,7 @@ export const TRIAGE_LABELS = {
 
 export const COLOR_LABELS = { red: 'Red', blue: 'Blue', green: 'Green', gray: 'Gray', none: 'Unmarked' }
 
-// The producer behind a report's `source` marker, one per format the
-// library reads. The analyzer's own dump carries no marker and is
-// described by its run meta instead.
+// The analyzer's own dump carries no `source` marker; its run meta describes it.
 export const SOURCE_LABELS = {
   'claude-security': 'Claude Security',
   'codex-security': 'Codex Security',
@@ -26,9 +23,7 @@ export const SOURCE_LABELS = {
   'markdown-generic': 'Markdown (generic)',
 }
 
-// An unknown tier prints as itself rather than vanishing: a report can
-// invent one, and the reader is better served by the word than by a
-// blank.
+// A report can invent a tier, which prints as itself rather than as a blank.
 export function severityLabel(severity) {
   return SEVERITY_LABELS[canonicalSeverity(severity)] ?? String(severity ?? '')
 }
