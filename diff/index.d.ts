@@ -2,15 +2,49 @@
  * Line diffs as GNU diff prints them, and diffs read back
  *
  * ```js
- * import { changeSet, diff, formatChangeSet } from '@preventive/diff'
- * import { applyChangeSet, parseDiff } from '@preventive/diff'
+ * import { applyChangeSet, changeSet, diff, formatChangeSet, parseDiff } from '@preventive/diff'
  * ```
  *
- * A change set is replayed against the first file before it is printed, and what is printed is read
- * back and held to the change set before it is returned.
+ * Whatever is printed is read back and checked against the change set before it is returned.
  *
  * @module @preventive/diff
  */
+
+/** When two lines are the same line */
+export interface CompareOptions {
+  /** -i, for ASCII letters (default: false) */
+  ignoreCase?: boolean;
+  /** -w as `'all'`, -b as `'change'`, -Z as `'trailing'` (default: `'none'`) */
+  whitespace?: 'none' | 'all' | 'change' | 'trailing';
+}
+
+/** How the change set is searched for */
+export interface SearchOptions extends CompareOptions {
+  /** --minimal: a shortest change set, however long the search takes (default: false) */
+  minimal?: boolean;
+  /** Set aside lines that match nothing before the search, as diff does (default: true) */
+  discard?: boolean;
+  /** Place a run that could sit in more than one place where diff does (default: true) */
+  slide?: boolean;
+  /** --horizon-lines: how far into the lines both files share at either end a run may move */
+  horizon?: number;
+}
+
+/** How a change set is printed */
+export interface FormatOptions {
+  /** Default: `'unified'` */
+  format?: 'unified' | 'context' | 'normal';
+  /** Lines of context (default: 3) */
+  context?: number;
+  /** -p: what follows a hunk's ranges, given the index of its first line in the first file (default: nothing) */
+  label?: ((index: number) => string | null) | null;
+}
+
+/** Options for `diff()` */
+export interface DiffOptions extends SearchOptions, Omit<FormatOptions, 'format'> {
+  /** `'brief'` is -q: `'Files differ\n'` or `''`, with no search (default: `'unified'`) */
+  format?: FormatOptions['format'] | 'brief';
+}
 
 /**
  * A block of a change set: `a[a0..a1)` replaced by `b[b0..b1)`, counting lines from zero
@@ -40,9 +74,9 @@ export interface Hunk {
   oldStart: number;
   /** Counting from zero */
   newStart: number;
-  /** What its header carries after the ranges: under -p, the function it starts inside */
+  /** What its header carries after the ranges, such as the function -p names */
   label: string | null;
-  /** In the order printed */
+  /** In the order a unified diff lists them, whatever the format */
   lines: HunkLine[];
 }
 
@@ -58,80 +92,29 @@ export interface ParsedFile {
   blocks: Block[];
 }
 
-/** When two lines are the same line */
-export interface CompareOptions {
-  /** -i, in the C locale (default: false) */
-  ignoreCase?: boolean;
-  /** -w as `'all'`, -b as `'change'`, -Z as `'trailing'` (default: `'none'`) */
-  whitespace?: 'none' | 'all' | 'change' | 'trailing';
-}
-
-/** How the change set is searched for */
-export interface SearchOptions extends CompareOptions {
-  /** --minimal: a shortest change set, with no cutoff and no line set aside before the search (default: false) */
-  minimal?: boolean;
-  /** Set aside lines matching nothing, and some matching many, as diff does; false keeps the cutoff (default: true) */
-  discard?: boolean;
-  /** Settle a run that could sit in more than one place, as diff does in every format (default: true) */
-  slide?: boolean;
-  /** --horizon-lines: how far into the lines both files share at either end a run may move */
-  horizon?: number;
-}
-
-/** How a change set is printed */
-export interface FormatOptions {
-  /** Default: `'unified'` */
-  format?: 'unified' | 'context' | 'normal';
-  /** Lines of context (default: 3) */
-  context?: number;
-  /** What -p puts after a hunk's ranges, given the hunk's first line (default: nothing) */
-  label?: ((index: number) => string | null) | null;
-}
-
-export interface DiffOptions extends SearchOptions, Omit<FormatOptions, 'format'> {
-  /** `'brief'` is -q: `'Files differ\n'` or `''`, with no search (default: `'unified'`) */
-  format?: FormatOptions['format'] | 'brief';
-}
-
 /**
  * The diff of two files, empty where they compare the same
  *
- * The two header lines a diff opens with are the caller's to write in front. A run moves into the lines
- * both files share at either end only as far as the context printed there, or `horizon` if that is more,
- * as diff does: so `diff` and `-U0` can agree where `-u` does not.
- *
- * @param a - The first file
- * @param b - The second file
- * @param options - Format, search and comparison options
- * @returns The diff
+ * The two header lines naming the files are the caller's to write in front. `horizon` counts as at least
+ * `context`, but for the normal format.
  */
 export function diff(a: string, b: string, options?: DiffOptions): string;
 
 /**
  * The change set `diff` prints, unprinted
  *
- * Its runs sit where a unified diff with three lines of context puts them; `horizon` is the context to
- * match instead (0 for the normal format), or `Infinity` to let a run go as far as it can, as git does.
- * With no comparison option, `applyChangeSet(a, changeSet(a, b))` is `b`.
- *
- * @param a - The first file
- * @param b - The second file
- * @param options - Search and comparison options
- * @returns The blocks, in order
+ * Its runs sit where `diff` puts them with three lines of context; `horizon` is the context to match
+ * instead (0 for the normal format), or `Infinity` to let a run go as far as it can, as git does. With no
+ * comparison option, `applyChangeSet(a, changeSet(a, b))` is `b`.
  */
 export function changeSet(a: string, b: string, options?: SearchOptions): Block[];
 
 /**
  * A change set printed as `diff` prints its own: `formatChangeSet(a, b, changeSet(a, b))` is `diff(a, b)`
  *
- * Only a block's ranges are read. Throws a `DiffError`, before anything is printed, where the blocks do
- * not rebuild `b` from `a` under the comparison given.
+ * Only a block's ranges are read.
  *
- * @param a - The first file
- * @param b - The second file
- * @param blocks - The change set
- * @param options - Format and comparison options
- * @returns The diff
+ * @throws DiffError where the blocks do not turn `a` into `b` under the comparison given
  */
 export function formatChangeSet(
   a: string,
@@ -141,19 +124,20 @@ export function formatChangeSet(
 ): string;
 
 /**
- * Read a diff in any of the three formats, at any width
+ * Read a diff in any of the three formats, at any width, passing over text outside its hunks
  *
- * @param text - The diff
- * @returns Each file it names, with its hunks and the change set they describe
+ * @throws PatchError at a hunk that cannot be read
  */
 export function parseDiff(text: string): ParsedFile[];
 
 /**
- * Carry out a change set over the file it was computed against
+ * Carry out a change set over the file it was computed against, at exactly its line numbers
  *
- * @param text - The first file
- * @param blocks - The change set, each block carrying the lines it inserts, as `parseDiff` reads them
+ * Each block's `a0`, `a1` and `insert` are read; `remove` is not checked.
+ *
+ * @param blocks - A change set from `changeSet()` or `parseDiff()`
  * @returns The second file
+ * @throws DiffError where a block is out of order or out of range
  */
 export function applyChangeSet(text: string, blocks: Block[]): string;
 

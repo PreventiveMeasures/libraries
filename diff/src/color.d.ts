@@ -11,23 +11,22 @@
  * @module @preventive/diff/color.js
  */
 
+/** A diff's format */
 export type DiffFormat = 'unified' | 'context' | 'normal';
 
 /** A line's part, as node:util's styleText names styles */
 export type DiffStyle = 'bold' | 'cyan' | 'green' | 'red' | 'yellow' | 'gray';
 
 /**
- * The format a text is written in; a diff quoted in it counts
+ * The format of the diff a text holds, quoted or not
  *
- * @param text - Any text
- * @returns The format, or null for text that is not a diff
+ * @returns The format, or null for text that holds no diff
  */
 export function diffFormat(text: string): DiffFormat | null;
 
 /**
  * Each line's style
  *
- * @param text - Any text
- * @returns One entry per line of `text.split('\n')`, null where a line takes none; null for text that is not a diff
+ * @returns One entry per line of `text.split('\n')`, null where a line takes none; null for text that holds no diff
  */
 export function diffLineStyles(text: string): (DiffStyle | null)[] | null;
