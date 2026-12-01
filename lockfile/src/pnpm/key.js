@@ -72,4 +72,5 @@ export function splitPackageKey(key, where) {
 
 // pnpm's refToRelative, but for `link:`. A reference that names its package first, by an `@` before any `:` or
 // `(`, is an alias for that package (`my-q: q@1.5.1`).
-export const refToKey = (ref, alias) => (/^[^:(]*@/u.test(ref) ? ref : `${alias}@${ref}`)
+export const isAliasRef = (ref) => /^[^:(]*@/u.test(ref)
+export const refToKey = (ref, alias) => (isAliasRef(ref) ? ref : `${alias}@${ref}`)
