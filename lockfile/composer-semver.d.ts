@@ -1,15 +1,36 @@
-// A constraint as parseConstraints makes it; read it with allows.
+/**
+ * Versions and constraints as Composer reads them, by composer/semver 3's `VersionParser`
+ *
+ * ```js
+ * import { allows, normalize, parseConstraints } from '@preventive/lockfile/composer-semver.js'
+ * ```
+ *
+ * @module @preventive/lockfile/composer-semver.js
+ */
+
+/** A constraint, as `parseConstraints` makes it; read it with `allows` */
 export type ComposerConstraint =
   | { readonly all: true }
-  | { readonly operator: string, readonly version: string }
-  | { readonly multi: readonly ComposerConstraint[], readonly conjunctive: boolean }
+  | { readonly operator: string; readonly version: string }
+  | { readonly multi: readonly ComposerConstraint[]; readonly conjunctive: boolean };
 
-// The normal form (`v1.2` is `1.2.0.0`), or undefined where Composer throws.
-export function normalize(version: string): string | undefined
+/**
+ * A version in normal form: `v1.2` is `1.2.0.0`
+ *
+ * @returns The normal form; undefined where Composer throws
+ */
+export function normalize(version: string): string | undefined;
 
-// What Composer makes of a constraint (`>=1.0,<1.2|^2.0`), or undefined
-// where it throws.
-export function parseConstraints(text: string): ComposerConstraint | undefined
+/**
+ * Read a constraint, `>=1.0,<1.2|^2.0`
+ *
+ * @returns The constraint; undefined where Composer throws
+ */
+export function parseConstraints(text: string): ComposerConstraint | undefined;
 
-// Whether a normalized version is in what the constraint allows.
-export function allows(constraint: ComposerConstraint, version: string): boolean
+/**
+ * Whether a constraint allows a version
+ *
+ * @param version - In normal form, as `normalize` gives it
+ */
+export function allows(constraint: ComposerConstraint, version: string): boolean;

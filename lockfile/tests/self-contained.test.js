@@ -125,7 +125,8 @@ describe('lockfile/ imports nothing from outside but @exodus/bytes', () => {
     assert.equal(manifest.peerDependencies, undefined)
   })
 
-  const declared = new Set(Object.keys(manifest.dependencies ?? {}))
+  // The usage examples in the .d.ts files import the package by its own name.
+  const declared = new Set([manifest.name, ...Object.keys(manifest.dependencies ?? {})])
   const packageOf = (spec) => spec.split('/').slice(0, spec.startsWith('@') ? 2 : 1).join('/')
 
   for (const file of files) {

@@ -1,33 +1,58 @@
-// Major, minor and patch are u64s; `pre` and `build` are what follow `-` and
-// `+`, '' for none.
+/**
+ * Versions and requirements as the Rust semver crate 1.0 reads and matches them, as Cargo does
+ *
+ * ```js
+ * import { matches, parseVersion, parseVersionReq } from '@preventive/lockfile/rust-semver.js'
+ * ```
+ *
+ * @module @preventive/lockfile/rust-semver.js
+ */
+
+/** A version: major, minor and patch are u64s */
 export interface RustVersion {
-  major: bigint
-  minor: bigint
-  patch: bigint
-  pre: string
-  build: string
+  major: bigint;
+  minor: bigint;
+  patch: bigint;
+  /** What follows `-`, or `''` */
+  pre: string;
+  /** What follows `+`, or `''` */
+  build: string;
 }
 
-// `*` is a wildcard in the minor or patch with no operator; `^` is no
-// operator at all. Minor and patch are undefined where not written, and a
-// prerelease is written only after a patch.
+/**
+ * One comparator: `*` for a wildcard minor or patch with no operator, `^` for no operator at all
+ *
+ * Minor and patch are undefined where not written, and a prerelease is written only after a patch.
+ */
 export interface RustComparator {
-  op: '=' | '>' | '>=' | '<' | '<=' | '~' | '^' | '*'
-  major: bigint
-  minor: bigint | undefined
-  patch: bigint | undefined
-  pre: string
+  op: '=' | '>' | '>=' | '<' | '<=' | '~' | '^' | '*';
+  major: bigint;
+  minor: bigint | undefined;
+  patch: bigint | undefined;
+  pre: string;
 }
 
-// Undefined where the crate's parse errs; a TypeError for anything but a
-// string.
-export function parseVersion(text: string): RustVersion | undefined
+/**
+ * Read a version, as `Version::parse`
+ *
+ * @returns The version; undefined where the crate's parse fails
+ * @throws TypeError for anything but a string
+ */
+export function parseVersion(text: string): RustVersion | undefined;
 
-// Comparators a comma apart, at most 32; `*`, `x` or `X` alone is none.
-export function parseVersionReq(text: string): RustComparator[] | undefined
+/**
+ * Read a requirement, as `VersionReq::parse`: comparators a comma apart, at most 32
+ *
+ * @returns The comparators, none for `*`, `x` or `X` alone; undefined where the crate's parse fails
+ * @throws TypeError for anything but a string
+ */
+export function parseVersionReq(text: string): RustComparator[] | undefined;
 
-// Whether the version satisfies every comparator, a prerelease only where
-// one names its major, minor and patch with a prerelease of its own. A
-// TypeError for a version, comparator or list of them the parsers would not
-// make.
-export function matches(comparators: readonly RustComparator[], version: RustVersion): boolean
+/**
+ * Whether a version meets every comparator, as `VersionReq::matches`
+ *
+ * A prerelease does only where a comparator with a prerelease names its major, minor and patch.
+ *
+ * @throws TypeError for a version or comparators the parsers would not make
+ */
+export function matches(comparators: readonly RustComparator[], version: RustVersion): boolean;
