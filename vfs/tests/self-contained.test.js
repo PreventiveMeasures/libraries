@@ -16,6 +16,8 @@ const PKG_DIR = new URL('../', import.meta.url)
 const SRC_DIR = new URL('src/', PKG_DIR)
 
 const manifest = JSON.parse(readFileSync(new URL('package.json', PKG_DIR), 'utf8'))
+// The usage examples in a .d.ts import the package by its own name, at one of its entry points.
+const isOwnEntry = (name, spec) => name.endsWith('.d.ts') && (spec === manifest.name ? Object.hasOwn(manifest.exports, '.') : spec.startsWith(`${manifest.name}/`) && Object.hasOwn(manifest.exports, `./${spec.slice(manifest.name.length + 1)}`))
 
 // The front doors are what the manifest exports; the modules behind them are
 // src/. `tests/` is deliberately left out: those files are inside the package
@@ -76,6 +78,7 @@ describe('vfs/ imports nothing at all from outside', () => {
     const name = file.href.slice(PKG_DIR.href.length)
     it(`${name} imports only within vfs/`, () => {
       for (const spec of specifiersOf(readFileSync(file, 'utf8'))) {
+        if (isOwnEntry(name, spec)) continue
         assert.ok(spec.startsWith('.'), `${name} imports ${spec} — vfs/ may only import its own modules`)
         assert.ok(new URL(spec, file).href.startsWith(PKG_DIR.href), `${name} imports ${spec}, which is outside vfs/`)
       }
