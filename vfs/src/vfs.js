@@ -1,6 +1,6 @@
-// An in-memory filesystem by POSIX's rules: a link on the way is replaced by its target, read from the link's
-// directory, `..` steps up the real path, and forty links is a loop. Nothing reads a clock: `mtime` is 0 until set.
-// A target is at most PATH_MAX bytes, as a filesystem and an archive hold it: a lookup can be made to read forty.
+// POSIX's rules: a link on the way is replaced by its target, read from the link's directory, `..` steps up the real
+// path, and forty links is a loop. Nothing reads a clock. A target is at most PATH_MAX bytes, as a filesystem and an
+// archive hold it: a lookup can be made to read forty.
 
 import { VfsError, wrongType } from './error.js'
 import { checkMount, collisionsIn, descend, merge, namesOf, spell } from './tree.js'
@@ -93,23 +93,20 @@ export class Vfs {
 
   #node(path, follow) { return this.#found(path, follow).node }
 
-  // Puts `node` under the name a lookup of `path` found, where a name is made.
   #set(found, node, path) {
     checkName(found.name, path)
     found.dir.entries.set(found.name, node)
   }
 
-  // The directory an entry is taken from, for a spelling that names one:
-  // not the root spelled as itself, which is in use, nor a spelling that
-  // ends on `.` or `..`, wherever it leads, as POSIX has both.
+  // Not the root spelled as itself, which is in use, nor a spelling that ends
+  // on `.` or `..`, wherever it leads, as POSIX has both.
   #dirOf(found, path) {
     if (found.dir !== undefined) return found.dir
     throw new VfsError(skip(path, 0) === path.length ? 'EBUSY' : 'EINVAL', path)
   }
 
-  // Whether `path` holds a `type`: a last name that is not there is none,
-  // as a lookup finds it, with no error made for it, which is most of what
-  // asking costs where it is not there, as before writing it is.
+  // A last name that is not there is found with no error made for it, which
+  // is most of what asking costs where it is not there, as before writing it is.
   #is(path, type, follow) {
     try { return this.#locate(path, { follow }).node?.type === type } catch (error) {
       if (error instanceof VfsError) return false
@@ -149,9 +146,8 @@ export class Vfs {
     return namesOf(node)
   }
 
-  // Through a link, to the file it names, made of the bytes if not there and handed to `update` if it is. A trailing
-  // slash, the caller's or on the target of a link followed last, asks for a directory, which open(2) neither makes
-  // nor writes: once the way there is walked, EISDIR whatever the last name holds, unfollowed.
+  // A trailing slash, the caller's or on the target of a link followed last, asks for a directory, which open(2)
+  // neither makes nor writes: once the way there is walked, EISDIR whatever the last name holds, unfollowed.
   #write(path, data, update, mode, mtime, adopt = false) {
     const bytes = adopt && data instanceof Uint8Array ? plain(data) : encode(data, path)
     const found = this.#locate(path, { follow: !slashed(path), create: true })
@@ -163,9 +159,7 @@ export class Vfs {
     }
   }
 
-  // Creates the file or truncates it; the inode stays, so a hard link sees it.
-  // With `adopt`, bytes given are stored as they are, not copied: the writer
-  // hands them over, and writes into them no more, as a reader does not.
+  // The inode stays, so a hard link sees what is written.
   writeFile(path, data, { mode, mtime, adopt = false } = {}) {
     if (typeof adopt !== 'boolean') throw wrongType('adopt', adopt, 'a boolean')
     this.#write(path, data, (node, bytes) => Object.assign(node, { bytes, grows: false, ...meta(node, mode, mtime) }), mode, mtime, adopt)
@@ -186,8 +180,7 @@ export class Vfs {
     }
   }
 
-  // A link's mode is 0o777 unless given, as Linux has it; one made elsewhere
-  // may carry another, and chmod follows the link, so here is where it is set.
+  // A link's mode is 0o777 unless given, as Linux has it.
   symlink(target, path, { mode, mtime } = {}) {
     if (typeof target !== 'string') throw wrongType('a link target', target)
     if (target === '' || target.includes('\0')) throw new VfsError('EINVAL', path)
@@ -195,9 +188,7 @@ export class Vfs {
     this.#set(this.#newName(path), this.#inode('symlink', { target, size: utf8Length(target) }, mode, mtime), path)
   }
 
-  // A hard link: the same inode under a second name. A trailing slash
-  // follows a symlink, as lstat's does, and the new name is judged before
-  // what it would name, as linkat(2) has it.
+  // The new name is judged before what it would name, as linkat(2) has it.
   hardlink(existing, path) {
     const node = this.#node(existing, slashed(existing))
     const found = this.#newName(path)
@@ -222,7 +213,6 @@ export class Vfs {
     dir.entries.delete(found.name)
   }
 
-  // Removes the name, and with `recursive` everything under a directory.
   rm(path, { recursive = false } = {}) {
     const found = this.#found(path, false)
     if (found.node.type === 'directory' && !recursive) throw new VfsError('EISDIR', path)
@@ -253,9 +243,6 @@ export class Vfs {
   chmod(path, mode) { this.#node(path, true).mode = checkMode(mode) }
   utimes(path, mtime) { this.#node(path, true).mtime = checkTime(mtime) }
 
-  // Merges a copy of `tree` into the directory `path` leads to, a directory into one there of its name. Anything else
-  // under a name taken is a clash, which `clash` settles, 'error', 'keep', 'replace' or a function saying which, and
-  // `fold` takes a name to the key a filesystem knows it by. Names side by side in one tree are that tree's to judge.
   mount(tree, path = '/', options = {}) {
     if (tree === null || typeof tree !== 'object' || !(#root in tree)) throw wrongType('a tree', tree, 'a Vfs')
     const checked = checkMount(options)
@@ -264,24 +251,18 @@ export class Vfs {
     merge(found.node, tree.#root, pathOf(found), checked, { copy: copyOf, number: (node) => { node.ino ||= ++this.#inodes } })
   }
 
-  // From what `path` leads to, resolved when called, as entries is too: a
-  // wrong start throws here and not at the first step.
   walk(path = '/') {
     const found = this.#found(path)
     const base = pathOf(found)
     return descend(found.node, ({ name, node, depth }) => ({ path: spell(base, name), type: node.type, depth }))
   }
 
-  // Names `fold` takes to one key, as a filesystem that ignores case does; `path` is resolved when called, as walk's.
   collisions(fold, path = '/') {
     if (typeof fold !== 'function') throw wrongType('fold', fold, 'a function')
     const found = this.#found(path)
     return collisionsIn(found.node, pathOf(found), fold)
   }
 
-  // The tree as tar entries: names relative to `path`, `.` for it or a
-  // file's own name, and an inode seen under a second name as a hard link
-  // to the first.
   entries(path = '/') {
     const found = this.#found(path)
     const top = found.node.type === 'directory' ? '.' : found.name
@@ -314,23 +295,20 @@ function next(r) {
   return name
 }
 
-// The canonical spelling of what a lookup found.
 const pathOf = ({ chain, name }) => `/${[...chain.slice(1).map((step) => step.name), name].filter(Boolean).join('/')}`
 
 const statOf = (node) => ({ type: node.type, ino: node.ino, mode: node.mode, mtime: node.mtime, size: node.bytes?.length ?? node.size ?? 0 })
 
-// Metadata as given and checked, or as it stands in `current`.
 const meta = (current, mode = current.mode, mtime = current.mtime) => ({ mode: checkMode(mode), mtime: checkTime(mtime) })
 
-// What a name may be when it is made: text with an encoding, and at most
-// NAME_MAX bytes of it, as every filesystem bounds a name; a link's target, `max`.
+// NAME_MAX bytes, as every filesystem bounds a name; a link's target, `max`.
 function checkName(name, path, max = NAME_MAX) {
   if (!name.isWellFormed()) throw new VfsError('EILSEQ', path)
   if (tooLong(name, max)) throw new VfsError('ENAMETOOLONG', path)
 }
 
-// The UTF-8 length of text, counted rather than encoded: nothing is held
-// but the count, however long the text.
+// Counted rather than encoded: nothing is held but the count, however long
+// the text.
 function utf8Length(text) {
   let length = 0
   for (const char of text) {
@@ -340,9 +318,8 @@ function utf8Length(text) {
   return length
 }
 
-// Whether text is more than `max` bytes of UTF-8. A code unit is at least
-// a byte and at most three, so text of more units than `max` is over, and
-// of a third as many is not, without being counted.
+// A code unit is at least a byte and at most three, so text of more units
+// than `max` is over, and of a third as many is not, without being counted.
 export const tooLong = (text, max) => text.length > max || (text.length * 3 > max && utf8Length(text) > max)
 
 export function checkMode(mode) {
@@ -359,7 +336,6 @@ export function checkTime(mtime) {
 // own methods are not a file's.
 const plain = (bytes) => (bytes.constructor === Uint8Array ? bytes : new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length))
 
-// Text is stored as its UTF-8, and only text that has one; bytes are copied.
 export function encode(data, path) {
   if (typeof data === 'string') {
     if (!data.isWellFormed()) throw new VfsError('EILSEQ', path)
@@ -369,9 +345,8 @@ export function encode(data, path) {
   throw wrongType('file contents', data, 'a string or a Uint8Array')
 }
 
-// A copy of an inode, numbered 0 until a mount puts it in place, so one refused takes no number, and its entries
-// left to fill if it is a directory. A file's bytes are shared, as nothing writes into bytes once stored but an
-// append, into room its own inode was given (append below), which the copy is not.
+// Numbered 0 until a mount puts it in place, so one refused takes no number. A file's bytes are shared: nothing
+// writes into bytes once stored but an append, into room its own inode was given (append below), which the copy is not.
 function copyOf({ type, mode, mtime, bytes, target, size }) {
   const copy = { ino: 0, type, mode, mtime }
   if (type === 'directory') copy.entries = new Map()

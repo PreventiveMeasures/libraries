@@ -1,6 +1,5 @@
-// A Vfs from a flat map of paths to contents, or from tar entries, the shape `Vfs.entries()` yields, so an archive
-// unpacks into a Vfs and a Vfs packs into one. A description is untrusted, and its names are held to tar's rules, so
-// a tree built here packs back as it is; a symlink's target is any spelling the Vfs takes, and tar's to judge.
+// A description is untrusted, and its names are held to tar's rules, so a tree built here packs back as it is; a
+// symlink's target is any spelling the Vfs takes, and tar's to judge.
 
 import { VfsError, wrongType } from './error.js'
 import { dirname } from './path.js'
@@ -13,7 +12,6 @@ export function createVfs(sources = {}) {
   return vfsFromEntries(Array.from(sources instanceof Map ? sources : Object.entries(sources), sourceEntry))
 }
 
-// A flat map's path as an entry's name: `/` in front is the root's.
 const unrooted = (path) => (typeof path === 'string' && path.startsWith('/') ? path.slice(1) || '.' : path)
 
 function sourceEntry([key, value]) {
@@ -26,9 +24,8 @@ function sourceEntry([key, value]) {
   return { name, type: value.type, data: value.data, mode: value.mode, mtime: value.mtime, linkname }
 }
 
-// Entries are placed in order, under directories made when missing; one an earlier entry implied takes the mode and
-// mtime a later entry declares for it. `declared` holds the type each name was declared with, which the tree alone
-// cannot tell: a hard link's name and its target's are one inode there.
+// `declared` holds the type each name was declared with, which the tree alone cannot tell: a hard link's name and its
+// target's are one inode there.
 export function vfsFromEntries(entries) {
   const vfs = new Vfs()
   const placed = { declared: new Map(), parent: undefined }
@@ -79,11 +76,10 @@ function place(vfs, placed, { name, type = 'file', data, mode, mtime, linkname =
 const UNSAFE = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}\\]/u
 const DRIVE = /^[a-zA-Z]:/u
 
-// Whether `data` says nothing: left out, or empty text or bytes, as tar
-// and `Vfs.entries()` give it for anything but a file.
+// Empty, as tar and `Vfs.entries()` give it for anything but a file.
 const noData = (data) => data == null || ((typeof data === 'string' || data instanceof Uint8Array) && data.length === 0)
 
-// A name by tar's rules, as the one spelling of its path: the root is ''.
+// As the one spelling of its path: the root is ''.
 function checkName(name, directory) {
   if (typeof name !== 'string') throw wrongType('a name', name)
   // Bounded as spelled before it is read, as archive bounds it too, and
@@ -101,11 +97,9 @@ function checkName(name, directory) {
   return clean
 }
 
-// Whether a hard link's declared mode and mtime, if any, are its target's.
 const fits = (target, mode, mtime) => (mode ?? target.mode) === target.mode && (mtime ?? target.mtime) === target.mtime
 
-// Whether a repeated name, declared with this type before, declares what is there, field for field and byte for
-// byte: `d/f` and `d/./f` is what some packagers write; two different entries would leave the winner to their order.
+// `d/f` and `d/./f` is what some packagers write; two different entries would leave the winner to their order.
 // Data is read as writing it would, so what the first declaration would refuse is refused again.
 function same(vfs, path, type, data, mode, mtime, source) {
   const stat = vfs.lstat(path)

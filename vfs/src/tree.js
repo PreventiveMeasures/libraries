@@ -1,18 +1,14 @@
-// A tree of inodes taken whole: walked depth first, siblings in code point order, and merged into another as
-// Vfs.mount does it. Links are names like any other, never followed in either tree, so nothing lands outside the
-// directory merged into. Only a directory's entries are read here: the rest of an inode, or its copy, is the Vfs's.
+// Links are names like any other, never followed in either tree, so nothing lands outside the directory merged
+// into. Only a directory's entries are read here: the rest of an inode, or its copy, is the Vfs's.
 
 import { VfsError, wrongType } from './error.js'
 import { compareNames } from './path.js'
 
 export const namesOf = (dir) => [...dir.entries.keys()].sort(compareNames)
 
-// A path as walk spells it: `name` the way down from `base`, '' for it.
 export const spell = (base, name) => (name === '' ? base : base === '/' ? `/${name}` : `${base}/${name}`)
 
-// Every inode at or under `top`, depth first, siblings in name order, a link named but not crossed, as `shape` has
-// it: `name` is the way down from `top`, '' for it, and `leaf` the last name on it, in `parent`. A directory is gone
-// into if `within` says so once what it yielded is taken.
+// A directory is gone into if `within` says so once what it yielded is taken.
 export function* descend(top, shape = (entry) => entry, within = () => true) {
   const stack = [{ name: '', node: top, depth: 0 }]
   while (stack.length > 0) {
@@ -28,23 +24,20 @@ export function* descend(top, shape = (entry) => entry, within = () => true) {
 
 const CLASHES = new Set(['error', 'keep', 'replace'])
 
-// How a clash is settled, as given or as a function given returned it.
 function settled(clash, what, expected = "'error', 'keep' or 'replace'") {
   if (typeof clash !== 'string') throw wrongType(what, clash, expected)
   if (!CLASHES.has(clash)) throw new RangeError(`${what} must be ${expected}, not ${JSON.stringify(clash)}`)
   return clash
 }
 
-// The options of a mount, checked; `settle` says how a clash is settled.
 export function checkMount({ clash = 'error', fold }) {
   if (typeof clash !== 'function') settled(clash, 'clash', "'error', 'keep', 'replace' or a function")
   if (fold !== undefined && typeof fold !== 'function') throw wrongType('fold', fold, 'a function')
   return { fold, settle: typeof clash === 'function' ? (path, there) => settled(clash(path, there), 'what clash returns') : () => clash }
 }
 
-// Merges a copy of the directory `from` into `into`, at `base`, put in place, each inode numbered by `inodes`, once
-// all is judged, so a refusal changes nothing. The copy is made first: it is the tree as it was whatever a function
-// given does to it, a tree merged into itself among them, and no one else holds what is put in place.
+// The copy is made first: it is the tree as it was whatever a function given does to it, a tree merged into itself
+// among them, and no one else holds what is put in place.
 export function merge(into, from, base, { settle, fold }, inodes) {
   const tree = copy(from, inodes.copy)
   // Each directory of the tree merged into one there, the only ones the
@@ -75,8 +68,6 @@ export function merge(into, from, base, { settle, fold }, inodes) {
   }
 }
 
-// Each set of two or more names in one directory at or under `top`, at `base`, that `fold` takes to one key: the
-// directory, as walk spells it, and the names, in code point order, a directory's sets in order of their first names.
 export function* collisionsIn(top, base, fold) {
   for (const { name, node } of descend(top)) {
     if (node.type !== 'directory') continue
@@ -86,9 +77,8 @@ export function* collisionsIn(top, base, fold) {
   }
 }
 
-// A copy of `top` and all under it, its inodes made in walk order: one for
-// each of the tree's, so two names of one file are two names of one copy,
-// and a directory's copy is there for what is under it.
+// One inode for each of the tree's, so two names of one file are two names of
+// one copy; made in walk order, so a directory's copy is there for what is under it.
 function copy(top, copyOf) {
   const copies = new Map()
   for (const { node, parent, leaf } of descend(top)) {
@@ -98,9 +88,8 @@ function copy(top, copyOf) {
   return copies.get(top)
 }
 
-// The names there that are one with `name` by `fold`'s keys, none without
-// it, leaving out those the tree spells there too, in `from`: each of those
-// is judged against the tree's entry of its own spelling.
+// Those the tree spells there too are left out: each of those is judged
+// against the tree's entry of its own spelling.
 function folded(pair, from, name, fold) {
   if (fold === undefined) return []
   pair.keys ??= Map.groupBy(namesOf(pair.into).filter((other) => !from.entries.has(other)), (other) => fold(other))

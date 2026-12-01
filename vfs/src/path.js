@@ -1,6 +1,5 @@
-// POSIX paths as node:path.posix reads them, without node or a working directory: `resolve` starts from `/`. All is
-// lexical, right for a declaration and wrong for a lookup, where a link on the way changes what `..` means: a Vfs
-// never calls these, so a caller with a working directory puts it in front, `${cwd}/${path}`, rather than folding.
+// Lexical, so wrong for a lookup, where a link on the way changes what `..` means: a Vfs never calls these, and a
+// caller with a working directory puts it in front, `${cwd}/${path}`, rather than folding.
 
 import { wrongType } from './error.js'
 
@@ -13,8 +12,7 @@ const string = (value, name = 'path') => {
 
 export const isAbsolute = (path) => string(path).startsWith('/')
 
-// The non-empty components of a spelling; `.` and `..` are kept, since what
-// they mean depends on who reads them.
+// `.` and `..` are kept, since what they mean depends on who reads them.
 export const segments = (path) => string(path).split('/').filter(Boolean)
 
 export function normalize(path) {
@@ -39,9 +37,8 @@ export function join(...paths) {
   return parts.length === 0 ? '.' : normalize(parts.join('/'))
 }
 
-// Right to left until a spelling is absolute, or `/` when none is. Every
-// argument is checked, not only those read: a wrong one is a bug wherever
-// it stands.
+// Every argument is checked, not only those read: a wrong one is a bug
+// wherever it stands.
 export function resolve(...paths) {
   for (const part of paths) string(part)
   const from = Math.max(paths.findLastIndex((part) => part.startsWith('/')), 0)
@@ -57,7 +54,6 @@ export function relative(from, to) {
   return [...source.slice(shared).map(() => '..'), ...target.slice(shared)].join('/')
 }
 
-// The spelling without its trailing slashes, and where its last name starts.
 function lastName(path) {
   let end = path.length
   while (end > 0 && path[end - 1] === '/') end--
@@ -73,9 +69,7 @@ export function dirname(path) {
   return parent === '' ? '/' : parent === '/' && path[1] === '/' ? '//' : parent
 }
 
-// With a suffix, the name less that suffix, unless the name is nothing but
-// the suffix; a path that is exactly the suffix is nothing at all, as node
-// has it.
+// A path that is exactly the suffix is nothing at all, as node has it.
 export function basename(path, suffix) {
   if (suffix !== undefined && string(suffix, 'suffix') === string(path)) return ''
   const { end, start } = lastName(string(path))
@@ -90,8 +84,7 @@ export function extname(path) {
   return dot <= 0 || name === '..' ? '' : name.slice(dot)
 }
 
-// UTF-8 byte order is code point order for well-formed text; the default
-// sort compares UTF-16 units and misorders astral characters.
+// The default sort compares UTF-16 units and misorders astral characters.
 export function compareNames(a, b) {
   const shared = Math.min(string(a).length, string(b).length)
   for (let i = 0; i < shared; i++) {
