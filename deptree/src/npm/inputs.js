@@ -1,5 +1,3 @@
-// The host, and the files `npm ci` reads, given or read from the project.
-
 import { valid } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
 import { walkWorkspaces } from '../glob.js'
@@ -20,8 +18,7 @@ export function checkHost(host) {
   return { ...profileOf(host.npm), node: host.node, os: host.os, cpu: host.cpu, libc: host.libc }
 }
 
-// As @npmcli/map-workspaces reads them; the lockfile reader refuses one
-// that negates.
+// As @npmcli/map-workspaces reads them; the lockfile reader refuses one that negates.
 function globsOf(root) {
   const { workspaces = [] } = root
   const globs = Array.isArray(workspaces?.packages) ? workspaces.packages : workspaces
@@ -29,7 +26,7 @@ function globsOf(root) {
   return globs.map((glob) => glob.replace(/^\.?\/+/u, ''))
 }
 
-// As map-workspaces globs, ignoring node_modules, and on macOS case.
+// As map-workspaces globs.
 function findWorkspaces(project, globs, nocase) {
   return walkWorkspaces(project, globs, { manager: 'npm', fold: nocase ? (path) => path.toLowerCase() : undefined, skip: (name) => name === 'node_modules' })
 }

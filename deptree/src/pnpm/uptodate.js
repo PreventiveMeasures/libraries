@@ -14,7 +14,6 @@ const outdated = (name, detail) => new DeptreeError(`${detail}, which a frozen i
 
 const SIDES = ['the lockfile', 'the settings']
 
-// `hashes` is { hash, path } by selector, `byHash` { text, path } by hash.
 // pnpm hashes CRLF as LF but applies each selector's own file, so two texts
 // of one hash are refused: a carriage return in a hunk line is content.
 async function hashPatches(configured, given) {

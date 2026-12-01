@@ -6,8 +6,6 @@ import { clean, lock } from './clean.js'
 import { PodTree } from './podtree.js'
 import { allSpecs, consumerOf, licenseFileOf, platformsOf } from './podspec.js'
 
-// A spec's file patterns on each platform it takes, of `platforms` where given, which have to name the
-// same files, as the lockfile does not say which a pod was installed for
 function uniformConsumer(spec, platforms, where) {
   const taken = platformsOf(spec, where).filter((platform) => platforms?.includes(platform) ?? true)
   if (taken.length === 0) throw new DeptreeError(`${quote(spec.name)} is for none of the platforms given`, where)
@@ -21,9 +19,7 @@ function uniformConsumer(spec, platforms, where) {
   return first[1]
 }
 
-// What a podspec says of the files CocoaPods keeps, checked whole before anything is downloaded: the
-// license file, and the consumerOf values of every spec on every platform, for the clean in the cache, and
-// of the `installed` specs, for the clean in Pods/
+// Checked whole before anything is downloaded: `every` for the clean in the cache, `used` for the clean in Pods/
 export function planPod(podspec, installed, platforms, where) {
   return {
     license: licenseFileOf(podspec, where),
@@ -32,8 +28,7 @@ export function planPod(podspec, installed, platforms, where) {
   }
 }
 
-// The download as `plan` leaves it. `keepsGit` where 1.13 to 1.15 copy a clone's .git into the cache,
-// which is refused where the clean there keeps it, as what is in it is not known.
+// `keepsGit` where 1.13 to 1.15 copy a clone's .git into the cache.
 export function installPod(contents, plan, { folded, keepsGit, where }) {
   const tree = new PodTree(keepsGit ? { ...contents, dirs: [...contents.dirs, '.git'] } : contents, folded, where)
   const budget = { matches: 0 }

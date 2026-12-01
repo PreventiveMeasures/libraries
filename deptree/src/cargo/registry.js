@@ -1,5 +1,4 @@
-// The packages `cargo vendor` copies into vendor/: every one of the lockfile's but a path package, each
-// fetched from crates.io and unpacked as cargo unpacks it
+// The packages `cargo vendor` copies into vendor/: every one of the lockfile's but a path package
 
 import { parseVersion } from '@preventive/lockfile/rust-semver.js'
 import { getCrate } from '@preventive/upstream/cargo.js'
@@ -51,7 +50,6 @@ export function vendoredPackages(lock) {
   return crates
 }
 
-// A few at a time; what each holds, by its key.
 export async function fetchCrates(crates, comment) {
   const vendored = new Map()
   await eachConcurrently(crates, async (crate) => {

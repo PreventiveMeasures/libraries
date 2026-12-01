@@ -1,7 +1,3 @@
-// The node_modules tree pnpm 10, 11 or 12 installs from a frozen lockfile with --ignore-scripts, patched,
-// as pnpm patches before scripts. With `sizeEstimateOnly` or `lazy` its directories and links alone, the
-// one sized by version documents, the other unpacked as asked (lazy.js); `production` as --prod lays it out.
-
 import { packageKeyOf } from '@preventive/lockfile/pnpm.js'
 import { compareVersions } from '@preventive/upstream/semver.js'
 import { Vfs } from '@preventive/vfs'
@@ -32,8 +28,7 @@ import { checkUpToDate } from './uptodate.js'
 import { checkWorkspace } from './workspace.js'
 import { compose, parsedPatch, writeNode } from './write.js'
 
-// A project inside a node_modules would be inside the tree; on macOS, a
-// node_modules in any case is one.
+// On macOS, a node_modules in any case is one.
 function checkProjectsOutside(ids, folded) {
   for (const id of ids) {
     if (id.split('/').some((name) => name === 'node_modules' || (folded && fold(name) === 'node_modules'))) throw new DeptreeError('a project inside node_modules would be inside the tree', `importers[${quote(id)}]`)
@@ -70,8 +65,7 @@ function checkSource(node, installed) {
 
 const bytesOf = (files) => files.values().reduce((sum, file) => sum + file.data.length, 0)
 
-// By name@version, which the lockfile reader gives one resolution and manifest. With `sizeEstimateOnly`
-// a registry package's size alone, with `lazy` nothing of one; a directory is read whole either way.
+// By name@version, which the lockfile reader gives one resolution and manifest.
 async function fetchAll(nodes, project, host, fetching) {
   const packages = new Map([...nodes.values()].map(({ key, pkg }) => [packageKeyOf(key), pkg]))
   const fetched = new Map()

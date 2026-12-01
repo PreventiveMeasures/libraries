@@ -1,5 +1,4 @@
-// The project, the lockfile's directory, as a Vfs or anything with its
-// methods, by paths from `/`; it is only read, and only where a builder says.
+// The project, the lockfile's directory, by paths from `/`; it is only read, and only where a builder says.
 
 import { utf8toString } from '@exodus/bytes/utf8.js'
 import { DeptreeError, quote } from './error.js'
@@ -20,8 +19,7 @@ export function typeOf(project, path, follow = true) {
   }
 }
 
-// `bytes` as text, refused with `detail` where they are not UTF-8. A BOM is
-// kept, as in text handed in, for the reader to drop as pnpm does.
+// A BOM is kept, as in text handed in, for the reader to drop as pnpm does.
 export function decodeUtf8(bytes, detail, where) {
   try {
     return utf8toString(bytes)
@@ -43,19 +41,16 @@ export function readText(project, path, where) {
   return decodeUtf8(readBytes(project, path), `${quote(path.slice(1))} is not UTF-8`, where)
 }
 
-// The checks each manager's checkHost and inputsOf make alike.
 export function checkHostKeys(host, keys, wanted) {
   if (host === null || typeof host !== 'object') throw new TypeError(`host must be an object with ${wanted}`)
   for (const key of keys) if (typeof host[key] !== 'string' || host[key] === '') throw new TypeError(`host.${key} must be a non-empty string`)
 }
-// Whether host.node is given, a non-empty string. Left out, the Node is
-// unknown: every engines.node, and every range for Node, takes it.
+// Left out, the Node is unknown: every engines.node, and every range for Node, takes it.
 export function nodeGiven(node) {
   if (node === undefined) return false
   if (typeof node !== 'string' || node === '') throw new TypeError('host.node must be a non-empty string, or left out')
   return true
 }
-// `production`, false unless given true, as each manager's builder takes it.
 export function productionOf({ production = false }) {
   if (typeof production !== 'boolean') throw new TypeError('production must be a boolean, or left out')
   return production

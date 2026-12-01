@@ -26,8 +26,7 @@ const MAVEN_FACEBOOK = 'https://repo1.maven.org/maven2/com/facebook/'
 // A refusal of where a pod is downloaded from, for which `partial` leaves the pod to CocoaPods
 export class SourceRefusal extends DeptreeError {}
 
-// Git from a GitHub repository by a full commit, or :http (httpSourceOf), else a SourceRefusal: a tag, as
-// GitHub can move one; a prepare_command unless `prepares`, where the caller runs it; any other source
+// `prepares` where the caller runs the prepare_command
 export function sourceOf(podspec, where, prepares = false) {
   if (given(podspec.attributes.prepare_command) && !prepares) throw new SourceRefusal('a prepare_command, a script CocoaPods runs in the download, is not supported', where)
   const source = podspec.attributes.source
@@ -50,8 +49,7 @@ export function sourceOf(podspec, where, prepares = false) {
 }
 
 // An archive getPodArchive fetches, of the type RemoteFile takes it to be and so downloads as
-// `file.<type>`, flattened by :flatten as Ruby reads it or else as a tar is, held to its sha256. No hash, a
-// sha1 alone, or :headers, which curl would send, is refused.
+// `file.<type>`, flattened by :flatten as Ruby reads it or else as a tar is, held to its sha256.
 function httpSourceOf(source, where) {
   const other = Object.keys(source).find((key) => !HTTP_OPTIONS.has(key))
   if (other !== undefined) throw new SourceRefusal(`its source has :${other}, which cocoapods-downloader refuses of :http`, where)

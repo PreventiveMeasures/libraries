@@ -36,11 +36,9 @@ function checkCollisions(vfs) {
   if (clash !== undefined) throw new DeptreeError(`${quote(clash.names[0])} and ${quote(clash.names[1])} are one name on macOS`, quote(clash.path))
 }
 
-// A path within a directory: no segment of it empty, `.` or `..`.
 export const isInside = (path) => path !== '' && path.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..')
 
-// Whether `child` is `parent` or under it, both paths from one directory in
-// normal form, `.` being that one.
+// Both paths from one directory in normal form, `.` being that one.
 export const within = (parent, child) => child === parent || (parent === '.' ? child !== '..' && !child.startsWith('../') : child.startsWith(`${parent}/`))
 
 // What the lockfile reader refuses in a path: a backslash, a separator on
@@ -70,8 +68,6 @@ export function makeDirs(vfs, path, real = new Set()) {
   return `/${path}`
 }
 
-// A file: a path within the package's directory, in a directory found as
-// above, and no link at the path itself.
 export function checkWrite(vfs, root, path, real) {
   const at = `/${root}/${path}`
   if (!isInside(root) || !isInside(path)) throw new DeptreeError('is not a path within the package', quote(at.slice(1)))
@@ -84,8 +80,6 @@ export function checkWrite(vfs, root, path, real) {
   return at
 }
 
-// A link at `path`, a place within the tree under directories it spells,
-// to `target`, as given.
 export function writeLink(vfs, path, target) {
   if (!isInside(path)) throw new DeptreeError('is not a place within the tree', quote(path))
   if (path.includes('/')) makeDirs(vfs, dirname(path))
@@ -129,8 +123,7 @@ export function writeFiles(vfs, root, { dirs, files, links = new Map() }, stats,
   }
 }
 
-// `target` with `tree` in it, or `tree` where there is none, names one on macOS refused first. A clash
-// is refused by what is there; the tree's bytes are shared with `target`, not copied.
+// The tree's bytes are shared with `target`, not copied.
 export function mount(tree, target, folded, check = checkNoModules) {
   if (folded) checkCollisions(tree)
   if (target === undefined) return tree

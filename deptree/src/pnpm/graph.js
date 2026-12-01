@@ -1,6 +1,4 @@
-// The graph a pnpm install links, as @pnpm/deps.graph-builder builds
-// it from a frozen lockfile. A child left out of the install is left out of its
-// parent's children; a `link:` child is the directory it names.
+// The graph a pnpm install links, as @pnpm/deps.graph-builder builds it from a frozen lockfile.
 
 import { compareNames } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'

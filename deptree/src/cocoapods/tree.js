@@ -1,5 +1,3 @@
-// The pods `pod install` downloads into Pods/ from a Podfile.lock.
-
 import { utf8fromString } from '@exodus/bytes/utf8.js'
 import { parsePodfileLock } from '@preventive/lockfile/cocoapods.js'
 import { getPodArchive, getPodspec } from '@preventive/upstream/cocoapods.js'
@@ -29,8 +27,6 @@ const checkNoPods = checkNoDir('Pods', 'a Pods directory')
 
 const about = (name) => `pods[${quote(name)}]`
 
-// True for a root CocoaPods downloads into Pods/, from trunk or by :podspec (unless by CHECKOUT OPTIONS,
-// refused); false for one by :path, read where it is; any other refused
 function isDownloaded(root, folded) {
   const where = about(root.name)
   if (root.external?.type === 'path') return false
@@ -49,7 +45,6 @@ function refuse(detail, where) {
   throw new DeptreeError(detail, where)
 }
 
-// What `attempt` gives or comes to; with `partial` (`skipped`), undefined for a SourceRefusal, kept there
 function unlessSkipped(attempt, root, skipped) {
   const skip = (error) => {
     if (skipped === undefined || !(error instanceof SourceRefusal)) throw error
@@ -64,7 +59,6 @@ function unlessSkipped(attempt, root, skipped) {
   }
 }
 
-// The podspec of a pod by :podspec, held to the lockfile's checksum, its sha1
 async function localPodspec(root, podspecs, where) {
   const bytes = podspecs(root.name)
   if (bytes === undefined) throw new SourceRefusal(`its podspec, the JSON CocoaPods writes as Pods/Local Podspecs/${root.name}.podspec.json, is not given`, where)
@@ -73,8 +67,8 @@ async function localPodspec(root, podspecs, where) {
   return bytes
 }
 
-// Each root's podspec, source and plan, before any download, so a pod refused costs none; a pod skipped
-// for its source has no plan, its podspec held to the lockfile all the same
+// Before any download, so a pod refused costs none; a pod skipped for its source has no plan, its podspec
+// held to the lockfile all the same
 async function planAll(roots, { github, podspecs, platforms, prepare }, skipped) {
   const plans = new Map()
   await eachConcurrently(roots, async (root) => {
@@ -105,7 +99,6 @@ async function contentsOf({ root, source }, github) {
 
 const PREPARED = 'prepare must give the download back as it is after the command: its dirs, a Map of its files, each with data and a mode, and a Map of its links'
 
-// A copy of the download, with the pod's prepare_command run in it by the caller
 async function prepared(prepare, { root, command }, contents) {
   const copy = { dirs: new Set(contents.dirs), files: new Map(contents.files), links: new Map(contents.links) }
   const after = await prepare({ name: root.name, version: root.version, command, contents: copy })
@@ -116,8 +109,7 @@ async function prepared(prepare, { root, command }, contents) {
   return { dirs: new Set(after.dirs), files: after.files, links: after.links }
 }
 
-// What CocoaPods keeps of each pod's download, held only while its pods are installed; a prepare_command
-// runs in the copy before it is cleaned
+// A download is held only while its pods are installed; a prepare_command runs in a copy before it is cleaned
 async function installAll(plans, github, { prepare, ...options }) {
   const byDownload = Map.groupBy(plans.values(), downloadOf)
   const installed = new Map()

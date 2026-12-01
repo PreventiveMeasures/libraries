@@ -28,8 +28,6 @@ function childrenOf(nodes) {
   return children
 }
 
-// The link an edge to `target` is met by, the first of its name up the tree,
-// held to lead where the lockfile reader found it to.
 function linkOf(from, name, target, { nodes, children, links }) {
   for (let location = from.location; location !== undefined; location = nodes.get(location).parent) {
     const node = children.get(childKey(location, name))

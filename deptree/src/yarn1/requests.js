@@ -31,7 +31,6 @@ export function workspacesOf(manifests) {
   return workspaces
 }
 
-// The virtual manifest yarn makes of the root and the workspaces.
 export function aggregatorOf(root, workspaces) {
   const dependencies = { ...root.dependencies }
   for (const workspace of workspaces.values()) dependencies[workspace.name] = workspace.version

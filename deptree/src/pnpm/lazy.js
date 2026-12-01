@@ -1,6 +1,3 @@
-// A lazy tree's unpack (../lazy.js), for pnpm: each package written as the
-// full tree writes it once asked for, and only then fetched.
-
 import { packageKeyOf } from '@preventive/lockfile/pnpm.js'
 import { Vfs } from '@preventive/vfs'
 import { eachConcurrently, limited } from '../concurrent.js'
@@ -31,9 +28,8 @@ function bound(node, major, builds) {
   })
 }
 
-// What an unpacked package's files were, read back from the tree, which holds
-// one neither patched nor bound as it came: but what the directories of the
-// others among `dirs` hold within its own.
+// Read back from the tree, which holds a package neither patched nor bound as it came, less what the
+// directories of the others among `dirs` hold within its own.
 function filesIn(vfs, dir, dirs) {
   const files = new Map()
   for (const { path, type } of vfs.walk(`/${dir}`)) {
@@ -47,9 +43,8 @@ function filesIn(vfs, dir, dirs) {
   return files
 }
 
-// Each registry package fetched once for all its snapshots, a few at a time, each snapshot written as the full
-// tree writes it. Only a `bound` one waits on the others' bins: the first fetches those `reads()` names, or all,
-// and reads the fixes by `fixes`, a package not at hand read as binless. `early.nodes` are fetched first.
+// Only a `bound` package waits on the others' bins: the first fetches those `reads()` names, or all, and reads
+// the fixes by `fixes`, a package not at hand read as binless. `early.nodes` are fetched first.
 export async function lazyUnpacker({ vfs, byDir, stats, fixes, reads, builds, early, checks, patched, composing, entryOf, fetching, folded }) {
   const { major } = composing
   const limit = limited()
@@ -86,7 +81,6 @@ export async function lazyUnpacker({ vfs, byDir, stats, fixes, reads, builds, ea
     checkFetched(node, got, checks)
     Object.assign(node, { files: got.files, manifest: got.manifest, about: got.about ?? NO_ABOUT })
   }
-  // The fixes, with the packages not at hand read as having no bins.
   const readFixes = () => {
     const stubs = [...byDir.values()].filter((node) => node.files === undefined)
     const manifests = stubs.map((node) => node.manifest)

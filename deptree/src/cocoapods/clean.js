@@ -108,7 +108,6 @@ function usedFiles(list, values, licenseFile) {
   ].filter((path) => path !== undefined)
 }
 
-// The index of the first of `sorted` at or after `text`.
 function firstFrom(sorted, text) {
   let low = 0
   let high = sorted.length

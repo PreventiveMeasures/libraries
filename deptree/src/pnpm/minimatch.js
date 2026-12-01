@@ -128,8 +128,6 @@ export function readPart(text, ten = false) {
 const hit = (part, name) => (typeof part === 'string' ? name === part : part.test(name))
 const traversal = (name) => name === '.' || name === '..'
 
-// How a match ends where file, as long as `end`, or pattern runs out at
-// `fi` and `pi`.
 function ended(file, pattern, fi, pi, partial, end = file.length) {
   if (fi === end) return pi === pattern.length || partial
   return pi === pattern.length && fi === end - 1 && file[fi] === ''

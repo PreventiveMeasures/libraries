@@ -1,6 +1,3 @@
-// The tree `yarn install --frozen-lockfile --ignore-scripts` makes in a directory with no node_modules,
-// with `production` --production too: no .bin, .yarn-integrity or anything a script builds
-
 import { parseYarn1Lockfile } from '@preventive/lockfile/yarn1.js'
 import { Vfs } from '@preventive/vfs'
 import { compareNames, dirname, relative } from '@preventive/vfs/path.js'
@@ -60,7 +57,6 @@ function readDirectories(order, project, fetched) {
   return read.size
 }
 
-// Under the aggregator, a package goes in its workspace's node_modules.
 function locationOf(names, workspaces) {
   if (names[0] === AGGREGATOR) return `${workspaces.get(names[1]).dir}/node_modules/${names.slice(2).join('/node_modules/')}`
   return `node_modules/${names.join('/node_modules/')}`
@@ -134,7 +130,6 @@ function layout({ resolved, manifestOf, asked, workspaces }) {
   return { placed: placed.sort((a, b) => a.loc.localeCompare(b.loc)), hoister }
 }
 
-// Where `path` really is, through each link in `links`, in the order made.
 function realOf(links, path) {
   for (const [link, target] of links) if (path === link || path.startsWith(`${link}/`)) path = target + path.slice(link.length)
   return path
@@ -178,7 +173,6 @@ function writeTree(placed, fetched) {
   return { vfs, links, locations, copies, ...counted }
 }
 
-// What a version document says, but what it does not.
 const said = (about) => Object.fromEntries(Object.entries(about).filter(([, value]) => value !== undefined))
 
 function listInstalled(copies, fetched, asked, hoister) {

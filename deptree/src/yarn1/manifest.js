@@ -44,8 +44,7 @@ export function globsOf({ workspaces }) {
   return (Array.isArray(workspaces) ? workspaces : workspaces?.packages ?? []).map((glob) => String(glob).replace(/^(?:\.\/)+|\/+$/gu, ''))
 }
 
-// What normalize-manifest fails on in the root's name and version, which
-// the lockfile reader does not read; and what of the root is not followed.
+// What normalize-manifest fails on in the root's name and version, which the lockfile reader does not read.
 const NAME = /[/@\s+%:]/u
 const validName = (name) => !NAME.test(name) && encodeURIComponent(name) === name
 export function checkRoot(root) {

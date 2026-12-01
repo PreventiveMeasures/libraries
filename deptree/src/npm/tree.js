@@ -1,7 +1,3 @@
-// The tree `npm ci --ignore-scripts` makes, but node_modules/.bin and .package-lock.json, with `production`
-// as --omit=dev leaves it. `sizeEstimateOnly` and `lazy` lay out its directories and links alone, the
-// first sizing each package by its version document, the second unpacking each when asked.
-
 import { parseNpmLockfile } from '@preventive/lockfile/npm.js'
 import { Vfs } from '@preventive/vfs'
 import { dirname, relative } from '@preventive/vfs/path.js'
@@ -51,8 +47,7 @@ function checkSpecs(lockfile, host) {
   }
 }
 
-// Each tarball, with the packages it is, as it is fetched once for all of
-// them. Every URL is checked before any is fetched.
+// Every URL is checked before any is fetched.
 function tarballsOf(nodes) {
   const tarballs = new Map()
   for (const node of nodes) {
@@ -64,7 +59,6 @@ function tarballsOf(nodes) {
   return tarballs
 }
 
-// With `sizeEstimateOnly`, a package's size alone, with no files.
 async function fetchAll(tarballs, host, fetching) {
   const fetched = new Map()
   const fetch = (tarball, where) => (fetching.sizeEstimateOnly ? fetchSize(tarball.name, tarball.version, tarball.integrity, where, fetching) : fetchNpmPackage(tarball, where, host.ratio ? checkRatio : undefined, fetching))
@@ -90,11 +84,8 @@ function residueOf(nodes, left) {
   return dirs
 }
 
-// A package's files with those `fixed` by linking its bins in their place.
 const withFixed = (files, fixed) => (fixed === undefined || fixed.size === 0 ? files : new Map([...files].map(([path, file]) => [path, fixed.get(path) ?? file])))
 
-// With `sizeEstimateOnly`, each package's directory alone is made, and its
-// size counted; with `lazy`, its directory alone.
 function writeTree({ lockfile, kept, fetched, changed, residue, sizeEstimateOnly, lazy }) {
   const vfs = new Vfs()
   const stats = { files: 0, bytes: 0, links: 0 }
@@ -117,9 +108,7 @@ function writeTree({ lockfile, kept, fetched, changed, residue, sizeEstimateOnly
   return { vfs, stats }
 }
 
-// A lazy tree's unpack (../lazy.js): each tarball fetched once for its packages, a few at a time, held to
-// what the full tree holds it to, and let go once each is written as the full tree writes it, with the
-// bins it links fixed, which the lockfile alone tells
+// The bins each package links the lockfile alone tells, so none waits on another's files
 function lazyUnpacker({ vfs, kept, tarballOf, settings, host, fetching, stats, folded, entryOf }) {
   const limit = limited()
   const claimed = settings.binLinks ? claimedBins(kept) : new Map()

@@ -1,5 +1,4 @@
-// What buildCargoTree takes, as text or read from the project's root; texts given are laid out as the
-// project they stand for, so both are read one way
+// Texts given are laid out as the project they stand for, so both are read one way
 
 import { Vfs } from '@preventive/vfs'
 import { DeptreeError, quote } from '../error.js'
@@ -17,8 +16,7 @@ export function checkHost(host) {
   return { cargo: host.cargo, os: host.os, comment: Number(minor) >= 97 }
 }
 
-// A file cargo reads, or undefined where there is none: a link at or on the way to it is refused, so
-// nothing is read from outside the project's view
+// A link at or on the way to the file is refused, so nothing is read from outside the project's view
 export function readUnlinked(project, file, what) {
   const segments = file.split('/')
   for (let i = 1; i <= segments.length; i++) {
@@ -41,7 +39,6 @@ function readConfig(project) {
 
 const MANIFESTS = 'manifests must map each directory, "." for the root, to the text of its Cargo.toml'
 
-// `.` or a path below the root, as a Cargo.toml's directory is named.
 function given(manifests) {
   if (manifests === null || typeof manifests !== 'object') throw new TypeError(MANIFESTS)
   const vfs = new Vfs()

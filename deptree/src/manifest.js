@@ -1,5 +1,3 @@
-// A package.json as pnpm, yarn 1 and npm read one, a byte order mark dropped.
-
 import { DeptreeError, quote } from './error.js'
 import { isInside } from './mount.js'
 
@@ -19,9 +17,8 @@ export function checkNesting(value, where) {
   return value
 }
 
-// What a package.json's mapping has under `key` of its own. JSON.parse makes
-// plain objects, which have `constructor` and `toString` from
-// Object.prototype under names a package may have.
+// JSON.parse makes plain objects, which have `constructor` and `toString` from Object.prototype under
+// names a package may have.
 export const own = (map, key) => (map != null && Object.hasOwn(map, key) ? map[key] : undefined)
 
 export const isMapping = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -38,8 +35,6 @@ export function readManifest(text, where) {
   return checkNesting(manifest, where)
 }
 
-// The package.json texts by directory, in a Map or a Record: the project's at `.`, and its workspaces',
-// each in a directory under it
 export function readManifests(texts) {
   const read = new Map()
   for (const [dir, text] of texts instanceof Map ? texts : Object.entries(texts)) {

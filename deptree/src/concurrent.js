@@ -6,9 +6,8 @@ import { refusalOf } from './error.js'
 // warm one on the main thread, which more at once does not speed.
 const CONCURRENCY = 16
 
-// A few at a time, so a large lockfile does not start every request at once.
-// The first failure is thrown once every started job has ended, so that none
-// goes on fetching or writing a cache after the call returns.
+// The first failure is thrown once every started job has ended, so that none goes on fetching or writing
+// a cache after the call returns.
 export async function eachConcurrently(items, job, whereOf) {
   const queue = new Queue(CONCURRENCY)
   let failure
@@ -25,8 +24,7 @@ export async function eachConcurrently(items, job, whereOf) {
   if (failure !== undefined) throw failure.error
 }
 
-// A job a few at a time across calls, as eachConcurrently runs them within
-// one: what a lazy tree fetches as each package is asked for.
+// One queue across calls, for what a lazy tree fetches as each package is asked for.
 export function limited() {
   const queue = new Queue(CONCURRENCY)
   return async (job) => {
@@ -39,8 +37,6 @@ export function limited() {
   }
 }
 
-// Each of `values` awaited at once, the first failure by position thrown once
-// all have ended, as eachConcurrently throws one.
 export async function settled(values) {
   const results = await Promise.allSettled(values)
   const failed = results.find(({ status }) => status === 'rejected')

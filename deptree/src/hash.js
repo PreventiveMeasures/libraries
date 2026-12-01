@@ -5,8 +5,7 @@ import { DeptreeError } from './error.js'
 
 const digest = async (algorithm, bytes) => new Uint8Array(await crypto.subtle.digest(algorithm, bytes))
 
-// Only well-formed text is hashed: a lone surrogate written as U+FFFD would
-// hash two different strings the same.
+// A lone surrogate written as U+FFFD would hash two different strings the same.
 function utf8(text, where) {
   if (typeof text !== 'string' || !text.isWellFormed()) throw new DeptreeError('expected well-formed text to hash', where)
   return utf8fromString(text)

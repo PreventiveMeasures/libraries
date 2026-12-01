@@ -33,7 +33,6 @@ export function parseSelector(selector, where) {
   return parsed.length === 1 ? { target: parsed[0] } : { parent: parsed[0], target: parsed[1] }
 }
 
-// A layer's overrides with each `$name` replaced from the root package.json.
 export function replaceReferences(overrides, manifest, where) {
   const deps = { ...manifest.devDependencies, ...manifest.dependencies, ...manifest.optionalDependencies }
   const replaced = Object.create(null)

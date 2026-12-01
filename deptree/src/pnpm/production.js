@@ -19,9 +19,8 @@ function ruleOf(pnpm, major) {
 const edgesOf = (deps) => Object.values(deps).filter((target) => !target.startsWith('link:'))
 const prodEdgesOf = ({ dependencies, optionalDependencies }) => edgesOf({ ...dependencies, ...optionalDependencies })
 
-// The groups that end a key, each without its parentheses, the patch hash's
-// first where the key has one; a key the lockfile reader takes has them
-// balanced.
+// The patch hash's group is first where the key has one; a key the lockfile reader takes has its
+// parentheses balanced.
 function groupsOf(key) {
   const groups = []
   let open = 0
@@ -51,8 +50,7 @@ function boundOf(key) {
   return new Set(peers.filter((peer) => peer.indexOf('@', 1) !== -1).map(withoutPeers))
 }
 
-// Each snapshot's edges to its optional peers, `bound` holding them to the
-// peers its key binds.
+// `bound` holds a snapshot's edges to its optional peers to the peers its key binds.
 function optionalPeerEdges(packages, bound) {
   const entries = []
   for (const [parent, pkg] of Object.entries(packages)) {
@@ -100,7 +98,6 @@ export function unwalkedEdges(lockfile, { pnpm, major, resolvePeersFromWorkspace
   return rule === undefined || rule.refused ? new Map() : satisfactionEdges(lockfile, rule, resolvePeersFromWorkspaceRoot)
 }
 
-// Each snapshot `edges` names, without those of its edges `drop` takes.
 function without(packages, edges, drop) {
   const kept = { ...packages }
   for (const [parent, aliases] of edges) {
@@ -114,8 +111,6 @@ function without(packages, edges, drop) {
 
 const same = (a, b) => a.size === b.size && [...a].every((key) => b.has(key))
 
-// The edge to name in refusing: one to a snapshot `fixed` leaves out, else
-// one of a snapshot walking them all reaches.
 function refusalOf(edges, all, fixed, packages) {
   const listed = [...edges].flatMap(([parent, aliases]) => [...aliases].map((alias) => ({ parent, alias, target: packages[parent].dependencies[alias] ?? packages[parent].optionalDependencies[alias] })))
   const reached = listed.filter((edge) => all.picked.has(edge.parent))

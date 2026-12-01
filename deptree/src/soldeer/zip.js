@@ -14,8 +14,6 @@ const [NTFS, TIMESTAMP, UNICODE_COMMENT, AES] = [0x000a, 0x5455, 0x6375, 0x9901]
 
 const ones = (byte) => [...byte.toString(2)].filter((bit) => bit === '1').length
 
-// Why the zip crate would fail on an entry's extra fields, or undefined; an
-// AES or a Unicode comment field is refused here.
 function extraRefusal(extra) {
   for (const { id, data } of extra) {
     const view = new DataView(data.buffer, data.byteOffset, data.byteLength)

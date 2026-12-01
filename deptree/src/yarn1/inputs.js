@@ -1,5 +1,3 @@
-// What buildYarn1Tree takes, as text or read from the project as yarn does.
-
 import { valid } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
 import { readManifest, readManifests } from '../manifest.js'

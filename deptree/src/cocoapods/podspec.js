@@ -38,7 +38,6 @@ function readJson(bytes, where) {
   return json
 }
 
-// A spec and those inside it, each named in full, `Root/Sub`; `at` is where it is, for a refusal
 function specOf(hash, parent, at, where) {
   const name = hash.name
   if (!isText(name) || name === '' || name.includes('/')) throw new DeptreeError(`${at}name is not a spec's name`, where)
@@ -108,7 +107,6 @@ function patternsOf(value, what, where) {
   return list
 }
 
-// The raw value of `key` on `platform`, its own and the platform's.
 function rawValues(spec, key, platform, where) {
   return [spec.attributes[key], platformHash(spec, platform, where)?.[key]]
 }

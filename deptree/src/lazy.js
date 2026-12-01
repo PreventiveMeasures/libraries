@@ -1,12 +1,9 @@
-// What a lazy tree (pnpm's and npm's) shares: its unpack, which writes each
-// package asked for once, into the tree as laid out, as the full tree has it.
-
 import { settled } from './concurrent.js'
 import { quote } from './error.js'
 import { mount } from './mount.js'
 
-// `unpackOne` writes the package at a path, as `installed` lists it. One asked for again, or while it is
-// unpacked, is unpacked once; one refused is refused again, as nothing of it was written.
+// `unpackOne` writes the package at a path, as `installed` lists it. One refused is refused again, as
+// nothing of it was written.
 export function unpacker(byPath, unpackOne) {
   const unpacking = new Map()
   return async function unpack(paths) {
@@ -20,7 +17,6 @@ export function unpacker(byPath, unpackOne) {
   }
 }
 
-// `tree`, a new Vfs holding one package's files at its place alone, merged
-// into `vfs`, where its directory is and is empty: judged whole first, two
-// names that are one on macOS among them, so a refusal writes none of it.
+// `tree` holds one package's files at its place alone, whose directory in `vfs` is there and empty; a
+// refusal, two names that are one on macOS among them, writes none of it.
 export const writeInto = (vfs, tree, folded) => mount(tree, vfs, folded, () => {})

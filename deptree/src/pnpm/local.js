@@ -1,7 +1,3 @@
-// Directories outside node_modules the tree links to or installs, read from the
-// project given. Each must hold a package.json, whose bins take their names as
-// pnpm links them.
-
 import { compareVersions, satisfies, valid, validRange } from '@preventive/upstream/semver.js'
 import { DeptreeError, difference, quote } from '../error.js'
 import { readManifest } from '../manifest.js'
@@ -18,7 +14,6 @@ export function manifestAt(project, dir, where) {
   return readManifest(text, where)
 }
 
-// The directories `file:` overrides have pnpm install.
 export function checkLocalOverrides(overrides, project) {
   const installed = new Set()
   for (const { selector, local } of overrides) {

@@ -131,7 +131,6 @@ class Resolver {
     return this.rules.find((rule) => rule.name === name && matchesGlob(rule.glob, path))
   }
 
-  // The package a request of `name` and `range` finds resolved already.
   resolvedOf(name, range, info) {
     return info.kind === 'directory' ? this.copyOf(name, info.dir) : this.exactMatch(name, validRange(range) ? info.version : range)
   }

@@ -1,5 +1,3 @@
-// The vendor directory `cargo vendor` makes from a Cargo.lock.
-
 import { linkCargo, parseCargoConfig, parseCargoLock, parseCargoManifest, readCargoVendor } from '@preventive/lockfile/cargo.js'
 import { parseToml } from '@preventive/lockfile/toml.js'
 import { Vfs } from '@preventive/vfs'
@@ -22,8 +20,6 @@ function configOf({ text, file }) {
   return { patch: parseAs(file, () => parseCargoConfig([text])).patch, file }
 }
 
-// Each path package by its lockfile key, `name version`: every one of the lockfile's has to be one cargo
-// reads, and every member there
 function pathKeys(lock, packages) {
   const keys = new Map()
   const dirs = new Map()
@@ -53,7 +49,6 @@ function checkPaths(graph, packages, keys) {
   }
 }
 
-// `links` are the repository and homepage the packed Cargo.toml's [package] (or [project]) gives, or undefined
 function manifestOf(crate, vendored) {
   const where = `${about(crate.key)}: Cargo.toml`
   const file = vendored.files.get('Cargo.toml')
@@ -65,8 +60,6 @@ function manifestOf(crate, vendored) {
   return { text, manifest, links: { repository: own(pkg, 'repository'), homepage: own(pkg, 'homepage') } }
 }
 
-// The lockfile laid over every manifest by linkCargo, then the copies read back as cargo's directory
-// source reads them; gives back each crate's links, by its key
 function checkLock(lock, inputs, crates, vendored) {
   const { keys } = inputs
   const manifests = Object.create(null)

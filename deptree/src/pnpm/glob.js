@@ -4,8 +4,7 @@
 
 import { GLOBSTAR, OBJECT_5, checkGlob, checkLength, checkParts, readPart } from './minimatch.js'
 
-// npm-packlist globs `[object Object]` for a `browser` or `main` that is an
-// object.
+// npm-packlist globs `[object Object]` for a `browser` or `main` that is an object.
 function globParts(pattern, where) {
   if (pattern === '[object Object]') return [OBJECT_5]
   checkLength(pattern, where)

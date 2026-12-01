@@ -7,7 +7,6 @@ import { checkGlob, checkLength } from './minimatch.js'
 // What Rust's trim_end takes off: White_Space.
 const TRAILING = /[\t-\r \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+$/u
 
-// A path as its UTF-8 bytes, as globset matches it.
 export const bytesOf = (path) => utf8fromStringLoose(path)
 
 const SLASH = 0x2F
@@ -98,7 +97,6 @@ function automatonOf(tokens) {
   }
 }
 
-// The glob of one line, or undefined for a blank one or a comment.
 export function gitignoreGlob(line, where) {
   if (line.startsWith('#')) return undefined
   let text = line.replace(TRAILING, '')
@@ -117,15 +115,12 @@ export function gitignoreGlob(line, where) {
   return { whitelist, onlyDir, matches: automatonOf(tokensOf(actual)) }
 }
 
-// The last glob to match `path`, an only-dir one only a directory: whether
-// it ignores or whitelists, or undefined where none does.
 export function matched(globs, path, isDir) {
   const bytes = bytesOf(path)
   const found = globs.findLast((glob) => (!glob.onlyDir || isDir) && glob.matches(bytes))
   return found === undefined ? undefined : found.whitelist ? 'whitelist' : 'ignore'
 }
 
-// That of `path`, or else of the nearest directory above it to match.
 export function matchedOrParents(globs, path, isDir) {
   const parts = path.split('/')
   for (let i = parts.length; i >= 0; i--) {

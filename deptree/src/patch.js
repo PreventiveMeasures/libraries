@@ -196,7 +196,6 @@ function checkFree(files, { change, path, where }) {
   if (other !== undefined) throw new DeptreeError(`${change === 'create' ? 'creates' : 'renames'} a file to a path that a file system blind to case and Unicode normalization, as macOS's, takes for ${quote(other)}, which is not supported`, where)
 }
 
-// A created file has the patch's mode, and a changed one its own unless the patch changes that.
 function modeAfter(current, { mode, oldMode, where }) {
   if (oldMode === undefined) return mode ?? current.mode
   if (current.mode !== oldMode) throw new DeptreeError(`changes the mode of a file from ${oldMode.toString(8)}, which is not its mode`, where)

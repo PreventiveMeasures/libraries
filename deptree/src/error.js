@@ -1,5 +1,3 @@
-// `where` is what is refused, such as `pnpm-workspace.yaml: nodeLinker`, or
-// undefined for the call as a whole; the message leads with it.
 export class DeptreeError extends Error {
   constructor(detail, where, options) {
     super(where === undefined ? detail : `${where}: ${detail}`, options)

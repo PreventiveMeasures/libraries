@@ -14,7 +14,7 @@ import { own } from '../manifest.js'
 const unpackLimit = (bytes) => Math.max(512 * 1024 * 1024, bytes.length * 20)
 const [FTEXT, FEXTRA, FNAME, FCOMMENT] = [0x01, 0x04, 0x08, 0x10]
 
-// Where the deflate data starts; a header CRC or a reserved flag, which a reader may take or not, is refused
+// A header CRC or a reserved flag, which a reader may take or not, is refused
 function deflateStart(bytes, where) {
   if (bytes.length < 18 || bytes[0] !== 0x1f || bytes[1] !== 0x8b || bytes[2] !== 0x08) throw new DeptreeError('the .crate is not gzipped', where)
   const flags = bytes[3]
@@ -99,7 +99,6 @@ function vendorEntries(entries, prefix, where) {
     if (last === '.cargo-ok') continue
     if (segments.length === 0 && entry.type !== 'directory') throw new DeptreeError('the package\'s directory is not a directory', here)
     if (segments[0] === '.cargo-checksum.json') throw new DeptreeError('a .cargo-checksum.json of its own, which cargo vendor lists and then writes over, so that cargo cannot build from it', here)
-    // Each directory it is written into, the package's first.
     let dir = ''
     for (let i = 0; i < segments.length; i++) {
       if (given.has(dir)) given.get(dir).after = true
@@ -146,8 +145,7 @@ function vcsCommitOf(file) {
   }
 }
 
-// What vendor/<directory> holds, .cargo-checksum.json among it. getCrate has held the .crate to its
-// checksum; it is held to it again where it is unpacked.
+// getCrate has held the .crate to its checksum; it is held to it again where it is unpacked.
 export async function vendorCrate(bytes, { name, version, checksum }, comment, where) {
   if (await bytesSha256Hex(bytes) !== checksum) throw new DeptreeError(`its .crate's sha256 is not ${checksum}`, where)
   const { root, dirs, files } = vendorEntries(entriesOf(await gunzip(bytes, where), where), `${name}-${version}`, where)

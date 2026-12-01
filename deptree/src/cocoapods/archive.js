@@ -22,7 +22,6 @@ const OTHERS = [
 const SPECIAL = 0o7000
 const UMASK = 0o022
 
-// The names at the archive's root, a directory's that only paths under it name among them
 const topsOf = ({ dirs, files, links }) => new Set([...dirs, ...files.keys(), ...links.keys()].map((path) => path.split('/')[0]))
 
 const gitRefusal = (at) => new DeptreeError('a path with a .git in it, which CocoaPods 1.16 leaves out of its cache and those before keep', at)

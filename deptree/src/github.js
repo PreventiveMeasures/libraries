@@ -1,6 +1,5 @@
-// A git dependency that a package manager clones, `git clone` and then a
-// checkout of one commit, from GitHub's tarball of that commit's tree
-// instead: the files a checkout writes, without the .git it clones.
+// A git dependency a package manager clones and checks out at one commit, from GitHub's tarball of that
+// commit's tree instead: the files a checkout writes, without the .git.
 
 import { decompress } from '@preventive/archive/compression.js'
 import { ArchiveError, unpack } from '@preventive/archive/tar.js'

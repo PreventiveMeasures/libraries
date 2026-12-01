@@ -13,7 +13,6 @@ const at = (dir) => (dir === '.' ? '/' : `/${dir}`)
 // A path's components as Rust's Path has them past a root: no empty or `.`.
 export const parts = (path) => path.split('/').filter((segment) => segment !== '' && segment !== '.')
 
-// Each entry of the three lists, before anything is read by it.
 export function checkLists(workspace) {
   for (const key of ['members', 'exclude', 'defaultMembers']) {
     for (const [index, entry] of (workspace[key] ?? []).entries()) {

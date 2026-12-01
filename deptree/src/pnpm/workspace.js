@@ -105,7 +105,6 @@ export function checkWorkspace(ids, packages, major = 10) {
   }
 }
 
-// The importer keys @preventive/lockfile takes for a project.
 export function checkProjectId(id, where) {
   if (!isInside(id) || UNSAFE.test(id) || /^[A-Za-z]:/u.test(id)) {
     throw new DeptreeError('expected a directory under the lockfile\'s, by its path from there in normal form, as a lockfile can key an importer', where)

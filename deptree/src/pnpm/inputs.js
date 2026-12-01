@@ -1,6 +1,3 @@
-// The host and the files an install reads, checked, as given or read from the
-// project as pnpm reads them from disk.
-
 import { LockfileError, YamlError, parsePnpmLockfile } from '@preventive/lockfile/pnpm.js'
 import { parseYaml } from '@preventive/lockfile/yaml.js'
 import { valid } from '@preventive/upstream/semver.js'
@@ -24,7 +21,6 @@ function readWorkspaceText(project) {
 
 const readManifestTexts = (project, ids) => new Map(ids.map((id) => [id, readText(project, id === '.' ? '/package.json' : `/${id}/package.json`, `manifests[${quote(id)}]`)]))
 
-// By path from the lockfile's directory; one that is not there is left out.
 function readPatches(project, configured) {
   const texts = new Map()
   for (const [selector, spec] of Object.entries(configured ?? {})) {
@@ -102,8 +98,6 @@ function packagesOf(workspace) {
   return workspace?.packages === undefined ? undefined : readers.globs(workspace.packages, 'pnpm-workspace.yaml: packages')
 }
 
-// The pnpm that installs and the workspace it reads, from disk, with the root
-// package.json read at most once.
 function readInstalls(project, pnpm) {
   let read
   const root = () => (read ??= readRoot(project))
@@ -113,7 +107,6 @@ function readInstalls(project, pnpm) {
   return { ...installs, workspace, packages: packagesOf(workspace) }
 }
 
-// The directories of the projects whose package.json buildPnpmTree takes.
 export function findPnpmProjects(options) {
   const { project, host } = options ?? {}
   checkProject(project)

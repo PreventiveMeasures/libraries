@@ -42,7 +42,6 @@ export function walk(start, extra, visit, step) {
   depthFirst(enter(start, extra), (value) => enter(...value))
 }
 
-// What `starts` reach through `next`, but where `skip` says.
 export function reachable(starts, next, skip = () => false) {
   const reached = new Set()
   const pending = [...starts]
@@ -55,7 +54,6 @@ export function reachable(starts, next, skip = () => false) {
   return reached
 }
 
-// A node's dependencies but its peers.
 export function* regularDependencies(node) {
   for (const dep of node.dependencies.values()) if (!node.peerNames.has(dep.name)) yield dep
 }

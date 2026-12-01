@@ -95,7 +95,6 @@ export function skippedOf(nodes, host, settings, omitted = new Set()) {
   return withBeneath(nodes, skipped)
 }
 
-// `set`, and what is in the node_modules of each of its nodes.
 function withBeneath(nodes, set) {
   const under = (node) => node.parent !== undefined && (set.has(nodes.get(node.parent)) || under(nodes.get(node.parent)))
   return new Set(nodes.values().filter((node) => set.has(node) || under(node)))

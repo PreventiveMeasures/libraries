@@ -1,5 +1,3 @@
-// The dependencies folder `soldeer install` makes from a soldeer.lock.
-
 import { utf8fromStringLoose } from '@exodus/bytes/utf8.js'
 import { parseSoldeerLockfile } from '@preventive/lockfile/soldeer.js'
 import { getZip } from '@preventive/upstream/soldeer.js'

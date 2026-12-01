@@ -1,6 +1,3 @@
-// A pod's directory as CocoaPods finds it on disk: what is there, what a path comes to through links, and
-// what FileUtils.rm_rf leaves
-
 import { utf8fromStringLoose } from '@exodus/bytes/utf8.js'
 import { DeptreeError, quote } from '../error.js'
 import { fold } from '../mount.js'
@@ -31,7 +28,6 @@ export class PodTree {
     for (const dir of dirs) add(dir, { type: 'directory' })
     for (const [path, { data, mode }] of files) add(path, { type: 'file', data, mode })
     for (const [path, target] of links) add(path, { type: 'symlink', target })
-    // Each path by its key, as a lookup finds it.
     this.byKey = new Map()
     for (const [path, node] of this.nodes) {
       this.check(path, node.target)
@@ -41,7 +37,6 @@ export class PodTree {
     }
   }
 
-  // A path or name too long, which CocoaPods fails on, or with a letter one release cases otherwise
   check(path, target) {
     const bytes = utf8fromStringLoose(path).length
     if (bytes >= this.limits.path || path.split('/').some((name) => utf8fromStringLoose(name).length > this.limits.name)) {
@@ -56,10 +51,8 @@ export class PodTree {
     return [...this.nodes.keys()]
   }
 
-  // The node `path` comes to, links followed, or undefined for none; a link out of the pod's directory reads
-  // whatever the machine has there, and is refused
+  // A link out of the pod's directory reads whatever the machine has there, and is refused
   resolve(path) {
-    // The names still to follow, the next one last.
     const pending = path.split('/').toReversed()
     let at = ''
     let followed = 0
@@ -96,7 +89,7 @@ export class PodTree {
     return this.resolve(path) !== undefined
   }
 
-  // FileUtils.rm_rf of each of `removed`, with all under it
+  // FileUtils.rm_rf of each of `removed`
   removeAll(removed) {
     for (const path of this.paths) {
       let at = path
@@ -107,7 +100,6 @@ export class PodTree {
     }
   }
 
-  // The tree as writeFiles writes it.
   contents() {
     const dirs = []
     const files = new Map()

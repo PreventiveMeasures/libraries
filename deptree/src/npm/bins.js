@@ -24,8 +24,6 @@ function modulesOf(location) {
   return basename(parent) === 'node_modules' ? parent : dirname(parent)
 }
 
-// The paths of the bins each package links, by its location, of the lockfile
-// alone: those it claims a name for in its node_modules' .bin first.
 export function claimedBins(nodes) {
   const seen = new Set()
   const claimed = new Map()
@@ -40,8 +38,6 @@ export function claimedBins(nodes) {
   return claimed
 }
 
-// What linking `paths`, as claimedBins gives them, changes of the files of
-// the package at `location`.
 export function fixClaimed(location, paths, { files, dirs }) {
   const where = `packages[${quote(location)}].bin`
   const changed = new Map()
@@ -59,7 +55,6 @@ export function fixClaimed(location, paths, { files, dirs }) {
   return changed
 }
 
-// The files linking changes, by each package's location.
 export function fixBins(nodes, fetched) {
   const byLocation = new Map(nodes.map((node) => [node.location, node]))
   const changed = new Map()

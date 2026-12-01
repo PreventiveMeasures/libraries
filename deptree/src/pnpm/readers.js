@@ -10,7 +10,6 @@ const IMPORT_METHODS = new Set(['auto', 'hardlink', 'copy', 'clone', 'clone-or-c
 
 const show = (value) => (typeof value === 'string' ? quote(value) : Array.isArray(value) ? 'a list' : value === null ? 'null' : typeof value === 'object' ? 'a mapping' : String(value))
 
-// `read` where `ok`, or else `value` refused as not `what`.
 function checked(ok, value, what, where, read = value) {
   if (ok) return read
   throw new DeptreeError(`expected ${what}, found ${show(value)}`, where)

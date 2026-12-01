@@ -1,5 +1,4 @@
-// The root's devEngines, as npm-install-checks' checkDevEngines reads them
-// before an install. The os version npm takes from the kernel is unknown.
+// The root's devEngines, as npm-install-checks' checkDevEngines reads them before an install.
 
 import { satisfies, validRange } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
@@ -38,7 +37,6 @@ export function checkDevEngines(devEngines, host, at) {
     libc: { name: host.libc },
     os: { name: host.os },
     packageManager: { name: 'npm', version: host.npm },
-    // A Node unknown takes every version asked for.
     runtime: host.node === undefined ? { name: 'node', anyVersion: true } : { name: 'node', version: `v${host.node}` },
   }
   for (const [engine, wanted] of Object.entries(devEngines)) {

@@ -49,7 +49,6 @@ const decoder = new TextDecoder('utf-8', { fatal: true })
 // and superstatic@6.0.0 the last over none
 const SHA512_SINCE = '2018-08-05T14:58:16.253Z'
 
-// The hex of an integrity that is a sha1 alone.
 function sha1Of(integrity) {
   if (integrity === undefined || !/^sha1-[\d+/A-Za-z]{26}[048AEIMQUYcgkosw]=$/u.test(integrity)) return undefined
   return toHex(fromBase64(integrity.slice(5)))
@@ -109,9 +108,8 @@ export async function fetchYarnPackage({ name, version, integrity, sha1: pinned 
   return { ...withBins({ files, dirs }, manifest, where), sha1, integrity: fetched.integrity, about: fetched.about }
 }
 
-// All in the directory, modes as they are, read from the project as yarn reads it at every install. No
-// link, device or node_modules of its own in it, and a package.json of the name, version and lists its
-// lockfile entry has, which yarn would install whatever they are.
+// Read from the project as yarn reads it at every install, modes as they are; its package.json is held to
+// the name, version and lists its lockfile entry has, which yarn would install whatever they are.
 export function readYarnDirectory(project, { name, version, entry, dir }, where) {
   if (typeOf(project, `/${dir}`, false) !== 'directory') throw new DeptreeError(`${quote(dir)} is not a directory of the project`, where)
   const files = new Map()

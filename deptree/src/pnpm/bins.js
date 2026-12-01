@@ -58,9 +58,8 @@ function linker(major) {
   return { fixed, contested, link }
 }
 
-// The commands of a directory, read once for each package of `nodes`. A
-// project or `link:` target, outside the tree: its bins may take any name
-// where its package.json is not given (local.js).
+// A project or `link:` target is outside the tree: its bins may take any name where its package.json is
+// not given (local.js).
 function commandReader(nodes, projects, major) {
   const cache = new Map()
   return (dir, { normalize = false } = {}) => {
@@ -79,7 +78,6 @@ function commandReader(nodes, projects, major) {
 // The lockfile has no hasBin for a directory, whose bins pnpm 12 reads.
 const mayHaveBinIn = (nodes) => (dir) => nodes.get(dir)?.pkg.hasBin === true || nodes.get(dir)?.pkg.resolution.type === 'directory'
 
-// The names a project of `manifest` depends on itself.
 const ownNames = (manifest) => new Set(Object.keys({ ...manifest.devDependencies, ...manifest.dependencies, ...manifest.optionalDependencies }))
 
 // A package's link in the root's node_modules, where pnpm hoists publicly.
@@ -310,7 +308,6 @@ function fixedFiles(nodes, fixed, contested, major) {
 
 export const executableMode = (mode, major) => (major >= 11 ? mode | 0o111 : 0o755)
 
-// Whether fixBin changes `file`.
 export const fixChanges = (file, major) => executableMode(file.mode, major) !== file.mode || (major < 12 && crlfShebang(file.data) !== -1)
 
 // pnpm reads and writes the file as UTF-8, which changes one that is not.

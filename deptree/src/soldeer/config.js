@@ -1,5 +1,3 @@
-// foundry.toml where it has a [dependencies] table, else soldeer.toml where there is no foundry.toml
-
 import { TomlError, isInlineTable, parseToml } from '@preventive/lockfile/toml.js'
 import { DeptreeError } from '../error.js'
 

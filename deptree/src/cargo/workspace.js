@@ -1,5 +1,4 @@
-// The workspace as cargo finds it from the project's root, taken to be its root: the members and every
-// other path package cargo reads, each parsed as cargo reads it, inheriting where cargo has it inherit
+// The workspace as cargo finds it from the project's root, taken to be its root
 
 import { LockfileError, parseCargoManifest } from '@preventive/lockfile/cargo.js'
 import { TomlError, parseToml } from '@preventive/lockfile/toml.js'
@@ -11,7 +10,6 @@ import { checkDefaultMembers, checkLists, explicitMembers, isExcluded, parts } f
 
 export const fileOf = (dir) => (dir === '.' ? 'Cargo.toml' : `${dir}/Cargo.toml`)
 const manifestPath = (dir) => [...parts(dir), 'Cargo.toml']
-// Whether the root has a [workspace] that does not exclude `dir`
 const inRoot = (workspace, dir) => workspace !== undefined && !isExcluded(workspace, manifestPath(dir))
 
 // A path from `base`, `..` only ahead of every name: else the filesystem would walk through a name that
@@ -42,7 +40,6 @@ export function parseAs(file, parse) {
   }
 }
 
-// A Cargo.toml's text and TOML, or undefined where there is none.
 function readRaw(project, dir) {
   const file = fileOf(dir)
   const text = readUnlinked(project, file, 'a manifest')
@@ -54,7 +51,6 @@ const pointerOf = (doc) => (doc.package ?? doc.project)?.workspace
 const DEP_KEYS = { normal: 'dependencies', dev: 'dev-dependencies', build: 'build-dependencies' }
 const depWhere = (dir, dep) => `${fileOf(dir)}: ${dep.target === undefined ? '' : `target.${quote(dep.target)}.`}${DEP_KEYS[dep.kind]}.${dep.name}`
 
-// The root's manifest and [workspace], each Cargo.toml read, and each path package loaded
 function contextOf(project, folded) {
   const read = new Map()
   const raw = (dir) => {
@@ -69,8 +65,6 @@ function contextOf(project, folded) {
   return { project, folded, read, raw, root, workspace: root.workspace, packages: new Map() }
 }
 
-// The workspace of the package in `dir`: its own, the root's, or none. A package.workspace pointing
-// elsewhere than the root, and a [workspace] between the two, are refused.
 function workspaceOf({ raw, workspace }, dir) {
   if (raw(dir).doc.workspace !== undefined) return 'own'
   for (let here = dir; here !== '.'; here = dirname(here)) {
@@ -86,8 +80,8 @@ function workspaceOf({ raw, workspace }, dir) {
   return inRoot(workspace, dir) ? 'root' : 'none'
 }
 
-// A path package's manifest and where its path dependencies lead, dev-dependencies a member's alone; an
-// inherited one's path is from the root of the workspace it is inherited from
+// Dev-dependencies are a member's alone; an inherited one's path is from the root of the workspace it is
+// inherited from
 function load(context, dir, member, where) {
   const { raw, root, packages } = context
   if (raw(dir) === undefined) throw new DeptreeError(`${quote(fileOf(dir))} is not there, which cargo fails on`, where)
@@ -105,8 +99,7 @@ function load(context, dir, member, where) {
   return links
 }
 
-// The root, those `members` takes, and each path dependency of one in the root and not excluded; what
-// else they lead to is given back, for the packages that are not members
+// The members are the root, those `members` takes, and each path dependency of one in the root and not excluded
 function loadMembers(context) {
   const { project, folded, workspace } = context
   const members = new Set()
@@ -134,7 +127,7 @@ function loadMembers(context) {
   return others
 }
 
-// Each [patch] from a path, the config's from the directory its .cargo is in, which is the root too
+// The config's [patch] paths are from the directory its .cargo is in, which is the root too
 function patchesOf(root, config) {
   const files = [[root.patch, 'Cargo.toml'], [config.patch, config.file]]
   return files.flatMap(([patch, file]) => Object.entries(patch).flatMap(([table, specs]) => Object.entries(specs).filter(([, spec]) => spec.source.type === 'path').map(([name, spec]) => {

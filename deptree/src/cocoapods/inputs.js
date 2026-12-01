@@ -1,5 +1,3 @@
-// What buildCocoaPodsTree takes, as text or read from the project's root.
-
 import { utf8fromString } from '@exodus/bytes/utf8.js'
 import { DeptreeError, quote } from '../error.js'
 import { checkHostKeys, checkLeftOut, checkProject, readBytes, readText, typeOf } from '../project.js'
@@ -15,7 +13,6 @@ export function checkHost(host) {
   return { cocoapods: host.cocoapods, os: host.os }
 }
 
-// What the Podfile's targets are for, as Platform names them, each once; undefined for any
 const PLATFORMS = new Set(['ios', 'osx', 'tvos', 'visionos', 'watchos'])
 const PLATFORMS_TYPE = 'platforms must be a non-empty list of ios, osx, tvos, visionos and watchos, each once, or left out'
 export function platformsOf(platforms) {
@@ -24,13 +21,11 @@ export function platformsOf(platforms) {
   return [...platforms]
 }
 
-// `manifest` and `partial`, each false unless given true.
 export function flagsOf({ manifest = false, partial = false }) {
   for (const [name, value] of Object.entries({ manifest, partial })) if (typeof value !== 'boolean') throw new TypeError(`${name} must be a boolean, or left out`)
   return { manifest, partial }
 }
 
-// The names of the pods to download, each once; undefined for every pod
 const ONLY = 'only must be a list of the names of pods, each once, or left out'
 export function onlyOf(only) {
   if (only === undefined) return undefined
@@ -43,8 +38,6 @@ const PODFILES = ['CocoaPods.podfile.yaml', 'CocoaPods.podfile', 'Podfile', 'Pod
 
 const LOCKFILE = 'lockfile must be the Podfile.lock text, or left out where project is given'
 
-// The podspecs of pods by :podspec, by name: those given, or else the project's Pods/Local Podspecs;
-// undefined for one neither has
 const PODSPECS = 'podspecs must be an object of podspecs by name, each as text or bytes, or left out'
 function podspecsOf(podspecs, project) {
   if (podspecs !== undefined) {

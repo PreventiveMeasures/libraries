@@ -1,6 +1,3 @@
-// A registry tarball through @preventive/upstream, its integrity checked again here as the lockfile's,
-// and where asked for its version's document, for where the package comes from or for its size
-
 import { decompress } from '@preventive/archive/compression.js'
 import { unpack } from '@preventive/archive/tar.js'
 import { getMeta, getTarball } from '@preventive/upstream/npm.js'
@@ -27,9 +24,7 @@ function checkId(name, version, where) {
   if (!NAME.test(name) || !VERSION.test(version)) throw new DeptreeError(`${quote(`${name}@${version}`)} is no package the registry's URL names as it is`, where)
 }
 
-// The registry's own tarball, by its sha512 alone, as fetchTarball takes it;
-// where `unpinned`, with none where the lockfile records none, for
-// fetchTarball to take the registry's.
+// With `unpinned`, no integrity where the lockfile records none, for fetchTarball to take the registry's.
 export function ownTarball(url, name, version, integrity, where, unpinned = false) {
   checkId(name, version, where)
   const expected = tarballUrl(name, version)
@@ -49,15 +44,14 @@ export const isModules = (name) => fold(name) === 'node_modules'
 
 export const sameFile = (a, b) => a.mode === b.mode && a.data.length === b.data.length && a.data.every((byte, i) => byte === b.data[i])
 
-// Where a file's first line is a `#!` one ending in a CRLF within its first
-// 2048 bytes, as bin-links' fixBin tells it, the index of its LF; else -1.
+// A `#!` line ending in a CRLF within the first 2048 bytes, as bin-links' fixBin tells it.
 export function crlfShebang(data) {
   if (data[0] !== 0x23 || data[1] !== 0x21) return -1
   const newline = data.subarray(0, 2048).indexOf(0x0a)
   return newline >= 4 && data[newline - 1] === 0x0d ? newline : -1
 }
 
-// `data` less such a line's CR; the file is rewritten as UTF-8, else refused with `detail`.
+// The file is rewritten as UTF-8, else refused with `detail`.
 export function fixShebang(data, detail, where) {
   const newline = crlfShebang(data)
   if (newline === -1) return data
@@ -68,7 +62,6 @@ export function fixShebang(data, detail, where) {
   return copy
 }
 
-// Adds to `dirs` each one `files` are in, refusing one that is a file too.
 export function withDirs(files, where, dirs = new Set()) {
   for (const path of files.keys()) {
     const segments = path.split('/')
@@ -78,14 +71,9 @@ export function withDirs(files, where, dirs = new Set()) {
   return { files, dirs }
 }
 
-// What a version document says of where a package comes from, each
-// undefined where it says nothing: `commit` is its gitHead.
 const aboutOf = ({ gitHead, repository, homepage, bugs }) => ({ commit: gitHead, repository, homepage, bugs })
 export const NO_ABOUT = Object.freeze(aboutOf({}))
 
-// What a tree fetches from the registry: `sizeEstimateOnly` the documents alone (fetchSize), `lazy` a
-// tarball as its package is unpacked. The two are refused together, and each with `into`, a Vfs to mount
-// the files into.
 export function fetchingOf({ metadata = true, cache, sizeEstimateOnly = false, lazy = false }, into) {
   if (typeof metadata !== 'boolean') throw new TypeError('metadata must be a boolean, or left out')
   if (cache !== undefined && cache !== false && (typeof cache?.read !== 'function' || typeof cache?.write !== 'function')) {
@@ -101,9 +89,7 @@ export function fetchingOf({ metadata = true, cache, sizeEstimateOnly = false, l
 
 const SHA512 = /^sha512-[\d+/A-Za-z]{86}==$/u
 
-// Without a `given` integrity, as ownTarball lets one through unpinned, the version document's is taken,
-// and `about` is what it says. Else with `metadata` the document is asked for beside the tarball, held by
-// getMeta to the dist the tarball is fetched by, so nothing is hashed again.
+// With `metadata`, getMeta holds the document to the dist the tarball is fetched by, so nothing is hashed again.
 export async function fetchTarball(name, version, given, where, { metadata, cache }) {
   checkId(name, version, where)
   const meta = given === undefined ? await getMeta(name, version, { cache }) : undefined
@@ -118,8 +104,7 @@ export async function fetchTarball(name, version, given, where, { metadata, cach
   return { bytes, tar, entries: unpack(tar), inflated: tar.length, integrity, about: said }
 }
 
-// The version's document alone, asked for as fetchTarball asks for it: `size` its unpackedSize, the
-// bytes of the files as the registry counted them, or undefined
+// unpackedSize is the bytes of the files as the registry counted them, or undefined
 export async function fetchSize(name, version, integrity, where, { cache }) {
   checkId(name, version, where)
   if (!SHA512.test(integrity)) throw new DeptreeError('a tarball with no sha512 integrity is not supported', where)

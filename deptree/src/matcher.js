@@ -2,9 +2,8 @@
 // `public-hoist-pattern` read them; and the walk of a path through a glob,
 // which pnpm's workspace globs and yarn's share.
 
-// `*` any run of what `any` takes and, with `one`, `?` any one code point. The places reached are kept a
-// code point at a time, O(n*m) for any pattern, where a regexp of k `*`s backtracks in O(n^k): a glob
-// from a project's own files is no one's to stall.
+// The places reached are kept a code point at a time, O(n*m) for any pattern, where a regexp of k `*`s
+// backtracks in O(n^k): a glob from a project's own files is no one's to stall.
 export function wildcard(pattern, { one = false, any = () => true } = {}) {
   const parts = [...pattern]
   const end = parts.length
@@ -32,9 +31,8 @@ export function wildcard(pattern, { one = false, any = () => true } = {}) {
   }
 }
 
-// For each place in `glob`, a regexp per name or `**`, whether `names` reach
-// it, the last being a full match; linear per name, with no recursion however
-// many `**`. A `**` takes no name with a leading dot unless `dot`.
+// `glob` holds a regexp per name or `**`; for each of its places, whether `names` reach it, the last
+// being a full match.
 export function reach(glob, names, dot = false) {
   let here = Array.from({ length: glob.length + 1 }, (_, g) => g === 0)
   let next = Array.from({ length: glob.length + 1 }, () => false)
@@ -71,7 +69,6 @@ export function createMatcher(patterns) {
     return { ignore, match: matcherOf(ignore ? pattern.slice(1) : pattern) }
   })
   if (matchers.every(({ ignore }) => ignore)) return (input) => !matchers.some(({ match }) => match(input))
-  // The last pattern to match decides: a plain one for, a `!` one against.
   return (input) => {
     let matched = false
     for (const { ignore, match } of matchers) if (match(input)) matched = !ignore

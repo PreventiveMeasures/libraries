@@ -108,7 +108,6 @@ function helper(P, p0, S, s0) {
 // File.fnmatch(pattern, path, File::FNM_CASEFOLD | File::FNM_PATHNAME).
 export const fnmatch = (pattern, path) => matcher(pattern)(path)
 
-// fnmatch of one pattern, its characters read once for every path.
 export function matcher(pattern) {
   const P = Array.from(pattern)
   return (path) => matches(P, Array.from(path))

@@ -1,7 +1,3 @@
-// How a snapshot's files are written: patched, and fixed as linking bins
-// fixes them, then each into the tree, as the full tree and a lazy one
-// write them.
-
 import { dirname } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { checkWrite, isInside, makeDirs } from '../mount.js'
@@ -9,7 +5,6 @@ import { applyPatch, parsePatch } from '../patch.js'
 import { typeOf } from '../project.js'
 import { checkPatchOfBins, executableMode, fixBin } from './bins.js'
 
-// A patch of `patches`, parsed once.
 export function parsedPatch(patches, hash) {
   const patch = patches.get(hash)
   patch.parsed ??= parsePatch(patch.text, patch.path)

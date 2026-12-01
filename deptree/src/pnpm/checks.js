@@ -3,8 +3,7 @@
 
 import { DeptreeError, quote } from '../error.js'
 
-// pnpm marks a snapshot optional exactly where no importer requires it; one
-// marked otherwise would be left out, or kept, where it should not be.
+// A snapshot marked otherwise than pnpm writes would be left out, or kept, where it should not be.
 export function checkOptional(lockfile) {
   const required = new Set()
   const reach = (targets) => {
@@ -22,8 +21,7 @@ export function checkOptional(lockfile) {
   }
 }
 
-// Only links into node_modules are checked: a link out of it leads to a
-// project or a `link:` directory, which the tree does not hold.
+// A link out of node_modules leads to a project or a `link:` directory, which the tree does not hold.
 export function checkLinks(vfs, links) {
   for (const [path, target] of links) {
     if (!target.startsWith('node_modules/') && !target.includes('/node_modules/')) continue

@@ -66,8 +66,6 @@ export function checkPatchUse(lockfile, hashes) {
 
 const PATCH = '(patch_hash='
 
-// A key's trailing parenthesized groups, each on its own, and what is
-// before them; undefined where they do not balance.
 function splitSuffix(key) {
   const segments = []
   let end = key.length

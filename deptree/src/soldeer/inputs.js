@@ -1,5 +1,3 @@
-// What buildSoldeerTree takes, as text or read from the project's root.
-
 import { DeptreeError, quote } from '../error.js'
 import { checkHostKeys, checkLeftOut, checkProject, checkTexts, readText } from '../project.js'
 
