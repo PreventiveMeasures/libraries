@@ -1,5 +1,4 @@
 import { compareVersions, satisfies, valid, validRange } from '@preventive/upstream/semver.js'
-import { join } from '@preventive/vfs/path.js'
 import { DeptreeError, difference, quote } from '../error.js'
 import { readManifest } from '../manifest.js'
 import { readText, typeOf } from '../project.js'
@@ -36,10 +35,11 @@ export function checkLocalOverrides(overrides, project) {
 export function checkLocalChildren(lockfile, { overrides, extensions }) {
   const projects = new Set(Object.keys(lockfile.importers))
   const peerLinks = new Set()
-  for (const [id, importer] of Object.entries(lockfile.importers)) {
+  // A link is read from the lockfile's directory, an importer's as a snapshot's.
+  for (const importer of Object.values(lockfile.importers)) {
     for (const targets of [importer.dependencies, importer.devDependencies, importer.optionalDependencies]) {
       for (const [alias, target] of Object.entries(targets)) {
-        if (target.startsWith('link:')) peerLinks.add(`${alias}\0${join(id, target.slice(5))}`)
+        if (target.startsWith('link:')) peerLinks.add(`${alias}\0${target.slice(5)}`)
       }
     }
   }
@@ -56,7 +56,7 @@ export function checkLocalChildren(lockfile, { overrides, extensions }) {
     if (pkg.resolution.type === 'directory') continue
     for (const [alias, target] of Object.entries({ ...pkg.dependencies, ...pkg.optionalDependencies })) {
       const where = `snapshots[${quote(key)}]`
-      const link = target.startsWith('link:') ? join('.', target.slice(5)) : undefined
+      const link = target.startsWith('link:') ? target.slice(5) : undefined
       const dir = link ?? (lockfile.packages[target]?.resolution.type === 'directory' ? lockfile.packages[target].resolution.directory : undefined)
       if (dir === undefined || (link !== undefined && projects.has(link))) continue
       const peer = Object.hasOwn(pkg.peerDependencies, alias) || Object.hasOwn(pkg.peerDependenciesMeta, alias)

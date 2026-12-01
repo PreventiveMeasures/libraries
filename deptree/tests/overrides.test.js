@@ -72,7 +72,8 @@ describe('listOverrides for pnpm 11', () => {
 // ERR_PNPM_LOCAL_SUBDEP_NOT_ALLOWED, from a lockfile pnpm 10 wrote.
 describe('checkLocalChildren', () => {
   const I = `sha512-${'A'.repeat(86)}==`
-  const locked = ({ links = '', peer = '' } = {}) => parsePnpmLockfile(`lockfileVersion: '9.0'
+  // `links` is the snapshot's link; the root links t to vendor/t beside it, or packages/p does with `inner`.
+  const locked = ({ links = '', peer = '', inner = false } = {}) => parsePnpmLockfile(`lockfileVersion: '9.0'
 
 importers:
 
@@ -80,9 +81,9 @@ importers:
     dependencies:
       a:
         specifier: 1.0.0
-        version: 1.0.0${links ? `\n      t:\n        specifier: link:vendor/t\n        version: link:vendor/t` : ''}
+        version: 1.0.0${links && !inner ? `\n      t:\n        specifier: link:vendor/t\n        version: link:vendor/t` : ''}
 
-  packages/p: {}
+  packages/p:${inner ? `\n    dependencies:\n      t:\n        specifier: link:../../vendor/t\n        version: link:../../vendor/t` : ' {}'}
 
 packages:
 
@@ -100,6 +101,7 @@ ${links ? '' : '\n  t@file:vendor/t: {}\n'}`).lockfile
   it('takes a project, a peer an importer links too, or what an override or a package extension names', () => {
     check(locked({ links: 'link:packages/p' }))
     check(locked({ links: 'link:vendor/t', peer: true }))
+    check(locked({ links: 'link:vendor/t', peer: true, inner: true }))
     check(locked({ links: 'link:vendor/t' }), { t: 'link:./vendor/t' })
     check(locked({ links: 'link:vendor/t' }), { 'a@1>t': 'link:vendor/t/' })
     check(locked(), { t: 'file:./vendor/t' })
@@ -110,6 +112,7 @@ ${links ? '' : '\n  t@file:vendor/t: {}\n'}`).lockfile
     const refused = /^DeptreeError: snapshots\["a@1\.0\.0"\]: its "t" is the directory "vendor\/t", which no project, override or package extension gives it, and which pnpm 11 and 12 refuse$/u
     assert.throws(() => check(locked({ links: 'link:vendor/t' })), refused)
     assert.throws(() => check(locked({ links: 'link:vendor/t', peer: false })), refused)
+    assert.throws(() => check(locked({ links: 'link:vendor/t', inner: true })), refused)
     assert.throws(() => check(locked()), refused)
     assert.throws(() => check(locked({ links: 'link:vendor/t' }), { 'b>t': 'link:vendor/t', t: 'link:vendor/u' }), refused)
     assert.throws(() => check(locked({ links: 'link:vendor/t' }), {}, { 'a@2': { dependencies: { t: 'link:vendor/t' } } }), refused)
