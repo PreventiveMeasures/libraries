@@ -81,6 +81,15 @@ describe('sameCode', () => {
     assert.equal(sameCode('f(', 'f(\n'), false, 'text that does not parse')
   })
 
+  it('takes an `if`\'s one statement bare or braced alike, where no `else` follows', () => {
+    assert.equal(sameCode('if(a){b()}', 'if (a) b();\n'), true)
+    assert.equal(sameCode('if(a)b()', 'if (a) {\n  b();\n}\n'), true)
+    for (const [text, formatted, what] of [['if(a){b()}', 'if (a) c();\n', 'another statement'], ['if(a){b();c()}', 'if (a) b();\nc();\n', 'a second taken out of it'],
+      ['if(a){if(b)c()}else d()', 'if (a) if (b) c();\nelse d();\n', 'an `else` joined to the `if` within'], ['if(a){b()}else c()', 'if (a) b();\nelse c();\n', 'one with `else`, which format() keeps']]) {
+      assert.equal(sameCode(text, formatted), false, what)
+    }
+  })
+
   it('compares strings and comments as written, but for quotes and a comment\'s indentation', () => {
     assert.equal(sameCode('/**\n     * a  b\n     */\nf()//x(y)', '/**\n * a  b\n */\nf(); //x(y)\n'), true)
     for (const [text, formatted, what] of [['a()/* a b */', 'a(); /* ab */\n', 'a space in a comment'], ['a()/* A  B */', 'a(); /* A B */\n', 'spaces within one of its lines'],
@@ -310,6 +319,25 @@ describe('format', () => {
     for (const [text, code, what] of [['f(x=>{return})', 'f(x => {\n  return;\n});\n', 'none returned'], ['f(x=>{"use strict";return x})', 'f(x => {\n  \'use strict\';\n  return x;\n});\n', 'a directive'],
       ['f(x=>{// c\nreturn x})', 'f(x => {\n  // c\n  return x;\n});\n', 'a comment before it'], ['f(x=>{return x/* c */})', 'f(x => {\n  return x; /* c */\n});\n', 'and after'],
       ['f(function(){return x})', 'f(function () {\n  return x;\n});\n', 'a function']]) assert.deepEqual(await format(text, 'js'), { code }, what)
+  })
+
+  it('holds an `if`\'s one statement bare where the `if` fits on a line, else braced, however the file writes it', async () => {
+    for (const text of ['function f(x){if(x===0)return;g()}', 'function f(x){if(x===0){return}g()}', 'function f(x){if(x===0){\n  return;\n}\ng()}']) {
+      assert.deepEqual(await format(text, 'js'), { code: 'function f(x) {\n  if (x === 0) return;\n  g();\n}\n' }, text)
+    }
+    const call = 'someVeryLongFunctionName(argumentNumberOne, argumentNumberTwo, argumentNumberThree)'
+    for (const text of [`function f(x){if(x===0)return ${call}}`, `function f(x){if(x===0){return ${call}}}`]) {
+      assert.deepEqual(await format(text, 'js'), { code: `function f(x) {\n  if (x === 0) {\n    return ${call};\n  }\n}\n` }, text)
+    }
+    assert.deepEqual(await format('for(;;){if(a){break}if(b){continue}if(c){throw e}if(d){e()}}', 'js'),
+      { code: 'for (;;) {\n  if (a) break;\n  if (b) continue;\n  if (c) throw e;\n  if (d) e();\n}\n' }, 'whichever statement it holds')
+    assert.deepEqual(await format('function f(x:number){if(x){return x as T}}', 'ts'), { code: 'function f(x: number) {\n  if (x) return x as T;\n}\n' }, 'in TypeScript')
+    assert.deepEqual(await format('if(a){x=1}(g)()', 'js'), { code: 'if (a) x = 1;\ng();\n' }, 'its statement ended where the next would run on')
+    for (const [text, code, what] of [['if(a){b()}else{c()}', 'if (a) {\n  b();\n} else {\n  c();\n}\n', 'one with `else` as written'],
+      ['if(a){if(b)c()}', 'if (a) {\n  if (b) c();\n}\n', 'an `if` it holds, which an `else` could join'], ['if(a){let x=1}', 'if (a) {\n  let x = 1;\n}\n', 'a declaration'],
+      ['if(a){// c\nb()}', 'if (a) {\n  // c\n  b();\n}\n', 'a comment beside its statement in braces'], ['if(a)// c\nb()', 'if (a)\n  // c\n  b();\n', 'or after its test']]) {
+      assert.deepEqual(await format(text, 'js'), { code }, what)
+    }
   })
 
   it('ends a list broken over lines in a comma, so one an item is added to changes in that line alone', async () => {

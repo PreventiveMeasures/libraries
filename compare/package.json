@@ -54,6 +54,7 @@
     "view.js",
     "src/blank-lines.js",
     "src/blocks.js",
+    "src/braces.js",
     "src/form.js",
     "src/changes.js",
     "src/chunks.js",

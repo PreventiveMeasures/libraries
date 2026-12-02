@@ -16,9 +16,11 @@
  * Keys keep their quotes, names their escapes, a comment its place after an operator; no arrow parentheses are added,
  * and template literals stay. A list broken over lines ends in a comma, an object is laid out by its width alone,
  * `{ x: x }` is written `{ x }`, and an arrow whose block holds a `return` alone (`x => { return y }`) its concise body
- * (`x => y`), but where a comment in that block, outside what it returns, would move. An untyped script's (`js`,
- * `mjs`, `cjs`, `jsx`) `!0` and `!1` are written `true` and `false`, and a one-line template without substitutions, but
- * for a tagged one or a statement, a string, as TypeScript types them otherwise.
+ * (`x => y`), but where a comment in that block, outside what it returns, would move. An `if` without `else` holds one
+ * expression, `return`, `throw`, `break` or `continue` bare where it fits on a line, else in braces, but where a comment
+ * sits beside it. An untyped script's (`js`, `mjs`, `cjs`, `jsx`) `!0` and `!1` are written `true` and `false`, and a
+ * one-line template without substitutions, but for a tagged one or a statement, a string, as TypeScript types them
+ * otherwise.
  *
  * The copy is checked against `text`, apart from oxfmt: a script's syntax tree as oxc parses it, its comments and its
  * text; a style sheet's tree as css-tree parses it, but for case CSS ignores and zeros that change no number's value or
