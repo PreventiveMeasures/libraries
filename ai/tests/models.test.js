@@ -450,6 +450,8 @@ describe('no-think wire form', () => {
     // Meta's API 400s on reasoning_effort "none".
     ['meta/muse-wonder', false, false],
     ['meta/muse-ember', false, false],
+    // Always reasons, at a fixed effort.
+    ['amazon/ergo-1.0', false, false],
     ['deepseek/deepseek-v4.1-flash', true, true],
     ['x-ai/grok-4.7', false, false],
     ['x-ai/grok-4.6', false, false],
@@ -1640,6 +1642,34 @@ describe('deepseek v4', () => {
   it('takes low, high or max on flash, and high or xhigh on pro, as OpenRouter serves each id', () => {
     assert.deepEqual(effortsFor(FLASH), ['low', 'high', 'max'])
     assert.deepEqual(effortsFor(PRO), ['high', 'xhigh'])
+  })
+})
+
+describe('amazon ergo', () => {
+  // Amazon's rate on Bedrock, its own endpoint on OpenRouter: $1 / $3 per
+  // Mtok, $0.03 cache reads, and 30-minute cache writes at $1.25.
+  const ERGO = 'amazon/ergo-1.0'
+  const bill = (field) => calculateCost(ERGO, { ...emptyUsage(), [field]: 1_000_000 })
+
+  it("prices at Amazon's $1 / $3 per Mtok, cache reads at $0.03 and writes at the usual 1.25x", () => {
+    assert.equal(bill('input'), 1)
+    assert.equal(bill('output'), 3)
+    assert.equal(bill('cacheRead'), 0.03)
+    assert.equal(bill('cacheWrite5m'), 1.25)
+  })
+
+  it('registers its 128K of output', () => {
+    assert.equal(getMaxTokens(ERGO), 128 * 1024)
+  })
+
+  it('always reasons, with no effort to set and no off switch', () => {
+    // Amazon's model card: a fixed reasoning effort. OpenRouter takes
+    // `reasoning` for it but no `reasoning_effort`, and `none` returns a 400.
+    assert.equal(canThink(ERGO), true)
+    assert.equal(canEffort(ERGO), false)
+    assert.equal(canDisableThink(ERGO), false)
+    assert.deepEqual(resolveThinkEffort(ERGO, true), { useThink: true, useEffort: undefined })
+    assert.throws(() => resolveThinkEffort(ERGO, true, 'high'), /--effort is not supported/u)
   })
 })
 
