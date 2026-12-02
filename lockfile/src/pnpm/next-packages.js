@@ -4,7 +4,7 @@
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkName } from '../names.js'
-import { boolean, field, flag, isMapping, mapping, orEmpty, record, sequence, string, text, texts } from '../shape.js'
+import { boolean, entries, field, flag, isMapping, mapping, orEmpty, record, sequence, string, text, texts } from '../shape.js'
 import { packageKeyOf, refToKey, splitPackageKey } from './key.js'
 import { compareCodePoints } from '../order.js'
 
@@ -42,7 +42,7 @@ export function refVersion(value, where, alias) {
   return version
 }
 
-export const readWith = (value, where) => new Map(Object.entries(mapping(value, where, (item, here, name) => readRef(item, here, checkName(name, here)))))
+export const readWith = (value, where) => new Map(entries(value, where).map(([name, item, here]) => [name, readRef(item, here, checkName(name, here))]))
 
 // A peer: its range alone, or with its meta and binding, `below` where a
 // dependency below needs it and the package does not declare it.
