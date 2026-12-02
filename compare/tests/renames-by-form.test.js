@@ -28,6 +28,18 @@ describe('renames by form', () => {
       ['src/same.js -> dist/same.js 100%', `src/steps.js -> dist/pipeline.js ${/(\d+)%/u.exec(renames({ 'src/steps.js': written }, { 'dist/pipeline.js': built }, { renamesByForm: true })[0])[1]}%`], 'beside an identical pair')
   })
 
+  it('pairs at 55% where the larger form is 2 KiB or more (about 80 lines), and at 75% where it is less, its spans too few to tell', () => {
+    // `n` functions, the last `rewritten` of them another export, built as `built` is.
+    const file = (n, rewritten = 0) => Array.from({ length: n }, (_, i) => (i >= n - rewritten ? `export const other${i} = new Map([[${i}, 'value${i}']]);\n`
+      : `export function step${i}(items, options) {\n  const out = items.map(item => run(item, options, 'step${i}'));\n  return out.filter(Boolean);\n}\n`)).join('')
+    const pair = (n, rewritten) => renames({ 'src/a.js': file(n).replaceAll("'", '"').replaceAll(';\n', '\n') }, { 'lib/b.js': file(n, rewritten) }, { renamesByForm: true })
+    assert.deepEqual(pair(30, 10), ['src/a.js -> lib/b.js 66%'])
+    assert.deepEqual(pair(30, 12), ['src/a.js -> lib/b.js 59%'])
+    assert.deepEqual(pair(30, 14), ['added lib/b.js', 'deleted src/a.js'], 'below 55%')
+    assert.deepEqual(pair(6, 2), ['added lib/b.js', 'deleted src/a.js'], 'small, as alike')
+    assert.deepEqual(pair(6, 1), ['src/a.js -> lib/b.js 83%'])
+  })
+
   it('takes a style sheet, and its bytes as text', () => {
     const sheet = '.a { color: red }\n.b { margin: 0 }\n.c { padding: 1px }\n.d { border: none }\n'
     assert.deepEqual(renames({ 'a.css': sheet }, { 'b.css': new TextEncoder().encode(sheet.replaceAll(' }', '; }').replaceAll('{ ', '{\n  ')) }, { renamesByForm: true }), ['a.css -> b.css 100%'])

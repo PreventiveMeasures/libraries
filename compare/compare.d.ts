@@ -94,7 +94,9 @@ export interface CompareOptions extends LineOptions {
   renamesByPath?: boolean;
   /**
    * Also pair scripts and style sheets left unpaired whose texts are alike but for what a formatter respells (blanks,
-   * semicolons, parentheses, quotes), at git's stricter score: a file renamed as a build rewrote it (default: false)
+   * semicolons, parentheses, quotes): a file renamed as a build rewrote it (default: false). Such a pair needs a tenth
+   * of the way from the rename threshold to 100% (55%), or git's stricter score (75%) where the larger text, so
+   * respelled, is under 2 KiB, about 80 lines, too few to tell by.
    */
   renamesByForm?: boolean;
   /** Pairs renames only where it gives both paths the same group, such as a package's */

@@ -182,14 +182,24 @@ function formOf(file) {
   return text === undefined ? null : bytesOf(scriptForm(text))
 }
 
+// Under it, a pair's larger form (about 80 lines of code) has too few spans for a score past half to tell.
+const SMALL_FORM = 2048
+
+// The score a pair by text form needs: a tenth of the way from git's to 100%, or, small, git's stricter one.
+export const formMinimum = (minimum, size) => (size < SMALL_FORM ? stricter(minimum) : minimum + Math.trunc((MAX_SCORE - minimum) / 10))
+
 // A file a build reformatted shares few of git's line spans: pairs left scored by text form, its spans cut at
-// punctuation as a form has no lines, at git's stricter score.
+// punctuation as a form has no lines.
 function formRenames(context, minimum) {
   const counted = new Map(), forms = new Map()
   const form = (file) => (forms.has(file) ? forms.get(file) : forms.set(file, formOf(file)).get(file))
   const counts = (data) => counted.get(data) ?? counted.set(data, spanCounts(data, PUNCTUATION)).get(data)
-  const scoreOf = (s, d, least) => similarity(form(context.sources[s]), form(context.dests[d]), least, counts)
-  scoredRenames({ ...context, scoreOf }, unpaired(context), stricter(minimum), [])
+  const scoreOf = (s, d) => {
+    const [a, b] = [form(context.sources[s]), form(context.dests[d])]
+    const least = formMinimum(minimum, Math.max(a?.length ?? 0, b?.length ?? 0)), score = similarity(a, b, least, counts)
+    return score >= least ? score : 0
+  }
+  scoredRenames({ ...context, scoreOf }, unpaired(context), formMinimum(minimum, SMALL_FORM), [])
 }
 
 const unpaired = ({ sources, dests, pairs, used }) => ({
