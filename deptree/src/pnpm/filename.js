@@ -13,13 +13,13 @@ function cut(filename, length, major) {
   return filename.slice(0, encoder.encodeInto(filename, new Uint8Array(length)).read)
 }
 
-// Which rule of has_ambiguous_escape pnpm follows: 1 from 11.28.5 and 12.10.0,
-// 2 from 12.24.0, 3 from 12.25.0; none before.
-function ruleOf(pnpm, major) {
+// What pnpm escapes: trailing dots and spaces from 11.28.0 and 12.7.0; by has_ambiguous_escape, rule 1 from
+// 11.28.5 and 12.10.0, 2 from 12.24.0, 3 from 12.25.0, none before.
+function escapesOf(pnpm, major) {
   const since = (version) => compareVersions(pnpm, version) >= 0
-  if (major === 11) return since('11.28.5') ? 1 : 0
-  if (major < 12) return 0
-  return since('12.25.0') ? 3 : since('12.24.0') ? 2 : since('12.10.0') ? 1 : 0
+  if (major === 11) return { trailing: since('11.28.0'), rule: since('11.28.5') ? 1 : 0 }
+  if (major < 12) return { trailing: false, rule: 0 }
+  return { trailing: since('12.7.0'), rule: since('12.25.0') ? 3 : since('12.24.0') ? 2 : since('12.10.0') ? 1 : 0 }
 }
 
 // pnpm's has_ambiguous_escape: whether escaping a key's source may name two keys alike. A version of a named
@@ -42,8 +42,9 @@ export async function depPathToFilename(depPath, maxLength, pnpm = '10.0.0') {
   let filename = depPath.replace(/[\\/:*?"<>|#]/gu, '+')
   if (filename.includes('(')) filename = filename.replace(/\)$/u, '').replace(/\)\(|\(|\)/gu, '_')
   const hashed = filename
-  const ambiguous = isAmbiguous(depPath, filename, ruleOf(pnpm, major))
-  const trailing = major >= 11 ? /[. ]*$/u.exec(filename)[0].length : 0
+  const escapes = escapesOf(pnpm, major)
+  const ambiguous = isAmbiguous(depPath, filename, escapes.rule)
+  const trailing = escapes.trailing ? /[. ]*$/u.exec(filename)[0].length : 0
   if (trailing > 0) filename = `${filename.slice(0, -trailing)}${'+'.repeat(trailing)}`
   const length = major >= 12 ? encoder.encode(filename).length : filename.length
   const lower = major >= 12 ? filename.replace(/[A-Z]+/gu, (capitals) => capitals.toLowerCase()) : filename.toLowerCase()

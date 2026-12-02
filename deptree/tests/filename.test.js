@@ -26,8 +26,9 @@ describe('depPathToFilename', () => {
     await assert.rejects(depPathToFilename('A@1.0.0(\uD800)', 120), /^DeptreeError: "A@1\.0\.0\(\\ud800\)": expected well-formed text to hash$/u)
   })
 
-  // Answers from pnpm 11's own depPathToFilename; pnpm 10 leaves them.
-  it('escapes a trailing dot or space as pnpm 11 does', async () => {
+  // Answers from pnpm 11.28.0's own depPathToFilename, and names read off
+  // real installs, at 120, of each pnpm on either side of where it began.
+  it('escapes a trailing dot or space as pnpm 11.28.0 and 12.7.0 and later do', async () => {
     const PNPM_11 = [
       ['a@1.0.0.', 120, 'a@1.0.0+_f24ca05381a71dc7fd19078ac0a6a304'],
       ['a@1.0.0 ', 120, 'a@1.0.0+_debea321e14781cf7056df11d1293e11'],
@@ -35,8 +36,12 @@ describe('depPathToFilename', () => {
       ['a@1.0.0(b@1.0.0.)', 40, 'a@1.0.0_6d9f192d8da8c4446c134075b85fe376'],
       ['A@1.0.0', 120, 'A@1.0.0_030f5287fa75dd4cda2fe675a140bfac'],
     ]
-    for (const [key, max, dir] of PNPM_11) assert.equal(await depPathToFilename(key, max, '11.0.0'), dir, key)
-    assert.equal(await depPathToFilename('a@1.0.0.', 120, '10.0.0'), 'a@1.0.0.')
+    for (const [key, max, dir] of PNPM_11) assert.equal(await depPathToFilename(key, max, '11.28.0'), dir, key)
+    assert.equal(await depPathToFilename('a@1.0.0.', 120, '10.34.9'), 'a@1.0.0.')
+    for (const pnpm of ['11.27.1', '12.6.0']) assert.equal(await depPathToFilename('dot@file:e/dot.', 120, pnpm), 'dot@file+e+dot.', pnpm)
+    for (const pnpm of ['11.28.0', '11.28.4', '12.7.0', '12.9.1', '12.25.1']) {
+      assert.equal(await depPathToFilename('dot@file:e/dot.', 120, pnpm), 'dot@file+e+dot+_f1a5f3eace00b939f437885bbeb7a72e', pnpm)
+    }
   })
 
   // pnpm 12 counts and cuts bytes, and takes only an ASCII capital for one;
@@ -63,7 +68,6 @@ describe('depPathToFilename', () => {
     const SEEN = [
       ['hash@file:g/h#1', [['11.28.4', '12.9.1'], 'hash@file+g+h+1'], [['11.28.5', '12.10.0', '12.25.1'], 'hash@file+g+h+1_8317fcb5bbae37fc0aaa7f5e026c1270']],
       ['plus@file:f/a+b.', [['11.28.4', '12.9.1'], 'plus@file+f+a+b+_c3de2725c67682d79005ebe585ffb6ba'], [['11.28.5', '12.10.0', '12.25.1'], 'plus@file+f+a+b+_3a47641c7c8c22ae8af516d5c22875c0']],
-      ['dot@file:e/dot.', [['11.28.4', '12.9.1', '12.25.1'], 'dot@file+e+dot+_f1a5f3eace00b939f437885bbeb7a72e']],
       [`${git}${peers}`, [['11.28.4', '12.9.1'], 'eslint-config-standard@git+https+++github.com+standard+eslint-config-standard.git+7d01b_050e49204556ab910b72b1132431f9b5'], [['11.28.5', '12.10.0', '12.25.1'], 'eslint-config-standard@git+https+++github.com+standard+eslint-config-standard.git+7d01b_115c731786a2a95c3c34f37f8b999d7d']],
       [`${tarball}(react-dom@18.2.0(react@18.2.0))(react@18.2.0)`, [['11.28.5', '12.24.0'], 'react-transition-group@https+++registry.yarnpkg.com+react-transition-group+-+react-tran_48ba2ea70e24d99de629532fb7191faf'], [['12.25.1'], 'react-transition-group@https+++registry.yarnpkg.com+react-transition-group+-+react-tran_76afda4f77314bfbf962750339e46728']],
       ['is-odd@https://registry.npmmirror.com/is-odd/-/is-odd-3.0.1.tgz', [['11.28.5', '12.25.1'], 'is-odd@https+++registry.npmmirror.com+is-odd+-+is-odd-3.0.1.tgz']],
