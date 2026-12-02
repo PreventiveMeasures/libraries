@@ -4,7 +4,7 @@
 import { utf8fromString } from '@exodus/bytes/utf8.js'
 import { compareCodePoints } from '../order.js'
 import { sha256 } from '../sha256.js'
-import { isAliasRef, packageKeyOf } from './key.js'
+import { isAliasRef, packageKeyOf, splitName } from './key.js'
 import { buildGraph } from './restore.js'
 import { components } from './tarjan.js'
 
@@ -30,7 +30,7 @@ function linkVersion(path) {
 
 // A peer from a `file:` path with parentheses before its own peers.
 function inParentheses(segment) {
-  const ref = segment.slice(segment.indexOf('@', 1) + 1)
+  const ref = splitName(segment)[1]
   return ref.startsWith('file:') && /[()]/u.test(packageKeyOf(ref.slice(5)))
 }
 
@@ -44,11 +44,10 @@ function peerSuffix(segments, maxLength) {
 }
 
 // As pnpm's get_patch_info, a directory's `file:` source its version.
-function patchGroup(graph, sid, infos, patches) {
+function patchGroup(graph, sid, patches) {
   if (patches.size === 0) return ''
-  const key = graph.keys[sid]
   const name = graph.names[sid]
-  const version = infos.get(key).version ?? key.slice(name.length + 1)
+  const version = graph.infos[sid].version ?? splitName(graph.keys[sid])[1]
   const hash = patches.get(`${name}@${version}`) ?? patches.get(name)
   return hash === undefined ? '' : `(patch_hash=${hash})`
 }
@@ -73,12 +72,12 @@ function cyclicNames(graph) {
 
 // A provider is its own key, or `name@version` alone under dedupePeers, in
 // a cycle of peers or for a name on a cycle of names.
-function keysOf(graph, infos, { dedupePeers, peersSuffixMaxLength = DEFAULT_MAX_LENGTH }, patches) {
+function keysOf(graph, { dedupePeers, peersSuffixMaxLength = DEFAULT_MAX_LENGTH }, patches) {
   const keys = Array.from({ length: graph.keys.length }, () => undefined)
   const order = components(graph.keys.length, (sid) => graph.providers[sid].flatMap(([, p]) => (p.snapshot === undefined ? [] : [p.snapshot])))
   const cyclic = dedupePeers ? new Set() : cyclicNames(graph)
   const keyOf = (sid) => {
-    const base = `${graph.keys[sid]}${patchGroup(graph, sid, infos, patches)}`
+    const base = `${graph.keys[sid]}${patchGroup(graph, sid, patches)}`
     if (graph.providers[sid].length === 0) return base
     const component = order.componentOf.get(sid)
     const segments = graph.providers[sid].map(([name, provider]) => {
@@ -96,38 +95,37 @@ function keysOf(graph, infos, { dedupePeers, peersSuffixMaxLength = DEFAULT_MAX_
 
 // The peers declared below each snapshot that nothing binds, less those it
 // declares itself, which its dependents list.
-function unboundBelow(graph, infos) {
-  const declared = graph.keys.map((key) => Object.keys(infos.get(key).peerDependencies))
+function unboundBelow(graph) {
+  const declared = graph.infos.map((info) => Object.keys(info.peerDependencies))
   const own = graph.entries.map((entry, sid) => declared[sid].filter((name) => !entry.own.has(name) && !entry.dependencies.has(name) && !entry.optionalDependencies.has(name)))
   const children = graph.children.map(({ list }) => list.map(([, child]) => child))
   const order = components(graph.keys.length, (sid) => children[sid])
   const below = Array.from({ length: graph.keys.length }, () => undefined)
-  for (const members of order.components) {
-    const component = order.componentOf.get(members[0])
+  for (const [component, members] of order.components.entries()) {
     const set = new Set(members.flatMap((sid) => own[sid]))
     for (const child of new Set(members.flatMap((sid) => children[sid]))) {
       if (order.componentOf.get(child) !== component) for (const name of below[child]) set.add(name)
     }
     for (const sid of members) below[sid] = set
   }
-  return (sid) => (declared[sid].length === 0 ? below[sid] : below[sid].difference(new Set(declared[sid])))
+  return (sid) => below[sid].difference(new Set(declared[sid]))
 }
 
 // The reference made to lead to the snapshot `to`, where one was chosen.
 function restoredRef(version, to, keys) {
   if (to === undefined || version.startsWith('link:')) return version
   const key = keys[to]
-  return isAliasRef(version) ? key : key.slice(key.indexOf('@', 1) + 1)
+  return isAliasRef(version) ? key : splitName(key)[1]
 }
 
 const sorted = (entries) => Object.fromEntries(entries.toSorted(([a], [b]) => compareCodePoints(a, b)))
 
-function entryOf(graph, sid, keys, infos, unbound) {
+function entryOf(graph, sid, keys, unbound) {
   const entry = graph.entries[sid]
   const child = ([alias, ref]) => [alias, restoredRef(ref.version, graph.children[sid].byAlias.get(alias), keys)]
   const dependencies = [...entry.dependencies].map(child)
   const optionalDependencies = [...entry.optionalDependencies].map(child)
-  const meta = infos.get(graph.keys[sid]).peerDependenciesMeta
+  const meta = graph.infos[sid].peerDependenciesMeta
   for (const [name, ref] of entry.own) {
     const provider = graph.providers[sid].find(([bound]) => bound === name)[1]
     ;(meta[name]?.optional ? optionalDependencies : dependencies).push([name, restoredRef(ref.version, provider.snapshot, keys)])
@@ -145,10 +143,9 @@ function entryOf(graph, sid, keys, infos, unbound) {
 // reader to refuse.
 export function restoreSections(packages, importers, settings, patches) {
   const graph = buildGraph(packages, importers)
-  const infos = new Map(packages.entries().map(([key, { info }]) => [key, info]))
-  const keys = keysOf(graph, infos, settings, patches)
-  const unbound = unboundBelow(graph, infos)
-  const snapshots = keys.map((key, sid) => [key, entryOf(graph, sid, keys, infos, unbound)])
+  const keys = keysOf(graph, settings, patches)
+  const unbound = unboundBelow(graph)
+  const snapshots = keys.map((key, sid) => [key, entryOf(graph, sid, keys, unbound)])
   const versions = new Map(importers.entries().map(([id, importer]) => {
     const chosen = graph.importerChildren.get(id).byAlias
     return [id, new Map(importer.byAlias.entries().map(([alias, dep]) => [alias, restoredRef(dep.version, chosen.get(alias), keys)]))]

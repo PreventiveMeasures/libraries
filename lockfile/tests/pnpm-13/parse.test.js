@@ -44,8 +44,8 @@ const edit = (change) => {
 }
 const plain = (value) => structuredClone(value)
 
-function refuses(doc, message, where) {
-  assert.throws(() => read(doc), (error) => {
+function refuses(change, message, where) {
+  assert.throws(() => read(edit(change)), (error) => {
     assert.ok(error instanceof LockfileError, error.stack)
     assert.equal(error.where, where)
     assert.equal(error.message, `${where}: ${message}`)
@@ -86,8 +86,9 @@ describe('a lockfile of 13.0', () => {
       doc.packages['v@1.0.0'] = { integrity: I, dependencies: { u: '1.0.0' } }
       doc.projects['.'] = { dependencies: { v: '1.0.0' } }
     })
-    assert.deepEqual(read(declared).packages['v@1.0.0'].transitivePeerDependencies, ['x'])
-    assert.deepEqual(read(declared).packages['u@1.0.0'].transitivePeerDependencies, [])
+    const { packages } = read(declared)
+    assert.deepEqual(packages['v@1.0.0'].transitivePeerDependencies, ['x'])
+    assert.deepEqual(packages['u@1.0.0'].transitivePeerDependencies, [])
     declared.packages['v@1.0.0'].unboundPeerDependencies = ['y']
     assert.deepEqual(read(declared).packages['v@1.0.0'].transitivePeerDependencies, ['y'])
   })
@@ -139,25 +140,25 @@ describe('a lockfile of 13.0 is held to what pnpm writes', () => {
 
   it('of 13.0 in JSON alone, and the env document in YAML', () => {
     assert.throws(() => parsePnpmLockfile("lockfileVersion: '13.0'\n"), { message: 'lockfileVersion: unsupported version: expected "9.0", found the string "13.0", as a lockfile of 13.0 is written in JSON' })
-    refuses(edit((doc) => (doc.lockfileVersion = '9.0')), 'unsupported version: expected "13.0", found the string "9.0", as pnpm writes a lockfile in JSON of 13.0 alone', 'lockfileVersion')
+    refuses((doc) => (doc.lockfileVersion = '9.0'), 'unsupported version: expected "13.0", found the string "9.0", as pnpm writes a lockfile in JSON of 13.0 alone', 'lockfileVersion')
     assert.throws(() => parsePnpmLockfile(`---\n${write(base())}---\n${write(base())}`), { message: 'expected the env document in YAML, as pnpm 12 writes it, found one in JSON, which pnpm writes from pnpm 14' })
     // pnpm's current lockfile of one of 13.0 is v9's shape under 13.0, in YAML.
     assert.throws(() => parsePnpmLockfile(write(base()), { current: true }), { message: 'expected YAML, in which pnpm keeps its current lockfile' })
   })
 
   it('of the latest variant alone, of pnpm 12.23 and later', () => {
-    refuses(edit((doc) => delete doc.settings.autoDedupe), 'expected it, as pnpm records it from 12.23: an earlier variant of the format is not read', 'settings.autoDedupe')
-    refuses(edit((doc) => (doc.packages['d@1.0.0'].specifiers = {})), 'unsupported field "specifiers"', 'packages["d@1.0.0"]')
-    refuses(edit((doc) => (doc.projects['p/a'].dependenciesMeta = {})), 'unsupported field "dependenciesMeta"', 'projects["p/a"]')
+    refuses((doc) => delete doc.settings.autoDedupe, 'expected it, as pnpm records it from 12.23: an earlier variant of the format is not read', 'settings.autoDedupe')
+    refuses((doc) => (doc.packages['d@1.0.0'].specifiers = {}), 'unsupported field "specifiers"', 'packages["d@1.0.0"]')
+    refuses((doc) => (doc.projects['p/a'].dependenciesMeta = {}), 'unsupported field "dependenciesMeta"', 'projects["p/a"]')
     assert.equal(read(edit((doc) => (doc.settings.linkWorkspacePackages = 'deep'))).settings.linkWorkspacePackages, 'deep')
   })
 
   it('a directory\'s declarations in its maps, and an injected dependency', () => {
-    const directory = (dependencies) => edit((doc) => {
+    const directory = (dependencies) => (doc) => {
       doc.projects['.'] = { dependencies: { e: { specifier: 'file:e', injected: true } } }
       doc.packages['e@file:e'] = dependencies === undefined ? {} : { dependencies }
-    })
-    const e = (doc) => read(doc).packages['e@file:e']
+    }
+    const e = (change) => read(edit(change)).packages['e@file:e']
     assert.deepEqual(plain(e(directory({ d: '1.0.0', r: { specifier: '^17.0.0', version: '17.0.0' } })).specifiers), { dependencies: { d: '1.0.0', r: '^17.0.0' }, optionalDependencies: {}, injected: [] })
     assert.deepEqual(plain(e(directory({ d: '1.0.0' })).dependencies), { d: `d@1.0.0(patch_hash=${P})` })
     assert.deepEqual(plain(e(directory(undefined)).specifiers), { dependencies: {}, optionalDependencies: {}, injected: [] })
@@ -166,63 +167,63 @@ describe('a lockfile of 13.0 is held to what pnpm writes', () => {
     assert.deepEqual(plain(e(directory({ w: { specifier: 'workspace:*', injected: true }, d: '1.0.0' })).specifiers.injected), ['w'])
     refuses(directory({ d: { specifier: '1.0.0', version: '1.0.0' } }), 'expected the specifier alone, as pnpm writes one that is its reference too', 'packages["e@file:e"].dependencies.d')
     refuses(directory({ d: { version: '1.0.0', injected: true } }), 'injected in a directory whose declarations are not recorded', 'packages["e@file:e"].dependencies.d')
-    assert.deepEqual(plain(read(directory({})).importers['.'].dependenciesMeta), { e: { injected: true, node: undefined } })
+    assert.deepEqual(plain(read(edit(directory({}))).importers['.'].dependenciesMeta), { e: { injected: true, node: undefined } })
   })
 
   it('a dependency whose version follows from its specifier as the specifier alone', () => {
-    refuses(edit((doc) => (doc.projects['p/a'].dependencies.d = { specifier: '1.0.0', version: '1.0.0' })), 'expected the specifier alone, as pnpm writes a dependency whose version follows from it', 'projects["p/a"].dependencies.d')
-    refuses(edit((doc) => (doc.projects['p/a'].dependencies.d = '^1.0.0')), '"^1.0.0" leads to "d@^1.0.0", which is not in snapshots', 'projects["p/a"].dependencies.d.version')
-    refuses(edit((doc) => (doc.projects['p/a'].dependencies.d = 'catalog:other')), 'no version follows from "catalog:other"', 'projects["p/a"].dependencies.d')
-    refuses(edit((doc) => (doc.settings.catalogs.default.r = { specifier: '18.0.0', version: '18.0.0' })), 'expected the specifier alone, as pnpm writes an entry whose version follows from it', 'settings.catalogs.default.r')
+    refuses((doc) => (doc.projects['p/a'].dependencies.d = { specifier: '1.0.0', version: '1.0.0' }), 'expected the specifier alone, as pnpm writes a dependency whose version follows from it', 'projects["p/a"].dependencies.d')
+    refuses((doc) => (doc.projects['p/a'].dependencies.d = '^1.0.0'), '"^1.0.0" leads to "d@^1.0.0", which is not in snapshots', 'projects["p/a"].dependencies.d.version')
+    refuses((doc) => (doc.projects['p/a'].dependencies.d = 'catalog:other'), 'no version follows from "catalog:other"', 'projects["p/a"].dependencies.d')
+    refuses((doc) => (doc.settings.catalogs.default.r = { specifier: '18.0.0', version: '18.0.0' }), 'expected the specifier alone, as pnpm writes an entry whose version follows from it', 'settings.catalogs.default.r')
   })
 
   it('a project\'s name where a workspace: dependency links to it, and nowhere else', () => {
     const linked = (doc) => {
       doc.projects['p/a'].dependencies.w = { specifier: 'workspace:*', version: 'link:../b' }
     }
-    refuses(edit(linked), 'expected the name "w", which a workspace: dependency links it by', 'projects["p/b"].name')
+    refuses(linked, 'expected the name "w", which a workspace: dependency links it by', 'projects["p/b"].name')
     const named = edit((doc) => {
       doc.projects['p/a'].dependencies.w = 'workspace:*'
       doc.projects['p/b'].name = 'w'
     })
     assert.equal(read(named).importers['p/a'].dependencies.w, 'link:p/b')
-    refuses(edit((doc) => (doc.projects['p/b'].name = 'w')), 'no workspace: dependency links to it by this name', 'projects["p/b"].name')
+    refuses((doc) => (doc.projects['p/b'].name = 'w'), 'no workspace: dependency links to it by this name', 'projects["p/b"].name')
   })
 
   it('references with no peers in them', () => {
-    refuses(edit((doc) => (doc.packages['t@1.0.0'].dependencies.d = '1.0.0(x@1.0.0)')), '"1.0.0(x@1.0.0)" carries a peer or patch group, which no reference does in lockfileVersion 13.0', 'packages["t@1.0.0"].dependencies.d')
-    refuses(edit((doc) => (doc.projects['p/a'].dependencies.t = { specifier: '1.0.0', version: '1.0.0(r@17.0.0)' })), '"1.0.0(r@17.0.0)" carries a peer or patch group, which no reference does in lockfileVersion 13.0', 'projects["p/a"].dependencies.t.version')
+    refuses((doc) => (doc.packages['t@1.0.0'].dependencies.d = '1.0.0(x@1.0.0)'), '"1.0.0(x@1.0.0)" carries a peer or patch group, which no reference does in lockfileVersion 13.0', 'packages["t@1.0.0"].dependencies.d')
+    refuses((doc) => (doc.projects['p/a'].dependencies.t = { specifier: '1.0.0', version: '1.0.0(r@17.0.0)' }), '"1.0.0(r@17.0.0)" carries a peer or patch group, which no reference does in lockfileVersion 13.0', 'projects["p/a"].dependencies.t.version')
   })
 
   it('what every snapshot shares, once, on the package', () => {
     const t = (doc) => doc.packages['t@1.0.0']
-    refuses(edit((doc) => (t(doc).snapshots = [t(doc).snapshots[0]])), 'expected more than one snapshot, as pnpm writes a package of one with none listed', 'packages["t@1.0.0"].snapshots')
-    refuses(edit((doc) => (t(doc).snapshots[0].dependencies = { d: '1.0.0' })), '"d" is on the package already', 'packages["t@1.0.0"].snapshots[0].dependencies.d')
-    refuses(edit((doc) => {
+    refuses((doc) => (t(doc).snapshots = [t(doc).snapshots[0]]), 'expected more than one snapshot, as pnpm writes a package of one with none listed', 'packages["t@1.0.0"].snapshots')
+    refuses((doc) => (t(doc).snapshots[0].dependencies = { d: '1.0.0' }), '"d" is on the package already', 'packages["t@1.0.0"].snapshots[0].dependencies.d')
+    refuses((doc) => {
       delete t(doc).dependencies
       for (const snapshot of t(doc).snapshots) snapshot.dependencies = { d: '1.0.0' }
-    }), 'every snapshot has "d" alike, which pnpm writes once, on the package', 'packages["t@1.0.0"].snapshots[0].dependencies')
-    refuses(edit((doc) => {
+    }, 'every snapshot has "d" alike, which pnpm writes once, on the package', 'packages["t@1.0.0"].snapshots[0].dependencies')
+    refuses((doc) => {
       for (const snapshot of t(doc).snapshots) snapshot.optional = true
-    }), 'every snapshot is optional, which pnpm writes once, on the package', 'packages["t@1.0.0"].snapshots')
+    }, 'every snapshot is optional, which pnpm writes once, on the package', 'packages["t@1.0.0"].snapshots')
   })
 
   it('a resolution as pnpm splits it', () => {
     const d = (doc) => doc.packages['d@1.0.0']
-    refuses(edit((doc) => (doc.packages['d@1.0.0'] = { resolution: { integrity: I } })), 'expected the integrity alone, as pnpm writes a registry package\'s resolution', 'packages["d@1.0.0"].resolution')
-    refuses(edit((doc) => (d(doc).resolution = { tarball: 'https://example.com/d.tgz', integrity: I })), 'expected the integrity beside the resolution, as pnpm writes it', 'packages["d@1.0.0"].resolution.integrity')
-    refuses(edit((doc) => (doc.packages['d@1.0.0'] = {})), 'records no resolution, and its key is no directory\'s', 'packages["d@1.0.0"]')
-    refuses(edit((doc) => (d(doc).deprecated = 'no')), 'pnpm writes no deprecation in lockfileVersion 13.0', 'packages["d@1.0.0"].deprecated')
+    refuses((doc) => (doc.packages['d@1.0.0'] = { resolution: { integrity: I } }), 'expected the integrity alone, as pnpm writes a registry package\'s resolution', 'packages["d@1.0.0"].resolution')
+    refuses((doc) => (d(doc).resolution = { tarball: 'https://example.com/d.tgz', integrity: I }), 'expected the integrity beside the resolution, as pnpm writes it', 'packages["d@1.0.0"].resolution.integrity')
+    refuses((doc) => (doc.packages['d@1.0.0'] = {}), 'records no resolution, and its key is no directory\'s', 'packages["d@1.0.0"]')
+    refuses((doc) => (d(doc).deprecated = 'no'), 'pnpm writes no deprecation in lockfileVersion 13.0', 'packages["d@1.0.0"].deprecated')
   })
 
   it('a peer as its range alone where nothing more is said of it', () => {
-    refuses(edit((doc) => (doc.packages['t@1.0.0'].peerDependencies.r = { specifier: '*' })), 'expected the range alone, as pnpm writes a peer it says nothing more of', 'packages["t@1.0.0"].peerDependencies.r')
-    refuses(edit((doc) => (doc.packages['t@1.0.0'].snapshots[0].peerDependencies.r.below = false)), 'expected true, the only value pnpm writes', 'packages["t@1.0.0"].snapshots[0].peerDependencies.r.below')
+    refuses((doc) => (doc.packages['t@1.0.0'].peerDependencies.r = { specifier: '*' }), 'expected the range alone, as pnpm writes a peer it says nothing more of', 'packages["t@1.0.0"].peerDependencies.r')
+    refuses((doc) => (doc.packages['t@1.0.0'].snapshots[0].peerDependencies.r.below = false), 'expected true, the only value pnpm writes', 'packages["t@1.0.0"].snapshots[0].peerDependencies.r.below')
   })
 
   it('refused where the v9 document it reads as is, at the entry of the package', () => {
-    refuses(edit((doc) => (doc.packages['t@1.0.0'].dependencies.d = '2.0.0')), '"2.0.0" leads to "d@2.0.0", which is not in snapshots', 'packages["t@1.0.0"]')
-    refuses(edit((doc) => (doc.settings.patchedDependencies['x@1.0.0'] = P)), 'patches no package in the lockfile, which pnpm refuses to install with', 'settings.patchedDependencies["x@1.0.0"]')
-    refuses(edit((doc) => (doc.packages['x@1.0.0'] = { integrity: I })), 'no importer depends on it, directly or not', 'packages["x@1.0.0"]')
+    refuses((doc) => (doc.packages['t@1.0.0'].dependencies.d = '2.0.0'), '"2.0.0" leads to "d@2.0.0", which is not in snapshots', 'packages["t@1.0.0"]')
+    refuses((doc) => (doc.settings.patchedDependencies['x@1.0.0'] = P), 'patches no package in the lockfile, which pnpm refuses to install with', 'settings.patchedDependencies["x@1.0.0"]')
+    refuses((doc) => (doc.packages['x@1.0.0'] = { integrity: I }), 'no importer depends on it, directly or not', 'packages["x@1.0.0"]')
   })
 })

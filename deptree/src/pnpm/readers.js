@@ -180,7 +180,7 @@ const IGNORED_11 = new Set([
 
 // What pnpm 12 adds that leaves an isolated tree as it is.
 const IGNORED_12 = new Set([
-  'autoDedupe', 'autoInstallPeersFromHighestMatch', 'externalDependencies', 'hoistingLimits', 'globalShims',
+  'autoInstallPeersFromHighestMatch', 'externalDependencies', 'hoistingLimits', 'globalShims',
   'concurrencyGroups', 'pipelines', 'pipelineBase', 'publishWaitTimeout', 'saveTypes', 'tools', 'macosBackup',
 ])
 const notEnabled = (value, where) => {
@@ -203,7 +203,7 @@ const READ_12 = {
   __proto__: null,
   nodeLinker: only('text', 'isolated', 'only the isolated node_modules layout is built for pnpm 12'),
   lockfile: { kind: 'lockfile', check: checkLockfile },
-  // What a lockfile of 13.0 is held to from pnpm 12.23 (tree.js).
+  // What pnpm 12.23 and later hold a lockfile to (uptodate.js).
   autoDedupe: { kind: 'boolean' },
   dedupeInjectedDeps: { kind: 'boolean' },
   dedupePeerDependents: { kind: 'boolean' },

@@ -193,6 +193,8 @@ export function packageKeyOf(key: string): string;
 /** A refusal */
 export class LockfileError extends Error {
   constructor(detail: string, where?: string);
+  /** The message without the `where` it leads with. */
+  detail: string;
   /**
    * A path, `packages["q@1.5.1"].resolution`, under `env` for the env document, which the message leads
    * with; undefined for the file as a whole. In a lockfile of 13.0, a path into the file as 13.0 lays it

@@ -2,7 +2,7 @@
 // JSON, a comma allowed after a collection's last entry. Strings take only
 // the escapes pnpm writes, and a key given twice is refused.
 
-import { hex } from '../excerpt.js'
+import { excerpt, hex } from '../excerpt.js'
 import { MAX_LINE, UNWRITTEN, take } from '../lines.js'
 import { YamlError } from '../yaml/error.js'
 
@@ -26,7 +26,7 @@ function scanner(text, first) {
 }
 
 const fail = (src, detail, pos = src.pos) => new YamlError(detail, src.lineOf(pos))
-const found = (src) => (src.pos < src.text.length ? JSON.stringify(src.text[src.pos]) : 'the end of the document')
+const found = (src) => (src.pos < src.text.length ? excerpt(src.text[src.pos]) : 'the end of the document')
 const skip = (src) => take(src, SPACE)
 
 function expect(src, char, what) {
@@ -40,7 +40,7 @@ function readEscape(src) {
   const [, short, code] = take(src, ESCAPE) ?? []
   if (short !== undefined) return ESCAPES[short]
   if (code !== undefined && code !== '09' && code !== '0a' && code !== '0d') return String.fromCodePoint(Number.parseInt(code, 16))
-  throw fail(src, `${JSON.stringify(src.text.slice(at, at + 6))} is not an escape pnpm writes`, at)
+  throw fail(src, `${excerpt(src.text.slice(at, at + 6))} is not an escape pnpm writes`, at)
 }
 
 function readString(src) {
@@ -77,7 +77,7 @@ function readObject(src, depth) {
     if (src.text[src.pos] !== '"') throw fail(src, `expected a key in double quotes, found ${found(src)}`)
     const at = src.pos
     const key = readString(src)
-    if (Object.hasOwn(object, key)) throw fail(src, `the key ${JSON.stringify(key)} twice in one mapping`, at)
+    if (Object.hasOwn(object, key)) throw fail(src, `the key ${excerpt(key)} twice in one mapping`, at)
     expect(src, ':', '":" after a key')
     object[key] = readValue(src, depth + 1)
   })

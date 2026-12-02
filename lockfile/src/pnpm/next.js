@@ -6,8 +6,8 @@ import { LockfileError, at, quote } from '../error.js'
 import { KINDS } from '../graph.js'
 import { checkName, checkRelative, relativeTo } from '../names.js'
 import { compareCodePoints } from '../order.js'
-import { flag, isMapping, kind as kindOf, mapping, orEmpty, record, string, text } from '../shape.js'
-import { packageKeyOf } from './key.js'
+import { field, flag, isMapping, kind as kindOf, mapping, orEmpty, record, string, text } from '../shape.js'
+import { packageKeyOf, splitName } from './key.js'
 import { readEntry, readWith, refVersion } from './next-packages.js'
 import { restoreSections } from './restore-keys.js'
 
@@ -18,12 +18,6 @@ const RESOLUTION = ['autoDedupe', 'dedupeInjectedDeps', 'dedupePeerDependents', 
 const SETTINGS = ['autoInstallPeers', 'dedupePeers', 'excludeLinksFromLockfile', 'injectWorkspacePackages', 'peersSuffixMaxLength', ...RESOLUTION]
 const RECORDS = ['catalogs', 'overrides', 'patchedDependencies', 'packageExtensionsChecksum', 'pnpmfileChecksum', 'ignoredOptionalDependencies']
 const PROJECT = ['name', ...KINDS, 'publishDirectory', 'linkDirectory']
-
-// `name@rest` at its `@`, past a scope's.
-function splitName(spec) {
-  const sep = spec.indexOf('@', 1)
-  return sep === -1 ? [spec, undefined] : [spec.slice(0, sep), spec.slice(sep + 1)]
-}
 
 // A catalog records an `npm:` alias's version bare.
 const catalogVersion = (specifier) => (specifier.startsWith('npm:') ? splitName(specifier.slice(4))[1] : specifier)
@@ -106,13 +100,13 @@ function readDependency(value, where, alias) {
   if (value.version === undefined && value.with === undefined && !injected) throw new LockfileError('expected the specifier alone, as pnpm writes a dependency it says nothing more of', where)
   return {
     specifier: string(value.specifier, at(where, 'specifier')),
-    version: value.version === undefined ? undefined : readImporterVersion(value.version, at(where, 'version'), alias),
-    with: value.with === undefined ? undefined : readWith(value.with, at(where, 'with')),
+    version: field(value, 'version', where, (item, here) => readImporterVersion(item, here, alias)),
+    with: field(value, 'with', where, readWith),
     injected,
   }
 }
 
-function readProjects(value, where, context) {
+function readProjects(value, where, given) {
   const projects = new Map()
   for (const [id, project] of Object.entries(record(orEmpty(value), where))) {
     const here = at(where, id)
@@ -122,7 +116,9 @@ function readProjects(value, where, context) {
     const byAlias = new Map(KINDS.flatMap((kind) => Object.entries(kinds[kind])))
     projects.set(id, { project, kinds, byAlias, name: project.name === undefined ? undefined : text(project.name, at(here, 'name')) })
   }
-  context.linked = oneToOne(projects.entries().reduce((claims, [id, { name }]) => (name === undefined ? claims : claim(claims, name, id)), new Map()))
+  const claims = new Map()
+  for (const [id, { name }] of projects) if (name !== undefined) claim(claims, name, id)
+  const context = { ...given, linked: oneToOne(claims) }
   for (const [id, { kinds }] of projects) {
     for (const kind of KINDS) {
       for (const [alias, dep] of Object.entries(kinds[kind])) {
@@ -188,7 +184,7 @@ export function fromNext(doc) {
     snapshots[key] = entry
   }
   const v9 = Object.create(null)
-  v9.lockfileVersion = '9.0'
+  v9.lockfileVersion = '13.0'
   const base = Object.fromEntries(SETTINGS.filter((name) => settings[name] !== undefined).map((name) => [name, settings[name]]))
   if (Object.keys(base).length > 0) v9.settings = base
   for (const name of RECORDS) if (settings[name] !== undefined) v9[name] = name === 'catalogs' ? catalogs : settings[name]
@@ -203,13 +199,15 @@ export function fromNext(doc) {
 // what it is about.
 export function placeNext(error, v9) {
   if (!(error instanceof LockfileError) || error.where === undefined) return error
-  const detail = error.message.slice(error.where.length + 2)
-  const { where } = error
+  const { detail, where } = error
   const section = /^[A-Za-z]*/u.exec(where)[0]
   const rest = where.slice(section.length)
   if (section === 'importers') return new LockfileError(detail, `projects${rest}`)
   if (RECORDS.includes(section)) return new LockfileError(detail, `settings.${where}`)
   if (section !== 'snapshots') return error
-  const key = Object.keys(v9.snapshots).find((name) => where === at('snapshots', name) || where.startsWith(`${at('snapshots', name)}.`) || where.startsWith(`${at('snapshots', name)}[`))
+  const key = Object.keys(v9.snapshots).find((name) => {
+    const here = at('snapshots', name)
+    return where.startsWith(here) && [undefined, '.', '['].includes(where[here.length])
+  })
   return key === undefined ? error : new LockfileError(detail, at('packages', packageKeyOf(key)))
 }

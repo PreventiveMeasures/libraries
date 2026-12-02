@@ -34,9 +34,8 @@ describe('a lockfile of 13.0 reads to what pnpm reads it as', () => {
 })
 
 describe('the workspace of the v9 fixtures, as pnpm 12 writes it in 13.0', () => {
-  const v13 = parsePnpmLockfile(lockfileOf('pnpm-13'))
+  const lock = parsePnpmLockfile(lockfileOf('pnpm-13')).lockfile
   const v9 = parsePnpmLockfile(readFileSync(new URL('../fixtures/pnpm-12.yaml', import.meta.url), 'utf8')).lockfile
-  const lock = v13.lockfile
 
   it('asks for the same, of the same importers', () => {
     assert.deepEqual(Object.keys(lock.importers), Object.keys(v9.importers))

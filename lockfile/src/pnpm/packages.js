@@ -8,7 +8,7 @@ import { readRelative, readResolution } from './resolution.js'
 
 const INFO = ['resolution', 'version', 'name', 'engines', 'cpu', 'os', 'libc', 'deprecated', 'hasBin', 'bundledDependencies', 'peerDependencies', 'peerDependenciesMeta']
 // A lockfile of 13.0 records a directory's specifiers too.
-export const INFO_13 = [...INFO, 'specifiers']
+const INFO_13 = [...INFO, 'specifiers']
 const SNAPSHOT = ['dependencies', 'optionalDependencies', 'optional', 'transitivePeerDependencies']
 
 // The prefixes pnpm keeps from naming a registry (RESERVED_VERSION_PREFIXES): after one, a key's source is a
@@ -226,7 +226,8 @@ function patchOf(info, patches, where) {
   return patches.has(info.name) ? info.name : undefined
 }
 
-export function readPackages(doc, prefix, patches, current, fields = INFO) {
+export function readPackages(doc, prefix, patches, current) {
+  const fields = doc.lockfileVersion === '13.0' ? INFO_13 : INFO
   const infos = new Map()
   const versioned = new Map()
   const packagesAt = at(prefix, 'packages')

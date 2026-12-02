@@ -2,6 +2,7 @@
 // settings (@pnpm/lockfile.settings-checker's getOutdatedLockfileSetting),
 // naming the setting as pnpm names it.
 
+import { compareVersions } from '@preventive/upstream/semver.js'
 import { normalize } from '@preventive/vfs/path.js'
 import { DeptreeError, difference, quote } from '../error.js'
 import { sha256Hex } from '../hash.js'
@@ -52,7 +53,18 @@ function checkPatches(locked, hashes, major) {
   if (detail !== undefined) throw outdated('patchedDependencies', `the patches differ: ${detail}`)
 }
 
-export async function checkUpToDate(lockfile, settings, { overrides, extensions }, given, major) {
+// From 12.23, with lockfile.format v13, pnpm holds a lockfile of either
+// format to these, which it records in 13.0 alone.
+const RESOLUTION = ['autoDedupe', 'dedupeInjectedDeps', 'dedupePeerDependents', 'linkWorkspacePackages']
+function checkResolution(locked, settings, pnpm) {
+  if (settings.lockfileFormat !== 'v13' || compareVersions(pnpm, '12.23.0') < 0) return
+  const changed = RESOLUTION.find((name) => locked[name] !== settings[name])
+  if (changed === undefined) return
+  const recorded = locked[changed]
+  throw new DeptreeError(`${changed} is ${recorded === undefined ? 'unrecorded' : JSON.stringify(recorded)} in the lockfile and ${JSON.stringify(settings[changed])} in the settings, which a frozen install refuses with lockfile.format v13`, `settings.${changed}`)
+}
+
+export async function checkUpToDate(lockfile, settings, { overrides, extensions }, given, { pnpm, major }) {
   const { hashes, byHash } = await hashPatches(settings.patchedDependencies, given)
   for (const [name, catalog] of Object.entries(lockfile.catalogs)) {
     for (const [alias, { specifier }] of Object.entries(catalog)) {
@@ -71,6 +83,7 @@ export async function checkUpToDate(lockfile, settings, { overrides, extensions 
   if (locked.autoInstallPeers !== undefined && locked.autoInstallPeers !== settings.autoInstallPeers) throw outdated('settings.autoInstallPeers', `autoInstallPeers is ${locked.autoInstallPeers} in the lockfile`)
   if (Boolean(locked.dedupePeers) !== settings.dedupePeers) throw outdated('settings.dedupePeers', `dedupePeers is ${Boolean(locked.dedupePeers)} in the lockfile`)
   if ((locked.peersSuffixMaxLength ?? 1000) !== settings.peersSuffixMaxLength) throw outdated('settings.peersSuffixMaxLength', `peersSuffixMaxLength is ${locked.peersSuffixMaxLength ?? 'left at 1000'} in the lockfile`)
+  checkResolution(locked, settings, pnpm)
   checkPatchUse(lockfile, hashes)
   if (major >= 11) checkPeerPatches(lockfile, hashes)
   return byHash
