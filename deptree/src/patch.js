@@ -3,7 +3,7 @@
 // is refused, so one applied here leaves the file as pnpm would.
 
 import { utf8fromString } from '@exodus/bytes/utf8.js'
-import { applyChangeSet, parseDiff } from '@preventive/diff'
+import { PatchError, applyChangeSet, parseDiff } from '@preventive/diff'
 import { DeptreeError, quote } from './error.js'
 import { UNSAFE, fold, isInside } from './mount.js'
 import { decodeUtf8 } from './project.js'
@@ -19,6 +19,7 @@ const RENAME_FROM = /^rename from (.*)$/u
 const RENAME_TO = /^rename to (.*)$/u
 const INDEX = /^index [\da-f]+\.\.[\da-f]+(?: 100644| 100755)?$/u
 const HUNK_LINE = /^(?:@@ |[ +-]|\\ No newline at end of file$)/u
+const RANGE = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/u
 
 const modeOf = (bits) => (bits === undefined ? undefined : bits === '100755' ? 0o755 : 0o644)
 
@@ -93,13 +94,37 @@ function skipNames(lines, at, { change, from, path, where }) {
   return at + 2
 }
 
+// git writes a hunk's empty line as a space, which an editor may trim. Every pnpm, as parseDiff, reads one
+// with none as that line where the hunk's count holds it. Past a count, pnpm 10 and 11 read it into the hunk
+// and fail, and pnpm 12 drops the hunks after one before an `@@`.
+function checkEmpty(lines, where) {
+  let old = 0
+  let fresh = 0
+  for (const line of lines) {
+    const range = RANGE.exec(line)
+    if (range !== null) [old, fresh] = [Number(range[1] ?? 1), Number(range[2] ?? 1)]
+    else if (line === '' && (old <= 0 || fresh <= 0)) throw new DeptreeError('expected an empty line only within a hunk\'s count, as a context line trimmed of its space, where pnpm 10 and 11 fail on another or pnpm 12 drops the hunks after it', where)
+    else if (!line.startsWith('\\')) {
+      if (!line.startsWith('+')) old--
+      if (!line.startsWith('-')) fresh--
+    }
+  }
+}
+
 // parseDiff passes over what it does not read, so every line is checked to be one a hunk holds, and every
-// one of those to be in a hunk. git writes a hunk's empty line as a space, and no `\` line but its one mark.
+// one of those to be in a hunk. git writes no `\` line but its one mark.
 function readHunks(lines, where) {
   if (lines.length === 0) return { hunks: [], blocks: [] }
-  if (!lines.every((line) => HUNK_LINE.test(line))) throw new DeptreeError('expected only hunks after the header', where)
+  if (!lines.every((line) => line === '' || HUNK_LINE.test(line))) throw new DeptreeError('expected only hunks after the header', where)
+  checkEmpty(lines, where)
   if (lines.some((line, i) => line.startsWith('\\') && !/^[ +-]/u.test(lines[i - 1] ?? ''))) throw new DeptreeError('expected a no-newline mark only right after a line of a hunk, once, as git writes it, where pnpm 12 fails on another', where)
-  const files = parseDiff(`${lines.join('\n')}\n`)
+  let files
+  try {
+    files = parseDiff(`${lines.join('\n')}\n`)
+  } catch (error) {
+    if (!(error instanceof PatchError)) throw error
+    throw new DeptreeError('expected unified hunks and nothing between them', where, { cause: error })
+  }
   const hunks = files.flatMap((file) => file.hunks)
   let heads = 0
   let held = 0

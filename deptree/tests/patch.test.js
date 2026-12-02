@@ -66,6 +66,29 @@ rename to docs/gone b.js
 // carriage return, the headers and the `@@` line do not.
 const MODIFY_CRLF = MODIFY.replace(/(?<=@@ one\n)[^]*/u, (hunk) => hunk.replaceAll('\n', '\r\n'))
 
+// As git writes it with two lines of context, but each empty line's space trimmed, as an editor that trims
+// whitespace leaves it: first and last in a hunk, two in a row, before an `@@`, and last in the patch.
+const BLANKS = 'a\n\nb\n\n\nc\n\nd\nf\n\n\n'
+const MODIFY_BLANKS = `diff --git a/lib/e.js b/lib/e.js
+index 419412e995662cbc01c17b00a791a65e3d3bb843..f95423d203824f25596a893f9ab8f9898ff7704f 100644
+--- a/lib/e.js
++++ b/lib/e.js
+@@ -1,5 +1,5 @@
+ a
+
+-b
++B
+
+
+@@ -7,5 +7,5 @@ c
+
+ d
+-f
++F
+
+
+`
+
 // A deletion of `path` as `pnpm patch-commit` writes one, with git's --irreversible-delete.
 const deletion = (path) => DELETE.replaceAll('gone.js', path)
 
@@ -122,6 +145,17 @@ describe('applyPatch', () => {
     assert.equal(text(apply(crlf(), MODIFY_CRLF), 'lib/x.js'), FILE.replaceAll('\n', '\r\n').replace('four', 'FOUR'))
     assert.equal(text(apply(pkg(), MODIFY.replace('+FOUR\n', '+FOUR\r\n')), 'lib/x.js'), FILE.replace('four', 'FOUR\r'))
     assert.equal(text(apply(pkg(), CREATE.replace('+x\n', '+x\r\n')), 'new.js'), '#!/usr/bin/env node\nx\r')
+  })
+
+  // As pnpm 10.34.9, 11.29.0 and 12.23.0 apply them, from a cold store and a warm one.
+  it('reads an empty line within a hunk\'s count as one git writes with a space', () => {
+    const files = pkg()
+    files.set('lib/e.js', { data: encoder.encode(BLANKS), mode: 0o644 })
+    const patched = BLANKS.replace('b', 'B').replace('f', 'F')
+    assert.equal(text(apply(files, MODIFY_BLANKS), 'lib/e.js'), patched)
+    const both = apply(files, `${MODIFY_BLANKS}${MODIFY}`)
+    assert.equal(text(both, 'lib/e.js'), patched)
+    assert.equal(text(both, 'lib/x.js'), FILE.replace('four', 'FOUR'))
   })
 
   it('refuses context whose carriage returns are not the file\'s', () => {
@@ -256,7 +290,7 @@ describe('applyPatch', () => {
     ['a path that climbs', MODIFY.replaceAll('lib/x.js', '../x.js'), /expected a header naming one relative path/u],
     ...[['a backslash', '..\\x.js'], ['a bidirectional control', 'a\u202Egnp.js'], ['a control', 'a\u0007b'], ['a line separator', 'a\u2028b']].map(([what, path]) => [`a path with ${what}`, CREATE.replaceAll('new.js', path), /expected a header naming one relative path/u]),
     ['a line between hunks', `${MODIFY}garbage\n`, /expected only hunks after the header/u],
-    ['an empty line in a hunk, which git writes as a space', MODIFY.replace(' five\n', '\n'), /^x\.patch: "lib\/x\.js": expected only hunks after the header$/u],
+    ['an empty line in a hunk for a line that is not empty', MODIFY.replace(' five\n', '\n'), /^x\.patch: "lib\/x\.js": the hunk at line 2 does not apply$/u],
     // pnpm drops the file's last newline for a line with none the hunk makes away from the file's end.
     ...[['the last of a hunk away from the file\'s end', MODIFY.replace(/@@[^]*$/u, '@@ -2 +2 @@ one\n-two\n+TWO\n\\ No newline at end of file\n')], ['one in a hunk\'s middle', MODIFY.replace('+FOUR\n', '+FOUR\n\\ No newline at end of file\n')]].map(([what, patch]) => [`a line with no newline made ${what}`, patch, /^x\.patch: "lib\/x\.js": the hunk at line 2 ends a line with no newline away from the file's end, where pnpm drops the file's last newline instead, which is not supported$/u]),
     ['a file created in two hunks', CREATE.replace('+x\n\\ No newline at end of file\n', '+x\n@@ -0,0 +3 @@\n+y\n'), /^x\.patch: "new\.js": creates a file in more than one hunk, which pnpm 10 and 11 write the first of alone and pnpm 12 fails on, which is not supported$/u],
@@ -273,7 +307,16 @@ describe('applyPatch', () => {
     // Each read otherwise by some pnpm, found with real installs of pnpm 10.34.9, 11.29.0 and 12.23.0, or their patch code.
     ...[['ending in a space', 'new.js '], ['beginning with one', ' new.js']].map(([what, path]) => [`a path ${what}`, CREATE.replaceAll('new.js', path), /: "[^"]+" begins or ends in whitespace, which pnpm 10 and 11 trim and pnpm 12 keeps, which is not supported$/u]),
     ['a path holding " b/"', CREATE.replaceAll('new.js', 'x b/new.js'), /: "x b\/new\.js" holds " b\/", where pnpm 10 splits a `diff --git` line, which is not supported$/u],
-    ['an empty line between two parts', `${MODIFY}\n${CREATE}`, /^x\.patch: "lib\/x\.js": expected only hunks after the header$/u],
+    // An empty line past a hunk's count: pnpm 10 and 11 fail on it, or pnpm 12 drops the hunks after it.
+    ...[
+      ['between two parts', `${MODIFY}\n${CREATE}`, 'lib/x.js'],
+      ['after the patch\'s last hunk', `${MODIFY_BLANKS}\n`, 'lib/e.js'],
+      ['before a part\'s first hunk', MODIFY.replace('+++ b/lib/x.js\n', '+++ b/lib/x.js\n\n'), 'lib/x.js'],
+      ['between two hunks', MODIFY_BLANKS.replace('\n@@ -7', '\n\n@@ -7'), 'lib/e.js'],
+      ['in a created file\'s hunk', CREATE.replace('+x\n', '\n+x\n'), 'new.js'],
+    ].map(([where, patch, path]) => [`an empty line ${where}`, patch, new RegExp(`^x\\.patch: "${RegExp.escape(path)}": expected an empty line only within a hunk's count, as a context line trimmed of its space, where pnpm 10 and 11 fail on another or pnpm 12 drops the hunks after it$`, 'u')]),
+    ['an empty line before a no-newline mark', MODIFY.replace(' six\n', '\n\\ No newline at end of file\n'), /: expected a no-newline mark only right after a line of a hunk, once, as git writes it, where pnpm 12 fails on another$/u],
+    ['a hunk the patch ends inside', MODIFY.replace(' six\n', ''), /^x\.patch: "lib\/x\.js": expected unified hunks and nothing between them$/u],
     ['no newline at its end', MODIFY.slice(0, -1), /^x\.patch: expected a newline at the end, as git writes one, without which pnpm 12 drops the patched file's last newline$/u],
     ['a backslash line other than the no-newline mark', MODIFY.replace(' six\n', ' six\n\\ Something else\n'), /expected only hunks after the header/u],
     ...[['twice', '-b\n+B\n\\ No newline at end of file\n\\ No newline at end of file\n'], ['before any line', '\\ No newline at end of file\n-b\n+B\n']].map(([where, hunk]) => [`the no-newline mark ${where}`, `diff --git a/gone.js b/gone.js\n--- a/gone.js\n+++ b/gone.js\n@@ -2 +2 @@\n${hunk}`, /: expected a no-newline mark only right after a line of a hunk, once, as git writes it, where pnpm 12 fails on another$/u]),
