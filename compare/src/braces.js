@@ -1,3 +1,5 @@
+import { unempty } from './comments.js'
+
 // Braces format() drops: an arrow's around its lone `return`, which it writes as its concise body; and an `if`'s
 // without `else` around one statement, held bare where the `if` fits on a line, else braced.
 
@@ -15,7 +17,7 @@ export function conciseArrow(text, node) {
   const lone = lonelyReturn(node)
   if (lone === null) return []
   const [{ argument }, { end, start }] = [lone, node.body]
-  return /\//u.test(text.slice(start, argument.start) + text.slice(argument.end, end)) ? [] : [[start, argument.start, '('], [argument.end, end, ')']]
+  return /\//u.test(unempty(text.slice(start, argument.start)) + unempty(text.slice(argument.end, end))) ? [] : [[start, argument.start, '('], [argument.end, end, ')']]
 }
 
 // A statement such an `if` may hold bare or braced alike: none an `else` after it could join.

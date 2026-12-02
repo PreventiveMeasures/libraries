@@ -1,6 +1,8 @@
 import { indentless } from './css.js'
 
 export const empty = ({ type, value }) => type === 'Line' && value.trim() === ''
+// Each empty `//` in a stretch of a script between its tokens, as format() drops it: blanks left alone.
+export const unempty = (text) => text.replaceAll(/(?<!\/)\/\/[^\S\n\r\u2028\u2029]*(?![^\n\r\u2028\u2029])/gu, '')
 
 // A comment as written, but for its indentation and the blanks ending it, which formatting trims; an empty `//`,
 // which format() drops, none.

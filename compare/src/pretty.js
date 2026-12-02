@@ -1,6 +1,6 @@
 import { getOxc } from '#oxc'
 import { bracesAside, brokenBare, conciseArrow, unbrace, unbraced } from './braces.js'
-import { blanksFrom, comments, empty, emptyComments } from './comments.js'
+import { blanksFrom, comments, empty, emptyComments, unempty } from './comments.js'
 import { indentless, sameCss } from './css.js'
 import { NUMBER, numberSpelling, scriptForm } from './form.js'
 import { loadCssTree, loadFormatter } from './peers.js'
@@ -83,7 +83,7 @@ function longhand(text, node) {
   const name = node.value?.type === 'AssignmentPattern' ? node.value.left : node.value
   if (name?.type !== 'Identifier' || name.name !== node.key.name) return null
   const key = text.slice(node.key.start, node.key.end)
-  return text.slice(name.start, name.end) === key && /^\s*:\s*$/u.test(text.slice(node.key.end, name.start)) ? [node.key.start, name.end, key] : null
+  return text.slice(name.start, name.end) === key && /^\s*:\s*$/u.test(unempty(text.slice(node.key.end, name.start))) ? [node.key.start, name.end, key] : null
 }
 
 // Braces put around a statement an `if` holds bare where oxfmt broke it over lines (brokenBare), to print again;
@@ -196,16 +196,17 @@ const defaultAlone = ({ specifiers }) => (specifiers.length === 1 && specifiers[
 // The empty braces oxfmt drops after a default (`import a, {} from`, as TypeScript writes `import a, { type B }`
 // once it erases the type). Imports are paired by place, as the tree check pairs them.
 function droppedBraces(text, code, program, copy) {
-  if (!/,\s*\{\s*\}\s*from/u.test(text)) return []
+  if (!/,\s*\{[\s/]*\}\s*from/u.test(text)) return []
   const [olds, news] = [imports(program), imports(copy)]
   const dropped = []
   olds.forEach((old, i) => {
     const copied = news[i], was = defaultAlone(old)
     const now = copied === undefined ? null : defaultAlone(copied)
     if (was === null || now === null || now.local.name !== was.local.name || copied.source.value !== old.source.value) return
-    // Blanks alone around the file's braces and before the copy's `from`: a comment there is the file's.
-    const braces = /^\s*,\s*\{\s*\}(?=\s*from\s*$)/u.exec(text.slice(was.end, old.source.start))
-    if (braces && /^\s*from\s*$/u.test(code.slice(now.end, copied.source.start))) dropped.push([was.end, was.end + braces[0].length, ''])
+    // Blanks alone around the file's braces and before the copy's `from`, an empty `//` among them: another comment there
+    // is the file's.
+    const between = text.slice(was.end, old.source.start)
+    if (/^\s*,\s*\{\s*\}\s*from\s*$/u.test(unempty(between)) && /^\s*from\s*$/u.test(code.slice(now.end, copied.source.start))) dropped.push([was.end, was.end + between.lastIndexOf('}') + 1, ''])
   })
   return dropped
 }
@@ -345,10 +346,11 @@ export async function format(text, extension) {
   // that fails.
   const edits = []
   if (tree !== null) {
+    const kept = tree.comments.filter((comment) => !empty(comment))
     visit(tree.program, (node) => {
       const short = longhand(text, node)
       if (short) edits.push(short)
-      edits.push(...conciseArrow(text, node), ...unbrace(text, node, tree.comments))
+      edits.push(...conciseArrow(text, node), ...unbrace(text, node, kept))
     })
   }
   let normalized = edits.length > 0

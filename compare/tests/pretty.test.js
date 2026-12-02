@@ -38,6 +38,8 @@ describe('sameCode', () => {
     assert.equal(sameCode('a()//\n  //  \r\n// x\nb()//', 'a();\n// x\nb();\n'), true, 'an empty `//` dropped')
     assert.equal(sameCode('a()//\nb()', 'a(); //\nb();\n'), true, 'or kept')
     assert.equal(sameCode('!0;!//\n0', 'true;\n!0;\n'), true, 'and within `!0`, read as `true` whole')
+    assert.equal(sameCode('o={x://\nx}', 'o = { x };\n'), true, 'and as blanks, between a key and its name')
+    assert.equal(sameCode("import a, { //\n} from 'x'", "import a from 'x';\n"), true, 'and in an import\'s empty braces')
     const members = `type T = { ${Array.from({ length: 130_000 }, (_, i) => `a${i}: 1,`).join(' ')} };\n`, statements = `${Array.from({ length: 130_000 }, (_, i) => `let a${i} = 0;`).join('\n')}\n`
     assert.equal(sameCode(statements, statements, 'ts'), true, 'more statements than a call takes arguments')
     assert.equal(sameCode(members, members, 'ts'), true, 'and more members')
@@ -349,6 +351,12 @@ describe('format', () => {
     for (const [text, code] of [['const a = [\n  //\n  1, 2\n]', 'const a = [1, 2];\n'], ['const o = {\n  a: 1, //\n  b: 2,\n}', 'const o = { a: 1, b: 2 };\n'],
       ['f(a, //\n  b)', 'f(a, b);\n'], ['a()\r\n  //  \r\nb()\n//', 'a();\nb();\n'], ['// Foo\n//\n// Bar\nx()', '// Foo\n// Bar\nx();\n'],
       ['function f() {\n  return //\n  1\n}', 'function f() {\n  return;\n  1;\n}\n'], ['o = { x: x, //\n}', 'o = { x };\n'], ['!0;!//\n0', 'true;\n!0;\n']]) {
+      assert.deepEqual(await format(text, 'js'), { code }, text)
+    }
+    // Read as the blanks it leaves wherever format() reads blanks alone.
+    for (const [text, code] of [['o={x://\nx}', 'o = { x };\n'], ['o={x //\n:\n  //\n  x}', 'o = { x };\n'], ["import a, { //\n} from 'x'", "import a from 'x';\n"],
+      ["import a, {\n  //\n} from 'x'", "import a from 'x';\n"], ['f(x=>{//\nreturn x})', 'f(x => x);\n'], ['if(a){//\nb()}', 'if (a) b();\n'],
+      ['o={x:///\nx}', 'o = {\n  x: ///\n    x,\n};\n']]) {
       assert.deepEqual(await format(text, 'js'), { code }, text)
     }
     assert.deepEqual(await format('/// <reference types="x" />\n//\nlet a = <b>{//\n}</b>', 'tsx'), { code: '/// <reference types="x" />\nlet a = <b>{}</b>;\n' }, 'in TSX, a directive kept')
