@@ -86,10 +86,23 @@ function longhand(text, node) {
   return text.slice(name.start, name.end) === key && /^\s*:\s*$/u.test(text.slice(node.key.end, name.start)) ? [node.key.start, name.end, key] : null
 }
 
+// An arrow whose block holds its `return` alone, as `x => { return y }`: the return, which reads as the arrow's
+// concise body (`x => y`); else null.
+function lonelyReturn(node) {
+  if (node?.type !== 'ArrowFunctionExpression' || node.body?.type !== 'BlockStatement') return null
+  const statements = node.body.body.filter((statement) => statement.type !== 'EmptyStatement')
+  return statements.length === 1 && statements[0].type === 'ReturnStatement' && statements[0].argument ? statements[0] : null
+}
+const concise = (node) => {
+  const lone = lonelyReturn(node)
+  return lone === null ? node : { ...node, expression: true, body: lone.argument }
+}
+
 function sameTree(a, b, reads) {
   const work = [[a, b, false]]
   while (work.length > 0) {
     let [x, y, held] = work.pop()
+    if (x?.type === 'ArrowFunctionExpression' && y?.type === 'ArrowFunctionExpression') [x, y] = [concise(x), concise(y)]
     if ((reads.booleans || reads.templates) && x?.type !== y?.type) {
       x = literal(x, reads, held)
       y = literal(y, reads, held)
@@ -167,6 +180,8 @@ function respelled(text, program, types, reads, extra = []) {
     if (node.regex) edits.push([node.end - node.regex.flags.length, node.end, sorted(node.regex.flags)])
     const short = longhand(text, node)
     if (short) edits.push(short)
+    const lone = lonelyReturn(node)
+    if (lone) edits.push([node.body.start, node.body.start + 1, '('], [lone.start, lone.start + 'return'.length, ''], [node.body.end - 1, node.body.end, ')'])
     if (!types) return
     const members = node.type === 'TSTypeLiteral' ? node.members : node.type === 'TSInterfaceBody' ? node.body : []
     for (const member of members) if (text[member.end - 1] === ',') edits.push([member.end - 1, member.end, ';'])
@@ -317,6 +332,15 @@ export function attempt(run) {
   }
 }
 
+// `x => { return y }` as `x => (y)`, which oxfmt prints `x => y`. Its block but `y` holds braces, blanks, `;`,
+// parentheses and `return` alone, or a comment, which would move: any `/` there starts one.
+const conciseArrows = (text, program) => picked(program, (node) => {
+  const lone = lonelyReturn(node)
+  if (lone === null) return null
+  const [{ argument }, { end, start }] = [lone, node.body]
+  return /\//u.test(text.slice(start, argument.start) + text.slice(argument.end, end)) ? null : [[start, argument.start, '('], [argument.end, end, ')']]
+}).flat()
+
 // oxfmt is loaded outside the try: one missing is thrown, not taken for a file that won't format.
 export async function format(text, extension) {
   const kind = await checkedKind(extension)
@@ -340,10 +364,10 @@ export async function format(text, extension) {
     }
     return attempt(() => checked(result.code) ?? checked(asWritten(text, result.code, extension, tree))) ?? { error: 'pretty-mismatch' }
   }
-  // Longhands written as their shorthand first, as oxfmt keeps `{ x: x }` and a file that writes `{ x }`
-  // would print apart; else as it was, where that fails.
+  // Longhands written as their shorthand, and an arrow's lone `return` as its concise body, first, as oxfmt keeps
+  // `{ x: x }` and `x => { return y }`, and a file that writes them otherwise would print apart; else as it was, where that fails.
   const literals = typed(extension) ? null : tree
-  const short = tree === null ? [] : picked(tree.program, (node) => longhand(text, node))
+  const short = tree === null ? [] : [...picked(tree.program, (node) => longhand(text, node)), ...conciseArrows(text, tree.program)]
   const result = short.length > 0 ? await printed(asLiterals(text, literals, short)) : null
   return result !== null && 'code' in result ? result : printed(asLiterals(text, literals))
 }

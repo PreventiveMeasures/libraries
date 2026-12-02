@@ -179,6 +179,16 @@ describe('sameCode', () => {
       ['o={x(){}}', 'o = { x };\n', 'a method']]) assert.equal(sameCode(before, after), false, what)
   })
 
+  it('takes an arrow whose block holds a `return` alone as its concise body, either way', () => {
+    for (const [before, after, what] of [['f(x=>{return{a:1}})', 'f((x) => ({ a: 1 }));\n', 'an object, in parentheses'], ['f(x=>({a:1}))', 'f((x) => {\n  return { a: 1 };\n});\n', 'written out'],
+      ['f(x=>{;return x;;})', 'f((x) => x);\n', 'empty statements beside it'], ['f(x=>{return(a,b)})', 'f((x) => (a, b));\n', 'a sequence']]) assert.equal(sameCode(before, after), true, what)
+    assert.equal(sameCode('f(async(x:T):U=>{return await g(x)})', 'f(async (x: T): U => await g(x));\n', 'ts'), true, 'async and typed')
+    for (const [before, after, what] of [['f(x=>{return a})', 'f((x) => b);\n', 'another value'], ['f(x=>{return})', 'f((x) => undefined);\n', 'none, as `undefined` may be bound'],
+      ['f(x=>{g();return a})', 'f((x) => a);\n', 'a statement before it'], ['f(x=>{"use strict";return a})', 'f((x) => a);\n', 'a directive'],
+      ['f(x=>{return(a,b)})', 'f((x) => a, b);\n', 'a sequence\'s parentheses dropped'], ['f(x=>{return{a:1}})', 'f((x) => { a: 1 });\n', 'an object\'s, a block with a label'],
+      ['f(x=>{return a// c\n})', 'f((x) => a);\n', 'a comment in its block'], ['f(function(){return a})', 'f(() => a);\n', 'a function']]) assert.equal(sameCode(before, after), false, what)
+  })
+
   it('takes no other kind of file', () => {
     assert.equal(sameCode('a', 'a', 'md'), false)
     assert.equal(sameCode('a: 1', 'a: 1', 'yaml'), false)
@@ -287,6 +297,19 @@ describe('format', () => {
     for (const [text, code, what] of [['o={__proto__:__proto__}', 'o = { __proto__: __proto__ };\n', '`__proto__` as it is'],
       ['o={x:/* c */x}', 'o = { x: /* c */ x };\n', 'a comment between them'], ['o={"x":x}', 'o = { \'x\': x };\n', 'a quoted key, as quotes are written'],
       ['o={x:\\u0078}', 'o = { x: \\u0078 };\n', 'the name written otherwise']]) assert.deepEqual(await format(text, 'js'), { code }, what)
+  })
+
+  it('writes an arrow whose block holds a `return` alone as its concise body', async () => {
+    for (const [text, code] of [['f(x=>{return{a:1}})', 'f(x => ({ a: 1 }));\n'], ['f(x=>({a:1}))', 'f(x => ({ a: 1 }));\n'], ['f(x=>{;return x;;})', 'f(x => x);\n'],
+      ['f(x=>{return(a,b)})', 'f(x => (a, b));\n'], ['f(a=>{return b=>{return!0}})', 'f(a => b => true);\n'], ['f(x=>{return{x:x}})', 'f(x => ({ x }));\n']]) {
+      assert.deepEqual(await format(text, 'js'), { code }, text)
+    }
+    assert.deepEqual(await format('f(async(x:T):Promise<U>=>{return await g(x)})', 'ts'), { code: 'f(async (x: T): Promise<U> => await g(x));\n' }, 'async and typed')
+    assert.deepEqual(await format('const g=x=>{return someLongFunctionName(x).then(result=>result.value).catch(()=>null)}', 'js'),
+      { code: 'const g = x =>\n  someLongFunctionName(x)\n    .then(result => result.value)\n    .catch(() => null);\n' }, 'broken over lines as a concise body is')
+    for (const [text, code, what] of [['f(x=>{return})', 'f(x => {\n  return;\n});\n', 'none returned'], ['f(x=>{"use strict";return x})', 'f(x => {\n  \'use strict\';\n  return x;\n});\n', 'a directive'],
+      ['f(x=>{// c\nreturn x})', 'f(x => {\n  // c\n  return x;\n});\n', 'a comment before it'], ['f(x=>{return x/* c */})', 'f(x => {\n  return x; /* c */\n});\n', 'and after'],
+      ['f(function(){return x})', 'f(function () {\n  return x;\n});\n', 'a function']]) assert.deepEqual(await format(text, 'js'), { code }, what)
   })
 
   it('ends a list broken over lines in a comma, so one an item is added to changes in that line alone', async () => {
