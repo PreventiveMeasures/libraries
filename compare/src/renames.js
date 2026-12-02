@@ -4,7 +4,9 @@
 
 import { crc32 } from '@exodus/bytes/crc.js'
 import { chunkRenames } from './chunks.js'
+import { scriptForm } from './form.js'
 import { MAX_SCORE, PUNCTUATION, similarity, spanCounts } from './similarity.js'
+import { textOf } from './text.js'
 import { bytesOf, sameContent } from './tree.js'
 
 // git's limits: identical files weighed per destination, scores kept per one.
@@ -173,6 +175,23 @@ function scoredRenames({ sourceNames, destNames, pairs, used, record, scoreOf },
   settle(-Infinity)
 }
 
+// A script's or a style sheet's text form (form.js), which reformatting leaves alike; null for any other file.
+function formOf(file) {
+  if (file.type !== 'file' || !FAMILIES.has(splitPath(file.path).extension)) return null
+  const text = typeof file.data === 'string' ? file.data : textOf(file)
+  return text === undefined ? null : bytesOf(scriptForm(text))
+}
+
+// A file a build reformatted shares few of git's line spans: pairs left scored by text form, its spans cut at
+// punctuation as a form has no lines, at git's stricter score.
+function formRenames(context, minimum) {
+  const counted = new Map(), forms = new Map()
+  const form = (file) => (forms.has(file) ? forms.get(file) : forms.set(file, formOf(file)).get(file))
+  const counts = (data) => counted.get(data) ?? counted.set(data, spanCounts(data, PUNCTUATION)).get(data)
+  const scoreOf = (s, d, least) => similarity(form(context.sources[s]), form(context.dests[d]), least, counts)
+  scoredRenames({ ...context, scoreOf }, unpaired(context), stricter(minimum), [])
+}
+
 const unpaired = ({ sources, dests, pairs, used }) => ({
   remaining: sources.keys().filter((s) => !used.has(s)).toArray(),
   open: dests.keys().filter((d) => !pairs.has(d)).toArray(),
@@ -182,7 +201,7 @@ const unpaired = ({ sources, dests, pairs, used }) => ({
 const stricter = (minimum) => halfway(minimum, minimum)
 
 // Each added file's index in `dests` to its rename, { source, score }.
-export function findRenames(sources, dests, { minimum, limit, byPath }) {
+export function findRenames(sources, dests, { minimum, limit, byPath, byForm = false }) {
   const pairs = new Map(), used = new Set()
   if (sources.length === 0 || dests.length === 0) return pairs
   const counted = new Map(), encoded = new Map(), punctuated = new Map()
@@ -209,5 +228,6 @@ export function findRenames(sources, dests, { minimum, limit, byPath }) {
   if (left.remaining.length * left.open.length > limit * limit) return pairs
   const aside = byPath ? chunkRenames(context, left, stricter(minimum), (pair) => outdone(context, left, pair, minimum)) : []
   scoredRenames(context, unpaired(context), minimum, aside)
+  if (byForm) formRenames(context, minimum)
   return pairs
 }

@@ -26,8 +26,9 @@ function minimumScore(renames) {
   return Math.max(1, Math.trunc(MAX_SCORE * percent / 100))
 }
 
-function checkOptions({ renamesByPath, renameLimit, renameGroup, paths, lines }) {
+function checkOptions({ renamesByPath, renamesByForm, renameLimit, renameGroup, paths, lines }) {
   checkBoolean('renamesByPath', renamesByPath)
+  checkBoolean('renamesByForm', renamesByForm)
   checkLimit('renameLimit', renameLimit)
   if (renameGroup !== null && typeof renameGroup !== 'function') throw new TypeError(`renameGroup must be a function, not ${typeof renameGroup}`)
   if (paths !== 'tree' && paths !== 'keys') throw new RangeError(`paths must be 'tree' or 'keys', not ${paths}`)
@@ -95,13 +96,13 @@ function renamePairs(deleted, added, { group, ...options }) {
   return pairs
 }
 
-export function compareTrees(a, b, { renames = true, renamesByPath = true, renameLimit = DEFAULT_RENAME_LIMIT, renameGroup = null, paths = 'tree', lines = true, horizon, whitespace, ignoreCase, shortest } = {}) {
+export function compareTrees(a, b, { renames = true, renamesByPath = true, renamesByForm = false, renameLimit = DEFAULT_RENAME_LIMIT, renameGroup = null, paths = 'tree', lines = true, horizon, whitespace, ignoreCase, shortest } = {}) {
   const minimum = minimumScore(renames)
-  checkOptions({ renamesByPath, renameLimit, renameGroup, paths, lines })
+  checkOptions({ renamesByPath, renamesByForm, renameLimit, renameGroup, paths, lines })
   const lineOptions = checkLineOptions({ horizon, whitespace, ignoreCase, shortest })
   const keys = paths === 'keys'
   const { changes, deleted, added } = pathChanges(readTree(a, 'old', keys), readTree(b, 'new', keys))
-  const pairs = minimum === null ? new Map() : renamePairs(deleted, added, { minimum, limit: renameLimit, byPath: renamesByPath, group: renameGroup })
+  const pairs = minimum === null ? new Map() : renamePairs(deleted, added, { minimum, limit: renameLimit, byPath: renamesByPath, byForm: renamesByForm, group: renameGroup })
   for (const [d, file] of added.entries()) {
     const pair = pairs.get(d)
     changes.push(pair === undefined ? status('added', null, file) : status('renamed', deleted[pair.source], file, Math.trunc(pair.score * 100 / MAX_SCORE)))

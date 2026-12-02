@@ -1,5 +1,6 @@
 import { getOxc } from '#oxc'
 import { indentless, sameCss } from './css.js'
+import { NUMBER, numberSpelling, scriptForm } from './form.js'
 import { loadCssTree, loadFormatter } from './peers.js'
 
 // So files alike but for layout print alike: objects by width alone, not kept broken after `{`; lists broken
@@ -9,30 +10,13 @@ const PRETTY_OPTIONS = { quoteProps: 'preserve', trailingComma: 'all', singleQuo
 const CSS_OPTIONS = { ...PRETTY_OPTIONS, singleQuote: false }
 
 export const SCRIPTS = new Set(['js', 'mjs', 'cjs', 'jsx', 'ts', 'mts', 'cts', 'tsx'])
-const NUMBER = /(?<![\p{L}\p{N}_$])(?:0[box][\d_a-f]+n?|\d[\d_]*(?:\.[\d_]*)?(?:e[+-]?\d+)?n?)|(?<![\p{N}.])\.\d[\d_]*(?:e[+-]?\d+)?/giu
 const POSITION = new Set(['start', 'end', 'range', 'loc'])
 // JSON's strings, quoted either way or in backticks as its kin may have them, and its comments, compared
 // as written, split from the rest; one unclosed runs to its line's end, or the end.
 export const LITERAL = /("(?:[^"\\\n]|\\(?:\r\n|[^]))*(?:"|(?=\n)|$)|'(?:[^'\\\n]|\\(?:\r\n|[^]))*(?:'|(?=\n)|$)|`(?:[^`\\]|\\[^])*(?:`|$)|\/\*[^]*?(?:\*\/|$)|\/\/.*)/u
 
-// A number as the formatter spells it (`.50E+3` as `0.5e3`), but for what JSON may read as another
-// type: a point keeps a digit after it, a whole number its zero exponent (`1.0`, `1e0`).
-function numberSpelling(text) {
-  const number = text.toLowerCase()
-  const parts = /^0[box]|n$/u.test(number) ? null : /^([^e]*)(?:e([+-]?)0*(\d+))?$/u.exec(number)
-  if (!parts) return number
-  const [, mantissa = '', sign = '', exponent = ''] = parts
-  const fraction = (mantissa.startsWith('.') ? `0${mantissa}` : mantissa).replace(/(\.\d+?)0+$/u, '$1').replace(/\.$/u, '')
-  const zero = /^0+$/u.test(exponent)
-  return exponent === '' || (zero && fraction.includes('.')) ? fraction : `${fraction}e${sign === '-' && !zero ? '-' : ''}${exponent}`
-}
 
 const sorted = (flags) => [...flags].toSorted().join('')
-// A script's text but for what the formatter may respell, its syntax tree compared after: blanks, parentheses,
-// semicolons, quotes, numbers, a comma before a closing bracket past comments, each read one way alone (one that
-// might end anywhere tries every split of a run), and an escape a quote may lose (`"a\\\"b"` as `'a\\"b'`).
-const scriptForm = (text) => text.replaceAll(NUMBER, numberSpelling).replaceAll(/,(?=(?:\s|\/\/[^\n\r\u2028\u2029]*(?![^\n\r\u2028\u2029])|\/\*(?:[^*]|\*(?!\/))*\*\/)*[\])}>])/gu, '')
-  .replaceAll(/(?<!\\)\\+(?=["'])/gu, (run) => run.slice(run.length % 2)).replaceAll(/[\s();]/gu, '').replaceAll("'", '"')
 
 // JSON has no point without a digit either side: such a number is kept as written, or a copy would read as
 // valid, as would one with other blanks than JSON's four, which stay.
