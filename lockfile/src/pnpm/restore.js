@@ -3,7 +3,7 @@
 // pnpm's orders decide ties, so they are kept; restore-keys.js builds keys.
 
 import { compareCodePoints } from '../order.js'
-import { refToKey } from './key.js'
+import { refToKey, splitName } from './key.js'
 import { sameWith } from './next-packages.js'
 
 // pnpm's order of names: unscoped first, then by scope and name.
@@ -14,7 +14,6 @@ function compareNames(a, b) {
   return (scopeA === undefined ? 0 : compareCodePoints(scopeA, scopeB)) || compareCodePoints(bareA, bareB)
 }
 
-const nameOf = (key) => key.slice(0, key.indexOf('@', 1))
 const resolveKey = (version, alias) => (version.startsWith('link:') ? undefined : refToKey(version, alias))
 const bindingsOf = (entry) => [...entry.own, ...entry.below]
 
@@ -32,12 +31,13 @@ function sameTarget(name, a, b) {
 }
 
 function createGraph(packages, importers) {
-  const graph = { keys: [], names: [], entries: [], byPackage: new Map(), importers }
-  for (const [key, { snapshots }] of packages) {
+  const graph = { keys: [], names: [], infos: [], entries: [], byPackage: new Map(), importers }
+  for (const [key, { info, snapshots }] of packages) {
     graph.byPackage.set(key, [graph.keys.length, snapshots.length])
     for (const entry of snapshots) {
       graph.keys.push(key)
-      graph.names.push(nameOf(key))
+      graph.names.push(splitName(key)[0])
+      graph.infos.push(info)
       graph.entries.push(entry)
     }
   }

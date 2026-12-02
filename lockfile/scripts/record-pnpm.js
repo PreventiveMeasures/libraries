@@ -46,7 +46,7 @@
 // scripts/record-pnpm-13.js's.
 
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { brotliCompressSync, brotliDecompressSync } from 'node:zlib'
@@ -70,8 +70,6 @@ const RUNS = [
   { name: 'pnpm-13-hooks', pnpm: '12.25.1', hooks: true, format: 'v13' },
   { name: 'pnpm-13-parentheses', pnpm: '12.25.1', parentheses: true, format: 'v13' },
 ]
-
-const FORMAT = (run) => (run.format === undefined ? [] : ['lockfile:', `  format: ${run.format}`])
 
 const HOOKS = {
   packageExtensions: { 'is-odd': { dependencies: { 'is-number': '6.0.0' } } },
@@ -151,7 +149,7 @@ function lay(dir, run) {
     ...(run.packageManager ? { packageManager: run.packageManager } : {}),
     ...(legacy ? { pnpm: { overrides: OVERRIDES, patchedDependencies: PATCHES } } : {}),
   })
-  const settings = legacy ? [] : [...yamlMap('overrides', OVERRIDES), ...yamlMap('patchedDependencies', PATCHES), ...FORMAT(run)]
+  const settings = legacy ? [] : [...yamlMap('overrides', OVERRIDES), ...yamlMap('patchedDependencies', PATCHES)]
   write(dir, 'pnpm-workspace.yaml', `${[...WORKSPACE, ...settings].join('\n')}\n`)
 }
 
@@ -174,7 +172,6 @@ function layHooks(dir, run) {
     'ignoredOptionalDependencies:', ...HOOKS.ignoredOptionalDependencies.map((name) => `  - '${name}'`),
     'peersSuffixMaxLength: 0',
     'resolutionMode: time-based',
-    ...FORMAT(run),
   ]
   write(dir, 'pnpm-workspace.yaml', `${workspace.join('\n')}\n`)
 }
@@ -192,11 +189,6 @@ const PARENTHESES = {
   'user/package.json': { name: 'user', version: '1.0.0', peerDependencies: { tail: '*' } },
 }
 
-function layParentheses(dir, run) {
-  for (const [name, content] of Object.entries(PARENTHESES)) write(dir, name, content)
-  if (run.format !== undefined) write(dir, 'pnpm-workspace.yaml', `${FORMAT(run).join('\n')}\n`)
-}
-
 const only = process.argv.slice(2)
 const unknown = only.find((name) => !RUNS.some((run) => run.name === name))
 if (unknown !== undefined) throw new Error(`no run is named ${unknown}`)
@@ -209,8 +201,9 @@ for (const run of runs) {
   try {
     if (run.bare) write(dir, 'package.json', { name: 'bare', version: '0.0.0', private: true })
     else if (run.hooks) layHooks(dir, run)
-    else if (run.parentheses) layParentheses(dir, run)
+    else if (run.parentheses) for (const [name, content] of Object.entries(PARENTHESES)) write(dir, name, content)
     else lay(dir, run)
+    if (run.format !== undefined) appendFileSync(join(dir, 'pnpm-workspace.yaml'), `lockfile:\n  format: ${run.format}\n`)
     if (!run.bare) pnpm('install')
     if (run.config) pnpm('add', '--config', CONFIG)
     if (run.format === undefined) {

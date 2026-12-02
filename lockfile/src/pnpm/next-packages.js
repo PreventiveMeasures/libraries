@@ -22,12 +22,14 @@ const REFUSED = {
 }
 const SNAPSHOT_REFUSED = { id: REFUSED.id }
 
+const bindingOf = (value, where, alias) => ({ version: refVersion(value.version, at(where, 'version'), alias), with: field(value, 'with', where, readWith) })
+
 // `{version, with}` where the bindings in `with` name the snapshot.
 function readRef(value, where, alias) {
   if (isMapping(value)) {
     record(value, where, ['version', 'with'])
     if (value.with === undefined) throw new LockfileError('expected "with", as pnpm writes a reference that names no snapshot as its version alone', where)
-    return { version: refVersion(value.version, at(where, 'version'), alias), with: readWith(value.with, at(where, 'with')) }
+    return bindingOf(value, where, alias)
   }
   return { version: refVersion(value, where, alias), with: undefined }
 }
@@ -55,7 +57,7 @@ function readPeer(value, where, name) {
   return {
     range: field(value, 'specifier', where, string),
     optional: field(value, 'optional', where, boolean),
-    binding: version === undefined ? undefined : { version: refVersion(version, at(where, 'version'), name), with: field(value, 'with', where, readWith) },
+    binding: version === undefined ? undefined : bindingOf(value, where, name),
     below: below === true,
   }
 }
@@ -75,7 +77,7 @@ function readDeclared(value, where, alias, recorded) {
   if (!recorded && injected) throw new LockfileError('injected in a directory whose declarations are not recorded', where)
   if (value.version === undefined && (specifier === undefined || value.with !== undefined)) throw new LockfileError('a reference with no version', where)
   if (specifier !== undefined && specifier === value.version && value.with === undefined && !injected) throw new LockfileError('expected the specifier alone, as pnpm writes one that is its reference too', where)
-  const ref = value.version === undefined ? undefined : { version: refVersion(value.version, at(where, 'version'), alias), with: field(value, 'with', where, readWith) }
+  const ref = value.version === undefined ? undefined : bindingOf(value, where, alias)
   return { specifier, ref, injected }
 }
 
@@ -86,20 +88,21 @@ function readDirectory(entry, where) {
   const declares = (dep) => !isMapping(dep) || dep.specifier !== undefined
   const recorded = present.length === 0 || present.some((kind) => Object.values(record(entry[kind], at(where, kind))).some(declares))
   if (!recorded && entry.dependencies === undefined) throw new LockfileError('expected dependencies, as pnpm writes them for a directory whose declarations it does not record', where)
-  const deps = { injected: [] }
+  const deps = {}
+  const injected = []
   const specifiers = Object.create(null)
   for (const kind of DEPENDENCIES) {
     const read = Object.entries(mapping(orEmpty(entry[kind]), at(where, kind), (item, here, alias) => readDeclared(item, here, checkName(alias, here), recorded)))
     deps[kind] = new Map(read.filter(([, dep]) => dep.ref !== undefined).map(([alias, dep]) => [alias, dep.ref]))
     const declared = read.filter(([, dep]) => dep.specifier !== undefined)
     if (declared.length > 0) specifiers[kind] = Object.fromEntries(declared.map(([alias, dep]) => [alias, dep.specifier]))
-    deps.injected.push(...read.filter(([, dep]) => dep.injected).map(([alias]) => alias))
+    injected.push(...read.filter(([, dep]) => dep.injected).map(([alias]) => alias))
   }
-  if (deps.injected.length > 0) specifiers.injected = deps.injected.toSorted(compareCodePoints)
+  if (injected.length > 0) specifiers.injected = injected.toSorted(compareCodePoints)
   return { ...deps, specifiers: recorded ? specifiers : undefined }
 }
 
-function readGraph(holder, where, peers, refs = readRefs(holder, where)) {
+function readGraph(holder, where, peers, refs) {
   const [own, below] = [new Map(), new Map()]
   for (const [name, peer] of peers) if (peer.binding !== undefined) (peer.below ? below : own).set(name, peer.binding)
   return {
@@ -120,7 +123,7 @@ function readSnapshot(value, where) {
     if (item.version === undefined) throw new LockfileError('a snapshot\'s peer is a binding, with a version', here)
     return readPeer(item, here, name)
   })
-  return readGraph(value, where, Object.entries(peers))
+  return readGraph(value, where, Object.entries(peers), readRefs(value, where))
 }
 
 const sameRef = (a, b) => a.version === b.version && sameWith(a.with, b.with)
@@ -185,7 +188,7 @@ export function readEntry(key, entry, where) {
   const peers = Object.entries(mapping(orEmpty(entry.peerDependencies), at(where, 'peerDependencies'), readPeer))
   const resolution = resolutionOf(key, entry, where)
   const directory = resolution.type === 'directory' ? readDirectory(entry, where) : undefined
-  const shared = readGraph(entry, where, peers, directory)
+  const shared = readGraph(entry, where, peers, directory ?? readRefs(entry, where))
   const list = entry.snapshots === undefined ? undefined : sequence(entry.snapshots, at(where, 'snapshots')).map((item, index) => readSnapshot(item, `${at(where, 'snapshots')}[${index}]`))
   const fields = {
     ...entry,

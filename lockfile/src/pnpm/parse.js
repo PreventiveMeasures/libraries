@@ -8,7 +8,7 @@ import { ENV_KINDS, readImporters } from './importers.js'
 import { fromBase32Bare, isHash, splitPackageKey } from './key.js'
 import { parseLockfileJson } from './json.js'
 import { fromNext, placeNext } from './next.js'
-import { INFO_13, byName, readPackages } from './packages.js'
+import { byName, readPackages } from './packages.js'
 
 const FIELDS = [
   'lockfileVersion', 'settings', 'catalogs', 'overrides', 'patchedDependencies',
@@ -97,19 +97,18 @@ function setFlags(importers, packages, env) {
   }
 }
 
-// `info`: the fields a package may have, more of them in 13.0. pnpm keeps its current lockfile of a lockfile of
-// 13.0 in v9's shape, under 13.0.
-function readDocument(doc, prefix, env, current, info) {
+// `next`: 13.0 is read too, in v9's shape, in which pnpm keeps its current lockfile of a lockfile of 13.0 and
+// fromNext gives one.
+function readDocument(doc, prefix, env, current, next = current) {
   const where = prefix === '' ? undefined : prefix
   const version = record(doc, where).lockfileVersion
-  const suffixed = current && version === '13.0'
-  if (version !== '9.0' && !suffixed) {
+  if (version !== '9.0' && !(next && version === '13.0')) {
     const json = version === '13.0' ? ', as a lockfile of 13.0 is written in JSON' : ''
     throw new LockfileError(`unsupported version: expected "9.0", found ${kind(version)}${json}`, at(prefix, 'lockfileVersion'))
   }
   record(doc, where, env ? ENV_FIELDS : FIELDS)
   const patchedDependencies = readPatches(doc.patchedDependencies, at(prefix, 'patchedDependencies'))
-  const { packages, snapshots } = readPackages(doc, prefix, new Map(Object.entries(patchedDependencies)), current, suffixed ? INFO_13 : info)
+  const { packages, snapshots } = readPackages(doc, prefix, new Map(Object.entries(patchedDependencies)), current)
   const importers = readImporters(doc.importers, at(prefix, 'importers'), snapshots, env)
   checkReached(importers, packages, prefix, env ? ENV_KINDS : KINDS)
   setFlags(importers, packages, env)
@@ -132,10 +131,9 @@ function readDocument(doc, prefix, env, current, info) {
 function readNext(json, first, current) {
   if (current) throw new LockfileError('expected YAML, in which pnpm keeps its current lockfile')
   const v9 = fromNext(parseLockfileJson(json, first))
-  const lockfile = attempt(() => readDocument(v9, '', false, false, INFO_13), (error) => {
+  return attempt(() => readDocument(v9, '', false, false, true), (error) => {
     throw placeNext(error, v9)
   })
-  return Object.assign(lockfile, { lockfileVersion: '13.0' })
 }
 
 // pnpm 11 and later lead with the env document after a line of `---`, split off on the text as pnpm splits it
@@ -160,9 +158,10 @@ export function parsePnpmLockfile(source, options = {}) {
   // Anything else, the YAML would refuse or read.
   const alone = /^(?: *\r?\n)* *$/u.test(source.slice(separator.lastIndex))
   const json = !alone && source.startsWith('{', separator.lastIndex)
-  const docs = parseYamlStream(alone || json ? source.slice(0, found.index + 1) : source)
-  if (docs.length !== (alone || json ? 1 : 2)) {
-    throw new LockfileError(`expected the env document${alone || json ? '' : ' and the lockfile'} between lines of "---" alone, found ${docs.length} documents`)
+  const envOnly = alone || json
+  const docs = parseYamlStream(envOnly ? source.slice(0, found.index + 1) : source)
+  if (docs.length !== (envOnly ? 1 : 2)) {
+    throw new LockfileError(`expected the env document${envOnly ? '' : ' and the lockfile'} between lines of "---" alone, found ${docs.length} documents`)
   }
   const first = source.slice(0, separator.lastIndex).split('\n').length - 1
   const lockfile = alone ? undefined : json ? readNext(source.slice(separator.lastIndex), first, current) : readDocument(docs[1], '', false, current)

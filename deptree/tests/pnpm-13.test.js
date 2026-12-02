@@ -158,6 +158,7 @@ const V13 = `{
 const project = (name, c) => JSON.stringify({ name, version: '1.0.0', dependencies: { a: '1.0.0', c } })
 const MANIFESTS = { '.': JSON.stringify({ name: 'root', private: true }), 'p/x': project('x', '2.0.0'), 'p/y': project('y', '2.1.0') }
 const WORKSPACE = 'packages:\n  - p/*\n'
+const FORMAT_13 = `${WORKSPACE}lockfile:\n  format: v13\n`
 
 const build = (lockfile, { host = HOST_12, workspace = WORKSPACE, manifests = MANIFESTS } = {}) => {
   stubRegistry(TARBALLS)
@@ -177,17 +178,16 @@ describe('a lockfile of 13.0', () => {
   })
 
   it('with lockfile.format set, which leaves the tree as it is', async () => {
-    const workspace = `${WORKSPACE}lockfile:\n  format: v13\n`
-    assert.deepEqual(listing((await build(V13, { workspace })).vfs), listing((await build(V9)).vfs))
+    const v9 = listing((await build(V9)).vfs)
+    assert.deepEqual(listing((await build(V13, { workspace: FORMAT_13 })).vfs), v9)
     // Before 12.23, a lockfile of either format whatever the setting says.
-    assert.deepEqual(listing((await build(V9, { workspace, host: { ...HOST, pnpm: '12.22.0' } })).vfs), listing((await build(V9)).vfs))
+    assert.deepEqual(listing((await build(V9, { workspace: FORMAT_13, host: { ...HOST, pnpm: '12.22.0' } })).vfs), v9)
   })
 
   it('held to the resolution settings it records, from 12.23 with lockfile.format v13', async () => {
-    const workspace = (more = '') => `${WORKSPACE}lockfile:\n  format: v13\n${more}`
-    await assert.rejects(build(V9, { workspace: workspace() }), { message: 'settings.autoDedupe: autoDedupe is unrecorded in the lockfile and false in the settings, which a frozen install refuses with lockfile.format v13' })
-    await assert.rejects(build(V13, { workspace: workspace('dedupePeerDependents: false\n') }), { message: 'settings.dedupePeerDependents: dedupePeerDependents is true in the lockfile and false in the settings, which a frozen install refuses with lockfile.format v13' })
-    await assert.rejects(build(V13, { workspace: workspace('linkWorkspacePackages: deep\n') }), { message: 'settings.linkWorkspacePackages: linkWorkspacePackages is false in the lockfile and "deep" in the settings, which a frozen install refuses with lockfile.format v13' })
+    await assert.rejects(build(V9, { workspace: FORMAT_13 }), { message: 'settings.autoDedupe: autoDedupe is unrecorded in the lockfile and false in the settings, which a frozen install refuses with lockfile.format v13' })
+    await assert.rejects(build(V13, { workspace: `${FORMAT_13}dedupePeerDependents: false\n` }), { message: 'settings.dedupePeerDependents: dedupePeerDependents is true in the lockfile and false in the settings, which a frozen install refuses with lockfile.format v13' })
+    await assert.rejects(build(V13, { workspace: `${FORMAT_13}linkWorkspacePackages: deep\n` }), { message: 'settings.linkWorkspacePackages: linkWorkspacePackages is false in the lockfile and "deep" in the settings, which a frozen install refuses with lockfile.format v13' })
     await build(V13, { workspace: `${WORKSPACE}dedupePeerDependents: false\n` })
   })
 

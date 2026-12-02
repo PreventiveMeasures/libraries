@@ -4,6 +4,7 @@ export class LockfileError extends Error {
   constructor(detail, where) {
     super(where === undefined ? detail : `${where}: ${detail}`)
     this.name = 'LockfileError'
+    this.detail = detail
     this.where = where
   }
 }

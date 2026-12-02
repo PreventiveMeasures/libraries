@@ -63,6 +63,12 @@ export const fromBase32Bare = (hash) => fromBase32(hash, { padding: false })
 
 export const isHash = (hash, bytes, decode) => attempt(() => hash === hash.toLowerCase() && decode(hash).length === bytes, () => false)
 
+// `name@rest` at its `@`, past a scope's.
+export function splitName(spec) {
+  const sep = spec.indexOf('@', 1)
+  return sep === -1 ? [spec, undefined] : [spec.slice(0, sep), spec.slice(sep + 1)]
+}
+
 export function splitPackageKey(key, where) {
   const sep = key.indexOf('@', 1)
   if (sep === -1 || sep === key.length - 1) throw new LockfileError(`${quote(key)} is not a key of the form name@version`, where)
