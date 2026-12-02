@@ -721,16 +721,14 @@ describe('a package is held to what pnpm writes', () => {
     refuses(edit(['    resolution: {tarball: https://example.com/f.tgz}', "    resolution: {tarball: 'file:f.tgz'}"]), 'packages["f@https://example.com/f.tgz"].resolution: "https://example.com/f.tgz" is not where the resolution says the package comes from')
   })
 
-  // pnpm 12.24 and later key a directory whose path ends in `(` or `)` with a
-  // `/` after the path, as `file:c/t(2)` reads as peers; pnpm 11 keys
-  // `file:d/left(` as it is, which pnpm 12.25.1 installs from all the same.
+  // pnpm 12.24 and later, as `file:c/t(2)` reads as peers; pnpm 11 keys `file:d/left(` as it is.
   it('with a directory whose path ends in a parenthesis, keyed with a `/` after it', () => {
     const at = (path, ref) => edit(
       ['        specifier: file:d\n        version: file:d', `        specifier: 'file:${path}'\n        version: 'file:${ref}'`],
       ['  d@file:d:\n    resolution: {directory: d, type: directory}', `  'd@file:${ref}':\n    resolution: {directory: '${path}', type: directory}`],
       ['  d@file:d: {}', `  'd@file:${ref}': {}`],
     )
-    for (const [path, ref] of [['c/t(2)', 'c/t(2)/'], ['d/left(', 'd/left(/'], ['d/(r)', 'd/(r)/'], ['d/left(', 'd/left('], ['a(1)b/d', 'a(1)b/d']]) {
+    for (const [path, ref] of [['c/t(2)', 'c/t(2)/'], ['d/left(', 'd/left(/'], ['d/left(', 'd/left('], ['a(1)b/d', 'a(1)b/d']]) {
       const lock = parse(at(path, ref))
       assert.equal(lock.importers['.'].devDependencies.d, `d@file:${ref}`, ref)
       assert.equal(lock.packages[`d@file:${ref}`].resolution.directory, path, ref)

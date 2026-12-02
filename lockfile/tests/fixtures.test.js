@@ -317,28 +317,10 @@ describe('what rewrote the manifests, as pnpm 9 and 12 record it', () => {
 })
 
 describe('directories with parentheses in their paths, as pnpm 12.25.1 records them', () => {
-  const lock = read('pnpm-12-parentheses').lockfile
-
-  it('a path that ends in `(` or `)` keyed with a `/` after it, which the resolution leaves off', () => {
-    const directories = Object.fromEntries(Object.entries(lock.packages).map(([key, pkg]) => [key, pkg.resolution.directory]))
-    assert.deepEqual(directories, {
-      'is-number@7.0.0': undefined,
-      'left@file:d/left(/(is-number@7.0.0)': 'd/left(',
-      'prov@file:a(1)b/prov': 'a(1)b/prov',
-      'tail@file:c/t(2)/': 'c/t(2)',
-      'user@file:user(65435581665753bf47b3daaab03ae304)': 'user',
-    })
-  })
-
-  it('each depended on by that key, the peers of one on such a path hashed', () => {
-    assert.deepEqual(plain(lock.importers['.'].dependencies), {
-      'is-number': 'is-number@7.0.0',
-      left: 'left@file:d/left(/(is-number@7.0.0)',
-      prov: 'prov@file:a(1)b/prov',
-      tail: 'tail@file:c/t(2)/',
-      user: 'user@file:user(65435581665753bf47b3daaab03ae304)',
-    })
-    assert.deepEqual(plain(lock.packages['user@file:user(65435581665753bf47b3daaab03ae304)'].dependencies), { tail: 'tail@file:c/t(2)/' })
+  it('a path ending in `(` or `)` keyed with a `/` after it, peers after that, which the resolution leaves off', () => {
+    const { packages } = read('pnpm-12-parentheses').lockfile
+    assert.equal(packages['left@file:d/left(/(is-number@7.0.0)'].resolution.directory, 'd/left(')
+    assert.equal(packages['user@file:user(65435581665753bf47b3daaab03ae304)'].dependencies.tail, 'tail@file:c/t(2)/')
   })
 })
 

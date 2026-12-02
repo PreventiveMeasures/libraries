@@ -1,5 +1,6 @@
 // The graph a pnpm install links, as @pnpm/deps.graph-builder builds it from a frozen lockfile.
 
+import { major as majorOf } from '@preventive/upstream/semver.js'
 import { compareNames } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { depPathToFilename } from './filename.js'
@@ -23,7 +24,7 @@ function hoistingOf(lockfile, all) {
 // walk. pnpm 12 hoists from the snapshots instead, where skipped ones hold
 // directories too.
 export async function buildGraph(lockfile, skipped, maxLength, pnpm = '10.0.0') {
-  const major = Number.parseInt(pnpm, 10)
+  const major = majorOf(pnpm)
   const all = new Map()
   const keyByDir = new Map()
   for (const [key, pkg] of Object.entries(lockfile.packages)) {

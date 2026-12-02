@@ -1,7 +1,7 @@
 // A snapshot's directory under node_modules/.pnpm, as @pnpm/dependency-path's depPathToFilename spells it.
 
 import { packageKeyOf } from '@preventive/lockfile/pnpm.js'
-import { compareVersions } from '@preventive/upstream/semver.js'
+import { compareVersions, major as majorOf } from '@preventive/upstream/semver.js'
 import { quote } from '../error.js'
 import { sha256Hex } from '../hash.js'
 
@@ -13,14 +13,8 @@ function cut(filename, length, major) {
   return filename.slice(0, encoder.encodeInto(filename, new Uint8Array(length)).read)
 }
 
-// Which rule of has_ambiguous_escape pnpm follows: 1 from 11.28.5 and 12.10.0,
-// 2 from 12.24.0, 3 from 12.25.0; none before.
-function ruleOf(pnpm, major) {
-  const since = (version) => compareVersions(pnpm, version) >= 0
-  if (major === 11) return since('11.28.5') ? 1 : 0
-  if (major < 12) return 0
-  return since('12.25.0') ? 3 : since('12.24.0') ? 2 : since('12.10.0') ? 1 : 0
-}
+// From which version pnpm's has_ambiguous_escape follows each of its rules, by major.
+const ESCAPES = { 11: ['11.28.5'], 12: ['12.10.0', '12.24.0', '12.25.0'] }
 
 // pnpm's has_ambiguous_escape: whether escaping a key's source may name two keys alike. A version of a named
 // registry, which it leaves out, the lockfile reader refuses.
@@ -38,11 +32,12 @@ function isAmbiguous(depPath, filename, rule) {
 }
 
 export async function depPathToFilename(depPath, maxLength, pnpm = '10.0.0') {
-  const major = Number.parseInt(pnpm, 10)
+  const major = majorOf(pnpm)
+  const rule = (ESCAPES[major] ?? []).filter((version) => compareVersions(pnpm, version) >= 0).length
   let filename = depPath.replace(/[\\/:*?"<>|#]/gu, '+')
   if (filename.includes('(')) filename = filename.replace(/\)$/u, '').replace(/\)\(|\(|\)/gu, '_')
   const hashed = filename
-  const ambiguous = isAmbiguous(depPath, filename, ruleOf(pnpm, major))
+  const ambiguous = isAmbiguous(depPath, filename, rule)
   const trailing = major >= 11 ? /[. ]*$/u.exec(filename)[0].length : 0
   if (trailing > 0) filename = `${filename.slice(0, -trailing)}${'+'.repeat(trailing)}`
   const length = major >= 12 ? encoder.encode(filename).length : filename.length

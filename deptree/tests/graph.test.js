@@ -141,7 +141,8 @@ describe('buildGraph', () => {
     for (const pnpm of ['10.0.0', '11.0.0']) assert.deepEqual([...(await buildGraph(lock, skipped, 120, pnpm)).nodes.keys()], ['a@file:a:b'], pnpm)
     await assert.rejects(buildGraph(lock, skipped, 120, '12.9.1'), /^DeptreeError: "node_modules\/\.pnpm\/a@file\+a\+b\/node_modules\/a": "a@file:a:b" and "a@file:a\?b" would be installed in one directory$/u)
     await assert.rejects(buildGraph(lock, new Set(), 120, '11.28.4'), /would be installed in one directory/u)
-    for (const pnpm of ['11.28.5', '12.10.0', '12.25.1']) assert.equal((await buildGraph(lock, new Set(), 120, pnpm)).nodes.size, 2, pnpm)
+    for (const pnpm of ['11.28.5', '12.10.0', '12.25.1', 'v12.25.1']) assert.equal((await buildGraph(lock, new Set(), 120, pnpm)).nodes.size, 2, pnpm)
+    assert.ok((await buildGraph(lock, new Set(), 120, 'v12.25.1')).hoisting, 'v12.25.1, as host.pnpm may give it')
   })
 })
 

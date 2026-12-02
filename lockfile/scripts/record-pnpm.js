@@ -29,11 +29,8 @@
 // 10 and later as integrities. pnpm 9 takes the settings from package.json
 // and has neither the limit nor the resolution mode to set.
 //
-// The run of the parentheses project, by the latest pnpm, depends on
-// directories whose paths end in `)` and `(`, which pnpm 12.24 and later
-// key with a `/` after the path, one of them with a peer; on one with
-// parentheses inside its path, which is keyed as it is; and on a package
-// that has the first as a peer, whose peers pnpm hashes for that path.
+// The parentheses project's directories have paths ending in `)` and `(`,
+// which pnpm 12.24 and later key with a `/` after them, and with `(` inside.
 
 import { execFileSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
