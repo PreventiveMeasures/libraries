@@ -104,6 +104,7 @@ export const MAIN_MODELS = [
   ['x-ai/grok-4.7', { input: 2, output: 6, cacheReadPrice: 0.5, longContext: XAI_LONG_CONTEXT, maxTokens: 128 * 1024, noThink: 'unsupported', efforts: EFFORTS_THROUGH_XHIGH }],
   ['x-ai/grok-4.6', { input: 2, output: 6, cacheReadPrice: 0.5, longContext: XAI_LONG_CONTEXT, maxTokens: 128 * 1024, noThink: 'unsupported', efforts: EFFORTS_THROUGH_XHIGH }],
   ['x-ai/grok-4.5', { input: 2, output: 6, cacheReadPrice: 0.3, longContext: XAI_LONG_CONTEXT, maxTokens: 128 * 1024, noThink: 'unsupported', efforts: EFFORTS_THROUGH_XHIGH }],
+  ['z-ai/glm-5.4', { input: 1.4, output: 4.4, cacheReadPrice: 0.26, maxTokens: 128 * 1024, noThink: 'unsupported', efforts: ['low', 'high', 'max'] }],
   ['z-ai/glm-5.3', { input: 1.4, output: 4.4, cacheReadPrice: 0.26, maxTokens: 128 * 1024, noThink: 'unsupported', efforts: ['low', 'high', 'max'] }],
   ['z-ai/glm-5.3-flash', { input: 0.15, output: 0.5, cacheReadPrice: 0.03, maxTokens: 128 * 1024, noThink: 'unsupported', efforts: ['low', 'high', 'max'] }],
   ['moonshotai/kimi-k3.1-pro', { input: 2, output: 10, cacheWritePrice: 2, maxTokens: 131_072, noThink: 'unsupported', efforts: ['low', 'high', 'max'] }],

@@ -456,6 +456,7 @@ describe('no-think wire form', () => {
     ['x-ai/grok-4.7', false, false],
     ['x-ai/grok-4.6', false, false],
     ['x-ai/grok-4.5', false, false],
+    ['z-ai/glm-5.4', false, false],
     ['z-ai/glm-5.3', false, false],
     ['z-ai/glm-5.3-flash', false, false],
     // Same shape as fable 5, arrived at from the other direction: K3 has no
@@ -1491,21 +1492,23 @@ describe('grok 4.7, 4.6 and 4.5', () => {
   }
 })
 
-describe('glm 5.3', () => {
-  const GLM = 'z-ai/glm-5.3'
+describe('glm 5.4 and 5.3', () => {
+  // Z.ai prices 5.4 as it does 5.3, and gives it 5.3's text parameters and
+  // forced thinking.
+  for (const GLM of ['z-ai/glm-5.4', 'z-ai/glm-5.3']) {
+    it(`${GLM}: registers Z.ai's published $1.40 / $4.40 per Mtok, $0.26 cache reads and a 128k max_tokens`, () => {
+      assert.equal(baseRate(GLM, 'input', 'output'), 1.4 + 4.4)
+      assert.equal(baseRate(GLM, 'cacheRead'), 0.26)
+      assert.equal(getMaxTokens(GLM), 128 * 1024)
+    })
 
-  it("registers Z.ai's published $1.40 / $4.40 per Mtok, $0.26 cache reads and a 128k max_tokens", () => {
-    assert.equal(baseRate(GLM, 'input', 'output'), 1.4 + 4.4)
-    assert.equal(baseRate(GLM, 'cacheRead'), 0.26)
-    assert.equal(getMaxTokens(GLM), 128 * 1024)
-  })
-
-  it('always reasons, at low, high or max', () => {
-    assert.equal(canThink(GLM), true)
-    assert.equal(canDisableThink(GLM), false)
-    assert.deepEqual(effortsFor(GLM), ['low', 'high', 'max'])
-    assert.deepEqual(normalizeThinkEffort(GLM, true), { useThink: true, useEffort: 'high' })
-  })
+    it(`${GLM}: always reasons, at low, high or max`, () => {
+      assert.equal(canThink(GLM), true)
+      assert.equal(canDisableThink(GLM), false)
+      assert.deepEqual(effortsFor(GLM), ['low', 'high', 'max'])
+      assert.deepEqual(normalizeThinkEffort(GLM, true), { useThink: true, useEffort: 'high' })
+    })
+  }
 })
 
 describe('glm 5.3 flash', () => {
@@ -1780,7 +1783,7 @@ describe('effortsFor / EFFORT_LEVELS', () => {
   // past a row added later.
   const NARROWED = [
     'moonshotai/kimi-k3',
-    'x-ai/grok-4.7', 'z-ai/glm-5.3',
+    'x-ai/grok-4.7', 'z-ai/glm-5.4', 'z-ai/glm-5.3',
     'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4.1-flash',
     'openai/gpt-5.5', 'openai/gpt-5.5-pro',
     'openai/gpt-5.4', 'openai/gpt-5.4-nano', 'openai/gpt-5.4-mini', 'openai/gpt-5.4-pro',
