@@ -7,12 +7,12 @@ import { MAX_LINE, UNWRITTEN, take } from '../lines.js'
 import { YamlError } from '../yaml/error.js'
 
 const MAX_DEPTH = 64
-const UNWRITTEN_RAW = new RegExp(`(?![\t\n\r])${UNWRITTEN.source}`, 'u')
+const UNWRITTEN_RAW = new RegExp(`[${UNWRITTEN.source}--[\t\n\r]]`, 'v')
 const ESCAPES = { __proto__: null, '"': '"', '\\': '\\', n: '\n', r: '\r', t: '\t' }
 const ESCAPE = /\\(?:(["\\nrt])|u00([01][\da-f]))/uy
 const RUN = /[^"\\\t\n\r]*/uy
 const SCALAR = /(?:true|false|null|0|[1-9]\d*)(?![\w.+-])/uy
-const SPACE = /[\t \n\r]*/uy
+const SPACES = new Set([9, 10, 13, 32])
 
 function scanner(text, first) {
   const char = UNWRITTEN_RAW.exec(text)?.[0]
@@ -20,14 +20,19 @@ function scanner(text, first) {
   if (char !== undefined) throw new YamlError(`${hex(char)} is not allowed`, lineOf(text.indexOf(char)))
   const crlf = text.includes('\r\n')
   if (/\r(?!\n)/u.test(text) || (crlf && /(?<!\r)\n/u.test(text))) throw new YamlError('expected every line to end alike, in LF or CRLF', lineOf(text.search(crlf ? /(?<!\r)\n/u : /\r/u)))
-  const long = text.split('\n').findIndex((line) => line.length > MAX_LINE)
-  if (long !== -1) throw new YamlError(`a line longer than ${MAX_LINE} characters`, first + long)
+  for (let line = 0, start = 0; start <= text.length; line++) {
+    const end = text.indexOf('\n', start)
+    if ((end === -1 ? text.length : end) - start > MAX_LINE) throw new YamlError(`a line longer than ${MAX_LINE} characters`, first + line)
+    start = end === -1 ? text.length + 1 : end + 1
+  }
   return { text, pos: 0, lineOf }
 }
 
 const fail = (src, detail, pos = src.pos) => new YamlError(detail, src.lineOf(pos))
 const found = (src) => (src.pos < src.text.length ? excerpt(src.text[src.pos]) : 'the end of the document')
-const skip = (src) => take(src, SPACE)
+const skip = (src) => {
+  while (SPACES.has(src.text.codePointAt(src.pos))) src.pos++
+}
 
 function expect(src, char, what) {
   skip(src)
@@ -47,7 +52,10 @@ function readString(src) {
   src.pos++
   let value = ''
   for (;;) {
-    value += take(src, RUN)[0]
+    RUN.lastIndex = src.pos
+    RUN.test(src.text)
+    value += src.text.slice(src.pos, RUN.lastIndex)
+    src.pos = RUN.lastIndex
     const char = src.text[src.pos]
     if (char === '"') break
     if (char === '\t') throw fail(src, 'a tab in a string, which pnpm writes as "\\t"')
