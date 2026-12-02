@@ -58,6 +58,7 @@
     "src/form.js",
     "src/changes.js",
     "src/chunks.js",
+    "src/comments.js",
     "src/css.js",
     "src/erasure.js",
     "src/error.js",

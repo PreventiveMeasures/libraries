@@ -1,0 +1,26 @@
+import { indentless } from './css.js'
+
+export const empty = ({ type, value }) => type === 'Line' && value.trim() === ''
+
+// A comment as written, but for its indentation and the blanks ending it, which formatting trims; an empty `//`,
+// which format() drops, none.
+export const comments = ({ comments: list }) => list.filter((comment) => !empty(comment)).map(({ type, value }) => `${type} ${indentless(value).replace(/[\t ]+$/u, '')}`)
+
+export function blanksFrom(text, at) {
+  let from = at
+  while (from > 0 && (text[from - 1] === ' ' || text[from - 1] === '\t')) from--
+  return from
+}
+
+const LINE_END = /[\n\r\u2028\u2029]/u
+
+// Each empty `//` dropped, with its line where it is alone there: oxfmt keeps one, and a list or object holding it
+// stays broken over lines.
+export function emptyComments(text, { comments: list }) {
+  return list.filter(empty).map(({ start, end }) => {
+    const from = blanksFrom(text, start)
+    const alone = from === 0 || LINE_END.test(text[from - 1])
+    const ending = alone ? /^(?:\r\n|[\n\r\u2028\u2029])?/u.exec(text.slice(end, end + 2))[0] : ''
+    return [from, end + ending.length, '']
+  })
+}

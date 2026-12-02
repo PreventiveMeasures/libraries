@@ -1,5 +1,6 @@
 import { getOxc } from '#oxc'
 import { bracesAside, brokenBare, conciseArrow, unbrace, unbraced } from './braces.js'
+import { blanksFrom, comments, empty, emptyComments } from './comments.js'
 import { indentless, sameCss } from './css.js'
 import { NUMBER, numberSpelling, scriptForm } from './form.js'
 import { loadCssTree, loadFormatter } from './peers.js'
@@ -33,8 +34,6 @@ export function parsed(text, extension) {
   return result.errors.length > 0 ? null : result
 }
 
-// A comment as written, but for its indentation and the blanks ending it, which formatting trims.
-const comments = ({ comments: list }) => list.map(({ type, value }) => `${type} ${indentless(value).replace(/[\t ]+$/u, '')}`)
 // `a && (b && c)` and `(a && b) && c` read alike, as do `||` and `??` chains.
 function chain(node, operator) {
   const operands = [], rest = [node]
@@ -222,7 +221,8 @@ export function sameCode(text, formatted, extension = 'js', csstree = null, tree
   const types = typed(extension)
   const reads = { booleans: !types && /![01]/u.test(text), templates: !types && text.includes('`') }
   const form = (code, { program }, extra) => scriptForm(respelled(code, program, types, reads, extra))
-  return form(text, before, droppedBraces(text, formatted, before.program, after.program)) === form(formatted, after) && sameList(comments(before), comments(after)) && sameTree(before.program, after.program, reads)
+  const dropped = [...droppedBraces(text, formatted, before.program, after.program), ...emptyComments(text, before)]
+  return form(text, before, dropped) === form(formatted, after, emptyComments(formatted, after)) && sameList(comments(before), comments(after)) && sameTree(before.program, after.program, reads)
 }
 
 const NAME = /(?:\\u\{[\dA-Fa-f]+\}|\\u[\dA-Fa-f]{4}|[$\p{ID_Continue}\u{200C}\u{200D}])+/uy
@@ -243,12 +243,6 @@ function names(text, program) {
   return [...found.values()].toSorted(([x], [y]) => x - y)
 }
 
-function blanksFrom(text, at) {
-  let from = at
-  while (from > 0 && (text[from - 1] === ' ' || text[from - 1] === '\t')) from--
-  return from
-}
-
 // The copy as the file writes what oxfmt writes otherwise in layout alone, names and comments paired in order: a
 // name's escapes (`\u{61}`), so a copy shows no character the file only escapes (a joiner, a lookalike); a block
 // comment oxfmt moves before the operator, `,`, `?` or `:` it followed (`a &&/* c */\nb`), where it may matter.
@@ -264,7 +258,7 @@ function asWritten(text, code, extension, tree) {
       if (written !== spelled && written.includes('\\') && name === read) edits.push([at, at + spelled.length, written])
     })
   }
-  const [was, now] = [before.comments, after.comments]
+  const [was, now] = [before.comments.filter((comment) => !empty(comment)), after.comments]
   for (let i = 0; was.length === now.length && i < now.length; i++) {
     // A run of comments on one line moves as one.
     const first = i
@@ -373,6 +367,7 @@ export async function format(text, extension) {
     return attempt(() => checked(copy) ?? checked(asWritten(text, copy, extension, tree))) ?? { error: 'pretty-mismatch' }
   }
   const literals = typed(extension) ? null : tree
-  const result = await printed(asLiterals(text, literals, edits), true)
-  return 'code' in result || !normalized ? result : printed(asLiterals(text, literals), false)
+  const dropped = tree === null ? [] : emptyComments(text, tree)
+  const result = await printed(asLiterals(text, literals, [...edits, ...dropped]), true)
+  return 'code' in result || !normalized ? result : printed(asLiterals(text, literals, dropped), false)
 }

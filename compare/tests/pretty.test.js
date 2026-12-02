@@ -35,6 +35,8 @@ describe('sameCode', () => {
       'a union broken over lines, each part led by `|`')
     assert.equal(sameCode('type I=A&B;type M={[K in A|B]:1}', 'type I =\n  & A\n  & B;\ntype M = {\n  [K in\n    | A\n    | B]: 1;\n};\n', 'ts'), true, 'an intersection led by `&`, a mapped type\'s keys by `|`')
     assert.equal(sameCode('a()// x  \nb()/* y */', 'a(); // x\nb(); /* y */\n'), true, 'blanks ending a comment')
+    assert.equal(sameCode('a()//\n  //  \r\n// x\nb()//', 'a();\n// x\nb();\n'), true, 'an empty `//` dropped')
+    assert.equal(sameCode('a()//\nb()', 'a(); //\nb();\n'), true, 'or kept')
     const members = `type T = { ${Array.from({ length: 130_000 }, (_, i) => `a${i}: 1,`).join(' ')} };\n`, statements = `${Array.from({ length: 130_000 }, (_, i) => `let a${i} = 0;`).join('\n')}\n`
     assert.equal(sameCode(statements, statements, 'ts'), true, 'more statements than a call takes arguments')
     assert.equal(sameCode(members, members, 'ts'), true, 'and more members')
@@ -65,6 +67,8 @@ describe('sameCode', () => {
     assert.equal(sameCode('x=a&&/* c */\nb', 'x = a /* c */ && b;\n'), false, 'a comment moved before the operator it followed')
     assert.equal(sameCode('a=1.5', 'a = 1.25;\n'), false, 'a number')
     assert.equal(sameCode('a()/* keep me */', 'a();\n'), false, 'a comment')
+    assert.equal(sameCode('a()/**/', 'a();\n'), false, 'an empty block comment')
+    assert.equal(sameCode('a()//', 'a(); //x\n'), false, 'an empty `//` filled')
     // What reads alike once parentheses and semicolons are set aside, but means otherwise.
     assert.equal(sameCode('x = (a + b) * c\n', 'x = a + b * c\n'), false, 'parentheses that group')
     assert.equal(sameCode('a\n(b)\n', 'a;\n(b);\n'), false, 'a call split in two')
@@ -338,6 +342,14 @@ describe('format', () => {
       ['if(a){// c\nb()}', 'if (a) {\n  // c\n  b();\n}\n', 'a comment beside its statement in braces'], ['if(a)// c\nb()', 'if (a)\n  // c\n  b();\n', 'or after its test']]) {
       assert.deepEqual(await format(text, 'js'), { code }, what)
     }
+  })
+
+  it('drops an empty `//`, and its line where it is alone there, as it would keep a list or object broken over lines', async () => {
+    for (const [text, code] of [['const a = [\n  //\n  1, 2\n]', 'const a = [1, 2];\n'], ['const o = {\n  a: 1, //\n  b: 2,\n}', 'const o = { a: 1, b: 2 };\n'],
+      ['f(a, //\n  b)', 'f(a, b);\n'], ['a()\r\n  //  \r\nb()\n//', 'a();\nb();\n'], ['// Foo\n//\n// Bar\nx()', '// Foo\n// Bar\nx();\n'],
+      ['function f() {\n  return //\n  1\n}', 'function f() {\n  return;\n  1;\n}\n'], ['o = { x: x, //\n}', 'o = { x };\n']]) assert.deepEqual(await format(text, 'js'), { code }, text)
+    assert.deepEqual(await format('/// <reference types="x" />\n//\nlet a = <b>{//\n}</b>', 'tsx'), { code: '/// <reference types="x" />\nlet a = <b>{}</b>;\n' }, 'in TSX, a directive kept')
+    assert.deepEqual(await format('f(/**/a, /* */ b)', 'js'), { code: 'f(/**/ a, /* */ b);\n' }, 'an empty block comment kept')
   })
 
   it('ends a list broken over lines in a comma, so one an item is added to changes in that line alone', async () => {
