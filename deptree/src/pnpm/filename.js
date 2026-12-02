@@ -16,6 +16,9 @@ function cut(filename, length, major) {
 // From which version pnpm's has_ambiguous_escape follows each of its rules, by major.
 const ESCAPES = { 11: ['11.28.5'], 12: ['12.10.0', '12.24.0', '12.25.0'] }
 
+// From which version pnpm escapes a trailing dot or space, by major.
+const TRAILING = { 11: '11.28.0', 12: '12.7.0' }
+
 // pnpm's has_ambiguous_escape: whether escaping a key's source may name two keys alike. A version of a named
 // registry, which it leaves out, the lockfile reader refuses.
 function isAmbiguous(depPath, filename, rule) {
@@ -34,11 +37,12 @@ function isAmbiguous(depPath, filename, rule) {
 export async function depPathToFilename(depPath, maxLength, pnpm = '10.0.0') {
   const major = majorOf(pnpm)
   const rule = (ESCAPES[major] ?? []).filter((version) => compareVersions(pnpm, version) >= 0).length
+  const escapesTrailing = TRAILING[major] !== undefined && compareVersions(pnpm, TRAILING[major]) >= 0
   let filename = depPath.replace(/[\\/:*?"<>|#]/gu, '+')
   if (filename.includes('(')) filename = filename.replace(/\)$/u, '').replace(/\)\(|\(|\)/gu, '_')
   const hashed = filename
   const ambiguous = isAmbiguous(depPath, filename, rule)
-  const trailing = major >= 11 ? /[. ]*$/u.exec(filename)[0].length : 0
+  const trailing = escapesTrailing ? /[. ]*$/u.exec(filename)[0].length : 0
   if (trailing > 0) filename = `${filename.slice(0, -trailing)}${'+'.repeat(trailing)}`
   const length = major >= 12 ? encoder.encode(filename).length : filename.length
   const lower = major >= 12 ? filename.replace(/[A-Z]+/gu, (capitals) => capitals.toLowerCase()) : filename.toLowerCase()
