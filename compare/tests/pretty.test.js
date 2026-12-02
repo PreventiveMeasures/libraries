@@ -37,6 +37,7 @@ describe('sameCode', () => {
     assert.equal(sameCode('a()// x  \nb()/* y */', 'a(); // x\nb(); /* y */\n'), true, 'blanks ending a comment')
     assert.equal(sameCode('a()//\n  //  \r\n// x\nb()//', 'a();\n// x\nb();\n'), true, 'an empty `//` dropped')
     assert.equal(sameCode('a()//\nb()', 'a(); //\nb();\n'), true, 'or kept')
+    assert.equal(sameCode('!0;!//\n0', 'true;\n!0;\n'), true, 'and within `!0`, read as `true` whole')
     const members = `type T = { ${Array.from({ length: 130_000 }, (_, i) => `a${i}: 1,`).join(' ')} };\n`, statements = `${Array.from({ length: 130_000 }, (_, i) => `let a${i} = 0;`).join('\n')}\n`
     assert.equal(sameCode(statements, statements, 'ts'), true, 'more statements than a call takes arguments')
     assert.equal(sameCode(members, members, 'ts'), true, 'and more members')
@@ -347,7 +348,9 @@ describe('format', () => {
   it('drops an empty `//`, and its line where it is alone there, as it would keep a list or object broken over lines', async () => {
     for (const [text, code] of [['const a = [\n  //\n  1, 2\n]', 'const a = [1, 2];\n'], ['const o = {\n  a: 1, //\n  b: 2,\n}', 'const o = { a: 1, b: 2 };\n'],
       ['f(a, //\n  b)', 'f(a, b);\n'], ['a()\r\n  //  \r\nb()\n//', 'a();\nb();\n'], ['// Foo\n//\n// Bar\nx()', '// Foo\n// Bar\nx();\n'],
-      ['function f() {\n  return //\n  1\n}', 'function f() {\n  return;\n  1;\n}\n'], ['o = { x: x, //\n}', 'o = { x };\n']]) assert.deepEqual(await format(text, 'js'), { code }, text)
+      ['function f() {\n  return //\n  1\n}', 'function f() {\n  return;\n  1;\n}\n'], ['o = { x: x, //\n}', 'o = { x };\n'], ['!0;!//\n0', 'true;\n!0;\n']]) {
+      assert.deepEqual(await format(text, 'js'), { code }, text)
+    }
     assert.deepEqual(await format('/// <reference types="x" />\n//\nlet a = <b>{//\n}</b>', 'tsx'), { code: '/// <reference types="x" />\nlet a = <b>{}</b>;\n' }, 'in TSX, a directive kept')
     assert.deepEqual(await format('f(/**/a, /* */ b)', 'js'), { code: 'f(/**/ a, /* */ b);\n' }, 'an empty block comment kept')
   })

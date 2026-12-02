@@ -145,10 +145,12 @@ function picked(program, pick) {
   return found
 }
 
-// `edits` are `[from, to, put]`, none overlapping another.
+// `edits` are `[from, to, put]`; one within another before it is dropped, as that one replaces its text whole (an
+// empty `//` in `!//\n0`, read as `true`).
 function edited(text, edits) {
   let from = 0, out = ''
   for (const [start, end, put] of edits.toSorted(([x], [y]) => x - y)) {
+    if (start < from) continue
     out += text.slice(from, start) + put
     from = end
   }
