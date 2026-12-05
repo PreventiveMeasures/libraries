@@ -5,7 +5,8 @@ import { FLAGS } from './entries.js'
 import { checkFlags } from './flags.js'
 import { readJson } from './json.js'
 import { checkLegacy } from './legacy.js'
-import { directoryOf, loadGraph, readNodes, readWorkspaces } from './tree.js'
+import { directoryOf, loadGraph, readNodes, readWorkspaces, targetOf } from './tree.js'
+import { readVersion1 } from './v1.js'
 import { checkEdges } from './valid.js'
 
 const OPTIONS = ['checkVersions', 'semver', 'legacyPeerDeps', 'npm']
@@ -21,11 +22,12 @@ function readOptions(options) {
   return { semver: checkVersions ? semver : undefined, legacyPeerDeps, npm }
 }
 
-// npm 7 and later make packages of a version 1 tree from what is installed, and the registry.
+const FIELDS_V1 = ['name', 'version', 'lockfileVersion', 'requires', 'dependencies']
+
 function readVersion(doc) {
   const version = record(doc, undefined).lockfileVersion
-  if (version !== 2 && version !== 3) throw new LockfileError(`unsupported version: expected 2 or 3, found ${kind(version)}`, 'lockfileVersion')
-  record(doc, undefined, version === 2 ? [...FIELDS, 'dependencies'] : FIELDS)
+  if (version !== 1 && version !== 2 && version !== 3) throw new LockfileError(`unsupported version: expected 1, 2 or 3, found ${kind(version)}`, 'lockfileVersion')
+  record(doc, undefined, version === 1 ? FIELDS_V1 : version === 2 ? [...FIELDS, 'dependencies'] : FIELDS)
   if (doc.requires !== true) throw refuse('true', doc.requires, 'requires')
   return version
 }
@@ -43,8 +45,6 @@ function readHeader(doc, root) {
   if (other !== undefined) throw new LockfileError(`expected ${root.flags[other] ? 'true' : 'none'}, as the project's in packages`, other)
   return { name, version: root.version }
 }
-
-const targetOf = (node) => (node.kind === 'link' ? `link:${directoryOf(node.target)}` : node.location)
 
 function edgesOf(node) {
   const edges = Object.create(null)
@@ -80,6 +80,7 @@ export function parseNpmLockfile(source, options = {}) {
   const { semver, legacyPeerDeps, npm } = readOptions(options)
   const doc = readJson(source)
   const lockfileVersion = readVersion(doc)
+  if (lockfileVersion === 1) return readVersion1(doc, semver)
   const nodes = readNodes(doc.packages)
   const root = nodes.get('')
   const workspaces = readWorkspaces(nodes)

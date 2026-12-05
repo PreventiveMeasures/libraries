@@ -118,6 +118,9 @@ export function fromHostedUrl(arg) {
   }
 }
 
+// hosted-git-info's sshurl, as npm saves a repository a shortcut names.
+export const sshUrlOf = (hosted) => `git+ssh://${sshOf(hosted, false).replace(':', '/')}`
+
 export function sshOf({ type, user, project, committish }, withCommittish) {
   const hash = withCommittish && committish ? `#${committish}` : ''
   return type === 'gist' ? `git@${HOSTS[type].domain}:${project}.git${hash}` : `git@${HOSTS[type].domain}:${user}/${project}.git${hash}`

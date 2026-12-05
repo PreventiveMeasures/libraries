@@ -172,6 +172,7 @@ export async function buildNpmTree(options) {
   // npm 10 takes the lockfile's flags as written, where it can.
   const recalculated = !host.reuse || recalculates(rootListsOf(inputs.lockfile), rootEdges)
   const lockfile = parseNpmLockfile(inputs.lockfile, { semver: { satisfies, valid, validRange }, legacyPeerDeps: settings.legacyPeerDeps, npm: recalculated ? host.npm : undefined })
+  if (lockfile.lockfileVersion === 1) throw new DeptreeError('of lockfileVersion 1, which has no package.json of its packages, npm fetching each from the registry: not supported', 'package-lock.json')
   checkManifests({ lockfile, manifests, settings, host, rootEdges })
   checkLinks(lockfile)
   checkSpecs(lockfile, host)

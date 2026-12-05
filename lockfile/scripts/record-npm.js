@@ -33,6 +33,12 @@
 // out, and the flags and outside projects again, set to lockfileVersion 2,
 // which has the tree again for npm 6; and npm-8 is the workspace as npm 8
 // writes it by default, of version 2, the file npm 7.24.2 writes too.
+//
+// npm-11-v1 is the workspace set to lockfileVersion 1, which has that tree
+// alone. The npm-6 runs are what npm 6 writes, always of version 1: npm 6
+// knows no workspaces, so its project is the workspace's without them, with
+// a repository by its GitHub shortcut and a directory only a dev dependency
+// asks for; and the plain and flags projects.
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -107,6 +113,33 @@ const TARBALLS = {
   },
 }
 
+// The workspace's project, for npm 6, which knows no workspaces.
+const LEGACY = {
+  '.': {
+    name: 'fixture',
+    version: '0.0.0',
+    private: true,
+    dependencies: {
+      bundler: 'file:vendor/bundler-1.0.0.tgz',
+      'is-odd': ODD,
+      isarray: GIT,
+      'isarray-hub': 'github:juliangruber/isarray#v2.0.4',
+      'left-pad': '1.3.0',
+      'local-dir': 'file:./local-dir',
+      'local-tgz': 'file:vendor/local-tgz-1.0.0.tgz',
+      'my-q': 'npm:q@1.5.1',
+      'odd-alias': ODD,
+      react: '18.2.0',
+      'react-dom': '18.2.0',
+      ws: '8.18.0',
+    },
+    devDependencies: { 'dev-dir': 'file:./dev-dir', 'is-number': '6.0.0', mkdirp: '1.0.4' },
+    optionalDependencies: { '@img/sharp-linux-x64': '0.33.5', fsevents: '2.3.3' },
+  },
+  'local-dir': WORKSPACE['local-dir'],
+  'dev-dir': { name: 'dev-dir', version: '0.2.0', dependencies: { 'to-regex-range': '5.0.1' } },
+}
+
 const PLAIN = { '.': { name: 'plain', version: '1.0.0', dependencies: { 'is-odd': '3.0.1', mkdirp: '1.0.4' } } }
 
 const FLAGS = {
@@ -130,6 +163,9 @@ const OVERRIDES = {
 
 const INSTALL = ['install', '--no-audit', '--no-fund', '--ignore-scripts']
 
+// The projects with tarballs in vendor/.
+const VENDORED = new Set([WORKSPACE, LEGACY])
+
 const RUNS = [
   { name: 'npm-12', npm: '12.2.0', manifests: WORKSPACE, args: ['--allow-git=all', '--allow-remote=all'] },
   { name: 'npm-11', npm: '11.12.1', manifests: WORKSPACE },
@@ -148,6 +184,10 @@ const RUNS = [
   { name: 'npm-11-plain-omitted-v2', npm: '11.12.1', manifests: PLAIN, crlf: true, args: ['--omit-lockfile-registry-resolved', '--lockfile-version=2'] },
   { name: 'npm-11-flags-v2', npm: '11.12.1', manifests: FLAGS, args: ['--lockfile-version=2'] },
   { name: 'npm-11-outside-v2', npm: '11.12.1', manifests: OUTSIDE, args: ['--lockfile-version=2'] },
+  { name: 'npm-11-v1', npm: '11.12.1', manifests: WORKSPACE, args: ['--lockfile-version=1'] },
+  { name: 'npm-6', npm: '6.14.18', manifests: LEGACY },
+  { name: 'npm-6-plain', npm: '6.14.18', manifests: PLAIN, crlf: true },
+  { name: 'npm-6-flags', npm: '6.14.18', manifests: FLAGS },
 ]
 
 function write(dir, name, content) {
@@ -173,7 +213,7 @@ function lay(dir, run) {
     const text = run.crlf ? `${JSON.stringify(manifest, null, '\t')}\n`.replaceAll('\n', '\r\n') : manifest
     write(dir, join(path, 'package.json'), text)
   }
-  if (run.manifests !== WORKSPACE) return
+  if (!VENDORED.has(run.manifests)) return
   mkdirSync(join(dir, 'vendor'))
   for (const [name, tarball] of Object.entries(TARBALLS)) pack(dir, name, tarball)
   rmSync(join(dir, '.src'), { recursive: true })

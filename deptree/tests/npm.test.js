@@ -558,6 +558,11 @@ describe('the lockfile', () => {
   it('refused as the lockfile reader refuses it', async () => {
     await refuses({ ...given({ host: NPM10 }), lockfile: '{' }, 'expected "{" alone on the first line and an indented key on the next, as npm writes the file at line 1', undefined, LockfileError)
   })
+
+  it('of version 1, which has no package.json of its packages, refused', async () => {
+    const lockfile = `${JSON.stringify({ name: 'proj', version: '1.0.0', lockfileVersion: 1, requires: true }, null, 2)}\n`
+    await refuses({ ...given(), lockfile }, 'of lockfileVersion 1, which has no package.json of its packages, npm fetching each from the registry: not supported', 'package-lock.json')
+  })
 })
 
 // npm 10 works every flag out again unless the root's edges are its lists to

@@ -93,16 +93,17 @@ const READERS = {
   workspaces: readWorkspaces,
 }
 
-function readFlags(entry, where) {
+export function readFlags(entry, where) {
   const flags = Object.fromEntries(FLAGS.map((name) => [name, flag(entry[name], at(where, name))]))
   if (flags.devOptional && (flags.dev || flags.optional)) throw new LockfileError('set beside dev or optional, where npm leaves it out', at(where, 'devOptional'))
   return flags
 }
 
 // npm checks a tarball with the strongest of its integrities.
-const readIntegrity = (value, where) => readIntegrities(value, where) && value
+export const readIntegrity = (value, where) => readIntegrities(value, where) && value
 
-function checkTarball(tarball, name, version, where) {
+// Of no name, a tarball of a lockfile of version 1, which has none of its package.json.
+export function checkTarball(tarball, name, version, where) {
   if (tarball.startsWith('file:')) {
     if (!isTarball(tarball)) throw new LockfileError(`${quote(tarball)} is a directory, which npm packs again at every install: not supported`, where)
     checkRelative(tarball.slice(5), where)
@@ -110,10 +111,10 @@ function checkTarball(tarball, name, version, where) {
   }
   if (!isHttpUrl(tarball)) throw new LockfileError(`${quote(tarball)} is not an http(s) URL, a file: tarball or a git URL`, where)
   if (fromHostedUrl(tarball) !== undefined) throw new LockfileError(`${quote(tarball)} is a repository to npm, which it reads as one on a git host`, where)
-  checkRegistryTarball(tarball, name, version, where)
+  if (name !== undefined) checkRegistryTarball(tarball, name, version, where)
 }
 
-function readResolution(entry, where, name, version) {
+export function readResolution(entry, where, name, version) {
   const resolvedAt = at(where, 'resolved')
   const resolved = field(entry, 'resolved', where, text)
   const integrity = field(entry, 'integrity', where, readIntegrity)

@@ -161,6 +161,7 @@
     "src/npm/parse.js",
     "src/npm/spec.js",
     "src/npm/tree.js",
+    "src/npm/v1.js",
     "src/npm/valid.js",
     "src/order.js",
     "src/pnpm/importers.js",

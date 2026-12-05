@@ -55,7 +55,7 @@ function link(node, nodes) {
 }
 
 // None out of the project's, which npm leaves to itself.
-function fsParentOf(node, nodes) {
+export function fsParentOf(node, nodes) {
   const segments = node.location.split('/')
   while (segments.pop() !== undefined && segments.at(-1) !== '..') {
     const parent = nodes.get(segments.join('/'))
@@ -70,8 +70,10 @@ export const packageOf = (node) => (node.kind === 'link' ? node.target : node)
 
 export const directoryOf = (node) => node.location || '.'
 
+export const targetOf = (node) => (node.kind === 'link' ? `link:${directoryOf(node.target)}` : node.location)
+
 // Node#resolve.
-function resolve(node, name) {
+export function resolve(node, name) {
   const key = name.toLowerCase()
   for (let from = node; from !== undefined; from = resolveParent(from)) {
     const child = from.children.get(key)

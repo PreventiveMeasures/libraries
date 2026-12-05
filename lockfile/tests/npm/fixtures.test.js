@@ -11,6 +11,8 @@ import { fixture, parse, plain } from './base.js'
 // gives a version of a package its dependent does not ask for. Each but
 // the plain one and the override's again as lockfileVersion 2, as npm 9 to
 // 12 write it when set to, and the workspace as npm 8 writes it by default.
+// And of version 1: the workspace as npm 11 writes it when set to, and the
+// workspace's project, the plain and the flags ones as npm 6 writes them.
 // scripts/record-npm.js records them into fixtures.json.br; its header
 // says what is in them.
 
@@ -189,5 +191,55 @@ describe('a lockfile of version 2, as npm writes it beside one of version 3', ()
   it('refused with the tree for npm 6 otherwise than npm writes it', () => {
     const text = fixture('npm-11-v2').replace('"from": "isarray@git+https://github.com/juliangruber/isarray.git#v2.0.5"', '"from": "isarray@*"')
     assert.throws(() => parse(text), (error) => error instanceof LockfileError && error.where === 'dependencies.isarray.from')
+  })
+})
+
+describe('a lockfile of version 1, as npm 11 writes it when set to, and npm 6', () => {
+  it('reads to the packages, links and edges of version 3, where it has them', () => {
+    const v1 = read('npm-11-v1')
+    const v3 = read('npm-11')
+    assert.deepEqual(Object.keys(v1.packages).toSorted(), Object.keys(v3.packages).toSorted())
+    assert.deepEqual(plain(v1.links), plain(v3.links))
+    for (const [location, pkg] of Object.entries(v1.packages)) {
+      const other = v3.packages[location]
+      if (pkg.version !== undefined) assert.deepEqual([pkg.name, pkg.version], [other.name, other.version], location)
+      assert.deepEqual([plain(pkg.resolution), ...flags(pkg), pkg.inBundle], [plain(other.resolution), ...flags(other), other.inBundle], location)
+    }
+    for (const [location, node] of [...Object.entries(v1.packages), ...Object.entries(v1.importers)]) {
+      const { edges } = v3.packages[location] ?? v3.importers[location]
+      for (const [name, edge] of Object.entries(node.requires)) assert.deepEqual([edge.spec, edge.target], [edges[name].spec, edges[name].target], `${location} ${name}`)
+    }
+  })
+
+  it('a tarball and a repository of no name or version, a repository by its shortcut by its ssh URL', () => {
+    const { packages } = read('npm-6')
+    for (const location of ['node_modules/isarray', 'node_modules/odd-alias', 'node_modules/local-tgz']) assert.deepEqual([packages[location].name, packages[location].version], [undefined, undefined], location)
+    assert.equal(packages['node_modules/isarray'].resolution.repo, 'git+https://github.com/juliangruber/isarray.git')
+    assert.deepEqual(plain(packages['node_modules/isarray-hub'].resolution), { type: 'git', repo: 'git+ssh://git@github.com/juliangruber/isarray.git', commit: '4a2ac854d773a8016654489dd3ce9f00ad32217d' })
+    assert.deepEqual([packages['node_modules/my-q'].name, packages['node_modules/my-q'].version], ['q', '1.5.1'])
+  })
+
+  it('a bundled package, and a range of the registry met by a tarball by URL', () => {
+    const { packages } = read('npm-6')
+    assert.deepEqual([packages['node_modules/bundler/node_modules/is-number'].inBundle, packages['node_modules/bundler/node_modules/is-number'].resolution], [true, undefined])
+    assert.deepEqual(plain(packages['node_modules/bundler'].requires['is-odd']), { spec: '3.0.1', target: 'node_modules/is-odd' })
+  })
+
+  it('a directory only a dev dependency asks for, dev, and what it asks for found above it', () => {
+    const { importers, links } = read('npm-6')
+    assert.equal(links['node_modules/dev-dir'], 'dev-dir')
+    assert.deepEqual([importers['dev-dir'].dev, importers['dev-dir'].requires['to-regex-range'].target], [true, 'node_modules/to-regex-range'])
+  })
+
+  it('the flags of npm 6, which marks neither what a dev and an optional dependency reach', () => {
+    const { packages } = read('npm-6-flags')
+    assert.deepEqual(flags(packages['node_modules/to-regex-range']), ['dev', 'devOptional'])
+    assert.deepEqual(flags(packages['node_modules/is-number']), [])
+    assert.deepEqual(flags(read('npm-11-flags').packages['node_modules/is-number']), ['devOptional'])
+  })
+
+  it('indented with a tab, with CRLF line ends, as its package.json is', () => {
+    assert.ok(fixture('npm-6-plain').startsWith('{\r\n\t"name": "plain",'))
+    assert.deepEqual(Object.keys(read('npm-6-plain').packages), ['node_modules/is-number', 'node_modules/is-odd', 'node_modules/mkdirp'])
   })
 })

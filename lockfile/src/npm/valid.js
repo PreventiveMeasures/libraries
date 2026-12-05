@@ -19,11 +19,13 @@ function fromPath(node) {
 
 const describe = (node) => quote(node.location)
 
-// What is in the folder of the name is what npm takes, an alias among them.
+// What is in the folder of the name is what npm takes, an alias among them. Of a lockfile of version 1, a tarball,
+// a repository or a directory, whose package.json it does not have, is taken as of the version asked for.
 function registryValid(child, { fetchSpec, kind }, semver) {
   if (kind === undefined || (kind === 'range' && fetchSpec === '*')) return undefined
   if (kind === 'tag') return child.kind === 'link' || !/^https?:/u.test(child.resolution?.tarball ?? '') ? `is a tag, which npm holds met by a tarball from a URL alone, and ${describe(child)} is none` : undefined
-  const { version } = packageOf(child)
+  const { version, unread } = packageOf(child)
+  if (unread) return undefined
   return semver.satisfies(version ?? '', fetchSpec, true) ? undefined : `is not satisfied by ${describe(child)}, ${version ?? 'of no version'}`
 }
 
@@ -36,7 +38,7 @@ function gitValid(child, requested, semver) {
     ? resolved.hosted === undefined && resolved.fetchSpec === requested.fetchSpec
     : resolved.hosted !== undefined && sshOf(requested.hosted, commit) === sshOf(resolved.hosted, commit)
   if (!same) return `asks for another repository than ${describe(child)} is from${commit ? ', or another commit' : ''}`
-  if (requested.range === null || semver === undefined || semver.satisfies(version ?? '', requested.range, true)) return undefined
+  if (requested.range === null || semver === undefined || child.unread || semver.satisfies(version ?? '', requested.range, true)) return undefined
   return `asks for a version of the repository ${describe(child)} is not, ${version ?? 'of no version'}`
 }
 
@@ -63,8 +65,8 @@ function depValid(child, requested, semver) {
 
 // What npm passes over of a node that meets a spec, and this holds it to.
 function passedOver(child, requested) {
-  const { name } = packageOf(child)
-  if (requested.type === 'alias' && name !== requested.sub.name) return `asks for ${quote(requested.sub.name)}, and ${describe(child)} is ${quote(name)}, which npm does not check`
+  const { name, unread } = packageOf(child)
+  if (requested.type === 'alias' && !unread && name !== requested.sub.name) return `asks for ${quote(requested.sub.name)}, and ${describe(child)} is ${quote(name)}, which npm does not check`
   const { committish } = requested
   if (requested.type === 'git' && COMMIT.test(committish ?? '') && committish.toLowerCase() !== child.resolution.commit) {
     return `asks for another commit than ${describe(child)} is of, which npm does not check of a repository on no host it knows`
@@ -98,9 +100,8 @@ export function isValid(edge, semver) {
   })
 }
 
-function check(edge, semver) {
+export function checkEdge(edge, semver, where = edgeAt(edge)) {
   if (edge.type === 'peerOptional') return
-  const where = edgeAt(edge)
   if (edge.to === undefined) {
     throw new LockfileError(`${quote(edge.spec)} is met by nothing where npm looks for ${quote(edge.name)}, so npm would install it`, where)
   }
@@ -113,7 +114,7 @@ export function checkEdges(nodes, semver) {
   for (const node of reached) {
     const bundled = new Set(node.kind === 'package' ? node.bundleDependencies : [])
     for (const edge of node.edges.values()) {
-      if (!bundled.has(edge.name)) check(edge, semver)
+      if (!bundled.has(edge.name)) checkEdge(edge, semver)
       const next = edge.to === undefined ? undefined : packageOf(edge.to)
       if (next !== undefined && !next.location.startsWith('../')) reached.add(next)
     }
