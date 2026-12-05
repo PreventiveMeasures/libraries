@@ -1,4 +1,5 @@
 import { toHex } from '@exodus/bytes/hex.js'
+import { utf8fromString } from '@exodus/bytes/utf8.js'
 import { LockfileError, at, quote } from '../error.js'
 import { fail } from '../lines.js'
 import { checkRepo } from '../names.js'
@@ -150,7 +151,7 @@ function podfileBytes(podfile) {
   if (podfile === undefined || podfile instanceof Uint8Array) return podfile
   if (typeof podfile !== 'string') throw new TypeError('expected the Podfile as a string or a Uint8Array')
   if (!podfile.isWellFormed()) throw new TypeError('expected the Podfile as well-formed text, or its bytes')
-  return new TextEncoder().encode(podfile)
+  return utf8fromString(podfile)
 }
 
 async function checkPodfile(bytes, checksum) {

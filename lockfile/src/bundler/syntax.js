@@ -16,7 +16,7 @@ const ORDER = Object.keys(SECTIONS)
 function expectIndent(line, expected, number) {
   const indent = indentOf(line)
   if (!expected.includes(indent)) throw fail(`expected ${expected.join(' or ')} spaces of indentation, found ${indent}`, number)
-  return line.slice(indent)
+  return { text: line.slice(indent), indent }
 }
 
 // Split at the first `-` within the parentheses, as Bundler splits it.
@@ -51,13 +51,10 @@ function readSource(src) {
   if (src.line !== '  specs:') throw fail(`expected an option, "key: value", or "specs:", two spaces in, found ${src.line === undefined ? 'the end of the file' : quote(src.line)}`, src.number)
   const specs = []
   for (advance(src); src.line?.startsWith(' '); advance(src)) {
-    const text = expectIndent(src.line, [4, 6], src.number)
-    if (src.line.length - text.length === 4) {
-      specs.push({ ...splitLockName(text, src.number, false), dependencies: [] })
-      continue
-    }
-    if (specs.length === 0) throw fail('a dependency before any spec', src.number)
-    specs.at(-1).dependencies.push(splitDependency(text, src.number, false))
+    const { text, indent } = expectIndent(src.line, [4, 6], src.number)
+    if (indent === 4) specs.push({ ...splitLockName(text, src.number, false), dependencies: [] })
+    else if (specs.length === 0) throw fail('a dependency before any spec', src.number)
+    else specs.at(-1).dependencies.push(splitDependency(text, src.number, false))
   }
   return { type, number, options, specs }
 }
@@ -65,8 +62,7 @@ function readSource(src) {
 function readLines(src, indents) {
   const list = []
   for (advance(src); src.line?.startsWith(' '); advance(src)) {
-    const text = expectIndent(src.line, indents, src.number)
-    list.push({ text, indent: src.line.length - text.length, number: src.number })
+    list.push({ ...expectIndent(src.line, indents, src.number), number: src.number })
   }
   return list
 }

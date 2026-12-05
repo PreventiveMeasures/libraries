@@ -1,9 +1,7 @@
 import { LockfileError, at, quote } from '../error.js'
-import { checkRefName, isCommit } from '../names.js'
-import { checkerOf, field, record, string, text } from '../shape.js'
+import { checkRefName, checker, isCommit } from '../names.js'
+import { field, record, string, text } from '../shape.js'
 import { checkIdentity, checkLocation, checkRegistryIdentity } from './location.js'
-
-const checker = checkerOf(text)
 
 // TSCUtility.Version's description: SemVer's form, but that an identifier
 // may be empty, or a number with a leading zero, as SwiftPM reads tags.

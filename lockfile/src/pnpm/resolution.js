@@ -9,11 +9,8 @@ import { field, flag, kind, record, text } from '../shape.js'
 // is refused, as anything but pnpm would read it as a path.
 function checkTarball(value, where) {
   const tarball = text(value, where)
-  if (tarball.startsWith('file:')) {
-    checkRelative(tarball.slice(5), where)
-  } else if (!isHttpUrl(tarball)) {
-    throw new LockfileError(`${quote(tarball)} is not an http(s) URL or a file: path`, where)
-  }
+  if (tarball.startsWith('file:')) checkRelative(tarball.slice(5), where)
+  else if (!isHttpUrl(tarball)) throw new LockfileError(`${quote(tarball)} is not an http(s) URL or a file: path`, where)
   return tarball
 }
 

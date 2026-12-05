@@ -29,7 +29,7 @@ function startIn(text, [from, to], follows) {
 function canonical(version) {
   let from = version.length
   while (version[from - 1] === '.' || version[from - 1] === '0') from--
-  const end = from < version.length ? startIn(version, [from, version.length], (char) => char !== undefined && /[A-Za-z.]/u.test(char)) : undefined
+  const end = startIn(version, [from, version.length], (char) => char !== undefined && /[A-Za-z.]/u.test(char))
   const text = version.slice(0, end)
   if (!isPrerelease(version)) return partition(text)
   for (const run of zeroRuns(text)) {

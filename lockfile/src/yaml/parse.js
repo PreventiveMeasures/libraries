@@ -244,13 +244,13 @@ function workflowCompact(doc, line, indent, depth, spaces) {
   const text = line.text.slice(spaces)
   const { anchor, rest } = readAnchor(text, line.number)
   const column = line.indent + spaces
-  if (rest !== '' && !rest.startsWith('#') && (isEntry({ text: rest }) || rest.startsWith('? '))) {
+  if (isEntry({ text: rest }) || rest.startsWith('? ')) {
     if (anchor !== null) throw new YamlError('an anchor before a block on its own line is not supported', line.number)
     doc.line = { ...line, indent: column, text: rest }
     return parseNode(doc, column, depth + 1)
   }
   // An anchor before the first key is that key's (keyOf).
-  if (rest !== '' && !rest.startsWith('#') && readKey(rest, line.number) !== null) {
+  if (readKey(rest, line.number) !== null) {
     doc.line = { ...line, indent: column, text }
     return parseNode(doc, column, depth + 1)
   }

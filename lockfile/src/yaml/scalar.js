@@ -16,14 +16,15 @@ const ESCAPE = {
 }
 const ESCAPED = /\\(?:x([\dA-Fa-f]{2})|u([\dA-Fa-f]{4})|U([\dA-Fa-f]{8})|(.))/gu
 
-function unescape(raw, src) {
+// `raw` without its quotes.
+export function unescapeDouble(raw, line) {
   return raw.replace(ESCAPED, (_, x, u, U, c) => {
     if (c !== undefined) {
-      if (!(c in ESCAPE)) throw new YamlError(`unknown escape \\${c}`, src.line)
+      if (!(c in ESCAPE)) throw new YamlError(`unknown escape \\${c}`, line)
       return ESCAPE[c]
     }
     const code = Number.parseInt(x ?? u ?? U, 16)
-    if (code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) throw new YamlError(`${_} is not a Unicode scalar value`, src.line)
+    if (code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) throw new YamlError(`${_} is not a Unicode scalar value`, line)
     return String.fromCodePoint(code)
   })
 }
@@ -49,14 +50,11 @@ function resolve(text, src) {
 
 const found = (src) => (src.pos < src.text.length ? excerpt(src.text.slice(src.pos)) : 'the end of the line')
 
-// `raw` without its quotes.
-export const unescapeDouble = (raw, line) => unescape(raw, { line })
-
 function matchScalar(src, context) {
   let m = take(src, SINGLE)
   if (m !== null) return m[1].replaceAll("''", "'")
   m = take(src, DOUBLE)
-  if (m !== null) return unescape(m[1], src)
+  if (m !== null) return unescapeDouble(m[1], src.line)
   m = take(src, PLAIN[context])
   return m === null ? undefined : resolve(m[0], src)
 }
@@ -86,7 +84,7 @@ const MAX_FLOW_DEPTH = 64
 
 function readFlow(src, closer) {
   const collection = closer === ']' ? [] : Object.create(null)
-  if (src.workflow && ++src.depth > MAX_FLOW_DEPTH) throw new YamlError('nested too deep', src.line)
+  if (++src.depth > MAX_FLOW_DEPTH) throw new YamlError('nested too deep', src.line)
   src.pos++
   take(src, SPACES)
   if (src.text[src.pos] !== closer) {
@@ -104,7 +102,7 @@ function readFlow(src, closer) {
   }
   if (src.text[src.pos] !== closer) throw new YamlError(`expected "," or "${closer}", found ${found(src)}`, src.line)
   src.pos++
-  if (src.workflow) src.depth--
+  src.depth--
   return collection
 }
 

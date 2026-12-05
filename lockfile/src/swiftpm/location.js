@@ -1,6 +1,5 @@
 import { LockfileError, quote } from '../error.js'
-import { checkHostUrl, checkRepo } from '../names.js'
-import { checkerOf, text } from '../shape.js'
+import { checkHostUrl, checkRepo, checker } from '../names.js'
 
 export function checkLocation(value, where) {
   const location = checkRepo(value, where)
@@ -12,10 +11,10 @@ export function checkLocation(value, where) {
 // PackageIdentity.registry's `scope.name`, in the case the manifest gives.
 const REGISTRY = /^(?=[^.]{1,39}\.)[\dA-Za-z](?:-?[\dA-Za-z])*\.(?=[^.]{1,100}$)[\dA-Za-z](?:[_-]?[\dA-Za-z])*$/u
 
-export const checkRegistryIdentity = checkerOf(text)((identity) => REGISTRY.test(identity), 'a registry\'s package, scope.name')
+export const checkRegistryIdentity = checker((identity) => REGISTRY.test(identity), 'a registry\'s package, scope.name')
 
 // PackageIdentityParser's.
-export function checkIdentity(location, where, written = undefined) {
+export function checkIdentity(location, where, written) {
   const end = location.endsWith('/') ? location.length - 1 : location.length
   const last = location.slice(location.lastIndexOf('/', end - 1) + 1, end)
   const identity = (last.endsWith('.git') ? last.slice(0, -4) : last).toLowerCase()

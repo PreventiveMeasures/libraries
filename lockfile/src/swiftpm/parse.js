@@ -1,13 +1,14 @@
 import { toHex } from '@exodus/bytes/hex.js'
+import { utf8fromString, utf8toStringLoose } from '@exodus/bytes/utf8.js'
 import { LockfileError, quote } from '../error.js'
-import { isHexSha256 } from '../names.js'
-import { checkOptions, checkerOf, kind, record, sequence, text } from '../shape.js'
+import { checker, isHexSha256 } from '../names.js'
+import { checkOptions, kind, record, sequence } from '../shape.js'
 import { checkLayout, readJson } from './json.js'
 import { readLegacyPin, readPin } from './pin.js'
 
 const FIELDS = { __proto__: null, 1: ['object', 'version'], 2: ['pins', 'version'], 3: ['originHash', 'pins', 'version'] }
 
-const checkOriginHash = checkerOf(text)(isHexSha256, 'a sha256 in lowercase hex, as SwiftPM writes originHash')
+const checkOriginHash = checker(isHexSha256, 'a sha256 in lowercase hex, as SwiftPM writes originHash')
 
 function readPins(list, where, read) {
   if (sequence(list, where).length === 0) throw new LockfileError('no pins, where SwiftPM removes the file instead', where)
@@ -28,10 +29,10 @@ function readPins(list, where, read) {
 // As SwiftPM hashes it: decoded as UTF-8, a byte of no character as U+FFFD.
 function manifestBytes(manifest) {
   if (manifest === undefined) return undefined
-  if (manifest instanceof Uint8Array) return new TextEncoder().encode(new TextDecoder('utf-8', { ignoreBOM: true }).decode(manifest))
+  if (manifest instanceof Uint8Array) return utf8fromString(utf8toStringLoose(manifest))
   if (typeof manifest !== 'string') throw new TypeError('manifest: expected the manifest as a string or a Uint8Array')
   if (!manifest.isWellFormed()) throw new TypeError('manifest: expected the manifest as well-formed text, or its bytes')
-  return new TextEncoder().encode(manifest)
+  return utf8fromString(manifest)
 }
 
 export async function parsePackageResolved(source, options = {}) {
