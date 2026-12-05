@@ -12,7 +12,7 @@ import { readSpec } from './spec.js'
 import { directoryOf, packageOf } from './tree.js'
 import { isValid } from './valid.js'
 
-const FIELDS = ['version', 'resolved', 'integrity', 'bundled', ...FLAGS, 'requires', 'dependencies', 'from']
+export const FIELDS = ['version', 'resolved', 'integrity', 'bundled', ...FLAGS, 'requires', 'dependencies', 'from']
 
 const describe = (node) => (node.location === '' ? 'the project' : quote(node.location))
 

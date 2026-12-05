@@ -163,9 +163,6 @@ const OVERRIDES = {
 
 const INSTALL = ['install', '--no-audit', '--no-fund', '--ignore-scripts']
 
-// The projects with tarballs in vendor/.
-const VENDORED = new Set([WORKSPACE, LEGACY])
-
 const RUNS = [
   { name: 'npm-12', npm: '12.2.0', manifests: WORKSPACE, args: ['--allow-git=all', '--allow-remote=all'] },
   { name: 'npm-11', npm: '11.12.1', manifests: WORKSPACE },
@@ -213,7 +210,7 @@ function lay(dir, run) {
     const text = run.crlf ? `${JSON.stringify(manifest, null, '\t')}\n`.replaceAll('\n', '\r\n') : manifest
     write(dir, join(path, 'package.json'), text)
   }
-  if (!VENDORED.has(run.manifests)) return
+  if (run.manifests !== WORKSPACE && run.manifests !== LEGACY) return
   mkdirSync(join(dir, 'vendor'))
   for (const [name, tarball] of Object.entries(TARBALLS)) pack(dir, name, tarball)
   rmSync(join(dir, '.src'), { recursive: true })

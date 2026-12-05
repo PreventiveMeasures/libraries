@@ -4,18 +4,21 @@
 
 import { LockfileError, at, placed, quote } from '../error.js'
 import { checkName, checkRepo, isCommit, isVersion } from '../names.js'
-import { field, flag, record, text, textMap } from '../shape.js'
-import { FLAGS, checkTarball, readFlags, readIntegrity, readResolution } from './entries.js'
+import { entries, field, flag, record, text, textMap } from '../shape.js'
+import { checkTarball, readFlags, readIntegrity, readResolution, withDevOptional } from './entries.js'
 import { sshUrlOf } from './hosted.js'
+import { FIELDS } from './legacy.js'
 import { GIT_PROTOCOL, readSpec } from './spec.js'
-import { fsParentOf, resolve, targetOf } from './tree.js'
+import { fsParentOf, place, resolveEdges, targetOf } from './tree.js'
 import { checkEdge } from './valid.js'
 
-const FIELDS = ['version', 'resolved', 'integrity', 'bundled', ...FLAGS, 'requires', 'dependencies', 'from']
-
-// The fields beside `version` each kind of entry may have.
-const SOURCE_FIELDS = ['resolved', 'integrity', 'bundled', 'from']
-const ALLOWED = { registry: ['resolved', 'integrity', 'bundled'], tarball: ['integrity'], git: ['from'], link: [] }
+// The fields beside `version` npm writes none of, of each kind of entry.
+const NOT_WRITTEN = {
+  registry: ['from'],
+  tarball: ['resolved', 'bundled', 'from'],
+  git: ['resolved', 'integrity', 'bundled'],
+  link: ['resolved', 'integrity', 'bundled', 'from'],
+}
 const NOUNS = { registry: 'registry package', tarball: 'tarball', git: 'repository', link: 'directory' }
 
 // What `version` says a package is, as npm reads it: a version of the
@@ -52,22 +55,24 @@ function resolutionOf(source, entry, where) {
     return resolution
   }
   if (source.kind === 'git') return source.resolution
-  checkTarball(source.tarball, undefined, undefined, at(where, 'version'))
+  checkTarball(source.tarball, at(where, 'version'))
   const integrity = field(entry, 'integrity', where, readIntegrity)
   if (integrity === undefined) throw new LockfileError('expected an integrity, which npm checks the tarball with', where)
   return { type: 'tarball', tarball: source.tarball, integrity }
 }
 
-function newNode(location, where, kind, folder, parent) {
-  return { location, where, kind, folder, parent, fsParent: undefined, children: new Map(), edges: new Map(), edgesIn: [] }
+// As tree.js's nodes, `parentLocation` that of the node_modules it is in.
+function newNode(location, where, kind, folder, parentLocation) {
+  return { location, where, kind, folder, parentLocation, parent: undefined, children: new Map(), edges: new Map(), edgesIn: [] }
 }
 
-function readRequires(node, entry, where) {
-  const requires = field(entry, 'requires', where, (value, here) => textMap(value, here, checkName)) ?? Object.create(null)
-  node.requiresAt = at(where, 'requires')
+const requiresAt = (node) => at(node.where, 'requires')
+
+function readRequires(node, entry) {
+  const requires = field(entry, 'requires', node.where, (value, here) => textMap(value, here, checkName)) ?? Object.create(null)
   for (const [name, spec] of Object.entries(requires)) {
     const key = name.toLowerCase()
-    if (node.edges.has(key)) throw new LockfileError(`${quote(node.edges.get(key).name)} too, to npm, which takes names in one case`, at(node.requiresAt, name))
+    if (node.edges.has(key)) throw new LockfileError(`${quote(node.edges.get(key).name)} too, to npm, which takes names in one case`, at(requiresAt(node), name))
     node.edges.set(key, { name, type: 'prod', spec, accept: undefined, from: node, to: undefined })
   }
 }
@@ -81,10 +86,10 @@ function linkTo(node, source, entry, context) {
     throw new LockfileError(`a link to ${quote(path)}, the project, a directory it is in or one in a node_modules, which is not supported`, at(node.where, 'version'))
   }
   node.kind = 'link'
-  const written = JSON.stringify(entry)
   const known = context.importers.get(path)
   if (known !== undefined) {
-    if (known.written !== written) throw new LockfileError(`written otherwise at ${known.node.where}, which links to ${quote(path)} too`, node.where)
+    known.written ??= JSON.stringify(known.entry)
+    if (JSON.stringify(entry) !== known.written) throw new LockfileError(`written otherwise at ${known.node.where}, which links to ${quote(path)} too`, node.where)
     node.target = known.node
     return undefined
   }
@@ -92,8 +97,8 @@ function linkTo(node, source, entry, context) {
   // A directory's package.json, which the lockfile does not have either.
   target.unread = true
   target.flags = readFlags(entry, node.where)
-  readRequires(target, entry, node.where)
-  context.importers.set(path, { node: target, written })
+  readRequires(target, entry)
+  context.importers.set(path, { node: target, entry, written: undefined })
   context.nodes.set(path, target)
   node.target = target
   return target
@@ -112,30 +117,25 @@ function readPackage(node, source, entry) {
   if (source.kind === 'git') field(entry, 'from', where, text)
   // Of a tarball or a repository, the name and version are its package.json's, which the lockfile does not have.
   Object.assign(node, { name: source.name, version: source.version, unread: source.kind !== 'registry', flags: readFlags(entry, where) })
-  readRequires(node, entry, where)
+  readRequires(node, entry)
   return node
 }
 
 function readTree(dependencies, owner, where, context) {
-  for (const [folder, entry] of Object.entries(record(dependencies, where))) {
-    const here = at(where, folder)
+  for (const [folder, entry, here] of entries(dependencies, where)) {
     checkName(folder, here)
     record(entry, here, FIELDS)
     const location = `${owner.location === '' ? '' : `${owner.location}/`}node_modules/${folder}`
-    const key = folder.toLowerCase()
-    if (owner.children.has(key)) throw new LockfileError(`in the folder of ${quote(owner.children.get(key).location)} to npm, which takes names in one case`, here)
-    const node = newNode(location, here, 'package', folder, owner)
-    owner.children.set(key, node)
+    const node = newNode(location, here, 'package', folder, owner.location)
+    place(node, context.nodes)
     context.nodes.set(location, node)
     const source = sourceOf(text(entry.version, at(here, 'version')), folder, at(here, 'version'))
-    const extra = SOURCE_FIELDS.find((name) => entry[name] !== undefined && !ALLOWED[source.kind].includes(name))
+    const extra = NOT_WRITTEN[source.kind].find((name) => entry[name] !== undefined)
     if (extra !== undefined) throw new LockfileError(`npm writes none of a ${NOUNS[source.kind]}`, at(here, extra))
     const under = source.kind === 'link' ? linkTo(node, source, entry, context) : readPackage(node, source, entry)
     if (under !== undefined && entry.dependencies !== undefined) readTree(entry.dependencies, under, at(here, 'dependencies'), context)
   }
 }
-
-const flagsOf = ({ dev, optional, devOptional, peer }) => ({ dev, optional, devOptional: devOptional || dev || optional, peer })
 
 function requiresOf(node) {
   const requires = Object.create(null)
@@ -147,10 +147,10 @@ function requiresOf(node) {
 // package bundles, which is as its tarball has it.
 function checkRequires(nodes, semver) {
   for (const node of nodes.values()) {
-    if (node.kind === 'link' || node.location.startsWith('../')) continue
+    if (node.location.startsWith('../')) continue
     for (const edge of node.edges.values()) {
       if (edge.to?.inBundle && edge.to.parent === node) continue
-      checkEdge(edge, semver, at(node.requiresAt, edge.name))
+      checkEdge(edge, semver, at(requiresAt(node), edge.name))
     }
   }
 }
@@ -162,22 +162,17 @@ export function readVersion1(doc, semver) {
   if (doc.dependencies !== undefined) readTree(doc.dependencies, root, 'dependencies', context)
   const { nodes } = context
   for (const node of nodes.values()) if (node.kind === 'importer') node.fsParent = fsParentOf(node, nodes)
-  for (const node of nodes.values()) {
-    for (const edge of node.edges.values()) {
-      edge.to = resolve(node, edge.name)
-      edge.to?.edgesIn.push(edge)
-    }
-  }
+  resolveEdges(nodes)
   checkRequires(nodes, semver)
   const importers = Object.create(null)
   const packages = Object.create(null)
   const links = Object.create(null)
   for (const node of nodes.values()) {
     if (node.kind === 'link') links[node.location] = node.target.location
-    else if (node.kind === 'importer') importers[node.location] = { requires: requiresOf(node), ...flagsOf(node.flags) }
+    else if (node.kind === 'importer') importers[node.location] = { requires: requiresOf(node), ...withDevOptional(node.flags) }
     else if (node.kind === 'package') {
       const { name, version, resolution, inBundle } = node
-      packages[node.location] = { name, version, resolution, requires: requiresOf(node), inBundle, ...flagsOf(node.flags) }
+      packages[node.location] = { name, version, resolution, requires: requiresOf(node), inBundle, ...withDevOptional(node.flags) }
     }
   }
   const version = doc.version === undefined ? undefined : text(doc.version, 'version')

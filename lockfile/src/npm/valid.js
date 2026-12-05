@@ -19,14 +19,16 @@ function fromPath(node) {
 
 const describe = (node) => quote(node.location)
 
-// What is in the folder of the name is what npm takes, an alias among them. Of a lockfile of version 1, a tarball,
-// a repository or a directory, whose package.json it does not have, is taken as of the version asked for.
+// Of a lockfile of version 1, a tarball, a repository or a directory, whose package.json it does not have, is taken
+// as of the version asked for.
+const satisfied = (pkg, range, semver) => pkg.unread || semver.satisfies(pkg.version ?? '', range, true)
+
+// What is in the folder of the name is what npm takes, an alias among them.
 function registryValid(child, { fetchSpec, kind }, semver) {
   if (kind === undefined || (kind === 'range' && fetchSpec === '*')) return undefined
   if (kind === 'tag') return child.kind === 'link' || !/^https?:/u.test(child.resolution?.tarball ?? '') ? `is a tag, which npm holds met by a tarball from a URL alone, and ${describe(child)} is none` : undefined
-  const { version, unread } = packageOf(child)
-  if (unread) return undefined
-  return semver.satisfies(version ?? '', fetchSpec, true) ? undefined : `is not satisfied by ${describe(child)}, ${version ?? 'of no version'}`
+  const pkg = packageOf(child)
+  return satisfied(pkg, fetchSpec, semver) ? undefined : `is not satisfied by ${describe(child)}, ${pkg.version ?? 'of no version'}`
 }
 
 function gitValid(child, requested, semver) {
@@ -38,7 +40,7 @@ function gitValid(child, requested, semver) {
     ? resolved.hosted === undefined && resolved.fetchSpec === requested.fetchSpec
     : resolved.hosted !== undefined && sshOf(requested.hosted, commit) === sshOf(resolved.hosted, commit)
   if (!same) return `asks for another repository than ${describe(child)} is from${commit ? ', or another commit' : ''}`
-  if (requested.range === null || semver === undefined || child.unread || semver.satisfies(version ?? '', requested.range, true)) return undefined
+  if (requested.range === null || semver === undefined || satisfied(child, requested.range, semver)) return undefined
   return `asks for a version of the repository ${describe(child)} is not, ${version ?? 'of no version'}`
 }
 

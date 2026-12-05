@@ -1,7 +1,7 @@
 import { LockfileError, quote } from '../error.js'
 import { checkOptions, checkSemver, flag, kind, record, refuse, text } from '../shape.js'
 import { checkBundles } from './bundles.js'
-import { FLAGS } from './entries.js'
+import { FLAGS, withDevOptional } from './entries.js'
 import { checkFlags } from './flags.js'
 import { readJson } from './json.js'
 import { checkLegacy } from './legacy.js'
@@ -70,8 +70,7 @@ function manifestOf(node) {
     funding,
     deprecated,
     hasInstallScript,
-    ...flags,
-    devOptional: flags.devOptional || flags.dev || flags.optional,
+    ...withDevOptional(flags),
   }
 }
 

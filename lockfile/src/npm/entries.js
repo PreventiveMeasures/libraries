@@ -93,6 +93,9 @@ const READERS = {
   workspaces: readWorkspaces,
 }
 
+// As npm omits them: `devOptional` is set where dev or optional is too.
+export const withDevOptional = (flags) => ({ ...flags, devOptional: flags.devOptional || flags.dev || flags.optional })
+
 export function readFlags(entry, where) {
   const flags = Object.fromEntries(FLAGS.map((name) => [name, flag(entry[name], at(where, name))]))
   if (flags.devOptional && (flags.dev || flags.optional)) throw new LockfileError('set beside dev or optional, where npm leaves it out', at(where, 'devOptional'))
@@ -102,8 +105,7 @@ export function readFlags(entry, where) {
 // npm checks a tarball with the strongest of its integrities.
 export const readIntegrity = (value, where) => readIntegrities(value, where) && value
 
-// Of no name, a tarball of a lockfile of version 1, which has none of its package.json.
-export function checkTarball(tarball, name, version, where) {
+export function checkTarball(tarball, where) {
   if (tarball.startsWith('file:')) {
     if (!isTarball(tarball)) throw new LockfileError(`${quote(tarball)} is a directory, which npm packs again at every install: not supported`, where)
     checkRelative(tarball.slice(5), where)
@@ -111,7 +113,6 @@ export function checkTarball(tarball, name, version, where) {
   }
   if (!isHttpUrl(tarball)) throw new LockfileError(`${quote(tarball)} is not an http(s) URL, a file: tarball or a git URL`, where)
   if (fromHostedUrl(tarball) !== undefined) throw new LockfileError(`${quote(tarball)} is a repository to npm, which it reads as one on a git host`, where)
-  if (name !== undefined) checkRegistryTarball(tarball, name, version, where)
 }
 
 export function readResolution(entry, where, name, version) {
@@ -125,7 +126,8 @@ export function readResolution(entry, where, name, version) {
     if (sep === -1 || !isCommit(resolved.slice(sep + 1))) throw new LockfileError(`expected a full commit hash after the "#" of ${quote(resolved)}`, resolvedAt)
     return { type: 'git', repo: checkRepo(resolved.slice(0, sep), resolvedAt), commit: resolved.slice(sep + 1) }
   }
-  checkTarball(resolved, name, version, resolvedAt)
+  checkTarball(resolved, resolvedAt)
+  if (!resolved.startsWith('file:')) checkRegistryTarball(resolved, name, version, resolvedAt)
   if (integrity === undefined) throw new LockfileError('expected an integrity, which npm checks the tarball with', where)
   return { type: 'tarball', tarball: resolved, integrity }
 }

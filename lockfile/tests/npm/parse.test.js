@@ -17,6 +17,8 @@ const refuses = (text, message, where, options) => assert.throws(() => parse(tex
 })
 
 const P = (location) => at('packages', location)
+// Where an entry of the tree for npm 6 is: `dependencies.t.dependencies.x`.
+const D = (...names) => names.reduce((where, name, index) => at(index === 0 ? where : at(where, 'dependencies'), name), 'dependencies')
 
 describe('the base lockfile', () => {
   const lock = parse(write(BASE))
@@ -629,7 +631,6 @@ describe('the flags npm writes', () => {
 
 describe('a lockfile of version 2, with the tree again for npm 6', () => {
   const v2 = (change) => edit(change, BASE_V2)
-  const D = (...names) => names.reduce((where, name, index) => at(index === 0 ? where : at(where, 'dependencies'), name), 'dependencies')
 
   it('reads to the same as of version 3', () => {
     assert.deepEqual(plain(parse(write(BASE_V2))), { ...plain(parse(write(BASE))), lockfileVersion: 2 })
@@ -808,7 +809,6 @@ describe('anything else is refused, as a LockfileError', () => {
 // BASE as a lockfile of version 1: the tree for npm 6 alone.
 const V1 = { name: 'base', version: '1.0.0', lockfileVersion: 1, requires: true, dependencies: BASE_V2.dependencies }
 const edit1 = (change) => edit(change, V1)
-const D = (...folders) => folders.map((folder) => at('dependencies', folder)).join('.')
 
 describe('a lockfile of version 1', () => {
   const lock = parse(write(V1))
@@ -841,6 +841,8 @@ describe('a lockfile of version 1', () => {
     refuses(edit1((l) => delete l.dependencies.b), '"^1.0.0" is met by nothing where npm looks for "b", so npm would install it', `${D('a')}.requires.b`)
     refuses(edit1((l) => (l.dependencies.a.requires.b = '^2.0.0')), '"^2.0.0" is not satisfied by "node_modules/b", 1.0.0, so npm would install another', `${D('a')}.requires.b`)
     assert.equal(parse(edit1((l) => (l.dependencies.a.requires.f = '^4.0.0'))).packages['node_modules/a'].requires.f.target, 'node_modules/f')
+    assert.equal(parse(edit1((l) => (l.dependencies.a.requires.f = 'npm:f-pkg@^4.0.0'))).packages['node_modules/a'].requires.f.target, 'node_modules/f')
+    assert.equal(parse(edit1((l) => (l.dependencies.a.requires.e = 'github:user/e#semver:^3.0.0'))).packages['node_modules/a'].requires.e.target, 'node_modules/e')
     assert.equal(parse(edit1((l) => (l.dependencies.a.requires.b = '^2.0.0')), { checkVersions: false }).packages['node_modules/a'].requires.b.target, 'node_modules/b')
   })
 
