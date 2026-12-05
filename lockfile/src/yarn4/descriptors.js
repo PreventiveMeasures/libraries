@@ -51,7 +51,8 @@ function checkNpm({ descriptor, name: asked, range: requested }, pkg, { semver, 
   // yarn links a workspace of the name for a range it satisfies; its version is not locked.
   if (source.type === 'workspace' && alias === undefined && ranged) return
   if (source.type !== 'npm') throw refuse(descriptor, `asks for the registry, and resolves to a ${source.type} package`, where)
-  if (ranged && semver !== undefined && !semver.satisfies(source.version, range)) {
+  // yarn's NpmSemverResolver retries `*` with prereleases where no release matches, and any version does then.
+  if (ranged && semver !== undefined && range.trim() !== '*' && !semver.satisfies(source.version, range)) {
     throw refuse(descriptor, `resolves to ${source.version}, which does not satisfy ${quote(range)}`, where)
   }
 }

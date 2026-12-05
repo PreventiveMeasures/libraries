@@ -266,6 +266,9 @@ describe('what a key asks for, against what it resolves to', () => {
   it('a range its version satisfies, as yarn\'s resolver tests it, and a tag', () => {
     refuses(lockfile([ROOT, npm('a@npm:^2.0.0', 'a', '1.0.0')]), '["a@npm:^2.0.0"]', /resolves to 1\.0\.0, which does not satisfy "\^2\.0\.0"/u)
     refuses(lockfile([ROOT, npm('a@npm:^1.0.0', 'a', '1.1.0-beta.1')]), '["a@npm:^1.0.0"]', /does not satisfy/u)
+    // yarn takes a prerelease for `*` alone, where the registry has nothing else.
+    assert.equal(parse(lockfile([ROOT, npm('a@npm:*', 'a', '1.0.0-beta.1')])).packages['a@npm:*'].version, '1.0.0-beta.1')
+    refuses(lockfile([ROOT, npm('a@npm:>=0.0.0', 'a', '1.0.0-beta.1')]), '["a@npm:>=0.0.0"]', /does not satisfy/u)
     assert.equal(parse(lockfile([ROOT, npm('a@npm:^2.0.0', 'a', '1.0.0')]), { semver: undefined, checkVersions: false }).packages['a@npm:^2.0.0'].version, '1.0.0')
     assert.equal(parse(lockfile([ROOT, npm('a@npm:latest', 'a', '1.0.0')])).packages['a@npm:latest'].version, '1.0.0')
   })
