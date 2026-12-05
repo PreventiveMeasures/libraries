@@ -134,7 +134,7 @@ export interface NpmLegacyEdge {
   target: Target | undefined;
 }
 
-/** As npm wrote them, npm 6 dev and optional alone; `devOptional` is set where any of the three is, as of version 2 or 3 */
+/** As written, npm 6 writing dev and optional alone; `devOptional` is also set where dev or optional is */
 export interface NpmLegacyFlags {
   dev: boolean;
   optional: boolean;
@@ -144,15 +144,12 @@ export interface NpmLegacyFlags {
 
 /** A directory a link leads to, whose package.json npm reads from disk */
 export interface NpmLegacyImporter extends NpmLegacyFlags {
-  /** And its dev dependencies, as npm 7 and later write a directory's */
+  /** Its dev dependencies too, where npm 7 or later wrote it */
   requires: Record<string, NpmLegacyEdge>;
 }
 
 export interface NpmLegacyPackage extends NpmLegacyFlags {
-  /**
-   * The name it is published under and its version, of the registry; undefined for a tarball or a repository,
-   * whose package.json, which npm 7 and later fetch, the lockfile does not have
-   */
+  /** Of a registry package or an alias; undefined for a tarball or a repository, whose package.json it has not */
   name: string | undefined;
   version: string | undefined;
   /** Undefined for a package npm takes from the tarball of another, which bundles it */
@@ -161,10 +158,7 @@ export interface NpmLegacyPackage extends NpmLegacyFlags {
   inBundle: boolean;
 }
 
-/**
- * A lockfile of version 1, the tree alone: of no package.json, the project's dependencies and every package's
- * peers, bin, engines, os, cpu and install scripts are not in it
- */
+/** The tree alone: no package.json, so no dependencies of the project, nor any package's peers, bin, engines or scripts */
 export interface NpmLegacyLockfile {
   lockfileVersion: 1;
   name: string;
@@ -186,8 +180,8 @@ export interface NpmLegacyLockfile {
  * overrides of package.json (a dependency one explains is refused where versions are checked), npm's
  * config but `legacyPeerDeps`, and whether a package's os, cpu, libc and engines take the host.
  *
- * Of version 1, as npm 6 writes it, and npm 7 and later set to, each `requires` is held to be met where npm
- * looks, a range by a tarball, a repository or a directory taken as met; `legacyPeerDeps` and `npm` are not read.
+ * Of version 1, each `requires` is held to be met where npm looks, a range met by a tarball, a repository or a
+ * directory, of no version there, taken as met; `legacyPeerDeps` and `npm` are not read.
  *
  * @throws LockfileError; TypeError for bad arguments, and for `checkVersions` without `semver`
  */

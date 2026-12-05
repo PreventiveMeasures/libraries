@@ -34,11 +34,9 @@
 // which has the tree again for npm 6; and npm-8 is the workspace as npm 8
 // writes it by default, of version 2, the file npm 7.24.2 writes too.
 //
-// npm-11-v1 is the workspace set to lockfileVersion 1, which has that tree
-// alone. The npm-6 runs are what npm 6 writes, always of version 1: npm 6
-// knows no workspaces, so its project is the workspace's without them, with
-// a repository by its GitHub shortcut and a directory only a dev dependency
-// asks for; and the plain and flags projects.
+// npm-11-v1 is the workspace set to lockfileVersion 1, the tree alone. The
+// npm-6 runs are the plain and flags projects, and the workspace's without
+// its workspaces, with a GitHub shortcut and a directory dev alone.
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -113,7 +111,6 @@ const TARBALLS = {
   },
 }
 
-// The workspace's project, for npm 6, which knows no workspaces.
 const LEGACY = {
   '.': {
     name: 'fixture',

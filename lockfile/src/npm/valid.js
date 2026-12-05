@@ -19,8 +19,7 @@ function fromPath(node) {
 
 const describe = (node) => quote(node.location)
 
-// Of a lockfile of version 1, a tarball, a repository or a directory, whose package.json it does not have, is taken
-// as of the version asked for.
+// `unread`: of a lockfile of version 1, which has no package.json of a tarball, a repository or a directory.
 const satisfied = (pkg, range, semver) => pkg.unread || semver.satisfies(pkg.version ?? '', range, true)
 
 // What is in the folder of the name is what npm takes, an alias among them.

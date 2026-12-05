@@ -12,7 +12,6 @@ import { GIT_PROTOCOL, readSpec } from './spec.js'
 import { fsParentOf, packageOf, place, resolveEdges, targetOf } from './tree.js'
 import { checkEdge } from './valid.js'
 
-// The fields beside `version` npm writes none of, of each kind of entry.
 const NOT_WRITTEN = {
   registry: ['from'],
   tarball: ['resolved', 'bundled', 'from'],
@@ -21,8 +20,6 @@ const NOT_WRITTEN = {
 }
 const NOUNS = { registry: 'registry package', tarball: 'tarball', git: 'repository', link: 'directory' }
 
-// What `version` says a package is, as npm reads it: a version of the
-// registry, or an alias's, a tarball, a directory or a repository at a commit.
 function sourceOf(version, folder, where) {
   const spec = placed(() => readSpec(folder, version, '.', undefined), where)
   switch (spec.type) {
@@ -41,7 +38,7 @@ function sourceOf(version, folder, where) {
       return { kind: 'tarball', tarball: version }
     default: {
       if (spec.range !== null || !isCommit(spec.committish ?? '')) throw new LockfileError(`expected a full commit hash after the "#" of ${quote(version)}`, where)
-      // A repository by a shortcut, `github:user/repo`, is saved by its ssh URL.
+      // npm saves a repository a shortcut names, `github:user/repo`, by its ssh URL.
       const repo = GIT_PROTOCOL.test(version) ? version.slice(0, version.lastIndexOf('#')) : sshUrlOf(spec.hosted)
       return { kind: 'git', resolution: { type: 'git', repo: checkRepo(repo, where), commit: spec.committish } }
     }
@@ -61,7 +58,7 @@ function resolutionOf(source, entry, where) {
   return { type: 'tarball', tarball: source.tarball, integrity }
 }
 
-// As tree.js's nodes, `parentLocation` that of the node_modules it is in.
+// Shaped as tree.js's nodes, for its helpers.
 function newNode(location, where, kind, folder, parentLocation) {
   return { location, where, kind, folder, parentLocation, parent: undefined, children: new Map(), edges: new Map(), edgesIn: [] }
 }
@@ -77,36 +74,33 @@ function readRequires(node, entry) {
   }
 }
 
-// An entry but for its node_modules, which npm writes short of a link back to a directory it is under.
-const headOf = (entry) => JSON.stringify({ ...entry, dependencies: undefined })
+// Each link to a directory writes it again, short of any link back to a directory above: npm reads them into one,
+// so they agree but for their node_modules.
+function readAgain(known, entry, where) {
+  const headOf = (written) => JSON.stringify({ ...written, dependencies: undefined })
+  if (headOf(entry) !== headOf(known.entry)) throw new LockfileError(`written otherwise at ${known.where}, which npm reads into one with it`, where)
+  return packageOf(known)
+}
 
-// A link leads to a directory, whose requires and node_modules every link to it writes again: the directory handed
-// back, to read each link's node_modules into, as npm reads them all.
-function linkTo(node, source, entry, context) {
+function linkTo(node, source, entry, nodes) {
   const { path } = source
   const segments = path.split('/')
   if (path === '.' || segments.every((segment) => segment === '..') || segments.includes('node_modules')) {
     throw new LockfileError(`a link to ${quote(path)}, the project, a directory it is in or one in a node_modules, which is not supported`, at(node.where, 'version'))
   }
   node.kind = 'link'
-  const known = context.importers.get(path)
+  const known = nodes.get(path)
   if (known !== undefined) {
-    if (headOf(entry) !== headOf(known.entry)) throw new LockfileError(`written otherwise at ${known.where}, which links to ${quote(path)} too`, node.where)
     node.target = known
-    return known
+    return readAgain(known, entry, node.where)
   }
-  const target = Object.assign(newNode(path, node.where, 'importer', undefined, undefined), { entry })
-  // A directory's package.json, which the lockfile does not have either.
-  target.unread = true
-  target.flags = readFlags(entry, node.where)
-  readRequires(target, entry)
-  context.importers.set(path, target)
-  context.nodes.set(path, target)
-  node.target = target
-  return target
+  node.target = Object.assign(newNode(path, node.where, 'importer', undefined, undefined), { entry, unread: true, flags: readFlags(entry, node.where) })
+  readRequires(node.target, entry)
+  nodes.set(path, node.target)
+  return node.target
 }
 
-// What a package bundles is in its node_modules, and comes in its tarball alone.
+// What a package bundles comes in its tarball alone.
 function readPackage(node, source, entry) {
   const { where } = node
   node.inBundle = flag(entry.bundled, at(where, 'bundled'))
@@ -117,36 +111,31 @@ function readPackage(node, source, entry) {
   }
   node.resolution = node.inBundle ? undefined : resolutionOf(source, entry, where)
   if (source.kind === 'git') field(entry, 'from', where, text)
-  // Of a tarball or a repository, the name and version are its package.json's, which the lockfile does not have.
   Object.assign(node, { name: source.name, version: source.version, unread: source.kind !== 'registry', flags: readFlags(entry, where) })
   readRequires(node, entry)
   return node
 }
 
-// The node an entry is, and the one its node_modules are of; one written again under another link to the directory
-// it is in, the one read already.
-function readNode(location, folder, owner, entry, here, context) {
-  const known = context.nodes.get(location)
-  if (known !== undefined) {
-    if (headOf(entry) !== headOf(known.entry)) throw new LockfileError(`written otherwise at ${known.where}, under another link to the directory it is in`, here)
-    return packageOf(known)
-  }
+// The node whose node_modules the entry's `dependencies` are.
+function readNode(location, folder, owner, entry, here, nodes) {
+  const known = nodes.get(location)
+  if (known !== undefined) return readAgain(known, entry, here)
   const node = Object.assign(newNode(location, here, 'package', folder, owner.location), { entry })
-  place(node, context.nodes)
-  context.nodes.set(location, node)
+  place(node, nodes)
+  nodes.set(location, node)
   const source = sourceOf(text(entry.version, at(here, 'version')), folder, at(here, 'version'))
   const extra = NOT_WRITTEN[source.kind].find((name) => entry[name] !== undefined)
   if (extra !== undefined) throw new LockfileError(`npm writes none of a ${NOUNS[source.kind]}`, at(here, extra))
-  return source.kind === 'link' ? linkTo(node, source, entry, context) : readPackage(node, source, entry)
+  return source.kind === 'link' ? linkTo(node, source, entry, nodes) : readPackage(node, source, entry)
 }
 
-function readTree(dependencies, owner, where, context) {
+function readTree(dependencies, owner, where, nodes) {
   for (const [folder, entry, here] of entries(dependencies, where)) {
     checkName(folder, here)
     record(entry, here, FIELDS)
     const location = `${owner.location === '' ? '' : `${owner.location}/`}node_modules/${folder}`
-    const under = readNode(location, folder, owner, entry, here, context)
-    if (entry.dependencies !== undefined) readTree(entry.dependencies, under, at(here, 'dependencies'), context)
+    const under = readNode(location, folder, owner, entry, here, nodes)
+    if (entry.dependencies !== undefined) readTree(entry.dependencies, under, at(here, 'dependencies'), nodes)
   }
 }
 
@@ -156,8 +145,8 @@ function requiresOf(node) {
   return requires
 }
 
-// Each `requires` met where npm looks, but in a directory out of the project, which npm leaves to itself, and what a
-// package bundles, which is as its tarball has it.
+// None of a directory out of the project, which npm leaves to itself, nor of what a package bundles, which is as
+// its tarball has it.
 function checkRequires(nodes, semver) {
   for (const node of nodes.values()) {
     if (node.location.startsWith('../')) continue
@@ -168,12 +157,9 @@ function checkRequires(nodes, semver) {
   }
 }
 
-// The header is read already: lockfileVersion 1, and requires.
 export function readVersion1(doc, semver) {
-  const root = newNode('', undefined, 'root', undefined, undefined)
-  const context = { nodes: new Map([['', root]]), importers: new Map() }
-  if (doc.dependencies !== undefined) readTree(doc.dependencies, root, 'dependencies', context)
-  const { nodes } = context
+  const nodes = new Map([['', newNode('', undefined, 'root', undefined, undefined)]])
+  if (doc.dependencies !== undefined) readTree(doc.dependencies, nodes.get(''), 'dependencies', nodes)
   for (const node of nodes.values()) if (node.kind === 'importer') node.fsParent = fsParentOf(node, nodes)
   resolveEdges(nodes)
   checkRequires(nodes, semver)

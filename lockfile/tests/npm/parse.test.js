@@ -860,12 +860,12 @@ describe('a lockfile of version 1', () => {
   })
 
   it('a directory written alike under each link to it, but for what npm leaves out, and none of the project or above it', () => {
-    refuses(edit1((l) => (l.dependencies.a.dependencies = { ws: { version: 'file:packages/ws' } })), 'written otherwise at dependencies.a.dependencies.ws, which links to "packages/ws" too', D('ws'))
+    refuses(edit1((l) => (l.dependencies.a.dependencies = { ws: { version: 'file:packages/ws' } })), 'written otherwise at dependencies.a.dependencies.ws, which npm reads into one with it', D('ws'))
     assert.equal(parse(edit1((l) => (l.dependencies.a.dependencies = { ws: l.dependencies.ws }))).links['node_modules/a/node_modules/ws'], 'packages/ws')
     const short = parse(edit1((l) => (l.dependencies.a.dependencies = { ws: { ...l.dependencies.ws, dependencies: undefined } })))
     assert.equal(short.packages['packages/ws/node_modules/b'].version, '2.0.0')
     refuses(edit1((l) => (l.dependencies.a.dependencies = { ws: { ...l.dependencies.ws, dependencies: { b: { ...l.dependencies.ws.dependencies.b, integrity: S1 } } } })),
-      'written otherwise at dependencies.a.dependencies.ws.dependencies.b, under another link to the directory it is in', D('ws', 'b'))
+      'written otherwise at dependencies.a.dependencies.ws.dependencies.b, which npm reads into one with it', D('ws', 'b'))
     for (const path of ['.', '..']) {
       refuses(edit1((l) => (l.dependencies.self = { version: `file:${path}` })), `a link to "${path}", the project, a directory it is in or one in a node_modules, which is not supported`, `${D('self')}.version`)
     }
@@ -887,6 +887,6 @@ describe('a lockfile of version 1', () => {
     const { links, importers } = parse(write(cycle))
     assert.deepEqual(plain(links), { 'node_modules/x': 'packages/a', 'packages/a/node_modules/b': 'packages/b', 'node_modules/y': 'packages/b', 'packages/b/node_modules/a': 'packages/a' })
     assert.deepEqual(plain(importers['packages/b'].requires), { a: { spec: 'file:../a', target: 'link:packages/a' } })
-    refuses(write({ ...cycle, dependencies: { ...cycle.dependencies, y: { ...b, dependencies: { a: { ...a, requires: { b: '*' } } } } } }), 'written otherwise at dependencies.x, which links to "packages/a" too', D('y', 'a'))
+    refuses(write({ ...cycle, dependencies: { ...cycle.dependencies, y: { ...b, dependencies: { a: { ...a, requires: { b: '*' } } } } } }), 'written otherwise at dependencies.x, which npm reads into one with it', D('y', 'a'))
   })
 })

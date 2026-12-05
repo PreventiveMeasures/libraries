@@ -93,7 +93,6 @@ const READERS = {
   workspaces: readWorkspaces,
 }
 
-// As npm omits them: `devOptional` is set where dev or optional is too.
 export const withDevOptional = (flags) => ({ ...flags, devOptional: flags.devOptional || flags.dev || flags.optional })
 
 export function readFlags(entry, where) {
