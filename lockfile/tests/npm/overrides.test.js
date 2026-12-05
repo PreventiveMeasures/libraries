@@ -45,6 +45,22 @@ function project({ nested = '2.6.6', top = '1.11.13', asks = '^1.10.0', root = {
   }
 }
 
+// `x` 2.0.0, which `x@1` puts where `a` asks for 1.0.0, asks for `x` 3.0.0, and gets `nested`.
+function selfAsking(nested) {
+  return {
+    name: 'p',
+    version: '1.0.0',
+    lockfileVersion: 3,
+    requires: true,
+    packages: {
+      '': { name: 'p', version: '1.0.0', dependencies: { a: '1.0.0' } },
+      'node_modules/a': published('a', '1.0.0', { dependencies: { x: '1.0.0' } }),
+      'node_modules/x': published('x', '2.0.0', { dependencies: { x: '3.0.0' } }),
+      'node_modules/x/node_modules/x': published('x', nested, { dependencies: { x: '3.0.0' } }),
+    },
+  }
+}
+
 const OVERRIDES = { 'b@2': '^2.6.5', 'b@<1.11.4': '1.11.4' }
 const at = (location) => `packages["${location}"].dependencies.b`
 
@@ -100,6 +116,13 @@ describe('a dependency an override makes ask for another spec', () => {
     refuses(project(), { b: '*' }, '"2.2.3", overridden by "b" as "2.2.3", is not satisfied by "node_modules/a/node_modules/b", 2.6.6, so npm would install another', at('node_modules/a'))
     refuses(project(), { 'b@2': '' }, '"2.2.3", overridden by "b@2" as "2.2.3", is not satisfied by "node_modules/a/node_modules/b", 2.6.6, so npm would install another', at('node_modules/a'))
     refuses(project(), { '.': '^2.6.5' }, '"2.2.3" is not satisfied by "node_modules/a/node_modules/b", 2.6.6, so npm would install another', at('node_modules/a'))
+  })
+
+  it('by the rule npm reaches the asker through, of its name, whose range its own spec does not meet', () => {
+    const rules = { 'x@1': '2.0.0' }
+    assert.ok(parse(selfAsking('2.0.0'), rules))
+    assert.ok(parse(selfAsking('3.0.0'), rules))
+    refuses(selfAsking('4.0.0'), rules, '"3.0.0", overridden by "x@1" as "2.0.0", is not satisfied by "node_modules/x/node_modules/x", 4.0.0, so npm would install another', 'packages["node_modules/x"].dependencies.x')
   })
 })
 
@@ -326,11 +349,20 @@ describe('whatever npm installs with the overrides as the lockfile says, is read
       assert.ok(parse(lock, overrides, { npm: npmVersion }))
     }
   })
+
+  // Edge#spec applies `x@1` where `x` 2.0.0 asks for 3.0.0, out of its range.
+  it('a package asking for one of the name of the rule npm reaches it by', { skip }, async () => {
+    for (const [nested, met] of [['2.0.0', true], ['3.0.0', true], ['4.0.0', false]]) {
+      const lock = selfAsking(nested)
+      assert.equal(await npmOf(lock, { 'x@1': '2.0.0' }), met, nested)
+      assert.equal(attemptRead(lock, { 'x@1': '2.0.0' }, { npm: npmVersion }), met, nested)
+    }
+  })
 })
 
-function attemptRead(lock) {
+function attemptRead(lock, overrides, options) {
   try {
-    parse(lock, undefined)
+    parse(lock, overrides, options)
     return true
   } catch (error) {
     if (!(error instanceof LockfileError)) throw error

@@ -105,8 +105,8 @@ export function overrideOf(edge, candidate) {
 const ROOT = Symbol('the root\'s overrides')
 
 // OverrideSet#getEdgeRule of a node's set: its own rule first, if it applies,
-// then the root's in order.
-const ruleOf = (context, matched) => (matched.includes(context) ? context : matched[0])
+// then the root's in order, and else the set itself.
+const ruleOf = (context, matched) => (matched.length === 0 || matched.includes(context) ? context : matched[0])
 
 // Every set npm may give each node, as it goes down edges from the root, an edge passing on the rule that applies
 // to it or else its node's set, and of two sets npm 11.21 on takes the root's. From npm 11.14, a link passes its set
@@ -136,7 +136,7 @@ function contextsOf(nodes, matchedOf, forwards) {
     for (const edge of node.edges.values()) {
       if (edge.to === undefined) continue
       const matched = matchedOf(edge)
-      into(edge.to, own.map((context) => (matched.length === 0 ? context : ruleOf(context, matched))))
+      into(edge.to, own.map((context) => ruleOf(context, matched)))
     }
   }
   const reached = new Set([root])
@@ -145,8 +145,10 @@ function contextsOf(nodes, matchedOf, forwards) {
 }
 
 // Each edge a rule may apply to gets `overrides`, what npm may hold it to: a rule and the spec it gives, of each set
-// npm may give its node, or, of a node npm may give none, undefined for the edge's own. npm refuses an override of
-// what the project asks for itself. `forwards`: whether a link may pass the overrides on.
+// npm may give its node, or undefined for the edge's own, of a set that gives none or a node npm may give none. Edge#spec
+// applies the rule getEdgeRule gives where it is of the edge's name, the set's own among them, whose range the edge's
+// spec need not meet. npm refuses an override of what the project asks for itself. `forwards`: whether a link may
+// pass the overrides on.
 //
 // Edge#error holds an edge invalid too where its set and its target's conflict (doOverrideSetsConflict), which of
 // flat overrides none do: each set is the root's or one of its rules, whose ruleset has the root's very rules, so
@@ -164,11 +166,11 @@ export function applyOverrides(nodes, rules, semver, forwards) {
     if (node.kind === 'link') continue
     for (const edge of node.edges.values()) {
       const matched = matchedOf(edge)
-      if (matched.length === 0) continue
       const taken = new Set([...contexts.get(node) ?? []].map((context) => ruleOf(context, matched)))
-      if (taken.size === 0) continue
-      edge.overrides = matched.filter((rule) => taken.has(rule)).map((rule) => ({ ...rule, spec: overriddenSpec(edge, rule, root) }))
-      if (!reached.has(node)) edge.overrides.push(undefined)
+      const held = rules.filter((rule) => taken.has(rule) && rule.name === edge.name)
+      if (held.length === 0) continue
+      edge.overrides = held.map((rule) => ({ ...rule, spec: overriddenSpec(edge, rule, root) }))
+      if (held.length < taken.size || !reached.has(node)) edge.overrides.push(undefined)
       if (node !== root) continue
       // Node#assertRootOverrides.
       const { spec, key } = placed(() => overrideOf(edge, edge.overrides[0]), edgeAt(edge))
