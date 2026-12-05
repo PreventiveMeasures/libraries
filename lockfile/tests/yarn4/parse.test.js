@@ -294,6 +294,14 @@ describe('what a key asks for, against what it resolves to', () => {
     refuses(lockfile([ROOT, workspace('a', 'packages/a').replace('"a@workspace:packages/a":', '"a@workspace:packages/b":')]), '["a@workspace:packages/b"]', /another directory/u)
   })
 
+  it('a workspace directory as it is, with no percent-decoding or "#" split, as yarn reads it', () => {
+    const directories = ['packages/a b', 'packages/a#b', 'packages/a%20b', 'packages/a%-b']
+    const root = workspace('root', '.', { dependencies: { w2: 'workspace:packages/a%20b' } })
+    const { packages, workspaces } = parse(lockfile([root, ...directories.map((directory, i) => workspace(`w${i}`, directory))]))
+    assert.deepEqual(Object.keys(workspaces), ['.', ...directories])
+    assert.equal(packages['root@workspace:.'].dependencies.w2, 'w2@workspace:packages/a%20b')
+  })
+
   it('refused where two workspaces share a name', () => {
     refuses(lockfile([ROOT, workspace('a', 'packages/a'), workspace('a', 'packages/b')]), '["a@workspace:packages/b"]', /the name of the workspace "packages\/a" too/u)
   })

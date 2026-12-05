@@ -112,8 +112,10 @@ function readLocal(type, range, where) {
   return { type, path: checkPath(range.selector, where), hash: checkHash(params.hash, where), parent: readParent(params.locator, where) }
 }
 
-// Which resolver yarn picks for a range, in its order: git, an http(s) tarball, then by protocol.
+// Which resolver yarn picks for a range, in its order: workspace:, which reads the rest as a directory,
+// literally; git; an http(s) tarball; then by protocol.
 export function classify(range, where) {
+  if (range.startsWith('workspace:')) return { kind: 'workspace:', parsed: undefined }
   if (isGit(range)) return { kind: 'git', parsed: undefined }
   if (isTarballUrl(range)) return { kind: 'tarball', parsed: undefined }
   const parsed = parseRange(range, where)
@@ -126,10 +128,7 @@ function readSource(reference, where) {
     case 'git': return readGit(reference, where)
     case 'tarball': return { type: 'tarball', url: checkHttpUrl(reference, where) }
     case 'npm:': return readNpm(range, where)
-    case 'workspace:':
-      expectParams(range, [], where)
-      if (range.source !== null) throw new LockfileError(`${quote(reference)} has a "#", which a workspace: directory does not`, where)
-      return { type: 'workspace', directory: checkWithin(range.selector, where) }
+    case 'workspace:': return { type: 'workspace', directory: checkWithin(reference.slice(kind.length), where) }
     case 'patch:': return readPatch(range, where)
     case 'link:': case 'portal:':
       expectParams(range, ['locator'], where)

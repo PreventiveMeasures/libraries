@@ -90,7 +90,8 @@ function checkPatch({ descriptor, parsed }, { source }, { where }) {
 
 // yarn's tryWorkspaceByDescriptor: `^`, `~`, `*` and ranges select by name, anything else by directory,
 // whatever the name.
-function checkWorkspace({ descriptor, name, parsed: { selector } }, pkg, { semver, where }) {
+function checkWorkspace({ descriptor, name, range }, pkg, { semver, where }) {
+  const selector = range.slice('workspace:'.length)
   if (pkg.source.type !== 'workspace') throw refuse(descriptor, `asks for a workspace, and resolves to a ${pkg.source.type} package`, where)
   if (/^[*^~]$/u.test(selector) || isRange(selector, semver)) {
     if (name !== pkg.name) throw refuse(descriptor, `asks for the workspace ${quote(name)}, and resolves to ${quote(pkg.name)}`, where)
