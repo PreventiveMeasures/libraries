@@ -5,7 +5,7 @@ import { fromBase64 } from '@exodus/bytes/base64.js'
 import { LockfileError, attempt, quote } from './error.js'
 import { checkerOf, text } from './shape.js'
 
-const checker = checkerOf(text)
+export const checker = checkerOf(text)
 
 // npm's rule for a name, less the `'!()*` it stopped taking in new names: `(` would start a peer suffix in a
 // pnpm key. Capitals stay, as old names have them; none starts with `.` or `_`, so none is `..` or `__proto__`.
@@ -160,6 +160,8 @@ export function checkHostUrl(url, where, tool) {
 // No space or control, which the URL parser drops, or trims, where a reader
 // of the text would not.
 export const isHttpUrl = (value) => /^https?:\/\//u.test(value) && !/[\s\p{Cc}]/u.test(value) && URL.canParse(value)
+
+export const checkHttpUrl = checker(isHttpUrl, 'an http(s) URL')
 
 // A scheme in any case, as a tool takes one a user wrote.
 export const isHttpUrlAnyCase = (value) => isHttpUrl(value.replace(/^https?:/iu, (scheme) => scheme.toLowerCase()))

@@ -1,7 +1,7 @@
 // An entry's `resolution`, a locator, read as the yarn 4 resolver for its protocol forms it.
 
 import { LockfileError, quote } from '../error.js'
-import { checkRepo, isCommit, isHttpUrl, isVersion, isWithin } from '../names.js'
+import { checkHttpUrl, checkRepo, checkVersion, checkWithin, checker, isCommit, isWithin } from '../names.js'
 import { parseRange, readParams, splitStruct } from './structs.js'
 
 // plugin-git's URL patterns, and normalizeRepoUrl, which makes GitHub shorthands URLs.
@@ -50,7 +50,7 @@ function readParent(locator, where) {
   return locator
 }
 
-const PATCH_HASH = /^[\da-f]{6}$/u
+const checkHash = checker((hash) => /^[\da-f]{6}$/u.test(hash), 'a hash of six hex digits')
 
 // yarn's visitPatchPath: a builtin, in the project (`~/`) or from the asking package, after flags up to
 // the last `!`, of which yarn knows `optional` alone. Absolute paths name a file on one machine.
@@ -76,14 +76,12 @@ function readPatchPath(path, where) {
 // The patch resolver's locator: the descriptor's name, the patched locator (any name, maybe a patch),
 // then its version, the patches' hash, and the `locator` a relative patch is bound to.
 function readPatch(range, where) {
-  const params = range.params ?? {}
   const patches = range.selector.split('&')
   const relative = patches.map((path) => readPatchPath(path, where)).includes('relative')
-  expectParams(range, relative || params.locator !== undefined ? ['version', 'hash', 'locator'] : ['version', 'hash'], where)
-  if (!PATCH_HASH.test(params.hash)) throw new LockfileError(`${quote(params.hash)} is not the hash of a patch, six hex digits`, where)
-  const inner = splitStruct(range.source ?? '', where, 'locator')
-  const source = readSource(inner.range, where)
-  return { type: 'patch', inner: source, source: range.source, patches, version: params.version, hash: params.hash, parent: params.locator === undefined ? undefined : readParent(params.locator, where) }
+  const params = expectParams(range, relative || range.params?.locator !== undefined ? ['version', 'hash', 'locator'] : ['version', 'hash'], where)
+  const hash = checkHash(params.hash, where)
+  const inner = readSource(splitStruct(range.source ?? '', where, 'locator').range, where)
+  return { type: 'patch', inner, source: range.source, patches, version: params.version, hash, parent: params.locator === undefined ? undefined : readParent(params.locator, where) }
 }
 
 // A git locator: the normalized repository, `commit` last among the request's params.
@@ -92,44 +90,46 @@ function readGit(reference, where) {
   const hash = reference.indexOf('#')
   if (hash === -1) throw new LockfileError(`${quote(reference)} has no commit after "#"`, where)
   const repo = checkRepo(reference.slice(0, hash), where)
-  const params = readParams(reference.slice(hash + 1), where)
-  const { commit, ...rest } = params
-  const extra = Object.assign(Object.create(null), rest)
-  if (Object.keys(params).at(-1) !== 'commit' || !isCommit(commit)) throw new LockfileError(`${quote(reference)} does not end in a full commit hash, "commit=..."`, where)
-  if (Object.keys(extra).some((key) => ['head', 'tag', 'semver'].includes(key))) throw new LockfileError(`${quote(reference)} asks for a ref beside its commit`, where)
+  const extra = readParams(reference.slice(hash + 1), where)
+  const { commit } = extra
+  if (Object.keys(extra).at(-1) !== 'commit' || !isCommit(commit)) throw new LockfileError(`${quote(reference)} does not end in a full commit hash, "commit=..."`, where)
+  delete extra.commit
+  if (['head', 'tag', 'semver'].some((key) => key in extra)) throw new LockfileError(`${quote(reference)} asks for a ref beside its commit`, where)
   return { type: 'git', repo, commit, extra }
 }
 
 function readNpm(range, where) {
-  if (range.source !== null || !isVersion(range.selector)) throw new LockfileError(`${quote(range.selector)} is not a version, which an npm: locator has`, where)
+  if (range.source !== null) throw new LockfileError('a "#" in an npm: locator, which yarn writes of a version alone', where)
+  const version = checkVersion(range.selector, where)
   const { __archiveUrl: archiveUrl } = expectParams(range, range.params === null ? [] : ['__archiveUrl'], where)
-  if (archiveUrl !== undefined && !isHttpUrl(archiveUrl)) throw new LockfileError(`${quote(archiveUrl)} is not an http(s) URL`, where)
-  return { type: 'npm', version: range.selector, archiveUrl }
+  return { type: 'npm', version, archiveUrl: archiveUrl === undefined ? undefined : checkHttpUrl(archiveUrl, where) }
 }
 
 // file: and exec: give the path as both source and selector, and a hash of what they found.
 function readLocal(type, range, where) {
   const params = expectParams(range, ['hash', 'locator'], where)
   if (range.source !== range.selector) throw new LockfileError(`expected the path ${quote(range.selector)} before "#" too`, where)
-  if (!PATCH_HASH.test(params.hash)) throw new LockfileError(`${quote(params.hash)} is not a hash of six hex digits`, where)
-  return { type, path: checkPath(range.selector, where), hash: params.hash, parent: readParent(params.locator, where) }
+  return { type, path: checkPath(range.selector, where), hash: checkHash(params.hash, where), parent: readParent(params.locator, where) }
+}
+
+// Which resolver yarn picks for a range, in its order: git, an http(s) tarball, then by protocol.
+export function classify(range, where) {
+  if (isGit(range)) return { kind: 'git', parsed: undefined }
+  if (isTarballUrl(range)) return { kind: 'tarball', parsed: undefined }
+  const parsed = parseRange(range, where)
+  return { kind: parsed.protocol, parsed }
 }
 
 function readSource(reference, where) {
-  if (isGit(reference)) return readGit(reference, where)
-  if (isTarballUrl(reference)) {
-    if (!isHttpUrl(reference)) throw new LockfileError(`${quote(reference)} is not an http(s) URL`, where)
-    return { type: 'tarball', url: reference }
-  }
-  const range = parseRange(reference, where)
-  switch (range.protocol) {
+  const { kind, parsed: range } = classify(reference, where)
+  switch (kind) {
+    case 'git': return readGit(reference, where)
+    case 'tarball': return { type: 'tarball', url: checkHttpUrl(reference, where) }
     case 'npm:': return readNpm(range, where)
-    case 'workspace:': {
+    case 'workspace:':
       expectParams(range, [], where)
-      const directory = range.selector
-      if (range.source !== null || (directory !== '.' && !isWithin(directory))) throw new LockfileError(`${quote(directory)} is not the directory of a workspace, from the project's`, where)
-      return { type: 'workspace', directory }
-    }
+      if (range.source !== null) throw new LockfileError(`${quote(reference)} has a "#", which a workspace: directory does not`, where)
+      return { type: 'workspace', directory: checkWithin(range.selector, where) }
     case 'patch:': return readPatch(range, where)
     case 'link:': case 'portal:':
       expectParams(range, ['locator'], where)

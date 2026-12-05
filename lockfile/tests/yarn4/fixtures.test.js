@@ -21,22 +21,28 @@ function checkGraph(lock) {
   }
 }
 
+const SHAPES = { corepack: [10, 426, 355], clipanion: [8, 825, 690] }
+
+for (const [name, [version, keys, entries]] of Object.entries(SHAPES)) {
+  it(`${name}: version ${version}, its root alone, every entry once by each key, and the same without semver`, () => {
+    const lock = read(name)
+    assert.deepEqual([lock.version, lock.cacheKey, plain(lock.workspaces)], [version, '10c0', { '.': `${name}@workspace:.` }])
+    const all = unique(lock)
+    assert.deepEqual([Object.keys(lock.packages).length, all.length], [keys, entries])
+    assert.ok(all.every((pkg) => pkg.descriptors.every((descriptor) => lock.packages[descriptor] === pkg)))
+    checkGraph(lock)
+    assert.deepEqual(plain(read(name, { checkVersions: false })), plain(lock))
+  })
+}
+
 describe('corepack, as yarn 4.18.0 writes it', () => {
   const lock = read('corepack')
   const { packages } = lock
 
-  it('version 10, of cache key 10c0, and its one workspace, the root', () => {
-    assert.deepEqual([lock.version, lock.cacheKey, plain(lock.workspaces)], [10, '10c0', { '.': 'corepack@workspace:.' }])
+  it('the root, a soft link yarn does not lock', () => {
     const root = packages['corepack@workspace:.']
     assert.deepEqual([root.name, root.version, root.linkType, root.languageName, root.checksum], ['corepack', '0.0.0-use.local', 'soft', 'unknown', undefined])
     assert.deepEqual(plain(root.source), { type: 'workspace', directory: '.' })
-  })
-
-  it('every entry, once by each of its keys', () => {
-    assert.equal(Object.keys(packages).length, 426)
-    assert.equal(unique(lock).length, 355)
-    assert.ok(unique(lock).every((pkg) => pkg.descriptors.every((descriptor) => packages[descriptor] === pkg)))
-    checkGraph(lock)
   })
 
   it('a registry package, its checksum after the cache key, and another version of it yarn has not deduplicated', () => {
@@ -69,22 +75,10 @@ describe('corepack, as yarn 4.18.0 writes it', () => {
     assert.deepEqual(plain(mocker.peerDependencies), { msw: '^2.4.9', vite: '^6.0.0 || ^7.0.0 || ^8.0.0' })
     assert.deepEqual(plain(mocker.peerDependenciesMeta), { msw: { optional: true }, vite: { optional: true } })
   })
-
-  it('the same without semver', () => {
-    assert.deepEqual(plain(read('corepack', { checkVersions: false })), plain(lock))
-  })
 })
 
 describe('clipanion, as yarn 4.4.1 writes it', () => {
-  const lock = read('clipanion')
-  const { packages } = lock
-
-  it('version 8, of the same format', () => {
-    assert.deepEqual([lock.version, lock.cacheKey, plain(lock.workspaces)], [8, '10c0', { '.': 'clipanion@workspace:.' }])
-    assert.equal(Object.keys(packages).length, 825)
-    assert.equal(unique(lock).length, 690)
-    checkGraph(lock)
-  })
+  const { packages } = read('clipanion')
 
   it('a git dependency on a workspace of another project, by GitHub\'s shorthand', () => {
     const pkg = packages['@yarnpkg/eslint-config@yarnpkg/berry#workspace=@yarnpkg/eslint-config']
@@ -99,9 +93,5 @@ describe('clipanion, as yarn 4.4.1 writes it', () => {
     const haste = packages['jest-haste-map@npm:^29.7.0']
     assert.equal(haste.dependencies.fsevents, 'fsevents@patch:fsevents@npm%3A^2.3.2#optional!builtin<compat/fsevents>')
     assert.equal(haste.dependenciesMeta.fsevents.optional, true)
-  })
-
-  it('the same without semver', () => {
-    assert.deepEqual(plain(read('clipanion', { checkVersions: false })), plain(lock))
   })
 })

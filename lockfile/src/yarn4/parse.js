@@ -2,7 +2,7 @@ import { LockfileError, at, quote } from '../error.js'
 import { checkOptions, checkSemver, record, text } from '../shape.js'
 import { patchSourceOf } from './descriptors.js'
 import { linkDependencies, readCatalogs, readRules } from './links.js'
-import { CACHE_KEY, readPackages } from './packages.js'
+import { checkCacheKey, readPackages } from './packages.js'
 import { readRecords } from './syntax.js'
 
 const OPTIONS = ['resolutions', 'catalog', 'catalogs', 'checkVersions', 'semver']
@@ -17,8 +17,7 @@ function readMetadata(record0) {
   record(record0.value, where, ['version', 'cacheKey'])
   const version = text(record0.value.version, at(where, 'version'))
   if (!VERSIONS.includes(version)) throw new LockfileError(`unsupported version: expected ${VERSIONS.join(', ')}, as yarn 4 writes, found ${quote(version)}`, at(where, 'version'))
-  const cacheKey = text(record0.value.cacheKey, at(where, 'cacheKey'))
-  if (!CACHE_KEY.test(cacheKey)) throw new LockfileError(`${quote(cacheKey)} is not a cache key: its version, and "c" and the compression level, but for mixed`, at(where, 'cacheKey'))
+  const cacheKey = checkCacheKey(record0.value.cacheKey, at(where, 'cacheKey'))
   return { version: Number(version), cacheKey }
 }
 
@@ -45,7 +44,7 @@ function checkSources(entries, packages, root, semver) {
     if (patch.type !== 'patch') continue
     for (const key of descriptors) {
       const where = at('', key)
-      const descriptor = patchSourceOf(key, root, { semver, where })
+      const descriptor = patchSourceOf(key, { root, semver, where })
       const pkg = packages[descriptor]
       if (pkg === undefined) throw new LockfileError(`patches ${quote(descriptor)}, which is no key of the lockfile`, where)
       if (pkg.resolution !== patch.source) throw new LockfileError(`patches ${quote(descriptor)}, which resolves to ${quote(pkg.resolution)}, not to ${quote(patch.source)}`, where)
@@ -55,8 +54,7 @@ function checkSources(entries, packages, root, semver) {
 }
 
 // yarn binds to locators it resolved, so every `parent` must be an entry's resolution.
-function checkParents(entries) {
-  const resolutions = new Set(entries.map(({ pkg }) => pkg.resolution))
+function checkParents(entries, resolutions) {
   for (const { pkg, where } of entries) {
     for (let source = pkg.source; source !== undefined; source = source.inner) {
       if (source.parent !== undefined && !resolutions.has(source.parent)) throw new LockfileError(`is bound to ${quote(source.parent)}, which no entry resolves to`, at(where, 'resolution'))
@@ -72,11 +70,11 @@ export function parseYarn4Lockfile(source, options = {}) {
   const lists = readCatalogs(catalog, catalogs)
   const [first, ...rest] = readRecords(source)
   const { version, cacheKey } = readMetadata(first)
-  const { packages, entries } = readPackages(rest, { cacheKey, semver })
+  const { packages, entries, resolved } = readPackages(rest, { cacheKey, semver })
   const workspaces = readWorkspaces(entries)
   const root = packages[workspaces['.']].resolution
   checkSources(entries, packages, root, semver)
-  checkParents(entries)
+  checkParents(entries, resolved)
   linkDependencies(entries, { packages, rules, catalogs: lists, root, semver })
   return { version, cacheKey, workspaces, packages }
 }

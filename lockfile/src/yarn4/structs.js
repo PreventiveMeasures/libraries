@@ -2,6 +2,7 @@
 // `protocol:source#selector::params`.
 
 import { LockfileError, attempt, quote } from '../error.js'
+import { checker } from '../names.js'
 
 // parseDescriptor and parseLocator, strict. A scope may hold `@` to yarn, which no package name does.
 const STRUCT = /^((?:@[^/]+?\/)?[^@/]+?)@(.+)$/u
@@ -10,10 +11,7 @@ const STRUCT = /^((?:@[^/]+?\/)?[^@/]+?)@(.+)$/u
 // Windows refuses, no `.` first (`..`, `.bin`), and no `,`, where yarn splits a key.
 const IDENT = /^(?:@(?!\.)[^\0- "*,/:<>?@\\|\u007F-\u{10FFFF}]+\/)?(?!\.)[^\0- "*,/:<>?@\\|\u007F-\u{10FFFF}]+$/u
 
-export function checkIdent(name, where) {
-  if (!IDENT.test(name)) throw new LockfileError(`${quote(name)} is not a package name yarn reads, or one a directory may have`, where)
-  return name
-}
+export const checkIdent = checker((name) => IDENT.test(name), 'a package name yarn reads, or one a directory may have')
 
 const RANGE = /^([^#:]*:)?((?:(?!::)[^#])*)(?:#((?:(?!::).)*))?(?:::(.*))?$/u
 
@@ -23,13 +21,17 @@ export function matchStruct(text) {
   return m === null ? undefined : { name: m[1], range: m[2] }
 }
 
-export function splitStruct(text, where, noun) {
-  const struct = matchStruct(text)
-  if (struct === undefined) throw new LockfileError(`${quote(text)} is not a ${noun}, name@range`, where)
-  // yarn takes `unknown` for no range, and throws.
+// yarn takes `unknown` for no range, and throws.
+export function checkStruct(struct, text, where, noun) {
   if (struct.range === 'unknown') throw new LockfileError(`${quote(text)} is a ${noun} of the range "unknown", which yarn refuses`, where)
   checkIdent(struct.name, where)
   return struct
+}
+
+export function splitStruct(text, where, noun) {
+  const struct = matchStruct(text)
+  if (struct === undefined) throw new LockfileError(`${quote(text)} is not a ${noun}, name@range`, where)
+  return checkStruct(struct, text, where, noun)
 }
 
 const decode = (text, where) => attempt(() => decodeURIComponent(text), () => {

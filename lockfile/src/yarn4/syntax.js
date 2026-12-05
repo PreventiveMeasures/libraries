@@ -13,7 +13,6 @@ const HEADER = [
 
 // stringifySyml's simpleStringPattern: what it writes bare; the rest as JSON.
 const SIMPLE = /^(?![-?:,\][{}#&*!|>'"%@` \t\r\n]).(?:[ \t]*(?![,\][{}:# \t\r\n]).)*$/u
-const BARE = /[^:]*/uy
 
 // yarn writes these keys first, in this order; the rest by UTF-16 code units.
 const SPECIAL = ['__metadata', 'version', 'resolution', 'dependencies', 'peerDependencies', 'dependenciesMeta', 'peerDependenciesMeta', 'binaries']
@@ -27,6 +26,8 @@ export function compareKeys(a, b) {
 
 // Past this, a key is written as `? key`, with `:` alone on the next line.
 const LONG = 1024
+// The indent of a key three mappings in, the deepest yarn writes.
+const DEEPEST = 6
 
 const written = (value) => (SIMPLE.test(value) ? value : JSON.stringify(value))
 
@@ -41,11 +42,7 @@ function readQuoted(line, pos, number) {
 // A key ends at its colon; a value at the end of the line.
 function readScalar(line, pos, number, key) {
   if (line[pos] === '"') return readQuoted(line, pos, number)
-  let value = line.slice(pos)
-  if (key) {
-    BARE.lastIndex = pos
-    value = BARE.exec(line)[0]
-  }
+  const value = key ? line.slice(pos).split(':', 1)[0] : line.slice(pos)
   if (value === '') throw fail(`expected a ${key ? 'key' : 'value'}, found ${rest(line, pos)}`, number)
   if (!SIMPLE.test(value)) throw fail(`${quote(value)} is bare, where yarn quotes it`, number)
   return [value, pos + value.length]
@@ -63,7 +60,7 @@ function checkLength(key, long, number) {
 }
 
 // yarn never writes an empty mapping.
-function readMapping(src, indent, depth, number) {
+function readMapping(src, indent, number) {
   const map = Object.create(null)
   let previous
   for (let line = src.line; line !== undefined && line !== ''; line = src.line) {
@@ -76,19 +73,19 @@ function readMapping(src, indent, depth, number) {
     checkLength(key, false, here)
     checkOrder(previous, key, here)
     previous = key
-    map[key] = readValue(src, line, end, indent, depth)
+    map[key] = readValue(src, end, indent)
   }
   if (previous === undefined) throw fail('expected what the key holds, indented below it', number)
   return map
 }
 
-function readValue(src, line, end, indent, depth) {
-  const here = src.number
+function readValue(src, end, indent) {
+  const { line, number: here } = src
   if (line[end] !== ':') throw fail(`expected ":" after the key, found ${rest(line, end)}`, here)
   if (end + 1 === line.length) {
-    if (depth === 0) throw fail('a mapping deeper than yarn writes in a lockfile', here)
+    if (indent === DEEPEST) throw fail('a mapping deeper than yarn writes in a lockfile', here)
     advance(src)
-    return readMapping(src, indent + 2, depth - 1, here)
+    return readMapping(src, indent + 2, here)
   }
   if (line[end + 1] !== ' ') throw fail(`expected a space after ":", found ${rest(line, end + 1)}`, here)
   const [value, stop] = readScalar(line, end + 2, here, false)
@@ -104,11 +101,12 @@ function readRecord(src) {
   const long = line.startsWith('? ')
   const [key, end] = readScalar(line, long ? 2 : 0, number, true)
   checkLength(key, long, number)
-  if (!long) return { key, number, value: readValue(src, line, end, 0, 3) }
-  if (end !== line.length) throw fail(`expected the end of the line, found ${rest(line, end)}`, number)
-  advance(src)
-  if (src.line !== ':') throw fail('expected ":" alone on the line after a "? " key', src.number)
-  return { key, number, value: readValue(src, ':', 0, 0, 3) }
+  if (long) {
+    if (end !== line.length) throw fail(`expected the end of the line, found ${rest(line, end)}`, number)
+    advance(src)
+    if (src.line !== ':') throw fail('expected ":" alone on the line after a "? " key', src.number)
+  }
+  return { key, number, value: readValue(src, long ? 0 : end, 0) }
 }
 
 function readHeader(src) {

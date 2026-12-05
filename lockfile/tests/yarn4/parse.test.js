@@ -19,7 +19,9 @@ const lines = (value, indent) => Object.entries(value).flatMap(([key, item]) => 
 // Fields go in yarn's order, as given.
 const entry = (key, fields) => `${scalar(key)}:\n${lines(fields, '  ').join('\n')}\n`
 const workspace = (name, directory, fields = {}) => entry(`${name}@workspace:${directory}`, { version: LOCAL, resolution: `${name}@workspace:${directory}`, ...fields, languageName: 'unknown', linkType: 'soft' })
-const npm = (key, name, version, fields = {}, after = {}) => entry(key, { version, resolution: `${name}@npm:${version}`, ...fields, checksum: SUM, ...after, languageName: 'node', linkType: 'hard' })
+const hard = (key, resolution, version = '1.0.0', fields = {}, after = {}) => entry(key, { version, resolution, ...fields, checksum: SUM, ...after, languageName: 'node', linkType: 'hard' })
+const npm = (key, name, version, fields, after) => hard(key, `${name}@npm:${version}`, version, fields, after)
+const soft = (key, resolution = key) => entry(key, { version: LOCAL, resolution, languageName: 'node', linkType: 'soft' })
 const ROOT = workspace('root', '.')
 
 const P_LIMIT = `"p-limit@npm:3.1.0, p-limit@npm:^3.0.2, p-limit@npm:^3.1.0 ":
@@ -278,7 +280,7 @@ describe('what a key asks for, against what it resolves to', () => {
   it('refused where it resolves to a package of another name', () => {
     refuses(lockfile([ROOT, npm('a@npm:^1.0.0', 'b', '1.0.0')]), '["a@npm:^1.0.0"]', /asks for "a", and resolves to "b"/u)
     const git = `https://github.com/x/a.git#commit=${'f'.repeat(40)}`
-    refuses(lockfile([ROOT, entry(`a@${git}`, { version: '1.0.0', resolution: `b@${git}`, checksum: SUM, languageName: 'node', linkType: 'hard' })]), `["a@${git}"]`, /resolves to a package of another name, "b"/u)
+    refuses(lockfile([ROOT, hard(`a@${git}`, `b@${git}`)]), `["a@${git}"]`, /resolves to a package of another name, "b"/u)
   })
 
   it('a workspace by range, by name, or by its directory, under any name', () => {
@@ -299,9 +301,9 @@ describe('what a key asks for, against what it resolves to', () => {
     const commit = 'f'.repeat(40)
     const { packages } = parse(lockfile([
       ROOT,
-      entry('a@https://example.com/a-1.0.0.tgz', { version: '1.0.0', resolution: 'a@https://example.com/a-1.0.0.tgz', checksum: SUM, languageName: 'node', linkType: 'hard' }),
-      entry(`b@https://github.com/x/b.git#commit=${commit}`, { version: '1.0.0', resolution: `b@https://github.com/x/b.git#commit=${commit}`, checksum: SUM, languageName: 'node', linkType: 'hard' }),
-      entry('c@npm:^1.0.0', { version: '1.0.0', resolution: 'c@npm:1.0.0::__archiveUrl=https%3A%2F%2Fexample.com%2Fc.tgz', checksum: SUM, languageName: 'node', linkType: 'hard' }),
+      hard('a@https://example.com/a-1.0.0.tgz', 'a@https://example.com/a-1.0.0.tgz'),
+      hard(`b@https://github.com/x/b.git#commit=${commit}`, `b@https://github.com/x/b.git#commit=${commit}`),
+      hard('c@npm:^1.0.0', 'c@npm:1.0.0::__archiveUrl=https%3A%2F%2Fexample.com%2Fc.tgz'),
     ]))
     assert.deepEqual(plain(packages['a@https://example.com/a-1.0.0.tgz'].source), { type: 'tarball', url: 'https://example.com/a-1.0.0.tgz' })
     assert.deepEqual(plain(packages[`b@https://github.com/x/b.git#commit=${commit}`].source), { type: 'git', repo: 'https://github.com/x/b.git', commit, extra: {} })
@@ -309,14 +311,24 @@ describe('what a key asks for, against what it resolves to', () => {
   })
 
   it('refused where git resolves to another commit than it asks for, or none', () => {
-    const other = (resolution) => lockfile([ROOT, entry(`b@https://github.com/x/b.git#commit=${'f'.repeat(40)}`, { version: '1.0.0', resolution, checksum: SUM, languageName: 'node', linkType: 'hard' })])
+    const other = (resolution) => lockfile([ROOT, hard(`b@https://github.com/x/b.git#commit=${'f'.repeat(40)}`, resolution)])
     refuses(other(`b@https://github.com/x/b.git#commit=${'e'.repeat(40)}`), `["b@https://github.com/x/b.git#commit=${'f'.repeat(40)}"]`, /asks for the commit f{40}, and resolves to e{40}/u)
     refuses(other('b@https://github.com/x/b.git#head=main'), `["b@https://github.com/x/b.git#commit=${'f'.repeat(40)}"].resolution`, /does not end in a full commit hash/u)
   })
 
+  it('refused where git resolves to params other than it asks for, as another workspace of the repository', () => {
+    const commit = 'f'.repeat(40)
+    const git = (key, resolution) => lockfile([ROOT, hard(key, resolution)])
+    const key = 'b@x/b#workspace=@x/b'
+    assert.equal(parse(git(key, `b@https://github.com/x/b.git#workspace=%40x%2Fb&commit=${commit}`)).packages[key].source.extra.workspace, '@x/b')
+    refuses(git(key, `b@https://github.com/x/b.git#workspace=%40x%2Fc&commit=${commit}`), `[${JSON.stringify(key)}]`, /asks for the params "workspace=@x\/b", and resolves to "workspace=@x\/c"/u)
+    refuses(git('b@x/b', `b@https://github.com/x/b.git#workspace=%40x%2Fb&commit=${commit}`), '["b@x/b"]', /asks for the params none, and resolves to "workspace=@x\/b"/u)
+    refuses(git('b@x/b#workspace=a&workspace=b', `b@https://github.com/x/b.git#workspace=b&commit=${commit}`), '["b@x/b#workspace=a&workspace=b"]', /has a param twice/u)
+  })
+
   it('refused for jsr:, which is not supported, and what no resolver of yarn 4 locks', () => {
-    refuses(lockfile([ROOT, entry('a@jsr:^1.0.0', { version: '1.0.0', resolution: 'a@jsr:1.0.0', checksum: SUM, languageName: 'node', linkType: 'hard' })]), '["a@jsr:^1.0.0"].resolution', /but for jsr:, which is not supported/u)
-    refuses(lockfile([ROOT, entry('a@foo:1', { version: '1.0.0', resolution: 'a@foo:1', checksum: SUM, languageName: 'node', linkType: 'hard' })]), '["a@foo:1"].resolution', /is a reference of no protocol yarn 4 locks$/u)
+    refuses(lockfile([ROOT, hard('a@jsr:^1.0.0', 'a@jsr:1.0.0')]), '["a@jsr:^1.0.0"].resolution', /but for jsr:, which is not supported/u)
+    refuses(lockfile([ROOT, hard('a@foo:1', 'a@foo:1')]), '["a@foo:1"].resolution', /is a reference of no protocol yarn 4 locks$/u)
   })
 })
 
@@ -346,9 +358,9 @@ describe('patches', () => {
   })
 
   it('refused where a relative patch is bound to nothing, or a patch is at an absolute path', () => {
-    const unbound = entry('a@patch:a@npm%3A1.0.0#./a.patch', { version: '1.0.0', resolution: 'a@patch:a@npm%3A1.0.0#./a.patch::version=1.0.0&hash=abcdef', checksum: SUM, languageName: 'node', linkType: 'hard' })
+    const unbound = hard('a@patch:a@npm%3A1.0.0#./a.patch', 'a@patch:a@npm%3A1.0.0#./a.patch::version=1.0.0&hash=abcdef')
     refuses(lockfile([ROOT, unbound, npm('a@npm:1.0.0', 'a', '1.0.0')]), '["a@patch:a@npm%3A1.0.0#./a.patch"].resolution', /expected the params version, hash, locator, found version, hash/u)
-    const absolute = entry('a@patch:a@npm%3A1.0.0#/a.patch', { version: '1.0.0', resolution: 'a@patch:a@npm%3A1.0.0#/a.patch::version=1.0.0&hash=abcdef', checksum: SUM, languageName: 'node', linkType: 'hard' })
+    const absolute = hard('a@patch:a@npm%3A1.0.0#/a.patch', 'a@patch:a@npm%3A1.0.0#/a.patch::version=1.0.0&hash=abcdef')
     refuses(lockfile([ROOT, absolute, npm('a@npm:1.0.0', 'a', '1.0.0')]), '["a@patch:a@npm%3A1.0.0#/a.patch"].resolution', /is not a patch in the project, nor one from what asks for it/u)
   })
 })
@@ -381,9 +393,8 @@ describe('links, and what asks for them', () => {
   })
 
   it('refused where a link is to an absolute path, or bound to nothing', () => {
-    const link = (key, resolution) => entry(key, { version: LOCAL, resolution, languageName: 'node', linkType: 'soft' })
-    refuses(lockfile([ROOT, link('a@link:/a::locator=root%40workspace%3A.', 'a@link:/a::locator=root%40workspace%3A.')]), '["a@link:/a::locator=root%40workspace%3A."].resolution', /"\/a" is not a relative path/u)
-    refuses(lockfile([ROOT, link('a@link:./a', 'a@link:./a')]), '["a@link:./a"].resolution', /expected the params locator, found none/u)
+    refuses(lockfile([ROOT, soft('a@link:/a::locator=root%40workspace%3A.')]), '["a@link:/a::locator=root%40workspace%3A."].resolution', /"\/a" is not a relative path/u)
+    refuses(lockfile([ROOT, soft('a@link:./a')]), '["a@link:./a"].resolution', /expected the params locator, found none/u)
   })
 
   it('typescript, fsevents and resolve, patched by yarn\'s compat plugin', () => {
@@ -412,8 +423,7 @@ describe('the root\'s resolutions and the catalogs, which rewrite what is asked 
   })
 
   it('a resolution to a path, bound to the root', () => {
-    const link = entry('a@link:./a::locator=root%40workspace%3A.', { version: LOCAL, resolution: 'a@link:./a::locator=root%40workspace%3A.', languageName: 'node', linkType: 'soft' })
-    const lock = parse(lockfile([root({ b: 'npm:^1.0.0' }), b, link]), { resolutions: { a: 'link:./a' } })
+    const lock = parse(lockfile([root({ b: 'npm:^1.0.0' }), b, soft('a@link:./a::locator=root%40workspace%3A.')]), { resolutions: { a: 'link:./a' } })
     assert.equal(lock.packages['b@npm:^1.0.0'].dependencies.a, 'a@link:./a::locator=root%40workspace%3A.')
   })
 
@@ -447,6 +457,6 @@ describe('the syntax yarn writes', () => {
       [text.replace('  linkType: hard', '  linkType: hard\n  linkType: hard'), /twice/u],
       [text.replace('  languageName: node\n  linkType: hard', '  linkType: hard\n  languageName: node'), /sorts them the other way/u],
     ]
-    for (const [document, message] of cases) assert.throws(() => parse(document), (error) => error instanceof LockfileError && message.test(error.message), String(message))
+    for (const [document, message] of cases) refuses(document, undefined, message)
   })
 })

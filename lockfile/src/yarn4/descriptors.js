@@ -2,8 +2,8 @@
 
 import { LockfileError, quote } from '../error.js'
 import { isCommit, resolvePath } from '../names.js'
-import { isGit, isRelativePatch, isTarballUrl, normalizeRepo } from './references.js'
-import { bindRange, matchStruct, parseRange, splitStruct } from './structs.js'
+import { classify, isRelativePatch, normalizeRepo } from './references.js'
+import { bindRange, checkStruct, matchStruct, parseRange, splitStruct } from './structs.js'
 
 // The npm tags yarn's tag resolver takes; versions match too.
 const TAG = /^(?!v)[\d.a-z_-]+$/iu
@@ -27,45 +27,58 @@ export function bind(range, parent, where) {
   return range
 }
 
+// A range from the project's config, as yarn reads it for the top-level workspace.
+export const bindToRoot = (range, { root, semver }, where) => bind(normalizeRange(range, semver), root, where)
+
 const refuse = (descriptor, detail, where) => new LockfileError(`${quote(descriptor)} ${detail}`, where)
 
 function checkNpm({ descriptor, name: asked, range: requested }, pkg, { semver, where }) {
   const { source } = pkg
-  let [name, range] = [asked, requested.slice('npm:'.length)]
+  let name = asked
+  let range = requested.slice('npm:'.length)
   // An alias, `npm:name@range`, for yarn's remap resolver.
-  const alias = matchStruct(range) && splitStruct(range, where, 'descriptor')
-  if (alias) {
+  const alias = matchStruct(range)
+  if (alias !== undefined) {
+    checkStruct(alias, range, where, 'descriptor')
     const inner = normalizeRange(alias.range, semver)
     if (!inner.startsWith('npm:')) throw refuse(descriptor, `aliases ${quote(alias.range)}, which is neither a range nor a tag`, where)
-    ;[name, range] = [alias.name, inner.slice('npm:'.length)]
+    name = alias.name
+    range = inner.slice('npm:'.length)
   }
   if (pkg.name !== name) throw refuse(descriptor, `asks for ${quote(name)}, and resolves to ${quote(pkg.name)}`, where)
   const ranged = isRange(range, semver)
   if (!ranged && !TAG.test(range)) throw refuse(descriptor, 'is neither a range nor a tag, which yarn reads from the registry', where)
   // yarn links a workspace of the name for a range it satisfies; its version is not locked.
-  if (source.type === 'workspace' && !alias && ranged) return
+  if (source.type === 'workspace' && alias === undefined && ranged) return
   if (source.type !== 'npm') throw refuse(descriptor, `asks for the registry, and resolves to a ${source.type} package`, where)
   if (ranged && semver !== undefined && !semver.satisfies(source.version, range)) {
     throw refuse(descriptor, `resolves to ${source.version}, which does not satisfy ${quote(range)}`, where)
   }
 }
 
-// yarn's parseGitUrl: the commit a git range pins, if any.
-function requestedCommit(range) {
-  const hash = range.indexOf('#')
-  if (hash === -1) return undefined
-  const treeish = range.slice(hash + 1)
-  if (/^[a-z]+=/u.test(treeish)) return new URLSearchParams(treeish).get('commit') ?? undefined
-  return /^(?:commit:)?([\da-f]{40})$/u.exec(treeish)?.[1]
+const REFS = new Set(['commit', 'head', 'tag', 'semver'])
+
+// yarn's splitRepoUrl: the repository, the commit it pins if any, and the params beside its ref, which
+// yarn's resolveUrl keeps in the locator, before the commit.
+function splitRepoUrl(url, descriptor, where) {
+  const hash = url.indexOf('#')
+  const [repo, treeish] = hash === -1 ? [url, ''] : [url.slice(0, hash), url.slice(hash + 1)]
+  if (!/^[a-z]+=/u.test(treeish)) return { repo, commit: /^(?:commit:)?([\da-f]{40})$/u.exec(treeish)?.[1], extra: [] }
+  const params = [...new URLSearchParams(treeish)]
+  if (new Set(params.map(([key]) => key)).size !== params.length) throw refuse(descriptor, 'has a param twice, which yarn refuses', where)
+  const commit = params.find(([key]) => key === 'commit')?.[1]
+  return { repo, commit, extra: Object.entries(Object.fromEntries(params.filter(([key]) => !REFS.has(key)))) }
 }
+
+const showParams = (entries) => (entries.length === 0 ? 'none' : quote(entries.map(([key, value]) => `${key}=${value}`).join('&')))
 
 function checkGit({ descriptor, range }, { source }, { where }) {
   if (source.type !== 'git') throw refuse(descriptor, `asks for a git repository, and resolves to a ${source.type} package`, where)
-  const normal = normalizeRepo(range)
-  const repo = normal.split('#')[0]
+  const { repo, commit, extra } = splitRepoUrl(normalizeRepo(range), descriptor, where)
   if (repo !== source.repo) throw refuse(descriptor, `asks for ${quote(repo)}, and resolves to ${quote(source.repo)}`, where)
-  const commit = requestedCommit(normal)
   if (commit !== undefined && isCommit(commit) && commit !== source.commit) throw refuse(descriptor, `asks for the commit ${commit}, and resolves to ${source.commit}`, where)
+  const resolved = Object.entries(source.extra)
+  if (JSON.stringify(extra) !== JSON.stringify(resolved)) throw refuse(descriptor, `asks for the params ${showParams(extra)}, and resolves to ${showParams(resolved)}`, where)
 }
 
 // yarn reads no param of a patch descriptor but `locator`; its source is checked by patchSourceOf.
@@ -99,26 +112,26 @@ function checkUrl({ descriptor, range }, pkg, { where }) {
   if (range !== reference) throw refuse(descriptor, `resolves to ${quote(reference)}, another URL`, where)
 }
 
-const CHECKS = { 'npm:': checkNpm, 'patch:': checkPatch, 'link:': checkLocal, 'portal:': checkLocal, 'file:': checkLocal, 'exec:': checkLocal }
+const CHECKS = {
+  __proto__: null, git: checkGit, tarball: checkUrl, 'npm:': checkNpm, 'workspace:': checkWorkspace, 'patch:': checkPatch,
+  'link:': checkLocal, 'portal:': checkLocal, 'file:': checkLocal, 'exec:': checkLocal,
+}
+
+// Only an npm: alias and a workspace by directory may name another package.
+const OWN_NAME = new Set(['npm:', 'workspace:'])
 
 export function checkDescriptor(descriptor, pkg, context) {
   const { name, range } = splitStruct(descriptor, context.where, 'descriptor')
-  const git = isGit(range)
-  const parsed = git || isTarballUrl(range) ? undefined : parseRange(range, context.where)
-  const asked = { descriptor, name, range, parsed }
-  if (parsed?.protocol === 'workspace:') return checkWorkspace(asked, pkg, context)
-  // Only an npm: alias and a workspace by directory may name another package.
-  if (name !== pkg.name && parsed?.protocol !== 'npm:') throw refuse(descriptor, `resolves to a package of another name, ${quote(pkg.name)}`, context.where)
-  if (git) return checkGit(asked, pkg, context)
-  if (parsed === undefined) return checkUrl(asked, pkg, context)
-  const check = Object.hasOwn(CHECKS, parsed.protocol) ? CHECKS[parsed.protocol] : undefined
+  const { kind, parsed } = classify(range, context.where)
+  if (name !== pkg.name && !OWN_NAME.has(kind)) throw refuse(descriptor, `resolves to a package of another name, ${quote(pkg.name)}`, context.where)
+  const check = CHECKS[kind]
   if (check === undefined) throw refuse(descriptor, 'asks for what no resolver of yarn 4 locks', context.where)
-  return check(asked, pkg, context)
+  return check({ descriptor, name, range, parsed }, pkg, context)
 }
 
-// The source a patch key patches, normalized and bound to the root as yarn's patch resolver does.
-export function patchSourceOf(descriptor, root, { semver, where }) {
-  const { range } = splitStruct(descriptor, where, 'descriptor')
-  const inner = splitStruct(parseRange(range, where).source ?? '', where, 'descriptor')
-  return `${inner.name}@${bind(normalizeRange(inner.range, semver), root, where)}`
+// The source a patch key patches, as yarn's patch resolver binds it.
+export function patchSourceOf(descriptor, context) {
+  const { range } = splitStruct(descriptor, context.where, 'descriptor')
+  const inner = splitStruct(parseRange(range, context.where).source ?? '', context.where, 'descriptor')
+  return `${inner.name}@${bindToRoot(inner.range, context, context.where)}`
 }
