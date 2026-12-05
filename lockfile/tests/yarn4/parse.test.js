@@ -281,18 +281,27 @@ describe('what a key asks for, against what it resolves to', () => {
     refuses(lockfile([ROOT, npm('esbuild@npm:esbuild-wasm@^0.23.0', 'esbuild', '0.23.0')]), '["esbuild@npm:esbuild-wasm@^0.23.0"]', /asks for "esbuild-wasm", and resolves to "esbuild"/u)
   })
 
+  it('an alias of what any resolver locks, but a path, which yarn does not bind for an alias', () => {
+    const git = `real@https://github.com/x/real.git#commit=${'f'.repeat(40)}`
+    const keys = ['a@npm:real@https://example.com/real.tgz', 'b@npm:real@github:x/real', 'c@npm:b@npm:real@^1.0.0']
+    const { packages } = parse(lockfile([ROOT, hard(keys[0], 'real@https://example.com/real.tgz'), hard(keys[1], git), npm(keys[2], 'real', '1.0.0')]))
+    assert.deepEqual(keys.map((key) => packages[key].resolution), ['real@https://example.com/real.tgz', git, 'real@npm:1.0.0'])
+    refuses(lockfile([ROOT, hard('a@npm:real@file:./x', 'real@file:./x#./x::hash=abcdef&locator=root%40workspace%3A.')]), '["a@npm:real@file:./x"]', /which is not what it asks for/u)
+  })
+
   it('refused where it resolves to a package of another name', () => {
     refuses(lockfile([ROOT, npm('a@npm:^1.0.0', 'b', '1.0.0')]), '["a@npm:^1.0.0"]', /asks for "a", and resolves to "b"/u)
     const git = `https://github.com/x/a.git#commit=${'f'.repeat(40)}`
-    refuses(lockfile([ROOT, hard(`a@${git}`, `b@${git}`)]), `["a@${git}"]`, /resolves to a package of another name, "b"/u)
+    refuses(lockfile([ROOT, hard(`a@${git}`, `b@${git}`)]), `["a@${git}"]`, /asks for "a", and resolves to "b"/u)
   })
 
   it('a workspace by range, by name, or by its directory, under any name', () => {
-    const a = workspace('a', 'packages/a').replace('"a@workspace:packages/a":', '"a@npm:^1.0.0, a@workspace:*, a@workspace:^, a@workspace:packages/a, b@npm:a@^1.0.0, b@workspace:./packages/a/":')
+    const a = workspace('a', 'packages/a').replace('"a@workspace:packages/a":', '"a@npm:^1.0.0, a@workspace:*, a@workspace:^, a@workspace:packages/a, b@npm:a@^1.0.0, b@workspace:./packages/a/, c@npm:x@workspace:packages/a":')
     const { packages, workspaces } = parse(lockfile([ROOT, a]))
     assert.deepEqual(plain(workspaces), { '.': 'root@workspace:.', 'packages/a': 'a@workspace:packages/a' })
     assert.equal(packages['b@workspace:./packages/a/'], packages['a@npm:^1.0.0'])
     assert.equal(packages['b@npm:a@^1.0.0'], packages['a@npm:^1.0.0'])
+    assert.equal(packages['c@npm:x@workspace:packages/a'], packages['a@npm:^1.0.0'])
     refuses(lockfile([ROOT, workspace('a', 'packages/a').replace('"a@workspace:packages/a":', '"a@workspace:packages/a, b@workspace:^":')]), '["b@workspace:^"]', /asks for the workspace "b", and resolves to "a"/u)
     refuses(lockfile([ROOT, workspace('a', 'packages/a').replace('"a@workspace:packages/a":', '"a@workspace:packages/a, b@npm:c@^1.0.0":')]), '["b@npm:c@^1.0.0"]', /asks for "c", and resolves to "a"/u)
     refuses(lockfile([ROOT, workspace('a', 'packages/a').replace('"a@workspace:packages/a":', '"a@workspace:packages/a, b@npm:a@latest":')]), '["b@npm:a@latest"]', /asks for the registry, and resolves to a workspace package/u)
@@ -353,6 +362,12 @@ describe('patches', () => {
     const top = packages['@rive-app/canvas@patch:@rive-app/canvas@patch%3A@rive-app/canvas@patch%253A@rive-app/canvas@npm%25253A2.31.5%2523~/.yarn/patches/@rive-app-canvas-npm-2.31.5-df519c6e0f.patch%253A%253Aversion=2.31.5&hash=1ed092%23~/.yarn/patches/@rive-app-canvas-patch-9b746e9393.patch%3A%3Aversion=2.31.5&hash=19c5d0#~/.yarn/patches/@rive-app-canvas-patch-03752f0c3b.patch']
     assert.deepEqual([top.source.hash, top.source.inner.hash, top.source.inner.inner.hash, top.source.inner.inner.inner.type], ['b24ae4', '19c5d0', '1ed092', 'npm'])
     assert.deepEqual(top.source.patches, ['~/.yarn/patches/@rive-app-canvas-patch-03752f0c3b.patch'])
+  })
+
+  it('through an alias, of what the patch names', () => {
+    const patch = '@rive-app/canvas@patch:@rive-app/canvas@npm%3A2.31.5#~/.yarn/patches/@rive-app-canvas-npm-2.31.5-df519c6e0f.patch'
+    const aliased = RIVE[1].replace(`"${patch}::version=2.31.5&hash=1ed092":`, `"${patch}::version=2.31.5&hash=1ed092, x@npm:${patch}":`)
+    assert.equal(parse(lockfile([ROOT, RIVE[0], aliased])).packages[`x@npm:${patch}`].version, '2.31.5')
   })
 
   it('under another name, with the version of what it patches', () => {

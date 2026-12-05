@@ -32,23 +32,19 @@ export const bindToRoot = (range, { root, semver }, where) => bind(normalizeRang
 
 const refuse = (descriptor, detail, where) => new LockfileError(`${quote(descriptor)} ${detail}`, where)
 
-function checkNpm({ descriptor, name: asked, range: requested }, pkg, { semver, where }) {
-  const { source } = pkg
-  let name = asked
-  let range = requested.slice('npm:'.length)
-  // An alias, `npm:name@range`, for yarn's remap resolver.
-  const alias = matchStruct(range)
-  if (alias !== undefined) {
-    checkStruct(alias, range, where, 'descriptor')
-    const inner = normalizeRange(alias.range, semver)
-    if (!inner.startsWith('npm:')) throw refuse(descriptor, `aliases ${quote(alias.range)}, which is neither a range nor a tag`, where)
-    name = alias.name
-    range = inner.slice('npm:'.length)
-  }
-  if (pkg.name !== name) throw refuse(descriptor, `asks for ${quote(name)}, and resolves to ${quote(pkg.name)}`, where)
+// yarn's remap resolver passes an alias's target, `npm:name@range`, to every resolver, normalized but not bound.
+function unalias(struct, context) {
+  const alias = struct.range.startsWith('npm:') ? matchStruct(struct.range.slice('npm:'.length)) : undefined
+  if (alias === undefined) return struct
+  checkStruct(alias, struct.range.slice('npm:'.length), context.where, 'descriptor')
+  return unalias({ name: alias.name, range: normalizeRange(alias.range, context.semver) }, context)
+}
+
+function checkNpm({ descriptor, range: requested }, { source }, { semver, where }) {
+  const range = requested.slice('npm:'.length)
   const ranged = isRange(range, semver)
   if (!ranged && !TAG.test(range)) throw refuse(descriptor, 'is neither a range nor a tag, which yarn reads from the registry', where)
-  // yarn links a workspace of the name for a range it satisfies, through an alias too; its version is not locked.
+  // yarn links a workspace of the name for a range it satisfies; its version is not locked.
   if (source.type === 'workspace' && ranged) return
   if (source.type !== 'npm') throw refuse(descriptor, `asks for the registry, and resolves to a ${source.type} package`, where)
   // yarn's NpmSemverResolver retries `*` with prereleases where no release matches, and any version does then.
@@ -119,13 +115,11 @@ const CHECKS = {
   'link:': checkLocal, 'portal:': checkLocal, 'file:': checkLocal, 'exec:': checkLocal,
 }
 
-// Only an npm: alias and a workspace by directory may name another package.
-const OWN_NAME = new Set(['npm:', 'workspace:'])
-
 export function checkDescriptor(descriptor, pkg, context) {
-  const { name, range } = splitStruct(descriptor, context.where, 'descriptor')
+  const { name, range } = unalias(splitStruct(descriptor, context.where, 'descriptor'), context)
   const { kind, parsed } = classify(range, context.where)
-  if (name !== pkg.name && !OWN_NAME.has(kind)) throw refuse(descriptor, `resolves to a package of another name, ${quote(pkg.name)}`, context.where)
+  // A workspace by directory alone may have another name.
+  if (name !== pkg.name && kind !== 'workspace:') throw refuse(descriptor, `asks for ${quote(name)}, and resolves to ${quote(pkg.name)}`, context.where)
   const check = CHECKS[kind]
   if (check === undefined) throw refuse(descriptor, 'asks for what no resolver of yarn 4 locks', context.where)
   return check({ descriptor, name, range, parsed }, pkg, context)
@@ -133,7 +127,7 @@ export function checkDescriptor(descriptor, pkg, context) {
 
 // The source a patch key patches, as yarn's patch resolver binds it.
 export function patchSourceOf(descriptor, context) {
-  const { range } = splitStruct(descriptor, context.where, 'descriptor')
+  const { range } = unalias(splitStruct(descriptor, context.where, 'descriptor'), context)
   const inner = splitStruct(parseRange(range, context.where).source ?? '', context.where, 'descriptor')
   return `${inner.name}@${bindToRoot(inner.range, context, context.where)}`
 }
