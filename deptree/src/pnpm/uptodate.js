@@ -61,7 +61,7 @@ function checkResolution(locked, settings, pnpm) {
   const changed = RESOLUTION.find((name) => locked[name] !== settings[name])
   if (changed === undefined) return
   const recorded = locked[changed]
-  throw new DeptreeError(`${changed} is ${recorded === undefined ? 'unrecorded' : JSON.stringify(recorded)} in the lockfile and ${JSON.stringify(settings[changed])} in the settings, which a frozen install refuses with lockfile.format v13`, `settings.${changed}`)
+  throw outdated(`settings.${changed}`, `${changed} is ${recorded === undefined ? 'unrecorded' : JSON.stringify(recorded)} in the lockfile and ${JSON.stringify(settings[changed])} in the settings, with lockfile.format v13`)
 }
 
 export async function checkUpToDate(lockfile, settings, { overrides, extensions }, given, { pnpm, major }) {

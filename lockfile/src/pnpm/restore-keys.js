@@ -5,10 +5,9 @@ import { toHex } from '@exodus/bytes/hex.js'
 import { utf8fromString } from '@exodus/bytes/utf8.js'
 import { compareCodePoints } from '../order.js'
 import { isAliasRef, packageKeyOf, splitName } from './key.js'
+import { patchOf } from './packages.js'
 import { buildGraph } from './restore.js'
 import { components } from './tarjan.js'
-
-const DEFAULT_MAX_LENGTH = 1000
 
 // pnpm's linkPathToPeerVersion.
 function linkVersion(path) {
@@ -47,11 +46,8 @@ function peerSuffix(segments, maxLength) {
 
 // As pnpm's get_patch_info, a directory's `file:` source its version.
 function patchGroup(graph, sid, patches) {
-  if (patches.size === 0) return ''
-  const name = graph.names[sid]
-  const version = graph.infos[sid].version ?? splitName(graph.keys[sid])[1]
-  const hash = patches.get(`${name}@${version}`) ?? patches.get(name)
-  return hash === undefined ? '' : `(patch_hash=${hash})`
+  const selector = patchOf({ name: graph.names[sid], version: graph.infos[sid].version ?? splitName(graph.keys[sid])[1] }, patches)
+  return selector === undefined ? '' : `(patch_hash=${patches.get(selector)})`
 }
 
 // The names on a cycle from a package's name to those of the peers it binds.
@@ -74,7 +70,7 @@ function cyclicNames(graph) {
 
 // A provider is its own key, or `name@version` alone under dedupePeers, in
 // a cycle of peers or for a name on a cycle of names.
-async function keysOf(graph, { dedupePeers, peersSuffixMaxLength = DEFAULT_MAX_LENGTH }, patches) {
+async function keysOf(graph, { dedupePeers, peersSuffixMaxLength = 1000 }, patches) {
   const keys = Array.from({ length: graph.keys.length }, () => undefined)
   const order = components(graph.keys.length, (sid) => graph.providers[sid].flatMap(([, p]) => (p.snapshot === undefined ? [] : [p.snapshot])))
   const cyclic = dedupePeers ? new Set() : cyclicNames(graph)
@@ -115,12 +111,12 @@ function unboundBelow(graph) {
 
 // The reference made to lead to the snapshot `to`, where one was chosen.
 function restoredRef(version, to, keys) {
-  if (to === undefined || version.startsWith('link:')) return version
+  if (to === undefined) return version
   const key = keys[to]
   return isAliasRef(version) ? key : splitName(key)[1]
 }
 
-const sorted = (entries) => Object.fromEntries(entries.toSorted(([a], [b]) => compareCodePoints(a, b)))
+export const sorted = (entries) => Object.fromEntries(entries.toSorted(([a], [b]) => compareCodePoints(a, b)))
 
 function entryOf(graph, sid, keys, unbound) {
   const entry = graph.entries[sid]

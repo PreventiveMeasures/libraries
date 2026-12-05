@@ -35,15 +35,9 @@
 // The parentheses project's directories have paths ending in `)` and `(`,
 // which pnpm 12.24 and later key with a `/` after them, and with `(` inside.
 //
-// The runs with `format` set `lockfile.format: v13` and write the lockfile
-// of `lockfileVersion: '13.0'`, by the latest pnpm, whose variant of the
-// format alone is read: the workspace, the config dependency and pinned
-// pnpm, the small project and the parentheses project.
-// Each of them is installed again from the lockfile alone, frozen, and
-// what pnpm reads it as, which it keeps in node_modules/.pnpm/lock.yaml in
-// v9's shape, is recorded beside it: both texts, `lockfile` and `read`, by
-// the run's name, in tests/pnpm-13/fixtures.json.br, with
-// scripts/record-pnpm-13.js's.
+// The runs with `format` write a lockfile of 13.0, which goes with what
+// pnpm read it as into tests/pnpm-13/fixtures.json.br, as
+// scripts/record-pnpm-13.js describes.
 
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'

@@ -6,16 +6,16 @@ import { LockfileError, at, quote } from '../error.js'
 import { KINDS } from '../graph.js'
 import { checkName, checkRelative, relativeTo } from '../names.js'
 import { compareCodePoints } from '../order.js'
-import { field, flag, isMapping, kind as kindOf, mapping, orEmpty, record, string, text } from '../shape.js'
+import { entries, field, flag, isMapping, kind as kindOf, mapping, orEmpty, record, string, text } from '../shape.js'
 import { packageKeyOf, splitName } from './key.js'
 import { readEntry, readWith, refVersion } from './next-packages.js'
-import { restoreSections } from './restore-keys.js'
+import { restoreSections, sorted } from './restore-keys.js'
+import { SETTINGS, readPatches, readSettings } from './settings.js'
 
 const FIELDS = ['lockfileVersion', 'settings', 'projects', 'packages', 'time']
 // pnpm 12.23 and later always record the resolution settings, which tells
 // their variant of the format from earlier ones, which are not read.
 const RESOLUTION = ['autoDedupe', 'dedupeInjectedDeps', 'dedupePeerDependents', 'linkWorkspacePackages']
-const SETTINGS = ['autoInstallPeers', 'dedupePeers', 'excludeLinksFromLockfile', 'injectWorkspacePackages', 'peersSuffixMaxLength', ...RESOLUTION]
 const RECORDS = ['catalogs', 'overrides', 'patchedDependencies', 'packageExtensionsChecksum', 'pnpmfileChecksum', 'ignoredOptionalDependencies']
 const PROJECT = ['name', ...KINDS, 'publishDirectory', 'linkDirectory']
 
@@ -108,13 +108,12 @@ function readDependency(value, where, alias) {
 
 function readProjects(value, where, given) {
   const projects = new Map()
-  for (const [id, project] of Object.entries(record(orEmpty(value), where))) {
-    const here = at(where, id)
+  for (const [id, project, here] of entries(orEmpty(value), where)) {
     checkRelative(id, here)
     record(project, here, PROJECT)
     const kinds = Object.fromEntries(KINDS.map((kind) => [kind, mapping(orEmpty(project[kind]), at(here, kind), readDependency)]))
     const byAlias = new Map(KINDS.flatMap((kind) => Object.entries(kinds[kind])))
-    projects.set(id, { project, kinds, byAlias, name: project.name === undefined ? undefined : text(project.name, at(here, 'name')) })
+    projects.set(id, { project, kinds, byAlias, name: field(project, 'name', here, text) })
   }
   const claims = new Map()
   for (const [id, { name }] of projects) if (name !== undefined) claim(claims, name, id)
@@ -155,10 +154,7 @@ function checkNames(projects, where) {
 // dependency, and drop any other.
 function v9Importer({ project, kinds, byAlias }, versions) {
   const importer = Object.create(null)
-  for (const kind of KINDS) {
-    if (project[kind] === undefined) continue
-    importer[kind] = Object.fromEntries(Object.entries(kinds[kind]).toSorted(([a], [b]) => compareCodePoints(a, b)).map(([alias, dep]) => [alias, { specifier: dep.specifier, version: versions.get(alias) }]))
-  }
+  for (const kind of KINDS) importer[kind] = sorted(Object.entries(kinds[kind]).map(([alias, dep]) => [alias, { specifier: dep.specifier, version: versions.get(alias) }]))
   const injected = [...byAlias].filter(([, dep]) => dep.injected).map(([alias]) => alias).sort(compareCodePoints)
   if (injected.length > 0) importer.dependenciesMeta = Object.fromEntries(injected.map((alias) => [alias, { injected: true }]))
   for (const name of ['publishDirectory', 'linkDirectory']) if (project[name] !== undefined) importer[name] = project[name]
@@ -170,14 +166,15 @@ export async function fromNext(doc) {
   const version = record(doc, undefined).lockfileVersion
   if (version !== '13.0') throw new LockfileError(`unsupported version: expected "13.0", found ${kindOf(version)}, as pnpm writes a lockfile in JSON of 13.0 alone`, 'lockfileVersion')
   record(doc, undefined, FIELDS)
-  const settings = record(orEmpty(doc.settings), 'settings', [...SETTINGS, ...RECORDS])
+  const settings = record(orEmpty(doc.settings), 'settings', [...Object.keys(SETTINGS), ...RECORDS])
   const unrecorded = RESOLUTION.find((name) => settings[name] === undefined)
   if (unrecorded !== undefined) throw new LockfileError('expected it, as pnpm records it from 12.23: an earlier variant of the format is not read', at('settings', unrecorded))
+  const base = readSettings(Object.fromEntries(Object.keys(SETTINGS).filter((name) => settings[name] !== undefined).map((name) => [name, settings[name]])), 'settings')
   const catalogs = readCatalogs(settings.catalogs, 'settings.catalogs')
-  const patches = new Map(Object.entries(record(orEmpty(settings.patchedDependencies), 'settings.patchedDependencies')))
-  const packages = new Map(Object.entries(record(orEmpty(doc.packages), 'packages')).map(([key, entry]) => [key, readEntry(key, entry, at('packages', key))]))
+  const patches = new Map(Object.entries(readPatches(settings.patchedDependencies, 'settings.patchedDependencies')).map(([selector, { hash }]) => [selector, hash]))
+  const packages = new Map(entries(orEmpty(doc.packages), 'packages').map(([key, entry, here]) => [key, readEntry(key, entry, here)]))
   const projects = readProjects(doc.projects, 'projects', { catalogs, injected: injectedPaths(packages.keys()) })
-  const restored = await restoreSections(packages, projects, settings, patches)
+  const restored = await restoreSections(packages, projects, base, patches)
   const snapshots = Object.create(null)
   for (const [key, entry] of restored.snapshots.toSorted(([a], [b]) => compareCodePoints(a, b))) {
     if (key in snapshots) throw new LockfileError(`two snapshots of a package are both read as ${quote(key)}`, at('packages', packageKeyOf(key)))
@@ -185,8 +182,7 @@ export async function fromNext(doc) {
   }
   const v9 = Object.create(null)
   v9.lockfileVersion = '13.0'
-  const base = Object.fromEntries(SETTINGS.filter((name) => settings[name] !== undefined).map((name) => [name, settings[name]]))
-  if (Object.keys(base).length > 0) v9.settings = base
+  v9.settings = base
   for (const name of RECORDS) if (settings[name] !== undefined) v9[name] = name === 'catalogs' ? catalogs : settings[name]
   v9.importers = Object.fromEntries(projects.entries().map(([id, project]) => [id, v9Importer(project, restored.versions.get(id))]))
   v9.packages = Object.fromEntries(packages.entries().map(([key, { info }]) => [key, info]))

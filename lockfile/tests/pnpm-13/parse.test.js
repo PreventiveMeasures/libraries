@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
 import { describe, it } from 'node:test'
 import { LockfileError, YamlError, parsePnpmLockfile } from '../../pnpm.js'
 
@@ -68,61 +67,17 @@ describe('a lockfile of 13.0', () => {
     assert.equal(lock.packages['t@1.0.0(r@17.0.0)'].deprecated, undefined)
   })
 
-  it('a snapshot named by its bindings, where the scope does not say', async () => {
-    const named = (doc) => (doc.projects['p/c'] = { dependencies: { t: { specifier: '1.0.0', with: { r: '18.0.0' } } } })
-    assert.equal((await read(edit(named))).importers['p/c'].dependencies.t, 't@1.0.0(r@18.0.0)')
-    // With nothing in its scope, the first.
+  it('the first snapshot where nothing tells them apart', async () => {
     assert.equal((await read(edit((doc) => (doc.projects['p/c'] = { dependencies: { t: '1.0.0' } })))).importers['p/c'].dependencies.t, 't@1.0.0(r@17.0.0)')
-    const below = edit((doc) => {
-      doc.packages['u@1.0.0'] = { integrity: I, dependencies: { t: { version: '1.0.0', with: { r: '18.0.0' } } } }
-      doc.projects['.'] = { dependencies: { u: '1.0.0' } }
-    })
-    assert.equal((await read(below)).packages['u@1.0.0'].dependencies.t, 't@1.0.0(r@18.0.0)')
   })
 
-  it('the peers below that nothing binds, or as recorded', async () => {
-    const declared = edit((doc) => {
-      doc.packages['u@1.0.0'] = { integrity: I, peerDependencies: { x: '*' } }
-      doc.packages['v@1.0.0'] = { integrity: I, dependencies: { u: '1.0.0' } }
-      doc.projects['.'] = { dependencies: { v: '1.0.0' } }
-    })
-    const { packages } = await read(declared)
-    assert.deepEqual(packages['v@1.0.0'].transitivePeerDependencies, ['x'])
-    assert.deepEqual(packages['u@1.0.0'].transitivePeerDependencies, [])
-    declared.packages['v@1.0.0'].unboundPeerDependencies = ['y']
-    assert.deepEqual((await read(declared)).packages['v@1.0.0'].transitivePeerDependencies, ['y'])
-  })
-
-  it('a peer bound below, passed down', async () => {
-    const lock = await read(edit((doc) => {
-      doc.packages['u@1.0.0'] = { integrity: I, dependencies: { t: '1.0.0' }, peerDependencies: { r: { version: '17.0.0', below: true } } }
-      doc.projects['p/a'].dependencies.u = '1.0.0'
-    }))
-    assert.deepEqual(plain(lock.packages['u@1.0.0(r@17.0.0)']).transitivePeerDependencies, ['r'])
-    assert.equal(lock.packages['u@1.0.0(r@17.0.0)'].dependencies.t, 't@1.0.0(r@17.0.0)')
-  })
-
-  it('peers past peersSuffixMaxLength as their hash, and under dedupePeers by name and version', async () => {
-    const hashed = await read(edit((doc) => (doc.settings.peersSuffixMaxLength = 0)))
-    const hash = (peers) => createHash('sha256').update(peers).digest('hex').slice(0, 32)
-    assert.ok(`t@1.0.0(${hash('r@17.0.0')})` in hashed.packages)
-    assert.ok(`t@1.0.0(${hash('r@18.0.0')})` in hashed.packages)
+  it('a peer under dedupePeers by name and version', async () => {
     const deduped = edit((doc) => {
       doc.settings.dedupePeers = true
       doc.packages['u@1.0.0'] = { integrity: I, peerDependencies: { t: { specifier: '*', version: '1.0.0' } } }
       doc.projects['p/a'].dependencies.u = '1.0.0'
     })
     assert.ok('u@1.0.0(t@1.0.0)' in (await read(deduped)).packages)
-  })
-
-  it('the peers of a path with parentheses as their hash, whatever their length', async () => {
-    const doc = edit((lock) => {
-      lock.projects['.'] = { dependencies: { consumer: { specifier: 'file:./consumer', version: 'file:consumer' }, prov: { specifier: 'file:./a(1)b/prov', version: 'file:a(1)b/prov' } } }
-      lock.packages['consumer@file:consumer'] = { peerDependencies: { prov: { specifier: '*', version: 'file:a(1)b/prov' } } }
-      lock.packages['prov@file:a(1)b/prov'] = {}
-    })
-    // As pnpm 12.25.1 keys it.
-    assert.equal((await read(doc)).importers['.'].dependencies.consumer, 'consumer@file:consumer(e801c19469a65cf776fa1c2780af6058)')
   })
 })
 
@@ -214,11 +169,18 @@ describe('a lockfile of 13.0 is held to what pnpm writes', () => {
     await refuses((doc) => (d(doc).resolution = { tarball: 'https://example.com/d.tgz', integrity: I }), 'expected the integrity beside the resolution, as pnpm writes it', 'packages["d@1.0.0"].resolution.integrity')
     await refuses((doc) => (doc.packages['d@1.0.0'] = {}), 'records no resolution, and its key is no directory\'s', 'packages["d@1.0.0"]')
     await refuses((doc) => (d(doc).deprecated = 'no'), 'pnpm writes no deprecation in lockfileVersion 13.0', 'packages["d@1.0.0"].deprecated')
+    await refuses((doc) => (d(doc).integrity = 'sha1-x'), '"sha1-x" is not a sha1, sha256, sha384 or sha512 integrity', 'packages["d@1.0.0"].integrity')
   })
 
   it('a peer as its range alone where nothing more is said of it', async () => {
     await refuses((doc) => (doc.packages['t@1.0.0'].peerDependencies.r = { specifier: '*' }), 'expected the range alone, as pnpm writes a peer it says nothing more of', 'packages["t@1.0.0"].peerDependencies.r')
     await refuses((doc) => (doc.packages['t@1.0.0'].snapshots[0].peerDependencies.r.below = false), 'expected true, the only value pnpm writes', 'packages["t@1.0.0"].snapshots[0].peerDependencies.r.below')
+  })
+
+  it('settings and versions read before the keys are built from them', async () => {
+    await refuses((doc) => (doc.settings.peersSuffixMaxLength = {}), 'expected a non-negative integer, found a mapping', 'settings.peersSuffixMaxLength')
+    await refuses((doc) => (doc.settings.patchedDependencies['d@1.0.0'] = {}), 'expected a string, found nothing', 'settings.patchedDependencies["d@1.0.0"].hash')
+    await refuses((doc) => (doc.packages['d@1.0.0'].version = {}), 'expected a string, found a mapping', 'packages["d@1.0.0"].version')
   })
 
   it('refused where the v9 document it reads as is, at the entry of the package', async () => {

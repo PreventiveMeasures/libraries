@@ -7,11 +7,10 @@ import { refToKey, splitName } from './key.js'
 import { sameWith } from './next-packages.js'
 
 // pnpm's order of names: unscoped first, then by scope and name.
-const partsOf = (name) => (name.startsWith('@') ? [name.slice(1, name.indexOf('/')), name.slice(name.indexOf('/') + 1)] : [undefined, name])
+const partsOf = (name) => (name.startsWith('@') ? [name.slice(1, name.indexOf('/')), name.slice(name.indexOf('/') + 1)] : ['', name])
 function compareNames(a, b) {
   const [[scopeA, bareA], [scopeB, bareB]] = [partsOf(a), partsOf(b)]
-  if ((scopeA === undefined) !== (scopeB === undefined)) return scopeA === undefined ? -1 : 1
-  return (scopeA === undefined ? 0 : compareCodePoints(scopeA, scopeB)) || compareCodePoints(bareA, bareB)
+  return compareCodePoints(scopeA, scopeB) || compareCodePoints(bareA, bareB)
 }
 
 const resolveKey = (version, alias) => (version.startsWith('link:') ? undefined : refToKey(version, alias))
@@ -20,13 +19,8 @@ const bindingsOf = (entry) => [...entry.own, ...entry.below]
 const namesBinding = (wanted, binding) => wanted.version === binding.version
   && (wanted.with === undefined || (binding.with === undefined ? wanted.with.size === 0 : sameWith(binding.with, wanted.with)))
 
-function inScope(entry, name) {
-  return entry.dependencies.get(name) ?? entry.optionalDependencies.get(name) ?? entry.own.get(name) ?? entry.below.get(name)
-}
-
 function sameTarget(name, a, b) {
-  const [linkA, linkB] = [a.version.startsWith('link:'), b.version.startsWith('link:')]
-  if (linkA || linkB) return linkA && linkB && a.version === b.version
+  if (a.version.startsWith('link:') || b.version.startsWith('link:')) return a.version === b.version
   return resolveKey(a.version, name) === resolveKey(b.version, name)
 }
 
@@ -46,16 +40,13 @@ function createGraph(packages, importers) {
 
 // 1 agrees, 0 absent, -1 disagrees. A package is in the scope of its own
 // dependencies.
-function bindingInScope(graph, referrer, name, ref) {
-  if (referrer.importer !== undefined) {
-    const dep = graph.importers.get(referrer.importer).byAlias.get(name)
-    if (dep === undefined) return 0
-    return sameTarget(name, dep, ref) ? 1 : -1
-  }
-  const sid = referrer.snapshot
-  const scoped = inScope(graph.entries[sid], name)
+function bindingInScope(graph, { importer, snapshot: sid }, name, ref) {
+  const entry = graph.entries[sid]
+  const scoped = importer === undefined
+    ? entry.dependencies.get(name) ?? entry.optionalDependencies.get(name) ?? entry.own.get(name) ?? entry.below.get(name)
+    : graph.importers.get(importer).byAlias.get(name)
   if (scoped !== undefined) return sameTarget(name, scoped, ref) ? 1 : -1
-  return graph.names[sid] === name && resolveKey(ref.version, name) === graph.keys[sid] ? 1 : 0
+  return importer === undefined && graph.names[sid] === name && resolveKey(ref.version, name) === graph.keys[sid] ? 1 : 0
 }
 
 // Of those the scope does not disagree with, the one it agrees with most,
@@ -99,7 +90,7 @@ function childrenOf(graph, refs, referrer) {
   const list = []
   for (const [alias, ref] of refs) {
     const key = resolveKey(ref.version, alias)
-    const sid = key === undefined ? undefined : snapshotOf(graph, key, ref.with, (start, count) => snapshotInScope(graph, start, count, referrer))
+    const sid = snapshotOf(graph, key, ref.with, (start, count) => snapshotInScope(graph, start, count, referrer))
     if (sid !== undefined) list.push([alias, sid])
   }
   list.sort(([a], [b]) => compareNames(a, b))

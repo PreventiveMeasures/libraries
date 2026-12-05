@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
-import { DeptreeError, buildPnpmTree } from '../pnpm.js'
+import { buildPnpmTree } from '../pnpm.js'
 import { HOST, stubRegistry, tarball } from './registry.js'
 
 // A workspace of two projects, each with its own `c`, and `a`, a peer of
@@ -82,78 +82,18 @@ snapshots:
   c@2.1.0: {}
 `
 
-// As pnpm 12.25.1 writes it.
-const V13 = `{
-\t"lockfileVersion": "13.0",
-
-\t"settings": {
-\t\t"autoDedupe": false,
-\t\t"autoInstallPeers": true,
-\t\t"dedupeInjectedDeps": true,
-\t\t"dedupePeerDependents": true,
-\t\t"excludeLinksFromLockfile": false,
-\t\t"linkWorkspacePackages": false,
-\t},
-
-\t"projects": {
-\t\t".": {},
-
-\t\t"p/x": {
-\t\t\t"dependencies": {
-\t\t\t\t"a": "1.0.0",
-\t\t\t\t"c": "2.0.0",
-\t\t\t},
-\t\t},
-
-\t\t"p/y": {
-\t\t\t"dependencies": {
-\t\t\t\t"a": "1.0.0",
-\t\t\t\t"c": "2.1.0",
-\t\t\t},
-\t\t},
-\t},
-
-\t"packages": {
-\t\t"a@1.0.0": {
-\t\t\t"integrity": "${A}",
-\t\t\t"peerDependencies": {
-\t\t\t\t"c": "^2.0.0",
-\t\t\t},
-\t\t\t"dependencies": {
-\t\t\t\t"b": "1.0.0",
-\t\t\t},
-\t\t\t"snapshots": [
-\t\t\t\t{
-\t\t\t\t\t"peerDependencies": {
-\t\t\t\t\t\t"c": {
-\t\t\t\t\t\t\t"version": "2.0.0",
-\t\t\t\t\t\t},
-\t\t\t\t\t},
-\t\t\t\t},
-\t\t\t\t{
-\t\t\t\t\t"peerDependencies": {
-\t\t\t\t\t\t"c": {
-\t\t\t\t\t\t\t"version": "2.1.0",
-\t\t\t\t\t\t},
-\t\t\t\t\t},
-\t\t\t\t},
-\t\t\t],
-\t\t},
-
-\t\t"b@1.0.0": {
-\t\t\t"integrity": "${B}",
-\t\t},
-
-\t\t"c@2.0.0": {
-\t\t\t"integrity": "${C20}",
-\t\t},
-
-\t\t"c@2.1.0": {
-\t\t\t"integrity": "${C21}",
-\t\t},
-\t},
-}
-`
+// In 13.0's shape; lockfile's fixtures hold the text as pnpm writes it.
+const V13 = `${JSON.stringify({
+  lockfileVersion: '13.0',
+  settings: { autoDedupe: false, autoInstallPeers: true, dedupeInjectedDeps: true, dedupePeerDependents: true, excludeLinksFromLockfile: false, linkWorkspacePackages: false },
+  projects: { '.': {}, 'p/x': { dependencies: { a: '1.0.0', c: '2.0.0' } }, 'p/y': { dependencies: { a: '1.0.0', c: '2.1.0' } } },
+  packages: {
+    'a@1.0.0': { integrity: A, peerDependencies: { c: '^2.0.0' }, dependencies: { b: '1.0.0' }, snapshots: [{ peerDependencies: { c: { version: '2.0.0' } } }, { peerDependencies: { c: { version: '2.1.0' } } }] },
+    'b@1.0.0': { integrity: B },
+    'c@2.0.0': { integrity: C20 },
+    'c@2.1.0': { integrity: C21 },
+  },
+}, null, '\t')}\n`
 
 const project = (name, c) => JSON.stringify({ name, version: '1.0.0', dependencies: { a: '1.0.0', c } })
 const MANIFESTS = { '.': JSON.stringify({ name: 'root', private: true }), 'p/x': project('x', '2.0.0'), 'p/y': project('y', '2.1.0') }
@@ -185,9 +125,9 @@ describe('a lockfile of 13.0', () => {
   })
 
   it('held to the resolution settings it records, from 12.23 with lockfile.format v13', async () => {
-    await assert.rejects(build(V9, { workspace: FORMAT_13 }), { message: 'settings.autoDedupe: autoDedupe is unrecorded in the lockfile and false in the settings, which a frozen install refuses with lockfile.format v13' })
-    await assert.rejects(build(V13, { workspace: `${FORMAT_13}dedupePeerDependents: false\n` }), { message: 'settings.dedupePeerDependents: dedupePeerDependents is true in the lockfile and false in the settings, which a frozen install refuses with lockfile.format v13' })
-    await assert.rejects(build(V13, { workspace: `${FORMAT_13}linkWorkspacePackages: deep\n` }), { message: 'settings.linkWorkspacePackages: linkWorkspacePackages is false in the lockfile and "deep" in the settings, which a frozen install refuses with lockfile.format v13' })
+    await assert.rejects(build(V9, { workspace: FORMAT_13 }), { message: 'settings.autoDedupe: autoDedupe is unrecorded in the lockfile and false in the settings, with lockfile.format v13, which a frozen install refuses' })
+    await assert.rejects(build(V13, { workspace: `${FORMAT_13}dedupePeerDependents: false\n` }), { message: 'settings.dedupePeerDependents: dedupePeerDependents is true in the lockfile and false in the settings, with lockfile.format v13, which a frozen install refuses' })
+    await assert.rejects(build(V13, { workspace: `${FORMAT_13}linkWorkspacePackages: deep\n` }), { message: 'settings.linkWorkspacePackages: linkWorkspacePackages is false in the lockfile and "deep" in the settings, with lockfile.format v13, which a frozen install refuses' })
     await build(V13, { workspace: `${WORKSPACE}dedupePeerDependents: false\n` })
   })
 
@@ -198,17 +138,15 @@ describe('a lockfile of 13.0', () => {
     await build(V13, { host: { ...HOST, pnpm: '12.23.0' } })
   })
 
-  it('refuses lockfile.format before pnpm 12.19.0, and what the section records beside the graph', async () => {
+  it('refuses lockfile.format before pnpm 12.19.0', async () => {
     await assert.rejects(build(V9, { host: { ...HOST, pnpm: '12.18.0' }, workspace: `${WORKSPACE}lockfile:\n  format: v9\n` }), { message: 'pnpm-workspace.yaml: lockfile.format: pnpm "12.18.0" fails on it, which pnpm has from 12.19.0' })
-    await assert.rejects(build(V13, { workspace: `${WORKSPACE}lockfile:\n  integrityTarget: tar\n` }), { message: 'pnpm-workspace.yaml: lockfile.integrityTarget: "tar" is not supported: what the lockfile records beside the graph is not read here' })
-    await assert.rejects(build(V13, { workspace: `${WORKSPACE}lockfile:\n  format: v10\n` }), { message: 'pnpm-workspace.yaml: lockfile.format: expected one of v9, v13, found "v10"' })
-    await assert.rejects(build(V13, { workspace: `${WORKSPACE}lockfile:\n  shape: v13\n` }), { message: 'pnpm-workspace.yaml: lockfile.shape: pnpm fails on a key of the lockfile section it does not know' })
-    await assert.rejects(build(V13, { workspace: `${WORKSPACE}lockfile: false\n` }), DeptreeError)
   })
 
   it('refuses a directory whose package.json it records', async () => {
-    const recorded = V13.replace('\t\t"b@1.0.0": {\n\t\t\t"integrity": "', '\t\t"d@file:d": {},\n\n\t\t"b@1.0.0": {\n\t\t\t"integrity": "')
-      .replace('\t\t".": {},', '\t\t".": {\n\t\t\t"dependencies": {\n\t\t\t\t"d": "file:d",\n\t\t\t},\n\t\t},')
+    const doc = JSON.parse(V13)
+    doc.projects['.'] = { dependencies: { d: 'file:d' } }
+    doc.packages['d@file:d'] = {}
+    const recorded = JSON.stringify(doc)
     const manifests = { ...MANIFESTS, '.': JSON.stringify({ name: 'root', private: true, dependencies: { d: 'file:d' } }) }
     await assert.rejects(build(recorded, { manifests }), { message: '"d@file:d": a directory whose package.json the lockfile records is not supported: pnpm holds a frozen install to it by a check of its own, which is not built here' })
   })

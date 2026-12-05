@@ -104,6 +104,8 @@ describe('readSettings', () => {
     assert.throws(() => read({ workspace: 'lockfile:\n  format: v13\n', major: 11 }), /^DeptreeError: pnpm-workspace\.yaml: lockfile: expected true or false, found a mapping$/u)
     assert.throws(() => read({ workspace: 'lockfile:\n  includeResolutionSettings: true\n', major: 12 }), /lockfile\.includeResolutionSettings: true is not supported: what the lockfile records beside the graph is not read here/u)
     assert.throws(() => read({ workspace: 'lockfile: false\n', major: 12 }), /lockfile: false is not supported: the tree is the lockfile's/u)
+    assert.throws(() => read({ workspace: 'lockfile:\n  format: v10\n', major: 12 }), /lockfile\.format: expected one of v9, v13, found "v10"$/u)
+    assert.throws(() => read({ workspace: 'lockfile:\n  shape: v13\n', major: 12 }), /lockfile\.shape: pnpm fails on a key of the lockfile section it does not know$/u)
   })
 
   it('passes over what leaves the tree as it is', () => {

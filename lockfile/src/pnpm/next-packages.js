@@ -3,7 +3,7 @@
 // references with no peer or patch group. Each held to what pnpm writes.
 
 import { LockfileError, at, quote } from '../error.js'
-import { checkName } from '../names.js'
+import { checkIntegrity, checkName } from '../names.js'
 import { boolean, entries, field, flag, isMapping, mapping, orEmpty, record, sequence, string, text, texts } from '../shape.js'
 import { packageKeyOf, refToKey, splitPackageKey } from './key.js'
 import { compareCodePoints } from '../order.js'
@@ -94,11 +94,10 @@ function readDirectory(entry, where) {
   for (const kind of DEPENDENCIES) {
     const read = Object.entries(mapping(orEmpty(entry[kind]), at(where, kind), (item, here, alias) => readDeclared(item, here, checkName(alias, here), recorded)))
     deps[kind] = new Map(read.filter(([, dep]) => dep.ref !== undefined).map(([alias, dep]) => [alias, dep.ref]))
-    const declared = read.filter(([, dep]) => dep.specifier !== undefined)
-    if (declared.length > 0) specifiers[kind] = Object.fromEntries(declared.map(([alias, dep]) => [alias, dep.specifier]))
+    specifiers[kind] = Object.fromEntries(read.filter(([, dep]) => dep.specifier !== undefined).map(([alias, dep]) => [alias, dep.specifier]))
     injected.push(...read.filter(([, dep]) => dep.injected).map(([alias]) => alias))
   }
-  if (injected.length > 0) specifiers.injected = injected.toSorted(compareCodePoints)
+  specifiers.injected = injected.toSorted(compareCodePoints)
   return { ...deps, specifiers: recorded ? specifiers : undefined }
 }
 
@@ -159,7 +158,8 @@ function overShared(shared, list, where) {
 // The resolution as v9 writes it: an integrity alone is a registry tarball's,
 // none a directory's of the `file:` key, a tarball's is kept apart.
 function resolutionOf(key, entry, where) {
-  const { resolution, integrity } = entry
+  const { resolution } = entry
+  const integrity = field(entry, 'integrity', where, checkIntegrity)
   const { ref } = splitPackageKey(key, where)
   const directory = ref.startsWith('file:') ? ref.slice(5) : undefined
   if (resolution === undefined) {
@@ -189,9 +189,10 @@ export function readEntry(key, entry, where) {
   const resolution = resolutionOf(key, entry, where)
   const directory = resolution.type === 'directory' ? readDirectory(entry, where) : undefined
   const shared = readGraph(entry, where, peers, directory ?? readRefs(entry, where))
-  const list = entry.snapshots === undefined ? undefined : sequence(entry.snapshots, at(where, 'snapshots')).map((item, index) => readSnapshot(item, `${at(where, 'snapshots')}[${index}]`))
+  const list = field(entry, 'snapshots', where, (value, here) => sequence(value, here).map((item, index) => readSnapshot(item, `${here}[${index}]`)))
   const fields = {
     ...entry,
+    version: field(entry, 'version', where, text),
     resolution,
     specifiers: directory?.specifiers,
     peerDependencies: Object.fromEntries(peers.filter(([, peer]) => peer.range !== undefined).map(([name, peer]) => [name, peer.range])),

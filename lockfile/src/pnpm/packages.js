@@ -217,7 +217,7 @@ function checkMerges(merges, packages) {
 }
 
 // pnpm's getPatchInfo.
-function patchOf(info, patches, where) {
+export function patchOf(info, patches, where) {
   if (info.version === undefined && patches.keys().some((selector) => selector.startsWith(`${info.name}@`))) {
     throw new LockfileError(`a package of no version in the lockfile, which a patch of a version of ${quote(info.name)} may be of`, where)
   }
