@@ -16,8 +16,8 @@ const getIdentName = (locator) => locator.slice(0, locator.indexOf('@', 1))
 
 // Refused past these: on a graph made to defeat it, the hoist walks every path through what it cannot hoist,
 // and the tree holds a copy of a package for each
-export const MAX_STEPS = 50_000_000
-export const MAX_NODES = 100_000
+const MAX_STEPS = 50_000_000
+const MAX_NODES = 100_000
 
 function counter(limit, what, stats) {
   let steps = 0
@@ -73,15 +73,15 @@ function hoistTo(tree, options, step) {
   return flags
 }
 
-// The working copy of the tree: a node per package node of the tree, shared
-// where the tree shares it, and coupled then, so that hoisting copies it
-// before it changes it.
+// The working copy of the tree: a node per package node of the tree, shared where the tree shares it, and
+// coupled then, so that hoisting copies it before it changes it. A node's `identity`, where it has one, is its
+// ident and locator, as pnpm 12 has its peer variants one package by it
 function cloneTree(tree, step) {
   const workNodeOf = (node, dependencyKind) => ({
     name: node.name,
     references: new Set([node.reference]),
-    locator: makeLocator(node.identName, node.reference),
-    ident: makeIdent(node.identName, node.reference),
+    locator: makeLocator(node.identName, node.identity ?? node.reference),
+    ident: node.identity === undefined ? makeIdent(node.identName, node.reference) : makeLocator(node.identName, node.identity),
     dependencies: new Map(),
     originalDependencies: new Map(),
     hoistedDependencies: new Map(),
@@ -109,13 +109,14 @@ function cloneTree(tree, step) {
   return treeCopy
 }
 
-// The hoisted tree, unfolded along each path into one of nodes with a name,
-// an identName, references and dependencies, a node's peers left out.
-function shrinkTree(tree, maxNodes, stats) {
+// The hoisted tree, unfolded along each path into one of nodes with a name, an identName, references and
+// dependencies, a node's peers left out. A package that depends on itself is its own dependency, but pnpm 12's.
+function shrinkTree(tree, maxNodes, stats, pnpm12) {
   const step = counter(maxNodes, `makes a tree of more than ${maxNodes} packages`, stats)
   const treeCopy = { name: tree.name, identName: getIdentName(tree.locator), references: new Set(tree.references), dependencies: new Set() }
   const onPath = new Set([tree])
   depthFirst({ node: tree, result: treeCopy, items: regularDependencies(tree) }, (node, { node: parentWorkNode, result: parentNode }) => {
+    if (pnpm12 && parentWorkNode === node) return undefined
     step()
     const resultNode = parentWorkNode === node ? parentNode : { name: node.name, identName: getIdentName(node.locator), references: node.references, dependencies: new Set() }
     parentNode.dependencies.add(resultNode)
@@ -126,18 +127,18 @@ function shrinkTree(tree, maxNodes, stats) {
   return treeCopy
 }
 
-// `tree` is a node of `name`, `identName`, `reference`, `peerNames`,
-// `dependencyKind` and a Set of `dependencies`, as pnpm's real-hoist makes
-// it.
-export function hoist(tree, { maxSteps = MAX_STEPS, maxNodes = MAX_NODES, stats } = {}) {
+// `tree` is a node of `name`, `identName`, `reference`, `peerNames`, `dependencyKind`, a Set of `dependencies`
+// and maybe an `identity`, as pnpm's real-hoist makes it. `pnpm12` is pnpm 12's port of the hoist from 12.23.0
+// (real-hoist's engine/), as far as it differs where no package has peers.
+export function hoist(tree, { maxSteps = MAX_STEPS, maxNodes = MAX_NODES, stats, pnpm12 = false } = {}) {
   const step = counter(maxSteps, `takes more than ${maxSteps} steps`, stats)
   const treeCopy = cloneTree(tree, step)
-  const options = { fastLookupPossible: true }
+  const options = { fastLookupPossible: true, pnpm12 }
   let anotherRoundNeeded
   do {
     const result = hoistTo(treeCopy, options, step)
     anotherRoundNeeded = result.anotherRoundNeeded || result.isGraphChanged
     options.fastLookupPossible = false
   } while (anotherRoundNeeded)
-  return shrinkTree(treeCopy, maxNodes, stats)
+  return shrinkTree(treeCopy, maxNodes, stats, pnpm12)
 }

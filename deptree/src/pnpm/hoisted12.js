@@ -6,24 +6,13 @@ import { packageKeyOf } from '@preventive/lockfile/pnpm.js'
 import { basename, compareNames, dirname } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { within } from '../mount.js'
-import { hoistedLayout, modulesOf, pkgId12, projectLinks, workspaceHoists } from './hoisted.js'
+import { hoistedLayout, modulesOf, pkgId12, projectLinks, readable, workspaceHoists } from './hoisted.js'
 import { validForOldPackages } from './overrides.js'
 
 // pnpm 12 holds each alias it places to validate-npm-package-name's rule for
 // old packages, but for a leading `-` and a scope's name with a leading `.`.
 function checkAlias(alias, modules) {
   if (!validForOldPackages(alias) || alias.startsWith('-') || alias.includes('/.')) throw new DeptreeError(`${quote(alias)} is an alias pnpm 12 refuses to place a dependency by`, quote(modules))
-}
-
-// pnpm 12 reads each key, the name to the first `@` past its first character, `runtime:` or nothing, then the
-// version to the first `(` of a key that ends in `)`, and fails on one it cannot
-function readable(key) {
-  const sep = key.indexOf('@', 1)
-  const [name, suffix] = [key.slice(0, sep), key.slice(sep + 1)]
-  if (sep === -1 || name === '@' || name === '@/' || (name.startsWith('@') && !name.includes('/')) || suffix === '') return false
-  const body = suffix.replace(/^runtime:/u, '')
-  const open = body.endsWith(')') ? body.indexOf('(') : body.length
-  return !(body !== suffix && body.startsWith('file:')) && open !== -1 && !/[()]/u.test(body.slice(0, open)) && !['', 'file:'].includes(body.slice(0, open))
 }
 
 function checkKeys(lockfile) {
@@ -37,15 +26,15 @@ function checkKeys(lockfile) {
 const dependenciesOf = ({ dependencies, devDependencies, optionalDependencies }) => Object.entries({ ...dependencies, ...devDependencies, ...optionalDependencies })
 
 // pnpm 12's layout, with `direct`: by project and alias, where each direct dependency resolves, the root every
-// package in its node_modules, another its own copy of the snapshot, else the snapshot's first, else its own of
-// the package, else the package's first (walk.rs's direct_dep_location)
+// package in its node_modules, another its own copy of the snapshot, else the first copy for it, of it or serving
+// it, else its own of the package, else the package's first (walk.rs's direct_dep_location)
 export function hoistedLayout12(lockfile, { skipped, leftOut }) {
   checkKeys(lockfile)
   const { placed, skipped: left } = hoistedLayout(lockfile, { autoInstallPeers: true, skipped, leftOut, checkAlias, pnpm12: true })
   const first = new Map()
   const firstOfId = new Map()
-  for (const { key, dir } of placed.values()) {
-    if (!first.has(key)) first.set(key, dir)
+  for (const { key, dir, served } of placed.values()) {
+    for (const each of [key, ...served]) if (!first.has(each)) first.set(each, dir)
     if (!firstOfId.has(pkgId12(key))) firstOfId.set(pkgId12(key), dir)
   }
   const directOf = (own, key) => {

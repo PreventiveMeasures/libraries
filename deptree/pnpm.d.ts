@@ -6,7 +6,7 @@
  * import { buildPnpmTree, findPnpmProjects } from '@preventive/deptree/pnpm.js'
  * ```
  *
- * The hoisted linker is built for pnpm 10 and 11, and for pnpm 12 from 12.21.0 without hoistingLimits,
+ * The hoisted linker is built for pnpm 10 and 11, and for pnpm 12 from 12.23.0 without hoistingLimits,
  * externalDependencies or autoInstallPeers false. Packages come from https://registry.npmjs.org/ alone,
  * each tarball held to the lockfile's integrity. Whatever that pnpm would install otherwise, or this cannot
  * build exactly, is refused with a DeptreeError saying where.

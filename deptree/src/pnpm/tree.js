@@ -167,10 +167,10 @@ function linksOf(byDir, direct, settings, projects, major, hoisting) {
 // The import methods with which each copy of a package is its own.
 const COPYING = new Set(['copy', 'clone', 'clone-or-copy'])
 
-// The hoisted layout is built where each copy of a package is its own; pnpm 12's from 12.21.0, as it
-// changed how it hoists in 12.20.0 and 12.21.0, and with none of the settings that change it
+// The hoisted layout is built where each copy of a package is its own; pnpm 12's from 12.23.0, as it
+// replaced its hoister then, and with none of the settings that change it
 function checkHoisted(settings, host) {
-  if (host.major >= 12 && compareVersions(host.pnpm, '12.21.0') < 0) throw new DeptreeError(`pnpm ${host.pnpm}'s hoisted layout is not supported: pnpm 12's is built for from 12.21.0 on, as it changed how it hoists in 12.20.0 and 12.21.0`, 'nodeLinker')
+  if (host.major >= 12 && compareVersions(host.pnpm, '12.23.0') < 0) throw new DeptreeError(`pnpm ${host.pnpm}'s hoisted layout is not supported: pnpm 12's is built for from 12.23.0 on, as pnpm replaced its hoister in 12.23.0`, 'nodeLinker')
   if (!COPYING.has(settings.packageImportMethod)) {
     throw new DeptreeError(`${quote(settings.packageImportMethod)} is not supported with the hoisted layout, which is built only where each copy of a package is its own: with copy, clone or clone-or-copy`, 'packageImportMethod')
   }

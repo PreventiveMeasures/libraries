@@ -199,24 +199,49 @@ function peersDependOn(rootNode, nodePath, node) {
   return dependsOn
 }
 
-// Whether `node` goes to the root, in the order the checks are made, as
-// one shadowing it is recorded as it is found. One that waits for its peers
-// to go first does so whatever its hoisted dependencies say.
-function getNodeHoistInfo(rootNode, nodePath, node, usedDependencies, hoistIdents, shadowedNodes, fastLookupPossible) {
+// pnpm 12's hoisted_dependencies_still_resolve (hoist_info.rs): what was hoisted out of each node nested in
+// `top` resolves from the root as it did, but under a name every path from `top` down to the node holds
+function nestedStillResolve(top, resolves, step) {
+  const carried = new Map()
+  const pending = [[top, new Set([top.name])]]
+  while (pending.length > 0) {
+    const [node, held] = pending.pop()
+    const children = [...regularDependencies(node)]
+    step(children.length + 1)
+    const into = new Set([...held, ...children.map((child) => child.name)])
+    for (const child of children) {
+      if (child === top) continue
+      const known = carried.get(child)
+      const narrowed = known === undefined ? into : new Set([...known].filter((name) => into.has(name)))
+      if (narrowed.size === known?.size) continue
+      carried.set(child, narrowed)
+      pending.push([child, narrowed])
+    }
+  }
+  return carried.entries().every(([nested, names]) => nested.hoistedDependencies.values().every((dep) => names.has(dep.name) || resolves(dep)))
+}
+
+// Whether `node` goes to the root, in the order the checks are made, as one shadowing it is recorded as it is
+// found. One that waits for its peers to go first does so whatever its hoisted dependencies say. pnpm 12 leaves
+// the root's package under another name in place, and holds what a moving node carries to the same check
+function getNodeHoistInfo(rootNode, nodePath, node, usedDependencies, hoistIdents, shadowedNodes, { fastLookupPossible, pnpm12 }, step) {
   const no = { isHoistable: NO }
   if (node.ident === nodePath.at(-1).ident || node.dependencyKind === WORKSPACE || rootNode.peerNames.has(node.name)) return no
+  if (pnpm12 && node.ident === rootNode.ident && node.name !== rootNode.name) return no
   const usedDep = usedDependencies.get(node.name)
   if ((usedDep && usedDep.ident !== node.ident) || isShadowed(nodePath, node, shadowedNodes) || hoistIdents.get(node.name) !== node.ident) return no
   const dependsOn = peersDependOn(rootNode, nodePath, node)
   if (dependsOn === null) return no
   if (dependsOn.size > 0) return { isHoistable: DEPENDS, dependsOn }
-  const used = (dep) => usedDependencies.get(dep.name) || rootNode.dependencies.get(dep.name)
-  if (!fastLookupPossible && node.hoistedDependencies.values().some((dep) => used(dep)?.ident !== dep.ident)) return no
+  const resolves = (dep) => (usedDependencies.get(dep.name) || rootNode.dependencies.get(dep.name))?.ident === dep.ident
+  if (fastLookupPossible) return { isHoistable: YES }
+  if (!node.hoistedDependencies.values().every(resolves)) return no
+  if (pnpm12 && !rootNode.dependencies.has(node.name) && !nestedStillResolve(node, resolves, step)) return no
   return { isHoistable: YES }
 }
 
-// hoistGraph's hoistNodeDependencies, of one parent: what of its own it
-// hoists to the root, and the children it could not hoist, to go on into.
+// hoistGraph's hoistNodeDependencies, of one parent: what of its own it hoists to the root, and the children it
+// could not hoist, to go on into. pnpm 12 has a root that drops one of its own package serve that one's keys
 function hoistNodeDependencies(state, nodePath, parentNode, newNodes) {
   const { rootNode, usedDependencies, hoistIdents, parentShadowedNodes, shadowedNodes, options, step } = state
   const fullPath = [rootNode, ...nodePath, parentNode]
@@ -224,7 +249,7 @@ function hoistNodeDependencies(state, nodePath, parentNode, newNodes) {
   const hoistInfos = new Map()
   for (const subDependency of getSortedRegularDependencies(parentNode, step)) {
     step(fullPath.length + subDependency.peerNames.size + subDependency.hoistedDependencies.size)
-    const hoistInfo = getNodeHoistInfo(rootNode, fullPath, subDependency, usedDependencies, hoistIdents, shadowedNodes, options.fastLookupPossible)
+    const hoistInfo = getNodeHoistInfo(rootNode, fullPath, subDependency, usedDependencies, hoistIdents, shadowedNodes, options, step)
     hoistInfos.set(subDependency, hoistInfo)
     if (hoistInfo.isHoistable === DEPENDS) {
       for (const node of hoistInfo.dependsOn) {
@@ -249,10 +274,16 @@ function hoistNodeDependencies(state, nodePath, parentNode, newNodes) {
     } else if (rootNode.ident !== node.ident) {
       rootNode.dependencies.set(node.name, node)
       newNodes.add(node)
+    } else if (options.pnpm12 && node !== rootNode) {
+      for (const reference of node.references) rootNode.references.add(reference)
     }
   }
   return { unhoistableNodes, children: getSortedRegularDependencies(parentNode, step) }
 }
+
+// pnpm 12 hoists out of a project to the top root alone, not to another
+// project it is nested in.
+const isClosed = ({ options, rootNodePath }, node) => options.pnpm12 && rootNodePath.length > 1 && node.dependencyKind === WORKSPACE
 
 // hoistNodeDependencies from `start` down, through what it cannot hoist,
 // each parent seen while what is below it is.
@@ -267,7 +298,7 @@ function hoistFrom(state, start, aliasedRootNodePathLocators, newNodes) {
   }
   const into = (node, frame) => {
     step(frame.nextAliasedLocatorPath.length)
-    if (!frame.unhoistableNodes.has(node) || frame.nextAliasedLocatorPath.includes(getAliasedLocator(node))) return undefined
+    if (!frame.unhoistableNodes.has(node) || isClosed(state, node) || frame.nextAliasedLocatorPath.includes(getAliasedLocator(node))) return undefined
     seenNodes.add(frame.parentNode)
     const next = call([...frame.nodePath, frame.parentNode], frame.nextAliasedLocatorPath, decoupleGraphNode(frame.parentNode, node, step))
     if (next === undefined) seenNodes.delete(frame.parentNode)
@@ -290,7 +321,7 @@ export function hoistGraph(state) {
     const newNodes = nextNewNodes
     nextNewNodes = new Set()
     for (const dep of newNodes) {
-      if (dep.locator === rootNode.locator) continue
+      if (dep.locator === rootNode.locator || isClosed(state, dep)) continue
       hoistFrom(state, decoupleGraphNode(rootNode, dep, step), aliasedRootNodePathLocators, nextNewNodes)
     }
   } while (nextNewNodes.size > 0)

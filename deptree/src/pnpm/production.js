@@ -21,7 +21,7 @@ const prodEdgesOf = ({ dependencies, optionalDependencies }) => edgesOf({ ...dep
 
 // The patch hash's group is first where the key has one; a key the lockfile reader takes has its
 // parentheses balanced.
-function groupsOf(key) {
+export function groupsOf(key) {
   const groups = []
   let open = 0
   let start = 0

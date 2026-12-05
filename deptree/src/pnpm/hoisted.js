@@ -1,6 +1,6 @@
-// The hoisted linker: pnpm's tree of the lockfile, every project under the root, hoisted by @yarnpkg/nm for
-// pnpm 10 and 11 (nm-hoist.js; pnpm 11's 4.0.7 to 4.1.1 differs only with hoistingLimits, not supported) and its
-// own for pnpm 12 (real-hoist12.js), each package copied to node_modules/<alias> where it lands; `link:`s linked
+// The hoisted linker: pnpm's tree of the lockfile, every project under the root, hoisted by @yarnpkg/nm
+// (nm-hoist.js; pnpm 11's 4.0.7 to 4.1.1 differs only with hoistingLimits, not supported), as pnpm 12 ports it
+// from 12.23.0, each package copied to node_modules/<alias> where it lands; `link:`s linked
 
 import { packageKeyOf } from '@preventive/lockfile/pnpm.js'
 import { valid } from '@preventive/upstream/semver.js'
@@ -8,7 +8,7 @@ import { compareNames, relative } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { createMatcher } from '../matcher.js'
 import { REGULAR, WORKSPACE, depthFirst, hoist, reachable } from './nm-hoist.js'
-import { hoist12 } from './real-hoist12.js'
+import { groupsOf } from './production.js'
 
 // pnpm's name@version of a snapshot, by which it takes every snapshot of a package for the first. A
 // directory has no version, so all of one name are one; from pnpm 11.24 (`directories`) each is its own.
@@ -45,24 +45,129 @@ function asWritten(id, deps) {
 // which it does not hoist: `link:<root>/` and a plain path.
 export const rootLink = (ref) => ref.startsWith('link:<root>/') && ref.slice('link:<root>/'.length).split('/').every((name) => name !== '' && name !== '.' && name !== '..' && !name.includes('\\') && !name.includes(':'))
 
-// The tree hoisted, a node by alias and snapshot, each made once, its dependencies before the next, depth
-// first. pnpm 12 (`pnpm12`) takes dependencies and projects in the order of their aliases and ids, leaves a
-// project's `link:`s out, and takes a package by its pkg_id
+// pnpm 12 reads each key, the name to the first `@` past its first character, `runtime:` or nothing, then the
+// version to the first `(` of a key that ends in `)`, and fails on one it cannot
+export function readable(key) {
+  const sep = key.indexOf('@', 1)
+  const [name, suffix] = [key.slice(0, sep), key.slice(sep + 1)]
+  if (sep === -1 || name === '@' || name === '@/' || (name.startsWith('@') && !name.includes('/')) || suffix === '') return false
+  const body = suffix.replace(/^runtime:/u, '')
+  const open = body.endsWith(')') ? body.indexOf('(') : body.length
+  return !(body !== suffix && body.startsWith('file:')) && open !== -1 && !/[()]/u.test(body.slice(0, open)) && !['', 'file:'].includes(body.slice(0, open))
+}
+
+const nameOf = (key) => key.slice(0, key.indexOf('@', 1))
+
+// The providers a key's peers record, as pnpm 12's PeerBindings reads them: each group that is a key, but none
+// where one hash stands for them all, `hashed`
+function bindingsOf(key) {
+  const groups = groupsOf(key).filter((group) => !group.startsWith('patch_hash='))
+  const hashed = groups.length === 1 && /^[\da-f]{32}$/iu.test(groups[0])
+  return { hashed, providers: hashed ? [] : groups.filter(readable) }
+}
+
+// A snapshot's dependency of a name, the optional one where it has both.
+const ownKey = (pkg, name) => (Object.hasOwn(pkg.optionalDependencies, name) ? pkg.optionalDependencies[name] : pkg.dependencies[name])
+
+// base_peer_names (tree/peers.rs): the peers, by name, then the transitive ones, but a peer its own dependency
+// gives, of a package its key binds none of, unless a hash stands for what its key binds
+function peerNamesOf(key, pkg) {
+  const { hashed, providers } = bindingsOf(key)
+  const bound = new Set(providers.map((provider) => packageKeyOf(provider)))
+  const declared = Object.keys(pkg.peerDependencies).sort(compareNames)
+  const own = new Set(declared.filter((name) => !hashed && ownKey(pkg, name) !== undefined && !bound.has(packageKeyOf(ownKey(pkg, name)))))
+  return new Set([...declared, ...pkg.transitivePeerDependencies].filter((name) => !own.has(name)))
+}
+
+// full_provider_key (tree/peers.rs): a provider recorded without its own peers (dedupePeers), by the key the
+// nearest dependencies taking the peer give it, a level of them at a time, the least of a level's; else as is
+function fullKeyOf(packages, recorded, pkg, peer) {
+  const seen = new Set()
+  for (let level = [pkg]; level.length > 0;) {
+    const [bound, carriers] = [[], []]
+    for (const target of level.flatMap((snapshot) => [...Object.values(snapshot.dependencies), ...Object.values(snapshot.optionalDependencies)])) {
+      const dependency = packages[target]
+      const full = dependency === undefined ? undefined : ownKey(dependency, peer)
+      if (full !== undefined && packageKeyOf(full) === packageKeyOf(recorded) && peerNamesOf(target, dependency).has(peer)) bound.push(full)
+      else if (dependency?.transitivePeerDependencies.includes(peer) && !seen.has(target)) {
+        seen.add(target)
+        carriers.push(target)
+      }
+    }
+    if (bound.length > 0) return bound.sort(compareNames)[0]
+    level = carriers.sort(compareNames).map((target) => packages[target])
+  }
+  return recorded
+}
+
+// link_transitive_peer_providers (tree.rs), from 12.23.0: each provider its key records of a peer it has no
+// dependency of that name for, as a dependency, by the provider's full key where the record leaves it out
+function providerEdges(packages, key, pkg, names) {
+  const { providers } = bindingsOf(key)
+  const peers = providers.length === 0 ? new Set() : peerNamesOf(key, pkg)
+  const unlinked = providers.filter((provider) => peers.has(nameOf(provider)) && !names.has(nameOf(provider)))
+  return unlinked.map((provider) => [nameOf(provider), provider in packages ? provider : fullKeyOf(packages, provider, pkg, nameOf(provider))])
+}
+
+// percent_encode_path (tree.rs): encodeURIComponent's, but past ASCII.
+const percentEncodePath = (id) => [...id].map((char) => (char.codePointAt(0) < 0x80 ? encodeURIComponent(char) : char)).join('')
+
+// pnpm 12's tree from 12.23.0 (real-hoist's tree.rs): a project's dependencies, devDependencies and optional ones,
+// a snapshot's dependencies, optional ones and its peers' providers, each kind by alias, one of an earlier kind in
+// its place; a project's `link:`s left out; each node of its own key; a project in the one it is nested in
+function tree12({ importers, packages }) {
+  const spread = (...kinds) => {
+    const merged = new Map()
+    for (const deps of kinds) for (const [alias, target] of Object.entries(deps).sort(([a], [b]) => compareNames(a, b))) merged.set(alias, target)
+    return [...merged].filter(([, target]) => target in packages)
+  }
+  const childrenOf = (key) => {
+    const edges = spread(packages[key].dependencies, packages[key].optionalDependencies)
+    const providers = providerEdges(packages, key, packages[key], new Set(edges.map(([alias]) => alias)))
+    return [...edges, ...providers.filter(([, target]) => target in packages)]
+  }
+  const nodes = new Map()
+  const toTree = (edges) => {
+    const top = new Set()
+    depthFirst({ items: edges.values(), into: top }, ([alias, key], { into }) => {
+      const made = !nodes.has(`${alias}:${key}`)
+      if (made) nodes.set(`${alias}:${key}`, { name: alias, identName: nameOf(key), reference: key, identity: pkgId12(key), dependencyKind: REGULAR, dependencies: new Set(), peerNames: new Set() })
+      into.add(nodes.get(`${alias}:${key}`))
+      return made ? { items: childrenOf(key).values(), into: nodes.get(`${alias}:${key}`).dependencies } : undefined
+    })
+    return top
+  }
+  const projectNode = (id, name, reference) => {
+    const { dependencies, devDependencies, optionalDependencies } = importers[id]
+    return { name, identName: name, reference, identity: reference, peerNames: new Set(), dependencyKind: WORKSPACE, dependencies: toTree(spread(dependencies, devDependencies, optionalDependencies)) }
+  }
+  const tree = projectNode('.', '.', '')
+  const projects = new Map()
+  for (const id of Object.keys(importers).filter((each) => each !== '.' && !importers[each].made).sort(compareNames)) {
+    const enclosing = id.split('/').map((_, i, parts) => parts.slice(0, i).join('/')).findLast((prefix) => projects.has(prefix))
+    projects.set(id, projectNode(id, percentEncodePath(id), `workspace:${id}`))
+    ;(projects.get(enclosing) ?? tree).dependencies.add(projects.get(id))
+  }
+  return tree
+}
+
+// The tree hoisted, a node by alias and snapshot, each made once, its dependencies before the next, depth first;
+// pnpm 12's (`pnpm12`), tree12's. Importers made for projects pnpm has none for are not in it
 export function hoisterTree(lockfile, autoInstallPeers, { directories = false, rootLinks = false, pnpm12 = false } = {}) {
+  if (pnpm12) return tree12(lockfile)
   const nodes = new Map()
   const referenceById = new Map()
-  const entriesOf = (deps) => (pnpm12 ? Object.entries(deps).sort(([a], [b]) => compareNames(a, b)) : Object.entries(deps))
   const nodeOf = (alias, ref) => {
     if (ref.startsWith('link:')) return { name: alias, identName: alias, reference: ref, dependencyKind: rootLinks && rootLink(ref) ? WORKSPACE : REGULAR, dependencies: new Set(), peerNames: new Set() }
     const pkg = lockfile.packages[ref]
-    const id = pnpm12 ? pkgId12(ref) : packageIdOf(ref, pkg, directories)
+    const id = packageIdOf(ref, pkg, directories)
     if (!referenceById.has(id)) referenceById.set(id, ref)
     const peerNames = new Set(autoInstallPeers ? [] : [...Object.keys(pkg.peerDependencies), ...pkg.transitivePeerDependencies])
     return { name: alias, identName: pkg.name, reference: referenceById.get(id), dependencyKind: REGULAR, dependencies: new Set(), peerNames }
   }
   const toTree = (deps) => {
     const top = new Set()
-    depthFirst({ items: entriesOf(deps).values(), into: top }, ([alias, ref], { into }) => {
+    depthFirst({ items: Object.entries(deps).values(), into: top }, ([alias, ref], { into }) => {
       const key = `${alias}:${ref}`
       const made = !nodes.has(key)
       if (made) nodes.set(key, nodeOf(alias, ref))
@@ -70,18 +175,18 @@ export function hoisterTree(lockfile, autoInstallPeers, { directories = false, r
       into.add(node)
       if (!made || ref.startsWith('link:')) return undefined
       const pkg = lockfile.packages[ref]
-      return { items: entriesOf({ ...pkg.dependencies, ...pkg.optionalDependencies }).values(), into: node.dependencies }
+      return { items: Object.entries({ ...pkg.dependencies, ...pkg.optionalDependencies }).values(), into: node.dependencies }
     })
     return top
   }
   const projectNode = (id, name, reference) => {
     const { dependencies, devDependencies, optionalDependencies } = lockfile.importers[id]
-    const deps = asWritten(id, { ...dependencies, ...devDependencies, ...optionalDependencies })
-    return { name, identName: name, reference, peerNames: new Set(), dependencyKind: WORKSPACE, dependencies: toTree(pnpm12 ? Object.fromEntries(Object.entries(deps).filter(([, ref]) => !ref.startsWith('link:'))) : deps) }
+    return { name, identName: name, reference, peerNames: new Set(), dependencyKind: WORKSPACE, dependencies: toTree(asWritten(id, { ...dependencies, ...devDependencies, ...optionalDependencies })) }
   }
   const tree = projectNode('.', '.', '')
-  const ids = Object.keys(lockfile.importers).filter((id) => id !== '.' && !lockfile.importers[id].made)
-  for (const id of pnpm12 ? ids.sort(compareNames) : ids) tree.dependencies.add(projectNode(id, encodeURIComponent(id), `workspace:${id}`))
+  for (const [id, importer] of Object.entries(lockfile.importers)) {
+    if (id !== '.' && !importer.made) tree.dependencies.add(projectNode(id, encodeURIComponent(id), `workspace:${id}`))
+  }
   return tree
 }
 
@@ -95,17 +200,32 @@ export function checkNoPackageLinks(lockfile) {
   }
 }
 
-// The tree as hoisted, of nodes with a name, an identName, references and
-// dependencies; with `directories` from pnpm 11.24, `rootLinks` from
-// 11.28.1, and `pnpm12`'s hoister for pnpm 12.
-export function hoistedTree(lockfile, autoInstallPeers, bounds, options = {}) {
-  checkNoPackageLinks(lockfile)
-  return (options.pnpm12 ? hoist12 : hoist)(hoisterTree(lockfile, autoInstallPeers, options), bounds)
+// lift_nested_projects (lib.rs): each project nested in another moved to
+// the root, where the walk looks for it, the last project's first.
+function liftProjects(tree) {
+  const projectsIn = (node) => [...node.dependencies].filter((dep) => dep.references.values().some((reference) => reference.startsWith('workspace:')))
+  const pending = projectsIn(tree)
+  for (let project = pending.pop(); project !== undefined; project = pending.pop()) {
+    const nested = projectsIn(project)
+    for (const dep of nested) project.dependencies.delete(dep)
+    for (const dep of nested) tree.dependencies.add(dep)
+    pending.push(...nested)
+  }
+  return tree
 }
 
-// Each copy pnpm makes, a parent before what lands in its node_modules; the projects' `link:`s and node_modules;
-// and what is left out, `skipped` (hoisted all the same) and what `leftOut` takes. pnpm 10 and 11 walk the root's
-// packages first, 12 each project where the root has it; importers made for projects pnpm has none for are not
+// The tree as hoisted, of nodes with a name, an identName, references and
+// dependencies; with `directories` from pnpm 11.24, `rootLinks` from
+// 11.28.1, and `pnpm12` as pnpm 12 from 12.23.0.
+export function hoistedTree(lockfile, autoInstallPeers, bounds, options = {}) {
+  checkNoPackageLinks(lockfile)
+  const tree = hoist(hoisterTree(lockfile, autoInstallPeers, options), { ...bounds, pnpm12: options.pnpm12 })
+  return options.pnpm12 ? liftProjects(tree) : tree
+}
+
+// Each copy pnpm makes, a parent before what lands in its node_modules, with the other keys of its package it is
+// for (`served`, pnpm 12's); the projects' `link:`s and node_modules; what is left out, `skipped` (hoisted all the
+// same) and what `leftOut` takes. pnpm 10 and 11 walk the root's packages first, 12 a project where the root has it
 export function hoistedLayout(lockfile, { autoInstallPeers, skipped, leftOut = () => false, checkAlias, ...options }, bounds) {
   const tree = hoistedTree(lockfile, autoInstallPeers, bounds, options)
   const projectOf = (dep) => (dep.references.values().next().value.startsWith('workspace:') ? dep.references.values().next().value.slice('workspace:'.length) : undefined)
@@ -114,7 +234,7 @@ export function hoistedLayout(lockfile, { autoInstallPeers, skipped, leftOut = (
   const left = new Set(skipped)
   const projects = ['node_modules']
   depthFirst({ modules: 'node_modules', top: true, items: top.values() }, (dep, frame) => {
-    const [key] = dep.references
+    const [key, ...served] = dep.references
     if (key.startsWith('workspace:')) {
       if (!frame.top) return undefined
       projects.push(modulesOf(projectOf(dep)))
@@ -128,7 +248,7 @@ export function hoistedLayout(lockfile, { autoInstallPeers, skipped, leftOut = (
     }
     checkAlias?.(dep.name, frame.modules)
     const dir = `${frame.modules}/${dep.name}`
-    placed.set(dir, { key, pkg, name: pkg.name, dir, modules: frame.modules, alias: dep.name })
+    placed.set(dir, { key, pkg, name: pkg.name, dir, modules: frame.modules, alias: dep.name, served })
     return { modules: `${dir}/node_modules`, items: dep.dependencies.values() }
   })
   return { placed, links: projectLinks(lockfile), projects, skipped: left }

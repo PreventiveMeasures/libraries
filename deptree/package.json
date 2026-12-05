@@ -120,7 +120,6 @@
     "src/pnpm/production.js",
     "src/pnpm/projects.js",
     "src/pnpm/readers.js",
-    "src/pnpm/real-hoist12.js",
     "src/pnpm/settings.js",
     "src/pnpm/tree.js",
     "src/pnpm/uptodate.js",
