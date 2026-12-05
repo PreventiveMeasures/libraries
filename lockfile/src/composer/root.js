@@ -4,7 +4,6 @@
 import { LockfileError, at, quote } from '../error.js'
 import { refuse, string } from '../shape.js'
 import { decodeJson, encodeJson } from './json.js'
-import { md5 } from './md5.js'
 import { LINKS, checkName, isPlatform, plain, readVersion } from './package.js'
 import { compareKeys, lower } from './php.js'
 import { checkSchema } from './schema.js'
@@ -12,10 +11,10 @@ import { normalize, parseConstraints } from './semver.js'
 
 export const WHERE = 'composerJson'
 
-// Locker::getContentHash: of these keys, and config.platform.
+// Locker::getContentHash: the md5 of these keys, and config.platform.
 const RELEVANT = ['name', 'version', 'require', 'require-dev', 'conflict', 'replace', 'provide', 'minimum-stability', 'prefer-stable', 'repositories', 'extra']
 
-function contentHash(config) {
+function contentHash(config, md5) {
   const relevant = new Map(RELEVANT.filter((key) => config.has(key)).map((key) => [key, config.get(key)]))
   const settings = config.get('config')
   const platform = settings instanceof Map ? settings.get('platform') : undefined
@@ -65,9 +64,9 @@ function decode(text) {
   return config
 }
 
-export const contentHashOf = (text) => contentHash(decode(text))
+export const contentHashOf = (text, md5) => contentHash(decode(text), md5)
 
-export function readComposerJson(text) {
+export function readComposerJson(text, md5) {
   const config = decode(text)
   checkSchema(config, WHERE)
   const name = config.has('name') ? checkRootName(config.get('name'), at(WHERE, 'name')) : '__root__'
@@ -75,5 +74,5 @@ export function readComposerJson(text) {
   const version = pretty === undefined ? undefined : { pretty, normalized: readVersion(pretty, at(WHERE, 'version')) }
   const links = Object.create(null)
   for (const [field, key] of Object.entries(LINKS)) links[field] = readLinks(config, key, name, version)
-  return { contentHash: contentHash(config), name, version: version?.normalized, links }
+  return { contentHash: contentHash(config, md5), name, version: version?.normalized, links }
 }

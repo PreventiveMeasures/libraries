@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { describe, it } from 'node:test'
 import { LockfileError, parseComposerLock } from '../../composer.js'
 
@@ -106,7 +107,10 @@ function replace(...edits) {
   return text
 }
 
-const refuses = (text, message, where, options) => assert.throws(() => parseComposerLock(text, options), (error) => {
+// The md5 a caller in Node passes, which composerJson needs.
+const md5 = (text) => createHash('md5').update(text).digest('hex')
+
+const refuses = (text, message, where, options) => assert.throws(() => parseComposerLock(text, options === undefined ? undefined : { md5, ...options }), (error) => {
   assert.ok(error instanceof LockfileError, error.stack)
   assert.equal(error.message, where === undefined ? message : `${where}: ${message}`)
   assert.equal(error.where, where)
@@ -159,15 +163,17 @@ describe('the text, as Composer writes it', () => {
   })
 
   it('refuses what json_encode does not write', () => {
-    refuses(encode(BASE).slice(0, -1), 'expected a line end, as Composer writes it, found the end of the file at line 113')
-    refuses(`${encode(BASE)}\n`, 'expected the end of the file after the last "}", found an LF line end at line 114')
-    refuses(replace(['\n    "content-hash"', '\r\n    "content-hash"']), 'expected a line end and "    " of indentation, as Composer writes it, found a CRLF line end at line 6')
-    refuses(replace(['"name": "a/app",', '"name": "a/app",\n            "name": "a/app",']), '"name" is a key at line 10 too at line 11')
-    refuses(replace(['"name": "a/app"', '"name": "a\\/app"']), '"\\"a\\\\/app\\"" is not written as Composer writes it, "\\"a/app\\"" at line 10')
-    refuses(replace(['"b/lib": 20', '"b/lib": 20.0']), '20.0 is not written as Composer writes it, 20 at line 103')
-    refuses(replace(['"relative": true', '"relative": {}']), 'an empty object, which Composer writes as "[]" at line 65')
-    refuses(replace(['"relative": true', '"0": true']), 'an object of the keys 0 to 0, which Composer writes as a list at line 64')
-    refuses(replace(['"version": "1.0.0"', '"version":  "1.0.0"']), 'expected a value, found " \\"1.0.0\\"," at line 11')
+    // The first line that differs from what Composer writes back.
+    const differs = (expected, found, line) => `expected ${JSON.stringify(expected)}, as Composer writes it, found ${JSON.stringify(found)} at line ${line}`
+    refuses(encode(BASE).slice(0, -1), 'expected a line end after the last "}" at line 113')
+    refuses(`${encode(BASE)}\n`, 'expected the end of the file, as Composer writes it, found "" at line 115')
+    refuses(replace(['\n    "content-hash"', '\r\n    "content-hash"']), differs('    ],', '    ],\r', 6))
+    refuses(replace(['"name": "a/app",', '"name": "a/app",\n            "name": "a/app",']), differs('            "version": "1.0.0",', '            "name": "a/app",', 11))
+    refuses(replace(['"name": "a/app"', '"name": "a\\/app"']), differs('            "name": "a/app",', '            "name": "a\\/app",', 10))
+    refuses(replace(['"b/lib": 20', '"b/lib": 20.0']), differs('        "b/lib": 20,', '        "b/lib": 20.0,', 103))
+    refuses(replace(['"relative": true', '"relative": {}']), differs('                "relative": []', '                "relative": {}', 65))
+    refuses(replace(['"relative": true', '"0": true']), differs('            "transport-options": [', '            "transport-options": {', 64))
+    refuses(replace(['"version": "1.0.0"', '"version":  "1.0.0"']), differs('            "version": "1.0.0",', '            "version":  "1.0.0",', 11))
     refuses(`\uFEFF${encode(BASE)}`, 'expected "{" alone on the first line and an indented key on the next, as Composer writes the file at line 1')
     refuses(replace(['    "content-hash": "0123456789abcdef0123456789abcdef",\n', '<<<<<<< HEAD\n    "content-hash": "0123456789abcdef0123456789abcdef",\n=======\n    "content-hash": "fedcba9876543210fedcba9876543210",\n>>>>>>> other\n']), 'a merge conflict at line 7, which Composer reads as a lockfile of no content-hash where its sides differ in that alone')
   })
@@ -327,7 +333,7 @@ describe('a package', () => {
     const { extra } = parseComposerLock(text).packages['a/app']
     assert.deepEqual([extra.id, extra.least, extra.small], [9007199254740993n, -9223372036854775808n, 7])
     // Past 64 bits, PHP reads a double, and writes it back so.
-    assert.throws(() => parseComposerLock(text.replace('9007199254740993', '9223372036854775808')), /9223372036854775808 is not written as Composer writes it, 9\.223372036854776e\+18 at line/u)
+    assert.throws(() => parseComposerLock(text.replace('9007199254740993', '9223372036854775808')), /expected ".*9\.223372036854776e\+18,", as Composer writes it, found ".*9223372036854775808," at line/u)
   })
 
   it('what ArrayLoader changes, or drops, refused', () => {
@@ -425,7 +431,7 @@ describe('the packages together', () => {
 
 describe('with composer.json', () => {
   const JSON_ = JSON.stringify({ name: 'fixture/root', require: { 'a/app': '^1.0', 'b/lib': 'dev-main as 2.0.1' }, 'require-dev': { 'd/tool': '^1.5@beta' } })
-  const with_ = (text, json = JSON_) => parseComposerLock(text, { composerJson: json })
+  const with_ = (text, json = JSON_) => parseComposerLock(text, { composerJson: json, md5 })
   const root = (change) => {
     const json = JSON.parse(JSON_)
     change(json)
@@ -437,6 +443,11 @@ describe('with composer.json', () => {
     // Locker::getContentHash of JSON_: md5 of its name, require and
     // require-dev, sorted, as json_encode writes them with no flags.
     assert.equal(with_(edit((doc) => (doc['content-hash'] = '4ab43a9484f1f1184ffcc5527d7b0031'))).fresh, true)
+  })
+
+  it('needs md5 from the caller, as this package has none', () => {
+    assert.throws(() => parseComposerLock(encode(BASE), { composerJson: JSON_ }), { name: 'TypeError', message: "composerJson needs md5: pass a function that returns a string's md5 in hex" })
+    assert.throws(() => parseComposerLock(encode(BASE), { composerJson: JSON_, md5: 'md5' }), { name: 'TypeError', message: 'md5: expected a function' })
   })
 
   it('holds the lockfile to what the root requires', () => {
@@ -461,12 +472,12 @@ describe('with composer.json', () => {
   })
 
   it('refuses a composer.json Composer does not load', () => {
-    refuses(encode(BASE), 'not JSON as PHP reads it: expected "," or "}", found the end of the file at line 1', 'composerJson', { composerJson: '{"name": "x/y"' })
+    refuses(encode(BASE), "not JSON as PHP reads it: Expected ',' or '}' after property value in JSON at position 14 (line 1 column 15)", 'composerJson', { composerJson: '{"name": "x/y"' })
     refuses(encode(BASE), 'a number past what a double holds, which Composer refuses of the file', 'composerJson.extra.n[1]', { composerJson: '{"extra": {"n": [1, -1e400]}}' })
     // As deep as json_decode reads at its depth of 512, the top one of it.
     const nested = (depth) => `{"extra": ${'['.repeat(depth - 1)}1${']'.repeat(depth - 1)}}`
     with_(encode(BASE), nested(511))
-    refuses(encode(BASE), 'not JSON as PHP reads it: nested more than 511 deep at line 1', 'composerJson', { composerJson: nested(512) })
+    refuses(encode(BASE), 'not JSON as PHP reads it: nested more than 511 deep', 'composerJson', { composerJson: nested(512) })
     with_(encode(BASE), '{"description": 1e400, "description": "x"}')
     refuses(encode(BASE), '"Fixture/Root" has capitals, which Composer refuses in composer.json', 'composerJson.name', { composerJson: root((json) => (json.name = 'Fixture/Root')) })
     refuses(encode(BASE), 'the root itself, which Composer refuses', 'composerJson.require["fixture/root"]', { composerJson: root((json) => (json.require['fixture/root'] = '*')) })
@@ -493,7 +504,7 @@ describe('with composer.json', () => {
   })
 
   it('holds what is hashed of composer.json to Composer 2.10\'s schema', () => {
-    const json = (value) => ({ composerJson: JSON.stringify(value) })
+    const json = (value) => ({ composerJson: JSON.stringify(value), md5 })
     const repository = (value) => json({ repositories: [value] })
     refuses(encode(BASE), '"master" is not as Composer\'s schema has it', 'composerJson.version', json({ version: 'master' }))
     refuses(encode(BASE), 'expected one of "dev", "alpha", "beta", "rc", "RC", "stable", found the string "Stable"', 'composerJson["minimum-stability"]', json({ 'minimum-stability': 'Stable' }))
@@ -508,7 +519,7 @@ describe('with composer.json', () => {
     refuses(encode(BASE), 'a name, where the key names a repository, which Composer\'s schema refuses', 'composerJson.repositories.x.name', json({ repositories: { x: { type: 'path', url: 'x', name: 'x' } } }))
     const lock = parseComposerLock(encode(BASE), json({ version: 'dev-x as 1.0', extra: [], config: { platform: { php: false } }, repositories: [{ 'packagist.org': false }, { type: 'path', url: 'x', name: 'x', options: { symlink: null } }, { type: 'package', package: [] }] }))
     assert.equal(lock.fresh, false)
-    assert.throws(() => parseComposerLock(encode(BASE), { composerJson: {} }), TypeError)
+    assert.throws(() => parseComposerLock(encode(BASE), { composerJson: {}, md5 }), TypeError)
     assert.throws(() => parseComposerLock(encode(BASE), { composer: '{}' }), TypeError)
   })
 })

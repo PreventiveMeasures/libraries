@@ -1,7 +1,7 @@
 import { LockfileError, at, quote } from '../error.js'
 import { boolean, checkOptions, isMapping, kind, mapping, record, refuse, sequence, string } from '../shape.js'
-import { isEmptyObject, readJson } from './json.js'
-import { entriesOf, isPlatform, ordered, plain, readConstraint, readPackage, readVersion, sortedKeys } from './package.js'
+import { readJson } from './json.js'
+import { isPlatform, ordered, plain, readConstraint, readPackage, readVersion, sortedKeys } from './package.js'
 import { compareBytes, lower } from './php.js'
 import { STABILITIES, resolve } from './pool.js'
 import { readComposerJson } from './root.js'
@@ -25,6 +25,8 @@ const PLUGIN_APIS = ['2.0.0', '2.1.0', '2.2.0', '2.3.0', '2.6.0', '2.9.0']
 // The three Composer 2.8 and later write as `{}` where empty, and as `[]`
 // before; and sort the stability flags of.
 const EMPTIES = ['stability-flags', 'platform', 'platform-dev']
+
+const isEmptyObject = (value) => isMapping(value) && Object.keys(value).length === 0
 
 function readPluginApi(value) {
   const where = 'plugin-api-version'
@@ -77,7 +79,7 @@ function readStabilityFlags(value, sorted) {
     const stability = names.find(([, each]) => each === number)
     if (stability === undefined) throw refuse(`one of ${Object.values(STABILITIES).join(', ')}`, number, here)
     return stability[0]
-  }, entriesOf)
+  })
 }
 
 // Locker parses these as of a root at 1.0.0.
@@ -85,7 +87,7 @@ const readPlatform = (value, where) => mapping(map(value, where), where, (constr
   if (!isPlatform(name) || lower(name) !== name) throw new LockfileError(`${quote(name)} is not a platform package's name in lowercase, as Composer writes one`, here)
   readConstraint(constraint, here, '1.0.0')
   return constraint
-}, entriesOf)
+})
 
 // config.platform, as PlatformRepository takes it.
 function readOverrides(value) {
@@ -104,7 +106,7 @@ function readOverrides(value) {
     if (version !== false && (typeof version !== 'string' || normalize(plain(version, here)) === undefined)) throw refuse('a version, or false', version, here)
     if (lowered === 'php' && version === false) throw new LockfileError('false, which Composer refuses of php, as it cannot be missing', here)
     return version
-  }, entriesOf)
+  })
 }
 
 function readList(doc, key) {
@@ -148,8 +150,10 @@ function readAliases(value, byName) {
 
 export function parseComposerLock(text, options = {}) {
   if (typeof text !== 'string') throw new TypeError('expected a string')
-  const { composerJson } = checkOptions(options, ['composerJson'])
-  const root = composerJson === undefined ? undefined : readComposerJson(composerJson)
+  const { composerJson, md5 } = checkOptions(options, ['composerJson', 'md5'])
+  if (md5 !== undefined && typeof md5 !== 'function') throw new TypeError('md5: expected a function')
+  if (composerJson !== undefined && md5 === undefined) throw new TypeError("composerJson needs md5: pass a function that returns a string's md5 in hex")
+  const root = composerJson === undefined ? undefined : readComposerJson(composerJson, md5)
   const doc = readJson(text)
   const { contentHash, pluginApiVersion, minimumStability } = readTop(doc)
   const sorted = checkEmpties(doc, pluginApiVersion)

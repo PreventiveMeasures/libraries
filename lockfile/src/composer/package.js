@@ -4,19 +4,15 @@
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkRefName, checkRelative, checkRemote, isCommit, isHexSha1, isHttpUrlAnyCase } from '../names.js'
-import { boolean, checkerOf, field, isMapping, mapping, record, refuse, sequence, string } from '../shape.js'
-import { keysOf } from './json.js'
+import { boolean, checkerOf, entries, field, isMapping, mapping, record, refuse, sequence, string } from '../shape.js'
 import { compareKeys, compareStrings, empty, lower, trim } from './php.js'
 import { normalize, parseConstraints, parseStability } from './semver.js'
-
-// An empty mapping is not read here: json.js refuses `{}` below the top.
-export const entriesOf = (value, where) => keysOf(value).map((key) => [key, value[key], at(where, key)])
 
 export function ordered(value, where, fields, refused = {}) {
   record(value, where)
   const step = (key) => (where === undefined ? key : at(where, key))
   let last = -1
-  for (const key of keysOf(value)) {
+  for (const key of Object.keys(value)) {
     if (Object.hasOwn(refused, key)) throw new LockfileError(refused[key], step(key))
     const place = fields.indexOf(key)
     if (place === -1) throw new LockfileError(`unsupported field ${quote(key)}`, where)
@@ -52,7 +48,7 @@ const list = (value, where) => {
 const strings = (value, where, check = string) => list(value, where).map((item, index) => check(item, `${where}[${index}]`))
 
 export function sortedKeys(value, where, by = 'Composer sorts the keys in') {
-  const keys = keysOf(value)
+  const keys = Object.keys(value)
   for (let i = 1; i < keys.length; i++) {
     if (compareKeys(keys[i - 1], keys[i]) > 0) throw new LockfileError(`out of the order ${by}, after ${quote(keys[i - 1])}`, at(where, keys[i]))
   }
@@ -105,7 +101,7 @@ export const isPlatform = (name) => PLATFORM.test(lower(name))
 function readLinks(value, where, version) {
   const written = Object.create(null)
   sortedKeys(record(value, where), where)
-  const links = entriesOf(value, where).map(([target, pretty, here]) => {
+  const links = entries(value, where).map(([target, pretty, here]) => {
     if (!TARGET.test(target)) throw new LockfileError(`${quote(target)} is not a package name in lowercase, as Composer writes a link's`, here)
     const constraint = readConstraint(pretty, here, version)
     written[target] = pretty
@@ -257,13 +253,13 @@ function readSuggest(value, where) {
   return mapping(value, where, (reason, here) => {
     if (trim(string(reason, here)) === 'self.version') throw new LockfileError('"self.version", which Composer writes as the package\'s version', here)
     return reason
-  }, entriesOf)
+  })
 }
 
 const readScripts = (value, where) => mapping(record(value, where), where, (listeners, here) => {
   if (!Array.isArray(listeners)) throw refuse('a sequence, as Composer writes even one listener', listeners, here)
   return listeners.map((item, index) => string(item, `${here}[${index}]`))
-}, entriesOf)
+})
 
 function readKeywords(value, where) {
   const keywords = strings(value, where)

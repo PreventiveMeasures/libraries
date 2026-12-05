@@ -2,7 +2,6 @@
 // loads, with every package fixed and the platform aside.
 
 import { LockfileError, at, quote } from '../error.js'
-import { keysOf } from './json.js'
 import { LINKS, isPlatform } from './package.js'
 import { lower } from './php.js'
 import { WHERE } from './root.js'
@@ -29,7 +28,7 @@ function branchAlias(pkg, where) {
   if (!version.startsWith('dev-') && !version.endsWith('-dev')) return undefined
   const aliases = pkg.extra?.['branch-alias']
   if (typeof aliases === 'object' && aliases !== null) {
-    for (const source of keysOf(aliases)) {
+    for (const source of Object.keys(aliases)) {
       const target = aliases[source]
       if (typeof target !== 'string') throw new LockfileError('expected a string, as Composer reads a branch alias of a dev version', at(at(at(where, 'extra'), 'branch-alias'), source))
       if (!target.endsWith('-dev')) continue

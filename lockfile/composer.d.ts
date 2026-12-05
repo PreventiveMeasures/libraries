@@ -5,8 +5,8 @@
  * import { LockfileError, parseComposerLock } from '@preventive/lockfile/composer.js'
  * ```
  *
- * Every Record has a null prototype, and is in the file's order but for a key that reads as an integer,
- * which JavaScript puts first.
+ * Every Record has a null prototype, and is in the file's order: a lockfile with a key that reads as an
+ * integer anywhere but where JavaScript puts it, first and in ascending order, is refused.
  *
  * @module @preventive/lockfile/composer.js
  */
@@ -19,6 +19,12 @@ export interface ComposerOptions {
    * `composerJson`.
    */
   composerJson?: string;
+  /**
+   * A string's md5, in lowercase hex, by which the content-hash of `composerJson` is taken, and which
+   * `composerJson` needs: this package has no md5 of its own. In Node, of node:crypto,
+   * `(text) => createHash('md5').update(text).digest('hex')`.
+   */
+  md5?: (text: string) => string;
 }
 
 export type Stability = 'stable' | 'RC' | 'beta' | 'alpha' | 'dev';
