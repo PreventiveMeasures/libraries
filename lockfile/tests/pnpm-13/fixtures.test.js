@@ -21,9 +21,9 @@ const plain = (value) => structuredClone(value)
 
 describe('a lockfile of 13.0 reads to what pnpm reads it as', () => {
   for (const [name, { lockfile, read }] of Object.entries(FIXTURES)) {
-    it(name, () => {
-      const ours = plain(parsePnpmLockfile(lockfile).lockfile)
-      const theirs = plain(parsePnpmLockfile(read, { current: true }).lockfile)
+    it(name, async () => {
+      const ours = plain((await parsePnpmLockfile(lockfile)).lockfile)
+      const theirs = plain((await parsePnpmLockfile(read, { current: true })).lockfile)
       assert.equal(ours.lockfileVersion, '13.0')
       // A lockfile of 13.0 keeps no deprecation, which pnpm read anew where
       // it resolved before.
@@ -33,9 +33,9 @@ describe('a lockfile of 13.0 reads to what pnpm reads it as', () => {
   }
 })
 
-describe('the workspace of the v9 fixtures, as pnpm 12 writes it in 13.0', () => {
-  const lock = parsePnpmLockfile(lockfileOf('pnpm-13')).lockfile
-  const v9 = parsePnpmLockfile(readFileSync(new URL('../fixtures/pnpm-12.yaml', import.meta.url), 'utf8')).lockfile
+describe('the workspace of the v9 fixtures, as pnpm 12 writes it in 13.0', async () => {
+  const lock = (await parsePnpmLockfile(lockfileOf('pnpm-13'))).lockfile
+  const v9 = (await parsePnpmLockfile(readFileSync(new URL('../fixtures/pnpm-12.yaml', import.meta.url), 'utf8'))).lockfile
 
   it('asks for the same, of the same importers', () => {
     assert.deepEqual(Object.keys(lock.importers), Object.keys(v9.importers))
@@ -56,15 +56,15 @@ describe('the workspace of the v9 fixtures, as pnpm 12 writes it in 13.0', () =>
     assert.equal(v9.packages['local-dir@file:local-dir'].specifiers, undefined)
   })
 
-  it('leads with the env document in v9, where there is one', () => {
-    const { env, lockfile } = parsePnpmLockfile(lockfileOf('pnpm-13-env'))
+  it('leads with the env document in v9, where there is one', async () => {
+    const { env, lockfile } = await parsePnpmLockfile(lockfileOf('pnpm-13-env'))
     assert.equal(env.lockfileVersion, '9.0')
     assert.deepEqual(Object.keys(env.importers['.'].packageManagerDependencies), ['pnpm'])
     assert.equal(lockfile.lockfileVersion, '13.0')
   })
 
-  it('the small project, with its checksums, ignored optional dependencies and publish times', () => {
-    const hooks = parsePnpmLockfile(lockfileOf('pnpm-13-hooks')).lockfile
+  it('the small project, with its checksums, ignored optional dependencies and publish times', async () => {
+    const hooks = (await parsePnpmLockfile(lockfileOf('pnpm-13-hooks'))).lockfile
     assert.match(hooks.packageExtensionsChecksum, /^sha256-/u)
     assert.match(hooks.pnpmfileChecksum, /^sha256-/u)
     assert.deepEqual(plain(hooks.ignoredOptionalDependencies), ['fsevents', '@esbuild/*'])
@@ -74,9 +74,9 @@ describe('the workspace of the v9 fixtures, as pnpm 12 writes it in 13.0', () =>
 })
 
 describe('directories with parentheses in their paths, as pnpm 12.25.1 writes them in 13.0 and v9', () => {
-  it('read to the same keys and graph, those whose paths end in `(` or `)` keyed with a `/` after them', () => {
-    const v13 = plain(parsePnpmLockfile(lockfileOf('pnpm-13-parentheses')).lockfile)
-    const v9 = plain(parsePnpmLockfile(readFileSync(new URL('../fixtures/pnpm-12-parentheses.yaml', import.meta.url), 'utf8')).lockfile)
+  it('read to the same keys and graph, those whose paths end in `(` or `)` keyed with a `/` after them', async () => {
+    const v13 = plain((await parsePnpmLockfile(lockfileOf('pnpm-13-parentheses'))).lockfile)
+    const v9 = plain((await parsePnpmLockfile(readFileSync(new URL('../fixtures/pnpm-12-parentheses.yaml', import.meta.url), 'utf8'))).lockfile)
     assert.deepEqual(v13.importers, v9.importers)
     for (const pkg of Object.values(v13.packages)) pkg.specifiers = undefined
     assert.deepEqual(v13.packages, v9.packages)

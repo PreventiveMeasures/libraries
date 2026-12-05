@@ -255,7 +255,7 @@ export async function buildPnpmTree(options) {
   // Refused before anything is fetched; mount checks again.
   if (into !== undefined) checkNoModules(into, folded)
   const inputs = inputsOf(options)
-  const { lockfile, env } = readLockfile(inputs.lockfile)
+  const { lockfile, env } = await readLockfile(inputs.lockfile)
   if (!('.' in lockfile.importers)) throw new DeptreeError('expected the root project, whose package.json holds settings', 'importers')
   // Before the project is read for any importer: none leads out of it.
   checkLockfile(lockfile, folded)

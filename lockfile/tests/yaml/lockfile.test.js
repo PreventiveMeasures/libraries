@@ -117,8 +117,8 @@ describe('the older formats', () => {
 
 // What the YAML parser refuses, parsePnpmLockfile hands on as it is.
 describe('a refusal, through parsePnpmLockfile', () => {
-  it('quotes the line with its bidi control escaped', () => {
+  it('quotes the line with its bidi control escaped', async () => {
     const message = 'expected a mapping key, found "\\u202eabc" at line 2'
-    assert.throws(() => parsePnpmLockfile("lockfileVersion: '9.0'\n\u202Eabc\n"), { name: 'YamlError', message, line: 1 })
+    await assert.rejects(parsePnpmLockfile("lockfileVersion: '9.0'\n\u202Eabc\n"), { name: 'YamlError', message, line: 1 })
   })
 })

@@ -166,7 +166,7 @@ function v9Importer({ project, kinds, byAlias }, versions) {
 }
 
 // A dependency listed under two kinds is left for the v9 reader to refuse.
-export function fromNext(doc) {
+export async function fromNext(doc) {
   const version = record(doc, undefined).lockfileVersion
   if (version !== '13.0') throw new LockfileError(`unsupported version: expected "13.0", found ${kindOf(version)}, as pnpm writes a lockfile in JSON of 13.0 alone`, 'lockfileVersion')
   record(doc, undefined, FIELDS)
@@ -177,7 +177,7 @@ export function fromNext(doc) {
   const patches = new Map(Object.entries(record(orEmpty(settings.patchedDependencies), 'settings.patchedDependencies')))
   const packages = new Map(Object.entries(record(orEmpty(doc.packages), 'packages')).map(([key, entry]) => [key, readEntry(key, entry, at('packages', key))]))
   const projects = readProjects(doc.projects, 'projects', { catalogs, injected: injectedPaths(packages.keys()) })
-  const restored = restoreSections(packages, projects, settings, patches)
+  const restored = await restoreSections(packages, projects, settings, patches)
   const snapshots = Object.create(null)
   for (const [key, entry] of restored.snapshots.toSorted(([a], [b]) => compareCodePoints(a, b))) {
     if (key in snapshots) throw new LockfileError(`two snapshots of a package are both read as ${quote(key)}`, at('packages', packageKeyOf(key)))

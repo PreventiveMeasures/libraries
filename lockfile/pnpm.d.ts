@@ -176,10 +176,13 @@ export interface PnpmLockfileFile {
  * as pnpm 12.23 and later read it. Only the format's latest variant is read; an earlier one, which records
  * no resolution settings, is refused. Its importers keep `injected` alone of their dependenciesMeta.
  *
+ * Asynchronous, as a peer suffix too long to write in a key of 13.0 is hashed with WebCrypto.
+ *
  * @throws YamlError for YAML or JSON pnpm would not write; LockfileError for what this reader does not know,
- *   or a lockfile that contradicts itself; TypeError for anything but a string, or bad options
+ *   or a lockfile that contradicts itself; TypeError for anything but a string, or bad options (all as
+ *   rejections)
  */
-export function parsePnpmLockfile(text: string, options?: PnpmOptions): PnpmLockfileFile;
+export function parsePnpmLockfile(text: string, options?: PnpmOptions): Promise<PnpmLockfileFile>;
 
 /**
  * The key in `packages` of a snapshot key, its patch hash and peers dropped

@@ -28,8 +28,8 @@ const plain = (value) => structuredClone(value)
 // whose keys differ.
 const byName = (lock, name, version) => Object.values(lock.packages).filter((pkg) => pkg.name === name && pkg.version === version)
 
-describe('every version reads to the same workspace', () => {
-  const files = Object.fromEntries(VERSIONS.map((name) => [name, read(name)]))
+describe('every version reads to the same workspace', async () => {
+  const files = Object.fromEntries(await Promise.all(VERSIONS.map(async (name) => [name, await read(name)])))
   const locks = Object.fromEntries(VERSIONS.map((name) => [name, files[name].lockfile]))
 
   it('the same packages, by name and version', () => {
@@ -74,8 +74,8 @@ describe('every version reads to the same workspace', () => {
   })
 })
 
-describe('a pnpm 10 lockfile, spot-checked', () => {
-  const lock = read('pnpm-10').lockfile
+describe('a pnpm 10 lockfile, spot-checked', async () => {
+  const lock = (await read('pnpm-10')).lockfile
   const root = lock.importers['.']
 
   it('records have no prototype', () => {
@@ -218,9 +218,9 @@ describe('a pnpm 10 lockfile, spot-checked', () => {
 })
 
 describe('the pnpm 11 and 12 spellings', () => {
-  it('a git dependency over https', () => {
+  it('a git dependency over https', async () => {
     for (const name of ['pnpm-11', 'pnpm-12']) {
-      const lock = read(name).lockfile
+      const lock = (await read(name)).lockfile
       const key = lock.importers['.'].dependencies.isarray
       assert.equal(key, 'isarray@git+https://github.com/juliangruber/isarray.git#63ea4ca0a0d6b0574d6a470ebd26880c3026db4a', name)
       assert.equal(lock.packages[key].resolution.repo, 'https://github.com/juliangruber/isarray.git', name)
@@ -229,18 +229,18 @@ describe('the pnpm 11 and 12 spellings', () => {
 })
 
 describe('the env document', () => {
-  it('pnpm 11 locks config dependencies in it', () => {
-    const { env } = read('pnpm-11-config')
+  it('pnpm 11 locks config dependencies in it', async () => {
+    const { env } = await read('pnpm-11-config')
     assert.deepEqual(plain(env.importers), {
       '.': { specifiers: { 'is-number': '7.0.0' }, configDependencies: { 'is-number': 'is-number@7.0.0' }, packageManagerDependencies: {} },
     })
     assert.deepEqual(Object.keys(env.packages), ['is-number@7.0.0'])
-    const [project] = byName(read('pnpm-11').lockfile, 'is-number', '7.0.0')
+    const [project] = byName((await read('pnpm-11')).lockfile, 'is-number', '7.0.0')
     assert.equal(env.packages['is-number@7.0.0'].resolution.integrity, project.resolution.integrity)
   })
 
-  it('pnpm 12 locks the package manager a project pins in it too', () => {
-    const { env } = read('pnpm-12-env')
+  it('pnpm 12 locks the package manager a project pins in it too', async () => {
+    const { env } = await read('pnpm-12-env')
     assert.equal(env.lockfileVersion, '9.0')
     assert.deepEqual(plain(env.importers['.']), {
       specifiers: { 'is-number': '7.0.0', pnpm: '12.6.0' },
@@ -249,8 +249,8 @@ describe('the env document', () => {
     })
   })
 
-  it('locks the package manager and its bindings like any package', () => {
-    const { env } = read('pnpm-12-env')
+  it('locks the package manager and its bindings like any package', async () => {
+    const { env } = await read('pnpm-12-env')
     assert.equal(Object.keys(env.packages).length, 16)
     const pnpm = env.packages['pnpm@12.6.0']
     assert.equal(pnpm.version, '12.6.0')
@@ -259,18 +259,18 @@ describe('the env document', () => {
     assert.deepEqual([linux.name, linux.os, linux.cpu, linux.libc, linux.optional], ['@pnpm/exe.linux-x64', ['linux'], ['x64'], ['glibc'], true])
   })
 
-  it('alone, before anything is installed, is no lockfile for the project', () => {
-    const { lockfile, env } = read('pnpm-12-env-only')
+  it('alone, before anything is installed, is no lockfile for the project', async () => {
+    const { lockfile, env } = await read('pnpm-12-env-only')
     assert.equal(lockfile, undefined)
     assert.deepEqual(plain(env.importers['.'].configDependencies), { 'is-number': 'is-number@7.0.0' })
-    const [project] = byName(read('pnpm-12').lockfile, 'is-number', '7.0.0')
+    const [project] = byName((await read('pnpm-12')).lockfile, 'is-number', '7.0.0')
     assert.equal(env.packages['is-number@7.0.0'].resolution.integrity, project.resolution.integrity)
   })
 })
 
-describe('what rewrote the manifests, as pnpm 9 and 12 record it', () => {
-  const v9 = read('pnpm-9-hooks').lockfile
-  const v12 = read('pnpm-12-hooks').lockfile
+describe('what rewrote the manifests, as pnpm 9 and 12 record it', async () => {
+  const v9 = (await read('pnpm-9-hooks')).lockfile
+  const v12 = (await read('pnpm-12-hooks')).lockfile
 
   it('a checksum of each, bare from pnpm 9, an integrity from pnpm 10', () => {
     assert.match(v9.packageExtensionsChecksum, /^[\da-f]{32}$/u)
@@ -317,29 +317,29 @@ describe('what rewrote the manifests, as pnpm 9 and 12 record it', () => {
 })
 
 describe('directories with parentheses in their paths, as pnpm 12.25.1 records them', () => {
-  it('a path ending in `(` or `)` keyed with a `/` after it, peers after that, which the resolution leaves off', () => {
-    const { packages } = read('pnpm-12-parentheses').lockfile
+  it('a path ending in `(` or `)` keyed with a `/` after it, peers after that, which the resolution leaves off', async () => {
+    const { packages } = (await read('pnpm-12-parentheses')).lockfile
     assert.equal(packages['left@file:d/left(/(is-number@7.0.0)'].resolution.directory, 'd/left(')
     assert.equal(packages['user@file:user(65435581665753bf47b3daaab03ae304)'].dependencies.tail, 'tail@file:c/t(2)/')
   })
 })
 
 describe('how each package is depended on, as npm\'s flags say', () => {
-  it('as npm works them out, pnpm\'s own `optional` among them', () => {
+  it('as npm works them out, pnpm\'s own `optional` among them', async () => {
     for (const name of [...VERSIONS, 'pnpm-9-hooks', 'pnpm-12-hooks', 'pnpm-12-parentheses']) {
-      const lock = read(name).lockfile
+      const lock = (await read(name)).lockfile
       const expected = npmFlags(lock)
       for (const [key, pkg] of Object.entries(lock.packages)) assert.deepEqual(flagsOf(pkg), expected.get(pkg), `${name} ${key}`)
     }
   })
 
-  it('in the env document, all of it required but the bindings of the package manager', () => {
+  it('in the env document, all of it required but the bindings of the package manager', async () => {
     for (const name of ['pnpm-11-config', 'pnpm-12-env', 'pnpm-12-env-only']) {
-      const { env } = read(name)
+      const { env } = await read(name)
       const expected = npmFlags(env, { configDependencies: 'dependencies', packageManagerDependencies: 'dependencies' })
       for (const [key, pkg] of Object.entries(env.packages)) assert.deepEqual(flagsOf(pkg), expected.get(pkg), `${name} ${key}`)
     }
-    const flags = Object.values(read('pnpm-12-env').env.packages).map(flagsOf)
+    const flags = Object.values((await read('pnpm-12-env')).env.packages).map(flagsOf)
     assert.deepEqual([flags.filter((pkg) => pkg.dev).length, flags.filter((pkg) => pkg.optional).length, flags.filter((pkg) => pkg.devOptional).length], [0, 14, 14])
   })
 })

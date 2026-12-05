@@ -1,9 +1,9 @@
 // Each snapshot's key from its providers, as pnpm's resolver writes a peer
 // suffix, and its entry with its peers among its dependencies, as in v9.
 
+import { toHex } from '@exodus/bytes/hex.js'
 import { utf8fromString } from '@exodus/bytes/utf8.js'
 import { compareCodePoints } from '../order.js'
-import { sha256 } from '../sha256.js'
 import { isAliasRef, packageKeyOf, splitName } from './key.js'
 import { buildGraph } from './restore.js'
 import { components } from './tarjan.js'
@@ -34,13 +34,15 @@ function inParentheses(segment) {
   return ref.startsWith('file:') && /[()]/u.test(packageKeyOf(ref.slice(5)))
 }
 
+const hashed = async (text) => `(${toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', utf8fromString(text)))).slice(0, 32)})`
+
 // pnpm's createPeerDepGraphHash, which hashes peers such as that whatever
 // their length, NUL-separated.
 function peerSuffix(segments, maxLength) {
   const sorted = segments.toSorted(compareCodePoints)
-  if (sorted.some(inParentheses)) return `(${sha256(`\0${sorted.join('\0')}`).slice(0, 32)})`
+  if (sorted.some(inParentheses)) return hashed(`\0${sorted.join('\0')}`)
   const body = sorted.join(')(')
-  return utf8fromString(body).length > maxLength ? `(${sha256(body).slice(0, 32)})` : `(${body})`
+  return utf8fromString(body).length > maxLength ? hashed(body) : `(${body})`
 }
 
 // As pnpm's get_patch_info, a directory's `file:` source its version.
@@ -72,11 +74,11 @@ function cyclicNames(graph) {
 
 // A provider is its own key, or `name@version` alone under dedupePeers, in
 // a cycle of peers or for a name on a cycle of names.
-function keysOf(graph, { dedupePeers, peersSuffixMaxLength = DEFAULT_MAX_LENGTH }, patches) {
+async function keysOf(graph, { dedupePeers, peersSuffixMaxLength = DEFAULT_MAX_LENGTH }, patches) {
   const keys = Array.from({ length: graph.keys.length }, () => undefined)
   const order = components(graph.keys.length, (sid) => graph.providers[sid].flatMap(([, p]) => (p.snapshot === undefined ? [] : [p.snapshot])))
   const cyclic = dedupePeers ? new Set() : cyclicNames(graph)
-  const keyOf = (sid) => {
+  const keyOf = async (sid) => {
     const base = `${graph.keys[sid]}${patchGroup(graph, sid, patches)}`
     if (graph.providers[sid].length === 0) return base
     const component = order.componentOf.get(sid)
@@ -86,10 +88,10 @@ function keysOf(graph, { dedupePeers, peersSuffixMaxLength = DEFAULT_MAX_LENGTH 
       const collapsed = dedupePeers || component === order.componentOf.get(provider.snapshot) || cyclic.has(name)
       return collapsed ? graph.keys[provider.snapshot] : keys[provider.snapshot]
     })
-    return `${base}${peerSuffix(segments, peersSuffixMaxLength)}`
+    return `${base}${await peerSuffix(segments, peersSuffixMaxLength)}`
   }
   // Each component follows its providers'.
-  for (const members of order.components) for (const sid of members) keys[sid] = keyOf(sid)
+  for (const members of order.components) for (const sid of members) keys[sid] = await keyOf(sid)
   return keys
 }
 
@@ -141,9 +143,9 @@ function entryOf(graph, sid, keys, unbound) {
 
 // A reference to a package the lockfile has none of is left for the v9
 // reader to refuse.
-export function restoreSections(packages, importers, settings, patches) {
+export async function restoreSections(packages, importers, settings, patches) {
   const graph = buildGraph(packages, importers)
-  const keys = keysOf(graph, settings, patches)
+  const keys = await keysOf(graph, settings, patches)
   const unbound = unboundBelow(graph)
   const snapshots = keys.map((key, sid) => [key, entryOf(graph, sid, keys, unbound)])
   const versions = new Map(importers.entries().map(([id, importer]) => {

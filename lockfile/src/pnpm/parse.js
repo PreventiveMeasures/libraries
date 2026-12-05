@@ -128,9 +128,9 @@ function readDocument(doc, prefix, env, current, next = current) {
   }
 }
 
-function readNext(json, first, current) {
+async function readNext(json, first, current) {
   if (current) throw new LockfileError('expected YAML, in which pnpm keeps its current lockfile')
-  const v9 = fromNext(parseLockfileJson(json, first))
+  const v9 = await fromNext(parseLockfileJson(json, first))
   return attempt(() => readDocument(v9, '', false, false, true), (error) => {
     throw placeNext(error, v9)
   })
@@ -139,13 +139,13 @@ function readNext(json, first, current) {
 // pnpm 11 and later lead with the env document after a line of `---`, split off on the text as pnpm splits it
 // (@pnpm/lockfile.fs, yamlDocuments.js) at the next line of `---` alone; a blank rest is no lockfile. A project's
 // lockfile opening with `{` is one of 13.0, in JSON; a line number counts from the top of the file.
-export function parsePnpmLockfile(source, options = {}) {
+export async function parsePnpmLockfile(source, options = {}) {
   if (typeof source !== 'string') throw new TypeError('expected a string')
   const { current = false } = checkOptions(options, OPTIONS)
   if (typeof current !== 'boolean') throw new TypeError('current: expected a boolean')
   const lead = /^---\r?\n/u.exec(source)?.[0]
   if (lead === undefined) {
-    if (source.startsWith('{')) return { lockfile: readNext(source, 0, current), env: undefined }
+    if (source.startsWith('{')) return { lockfile: await readNext(source, 0, current), env: undefined }
     const docs = parseYamlStream(source)
     if (docs.length !== 1) throw new LockfileError(`expected one document, found ${docs.length}`)
     return { lockfile: readDocument(docs[0], '', false, current), env: undefined }
@@ -164,6 +164,6 @@ export function parsePnpmLockfile(source, options = {}) {
     throw new LockfileError(`expected the env document${envOnly ? '' : ' and the lockfile'} between lines of "---" alone, found ${docs.length} documents`)
   }
   const first = source.slice(0, separator.lastIndex).split('\n').length - 1
-  const lockfile = alone ? undefined : json ? readNext(source.slice(separator.lastIndex), first, current) : readDocument(docs[1], '', false, current)
+  const lockfile = alone ? undefined : json ? await readNext(source.slice(separator.lastIndex), first, current) : readDocument(docs[1], '', false, current)
   return { lockfile, env: readDocument(docs[0], 'env', true, false) }
 }
