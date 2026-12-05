@@ -147,6 +147,10 @@ function contextsOf(nodes, matchedOf, forwards) {
 // Each edge a rule may apply to gets `overrides`, what npm may hold it to: a rule and the spec it gives, of each set
 // npm may give its node, or, of a node npm may give none, undefined for the edge's own. npm refuses an override of
 // what the project asks for itself. `forwards`: whether a link may pass the overrides on.
+//
+// Edge#error holds an edge invalid too where its set and its target's conflict (doOverrideSetsConflict), which of
+// flat overrides none do: each set is the root's or one of its rules, whose ruleset has the root's very rules, so
+// haveConflictingRules finds none, from npm 11.6.4 to 11.21.0 alike.
 export function applyOverrides(nodes, rules, semver, forwards) {
   if (rules.length === 0) return
   const root = nodes.get('')

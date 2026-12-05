@@ -304,6 +304,28 @@ describe('whatever npm installs with the overrides as the lockfile says, is read
     }
     for (const [what, count] of Object.entries(counts)) assert.ok(count >= 10, `too few ${what}: ${JSON.stringify(counts)}`)
   })
+
+  // npm gives `x` the set of `a`'s rule or `b`'s, and holds the other edge
+  // to it: sets of flat overrides never conflict, though `x` asks for more.
+  it('a package reached through two the overrides apply to, of each one\'s set', { skip }, async () => {
+    const lock = {
+      name: 'p',
+      version: '1.0.0',
+      lockfileVersion: 3,
+      requires: true,
+      packages: {
+        '': { name: 'p', version: '1.0.0', dependencies: { a: '1.0.0', b: '1.0.0' } },
+        'node_modules/a': published('a', '1.0.0', { dependencies: { x: '1.0.0' } }),
+        'node_modules/b': published('b', '1.0.0', { dependencies: { x: '1.0.0' } }),
+        'node_modules/x': published('x', '1.0.0', { dependencies: { y: '^1.0.0' } }),
+        'node_modules/y': published('y', '1.0.0'),
+      },
+    }
+    for (const overrides of [{ a: '$a', b: '$b' }, { a: '1.0.0', b: '1.0.0' }, { a: '$a', b: '$b', y: '1.0.0' }]) {
+      assert.equal(await npmOf(lock, overrides), true, JSON.stringify(overrides))
+      assert.ok(parse(lock, overrides, { npm: npmVersion }))
+    }
+  })
 })
 
 function attemptRead(lock) {
