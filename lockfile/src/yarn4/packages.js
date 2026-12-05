@@ -7,11 +7,9 @@ import { checkIdent, matchStruct, splitStruct } from './structs.js'
 
 const FIELDS = ['version', 'resolution', 'dependencies', 'peerDependencies', 'dependenciesMeta', 'peerDependenciesMeta', 'bin', 'checksum', 'conditions', 'languageName', 'linkType']
 
-// What yarn writes as the version of a soft link, which it does not lock.
 const LOCAL = '0.0.0-use.local'
 
-// yarn joins an entry's keys sorted, with ", ", and reads them split at
-// / *, */: a space beside a comma would be lost.
+// yarn joins an entry's keys sorted with ", " and splits them at / *, */, losing a space beside a comma.
 function readDescriptors(key) {
   const descriptors = key.split(/ *, */u)
   if (descriptors.join(', ') !== key) throw new LockfileError('is not descriptors as yarn joins them, which it would read as others', at('', key))
@@ -21,12 +19,10 @@ function readDescriptors(key) {
   return descriptors
 }
 
-// The key of yarn's cache: its version, and `c` and the compression level but
-// for mixed.
+// yarn's cache key: its version, then `c` and the compression level unless mixed.
 export const CACHE_KEY = /^\d+(?:c\d)?$/u
 
-// sha512, in hex, of the package as it is in yarn's cache, after the cache's
-// key: written bare by yarn 4.0, where that key is the file's.
+// yarn 4.0 leaves out the cache key where it is the file's.
 function readChecksum(value, where, cacheKey) {
   const slash = text(value, where).indexOf('/')
   const [key, hash] = slash === -1 ? [cacheKey, value] : [value.slice(0, slash), value.slice(slash + 1)]
@@ -44,7 +40,7 @@ const readFlags = (value, where, fields) => {
   return Object.fromEntries(fields.map((name) => [name, value[name] === undefined ? undefined : readBoolean(value[name], at(where, name))]))
 }
 
-// By name, or by name and version, as yarn's Manifest reads them.
+// Keyed by name or name@version, as yarn's Manifest reads them.
 const readMeta = (value, where) => mapping(value, where, (meta, here, key) => {
   const struct = matchStruct(key)
   if (struct !== undefined && !isVersion(struct.range)) throw new LockfileError(`${quote(key)} is neither a name nor a name and a version`, here)
@@ -59,9 +55,7 @@ const readPeerMeta = (value, where) => mapping(value, where, (meta, here, name) 
   return { optional }
 })
 
-// yarn keys a bin by the name its manifest's parses to, the scope dropped; a
-// path that climbs out of the package, or starts anywhere but in it, is
-// refused.
+// yarn keys a bin by its unscoped name.
 const readBin = (value, where) => mapping(value, where, (path, here, name) => {
   if (!isWithin(name) || name.includes('@')) throw new LockfileError(`${quote(name)} is not the name of a bin`, here)
   const target = text(path, here).trim() === '' ? '' : resolvePath('.', path)
@@ -69,8 +63,7 @@ const readBin = (value, where) => mapping(value, where, (path, here, name) => {
   return path
 })
 
-// Manifest.getConditions: os, then cpu, then libc, each one `field=value` or
-// several within parentheses, `!` before one that excludes, ` & ` between.
+// Manifest.getConditions: os, cpu, then libc, each `field=value`, `!field=value` or several in parentheses.
 const TOKEN = /^(?:(!?)(os|cpu|libc)=[\w.-]+|invalid)$/u
 const ORDER = ['os', 'cpu', 'libc']
 
@@ -104,8 +97,7 @@ const readPeers = (value, where, semver) => mapping(value, where, (range, here, 
   return text(range, here)
 })
 
-// A soft link's version yarn does not lock; a hard one's is its manifest's,
-// which an npm: and a patch: locator name too.
+// yarn does not lock a soft link's version; npm: and patch: locators repeat a hard one's.
 function readVersion(value, source, linkType, where) {
   const version = text(value, where)
   if (linkType === 'soft') {
@@ -135,7 +127,7 @@ function readPackage(fields, where, { cacheKey, semver }) {
     languageName,
     linkType,
     conditions: field(fields, 'conditions', where, readConditions),
-    // Ranges, until linkDependencies makes each the key it leads to.
+    // Ranges until linkDependencies replaces them.
     dependencies: readRanges(orEmpty(fields.dependencies), at(where, 'dependencies')),
     peerDependencies: readPeers(orEmpty(fields.peerDependencies), at(where, 'peerDependencies'), semver),
     dependenciesMeta: readMeta(orEmpty(fields.dependenciesMeta), at(where, 'dependenciesMeta')),
@@ -144,8 +136,7 @@ function readPackage(fields, where, { cacheKey, semver }) {
   }
 }
 
-// By descriptor, the descriptors of an entry sharing its package; and each
-// entry once, in the file's order, with where it is.
+// `packages` by descriptor, an entry's descriptors sharing one object; `entries` each entry once.
 export function readPackages(records, { cacheKey, semver }) {
   const packages = Object.create(null)
   const resolved = new Map()

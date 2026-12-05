@@ -1,29 +1,25 @@
-// What a key asks for, a descriptor, against what its entry resolves to: yarn 4 trusts the lockfile, so installs
-// whatever an entry says, whatever its keys ask for.
+// yarn 4 installs what an entry resolves to, whatever its keys ask for, so each key is checked here.
 
 import { LockfileError, quote } from '../error.js'
 import { isCommit, resolvePath } from '../names.js'
 import { isGit, isRelativePatch, isTarballUrl, normalizeRepo } from './references.js'
 import { bindRange, matchStruct, parseRange, splitStruct } from './structs.js'
 
-// The npm tags yarn's tag resolver takes; a version is one too, to this.
+// The npm tags yarn's tag resolver takes; versions match too.
 const TAG = /^(?!v)[\d.a-z_-]+$/iu
 
-// yarn's semverUtils.validRange: a range semver reads, of no `:`. Without
-// semver, a guess: no protocol, path or name in it, and not a word.
+// yarn's semverUtils.validRange, which refuses `:`. Without semver, an approximation.
 export const isRange = (range, semver) => {
   if (semver !== undefined) return !range.includes(':') && semver.validRange(range) !== null
   return !/[:/@#]/u.test(range) && (!TAG.test(range) || /^[\d*Xx]/u.test(range))
 }
 
-// yarn's normalizeDependency, of the default protocol, npm:: a range or a tag
-// is the registry's.
+// yarn's normalizeDependency: a bare range or tag is the registry's.
 export const normalizeRange = (range, semver) => (isRange(range, semver) || TAG.test(range) ? `npm:${range}` : range)
 
-// The file resolvers take a path as file:.
 const PATH = /^(?:[A-Za-z]:[/\\]|\.{0,2}\/)/u
 
-// bindDescriptor, as the resolver for the range has it: to what asks for it.
+// yarn's bindDescriptor: each resolver of a relative path binds it to the package that asks.
 export function bind(range, parent, where) {
   if (PATH.test(range)) return bindRange(`file:${range}`, parent)
   if (/^(?:file|exec|link|portal):/u.test(range)) return bindRange(range, parent)
@@ -33,13 +29,10 @@ export function bind(range, parent, where) {
 
 const refuse = (descriptor, detail, where) => new LockfileError(`${quote(descriptor)} ${detail}`, where)
 
-// Each check below takes what a key asks for, `asked`: the descriptor, its
-// name, its range and the range parsed, which a git or a tarball URL is not.
-
 function checkNpm({ descriptor, name: asked, range: requested }, pkg, { semver, where }) {
   const { source } = pkg
   let [name, range] = [asked, requested.slice('npm:'.length)]
-  // yarn's remap resolver, of an alias, `npm:name@range`.
+  // An alias, `npm:name@range`, for yarn's remap resolver.
   const alias = matchStruct(range) && splitStruct(range, where, 'descriptor')
   if (alias) {
     const inner = normalizeRange(alias.range, semver)
@@ -49,7 +42,7 @@ function checkNpm({ descriptor, name: asked, range: requested }, pkg, { semver, 
   if (pkg.name !== name) throw refuse(descriptor, `asks for ${quote(name)}, and resolves to ${quote(pkg.name)}`, where)
   const ranged = isRange(range, semver)
   if (!ranged && !TAG.test(range)) throw refuse(descriptor, 'is neither a range nor a tag, which yarn reads from the registry', where)
-  // A workspace of the name, which yarn links for a range it satisfies.
+  // yarn links a workspace of the name for a range it satisfies; its version is not locked.
   if (source.type === 'workspace' && !alias && ranged) return
   if (source.type !== 'npm') throw refuse(descriptor, `asks for the registry, and resolves to a ${source.type} package`, where)
   if (ranged && semver !== undefined && !semver.satisfies(source.version, range)) {
@@ -57,8 +50,7 @@ function checkNpm({ descriptor, name: asked, range: requested }, pkg, { semver, 
   }
 }
 
-// yarn's parseGitUrl: what a git range asks for after "#", a commit among
-// the rest.
+// yarn's parseGitUrl: the commit a git range pins, if any.
 function requestedCommit(range) {
   const hash = range.indexOf('#')
   if (hash === -1) return undefined
@@ -76,18 +68,15 @@ function checkGit({ descriptor, range }, { source }, { where }) {
   if (commit !== undefined && isCommit(commit) && commit !== source.commit) throw refuse(descriptor, `asks for the commit ${commit}, and resolves to ${source.commit}`, where)
 }
 
-// A patch asks for the same patches of what its source resolves to, which
-// patchSourceOf finds. yarn reads no param of the descriptor but the package
-// it is bound to.
+// yarn reads no param of a patch descriptor but `locator`; its source is checked by patchSourceOf.
 function checkPatch({ descriptor, parsed }, { source }, { where }) {
   if (source.type !== 'patch') throw refuse(descriptor, `asks for a patch, and resolves to a ${source.type} package`, where)
   if (parsed.selector !== source.patches.join('&')) throw refuse(descriptor, `asks for the patches ${quote(parsed.selector)}, and resolves to ${quote(source.patches.join('&'))}`, where)
   if (parsed.params?.locator !== source.parent) throw refuse(descriptor, `is bound otherwise than it resolves, to ${source.parent === undefined ? 'nothing' : quote(source.parent)}`, where)
 }
 
-// yarn's tryWorkspaceByDescriptor: by its directory from the project's, for
-// what is neither `^`, `~`, `*` nor a range, whatever the name; and else by
-// name, for a range its version satisfies, which the lockfile does not say.
+// yarn's tryWorkspaceByDescriptor: `^`, `~`, `*` and ranges select by name, anything else by directory,
+// whatever the name.
 function checkWorkspace({ descriptor, name, parsed: { selector } }, pkg, { semver, where }) {
   if (pkg.source.type !== 'workspace') throw refuse(descriptor, `asks for a workspace, and resolves to a ${pkg.source.type} package`, where)
   if (/^[*^~]$/u.test(selector) || isRange(selector, semver)) {
@@ -97,15 +86,14 @@ function checkWorkspace({ descriptor, name, parsed: { selector } }, pkg, { semve
   if (selector.startsWith('/') || resolvePath('.', selector) !== pkg.source.directory) throw refuse(descriptor, `resolves to the workspace ${quote(pkg.source.directory)}, another directory`, where)
 }
 
-// Each resolver of a path keeps the range, bound, as its locator's reference;
-// file: and exec: the path twice, and a hash of what they found.
+// Each path resolver keeps the bound range as its locator's reference.
 function checkLocal({ descriptor, parsed }, pkg, { where }) {
   if (parsed.protocol !== `${pkg.source.type}:` || parsed.source !== null || parsed.selector !== pkg.source.path || Object.keys(parsed.params ?? {}).join() !== 'locator' || parsed.params.locator !== pkg.source.parent) {
     throw refuse(descriptor, `resolves to ${quote(pkg.resolution)}, which is not what it asks for`, where)
   }
 }
 
-// A tarball URL, which yarn keeps as the reference.
+// yarn keeps a tarball URL as the reference.
 function checkUrl({ descriptor, range }, pkg, { where }) {
   const reference = pkg.resolution.slice(pkg.name.length + 1)
   if (range !== reference) throw refuse(descriptor, `resolves to ${quote(reference)}, another URL`, where)
@@ -113,15 +101,13 @@ function checkUrl({ descriptor, range }, pkg, { where }) {
 
 const CHECKS = { 'npm:': checkNpm, 'patch:': checkPatch, 'link:': checkLocal, 'portal:': checkLocal, 'file:': checkLocal, 'exec:': checkLocal }
 
-// What a key asks for of its entry.
 export function checkDescriptor(descriptor, pkg, context) {
   const { name, range } = splitStruct(descriptor, context.where, 'descriptor')
   const git = isGit(range)
   const parsed = git || isTarballUrl(range) ? undefined : parseRange(range, context.where)
   const asked = { descriptor, name, range, parsed }
   if (parsed?.protocol === 'workspace:') return checkWorkspace(asked, pkg, context)
-  // Only an npm: alias, and a workspace by its directory, ask for a package
-  // under a name of its own.
+  // Only an npm: alias and a workspace by directory may name another package.
   if (name !== pkg.name && parsed?.protocol !== 'npm:') throw refuse(descriptor, `resolves to a package of another name, ${quote(pkg.name)}`, context.where)
   if (git) return checkGit(asked, pkg, context)
   if (parsed === undefined) return checkUrl(asked, pkg, context)
@@ -130,8 +116,7 @@ export function checkDescriptor(descriptor, pkg, context) {
   return check(asked, pkg, context)
 }
 
-// What a patch's key patches: its source, normalized and bound to the root,
-// as yarn's patch resolver binds it.
+// The source a patch key patches, normalized and bound to the root as yarn's patch resolver does.
 export function patchSourceOf(descriptor, root, { semver, where }) {
   const { range } = splitStruct(descriptor, where, 'descriptor')
   const inner = splitStruct(parseRange(range, where).source ?? '', where, 'descriptor')

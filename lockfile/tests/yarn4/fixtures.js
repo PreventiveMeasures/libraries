@@ -1,7 +1,4 @@
-// The fixtures, in one file, fixtures.json.br, as scripts/record-yarn4.js
-// records them: by name, the yarn.lock yarn 4 wrote for a public project,
-// as `lock`, its text, beside the `repository`, the `commit` and the `yarn`
-// that wrote it.
+// By name: `lock`, the yarn.lock, and the `repository`, `commit` and `yarn` that wrote it.
 import { readFileSync } from 'node:fs'
 import { brotliDecompressSync } from 'node:zlib'
 

@@ -8,8 +8,8 @@ export const fail = (detail, number) => new LockfileError(`${detail} at line ${M
 // U+2029, which end a line to a YAML 1.1 reader and some others, as a lone CR does to yarn.
 export const UNWRITTEN = /[\p{Cc}\p{Cs}\uFEFF\uFFFE\uFFFF\u2028\u2029]/u
 
-// npm and yarn 1 read all three anywhere, in a string too, as a conflict, and merge its sides into one; yarn 4
-// reads the first alone as one.
+// npm and yarn 1 read all three anywhere, in a string too, as a conflict and merge both sides; yarn 4 the
+// first alone.
 const CONFLICT = ['<<<<<<<', '=======', '>>>>>>>']
 
 export function checkConflict(text, tool, markers = CONFLICT) {

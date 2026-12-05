@@ -1,12 +1,10 @@
-// What a lockfile entry resolves to, its `resolution`: a locator, read by the protocol of its reference as the
-// resolver yarn 4 has for that protocol forms it.
+// An entry's `resolution`, a locator, read as the yarn 4 resolver for its protocol forms it.
 
 import { LockfileError, quote } from '../error.js'
 import { checkRepo, isCommit, isHttpUrl, isVersion, isWithin } from '../names.js'
 import { parseRange, readParams, splitStruct } from './structs.js'
 
-// yarn's git resolver: the URLs it takes, and normalizeRepoUrl, which makes
-// a GitHub shorthand a URL; both as plugin-git has them.
+// plugin-git's URL patterns, and normalizeRepoUrl, which makes GitHub shorthands URLs.
 const GITHUB = '(?!\\.{1,2}\\/)([\\w.-]+)\\/(?!\\.{1,2}(?:#|$))([\\w.-]+?)'
 const GITHUB_TARBALL = new RegExp(`^https:\\/\\/github\\.com\\/${GITHUB}\\/tarball\\/(.+)?$`, 'u')
 const GITHUB_REPO = new RegExp(`^(?:github:|https:\\/\\/github\\.com\\/|git:\\/\\/github\\.com\\/)?${GITHUB}(?:\\.git)?(#.*)?$`, 'u')
@@ -22,10 +20,9 @@ export const normalizeRepo = (url) => url
   .replace(GITHUB_REPO, 'https://github.com/$1/$2.git$3')
   .replace(GITHUB_TARBALL, 'https://github.com/$1/$2.git#$3')
 
-// yarn's http resolver: an http(s) URL to a .tgz, a .tar.gz, or a last
-// segment without a dot.
+// yarn's http resolver: an http(s) URL to a .tgz, a .tar.gz, or a last segment without a dot.
 export function isTarballUrl(range) {
-  // The scheme first, before parsing, which the URL parser lets spaces precede.
+  // A cheap test first; the URL parser lets spaces precede the scheme.
   if (!/^ *https?:/iu.test(range)) return false
   const url = URL.parse(range)
   return url !== null && (url.protocol === 'http:' || url.protocol === 'https:') && /(?:\.tar\.gz|\.tgz|\/[^.]+)$/u.test(url.pathname)
@@ -40,8 +37,7 @@ function expectParams(range, keys, where) {
   return range.params ?? {}
 }
 
-// A path as a user writes it in a manifest, from the directory of what asks:
-// relative, and on no drive, but `.` and `..` may be anywhere in it.
+// A manifest path from the asking package's directory: relative and on no drive; `.` and `..` anywhere.
 function checkPath(path, where) {
   if (path === '' || path.startsWith('/') || path.split('/').some((segment) => segment !== '.' && segment !== '..' && segment !== '' && !isWithin(segment))) {
     throw new LockfileError(`${quote(path)} is not a relative path`, where)
@@ -49,7 +45,6 @@ function checkPath(path, where) {
   return path
 }
 
-// What a relative path is from: the locator of the package that asks for it.
 function readParent(locator, where) {
   splitStruct(locator, where, 'locator')
   return locator
@@ -57,10 +52,8 @@ function readParent(locator, where) {
 
 const PATCH_HASH = /^[\da-f]{6}$/u
 
-// A patch's file, by where it is, as yarn's visitPatchPath: one of yarn's
-// builtins, in the project (`~/`), or from what asks for it, after flags up to
-// the last `!`, of which yarn knows `optional` alone. An absolute path is
-// refused, as it names a file on one machine.
+// yarn's visitPatchPath: a builtin, in the project (`~/`) or from the asking package, after flags up to
+// the last `!`, of which yarn knows `optional` alone. Absolute paths name a file on one machine.
 const plainOf = (path) => path.slice(path.lastIndexOf('!') + 1)
 
 function patchPathKind(plain) {
@@ -80,10 +73,8 @@ function readPatchPath(path, where) {
   return kind
 }
 
-// makeLocator of the patch resolver: the descriptor's name, the package it
-// patches, which may be of another name or a patch itself, then the version of
-// that, the patches' hash, and the package it is bound to, which a relative
-// patch needs.
+// The patch resolver's locator: the descriptor's name, the patched locator (any name, maybe a patch),
+// then its version, the patches' hash, and the `locator` a relative patch is bound to.
 function readPatch(range, where) {
   const params = range.params ?? {}
   const patches = range.selector.split('&')
@@ -95,8 +86,7 @@ function readPatch(range, where) {
   return { type: 'patch', inner: source, source: range.source, patches, version: params.version, hash: params.hash, parent: params.locator === undefined ? undefined : readParent(params.locator, where) }
 }
 
-// A git locator is the repository, normalized, and its commit last after the
-// other params of the request.
+// A git locator: the normalized repository, `commit` last among the request's params.
 function readGit(reference, where) {
   if (normalizeRepo(reference) !== reference) throw new LockfileError(`${quote(reference)} is not a repository as yarn normalizes it`, where)
   const hash = reference.indexOf('#')
@@ -117,8 +107,7 @@ function readNpm(range, where) {
   return { type: 'npm', version: range.selector, archiveUrl }
 }
 
-// file: and exec: name their path twice, as the source and the selector,
-// and the hash of what they found there.
+// file: and exec: give the path as both source and selector, and a hash of what they found.
 function readLocal(type, range, where) {
   const params = expectParams(range, ['hash', 'locator'], where)
   if (range.source !== range.selector) throw new LockfileError(`expected the path ${quote(range.selector)} before "#" too`, where)

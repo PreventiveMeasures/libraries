@@ -4,10 +4,8 @@ import { parseYarn4Lockfile } from '../../yarn4.js'
 import { semver } from '../yarn1/semver.js'
 import { FIXTURES } from './fixtures.js'
 
-// The baseline: real lockfiles, unedited, as yarn 4 wrote them for public
-// projects at the commits scripts/record-yarn4.js names: corepack's by
-// yarn 4.18.0, version 10, and clipanion's by yarn 4.4.1, version 8. Its
-// header says what is in them.
+// Real lockfiles, unedited, at the commits scripts/record-yarn4.js pins: corepack's by yarn 4.18.0
+// (version 10) and clipanion's by yarn 4.4.1 (version 8).
 
 const read = (name, options) => parseYarn4Lockfile(FIXTURES[name].lock, options ?? { semver })
 const plain = (value) => structuredClone(value)

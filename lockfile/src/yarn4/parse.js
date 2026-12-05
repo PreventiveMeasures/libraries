@@ -8,8 +8,7 @@ import { readRecords } from './syntax.js'
 const OPTIONS = ['resolutions', 'catalog', 'catalogs', 'checkVersions', 'semver']
 const SEMVER = ['satisfies', 'validRange']
 
-// yarn 4.0 to 4.13 write 8, 4.14 9, and 4.15 and later 10, in one format: the
-// later versions tell yarn which defaults a project had before.
+// yarn 4.0 to 4.13 write 8, 4.14 9, 4.15 and later 10, one format; a later one only records older defaults.
 const VERSIONS = ['8', '9', '10']
 
 function readMetadata(record0) {
@@ -23,8 +22,7 @@ function readMetadata(record0) {
   return { version: Number(version), cacheKey }
 }
 
-// Each workspace by its directory, to its key: yarn writes one for every
-// workspace, name@workspace:<directory>, and the root's always.
+// yarn writes `name@workspace:<directory>` for every workspace, the root's always.
 function readWorkspaces(entries) {
   const workspaces = Object.create(null)
   const names = new Map()
@@ -41,9 +39,7 @@ function readWorkspaces(entries) {
   return workspaces
 }
 
-// What each key of a patch patches, its source, as yarn resolves it: an
-// entry of what the patch says, and of the version it says, unless it is a
-// soft link, which yarn does not lock.
+// A patch's source must be an entry resolving to what the patch names, at its version unless soft.
 function checkSources(entries, packages, root, semver) {
   for (const { pkg: { source: patch, descriptors } } of entries) {
     if (patch.type !== 'patch') continue
@@ -58,9 +54,7 @@ function checkSources(entries, packages, root, semver) {
   }
 }
 
-// What a bound source is from, the package that asks for it, a workspace,
-// or the root, for a resolution, and a patch's source: an entry's
-// resolution, as yarn binds the locator it resolved.
+// yarn binds to locators it resolved, so every `parent` must be an entry's resolution.
 function checkParents(entries) {
   const resolutions = new Set(entries.map(({ pkg }) => pkg.resolution))
   for (const { pkg, where } of entries) {

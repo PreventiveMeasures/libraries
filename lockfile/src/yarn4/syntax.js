@@ -1,5 +1,5 @@
-// yarn.lock exactly as yarn 4's stringifySyml (@yarnpkg/parsers) writes it: yarn reads the file as YAML, with
-// js-yaml's failsafe schema, and so takes far more, and reads a key given twice as its last value alone.
+// yarn.lock exactly as stringifySyml (@yarnpkg/parsers) writes it. yarn reads it as YAML (js-yaml's failsafe
+// schema), which takes far more and keeps only the last of a repeated key.
 
 import { quote } from '../error.js'
 import { hex } from '../excerpt.js'
@@ -11,13 +11,11 @@ const HEADER = [
   '',
 ]
 
-// stringifySyml's simpleStringPattern: what it writes bare. Anything else is
-// written as JSON.stringify writes it.
+// stringifySyml's simpleStringPattern: what it writes bare; the rest as JSON.
 const SIMPLE = /^(?![-?:,\][{}#&*!|>'"%@` \t\r\n]).(?:[ \t]*(?![,\][{}:# \t\r\n]).)*$/u
 const BARE = /[^:]*/uy
 
-// Keys yarn writes first, in this order, at every level; the rest by their
-// UTF-16 code units.
+// yarn writes these keys first, in this order; the rest by UTF-16 code units.
 const SPECIAL = ['__metadata', 'version', 'resolution', 'dependencies', 'peerDependencies', 'dependenciesMeta', 'peerDependenciesMeta', 'binaries']
 
 export function compareKeys(a, b) {
@@ -27,7 +25,7 @@ export function compareKeys(a, b) {
   return i - j
 }
 
-// A key stringifySyml writes as `? key` on a line of its own, and `:` on the next.
+// Past this, a key is written as `? key`, with `:` alone on the next line.
 const LONG = 1024
 
 const written = (value) => (SIMPLE.test(value) ? value : JSON.stringify(value))
@@ -64,8 +62,7 @@ function checkLength(key, long, number) {
   throw fail(long ? `"? " before a key of ${length} characters, where yarn writes it so past ${LONG} alone` : `a key of ${length} characters, which yarn writes after "? "`, number)
 }
 
-// A mapping below a key, two spaces further in: never empty, as yarn leaves
-// out a mapping with nothing in it.
+// yarn never writes an empty mapping.
 function readMapping(src, indent, depth, number) {
   const map = Object.create(null)
   let previous
@@ -85,7 +82,6 @@ function readMapping(src, indent, depth, number) {
   return map
 }
 
-// After a key: a scalar on its line, or a mapping below it.
 function readValue(src, line, end, indent, depth) {
   const here = src.number
   if (line[end] !== ':') throw fail(`expected ":" after the key, found ${rest(line, end)}`, here)
@@ -101,8 +97,6 @@ function readValue(src, line, end, indent, depth) {
   return value
 }
 
-// A key at the top level, which leads an entry: bare, quoted, or past 1024
-// characters after "? ", its colon then on a line of its own.
 function readRecord(src) {
   const { line, number } = src
   if (line.startsWith(' ')) throw fail('expected a key at column 0', number)
@@ -124,11 +118,9 @@ function readHeader(src) {
   }
 }
 
-// Each top-level key and what it holds, in the file's order, a blank line
-// apart: what the file says, and nothing yet of what it means.
+// The top-level keys and what they hold, in order: syntax only, no meaning yet.
 export function readRecords(text) {
-  // yarn install takes a file with this anywhere in it for a merge conflict,
-  // which it merges itself.
+  // yarn install merges a file with this anywhere in it as a conflict.
   checkConflict(text, 'yarn', ['<<<<<<<'])
   if (text.length > 0 && !text.endsWith('\n')) throw fail('expected a line end at the end of the file, as yarn writes', text.split('\n').length - 1)
   const src = lines(text, UNWRITTEN)

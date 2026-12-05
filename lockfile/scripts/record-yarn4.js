@@ -1,23 +1,6 @@
-// Records what yarn 4 wrote for the projects below into
-// tests/yarn4/fixtures.json.br: JSON, brotli-compressed, of each by name,
-// the yarn.lock as `lock`, beside the repository, the commit and the yarn
-// its package.json names, which wrote it. Needs network access to
-// raw.githubusercontent.com:
-//
+// Records each project's yarn.lock, as the yarn its package.json names wrote it at the pinned commit, into
+// tests/yarn4/fixtures.json.br. Needs raw.githubusercontent.com:
 //     node lockfile/scripts/record-yarn4.js
-//
-// Each is fetched as it is at the commit, and refused unless its
-// package.json names the yarn below, so a fixture is what that yarn
-// wrote, unedited.
-//
-// corepack: Node's package manager manager, written by yarn 4.18.0 as
-// version 10, of cache key 10c0: registry packages, the patches yarn's
-// compat plugin makes and one of the project's, platform packages and
-// their conditions, bins and peers.
-//
-// clipanion: a CLI library, written by yarn 4.4.1 as version 8: a git
-// dependency on a workspace of another project, `workspace=` among its
-// params, beside much of the same.
 
 import { writeFileSync } from 'node:fs'
 import { brotliCompressSync } from 'node:zlib'

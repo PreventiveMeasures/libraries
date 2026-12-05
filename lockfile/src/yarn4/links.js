@@ -1,13 +1,12 @@
-// What each dependency leads to, found as yarn 4 finds it: the root's resolutions, then a catalog, then the
-// patches of yarn's compat plugin, rewrite what is asked for, which the resolver for it then binds to what asks.
-// What the lockfile alone does not say, the options do.
+// yarn 4 rewrites a dependency before lookup: root resolutions, catalogs, plugin-compat's patches, then binding
+// to its parent. Resolutions and catalogs are not in the lockfile, so they come as options.
 
 import { LockfileError, at, quote } from '../error.js'
 import { entries, mapping, optional, text } from '../shape.js'
 import { bind, normalizeRange } from './descriptors.js'
 import { checkIdent, encode } from './structs.js'
 
-// plugin-compat patches these, from any range, wherever they are asked for.
+// plugin-compat patches these whatever the range.
 const COMPAT = new Set(['fsevents', 'resolve', 'typescript'])
 
 // @yarnpkg/parsers' parseResolution, which takes no glob.
@@ -34,8 +33,7 @@ export const readCatalogs = (catalog, catalogs) => ({
   named: optional((value, where) => mapping(value, where, readCatalog))(catalogs, 'catalogs'),
 })
 
-// The core plugin's reduceDependency: the first rule whose names and ranges,
-// normalized, match the dependency and what asks for it.
+// The core plugin's reduceDependency: the first rule whose normalized names and ranges match.
 function applyRules(rules, dependency, parent, { root, semver }) {
   for (const rule of rules) {
     if (rule.from !== undefined) {
@@ -69,8 +67,7 @@ function targetOf(dependency, parent, context, where) {
   throw new LockfileError(`${quote(`${dependency.name}@${dependency.range}`)} leads to ${quote(target)}, which is no key of the lockfile${hint}`, where)
 }
 
-// Each package's dependencies, by alias, from the range it asks for to the
-// key of what that leads to.
+// Replaces each dependency's range with the key it leads to.
 export function linkDependencies(list, context) {
   for (const { pkg, where } of list) {
     const here = at(where, 'dependencies')
