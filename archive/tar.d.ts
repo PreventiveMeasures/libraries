@@ -76,6 +76,13 @@ export interface UnpackOptions extends SymlinkOptions {
   maxEntries?: number;
   /** Take a global header with no entry after it as nothing, as GNU tar does (default: refused) */
   trailingGlobal?: boolean;
+  /**
+   * Take an empty segment in a name or a hard link's target, as in `a//b`, as none, as extracting resolves
+   * it (default: refused)
+   *
+   * Two names that differ in nothing else are then one name, held to repeat only as the same entry.
+   */
+  emptySegments?: boolean;
 }
 
 /** A pax header of an entry's own, a global one, or GNU's long name or long link */
@@ -87,7 +94,10 @@ export interface ExtendedHeader {
 
 /** An entry read: the fields of `EntryInput`, then what the archive stored */
 export interface Entry {
-  /** Relative path with `.` segments and a trailing slash dropped, or `.` for the root directory */
+  /**
+   * Relative path with `.` segments, empty ones with `emptySegments`, and a trailing slash dropped, or `.`
+   * for the root directory
+   */
   name: string;
   type: EntryType;
   /** Permission bits */

@@ -87,6 +87,25 @@ describe('a name is a clean relative path', () => {
   })
 })
 
+// What a caller that takes them gets: the name every extractor resolves to
+describe('an empty segment, where a caller takes it', () => {
+  it('drops it as a . segment is dropped', () => {
+    for (const spelling of ['a/b', 'a//b', 'a///b', './/a//./b', 'a/.//b']) assert.equal(cleanPath(spelling, 'name', false, true), 'a/b')
+    for (const spelling of ['d', 'd//', 'd///', './/d//']) assert.equal(cleanPath(spelling, 'name', true, true), 'd')
+    assert.equal(cleanPath('.//', 'name', true, true), '.')
+  })
+  it('refuses all the rest as before', () => {
+    for (const [name, message] of [['/a', /is absolute/u], ['//a', /is absolute/u], ['a//', /"a\/\/" ends in a slash but is not a directory/u], ['a//../b', /has a \.\. segment/u], ['.//.', /names the archive root but is not a directory/u], ['C://a', /starts with a drive letter/u], ['.//C:a', /starts with a drive letter/u]]) {
+      assert.throws(() => cleanPath(name, 'name', false, true), message, name)
+    }
+  })
+  it('drops it from a hard link\'s target too, not a symlink\'s, which is kept as stored', () => {
+    assert.deepEqual(cleanNames('h//x', 'hardlink', 'a//b', 0, true), { name: 'h/x', linkname: 'a/b' })
+    assert.deepEqual(cleanNames('l//x', 'symlink', 'a//b', 0, true), { name: 'l/x', linkname: 'a//b' })
+    assert.throws(() => cleanNames('h', 'hardlink', 'a//b'), /hard link target of "h" "a\/\/b" has an empty segment/u)
+  })
+})
+
 describe('a symlink target stays inside the archive', () => {
   const fine = [['l', 'a'], ['a/b/l', '../c'], ['a/b/l', '../../c'], ['a/l', './x'], ['a/l', 'x/'], ['l', 'a/../b'], ['a/l', 'x//y'], ['l', 'a/b/../../c']]
   for (const [name, target] of fine) {
@@ -108,6 +127,7 @@ describe('a symlink target stays inside the archive', () => {
     ['l', 'a/../../x', /points outside the archive/u],
     ['l', '/etc/passwd', /is absolute/u],
     ['l', 'C:/x', /starts with a drive letter/u],
+    ['l', './/C:x', /starts with a drive letter/u],
     ['l', 'C:x', /starts with a drive letter/u],
     ['l', './C:/x', /starts with a drive letter/u],
     ['l', '', /is empty/u],

@@ -30,6 +30,9 @@ function filesOf(entries, where, major) {
     tops.add(entry.storedName.slice(0, Math.max(entry.storedName.indexOf('/'), 0)))
     if (tops.size > 1 || tops.has('')) throw new DeptreeError('the tarball has files under more than one directory, or at its top', where)
     const name = nameOf(entry.storedName)
+    // pnpm 10 and 11 file `package//x` by `/x` and `a///b` by `a//b`, what folding `//` leaves, and write each
+    // where it resolves; pnpm 12 drops the first
+    if (name.split('/').includes('')) throw new DeptreeError(`${quote(entry.storedName)} has an empty segment pnpm's releases read otherwise, which is not supported`, where)
     if (!isInside(name)) throw new DeptreeError(`${quote(entry.storedName)} names no file in the package`, where)
     if (major >= 12 && name.includes(':')) throw new DeptreeError(`${quote(entry.storedName)} has a colon, which pnpm 12 fails on`, where)
     const file = { data: entry.data, mode: (entry.mode & 0o111) === 0 ? 0o644 : 0o755 }

@@ -57,13 +57,16 @@ class Unpacker {
   #count = 0
   #maxEntries
   #trailingGlobal
+  #emptySegments
 
-  constructor(keep, { symlinksAbove, maxEntries = Infinity, trailingGlobal = false } = {}) {
+  constructor(keep, { symlinksAbove, maxEntries = Infinity, trailingGlobal = false, emptySegments = false } = {}) {
     if (maxEntries !== Infinity && !(Number.isSafeInteger(maxEntries) && maxEntries >= 0)) throw new ArchiveError(`maxEntries ${String(maxEntries)} is not a whole number of entries`)
     if (typeof trailingGlobal !== 'boolean') throw new ArchiveError(`trailingGlobal ${String(trailingGlobal)} is not a boolean`)
+    if (typeof emptySegments !== 'boolean') throw new ArchiveError(`emptySegments ${String(emptySegments)} is not a boolean`)
     this.#names = new Names(keep, symlinksAbove)
     this.#maxEntries = maxEntries
     this.#trailingGlobal = trailingGlobal
+    this.#emptySegments = emptySegments
   }
 
   // Each entry as it is read, so a chunk holding many holds no more of them than the one being read
@@ -169,7 +172,7 @@ class Unpacker {
     if (longlink !== null && record('linkpath') !== undefined) throw new ArchiveError('both a long link header and a pax linkpath name one entry', at)
     const rawName = longname ?? record('path') ?? headerName(header, at)
     const rawTarget = longlink ?? record('linkpath') ?? decodeUtf8(header.linkname, 'link target', at)
-    const { name, linkname } = located(() => cleanNames(rawName, type, rawTarget, this.#names.above), at)
+    const { name, linkname } = located(() => cleanNames(rawName, type, rawTarget, this.#names.above, this.#emptySegments), at)
     const number = (key, parse = paxNumber) => {
       const value = record(key)
       return value === undefined ? header[key] : parse(value, key, at)

@@ -4,7 +4,7 @@ import { afterEach, describe, it } from 'node:test'
 import { compress, decompress } from '@preventive/archive/compression.js'
 import { createVfs } from '@preventive/vfs'
 import { DeptreeError, LockfileError, buildYarn1Tree, findYarn1Workspaces } from '../yarn1.js'
-import { memoryStore, paths, sri, stubFailingRegistry, stubRegistry, tarball } from './registry.js'
+import { memoryStore, paths, rawTar, sri, stubFailingRegistry, stubRegistry, tarball, withEmptySegments } from './registry.js'
 
 // Small projects whose yarn.lock real yarn 1.22.22 wrote, and whose trees
 // it installed as the first tests expect, from the tarballs made here;
@@ -374,6 +374,25 @@ describe('buildYarn1Tree', () => {
     const { vfs } = await buildYarn1Tree({ project: projectOf({ 'yarn.lock': lockfile(entry('fix@1.0.0', 'fix@1.0.0')), 'package.json': root }), host: HOST })
     assert.equal(vfs.readText('/node_modules/fix/lib/x.js'), 'x')
     assert.equal(vfs.readText('/node_modules/fix/test/node_modules/fixture.js'), 'f')
+  })
+
+  // As a real install of yarn 1.22.22 puts them (registry.js), `package//e.js` and `c///d.js` too, with the
+  // directory `m` and no .gitignore renamed.
+  it('unpacks names with an empty segment as tar-fs does for yarn, folded', async () => {
+    const bytes = await compress(rawTar([...withEmptySegments('{"name":"g","version":"1.0.0"}'), { name: 'package/c///d.js', data: 'cd' }, { name: 'package//e.js', data: 'e' }]), 'gzip')
+    stubRegistry([{ name: 'g', version: '1.0.0', bytes, integrity: sri(bytes) }])
+    const lock = lockfile(`g@1.0.0:\n  version "1.0.0"\n  resolved "${yarnpkg('g', '1.0.0')}#${sha1(bytes)}"\n  integrity ${sri(bytes)}\n`)
+    const { vfs } = await buildYarn1Tree({ project: projectOf({ 'yarn.lock': lock, 'package.json': { name: 'root', version: '1.0.0', dependencies: { g: '1.0.0' } } }), host: HOST })
+    const dir = '/node_modules/g'
+    const listed = [...vfs.walk(dir)].filter(({ path }) => path !== dir).map(({ path, type }) => {
+      const at = `${path.slice(dir.length + 1)}${type === 'directory' ? '/' : ''} ${mode(vfs, path).toString(8)}`
+      return type === 'directory' ? at : `${at} ${vfs.readText(path)}`
+    })
+    assert.deepEqual(listed.toSorted(), [
+      'a/ 755', 'a/b.js 644 ab', 'c/ 755', 'c/d.js 644 cd', 'e.js 644 e', 'f/ 755', 'f/g/ 755', 'f/g/h.js 644 fgh',
+      'g/ 755', 'g/.gitignore 644 G-g', 'g/.npmignore 644 N-g', 'h/ 755', 'h/.gitignore 644 G-h', 'h/.npmignore 644 N-h',
+      'k/ 755', 'k/l.js 644 kl', 'm/ 755', 'package.json 644 {"name":"g","version":"1.0.0"}',
+    ])
   })
 
   it('reads a dependency listed twice as yarn does, in the first list, at the first range that is not "*"', async () => {

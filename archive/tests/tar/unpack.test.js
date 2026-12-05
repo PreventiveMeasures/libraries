@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { ArchiveError, pack, unpack } from '../../tar.js'
+import { ArchiveError, pack, unpack, unpackStream } from '../../tar.js'
 import { EMPTY, concat } from '../../src/bytes.js'
 import { BLOCK, encodeHeader } from '../../src/tar/header.js'
 import { encodePax } from '../../src/tar/pax.js'
@@ -416,6 +416,38 @@ describe('a global header with no entry after it, where a caller takes it', () =
   })
   it('takes a boolean', () => {
     for (const bad of [1, 'true', null]) assert.throws(() => unpack(pack([]), { trailingGlobal: bad }), /trailingGlobal .+ is not a boolean/u, String(bad))
+  })
+})
+
+// npm's registry serves tarballs of names like `package/src//index.ts`, which tar, npm, pnpm and yarn extract to
+// `src/index.ts`, as @project-serum/sol-wallet-adapter@0.2.6 has them
+describe('an empty segment in a name, where a caller takes it', () => {
+  const file = (name, text) => [header({ name: utf8(name), size: utf8(text).length }), padded(utf8(text))]
+  it('is refused unless taken', () => {
+    for (const options of [undefined, {}, { emptySegments: false }]) {
+      assert.throws(() => unpack(archive(...file('package/src//a.js', 'a')), options), /entry name "package\/src\/\/a\.js" has an empty segment at byte 0/u)
+    }
+  })
+  it('reads the name without it, and keeps the name as stored', () => {
+    const [entry, directory] = unpack(archive(...file('package/src//a.js', 'a'), header({ typeflag: 0x35, name: utf8('package/d//') })), { emptySegments: true })
+    assert.deepEqual([entry.name, entry.storedName, directory.name, directory.storedName], ['package/src/a.js', 'package/src//a.js', 'package/d', 'package/d//'])
+  })
+  it('takes a name twice with and without one only as the same entry', () => {
+    const twice = unpack(archive(...file('a//b', 'x'), ...file('a/b', 'x')), { emptySegments: true })
+    assert.deepEqual(twice.map(({ name, storedName }) => [name, storedName]), [['a/b', 'a//b'], ['a/b', 'a/b']])
+    assert.throws(() => unpack(archive(...file('a//b', 'x'), ...file('a/b', 'y')), { emptySegments: true }), /duplicate entry "a\/b" differs in data at byte 1024/u)
+  })
+  it('reads a hard link\'s target without one', () => {
+    const [, link] = unpack(archive(...file('a/b', 'x'), header({ typeflag: 0x31, name: utf8('h'), linkname: utf8('a//b') })), { emptySegments: true })
+    assert.deepEqual([link.linkname, link.storedLinkname], ['a/b', 'a//b'])
+  })
+  it('takes it in a stream as well', async () => {
+    const names = []
+    for await (const entry of unpackStream([archive(...file('a//b', 'x'))], { emptySegments: true })) names.push(entry.name)
+    assert.deepEqual(names, ['a/b'])
+  })
+  it('takes a boolean', () => {
+    for (const bad of [1, 'true', null]) assert.throws(() => unpack(pack([]), { emptySegments: bad }), /emptySegments .+ is not a boolean/u, String(bad))
   })
 })
 

@@ -12,20 +12,21 @@ function checkText(path, what) {
   if (hasUnsafe(path, true)) throw new ArchiveError(`${what} ${quote(path)} holds a control or formatting character, or a backslash`)
   if (path.startsWith('/')) throw new ArchiveError(`${what} ${quote(path)} is absolute`)
   const segments = path.split('/')
-  // Windows resolves `C:x` from that drive, and `./C:x` is `C:x` once `.` is dropped
-  if (/^[a-zA-Z]:/u.test(segments.find((segment) => segment !== '.') ?? '')) throw new ArchiveError(`${what} ${quote(path)} starts with a drive letter`)
+  // Windows resolves `C:x` from that drive, and `./C:x` or `.//C:x` is `C:x` once `.` and empty segments are dropped
+  if (/^[a-zA-Z]:/u.test(segments.find((segment) => segment !== '.' && segment !== '') ?? '')) throw new ArchiveError(`${what} ${quote(path)} starts with a drive letter`)
   if (tooLong(path, PATH_MAX)) throw new ArchiveError(`${what} ${quote(path)} is longer than ${PATH_MAX} bytes`)
   if (segments.some((segment) => tooLong(segment, NAME_MAX))) throw new ArchiveError(`${what} ${quote(path)} has a segment longer than ${NAME_MAX} bytes`)
   return segments
 }
 
-export function cleanPath(path, what, directory = false) {
+// With `empty`, an empty segment, as in `a//b`, is dropped as a `.` one is: extracting resolves it away
+export function cleanPath(path, what, directory = false, empty = false) {
   const segments = checkText(path, what)
   if (segments.at(-1) === '') {
     if (!directory) throw new ArchiveError(`${what} ${quote(path)} ends in a slash but is not a directory`)
     segments.pop()
   }
-  const kept = segments.filter((segment) => segment !== '.')
+  const kept = segments.filter((segment) => segment !== '.' && !(empty && segment === ''))
   const bad = kept.find((segment) => segment === '' || segment === '..')
   if (bad !== undefined) throw new ArchiveError(`${what} ${quote(path)} has ${bad ? 'a .. segment' : 'an empty segment'}`)
   if (kept.length === 0) {
@@ -56,10 +57,10 @@ export function checkSymlinkTarget(name, target, above = 0) {
   return steps
 }
 
-export function cleanNames(path, type, target, above = 0) {
-  const name = cleanPath(path, 'entry name', type === 'directory')
+export function cleanNames(path, type, target, above = 0, empty = false) {
+  const name = cleanPath(path, 'entry name', type === 'directory', empty)
   if (type === 'symlink') checkSymlinkTarget(name, target, above)
-  return { name, linkname: type === 'hardlink' ? cleanPath(target, `hard link target of ${quote(name)}`) : target }
+  return { name, linkname: type === 'hardlink' ? cleanPath(target, `hard link target of ${quote(name)}`, false, empty) : target }
 }
 
 const node = () => ({ kind: undefined, entry: undefined, symlink: undefined, first: undefined, firstNode: undefined, rest: undefined })

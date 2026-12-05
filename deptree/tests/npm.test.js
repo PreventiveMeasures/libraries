@@ -5,7 +5,7 @@ import { pack } from '@preventive/archive/tar.js'
 import { Vfs } from '@preventive/vfs'
 import { DeptreeError, LockfileError, buildNpmTree, findNpmWorkspaces } from '../npm.js'
 import { recalculates } from '../src/npm/manifests.js'
-import { ABOUT, memoryStore, rawTar, sri, stubRegistry, tarball, url } from './registry.js'
+import { ABOUT, memoryStore, rawTar, sri, stubRegistry, tarball, url, withEmptySegments } from './registry.js'
 
 // A small project whose lockfile npm's own Arborist wrote, and whose tree
 // real npm 11.12.1 and 10.9.9 installed with `npm ci --ignore-scripts` as
@@ -549,6 +549,37 @@ describe('the packages', () => {
       [global(record('mode', '511')), global(record('comment', 'c'))],
     ]) {
       await refuses(await rawOne([...headers, { name: 'package/package.json', data: MANIFEST }]), '"package/package.json" has a pax header tar\'s releases read otherwise', 'packages["node_modules/b"]')
+    }
+  })
+
+  // As real installs of npm put them (registry.js), with no directory but where a file is, and `c///d.js` at `c/d.js`.
+  it('names with an empty segment past the package\'s directory, as tar resolves them', async () => {
+    const options = await rawOne([...withEmptySegments(MANIFEST), { name: 'package/c///d.js', data: 'cd' }])
+    assert.deepEqual(listing((await buildNpmTree(options)).vfs).filter((line) => line.startsWith('node_modules/b/')), [
+      'node_modules/b/ 755',
+      'node_modules/b/a/ 755',
+      'node_modules/b/a/b.js 644 "ab"',
+      'node_modules/b/c/ 755',
+      'node_modules/b/c/d.js 644 "cd"',
+      'node_modules/b/f/ 755',
+      'node_modules/b/f/g/ 755',
+      'node_modules/b/f/g/h.js 644 "fgh"',
+      'node_modules/b/g/ 755',
+      'node_modules/b/g/.npmignore 644 "G-g"',
+      'node_modules/b/h/ 755',
+      'node_modules/b/h/.npmignore 644 "G-h"',
+      'node_modules/b/k/ 755',
+      'node_modules/b/k/l.js 644 "kl"',
+      `node_modules/b/package.json 644 ${JSON.stringify(MANIFEST)}`,
+    ])
+  })
+
+  // Stripped of `package`, `package//e.js` is `/e.js`, which tar 6.2.1, as npm 10.9.4 has it, drops as escaping the
+  // package, and tar 7.5.11, as npm 11.12.1 has it, extracts at `e.js`.
+  it('refused: an empty segment right after the package\'s directory', async () => {
+    for (const name of ['package//e.js', 'package///e.js', 'package//']) {
+      const type = name.endsWith('/') ? '5' : '0'
+      await refuses(await rawOne([{ name: 'package/package.json', data: MANIFEST }, { name, data: '', type }]), `${JSON.stringify(name)} has an empty segment after its top directory, which tar's releases read otherwise`, 'packages["node_modules/b"]')
     }
   })
 

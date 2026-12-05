@@ -40,9 +40,12 @@ function unpack(entries, where) {
   let top
   for (const { storedName, storedLinkname, type, mode, data, globalPax, extended } of entries) {
     const segments = storedName.replace(/(?<=.)\/$/u, '').split('/')
-    if (segments.length > 1024 || /[\\\0]/u.test(storedName) || segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
+    if (segments.length > 1024 || /[\\\0]/u.test(storedName) || segments.some((segment) => segment === '.' || segment === '..')) {
       throw new DeptreeError(`${quote(storedName)} is a name tar reads otherwise`, where)
     }
+    // `package//x` is `/x` once stripped, which tar 6.2.1 drops as escaping the package and tar 7 extracts at
+    // `x`; an empty segment past it is resolved away by both
+    if (segments[1] === '') throw new DeptreeError(`${quote(storedName)} has an empty segment after its top directory, which tar's releases read otherwise`, where)
     if (!isCommentOnly(globalPax, extended)) throw new DeptreeError(`${quote(storedName)} has a pax header tar's releases read otherwise`, where)
     if (top !== undefined && segments[0] !== top) throw new DeptreeError('the tarball has entries under more than one directory', where)
     top = segments[0]
@@ -51,11 +54,13 @@ function unpack(entries, where) {
     if (segments.length === 1) throw new DeptreeError(`${quote(storedName)} is a file at the top of the tarball`, where)
     if (isModules(segments[1])) throw new DeptreeError(`${quote(storedName)} is in the package's own node_modules, where npm installs its dependencies, which is not supported`, where)
     if ((mode & 0o7000) !== 0) throw new DeptreeError(`${quote(storedName)} has a setuid, setgid or sticky bit, which is not supported`, where)
-    let path = segments.slice(1).join('/')
-    if (segments.at(-1) === '.npmignore') ignores.add(path)
+    // pacote tells a .gitignore's .npmignore by the name as stored, so `a//.gitignore` replaces `a/.npmignore`
+    const stored = segments.slice(1).join('/')
+    let path = segments.slice(1).filter((segment) => segment !== '').join('/')
+    if (segments.at(-1) === '.npmignore') ignores.add(stored)
     else if (segments.at(-1) === '.gitignore') {
+      if (ignores.has(stored.replace(/\.gitignore$/u, '.npmignore'))) continue
       path = path.replace(/\.gitignore$/u, '.npmignore')
-      if (ignores.has(path)) continue
     }
     // A .npmignore after a .gitignore renamed to it: its bytes, in the first's file and mode
     files.set(path, { data, mode: files.get(path)?.mode ?? ((mode | 0o666) & ~UMASK & 0o777) })

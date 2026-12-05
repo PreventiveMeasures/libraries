@@ -5,7 +5,7 @@ import { compress } from '@preventive/archive/compression.js'
 import { pack } from '@preventive/archive/tar.js'
 import { createVfs } from '@preventive/vfs'
 import { DeptreeError, LockfileError, YamlError, buildPnpmTree, findPnpmProjects } from '../pnpm.js'
-import { ABOUT, HOST, memoryStore, paths, rawTar, sri, stubFailingRegistry, stubRegistry, tarball, url as tgz } from './registry.js'
+import { ABOUT, HOST, memoryStore, paths, rawTar, sri, stubFailingRegistry, stubRegistry, tarball, url as tgz, withEmptySegments } from './registry.js'
 
 // A lockfile with a package of every kind this builds, from tarballs made
 // here; then one change at a time, each refused with where and why.
@@ -677,6 +677,28 @@ describe('buildPnpmTree refuses', () => {
     }
     const top = await compress(rawTar([{ name: 'pack:age/package.json', data: json.data }, { name: 'pack:age/a.js', data: '' }]), 'gzip')
     await only([{ name: 'b', version: '1.0.0', bytes: top, integrity: sri(top) }], { host: HOST_12 })
+  })
+
+  // As real installs of each pnpm put them (registry.js): no directory but where a file is, no .gitignore renamed.
+  it('names with an empty segment past the package\'s directory, `//` folded', async () => {
+    const bytes = await compress(rawTar(withEmptySegments('{"name":"b","version":"1.0.0"}')), 'gzip')
+    const dir = '/node_modules/.pnpm/b@1.0.0/node_modules/b'
+    for (const host of [HOST, HOST_11, HOST_12]) {
+      const { vfs } = await only([{ name: 'b', version: '1.0.0', bytes, integrity: sri(bytes) }], { host })
+      const files = [...vfs.walk(dir)].filter(({ type }) => type !== 'directory').map(({ path }) => `${path.slice(dir.length + 1)} ${(vfs.lstat(path).mode & 0o777).toString(8)} ${vfs.readText(path)}`)
+      assert.deepEqual(files.toSorted(), ['a/b.js 644 ab', 'f/g/h.js 644 fgh', 'g/.gitignore 644 G-g', 'g/.npmignore 644 N-g', 'h/.gitignore 644 G-h', 'h/.npmignore 644 N-h', 'k/l.js 644 kl', 'package.json 644 {"name":"b","version":"1.0.0"}'], host.pnpm)
+      assert.equal(vfs.readdir(dir).includes('m'), false, host.pnpm)
+    }
+  })
+
+  // pnpm 10 and 11 file `package//e.js` by `/e.js` and `package/c///d.js` by `c//d.js`, writing each where it
+  // resolves; pnpm 12 drops the first and puts the second at `c/d.js`.
+  it('a name with an empty segment that folding `//` leaves', async () => {
+    for (const name of ['package//e.js', 'package/c///d.js']) {
+      const bytes = await compress(rawTar([{ name: 'package/package.json', data: '{"name":"b","version":"1.0.0"}' }, { name, data: '' }]), 'gzip')
+      const pattern = new RegExp(`^DeptreeError: "b@1\\.0\\.0": ${RegExp.escape(JSON.stringify(name))} has an empty segment pnpm's releases read otherwise, which is not supported$`, 'u')
+      for (const host of [HOST, HOST_11, HOST_12]) await assert.rejects(only([{ name: 'b', version: '1.0.0', bytes, integrity: sri(bytes) }], { host }), pattern)
+    }
   })
 
   // Stricter than pnpm, which passes over most of these.
