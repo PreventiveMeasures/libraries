@@ -269,8 +269,8 @@ describe('the syntax is npm\'s', () => {
   })
 
   it('a line end after the last "}", and nothing after it', () => {
-    refuses(text.slice(0, -1), `expected a line end after the last "}" at line ${text.split('\n').length - 1}`)
-    refuses(`${text}\n`, `expected the end of the file, as npm writes it, found "" at line ${text.split('\n').length + 1}`)
+    refuses(text.slice(0, -1), `expected a line end at the end of the file, as npm writes it at line ${text.split('\n').length - 1}`)
+    refuses(`${text}\n`, `expected the end of the file, as npm writes it, found a blank line at line ${text.split('\n').length}`)
   })
 
   it('one line end throughout', () => {

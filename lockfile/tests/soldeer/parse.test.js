@@ -131,14 +131,14 @@ describe('the file', () => {
   })
 
   it('refuses a layout Soldeer does not write, by its line', () => {
-    refuses(BASE.replace('version = 2\n\n', 'version = 2\n'), 'line 2: expected "", as Soldeer writes it, found "[[dependencies]]"')
-    refuses(BASE.replace('name = "a-lib"\nversion = "1.2.0"', 'version = "1.2.0"\nname = "a-lib"'), 'line 4: expected "name = \\"a-lib\\"", as Soldeer writes it, found "version = \\"1.2.0\\""')
-    refuses(BASE.replace('name = "a-lib"', "name = 'a-lib'"), 'line 4: expected "name = \\"a-lib\\"", as Soldeer writes it, found "name = \'a-lib\'"')
-    refuses(`# a comment\n${BASE}`, 'line 1: expected "version = 2", as Soldeer writes it, found "# a comment"')
-    refuses(`${BASE}\n`, 'line 21: expected the end of the file, as Soldeer writes it')
-    refuses(BASE.slice(0, -1), 'line 20: expected a newline at its end, as Soldeer writes it')
-    refuses(BASE.replaceAll('\n', '\r\n'), 'line 1: expected "version = 2", as Soldeer writes it, found "version = 2\\r"')
-    refuses('version = 2\ndependencies = [ ]\n', 'line 2: expected "dependencies = []", as Soldeer writes it, found "dependencies = [ ]"')
+    refuses(BASE.replace('version = 2\n\n', 'version = 2\n'), 'expected a blank line, as Soldeer writes it, found "[[dependencies]]" at line 2')
+    refuses(BASE.replace('name = "a-lib"\nversion = "1.2.0"', 'version = "1.2.0"\nname = "a-lib"'), 'expected "name = \\"a-lib\\"", as Soldeer writes it, found "version = \\"1.2.0\\"" at line 4')
+    refuses(BASE.replace('name = "a-lib"', "name = 'a-lib'"), 'expected "name = \\"a-lib\\"", as Soldeer writes it, found "name = \'a-lib\'" at line 4')
+    refuses(`# a comment\n${BASE}`, 'expected "version = 2", as Soldeer writes it, found "# a comment" at line 1')
+    refuses(`${BASE}\n`, 'expected the end of the file, as Soldeer writes it, found a blank line at line 21')
+    refuses(BASE.slice(0, -1), 'expected a line end at the end of the file, as Soldeer writes it at line 20')
+    refuses(BASE.replaceAll('\n', '\r\n'), 'expected "version = 2", as Soldeer writes it, found "version = 2\\r" at line 1')
+    refuses('version = 2\ndependencies = [ ]\n', 'expected "dependencies = []", as Soldeer writes it, found "dependencies = [ ]" at line 2')
   })
 
   it('throws a TomlError for what is not TOML, and a TypeError for bad arguments', () => {

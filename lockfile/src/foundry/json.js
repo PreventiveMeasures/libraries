@@ -2,8 +2,8 @@
 // ends an editor adds after the last `}`. Keys in any order, as forge 1.3.0 and 1.3.1 write a hash map's, but for
 // integer-like ones, which JSON.parse puts first; a key given twice, which JSON.parse reads as the last, is refused.
 
-import { LockfileError, attempt, quote, raise } from '../error.js'
-import { advance, fail, lines } from '../lines.js'
+import { LockfileError, quote } from '../error.js'
+import { advance, fail, lines, parseJson, unwritten } from '../lines.js'
 
 // A control, which serde_json escapes below U+0020 and no path or name has
 // above; a lone surrogate, not UTF-8; and a byte order mark, which forge does
@@ -31,13 +31,11 @@ function toRecords(value, depth, walk) {
   return record
 }
 
-// JSON.parse read the text, so it is no line prefix of its own rendering.
+// Line ends an editor adds after the last `}` aside.
 function compare(found, written) {
-  const line = written.findIndex((item, index) => item !== found[index])
-  if (line !== -1) throw fail(`expected ${quote(written[line])}, as forge writes it, found ${quote(found[line])}`, line)
-  for (let extra = written.length; extra < found.length; extra++) {
-    if (found[extra] !== '') throw fail(`expected the end of the file after the last "}", found ${quote(found[extra])}`, extra)
-  }
+  if (written.some((line, i) => line !== found[i])) throw unwritten(found, written, 'forge')
+  const extra = found.findIndex((line, i) => i >= written.length && line !== '')
+  if (extra !== -1) throw fail(`expected the end of the file after the last "}", found ${quote(found[extra])}`, extra)
 }
 
 export function readJson(text) {
@@ -46,8 +44,7 @@ export function readJson(text) {
   if (src.line !== '{' && src.line !== '{}') throw fail(`expected "{", or "{}" for no dependencies, found ${src.line === undefined ? 'nothing' : quote(src.line)}`, src.number)
   const found = []
   for (; src.line !== undefined; advance(src)) found.push(src.line)
-  // V8's message may show the text around the error, line breaks and bidi controls in it.
-  const value = attempt(() => JSON.parse(text), (error) => raise(`not JSON: ${quote(error.message)}`))
+  const value = parseJson(text)
   const walk = { line: 0, lone: undefined }
   const records = toRecords(value, 0, walk)
   compare(found, JSON.stringify(value, null, 2).split('\n'))

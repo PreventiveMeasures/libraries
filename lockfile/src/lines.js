@@ -1,4 +1,4 @@
-import { LockfileError, attempt, quote } from './error.js'
+import { LockfileError, attempt, quote, raise } from './error.js'
 import { hex } from './excerpt.js'
 
 export const fail = (detail, number) => new LockfileError(`${detail} at line ${Math.max(number, 0) + 1}`)
@@ -64,7 +64,24 @@ export function advance(src) {
   src.line = line
 }
 
-// Without a backslash, the text is the value, as a line's controls and lone surrogates are refused before.
+// V8's message may show the text around the error, line breaks and bidi controls in it.
+export const parseJson = (text, where) => attempt(() => JSON.parse(text), (error) => raise(`not JSON: ${quote(error.message)}`, where))
+
+// The first line of `found` other than `written`, as `tool` writes the file. Text split after a last line end ends
+// in '', the end of the file rather than a line.
+export function unwritten(found, written, tool) {
+  const ended = written.at(-1) === ''
+  let line = 0
+  while (line < written.length && found[line] === written[line]) line++
+  if (ended && line === written.length) line--
+  if (ended && line === found.length && line === written.length - 1) return fail(`expected a line end at the end of the file, as ${tool} writes it`, line - 1)
+  const show = (item) => (item === undefined ? 'the end of the file' : item === '' ? 'a blank line' : quote(item))
+  const expected = ended && line === written.length - 1 ? 'the end of the file' : show(written[line])
+  return fail(`expected ${expected}, as ${tool} writes it, found ${show(found[line])}`, line)
+}
+
+// Without a backslash, the text is the value, as a line's controls and lone surrogates are refused before; with
+// one, what UNWRITTEN holds is refused escaped too.
 export function readJsonString(line, pos, number) {
   let end = pos + 1
   while (end < line.length && line[end] !== '"') end += line[end] === '\\' ? 2 : 1
@@ -75,5 +92,7 @@ export function readJsonString(line, pos, number) {
     throw fail(`${quote(raw)} is not a string as JSON writes it`, number)
   })
   if (JSON.stringify(value) !== raw) throw fail(`${quote(raw)} is not written as JSON writes ${quote(value)}`, number)
+  const char = UNWRITTEN.exec(value)?.[0]
+  if (char !== undefined) throw fail(`an escape for ${hex(char)}, which is not allowed`, number)
   return [value, end]
 }

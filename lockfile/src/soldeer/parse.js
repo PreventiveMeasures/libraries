@@ -1,4 +1,5 @@
 import { LockfileError, at, quote } from '../error.js'
+import { unwritten } from '../lines.js'
 import { checkRepo, isCommit, isHexSha256, isHttpUrlAnyCase } from '../names.js'
 import { compareCodePoints } from '../order.js'
 import { checkOptions, string } from '../shape.js'
@@ -60,12 +61,7 @@ function layout(version, entries) {
 }
 
 function checkLayout(text, expected) {
-  if (text === expected) return
-  const [have, want] = [text.split('\n'), expected.split('\n')]
-  const line = want.findIndex((item, index) => item !== have[index])
-  if (line === -1) throw new LockfileError(`line ${want.length}: expected the end of the file, as Soldeer writes it`)
-  if (line === have.length) throw new LockfileError(`line ${line}: expected a newline at its end, as Soldeer writes it`)
-  throw new LockfileError(`line ${line + 1}: expected ${quote(want[line])}, as Soldeer writes it, found ${quote(have[line])}`)
+  if (text !== expected) throw unwritten(text.split('\n'), expected.split('\n'), 'Soldeer')
 }
 
 export function parseSoldeerLockfile(text, options = {}) {

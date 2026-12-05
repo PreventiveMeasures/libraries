@@ -1,4 +1,5 @@
-import { LockfileError, at, attempt, quote, raise } from '../error.js'
+import { LockfileError, at, quote } from '../error.js'
+import { parseJson } from '../lines.js'
 import { isHexSha256, isSegment, isWithin } from '../names.js'
 import { field, isMapping } from '../shape.js'
 import { parseToml } from '../toml/parse.js'
@@ -21,7 +22,7 @@ function keysWritten(text) {
 }
 
 function readChecksum(text, where) {
-  const value = attempt(() => JSON.parse(text), (error) => raise(`not JSON: ${error.message}`, where))
+  const value = parseJson(text, where)
   if (!isMapping(value)) throw new LockfileError('expected an object', where)
   if (value.$comment !== undefined && typeof value.$comment !== 'string') throw new LockfileError('expected "$comment" to be a string', where)
   const keys = Object.keys(value).filter((key) => key !== '$comment').sort().join()

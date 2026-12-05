@@ -1,8 +1,8 @@
 // JSON.parse's reading, held line by line to what SwiftPM's writer of its
 // version writes of that.
 
-import { LockfileError, at, attempt, quote, raise } from '../error.js'
-import { advance, fail, lines } from '../lines.js'
+import { LockfileError, at, quote } from '../error.js'
+import { advance, fail, lines, parseJson } from '../lines.js'
 
 const FORBIDDEN = /[\p{Cc}\p{Cs}\uFEFF]/u
 // The deepest a Package.resolved nests, a version 1 pin's state.
@@ -44,7 +44,7 @@ export function readJson(text) {
   const src = lines(text, FORBIDDEN)
   do advance(src)
   while (src.line !== undefined)
-  const value = attempt(() => JSON.parse(text), (error) => raise(`not JSON: ${error.message}`))
+  const value = parseJson(text)
   return { value: toRecords(value, undefined, undefined, 0), crlf: src.crlf === true }
 }
 
