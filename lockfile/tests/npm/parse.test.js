@@ -4,7 +4,7 @@ import { LockfileError, parseNpmLockfile } from '../../npm.js'
 import { at } from '../../src/error.js'
 import { random } from '../random.js'
 import { semver } from '../yarn1/semver.js'
-import { BASE, BASE_V2, C, I, S1, edit, legacyEntries, parse, plain, registry, write } from './base.js'
+import { BASE, BASE_V2, C, I, S1, edit, legacyEntries, parse, plain, published, registry, write } from './base.js'
 
 // The small lockfile of base.js, and then one edit at a time, each refused
 // with a message that says where and why.
@@ -859,9 +859,13 @@ describe('a lockfile of version 1', () => {
     refuses(edit1((l) => (l.dependencies.t.dependencies.x.integrity = I)), 'npm takes it from the tarball of "node_modules/t", and from nothing else', `${D('t', 'x')}.integrity`)
   })
 
-  it('a directory written alike under each link to it, and none of the project or above it', () => {
+  it('a directory written alike under each link to it, but for what npm leaves out, and none of the project or above it', () => {
     refuses(edit1((l) => (l.dependencies.a.dependencies = { ws: { version: 'file:packages/ws' } })), 'written otherwise at dependencies.a.dependencies.ws, which links to "packages/ws" too', D('ws'))
     assert.equal(parse(edit1((l) => (l.dependencies.a.dependencies = { ws: l.dependencies.ws }))).links['node_modules/a/node_modules/ws'], 'packages/ws')
+    const short = parse(edit1((l) => (l.dependencies.a.dependencies = { ws: { ...l.dependencies.ws, dependencies: undefined } })))
+    assert.equal(short.packages['packages/ws/node_modules/b'].version, '2.0.0')
+    refuses(edit1((l) => (l.dependencies.a.dependencies = { ws: { ...l.dependencies.ws, dependencies: { b: { ...l.dependencies.ws.dependencies.b, integrity: S1 } } } })),
+      'written otherwise at dependencies.a.dependencies.ws.dependencies.b, under another link to the directory it is in', D('ws', 'b'))
     for (const path of ['.', '..']) {
       refuses(edit1((l) => (l.dependencies.self = { version: `file:${path}` })), `a link to "${path}", the project, a directory it is in or one in a node_modules, which is not supported`, `${D('self')}.version`)
     }
@@ -869,5 +873,20 @@ describe('a lockfile of version 1', () => {
 
   it('names in one case in a node_modules', () => {
     refuses(edit1((l) => (l.dependencies.B = l.dependencies.b)), 'in the folder of "node_modules/b" to npm, which takes names in one case', D('B'))
+  })
+
+  // Two directories that link each other from their own node_modules, as npm 11.12.1 writes them: under each link,
+  // the other's link written without what leads back to the directory above it.
+  it('two directories linked to each other, each written short of the link back', () => {
+    const a = { version: 'file:packages/a', requires: { b: 'file:../b' } }
+    const b = { version: 'file:packages/b', requires: { a: 'file:../a' } }
+    const cycle = {
+      name: 'cycle', version: '1.0.0', lockfileVersion: 1, requires: true,
+      dependencies: { a: published('a', '1.0.0'), b: published('b', '1.0.0'), x: { ...a, dependencies: { b } }, y: { ...b, dependencies: { a } } },
+    }
+    const { links, importers } = parse(write(cycle))
+    assert.deepEqual(plain(links), { 'node_modules/x': 'packages/a', 'packages/a/node_modules/b': 'packages/b', 'node_modules/y': 'packages/b', 'packages/b/node_modules/a': 'packages/a' })
+    assert.deepEqual(plain(importers['packages/b'].requires), { a: { spec: 'file:../a', target: 'link:packages/a' } })
+    refuses(write({ ...cycle, dependencies: { ...cycle.dependencies, y: { ...b, dependencies: { a: { ...a, requires: { b: '*' } } } } } }), 'written otherwise at dependencies.x, which links to "packages/a" too', D('y', 'a'))
   })
 })

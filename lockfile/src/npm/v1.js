@@ -9,7 +9,7 @@ import { checkTarball, readFlags, readIntegrity, readResolution, withDevOptional
 import { sshUrlOf } from './hosted.js'
 import { FIELDS } from './legacy.js'
 import { GIT_PROTOCOL, readSpec } from './spec.js'
-import { fsParentOf, place, resolveEdges, targetOf } from './tree.js'
+import { fsParentOf, packageOf, place, resolveEdges, targetOf } from './tree.js'
 import { checkEdge } from './valid.js'
 
 // The fields beside `version` npm writes none of, of each kind of entry.
@@ -77,8 +77,11 @@ function readRequires(node, entry) {
   }
 }
 
-// A link leads to a directory, whose requires and node_modules every link to it writes again: read the first time,
-// and the directory handed back to read them into.
+// An entry but for its node_modules, which npm writes short of a link back to a directory it is under.
+const headOf = (entry) => JSON.stringify({ ...entry, dependencies: undefined })
+
+// A link leads to a directory, whose requires and node_modules every link to it writes again: the directory handed
+// back, to read each link's node_modules into, as npm reads them all.
 function linkTo(node, source, entry, context) {
   const { path } = source
   const segments = path.split('/')
@@ -88,17 +91,16 @@ function linkTo(node, source, entry, context) {
   node.kind = 'link'
   const known = context.importers.get(path)
   if (known !== undefined) {
-    known.written ??= JSON.stringify(known.entry)
-    if (JSON.stringify(entry) !== known.written) throw new LockfileError(`written otherwise at ${known.node.where}, which links to ${quote(path)} too`, node.where)
-    node.target = known.node
-    return undefined
+    if (headOf(entry) !== headOf(known.entry)) throw new LockfileError(`written otherwise at ${known.where}, which links to ${quote(path)} too`, node.where)
+    node.target = known
+    return known
   }
-  const target = newNode(path, node.where, 'importer', undefined, undefined)
+  const target = Object.assign(newNode(path, node.where, 'importer', undefined, undefined), { entry })
   // A directory's package.json, which the lockfile does not have either.
   target.unread = true
   target.flags = readFlags(entry, node.where)
   readRequires(target, entry)
-  context.importers.set(path, { node: target, entry, written: undefined })
+  context.importers.set(path, target)
   context.nodes.set(path, target)
   node.target = target
   return target
@@ -121,19 +123,30 @@ function readPackage(node, source, entry) {
   return node
 }
 
+// The node an entry is, and the one its node_modules are of; one written again under another link to the directory
+// it is in, the one read already.
+function readNode(location, folder, owner, entry, here, context) {
+  const known = context.nodes.get(location)
+  if (known !== undefined) {
+    if (headOf(entry) !== headOf(known.entry)) throw new LockfileError(`written otherwise at ${known.where}, under another link to the directory it is in`, here)
+    return packageOf(known)
+  }
+  const node = Object.assign(newNode(location, here, 'package', folder, owner.location), { entry })
+  place(node, context.nodes)
+  context.nodes.set(location, node)
+  const source = sourceOf(text(entry.version, at(here, 'version')), folder, at(here, 'version'))
+  const extra = NOT_WRITTEN[source.kind].find((name) => entry[name] !== undefined)
+  if (extra !== undefined) throw new LockfileError(`npm writes none of a ${NOUNS[source.kind]}`, at(here, extra))
+  return source.kind === 'link' ? linkTo(node, source, entry, context) : readPackage(node, source, entry)
+}
+
 function readTree(dependencies, owner, where, context) {
   for (const [folder, entry, here] of entries(dependencies, where)) {
     checkName(folder, here)
     record(entry, here, FIELDS)
     const location = `${owner.location === '' ? '' : `${owner.location}/`}node_modules/${folder}`
-    const node = newNode(location, here, 'package', folder, owner.location)
-    place(node, context.nodes)
-    context.nodes.set(location, node)
-    const source = sourceOf(text(entry.version, at(here, 'version')), folder, at(here, 'version'))
-    const extra = NOT_WRITTEN[source.kind].find((name) => entry[name] !== undefined)
-    if (extra !== undefined) throw new LockfileError(`npm writes none of a ${NOUNS[source.kind]}`, at(here, extra))
-    const under = source.kind === 'link' ? linkTo(node, source, entry, context) : readPackage(node, source, entry)
-    if (under !== undefined && entry.dependencies !== undefined) readTree(entry.dependencies, under, at(here, 'dependencies'), context)
+    const under = readNode(location, folder, owner, entry, here, context)
+    if (entry.dependencies !== undefined) readTree(entry.dependencies, under, at(here, 'dependencies'), context)
   }
 }
 
