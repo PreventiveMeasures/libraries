@@ -154,7 +154,7 @@ describe('BASE', () => {
 
 describe('the text, as Composer writes it', () => {
   it('in any indentation, with LF or CRLF line ends', () => {
-    parseComposerLock(encode(BASE).replaceAll(/^(?: {4})+/gmu, (spaces) => '  '.repeat(spaces.length / 4)))
+    for (const indent of ['  ', '\t', ' '.repeat(11)]) parseComposerLock(encode(BASE).replaceAll(/^(?: {4})+/gmu, (spaces) => indent.repeat(spaces.length / 4)))
     parseComposerLock(encode(BASE).replaceAll('\n', '\r\n'))
   })
 
@@ -439,6 +439,9 @@ describe('with composer.json', () => {
     // Locker::getContentHash of JSON_: md5 of its name, require and
     // require-dev, sorted, as json_encode writes them with no flags.
     assert.equal(with_(edit((doc) => (doc['content-hash'] = '4ab43a9484f1f1184ffcc5527d7b0031'))).fresh, true)
+    // And of a key that reads as an integer, in its place.
+    const extra = root((json) => (json.extra = { b: 1, a: 2 })).replace('"a":2', '"0":2')
+    assert.equal(with_(edit((doc) => (doc['content-hash'] = '29554963761c862986f1ed303afa3c3e')), extra).fresh, true)
   })
 
   it('holds the lockfile to what the root requires', () => {
@@ -464,8 +467,6 @@ describe('with composer.json', () => {
 
   it('refuses a composer.json Composer does not load', () => {
     refuses(encode(BASE), `not JSON: "Expected ',' or '}' after property value in JSON at position 14 (line 1 column 15)"`, 'composerJson', { composerJson: '{"name": "x/y"' })
-    refuses(encode(BASE), 'the key "0" among others: JSON.parse puts a key that reads as an integer first, where PHP and the content-hash keep its place', 'composerJson', { composerJson: '{"extra": {"a": 1, "0": 2}}' })
-    with_(encode(BASE), '{"extra": {"0": 1}}')
     refuses(encode(BASE), 'a number past what a double holds, which Composer refuses of the file', 'composerJson.extra.n[1]', { composerJson: '{"extra": {"n": [1, -1e400]}}' })
     // As deep as json_decode reads at its depth of 512, the top one of it.
     const nested = (depth) => `{"extra": ${'['.repeat(depth - 1)}1${']'.repeat(depth - 1)}}`

@@ -198,8 +198,6 @@ describe('against Composer', { skip: !hasComposer() && 'no php, or no Composer p
         encoded = encodeJson(decodeJson(text, 'composerJson'))
       } catch (error) {
         assert.equal(error.name, 'LockfileError', error.stack)
-        // JSON.parse puts a key that reads as an integer first, where PHP keeps it in its place.
-        if (error.message.includes('JSON.parse puts')) continue
       }
       const [decoded, hash] = [valueOf(results[index * 2]), valueOf(results[index * 2 + 1])]
       assert.equal(encoded, decoded, JSON.stringify(text))

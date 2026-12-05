@@ -19,8 +19,10 @@ function tooDeep(value, depth) {
 // What PHP reads as an integer, not a double.
 const isLong = (source) => /^-?\d+$/u.test(source) && fitsLong(BigInt(source))
 
-// A key JSON.parse puts first, in ascending order.
-const isIndex = (key) => /^(?:0|[1-9]\d{0,9})$/u.test(key) && Number(key) < 2 ** 32 - 1
+// JSON.parse and JSON.stringify put a key that reads as an integer first, where PHP keeps its place: a Map's keys
+// go through them led by a lone surrogate. Outside a string, a quote starts one.
+const STRING = /"(?:[^"\\]|\\.)*"(\s*:)?/gu
+const KEYED = '\uDFFF'
 
 // The keys 0 to n, in order, which PHP writes as a list.
 const isList = (entries) => entries.every(([key], index) => key === String(index))
@@ -77,14 +79,14 @@ export function readJson(text) {
 export function decodeJson(text, where) {
   const refused = (detail) => new LockfileError(`not JSON as PHP reads it: ${detail}`, where)
   if (tooDeep(parseJson(text, where), 0)) throw refused(`nested more than ${DEPTH} deep`)
-  const value = JSON.parse(text, (key, item, { source }) => {
+  const keyed = text.replaceAll(STRING, (string, colon) => (colon === undefined ? string : `"${KEYED}${string.slice(1)}`))
+  const value = JSON.parse(keyed, (key, item, { source }) => {
     if (typeof item === 'string' && !item.isWellFormed()) throw refused('a lone surrogate, which is not UTF-8')
     if (typeof item === 'number') return isLong(source) ? BigInt(source) : item
     if (!isMapping(item)) return item
-    const keys = Object.keys(item)
-    if (!keys.every((name) => name.isWellFormed())) throw refused('a lone surrogate, which is not UTF-8')
-    if (keys.length > 1 && isIndex(keys[0])) throw new LockfileError(`the key ${quote(keys[0])} among others: JSON.parse puts a key that reads as an integer first, where PHP and the content-hash keep its place`, where)
-    return new Map(Object.entries(item))
+    const entries = Object.entries(item).map(([name, each]) => [name.slice(1), each])
+    if (!entries.every(([name]) => name.isWellFormed())) throw refused('a lone surrogate, which is not UTF-8')
+    return new Map(entries)
   })
   const infinite = findInfinite(value, where)
   if (infinite !== undefined) throw new LockfileError('a number past what a double holds, which Composer refuses of the file', infinite)
@@ -107,7 +109,7 @@ const escape = (char) => char.split('').map((unit) => `\\u${unit.codePointAt(0).
 
 // json_encode of what PHP decodes as arrays: an empty one as `[]`, and one of the keys 0 to n as a list. With no
 // flags; or with `indent`, as Composer writes a lockfile: pretty, slashes and Unicode unescaped, and an empty
-// mapping in the top one as `{}`, as 2.8 and later write three.
+// mapping in the top one as `{}`, as 2.8 and later write three. A Map's keys are written in its order.
 export function encodeJson(value, indent) {
   const json = JSON.stringify(value, function replace(key, item) {
     if (typeof item === 'bigint') return JSON.rawJSON(String(item))
@@ -116,9 +118,10 @@ export function encodeJson(value, indent) {
     const entries = item instanceof Map ? [...item] : Object.entries(item)
     if (entries.length === 0) return indent !== undefined && this === value ? {} : []
     if (isList(entries)) return entries.map(([, each]) => each)
-    return item instanceof Map ? Object.fromEntries(entries) : item
-  }, indent)
-  // Only a string holds these, or a slash.
-  if (indent !== undefined) return json.replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029')
-  return json.replaceAll('/', '\\/').replaceAll(/[\u0080-\u{10FFFF}]/gu, escape)
+    return item instanceof Map ? Object.fromEntries(entries.map(([name, each]) => [`${KEYED}${name}`, each])) : item
+  }, indent === undefined ? undefined : ' ')
+  // Only a string holds these, a slash or a lone surrogate, which only leads a Map's key; JSON.stringify writes at
+  // most 10 characters of indentation.
+  if (indent !== undefined) return json.replaceAll(/^ +/gmu, (spaces) => indent.repeat(spaces.length)).replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029')
+  return json.replaceAll('"\\udfff', '"').replaceAll('/', '\\/').replaceAll(/[\u0080-\u{10FFFF}]/gu, escape)
 }

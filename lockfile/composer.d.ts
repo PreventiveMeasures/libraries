@@ -6,8 +6,7 @@
  * ```
  *
  * Every Record has a null prototype, and is in the file's order: a lockfile with a key that reads as an
- * integer anywhere but where JavaScript puts it, first and in ascending order, is refused, as is a
- * composerJson with one among other keys.
+ * integer anywhere but where JavaScript puts it, first and in ascending order, is refused.
  *
  * @module @preventive/lockfile/composer.js
  */
