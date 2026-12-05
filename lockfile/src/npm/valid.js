@@ -69,13 +69,12 @@ function passedOver(child, requested) {
 }
 
 // Edge#satisfiedBy, by one of what npm may hold the edge to: met by the override's spec, or, as npm 11.6.4 and later
-// have it, by the edge's own and not the override's range. A bundled package npm holds to the edge's own. depValid
-// takes `accepted`, acceptDependencies' range met, wherever it takes a spec, once Edge#spec has read the override's.
-function verdict(edge, candidate, whyNot, accepted) {
+// have it, by the edge's own and not the override's range, each read only where the one before is not met. A bundled
+// package npm holds to the edge's own. depValid reads acceptDependencies' range, by `accepts`, where a spec is not met.
+function verdict(edge, candidate, whyNot, accepts) {
   const { spec, keySpec, key } = overrideOf(edge, edge.to.inBundle ? undefined : candidate)
-  if (accepted) return undefined
   const why = whyNot(spec)
-  if (why === undefined) return undefined
+  if (why === undefined || accepts()) return undefined
   if (keySpec === undefined) return `${quote(spec)} ${why}`
   const detail = `${quote(edge.spec)}, overridden by ${quote(key)} as ${quote(spec)}, ${why}`
   if (whyNot(edge.spec) !== undefined) return detail
@@ -96,12 +95,15 @@ function problem(edge, semver, strict) {
     const requested = readSpec(edge.name, asked, fromPath(from), semver)
     return depValid(to, requested, semver) ?? (own ? passedOver(to, requested) : undefined)
   }
-  const first = whyNot(spec)
-  if (edge.overrides === undefined && first === undefined) return undefined
-  const accepted = edge.accept !== undefined && whyNot(edge.accept) === undefined
-  const candidates = edge.overrides ?? [undefined]
+  let accepted
+  const accepts = () => (accepted ??= edge.accept !== undefined && whyNot(edge.accept) === undefined)
+  if (edge.overrides === undefined) {
+    const why = whyNot(spec)
+    return why === undefined || accepts() ? undefined : `${quote(spec)} ${why}, so npm would install another`
+  }
+  const candidates = edge.overrides
   // One npm fails on is not met; of none met, the refusal is the failure.
-  const verdicts = candidates.map((candidate) => attempt(() => verdict(edge, candidate, whyNot, accepted), (error) => {
+  const verdicts = candidates.map((candidate) => attempt(() => verdict(edge, candidate, whyNot, accepts), (error) => {
     if (!(error instanceof LockfileError)) throw error
     return { fails: error.message }
   }))
