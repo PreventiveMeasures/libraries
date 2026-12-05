@@ -27,7 +27,7 @@ function partsOf(text) {
 
 export class TomlDateTime {
   constructor(text) {
-    if (typeof text !== 'string' || partsOf(text)?.unsupported.length !== 0) throw new TypeError('expected an RFC 3339 offset date-time')
+    if (typeof text !== 'string' || !isDateTime(text)) throw new TypeError('expected an RFC 3339 offset date-time')
     this.text = text
     Object.freeze(this)
   }

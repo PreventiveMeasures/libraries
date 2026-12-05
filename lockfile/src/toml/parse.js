@@ -3,13 +3,11 @@
 // make tables (`pending`) only their own section adds to, not through an implicit one, as Cargo's toml crate has it.
 
 import { TomlError, assert, excerpt } from './error.js'
-import { endLine, isTable, putDotted, readLine } from './value.js'
+import { endLine, inlineKind, isTable, putDotted, readLine } from './value.js'
 
 function kind(state, value) {
   if (state.arrays.has(value)) return 'an array of tables'
-  if (Array.isArray(value)) return 'an array'
-  if (isTable(value)) return state.fixed.has(value) ? 'an inline table' : 'a table'
-  return 'a value'
+  return isTable(value) && !state.fixed.has(value) ? 'a table' : inlineKind(value)
 }
 
 const named = (keys) => excerpt(keys.join('.'))

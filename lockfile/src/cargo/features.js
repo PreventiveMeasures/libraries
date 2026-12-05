@@ -126,12 +126,12 @@ class FeatureResolver {
     this.deferred = new Map()
   }
 
-  saved(fk) {
-    return this.decoupleHost ? fk : 'normal'
+  saved(key, fk) {
+    return `${this.decoupleHost ? fk : 'normal'} ${key}`
   }
 
   enabled(key, fk) {
-    return setOf(this.activated, `${this.saved(fk)} ${key}`)
+    return setOf(this.activated, this.saved(key, fk))
   }
 
   features(key) {
@@ -191,7 +191,7 @@ class FeatureResolver {
   }
 
   activateDependency(key, fk, name) {
-    setOf(this.activatedDeps, `${this.saved(fk)} ${key}`).add(name)
+    setOf(this.activatedDeps, this.saved(key, fk)).add(name)
     const waiting = this.deferred.get(`${fk} ${key} ${name}`) ?? []
     this.deferred.delete(`${fk} ${key} ${name}`)
     for (const { dep, depFk } of this.deps(key, fk).filter((item) => item.dep.name === name)) {
@@ -204,7 +204,7 @@ class FeatureResolver {
   activateDepFeature(key, fk, name, feature, weak) {
     for (const { dep, depFk } of this.deps(key, fk).filter((item) => item.dep.name === name)) {
       if (dep.optional) {
-        if (weak && !this.activatedDeps.get(`${this.saved(fk)} ${key}`)?.has(name)) {
+        if (weak && !this.activatedDeps.get(this.saved(key, fk))?.has(name)) {
           setOf(this.deferred, `${fk} ${key} ${name}`).add(feature)
           continue
         }
@@ -236,7 +236,7 @@ class FeatureResolver {
     for (const [key, fk] of starts) visit(key, fk)
     const own = new Set(reached.keys())
     for (const [key, fk] of reached.values()) {
-      const on = this.activatedDeps.get(`${this.saved(fk)} ${key}`)
+      const on = this.activatedDeps.get(this.saved(key, fk))
       for (const dep of this.graph.packages[key].dependencies) {
         if (!this.targeted.has(dep) || (dep.optional && !on?.has(dep.name))) continue
         if (dep.kind === 'dev' && !(this.dev && own.has(`${fk} ${key}`))) continue

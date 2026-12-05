@@ -69,7 +69,6 @@ function readEscape(src) {
   return String.fromCodePoint(code)
 }
 
-
 // A backslash that ends a line trims the whitespace after it, line breaks
 // and all; any other is an escape.
 const CONTINUATION = /[\t ]*\r?\n(?:[\t ]|\r?\n)*/uy
@@ -189,7 +188,7 @@ export function putDotted(src, table, made, keys, value, refused) {
   setKey(src, at, keys.at(-1), value)
 }
 
-const inlineKind = (value) => (Array.isArray(value) ? 'an array' : isTable(value) ? 'an inline table' : 'a value')
+export const inlineKind = (value) => (Array.isArray(value) ? 'an array' : isTable(value) ? 'an inline table' : 'a value')
 const inlineRefused = (key, next) => `${excerpt(key)} is ${inlineKind(next)}, which a dotted key cannot add to`
 
 // An inline table across lines, with comments or a trailing comma, is 1.1.

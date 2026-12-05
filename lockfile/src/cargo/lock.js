@@ -114,12 +114,11 @@ function readPackage(value, where, fields = PACKAGE) {
   const source = field(value, 'source', where, string)
   const parsed = source === undefined ? undefined : parseLockSource(source, at(where, 'source'), false)
   const checksum = field(value, 'checksum', where, string)
-  if (checksum !== undefined && (parsed === undefined || parsed.scheme === 'git')) {
-    throw new LockfileError(`a ${parsed === undefined ? 'path' : 'git'} package has no checksum`, at(where, 'checksum'))
-  }
+  const registry = parsed !== undefined && parsed.scheme !== 'git'
+  if (checksum !== undefined && !registry) throw new LockfileError(`a ${parsed === undefined ? 'path' : 'git'} package has no checksum`, at(where, 'checksum'))
   if (checksum !== undefined && !isHexSha256(checksum)) throw new LockfileError(`${quote(checksum)} is not a sha256 checksum`, at(where, 'checksum'))
   // [[patch.unused]] may lack one.
-  if (checksum === undefined && parsed !== undefined && parsed.scheme !== 'git' && fields === PACKAGE) {
+  if (checksum === undefined && registry && fields === PACKAGE) {
     throw new LockfileError("expected a checksum, which cargo checks a registry's package with, and refuses the lockfile without", where)
   }
   const edges = field(value, 'dependencies', where, strings) ?? []
