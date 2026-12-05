@@ -441,6 +441,7 @@ describe('no-think wire form', () => {
     ['qwen/qwen3.8-27b', true, true],
     ['qwen/qwen3.8-2.4t-a95b', false, false],
     ['qwen/qwen4-max', true, true],
+    ['qwen/qwen4-35b-a3b', true, true],
     ['qwen/qwen3.8-max', false, false],
     ['qwen/qwen3.8-flash', true, true],
     ['deepseek/deepseek-v4-pro', true, true],
@@ -1542,6 +1543,38 @@ describe('qwen open-weight rows at Alibaba\'s OpenRouter rate', () => {
       if (cacheRead !== undefined) assert.equal(bill(model, 'cacheRead'), cacheRead)
     })
   }
+})
+
+describe('qwen4 35b a3b', () => {
+  // Qwen4's open-weight model, on Qwen4 Max's architecture and controls.
+  const A3B = 'qwen/qwen4-35b-a3b'
+  const bill = (field) => calculateCost(A3B, { ...emptyUsage(), [field]: 1_000_000 })
+
+  it("registers Alibaba's international $0.06 / $0.36 per Mtok and a 128k max_tokens", () => {
+    assert.equal(bill('input'), 0.06)
+    assert.equal(bill('output'), 0.36)
+    assert.equal(getMaxTokens(A3B), 128 * 1024)
+  })
+
+  it('bills cache hits at $0.003, 0.05x of input, and both writes at the usual 1.25x and 2x', () => {
+    assert.equal(bill('cacheRead'), 0.003)
+    assert.equal(bill('cacheWrite5m'), 0.075)
+    assert.equal(bill('cacheWrite1h'), 0.12)
+  })
+
+  it('thinks by default, switches off, and takes low, high or xhigh', () => {
+    // The model card's levels are xhigh, high, low and off, defaulting to
+    // high; off is enable_thinking false.
+    assert.equal(canThink(A3B), true)
+    assert.equal(needsExplicitNoThink(A3B), true)
+    assert.deepEqual(effortsFor(A3B), ['low', 'high', 'xhigh'])
+    assert.deepEqual(normalizeThinkEffort(A3B, true), { useThink: true, useEffort: 'high' })
+  })
+
+  it('sits after the featured Qwen4 Max and Qwen3.8 Flash, above the outdated Qwen3.8 Max', () => {
+    const order = KNOWN_MODELS.filter((id) => ['qwen/qwen4-max', 'qwen/qwen3.8-flash', A3B, 'qwen/qwen3.8-max'].includes(id))
+    assert.deepEqual(order, ['qwen/qwen4-max', 'qwen/qwen3.8-flash', A3B, 'qwen/qwen3.8-max'])
+  })
 })
 
 describe('qwen4 max', () => {

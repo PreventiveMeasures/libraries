@@ -91,6 +91,7 @@ export const MAIN_MODELS = [
   ['nvidia/nemotron-3-super-120b-a12b', { input: 0.075, output: 0.4, maxTokens: 128 * 1024, noThink: 'explicit' }],
   ['qwen/qwen4-max', { input: 1.425, output: 4.275, cacheReadPrice: 0.07125, maxTokens: 128 * 1024, noThink: 'explicit', efforts: ['low', 'high', 'xhigh'] }],
   ['qwen/qwen3.8-flash', { input: 0.15, output: 0.47, cacheReadPrice: 0.016, cacheWritePrice: 0.2, maxTokens: 128 * 1024, noThink: 'explicit', efforts: [] }],
+  ['qwen/qwen4-35b-a3b', { input: 0.06, output: 0.36, cacheReadPrice: 0.003, maxTokens: 128 * 1024, noThink: 'explicit', efforts: ['low', 'high', 'xhigh'] }],
   ['qwen/qwen3.8-max', { input: 2, output: 6, cacheReadPrice: 0.25, maxTokens: 128 * 1024, noThink: 'unsupported' }],
   ['qwen/qwen3.8-2.4t-a95b', { input: 2, output: 6, cacheReadPrice: 0.25, maxTokens: 64 * 1024, noThink: 'unsupported' }],
   ['qwen/qwen3.8-27b', { input: 0.425, output: 2.55, cacheReadPrice: 0.085, maxTokens: 64 * 1024, noThink: 'explicit' }],
