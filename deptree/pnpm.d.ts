@@ -29,7 +29,10 @@ export { setCacheDir } from '@preventive/upstream/npm.js';
 
 /** The machine pnpm would install on, which decides the optional packages left out; Windows is refused */
 export interface PnpmHost {
-  /** A 10.x, 11.x or 12.x (default: the one the root package.json's packageManager pins) */
+  /**
+   * A 10.x, 11.x or 12.x (default: the one the root package.json's packageManager pins); 12.23.0 or later
+   * for a lockfile of 13.0
+   */
   pnpm?: string;
   /** The exact Node pnpm runs on, or left out for any; where nodeVersion is set, engines are held to that */
   node?: string;
@@ -218,7 +221,9 @@ export interface PnpmLazyTree extends PnpmTree {
  *
  * Rooted at the lockfile's directory, with relative links, a `link:` one to a directory the tree does not
  * hold. No .bin is written, nor pnpm's state. The lockfile is held to the settings and to each project's
- * package.json as a frozen install holds it, and each package to the lockfile.
+ * package.json as a frozen install holds it, and each package to the lockfile. A lockfile of 13.0
+ * (`lockfile.format: v13`) is refused where it records a directory's package.json, which pnpm checks its
+ * own way.
  *
  * @param options - The files, the host, and how to build
  * @returns The tree, its counts, and the snapshots installed

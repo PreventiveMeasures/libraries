@@ -1,5 +1,5 @@
 /**
- * pnpm-lock.yaml, as pnpm 9 to 12 write it
+ * pnpm-lock.yaml, as pnpm 9 to 12 write it, and of 13.0 as pnpm 12 writes it with `lockfile.format: v13`
  *
  * ```js
  * import { LockfileError, packageKeyOf, parsePnpmLockfile, YamlError } from '@preventive/lockfile/pnpm.js'
@@ -16,7 +16,8 @@ export interface PnpmOptions {
   /**
    * Read pnpm's current lockfile, node_modules/.pnpm/lock.yaml, rather than a pnpm-lock.yaml (default:
    * false): from pnpm 11.28 and 12.7.0, after an install without devDependencies, a snapshot's key there
-   * may keep an optional peer whose snapshot is dropped
+   * may keep an optional peer whose snapshot is dropped. For a lockfile of 13.0, that copy is YAML in v9's
+   * shape, under 13.0, with the directories' `specifiers`.
    */
   current?: boolean;
 }
@@ -31,6 +32,11 @@ export interface PnpmSettings {
   excludeLinksFromLockfile?: boolean;
   injectWorkspacePackages?: boolean;
   peersSuffixMaxLength?: number;
+  /** Recorded in every lockfile of 13.0, and in 9.0 with `lockfile.includeResolutionSettings` */
+  autoDedupe?: boolean;
+  dedupeInjectedDeps?: boolean;
+  dedupePeerDependents?: boolean;
+  linkWorkspacePackages?: boolean | 'deep';
 }
 
 export interface PnpmCatalogEntry {
@@ -49,6 +55,13 @@ export interface PnpmImporter {
   /** The subdirectory linked in its place, unless `linkDirectory` is false */
   publishDirectory: string | undefined;
   linkDirectory: boolean;
+}
+
+/** A directory's package.json, by name: each specifier, and the dependencies it injects */
+export interface PnpmDirectorySpecifiers {
+  dependencies: Record<string, string>;
+  optionalDependencies: Record<string, string>;
+  injected: string[];
 }
 
 export interface PnpmEnvImporter {
@@ -101,16 +114,22 @@ export interface PnpmPackage {
   cpu: string[] | undefined;
   /** Absent means any */
   libc: string[] | undefined;
+  /** Never set from a lockfile of 13.0, which keeps none */
   deprecated: string | undefined;
   hasBin: boolean;
   /** true means all */
   bundledDependencies: string[] | true | undefined;
   peerDependencies: Record<string, string>;
   peerDependenciesMeta: Record<string, { optional: boolean }>;
+  /**
+   * A directory's, in a lockfile of 13.0: what its package.json declared when the lockfile was written,
+   * which pnpm holds a frozen install to; undefined where pnpm recorded none
+   */
+  specifiers: PnpmDirectorySpecifiers | undefined;
 }
 
 export interface PnpmLockfile {
-  lockfileVersion: '9.0';
+  lockfileVersion: '9.0' | '13.0';
   settings: PnpmSettings;
   /** By catalog, then by name */
   catalogs: Record<string, Record<string, PnpmCatalogEntry>>;
@@ -118,7 +137,7 @@ export interface PnpmLockfile {
   overrides: Record<string, string>;
   /**
    * By selector, `foo@1.0.0` or `foo` (a range is refused): `path` from the lockfile's directory, absent
-   * from pnpm 11
+   * from pnpm 11 and in 13.0
    */
   patchedDependencies: Record<string, { hash: string; path: string | undefined }>;
   /** Set where packageExtensions rewrote manifests: then a package's dependencies may not be what it publishes */
@@ -141,17 +160,24 @@ export interface PnpmEnvLockfile {
   packages: Record<string, PnpmPackage>;
 }
 
-/** The file's documents: the env one pnpm 11 and later write first, and the project's; either may be absent */
+/**
+ * The file's documents: the env one pnpm 11 and later write first, in v9 whatever the project's is in, and
+ * the project's; either may be absent
+ */
 export interface PnpmLockfileFile {
   lockfile: PnpmLockfile | undefined;
   env: PnpmEnvLockfile | undefined;
 }
 
 /**
- * Read a pnpm-lock.yaml of `lockfileVersion: '9.0'`
+ * Read a pnpm-lock.yaml of `lockfileVersion: '9.0'`, or of `'13.0'`, which pnpm writes in JSON
  *
- * @throws YamlError for YAML pnpm would not write; LockfileError for what this reader does not know, or a
- *   lockfile that contradicts itself; TypeError for anything but a string, or bad options
+ * A lockfile of 13.0 comes back as the v9 one pnpm installs from: keyed alike, each snapshot by its peers,
+ * as pnpm 12.23 and later read it. Only the format's latest variant is read; an earlier one, which records
+ * no resolution settings, is refused. Its importers keep `injected` alone of their dependenciesMeta.
+ *
+ * @throws YamlError for YAML or JSON pnpm would not write; LockfileError for what this reader does not know,
+ *   or a lockfile that contradicts itself; TypeError for anything but a string, or bad options
  */
 export function parsePnpmLockfile(text: string, options?: PnpmOptions): PnpmLockfileFile;
 
@@ -167,9 +193,12 @@ export function packageKeyOf(key: string): string;
 /** A refusal */
 export class LockfileError extends Error {
   constructor(detail: string, where?: string);
+  /** The message without the `where` it leads with. */
+  detail: string;
   /**
    * A path, `packages["q@1.5.1"].resolution`, under `env` for the env document, which the message leads
-   * with; undefined for the file as a whole
+   * with; undefined for the file as a whole. In a lockfile of 13.0, a path into the file as 13.0 lays it
+   * out: `projects` for `importers`, `settings.catalogs` and the like, a snapshot by its package's entry.
    */
   where: string | undefined;
 }

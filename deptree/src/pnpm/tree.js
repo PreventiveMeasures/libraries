@@ -48,6 +48,18 @@ function checkLockfile(lockfile, folded) {
   }
 }
 
+// A lockfile of 13.0 is read as pnpm 12.23 and later write it. They hold a
+// directory's recorded package.json to a check of their own, not built here.
+function checkFormat(lockfile, settings, host) {
+  const before19 = compareVersions(host.pnpm, '12.19.0') < 0
+  const before23 = compareVersions(host.pnpm, '12.23.0') < 0
+  if (settings.lockfileFormat !== undefined && before19) throw new DeptreeError(`pnpm ${quote(host.pnpm)} fails on it, which pnpm has from 12.19.0`, 'pnpm-workspace.yaml: lockfile.format')
+  if (lockfile.lockfileVersion !== '13.0') return
+  if (before23) throw new DeptreeError(`a lockfile of 13.0 is read as pnpm 12.23.0 and later write and read it, and pnpm ${quote(host.pnpm)} ${before19 ? 'does not read one' : 'reads its earlier variant'}`, 'lockfileVersion')
+  const recorded = Object.keys(lockfile.packages).find((key) => lockfile.packages[key].specifiers !== undefined)
+  if (recorded !== undefined) throw new DeptreeError('a directory whose package.json the lockfile records is not supported: pnpm holds a frozen install to it by a check of its own, which is not built here', quote(recorded))
+}
+
 // The lockfile reader holds a directory's key to it.
 function checkSource(node, installed) {
   const { key, pkg } = node
@@ -259,11 +271,12 @@ export async function buildPnpmTree(options) {
   const empty = major >= 12 ? Object.keys(lockfile.packages).find((key) => packageKeyOf(key).endsWith('@file:')) : undefined
   if (empty !== undefined) throw new DeptreeError('pnpm 12 refuses as broken a lockfile with `file:` and an empty path', quote(empty))
   const settings = readSettings({ workspace, npmrc: inputs.npmrc, manifest: manifests.get('.'), major, pinned: pinsPnpm(manifests.get('.'), host.pnpm) })
+  checkFormat(lockfile, settings, host)
   checkWorkspace(Object.keys(lockfile.importers), settings.packages, major)
   const overrides = listOverrides(settings.overrides, settings.catalogs, major)
   const extensions = listExtensions(settings.packageExtensions, major)
   const installed = checkLocalOverrides(overrides, project)
-  const patched = await checkUpToDate(lockfile, settings, { overrides, extensions }, patchesOf(inputs, settings.patchedDependencies), major)
+  const patched = await checkUpToDate(lockfile, settings, { overrides, extensions }, patchesOf(inputs, settings.patchedDependencies), host)
   const hook = createHook({ overrides, extensions, ignored: settings.ignoredOptionalDependencies, major })
   const fresh = createFreshnessCheck(lockfile, host, extensions, settings.autoInstallPeers)
   const drops = createPeerDrop(host, settings.autoInstallPeers)

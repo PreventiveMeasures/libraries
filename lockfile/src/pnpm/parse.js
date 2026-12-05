@@ -1,11 +1,13 @@
 import { parseYamlStream } from '../yaml/parse.js'
 import { fromHex } from '@exodus/bytes/hex.js'
-import { LockfileError, at, quote } from '../error.js'
+import { LockfileError, at, attempt, quote } from '../error.js'
 import { KINDS, flagsOf, unreached } from '../graph.js'
 import { checkIntegrity, checkName, checkRelative, isVersion } from '../names.js'
 import { boolean, checkOptions, count, field, kind, mapping, orEmpty, record, string, text, textMap, texts } from '../shape.js'
 import { ENV_KINDS, readImporters } from './importers.js'
 import { fromBase32Bare, isHash, splitPackageKey } from './key.js'
+import { parseLockfileJson } from './json.js'
+import { fromNext, placeNext } from './next.js'
 import { byName, readPackages } from './packages.js'
 
 const FIELDS = [
@@ -23,6 +25,11 @@ const SETTINGS = {
   excludeLinksFromLockfile: boolean,
   injectWorkspacePackages: boolean,
   peersSuffixMaxLength: count,
+  // pnpm 12 records these in 13.0, and in 9.0 with lockfile.includeResolutionSettings.
+  autoDedupe: boolean,
+  dedupeInjectedDeps: boolean,
+  dedupePeerDependents: boolean,
+  linkWorkspacePackages: (value, where) => (value === 'deep' ? value : boolean(value, where)),
 }
 
 const readSettings = (value, where) => mapping(record(orEmpty(value), where, Object.keys(SETTINGS)), where, (item, here, key) => SETTINGS[key](item, here))
@@ -90,10 +97,15 @@ function setFlags(importers, packages, env) {
   }
 }
 
-function readDocument(doc, prefix, env, current) {
+// `next`: 13.0 is read too, in v9's shape, in which pnpm keeps its current lockfile of a lockfile of 13.0 and
+// fromNext gives one.
+function readDocument(doc, prefix, env, current, next = current) {
   const where = prefix === '' ? undefined : prefix
   const version = record(doc, where).lockfileVersion
-  if (version !== '9.0') throw new LockfileError(`unsupported version: expected "9.0", found ${kind(version)}`, at(prefix, 'lockfileVersion'))
+  if (version !== '9.0' && !(next && version === '13.0')) {
+    const json = version === '13.0' ? ', as a lockfile of 13.0 is written in JSON' : ''
+    throw new LockfileError(`unsupported version: expected "9.0", found ${kind(version)}${json}`, at(prefix, 'lockfileVersion'))
+  }
   record(doc, where, env ? ENV_FIELDS : FIELDS)
   const patchedDependencies = readPatches(doc.patchedDependencies, at(prefix, 'patchedDependencies'))
   const { packages, snapshots } = readPackages(doc, prefix, new Map(Object.entries(patchedDependencies)), current)
@@ -116,28 +128,42 @@ function readDocument(doc, prefix, env, current) {
   }
 }
 
+function readNext(json, first, current) {
+  if (current) throw new LockfileError('expected YAML, in which pnpm keeps its current lockfile')
+  const v9 = fromNext(parseLockfileJson(json, first))
+  return attempt(() => readDocument(v9, '', false, false, true), (error) => {
+    throw placeNext(error, v9)
+  })
+}
+
 // pnpm 11 and later lead with the env document after a line of `---`, split off on the text as pnpm splits it
-// (@pnpm/lockfile.fs, yamlDocuments.js) at the next line of `---` alone; a blank rest is no lockfile. The YAML is
-// read as one stream still, so a line number counts from the top, and has to hold the documents the split does.
+// (@pnpm/lockfile.fs, yamlDocuments.js) at the next line of `---` alone; a blank rest is no lockfile. A project's
+// lockfile opening with `{` is one of 13.0, in JSON; a line number counts from the top of the file.
 export function parsePnpmLockfile(source, options = {}) {
   if (typeof source !== 'string') throw new TypeError('expected a string')
   const { current = false } = checkOptions(options, OPTIONS)
   if (typeof current !== 'boolean') throw new TypeError('current: expected a boolean')
   const lead = /^---\r?\n/u.exec(source)?.[0]
   if (lead === undefined) {
+    if (source.startsWith('{')) return { lockfile: readNext(source, 0, current), env: undefined }
     const docs = parseYamlStream(source)
     if (docs.length !== 1) throw new LockfileError(`expected one document, found ${docs.length}`)
     return { lockfile: readDocument(docs[0], '', false, current), env: undefined }
   }
+  if (source.startsWith('{', lead.length)) throw new LockfileError('expected the env document in YAML, as pnpm 12 writes it, found one in JSON, which pnpm writes from pnpm 14')
   const separator = /\n---\r?\n/gu
   separator.lastIndex = lead.length
   const found = separator.exec(source)
   if (found === null) throw new LockfileError('expected the env document the first "---" starts to end at a line of "---"')
   // Anything else, the YAML would refuse or read.
   const alone = /^(?: *\r?\n)* *$/u.test(source.slice(separator.lastIndex))
-  const docs = parseYamlStream(alone ? source.slice(0, found.index + 1) : source)
-  if (docs.length !== (alone ? 1 : 2)) {
-    throw new LockfileError(`expected the env document${alone ? '' : ' and the lockfile'} between lines of "---" alone, found ${docs.length} documents`)
+  const json = !alone && source.startsWith('{', separator.lastIndex)
+  const envOnly = alone || json
+  const docs = parseYamlStream(envOnly ? source.slice(0, found.index + 1) : source)
+  if (docs.length !== (envOnly ? 1 : 2)) {
+    throw new LockfileError(`expected the env document${envOnly ? '' : ' and the lockfile'} between lines of "---" alone, found ${docs.length} documents`)
   }
-  return { lockfile: alone ? undefined : readDocument(docs[1], '', false, current), env: readDocument(docs[0], 'env', true, false) }
+  const first = source.slice(0, separator.lastIndex).split('\n').length - 1
+  const lockfile = alone ? undefined : json ? readNext(source.slice(separator.lastIndex), first, current) : readDocument(docs[1], '', false, current)
+  return { lockfile, env: readDocument(docs[0], 'env', true, false) }
 }
