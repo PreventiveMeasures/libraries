@@ -71,17 +71,17 @@ function cyclicNames(graph) {
 // A provider is its own key, or `name@version` alone under dedupePeers, in
 // a cycle of peers or for a name on a cycle of names.
 async function keysOf(graph, { dedupePeers, peersSuffixMaxLength = 1000 }, patches) {
-  const keys = Array.from({ length: graph.keys.length }, () => undefined)
+  const keys = Array.from({ length: graph.keys.length })
   const order = components(graph.keys.length, (sid) => graph.providers[sid].flatMap(([, p]) => (p.snapshot === undefined ? [] : [p.snapshot])))
   const cyclic = dedupePeers ? new Set() : cyclicNames(graph)
   const keyOf = async (sid) => {
     const base = `${graph.keys[sid]}${patchGroup(graph, sid, patches)}`
     if (graph.providers[sid].length === 0) return base
-    const component = order.componentOf.get(sid)
+    const component = order.componentOf[sid]
     const segments = graph.providers[sid].map(([name, provider]) => {
       if (provider.link !== undefined) return `${name}@${linkVersion(provider.link)}`
       if (provider.missing !== undefined) return provider.missing
-      const collapsed = dedupePeers || component === order.componentOf.get(provider.snapshot) || cyclic.has(name)
+      const collapsed = dedupePeers || component === order.componentOf[provider.snapshot] || cyclic.has(name)
       return collapsed ? graph.keys[provider.snapshot] : keys[provider.snapshot]
     })
     return `${base}${await peerSuffix(segments, peersSuffixMaxLength)}`
@@ -98,15 +98,15 @@ function unboundBelow(graph) {
   const own = graph.entries.map((entry, sid) => declared[sid].filter((name) => !entry.own.has(name) && !entry.dependencies.has(name) && !entry.optionalDependencies.has(name)))
   const children = graph.children.map(({ list }) => list.map(([, child]) => child))
   const order = components(graph.keys.length, (sid) => children[sid])
-  const below = Array.from({ length: graph.keys.length }, () => undefined)
+  const below = Array.from({ length: graph.keys.length })
   for (const [component, members] of order.components.entries()) {
     const set = new Set(members.flatMap((sid) => own[sid]))
     for (const child of new Set(members.flatMap((sid) => children[sid]))) {
-      if (order.componentOf.get(child) !== component) for (const name of below[child]) set.add(name)
+      if (order.componentOf[child] !== component) for (const name of below[child]) set.add(name)
     }
     for (const sid of members) below[sid] = set
   }
-  return (sid) => below[sid].difference(new Set(declared[sid]))
+  return (sid) => (below[sid].size === 0 ? below[sid] : below[sid].difference(new Set(declared[sid])))
 }
 
 // The reference made to lead to the snapshot `to`, where one was chosen.

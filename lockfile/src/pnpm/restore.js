@@ -101,8 +101,8 @@ function childrenOf(graph, refs, referrer) {
 // in order, then from each snapshot none reaches, in key order.
 function parentsOf(graph) {
   const count = graph.keys.length
-  const parent = Array.from({ length: count }, () => undefined)
-  const visited = Array.from({ length: count }, () => false)
+  const parent = Array.from({ length: count })
+  const visited = new Uint8Array(count)
   const queue = []
   const reach = (sid, referrer) => {
     parent[sid] ??= referrer
@@ -112,7 +112,7 @@ function parentsOf(graph) {
     while (queue.length > 0) {
       const sid = queue.pop()
       if (visited[sid]) continue
-      visited[sid] = true
+      visited[sid] = 1
       for (const [, child] of graph.children[sid].list) if (!visited[child]) reach(child, { snapshot: sid })
     }
   }

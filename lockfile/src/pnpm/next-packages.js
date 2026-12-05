@@ -13,7 +13,7 @@ const ENTRY = [
   'peerDependencies', 'optional', 'dependencies', 'optionalDependencies', 'unboundPeerDependencies', 'snapshots',
 ]
 const DEPENDENCIES = ['dependencies', 'optionalDependencies']
-const INFO = ['resolution', 'version', 'engines', 'cpu', 'os', 'libc', 'hasBin', 'bundledDependencies', 'peerDependencies', 'peerDependenciesMeta', 'specifiers']
+const COPIED = ['version', 'engines', 'cpu', 'os', 'libc', 'hasBin', 'bundledDependencies']
 const GRAPH = ['dependencies', 'optionalDependencies', 'peerDependencies', 'unboundPeerDependencies', 'optional']
 const REFUSED = {
   prepare: 'a package to prepare after it is fetched is not supported',
@@ -190,15 +190,12 @@ export function readEntry(key, entry, where) {
   const directory = resolution.type === 'directory' ? readDirectory(entry, where) : undefined
   const shared = readGraph(entry, where, peers, directory ?? readRefs(entry, where))
   const list = field(entry, 'snapshots', where, (value, here) => sequence(value, here).map((item, index) => readSnapshot(item, `${here}[${index}]`)))
-  const fields = {
-    ...entry,
-    version: field(entry, 'version', where, text),
-    resolution,
-    specifiers: directory?.specifiers,
-    peerDependencies: Object.fromEntries(peers.filter(([, peer]) => peer.range !== undefined).map(([name, peer]) => [name, peer.range])),
-    peerDependenciesMeta: Object.fromEntries(peers.filter(([, peer]) => peer.optional !== undefined).map(([name, peer]) => [name, { optional: peer.optional }])),
-  }
-  const info = Object.fromEntries(INFO.filter((name) => fields[name] !== undefined).map((name) => [name, fields[name]]))
+  field(entry, 'version', where, text)
+  const info = { resolution }
+  for (const name of COPIED) if (entry[name] !== undefined) info[name] = entry[name]
+  info.peerDependencies = Object.fromEntries(peers.filter(([, peer]) => peer.range !== undefined).map(([name, peer]) => [name, peer.range]))
+  info.peerDependenciesMeta = Object.fromEntries(peers.filter(([, peer]) => peer.optional !== undefined).map(([name, peer]) => [name, { optional: peer.optional }]))
+  if (directory?.specifiers !== undefined) info.specifiers = directory.specifiers
   const snapshots = list === undefined ? [shared] : overShared(shared, list, at(where, 'snapshots'))
   for (const snapshot of snapshots) checkDisjoint(snapshot, where)
   return { info, snapshots }

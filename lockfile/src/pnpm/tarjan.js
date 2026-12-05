@@ -2,17 +2,17 @@
 // next_format/tarjan.rs: each after every component it has an edge to.
 
 export function components(count, neighbors) {
-  const index = Array.from({ length: count }, () => undefined)
-  const low = Array.from({ length: count }, () => 0)
-  const onStack = Array.from({ length: count }, () => false)
+  const index = new Int32Array(count).fill(-1)
+  const low = new Int32Array(count)
+  const onStack = new Uint8Array(count)
   const stack = []
-  const found = { components: [], componentOf: new Map() }
+  const found = { components: [], componentOf: new Int32Array(count) }
   let next = 0
   const frames = []
   const enter = (node) => {
     index[node] = low[node] = next++
     stack.push(node)
-    onStack[node] = true
+    onStack[node] = 1
     frames.push({ node, edges: neighbors(node), position: 0 })
   }
   const leave = () => {
@@ -25,15 +25,15 @@ export function components(count, neighbors) {
     const component = []
     for (;;) {
       const member = stack.pop()
-      onStack[member] = false
-      found.componentOf.set(member, found.components.length)
+      onStack[member] = 0
+      found.componentOf[member] = found.components.length
       component.push(member)
       if (member === node) break
     }
     found.components.push(component)
   }
   for (let root = 0; root < count; root++) {
-    if (index[root] !== undefined) continue
+    if (index[root] !== -1) continue
     enter(root)
     while (frames.length > 0) {
       const frame = frames.at(-1)
@@ -42,7 +42,7 @@ export function components(count, neighbors) {
         continue
       }
       const to = frame.edges[frame.position++]
-      if (index[to] === undefined) enter(to)
+      if (index[to] === -1) enter(to)
       else if (onStack[to]) low[frame.node] = Math.min(low[frame.node], index[to])
     }
   }
