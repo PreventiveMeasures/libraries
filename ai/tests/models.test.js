@@ -590,8 +590,8 @@ describe('claude fable 5.1', () => {
 describe('nemotron paid/free pairs', () => {
   const LADDER = ['low', 'medium', 'high', 'xhigh', 'max']
   const PAIRS = [
-    ['nvidia/nemotron-3-ultra-550b-a55b', 0.5, 2.2, LADDER],
-    ['nvidia/nemotron-3.5-lightning', 0.07, 0.2, LADDER],
+    ['nvidia/nemotron-3-ultra-550b-a55b', 0.5, 2.15, LADDER],
+    ['nvidia/nemotron-3.5-lightning', 0.06, 0.16, LADDER],
     ['nvidia/nemotron-3-super-120b-a12b', 0.075, 0.4, LADDER],
     // OpenRouter takes no reasoning_effort for Super VL on either route.
     ['nvidia/nemotron-3.5-super-vl', 0.15, 0.47, []],
@@ -681,15 +681,13 @@ describe('gemini 3.5 flash-lite', () => {
 })
 
 describe('gemini 4 carbon and argon', () => {
-  // Carbon is Google's most capable Gemini 4 and Argon its efficient one, on
-  // one rate card. $2 / $10 and $0.10 cached is Google's introductory price
-  // for both, through 2026-11-30. From 2026-12-01 it is $4 / $20 and $0.20:
-  // reprice both rows then.
+  // Carbon and Argon share one rate card: $4 / $20 with $0.20 cached since
+  // 2026-12-01, when the introductory $2 / $10 and $0.10 ended.
   for (const model of ['google/gemini-4-carbon', 'google/gemini-4-argon']) {
-    it(`${model}: prices at the introductory $2 / $10 per Mtok, with cached input at $0.10`, () => {
-      assert.equal(baseRate(model, 'input'), 2)
-      assert.equal(baseRate(model, 'output'), 10)
-      assert.equal(baseRate(model, 'cacheRead'), 0.1)
+    it(`${model}: prices at $4 / $20 per Mtok, with cached input at $0.20, 0.05x of input`, () => {
+      assert.equal(baseRate(model, 'input'), 4)
+      assert.equal(baseRate(model, 'output'), 20)
+      assert.equal(baseRate(model, 'cacheRead'), 0.2)
     })
 
     it(`${model}: registers the default 65,536 output cap, not the 1M that needs long decode`, () => {
@@ -708,8 +706,7 @@ describe('gemini 4 carbon and argon', () => {
 })
 
 describe('gemini 4 neon', () => {
-  // Neon launched at its standard price: no introductory rate, unlike
-  // Carbon and Argon.
+  // Neon launched at its standard price, with no introductory rate.
   const NEON = 'google/gemini-4-neon'
 
   it('prices at Google\'s $3 / $15 per Mtok, with cached input at $0.15, 0.05x of input', () => {
@@ -738,8 +735,7 @@ describe('gemini 4 neon', () => {
 })
 
 describe('gemini 4 hydrogen', () => {
-  // Hydrogen launched at its standard price: unlike Carbon and Argon, there
-  // is no introductory rate to reprice on 2026-12-01.
+  // Hydrogen launched at its standard price, with no introductory rate.
   const HYDROGEN = 'google/gemini-4-hydrogen'
 
   it('prices at Google\'s $1.50 / $7.50 per Mtok, with cached input at $0.075, 0.05x of input', () => {
@@ -777,18 +773,17 @@ describe('gemini 3.1 pro preview', () => {
 
 describe('rows priced at OpenRouter\'s listed rate', () => {
   // No endpoint run by these models' makers is on OpenRouter, so each row
-  // takes the price OpenRouter lists for the model: Crusoe's for gpt-oss,
-  // DeepInfra's for Gemma 4 31B, CoreWeave's for Qwen3.6 35B, and Venice's
-  // and DeepInfra's, ModelRun's and CoreWeave's, and DeepInfra's for the
-  // three Nemotron rows below.
+  // takes the price OpenRouter lists for the model: Google's for gpt-oss,
+  // DeepInfra's for Gemma 4 31B, PrimeIntellect's for Qwen3.6 35B, and
+  // CoreWeave's, DeepInfra's and DeepInfra's for the three Nemotron rows.
   const bill = (model, field) => calculateCost(model, { ...emptyUsage(), [field]: 1_000_000 })
 
   for (const [model, input, output, cacheRead] of [
-    ['openai/gpt-oss-120b', 0.05, 0.25, 0.05],
+    ['openai/gpt-oss-120b', 0.09, 0.36, undefined],
     ['google/gemma-4-31b-it', 0.2, 0.4, undefined],
-    ['qwen/qwen3.6-35b-a3b', 0.1, 0.89, 0.035],
-    ['nvidia/nemotron-3-ultra-550b-a55b', 0.5, 2.2, 0.1],
-    ['nvidia/nemotron-3.5-lightning', 0.07, 0.2, 0.04],
+    ['qwen/qwen3.6-35b-a3b', 0.109, 0.815, 0.098],
+    ['nvidia/nemotron-3-ultra-550b-a55b', 0.5, 2.15, 0.1],
+    ['nvidia/nemotron-3.5-lightning', 0.06, 0.16, 0.03],
     ['nvidia/nemotron-3-super-120b-a12b', 0.075, 0.4, undefined],
   ]) {
     it(`${model}: $${input} / $${output}${cacheRead === undefined ? '' : `, cache reads $${cacheRead}`}`, () => {
@@ -824,7 +819,7 @@ describe('cache-write rates', () => {
     ['openai/gpt-6-astra', 12.5],
     ['openai/gpt-6.1-sol', 2.5],
     ['openai/gpt-6.1-terra', 1.25],
-    ['openai/gpt-5.6-sol', 5],
+    ['openai/gpt-5.6-sol', 6.25],
     ['openai/gpt-5.6-terra', 2.5],
     ['openai/gpt-5.6-luna', 0.25],
   ]) {
@@ -860,7 +855,7 @@ describe('long-context tier', () => {
     ['openai/gpt-6.1-terra', 2, 0.1, 2.5, 7.5],
     ['openai/gpt-6-sol', 4, 0.4, 5, 15],
     ['openai/gpt-6-luna', 0.2, 0.02, 0.25, 0.75],
-    ['openai/gpt-5.6-sol', 8, 0.8, 10, 30],
+    ['openai/gpt-5.6-sol', 10, 1, 12.5, 45],
     ['openai/gpt-5.6-terra', 4, 0.4, 5, 18],
     ['openai/gpt-5.6-luna', 0.4, 0.04, 0.5, 1.8],
     ['openai/gpt-5.5', 10, 1, null, 45],
@@ -1251,7 +1246,8 @@ describe('newer OpenAI models (gpt-5.6 Sol / Terra / Luna)', () => {
   })
 
   it('prices each tier per the published rates (per Mtok in + out)', () => {
-    assert.equal(baseRate('openai/gpt-5.6-sol', 'input', 'output'), 4 + 20)
+    // Sol's promotional $4 / $20 ended on 2026-11-30.
+    assert.equal(baseRate('openai/gpt-5.6-sol', 'input', 'output'), 5 + 30)
     assert.equal(baseRate('openai/gpt-5.6-terra', 'input', 'output'), 2 + 12)
     assert.equal(baseRate('openai/gpt-5.6-luna', 'input', 'output'), 0.2 + 1.2)
   })
@@ -1332,7 +1328,7 @@ describe('resolveModel (alias canonicalization)', () => {
     const usage = { ...emptyUsage(), input: 1_000_000, output: 1_000_000 }
     assert.equal(calculateCost('openai/gpt-5.6', usage), null)
     assert.equal(getMaxTokens(resolveModel('openai/gpt-5.6')), 128_000)
-    assert.equal(baseRate(resolveModel('openai/gpt-5.6'), 'input', 'output'), 4 + 20)
+    assert.equal(baseRate(resolveModel('openai/gpt-5.6'), 'input', 'output'), 5 + 30)
   })
 })
 
