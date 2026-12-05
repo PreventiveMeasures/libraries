@@ -682,7 +682,8 @@ describe('gemini 3.5 flash-lite', () => {
 
 describe('gemini 4 carbon and argon', () => {
   // Carbon and Argon share one rate card: $4 / $20 with $0.20 cached since
-  // 2026-12-01, when the introductory $2 / $10 and $0.10 ended.
+  // 2026-12-01, when the introductory $2 / $10 and $0.10 ended. Argon is
+  // deprecated: from 2026-12-15 Google routes it to Carbon, at Carbon's rate.
   for (const model of ['google/gemini-4-carbon', 'google/gemini-4-argon']) {
     it(`${model}: prices at $4 / $20 per Mtok, with cached input at $0.20, 0.05x of input`, () => {
       assert.equal(baseRate(model, 'input'), 4)
@@ -728,7 +729,7 @@ describe('gemini 4 neon', () => {
     }
   })
 
-  it('sits where Google\'s models page lists it: Carbon, Neon, Hydrogen, Argon', () => {
+  it('sits where Google\'s models page lists it: Carbon, Neon, Hydrogen, with the deprecated Argon after', () => {
     const gemini4 = KNOWN_MODELS.filter((id) => id.startsWith('google/gemini-4-'))
     assert.deepEqual(gemini4, ['google/gemini-4-carbon', 'google/gemini-4-neon', 'google/gemini-4-hydrogen', 'google/gemini-4-argon'])
   })
@@ -1865,6 +1866,7 @@ describe('supportedModels', () => {
       ['openai/gpt-6.1-terra', 'openai/gpt-6.1-sol'],
       ['openai/gpt-6-cyber', 'openai/gpt-6-sol'],
       ['google/gemini-3.5-flash-lite', 'google/gemini-3.1-pro-preview'],
+      ['google/gemini-3.5-flash-lite', 'google/gemini-4-argon'],
       ['qwen/qwen3.8-flash', 'qwen/qwen3.8-max'],
       ['nvidia/nemotron-3.5-lightning', 'nvidia/nemotron-3-super-120b-a12b'],
       ['anthropic/claude-haiku-5.5', 'anthropic/claude-fable-5.1'],
