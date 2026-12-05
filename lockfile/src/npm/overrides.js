@@ -104,15 +104,20 @@ export function overrideOf(edge, candidate) {
 // The project's set of overrides, which npm gives a node it reaches by no rule.
 const ROOT = Symbol('the root\'s overrides')
 
-// OverrideSet#getEdgeRule of a node's set: its own rule first, if it applies,
-// then the root's in order, and else the set itself.
-const ruleOf = (context, matched) => (matched.length === 0 || matched.includes(context) ? context : matched[0])
+// OverrideSet#getEdgeRule of a node's set, by `appliesTo` of a rule and an edge: its own rule first, then the root's in
+// order, the first that applies, and else the set itself. npm compares the edge with no rule after, nor fails on one.
+function ruleOf(context, edge, rules, appliesTo) {
+  for (const rule of context === ROOT ? rules : [context, ...rules.filter((other) => other !== context)]) {
+    if (appliesTo(rule, edge)) return rule
+  }
+  return context
+}
 
 // Every set npm may give each node, as it goes down edges from the root, an edge passing on the rule that applies
 // to it or else its node's set, and of two sets npm 11.21 on takes the root's. From npm 11.14, a link passes its set
 // on to what it leads to, at times. `reached` is what npm reaches through no link, which it gives a set whatever
 // its release.
-function contextsOf(nodes, matchedOf, forwards) {
+function contextsOf(nodes, ruleFor, forwards) {
   const root = nodes.get('')
   const contexts = new Map([[root, new Set([ROOT])]])
   const queue = [root]
@@ -135,8 +140,7 @@ function contextsOf(nodes, matchedOf, forwards) {
     }
     for (const edge of node.edges.values()) {
       if (edge.to === undefined) continue
-      const matched = matchedOf(edge)
-      into(edge.to, own.map((context) => ruleOf(context, matched)))
+      into(edge.to, own.map((context) => ruleFor(context, edge)))
     }
   }
   const reached = new Set([root])
@@ -156,17 +160,19 @@ function contextsOf(nodes, matchedOf, forwards) {
 export function applyOverrides(nodes, rules, semver, forwards) {
   if (rules.length === 0) return
   const root = nodes.get('')
-  const matches = new Map()
-  const matchedOf = (edge) => {
-    if (!matches.has(edge)) matches.set(edge, placed(() => rules.filter((rule) => applies(rule, edge, semver)), edgeAt(edge)))
-    return matches.get(edge)
+  const known = new Map()
+  const appliesTo = (rule, edge) => {
+    if (!known.has(edge)) known.set(edge, new Map())
+    const of = known.get(edge)
+    if (!of.has(rule)) of.set(rule, applies(rule, edge, semver))
+    return of.get(rule)
   }
-  const { contexts, reached } = contextsOf(nodes, matchedOf, forwards)
+  const ruleFor = (context, edge) => placed(() => ruleOf(context, edge, rules, appliesTo), edgeAt(edge))
+  const { contexts, reached } = contextsOf(nodes, ruleFor, forwards)
   for (const node of nodes.values()) {
     if (node.kind === 'link') continue
     for (const edge of node.edges.values()) {
-      const matched = matchedOf(edge)
-      const taken = new Set([...contexts.get(node) ?? []].map((context) => ruleOf(context, matched)))
+      const taken = new Set([...contexts.get(node) ?? []].map((context) => ruleFor(context, edge)))
       const held = rules.filter((rule) => taken.has(rule) && rule.name === edge.name)
       if (held.length === 0) continue
       edge.overrides = held.map((rule) => ({ ...rule, spec: overriddenSpec(edge, rule, root) }))

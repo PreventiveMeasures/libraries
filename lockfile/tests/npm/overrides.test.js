@@ -63,6 +63,19 @@ function selfAsking(nested) {
 
 const OVERRIDES = { 'b@2': '^2.6.5', 'b@<1.11.4': '1.11.4' }
 
+// Whose `a` asks for `b` as 01.0.0, which npm compares with no range, and gets 2.0.0.
+const LEADING = {
+  name: 'p',
+  version: '1.0.0',
+  lockfileVersion: 3,
+  requires: true,
+  packages: {
+    '': { name: 'p', version: '1.0.0', dependencies: { a: '1.0.0' } },
+    'node_modules/a': published('a', '1.0.0', { dependencies: { b: '01.0.0' } }),
+    'node_modules/b': published('b', '2.0.0'),
+  },
+}
+
 // Whose `a` takes `b` ^2.6.0 too, by acceptDependencies, which npm reads once
 // it has read the override's spec.
 function accepting() {
@@ -92,6 +105,11 @@ describe('a dependency an override makes ask for another spec', () => {
   it('by the first rule of its name, of none whose range its own spec does not meet', () => {
     assert.ok(parse(project({ nested: '2.2.3', top: '1.11.4' }), { 'b@1': '1.11.4', 'b@>=3': '3.0.0' }))
     refuses(project({ nested: '3.0.0' }), { b: '3.0.0', 'b@1': '1.0.0' }, '"^1.10.0", overridden by "b" as "3.0.0", is not satisfied by "node_modules/b", 1.11.13, which is within the override\'s range "*", so npm would install another', at('node_modules/c'))
+  })
+
+  it('of the rules before the one that applies, each compared, and none after, as npm compares them', () => {
+    assert.ok(parse(LEADING, { b: '2.0.0', 'b@1': '3.0.0' }))
+    refuses(LEADING, { 'b@1': '3.0.0', b: '2.0.0' }, '"01.0.0" is a range npm cannot compare with the override\'s "1", and it fails', at('node_modules/a'))
   })
 
   it('of two rules, the first, or that of a package of the name npm reaches the asker through', () => {
@@ -374,6 +392,13 @@ describe('whatever npm installs with the overrides as the lockfile says, is read
     assert.ok(parse(accepting(), { 'b@2': '9.0.0' }, { npm: npmVersion }))
     await assert.rejects(npmOf(accepting(), { 'b@2': '$x' }), /Unable to resolve reference \$x/u)
     assert.equal(attemptRead(accepting(), { 'b@2': '$x' }, { npm: npmVersion }), false)
+  })
+
+  it('a spec npm compares with no range, by the rules before the one that applies', { skip }, async () => {
+    assert.equal(await npmOf(LEADING, { b: '2.0.0', 'b@1': '3.0.0' }), true)
+    assert.ok(parse(LEADING, { b: '2.0.0', 'b@1': '3.0.0' }, { npm: npmVersion }))
+    await assert.rejects(npmOf(LEADING, { 'b@1': '3.0.0', b: '2.0.0' }), /Invalid comparator: 01\.0\.0/u)
+    assert.equal(attemptRead(LEADING, { 'b@1': '3.0.0', b: '2.0.0' }, { npm: npmVersion }), false)
   })
 })
 
