@@ -732,6 +732,21 @@ describe('hoistedTree', () => {
     assert.equal([...tree.dependencies][0].dependencies.size, 0)
   })
 
+  // A snapshot that depends on itself, by its name or another alias, which
+  // pnpm's resolver never writes: real installs of it with pnpm 10.0.0,
+  // 10.34.9, 11.0.0 and 11.29.0 failed with their stack overflowed, and
+  // succeeded where they skipped the package.
+  it('refuses with pnpm 10 and 11 a package that depends on its own snapshot, which they fail on, but one they skip', async () => {
+    for (const [alias, dir] of [['ms', 'node_modules/ms'], ['other', 'node_modules/ms/node_modules/other']]) {
+      const spec = { projects: { '.': { dependencies: { ms: 'ms@2.0.0' } } }, snapshots: { 'ms@2.0.0': { dependencies: { [alias]: 'ms@2.0.0' } } } }
+      const refused = new RegExp(`^DeptreeError: snapshots\\["ms@2\\.0\\.0"\\]: depends on itself at "${dir}" as hoisted, where pnpm 10 and 11 copy it into its own node_modules over and over until their stack overflows, which is not supported$`, 'u')
+      await assert.rejects(build(spec), refused)
+      await assert.rejects(build11(spec), refused)
+    }
+    const skipping = { projects: { '.': { dependencies: { ms: 'ms@2.0.0' }, optionalDependencies: { mac: 'mac@1.0.0' } } }, snapshots: { 'ms@2.0.0': {}, 'mac@1.0.0': { dependencies: { mac: 'mac@1.0.0' }, optional: true } } }
+    for (const { vfs } of [await build(skipping), await build11(skipping)]) assert.deepEqual(vfs.readdir('/node_modules'), ['ms'])
+  })
+
   // Two projects link ms, a third depends on ms 2.1.3: the links, the more,
   // take the root's ms where pnpm hoists them.
   it('hoists a project\'s links, but from pnpm 11.28.1 none into the project that asks for it', () => {

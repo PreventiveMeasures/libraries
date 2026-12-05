@@ -225,7 +225,9 @@ export function hoistedTree(lockfile, autoInstallPeers, bounds, options = {}) {
 
 // Each copy pnpm makes, a parent before what lands in its node_modules, with the other keys of its package it is
 // for (`served`, pnpm 12's); the projects' `link:`s and node_modules; what is left out, `skipped` (hoisted all the
-// same) and what `leftOut` takes. pnpm 10 and 11 walk the root's packages first, 12 a project where the root has it
+// same) and what `leftOut` takes. pnpm 10 and 11 walk the root's packages first, 12 a project where the root has it.
+// A package that depends on its own snapshot, by its name or another alias, stays its own dependency as hoisted
+// but by pnpm 12, and pnpm 10 and 11's fetchDeps recurse into it with no end: refused where they reach it.
 export function hoistedLayout(lockfile, { autoInstallPeers, skipped, leftOut = () => false, checkAlias, ...options }, bounds) {
   const tree = hoistedTree(lockfile, autoInstallPeers, bounds, options)
   const projectOf = (dep) => (dep.references.values().next().value.startsWith('workspace:') ? dep.references.values().next().value.slice('workspace:'.length) : undefined)
@@ -248,6 +250,7 @@ export function hoistedLayout(lockfile, { autoInstallPeers, skipped, leftOut = (
     }
     checkAlias?.(dep.name, frame.modules)
     const dir = `${frame.modules}/${dep.name}`
+    if (dep.dependencies.has(dep)) throw new DeptreeError(`depends on itself at ${quote(dir)} as hoisted, where pnpm 10 and 11 copy it into its own node_modules over and over until their stack overflows, which is not supported`, `snapshots[${quote(key)}]`)
     placed.set(dir, { key, pkg, name: pkg.name, dir, modules: frame.modules, alias: dep.name, served })
     return { modules: `${dir}/node_modules`, items: dep.dependencies.values() }
   })
