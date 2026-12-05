@@ -8,6 +8,7 @@ import { kind, orEmpty, record } from '../shape.js'
 import { inDepBundle } from './bundles.js'
 import { FLAGS } from './entries.js'
 import { checkFlags } from './flags.js'
+import { askedOf } from './overrides.js'
 import { readSpec } from './spec.js'
 import { directoryOf, packageOf } from './tree.js'
 import { isValid } from './valid.js'
@@ -51,8 +52,9 @@ function savedPath(dir, path) {
 // writes as `from`. A path is written from the node that asks for it.
 function specOf(node, edge) {
   const dir = directoryOf(edge.from)
-  const requested = readSpec(node.folder, edge.spec, dir, undefined)
-  const raw = `${node.folder}@${edge.spec}`
+  const asked = askedOf(edge)
+  const requested = readSpec(node.folder, asked, dir, undefined)
+  const raw = `${node.folder}@${asked}`
   if (requested.type === 'file') return { type: 'file', save: savedPath(dir, requested.path), raw }
   if (requested.type === 'remote') return { type: 'remote', save: requested.url, raw }
   return { type: requested.type, raw }
@@ -82,8 +84,8 @@ function expectValue(value, expected, where, node) {
 
 const expect = (entry, key, expected, where, node) => expectValue(entry[key], expected, at(where, key), node)
 
-function fileSpec(edge, dir, escape, where) {
-  const { path } = placed(() => readSpec(edge.name, edge.spec, dir, undefined), where)
+function fileSpec(name, spec, dir, escape, where) {
+  const { path } = placed(() => readSpec(name, spec, dir, undefined), where)
   return escape(savedPath(dir, path))
 }
 
@@ -94,7 +96,8 @@ function requiresOf(node, escape, where) {
   const requires = Object.create(null)
   for (const edge of node.edges.values()) {
     if (edge.type.startsWith('peer')) continue
-    requires[edge.name] = edge.spec.startsWith('file:') ? fileSpec(edge, directoryOf(node), escape, at(where, edge.name)) : edge.spec
+    const asked = placed(() => askedOf(edge), at(where, edge.name))
+    requires[edge.name] = asked.startsWith('file:') ? fileSpec(edge.name, asked, directoryOf(node), escape, at(where, edge.name)) : asked
   }
   return requires
 }
@@ -106,7 +109,10 @@ function checkRequires(value, node, escape, where) {
   for (const [name, spec] of Object.entries(written)) {
     if (!Object.hasOwn(expected, name)) throw new LockfileError(`${describe(node)} asks for no such package, or for a peer, which npm leaves out`, at(where, name))
     if (spec !== expected[name]) {
-      throw new LockfileError(`expected ${quote(expected[name])}, as ${describe(node)} asks for it, found ${kind(spec)}, which npm writes there of an override alone, not read here`, at(where, name))
+      const overridden = node.edges.get(name.toLowerCase())?.overrides !== undefined
+      const as = overridden ? `as an override makes what ${describe(node)} asks for` : `as ${describe(node)} asks for it`
+      const why = overridden ? '' : ', which npm writes there of an override alone, and none given makes it so'
+      throw new LockfileError(`expected ${quote(expected[name])}, ${as}, found ${kind(spec)}${why}`, at(where, name))
     }
   }
   const missing = Object.keys(expected).find((name) => !Object.hasOwn(written, name))
@@ -154,7 +160,7 @@ function ownOf(node, context) {
 
 function checkEntry(entry, node, where, path, context) {
   record(entry, where, FIELDS)
-  const { heads, bundled } = ownOf(node, context)
+  const { heads, bundled } = placed(() => ownOf(node, context), where)
   const head = heads.find(({ version, from }) => version === entry.version && from === entry.from) ?? heads[0]
   expect(entry, 'version', head.version, where, node)
   expect(entry, 'from', head.from, where, node)

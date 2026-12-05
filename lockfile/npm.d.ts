@@ -15,6 +15,8 @@ export interface NpmSemver {
   valid(version: string, loose: boolean): string | null;
   validRange(range: string, loose: boolean): string | null;
   satisfies(version: string, range: string, loose: boolean): boolean;
+  /** Which `overrides` need, called as npm calls it, not loose */
+  intersects?(range1: string, range2: string): boolean;
 }
 
 export interface NpmOptions {
@@ -29,6 +31,18 @@ export interface NpmOptions {
    * differ; without it, any one version's is. 11.6.1 and 11.6.2 are refused.
    */
   npm?: string;
+  /**
+   * The overrides of the project's package.json, which npm does not write into the lockfile: each key a name, or a
+   * name, an `@` and a range, and each value the spec npm asks for in place of what a dependency of that name asks
+   * for, where that meets the range; `$name` the project's own spec of that name, and `*` or `''` the spec as it is.
+   * Nested ones are refused, and the overrides need `checkVersions`.
+   *
+   * Applied as npm 11.6.4 and later apply them: a dependency is met by the override's spec, or by its own where the
+   * package is out of the override's range. Where npm takes one rule or another by where it reaches a package from,
+   * or by its release, such as for what a workspace asks for, which npm passes the overrides on to from 11.14 at
+   * times, a dependency met one way and not the other is refused. With `npm` before 11.6.4, a TypeError.
+   */
+  overrides?: Record<string, string>;
 }
 
 /** A key of `packages`, or `link:` and where a link leads: a key of `importers`, or now and then of `packages` */
@@ -176,15 +190,17 @@ export interface NpmLegacyLockfile {
  *
  * Refuses what npm would not write, would read otherwise than other parsers, or would install otherwise
  * than the lockfile says: a package that does not say where it comes from, or with a shrinkwrap of its
- * own, a dependency not met where npm finds it. What npm reads beside the lockfile is not read: the
- * overrides of package.json (a dependency one explains is refused where versions are checked), npm's
- * config but `legacyPeerDeps`, and whether a package's os, cpu, libc and engines take the host.
+ * own, a dependency not met where npm finds it. What npm reads beside the lockfile is not read but as
+ * given: the overrides of package.json (`overrides`; without them, a dependency one explains is refused where
+ * versions are checked), npm's config but `legacyPeerDeps`, and whether a package's os, cpu, libc and engines take
+ * the host.
  *
  * Of version 1, each `requires` is held to be met where npm looks, a range met by a tarball, a repository or a
  * directory, of no version there, taken as met, and a path from what asks or, as npm 6 writes it, from the project;
- * a tarball by a path that is either is refused. `legacyPeerDeps` and `npm` are not read.
+ * a tarball by a path that is either is refused. `legacyPeerDeps` and `npm` are not read, and `overrides` refused.
  *
- * @throws LockfileError; TypeError for bad arguments, and for `checkVersions` without `semver`
+ * @throws LockfileError; TypeError for bad arguments, for `checkVersions` without `semver`, and for `overrides` without
+ * `checkVersions` or `semver.intersects`
  */
 export function parseNpmLockfile(text: string, options?: NpmOptions): NpmLockfile | NpmLegacyLockfile;
 

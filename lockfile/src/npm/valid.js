@@ -3,19 +3,12 @@
 // anew or refuses. An optional peer is taken as it is, a bundled one as its tarball has it; none out of the project.
 
 import { LockfileError, attempt, placed, quote } from '../error.js'
-import { joinRelative } from '../names.js'
 import { sshOf } from './hosted.js'
+import { overrideOf } from './overrides.js'
 import { readResolved, readSpec } from './spec.js'
-import { directoryOf, edgeAt, packageOf } from './tree.js'
+import { directoryOf, edgeAt, fromPath, packageOf } from './tree.js'
 
 const COMMIT = /^[\dA-Fa-f]{40,64}$/u
-
-// fromPath: a package from a tarball on disk asks from the tarball's
-// directory, any other node from its own.
-export function fromPath(node) {
-  const tarball = node.resolution?.tarball
-  return tarball?.startsWith('file:') ? joinRelative(tarball.slice(5), '..') : directoryOf(node)
-}
 
 const describe = (node) => quote(node.location)
 
@@ -75,21 +68,46 @@ function passedOver(child, requested) {
   return undefined
 }
 
-// Edge#valid, of the edge's spec or else acceptDependencies'. A spec not read here throws a LockfileError of no
-// place.
+// Edge#satisfiedBy, by one of what npm may hold the edge to: met by the override's spec, or, as npm 11.6.4 and later
+// have it, by the edge's own and not the override's range. A bundled package npm holds to the edge's own.
+function verdict(edge, candidate, whyNot) {
+  const { spec, keySpec, key } = overrideOf(edge, edge.to.inBundle ? undefined : candidate)
+  const why = whyNot(spec)
+  if (why === undefined) return undefined
+  if (keySpec === undefined) return `${quote(spec)} ${why}`
+  const detail = `${quote(edge.spec)}, overridden by ${quote(key)} as ${quote(spec)}, ${why}`
+  if (whyNot(edge.spec) !== undefined) return detail
+  return whyNot(keySpec, false) === undefined ? `${detail}, which is within the override's range ${quote(keySpec)}` : undefined
+}
+
+const describeOverride = (candidate) => (candidate === undefined ? 'without an override' : `by the override ${quote(candidate.key)}`)
+
+// Edge#valid, of the edge's spec or else acceptDependencies', as each override npm may apply makes it. A spec not
+// read here throws a LockfileError of no place.
 function problem(edge, semver, strict) {
   const { from, to, spec } = edge
   if (edge.type.startsWith('peer') && to.parent === from && from.parent !== undefined) {
     return `${quote(spec)} is met in the node_modules of the package that asks for it, which npm holds a peer not to be`
   }
   if (to.folder !== edge.name) return `is met by ${describe(to)}, which npm takes for it, though the names are in other cases`
-  const whyNot = (asked) => {
+  const whyNot = (asked, own = strict) => {
     const requested = readSpec(edge.name, asked, fromPath(from), semver)
-    return depValid(to, requested, semver) ?? (strict ? passedOver(to, requested) : undefined)
+    return depValid(to, requested, semver) ?? (own ? passedOver(to, requested) : undefined)
   }
   const first = whyNot(spec)
-  if (first === undefined || (edge.accept !== undefined && whyNot(edge.accept) === undefined)) return undefined
-  return `${quote(spec)} ${first}, so npm would install another`
+  if (edge.overrides === undefined && first === undefined) return undefined
+  if (edge.accept !== undefined && whyNot(edge.accept) === undefined) return undefined
+  const candidates = edge.overrides ?? [undefined]
+  // One npm fails on is not met; of none met, the refusal is the failure.
+  const verdicts = candidates.map((candidate) => attempt(() => verdict(edge, candidate, whyNot), (error) => {
+    if (!(error instanceof LockfileError)) throw error
+    return { fails: error.message }
+  }))
+  const met = verdicts.indexOf(undefined)
+  if (met === -1) return verdicts.find((why) => why.fails !== undefined)?.fails ?? `${verdicts[0]}, so npm would install another`
+  const unmet = verdicts.findIndex((why) => why !== undefined)
+  if (unmet === -1) return undefined
+  return `${quote(spec)} is met ${describeOverride(candidates[met])} and not ${describeOverride(candidates[unmet])}, either of which npm may apply by where it reaches the package from or by its release, which is not followed here`
 }
 
 // A spec this does not read is taken as not met, as npm takes one it cannot

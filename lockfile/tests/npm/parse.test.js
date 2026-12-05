@@ -691,7 +691,7 @@ describe('a lockfile of version 2, with the tree again for npm 6', () => {
   it('what each asks for but peers, as it asks for it', () => {
     refuses(v2((l) => (l.dependencies.a.requires.c = '^2.0.0')), '"node_modules/a" asks for no such package, or for a peer, which npm leaves out', `${D('a')}.requires.c`)
     refuses(v2((l) => delete l.dependencies.a.requires.b), 'expected "b", which "node_modules/a" asks for', `${D('a')}.requires`)
-    refuses(v2((l) => (l.dependencies.a.requires.b = '^1.0.1')), 'expected "^1.0.0", as "node_modules/a" asks for it, found the string "^1.0.1", which npm writes there of an override alone, not read here', `${D('a')}.requires.b`)
+    refuses(v2((l) => (l.dependencies.a.requires.b = '^1.0.1')), 'expected "^1.0.0", as "node_modules/a" asks for it, found the string "^1.0.1", which npm writes there of an override alone, and none given makes it so', `${D('a')}.requires.b`)
     refuses(v2((l) => (l.dependencies.b.requires = {})), 'expected none, found a mapping, as npm writes it of "node_modules/b"', `${D('b')}.requires`)
     // A package that asks for peers alone asks for nothing npm writes.
     const peers = (requires) => v2((l) => {
@@ -708,7 +708,7 @@ describe('a lockfile of version 2, with the tree again for npm 6', () => {
       l.dependencies.d.requires.t = written
     })
     assert.equal(parse(asks('file:./../vendor/./t-1.0.0.tgz', 'file:../vendor/t-1.0.0.tgz')).importers.d.edges.t.target, 'node_modules/t')
-    refuses(asks('file:./../vendor/./t-1.0.0.tgz', 'file:./../vendor/./t-1.0.0.tgz'), 'expected "file:../vendor/t-1.0.0.tgz", as "d" asks for it, found the string "file:./../vendor/./t-1.0.0.tgz", which npm writes there of an override alone, not read here', `${D('d')}.requires.t`)
+    refuses(asks('file:./../vendor/./t-1.0.0.tgz', 'file:./../vendor/./t-1.0.0.tgz'), 'expected "file:../vendor/t-1.0.0.tgz", as "d" asks for it, found the string "file:./../vendor/./t-1.0.0.tgz", which npm writes there of an override alone, and none given makes it so', `${D('d')}.requires.t`)
   })
 
   it('a path from a directory out of the project, but one by where the project is', () => {
@@ -765,7 +765,7 @@ describe('arguments', () => {
     assert.throws(() => parseNpmLockfile(Buffer.from(write(BASE))), { name: 'TypeError', message: 'expected a string' })
     assert.throws(() => parseNpmLockfile(write(BASE)), { name: 'TypeError', message: 'checkVersions needs semver: pass it as semver, or set checkVersions to false' })
     assert.throws(() => parseNpmLockfile(write(BASE), { semver: {} }), { name: 'TypeError', message: 'semver: expected the semver package, with satisfies, valid, validRange' })
-    assert.throws(() => parseNpmLockfile(write(BASE), { manifests: {} }), { name: 'TypeError', message: 'unknown option "manifests", of checkVersions, semver, legacyPeerDeps, npm' })
+    assert.throws(() => parseNpmLockfile(write(BASE), { manifests: {} }), { name: 'TypeError', message: 'unknown option "manifests", of checkVersions, semver, legacyPeerDeps, npm, overrides' })
     assert.throws(() => parseNpmLockfile(write(BASE), { checkVersions: 0 }), { name: 'TypeError', message: 'checkVersions: expected a boolean' })
     assert.throws(() => parseNpmLockfile(write(BASE), { checkVersions: false, npm: 'v11.12.1' }), { name: 'TypeError', message: 'npm: expected a version of npm 9 or later, such as 11.12.1' })
     assert.throws(() => parseNpmLockfile(write(BASE), { checkVersions: false, npm: '8.19.4' }), { name: 'TypeError', message: 'npm: expected a version of npm 9 or later, such as 11.12.1' })

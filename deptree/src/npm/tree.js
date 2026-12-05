@@ -1,7 +1,7 @@
 import { parseNpmLockfile } from '@preventive/lockfile/npm.js'
 import { Vfs } from '@preventive/vfs'
 import { dirname, relative } from '@preventive/vfs/path.js'
-import { satisfies, valid, validRange } from '@preventive/upstream/semver.js'
+import { intersects, satisfies, valid, validRange } from '@preventive/upstream/semver.js'
 import { eachConcurrently, limited } from '../concurrent.js'
 import { DeptreeError, quote, refusalOf } from '../error.js'
 import { unpacker, writeInto } from '../lazy.js'
@@ -12,7 +12,7 @@ import { claimedBins, fixBins, fixClaimed } from './bins.js'
 import { omittedOf, skippedOf } from './compat.js'
 import { graphOf } from './graph.js'
 import { checkHost, inputsOf } from './inputs.js'
-import { checkManifests, recalculates, rootEdgesOf } from './manifests.js'
+import { WILDCARD, checkManifests, overridesOf, recalculates, rootEdgesOf } from './manifests.js'
 import { fetchNpmPackage, registryTarball } from './package.js'
 import { checkRatio } from './ratio.js'
 
@@ -28,7 +28,6 @@ function checkLinks(lockfile) {
 }
 
 const LISTS = { prod: 'dependencies', optional: 'optionalDependencies', dev: 'devDependencies', peer: 'peerDependencies', peerOptional: 'peerDependencies', workspace: 'workspaces' }
-const WILDCARD = /(?:^|[^\w-])[*Xx]\.\d/u
 
 // semver 7.8.4 (npm 11.17 on) reads `1.x.0` otherwise; npm 10 resolves an
 // unmet optional peer again, where npm 11 takes it as it is.
@@ -171,7 +170,8 @@ export async function buildNpmTree(options) {
   const rootEdges = rootEdgesOf(manifests, settings)
   // npm 10 takes the lockfile's flags as written, where it can.
   const recalculated = !host.reuse || recalculates(rootListsOf(inputs.lockfile), rootEdges)
-  const lockfile = parseNpmLockfile(inputs.lockfile, { semver: { satisfies, valid, validRange }, legacyPeerDeps: settings.legacyPeerDeps, npm: recalculated ? host.npm : undefined })
+  const overrides = overridesOf(manifests, host)
+  const lockfile = parseNpmLockfile(inputs.lockfile, { semver: { intersects, satisfies, valid, validRange }, legacyPeerDeps: settings.legacyPeerDeps, npm: recalculated ? host.npm : undefined, overrides })
   if (lockfile.lockfileVersion === 1) throw new DeptreeError('of lockfileVersion 1, which has no package.json of its packages, npm fetching each from the registry: not supported', 'package-lock.json')
   checkManifests({ lockfile, manifests, settings, host, rootEdges })
   checkLinks(lockfile)

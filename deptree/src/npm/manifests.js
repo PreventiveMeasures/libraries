@@ -1,6 +1,7 @@
 // The project's package.json files, which npm ci reads from disk in place
 // of the lockfile's entries, held to ask for exactly what those entries do.
 
+import { intersects, validRange } from '@preventive/upstream/semver.js'
 import { join } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { own } from '../manifest.js'
@@ -8,6 +9,47 @@ import { checkRuns } from './compat.js'
 import { checkDevEngines } from './dev-engines.js'
 
 const where = (dir) => `manifests[${quote(dir)}]`
+
+// semver 7.8.4 (npm 11.17 on) reads `1.x.0` otherwise.
+export const WILDCARD = /(?:^|[^\w-])[*Xx]\.\d/u
+
+// As npm-package-arg reads an override's key: a name, and a range after an
+// `@`, trimmed, which npm compares each version asked for with.
+const NAME = /^(?:@[\dA-Za-z~-][\w.~-]*\/)?[\dA-Za-z~-][\w.~-]*$/u
+
+function checkOverride(key, spec, at) {
+  if (typeof spec !== 'string') throw new DeptreeError('a nested override, which npm\'s releases apply otherwise, is not supported', at)
+  const index = key.indexOf('@', 1)
+  const name = index === -1 ? key : key.slice(0, index)
+  const range = index === -1 ? '' : key.slice(index + 1).trim()
+  if (name.length > 214 || !NAME.test(name)) throw new DeptreeError(`${quote(name)} is not a package name, which npm fails on`, at)
+  if (range !== '' && (validRange(range, true) === null || !comparable(range))) throw new DeptreeError(`${quote(range)} is a range npm compares no version with, and fails on`, at)
+  for (const part of [range, spec]) {
+    if (WILDCARD.test(part)) throw new DeptreeError(`${quote(part)} has a wildcard before a number, which npm's releases read otherwise`, at)
+  }
+}
+
+// semver.intersects as npm calls it, not loose.
+function comparable(range) {
+  try {
+    intersects(range, '*')
+    return true
+  } catch {
+    return false
+  }
+}
+
+// The root's overrides as the lockfile reader takes them, if any: flat, as
+// npm 11 applies them; `.` at the top npm passes over.
+export function overridesOf(manifests, host) {
+  const { overrides } = manifests.get('.')
+  const at = `${where('.')}.overrides`
+  if (overrides == null || (typeof overrides === 'object' && Object.keys(overrides).every((key) => key === '.'))) return undefined
+  if (typeof overrides !== 'object' || Array.isArray(overrides)) throw new DeptreeError('expected a mapping of names to specs, which npm reads otherwise', at)
+  if (host.reuse) throw new DeptreeError('overrides, which npm 10 applies otherwise than npm 11, are not supported with npm 10', at)
+  for (const [key, spec] of Object.entries(overrides)) if (key !== '.') checkOverride(key, spec, `${at}[${quote(key)}]`)
+  return overrides
+}
 
 function specsOf(manifest, list, at) {
   const specs = manifest[list] ?? {}
@@ -104,9 +146,6 @@ function checkWorkspace(dir, manifest, importer) {
 
 export function checkManifests({ lockfile, manifests, settings, host, rootEdges }) {
   const root = manifests.get('.')
-  if (root.overrides != null && (typeof root.overrides !== 'object' || Object.keys(root.overrides).length > 0)) {
-    throw new DeptreeError('overrides, which change what npm asks for, are not supported', `${where('.')}.overrides`)
-  }
   if (host.allowScripts && root.allowScripts !== undefined) throw new DeptreeError('allowScripts, which npm reads for whose bins to link, is not supported', `${where('.')}.allowScripts`)
   checkDevEngines(root.devEngines, host, `${where('.')}.devEngines`)
   for (const [dir, importer] of Object.entries(lockfile.importers)) {

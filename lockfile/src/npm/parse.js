@@ -5,11 +5,12 @@ import { FLAGS, withDevOptional } from './entries.js'
 import { checkFlags } from './flags.js'
 import { readJson } from './json.js'
 import { checkLegacy } from './legacy.js'
+import { applyOverrides, checkOverridesNpm, checkRules, readOverrides } from './overrides.js'
 import { directoryOf, loadGraph, readNodes, readWorkspaces, targetOf } from './tree.js'
 import { readVersion1 } from './v1.js'
 import { checkEdges } from './valid.js'
 
-const OPTIONS = ['checkVersions', 'semver', 'legacyPeerDeps', 'npm']
+const OPTIONS = ['checkVersions', 'semver', 'legacyPeerDeps', 'npm', 'overrides']
 const SEMVER = ['satisfies', 'valid', 'validRange']
 const FIELDS = ['name', 'version', 'lockfileVersion', 'requires', 'packages', ...FLAGS]
 
@@ -19,7 +20,13 @@ function readOptions(options) {
   if (typeof legacyPeerDeps !== 'boolean') throw new TypeError('legacyPeerDeps: expected a boolean')
   if (npm !== undefined && !(/^\d+\.\d+\.\d+$/u.test(npm) && Number(npm.split('.')[0]) >= 9)) throw new TypeError('npm: expected a version of npm 9 or later, such as 11.12.1')
   if (npm === '11.6.1' || npm === '11.6.2') throw new TypeError(`npm: ${npm} works the flags out in a way not read here`)
-  return { semver: checkVersions ? semver : undefined, legacyPeerDeps, npm }
+  const rules = readOverrides(options.overrides)
+  if (rules.length > 0) {
+    if (!checkVersions) throw new TypeError('overrides: npm tells which apply by versions, so they need checkVersions')
+    if (typeof semver.intersects !== 'function') throw new TypeError('semver: expected the semver package, with intersects, which overrides need')
+    checkRules(rules, semver)
+  }
+  return { semver: checkVersions ? semver : undefined, legacyPeerDeps, npm, rules, forwards: rules.length > 0 && checkOverridesNpm(npm) }
 }
 
 const FIELDS_V1 = ['name', 'version', 'lockfileVersion', 'requires', 'dependencies']
@@ -76,14 +83,18 @@ function manifestOf(node) {
 
 export function parseNpmLockfile(source, options = {}) {
   if (typeof source !== 'string') throw new TypeError('expected a string')
-  const { semver, legacyPeerDeps, npm } = readOptions(options)
+  const { semver, legacyPeerDeps, npm, rules, forwards } = readOptions(options)
   const doc = readJson(source)
   const lockfileVersion = readVersion(doc)
-  if (lockfileVersion === 1) return readVersion1(doc, semver)
+  if (lockfileVersion === 1) {
+    if (rules.length > 0) throw new LockfileError('1, as npm 6 writes it, which reads no overrides: not read with them here', 'lockfileVersion')
+    return readVersion1(doc, semver)
+  }
   const nodes = readNodes(doc.packages)
   const root = nodes.get('')
   const workspaces = readWorkspaces(nodes)
   loadGraph(nodes, workspaces, legacyPeerDeps)
+  applyOverrides(nodes, rules, semver, forwards)
   checkEdges(nodes, semver)
   checkFlags(nodes, npm)
   checkBundles(nodes)

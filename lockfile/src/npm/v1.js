@@ -9,8 +9,8 @@ import { checkTarball, readFlags, readIntegrity, readResolution, withDevOptional
 import { sshUrlOf } from './hosted.js'
 import { FIELDS } from './legacy.js'
 import { GIT_PROTOCOL, readSpec } from './spec.js'
-import { fsParentOf, newNode, packageOf, place, resolveEdges, targetOf } from './tree.js'
-import { checkEdge, fromPath } from './valid.js'
+import { fromPath, fsParentOf, newNode, packageOf, place, resolveEdges, targetOf } from './tree.js'
+import { checkEdge } from './valid.js'
 
 const NOT_WRITTEN = {
   registry: ['from'],

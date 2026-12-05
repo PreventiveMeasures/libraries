@@ -162,6 +162,7 @@
     "src/npm/hosted.js",
     "src/npm/json.js",
     "src/npm/legacy.js",
+    "src/npm/overrides.js",
     "src/npm/parse.js",
     "src/npm/spec.js",
     "src/npm/tree.js",

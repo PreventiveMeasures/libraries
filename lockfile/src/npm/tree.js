@@ -3,7 +3,7 @@
 // for what it leads to. A dependency is looked for as Node.js looks: in the asker's node_modules, then up the tree.
 
 import { LockfileError, at, quote } from '../error.js'
-import { checkName, checkRelative } from '../names.js'
+import { checkName, checkRelative, joinRelative } from '../names.js'
 import { entries, orEmpty } from '../shape.js'
 import { compile, matches } from '../glob.js'
 import { readEntry, readLink } from './entries.js'
@@ -81,6 +81,13 @@ export const packageOf = (node) => (node.kind === 'link' ? node.target : node)
 export const directoryOf = (node) => node.location || '.'
 
 export const targetOf = (node) => (node.kind === 'link' ? `link:${directoryOf(node.target)}` : node.location)
+
+// fromPath: a package from a tarball on disk asks from the tarball's
+// directory, any other node from its own.
+export function fromPath(node) {
+  const tarball = node.resolution?.tarball
+  return tarball?.startsWith('file:') ? joinRelative(tarball.slice(5), '..') : directoryOf(node)
+}
 
 // Node#resolve.
 function resolve(node, name) {
