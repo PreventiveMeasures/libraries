@@ -47,6 +47,23 @@ export function rawTar(entries) {
   return new Uint8Array(Buffer.concat([...blocks, Buffer.alloc(1024)]))
 }
 
+// For rawTar, names with an empty segment past the package's directory, as @project-serum/sol-wallet-adapter@0.2.6
+// has them. Real installs of npm 11.12.1 and 10.9.4, pnpm 10.33.4, 11.28.2, 12.8.1 and 12.26.0, and yarn 1.22.22 put
+// each file where its name resolves, `k/l.js` once; npm renames `g//.gitignore` to the `g/.npmignore` it replaces,
+// and the `h/.gitignore` it renames replaces `h//.npmignore`, as pacote matches them by the name as stored.
+export const withEmptySegments = (manifest) => [
+  { name: 'package/package.json', data: manifest },
+  { name: 'package/a//b.js', data: 'ab' },
+  { name: 'package/f//g//h.js', data: 'fgh' },
+  { name: 'package/m//', data: '', type: '5' },
+  { name: 'package/g/.npmignore', data: 'N-g' },
+  { name: 'package/g//.gitignore', data: 'G-g' },
+  { name: 'package/h//.npmignore', data: 'N-h' },
+  { name: 'package/h/.gitignore', data: 'G-h' },
+  { name: 'package/k//l.js', data: 'kl' },
+  { name: 'package/k/l.js', data: 'kl' },
+]
+
 // The registry: each tarball at its URL, npm's unless `urlOf` gives another,
 // its version's document, with the dist it is served by, `t.dist` over it,
 // and `t.document`'s fields beside, and its package's, with `time` of each

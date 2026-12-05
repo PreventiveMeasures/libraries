@@ -90,6 +90,8 @@ export function fetchingOf({ metadata = true, cache, sizeEstimateOnly = false, l
 const SHA512 = /^sha512-[\d+/A-Za-z]{86}==$/u
 
 // With `metadata`, getMeta holds the document to the dist the tarball is fetched by, so nothing is hashed again.
+// An empty segment in a name, as in `package/src//x.js`, is folded in `name` as every manager's extractor
+// folds a later one; each reader holds `storedName` to what its manager does with one.
 export async function fetchTarball(name, version, given, where, { metadata, cache }) {
   checkId(name, version, where)
   const meta = given === undefined ? await getMeta(name, version, { cache }) : undefined
@@ -101,7 +103,7 @@ export async function fetchTarball(name, version, given, where, { metadata, cach
   if (!await matchesIntegrity(bytes, integrity)) throw new DeptreeError(`the tarball is not ${integrity}`, where)
   if (bytes[0] !== 0x1f || bytes[1] !== 0x8b || bytes[2] !== 0x08) throw new DeptreeError('the tarball is not gzipped', where)
   const tar = await decompress(bytes, 'gzip', { limit: MAX_BYTES })
-  return { bytes, tar, entries: unpack(tar), inflated: tar.length, integrity, about: said }
+  return { bytes, tar, entries: unpack(tar, { emptySegments: true }), inflated: tar.length, integrity, about: said }
 }
 
 // unpackedSize is the bytes of the files as the registry counted them, or undefined
