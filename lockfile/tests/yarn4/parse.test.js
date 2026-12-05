@@ -288,11 +288,14 @@ describe('what a key asks for, against what it resolves to', () => {
   })
 
   it('a workspace by range, by name, or by its directory, under any name', () => {
-    const a = workspace('a', 'packages/a').replace('"a@workspace:packages/a":', '"a@npm:^1.0.0, a@workspace:*, a@workspace:^, a@workspace:packages/a, b@workspace:./packages/a/":')
+    const a = workspace('a', 'packages/a').replace('"a@workspace:packages/a":', '"a@npm:^1.0.0, a@workspace:*, a@workspace:^, a@workspace:packages/a, b@npm:a@^1.0.0, b@workspace:./packages/a/":')
     const { packages, workspaces } = parse(lockfile([ROOT, a]))
     assert.deepEqual(plain(workspaces), { '.': 'root@workspace:.', 'packages/a': 'a@workspace:packages/a' })
     assert.equal(packages['b@workspace:./packages/a/'], packages['a@npm:^1.0.0'])
+    assert.equal(packages['b@npm:a@^1.0.0'], packages['a@npm:^1.0.0'])
     refuses(lockfile([ROOT, workspace('a', 'packages/a').replace('"a@workspace:packages/a":', '"a@workspace:packages/a, b@workspace:^":')]), '["b@workspace:^"]', /asks for the workspace "b", and resolves to "a"/u)
+    refuses(lockfile([ROOT, workspace('a', 'packages/a').replace('"a@workspace:packages/a":', '"a@workspace:packages/a, b@npm:c@^1.0.0":')]), '["b@npm:c@^1.0.0"]', /asks for "c", and resolves to "a"/u)
+    refuses(lockfile([ROOT, workspace('a', 'packages/a').replace('"a@workspace:packages/a":', '"a@workspace:packages/a, b@npm:a@latest":')]), '["b@npm:a@latest"]', /asks for the registry, and resolves to a workspace package/u)
     refuses(lockfile([ROOT, workspace('a', 'packages/a').replace('"a@workspace:packages/a":', '"a@workspace:packages/a, a@workspace:packages/b":')]), '["a@workspace:packages/b"]', /resolves to the workspace "packages\/a", another directory/u)
     refuses(lockfile([ROOT, workspace('a', 'packages/a').replace('"a@workspace:packages/a":', '"a@workspace:packages/b":')]), '["a@workspace:packages/b"]', /another directory/u)
   })
