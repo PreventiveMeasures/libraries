@@ -313,8 +313,7 @@ const REFUSED = {
 
 export function readPackage(value, where, dev) {
   ordered(value, where, FIELDS, REFUSED)
-  if (value.name === undefined) throw new LockfileError('expected a name', where)
-  if (value.version === undefined) throw new LockfileError('expected a version', where)
+  for (const key of ['name', 'version']) if (value[key] === undefined) throw new LockfileError(`expected a ${key}`, where)
   const name = checkName(value.name, at(where, 'name'))
   const normalized = checkVersion(value.version, at(where, 'version'))
   if (value.type === undefined) throw new LockfileError('expected a type, which Composer always writes', where)

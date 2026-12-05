@@ -119,19 +119,11 @@ export function compareStrings(left, right) {
   const b = numeric(right)
   if (a === undefined || b === undefined) return compareBytes(left, right)
   if (a.overflow !== undefined && a.overflow !== 0 && a.overflow === b.overflow && a.double - b.double === 0) return compareBytes(left, right)
-  if (a.double !== undefined || b.double !== undefined) {
-    if (a.double === undefined) {
-      if (b.overflow !== 0) return -b.overflow
-      return sign(Number(a.long) - b.double)
-    }
-    if (b.double === undefined) {
-      if (a.overflow !== 0) return a.overflow
-      return sign(a.double - Number(b.long))
-    }
-    if (a.double === b.double && !Number.isFinite(a.double)) return compareBytes(left, right)
-    return sign(a.double - b.double)
-  }
-  return sign(Number(a.long - b.long))
+  if (a.double === undefined && b.double === undefined) return sign(Number(a.long - b.long))
+  if (a.double === undefined) return b.overflow === 0 ? sign(Number(a.long) - b.double) : -b.overflow
+  if (b.double === undefined) return a.overflow === 0 ? sign(a.double - Number(b.long)) : a.overflow
+  if (a.double === b.double && !Number.isFinite(a.double)) return compareBytes(left, right)
+  return sign(a.double - b.double)
 }
 
 // A key of a PHP array: an integer where the string is one as PHP writes

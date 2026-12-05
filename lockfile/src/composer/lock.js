@@ -128,14 +128,14 @@ const ALIAS = ['package', 'version', 'alias', 'alias_normalized']
 
 // LockTransaction::getAliases. Its version may be a branch alias's, or of
 // `a || b as c` that took a, which Locker aliases the package by anyway.
-function readAliases(value, byName) {
+function readAliases(value, names) {
   const where = 'aliases'
   return sequence(value, where).map((item, index) => {
     const here = `${where}[${index}]`
     ordered(item, here, ALIAS)
     for (const key of ALIAS) if (item[key] === undefined) throw new LockfileError(`expected ${key}`, here)
     const name = string(item.package, at(here, 'package'))
-    if (!byName.has(name)) throw new LockfileError(`${quote(name)} is not a package in the lockfile, by its name in lowercase`, at(here, 'package'))
+    if (!names.has(name)) throw new LockfileError(`${quote(name)} is not a package in the lockfile, by its name in lowercase`, at(here, 'package'))
     if (index > 0 && compareBytes(value[index - 1].package, name) > 0) throw new LockfileError(`out of the order Composer sorts aliases in, by package, after ${quote(value[index - 1].package)}`, here)
     const version = string(item.version, at(here, 'version'))
     if (readVersion(version, at(here, 'version')) !== version) throw new LockfileError(`${quote(version)} is not a version normalized, as Composer writes it`, at(here, 'version'))
@@ -166,8 +166,7 @@ export function parseComposerLock(text, options = {}) {
     }
   }
   checkSorted(items)
-  const byName = new Map(items.map(({ pkg }) => [lower(pkg.name), pkg]))
-  const aliases = readAliases(doc.aliases, byName)
+  const aliases = readAliases(doc.aliases, new Set(items.map(({ pkg }) => lower(pkg.name))))
   const resolved = resolve(items, aliases, minimumStability, stabilityFlags, root)
   const packages = Object.create(null)
   for (const [{ pkg }, { require, aliases: own }] of resolved) {
