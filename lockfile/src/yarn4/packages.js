@@ -1,9 +1,9 @@
 import { LockfileError, at, quote } from '../error.js'
 import { isVersion, isWithin, resolvePath } from '../names.js'
-import { mapping, record, text } from '../shape.js'
-import { checkDescriptor } from './descriptors.js'
+import { field, mapping, orEmpty, record, text } from '../shape.js'
+import { checkDescriptor, isRange } from './descriptors.js'
 import { linkTypeOf, readResolution } from './references.js'
-import { checkIdent, splitStruct } from './structs.js'
+import { checkIdent, matchStruct, splitStruct } from './structs.js'
 
 const FIELDS = ['version', 'resolution', 'dependencies', 'peerDependencies', 'dependenciesMeta', 'peerDependenciesMeta', 'bin', 'checksum', 'conditions', 'languageName', 'linkType']
 
@@ -12,21 +12,26 @@ const LOCAL = '0.0.0-use.local'
 
 // yarn joins an entry's keys sorted, with ", ", and reads them split at
 // / *, */: a space beside a comma would be lost.
-function readDescriptors(key, where) {
+function readDescriptors(key) {
   const descriptors = key.split(/ *, */u)
-  if (descriptors.join(', ') !== key) throw new LockfileError('is not descriptors as yarn joins them, which it would read as others', where)
+  if (descriptors.join(', ') !== key) throw new LockfileError('is not descriptors as yarn joins them, which it would read as others', at('', key))
   for (const [i, descriptor] of descriptors.entries()) {
-    if (i > 0 && !(descriptors[i - 1] < descriptor)) throw new LockfileError(`${quote(descriptor)} after ${quote(descriptors[i - 1])}, where yarn sorts the keys of an entry the other way`, where)
+    if (i > 0 && !(descriptors[i - 1] < descriptor)) throw new LockfileError(`${quote(descriptor)} after ${quote(descriptors[i - 1])}, where yarn sorts the keys of an entry the other way`, at('', key))
   }
   return descriptors
 }
 
+// The key of yarn's cache: its version, and `c` and the compression level but
+// for mixed.
+export const CACHE_KEY = /^\d+(?:c\d)?$/u
+
 // sha512, in hex, of the package as it is in yarn's cache, after the cache's
 // key: written bare by yarn 4.0, where that key is the file's.
-function readChecksum(value, cacheKey, where) {
-  const m = /^(?:(\d+(?:c\d)?)\/)?([\da-f]{128})$/u.exec(text(value, where))
-  if (m === null) throw new LockfileError(`${quote(value)} is not a checksum: a cache key, "/" and a sha512 in hex`, where)
-  return `${m[1] ?? cacheKey}/${m[2]}`
+function readChecksum(value, where, cacheKey) {
+  const slash = text(value, where).indexOf('/')
+  const [key, hash] = slash === -1 ? [cacheKey, value] : [value.slice(0, slash), value.slice(slash + 1)]
+  if (!CACHE_KEY.test(key) || !/^[\da-f]{128}$/u.test(hash)) throw new LockfileError(`${quote(value)} is not a checksum: a cache key, "/" and a sha512 in hex`, where)
+  return `${key}/${hash}`
 }
 
 function readBoolean(value, where) {
@@ -41,9 +46,9 @@ const readFlags = (value, where, fields) => {
 
 // By name, or by name and version, as yarn's Manifest reads them.
 const readMeta = (value, where) => mapping(value, where, (meta, here, key) => {
-  const m = /^((?:@[^/]+?\/)?[^@/]+?)(?:@(.+))?$/u.exec(key)
-  if (m === null || (m[2] !== undefined && !isVersion(m[2]))) throw new LockfileError(`${quote(key)} is neither a name nor a name and a version`, here)
-  checkIdent(m[1], here)
+  const struct = matchStruct(key)
+  if (struct !== undefined && !isVersion(struct.range)) throw new LockfileError(`${quote(key)} is neither a name nor a name and a version`, here)
+  checkIdent(struct?.name ?? key, here)
   return readFlags(meta, here, ['built', 'optional', 'unplugged'])
 })
 
@@ -60,7 +65,7 @@ const readPeerMeta = (value, where) => mapping(value, where, (meta, here, name) 
 const readBin = (value, where) => mapping(value, where, (path, here, name) => {
   if (!isWithin(name) || name.includes('@')) throw new LockfileError(`${quote(name)} is not the name of a bin`, here)
   const target = text(path, here).trim() === '' ? '' : resolvePath('.', path)
-  if (path.startsWith('/') || target === '.' || target === '' || target.startsWith('..') || !isWithin(target)) throw new LockfileError(`${quote(path)} is not a path within the package`, here)
+  if (path.startsWith('/') || target.startsWith('..') || !isWithin(target)) throw new LockfileError(`${quote(path)} is not a path within the package`, here)
   return path
 })
 
@@ -75,23 +80,25 @@ function readConditions(value, where) {
     const tokens = part.startsWith('(') && part.endsWith(')') ? part.slice(1, -1).split(' | ') : [part]
     const fields = new Set(tokens.map((token) => TOKEN.exec(token)?.[2] ?? (token === 'invalid' ? null : undefined)))
     if (fields.has(undefined) || fields.size !== 1 || (tokens.length > 1) !== part.startsWith('(')) throw new LockfileError(`${quote(value)} is not conditions as yarn writes them`, where)
-    const [field] = fields
-    if (field !== null && ORDER.indexOf(field) <= last) throw new LockfileError(`${quote(value)} has ${field} out of order, or twice`, where)
-    if (field !== null) last = ORDER.indexOf(field)
+    const [name] = fields
+    if (name === null) continue
+    const index = ORDER.indexOf(name)
+    if (index <= last) throw new LockfileError(`${quote(value)} has ${name} out of order, or twice`, where)
+    last = index
   }
   return value
 }
 
-const readRanges = (value, where) => mapping(value ?? {}, where, (range, here, alias) => {
+const readRanges = (value, where) => mapping(value, where, (range, here, alias) => {
   checkIdent(alias, here)
   splitStruct(`${alias}@${text(range, here)}`, here, 'descriptor')
   return range
 })
 
 // yarn reads a peer range that is neither a range nor workspace: as `*`.
-const readPeers = (value, where, semver) => mapping(value ?? {}, where, (range, here, name) => {
+const readPeers = (value, where, semver) => mapping(value, where, (range, here, name) => {
   checkIdent(name, here)
-  if (semver !== undefined && !text(range, here).startsWith('workspace:') && semver.validRange(range) === null) {
+  if (semver !== undefined && !text(range, here).startsWith('workspace:') && !isRange(range, semver)) {
     throw new LockfileError(`${quote(range)} is not a range, which yarn reads as "*"`, here)
   }
   return text(range, here)
@@ -124,39 +131,40 @@ function readPackage(fields, where, { cacheKey, semver }) {
     version: readVersion(fields.version, source, linkType, at(where, 'version')),
     resolution,
     source,
-    checksum: fields.checksum === undefined ? undefined : readChecksum(fields.checksum, cacheKey, at(where, 'checksum')),
+    checksum: field(fields, 'checksum', where, (value, here) => readChecksum(value, here, cacheKey)),
     languageName,
     linkType,
-    conditions: fields.conditions === undefined ? undefined : readConditions(fields.conditions, at(where, 'conditions')),
-    dependencies: readRanges(fields.dependencies, at(where, 'dependencies')),
-    peerDependencies: readPeers(fields.peerDependencies, at(where, 'peerDependencies'), semver),
-    dependenciesMeta: readMeta(fields.dependenciesMeta ?? {}, at(where, 'dependenciesMeta')),
-    peerDependenciesMeta: readPeerMeta(fields.peerDependenciesMeta ?? {}, at(where, 'peerDependenciesMeta')),
-    bin: readBin(fields.bin ?? {}, at(where, 'bin')),
+    conditions: field(fields, 'conditions', where, readConditions),
+    // Ranges, until linkDependencies makes each the key it leads to.
+    dependencies: readRanges(orEmpty(fields.dependencies), at(where, 'dependencies')),
+    peerDependencies: readPeers(orEmpty(fields.peerDependencies), at(where, 'peerDependencies'), semver),
+    dependenciesMeta: readMeta(orEmpty(fields.dependenciesMeta), at(where, 'dependenciesMeta')),
+    peerDependenciesMeta: readPeerMeta(orEmpty(fields.peerDependenciesMeta), at(where, 'peerDependenciesMeta')),
+    bin: readBin(orEmpty(fields.bin), at(where, 'bin')),
   }
 }
 
-// By descriptor, the descriptors of an entry sharing its package; and what
-// each patch's source has to resolve to, for the caller to look up.
+// By descriptor, the descriptors of an entry sharing its package; and each
+// entry once, in the file's order, with where it is.
 export function readPackages(records, { cacheKey, semver }) {
   const packages = Object.create(null)
   const resolved = new Map()
-  const sources = []
+  const list = []
   for (const { key, value } of records) {
-    const descriptors = readDescriptors(key, at('', key))
+    const descriptors = readDescriptors(key)
     const where = at('', descriptors[0])
     record(value, where, FIELDS)
     const pkg = { descriptors, ...readPackage(value, where, { cacheKey, semver }) }
     const other = resolved.get(pkg.resolution)
     if (other !== undefined) throw new LockfileError(`resolves as ${quote(other)} does, which yarn writes as one entry, and reads as the last alone`, at(where, 'resolution'))
     resolved.set(pkg.resolution, descriptors[0])
+    list.push({ pkg, where })
     for (const descriptor of descriptors) {
       const here = at('', descriptor)
       if (descriptor in packages) throw new LockfileError(`a key of the entry of ${quote(packages[descriptor].descriptors[0])} too`, here)
       packages[descriptor] = pkg
-      const need = checkDescriptor(descriptor, pkg, { semver, where: here })
-      if (need !== undefined) sources.push(need)
+      checkDescriptor(descriptor, pkg, { semver, where: here })
     }
   }
-  return { packages, sources }
+  return { packages, entries: list }
 }

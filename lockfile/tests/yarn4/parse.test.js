@@ -431,6 +431,9 @@ describe('the root\'s resolutions and the catalogs, which rewrite what is asked 
     assert.deepEqual(plain(lock.packages['root@workspace:.'].dependencies), { a: 'a@npm:^1.0.0', c: 'c@npm:^2.0.0' })
     refuses(text, '["root@workspace:."].dependencies.a', /"catalog:" asks for the default catalog, which only the catalogs may say/u)
     refuses(text, '["root@workspace:."].dependencies.c', /"c" is not in the catalog "x"/u, { catalog: { a: '^1.0.0' }, catalogs: { x: {} } })
+    // A catalog's name is a key, never a member of an object.
+    const named = lockfile([root({ name: 'catalog:constructor' })])
+    refuses(named, '["root@workspace:."].dependencies.name', /"name" is not in the catalog "constructor"/u, { catalogs: { x: {} } })
   })
 })
 

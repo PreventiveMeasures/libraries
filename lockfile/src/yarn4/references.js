@@ -8,21 +8,25 @@ import { parseRange, readParams, splitStruct } from './structs.js'
 // yarn's git resolver: the URLs it takes, and normalizeRepoUrl, which makes
 // a GitHub shorthand a URL; both as plugin-git has them.
 const GITHUB = '(?!\\.{1,2}\\/)([\\w.-]+)\\/(?!\\.{1,2}(?:#|$))([\\w.-]+?)'
+const GITHUB_TARBALL = new RegExp(`^https:\\/\\/github\\.com\\/${GITHUB}\\/tarball\\/(.+)?$`, 'u')
+const GITHUB_REPO = new RegExp(`^(?:github:|https:\\/\\/github\\.com\\/|git:\\/\\/github\\.com\\/)?${GITHUB}(?:\\.git)?(#.*)?$`, 'u')
 const GIT = [
   /^ssh:/u, /^git(?:\+[^:]+)?:/u, /^(?:git\+)?https?:[^#]+\/[^#]+\.git(?:#.*)?$/u, /^git@[^#]+\/[^#]+\.git(?:#.*)?$/u,
   new RegExp(`^(?:github:|https:\\/\\/github\\.com\\/)?${GITHUB}(?:\\.git)?(?:#.*)?$`, 'u'),
-  new RegExp(`^https:\\/\\/github\\.com\\/${GITHUB}\\/tarball\\/(.+)?$`, 'u'),
+  GITHUB_TARBALL,
 ]
 export const isGit = (range) => GIT.some((re) => re.test(range))
 
 export const normalizeRepo = (url) => url
   .replace(/^git\+https:/u, 'https:')
-  .replace(new RegExp(`^(?:github:|https:\\/\\/github\\.com\\/|git:\\/\\/github\\.com\\/)?${GITHUB}(?:\\.git)?(#.*)?$`, 'u'), 'https://github.com/$1/$2.git$3')
-  .replace(new RegExp(`^https:\\/\\/github\\.com\\/${GITHUB}\\/tarball\\/(.+)?$`, 'u'), 'https://github.com/$1/$2.git#$3')
+  .replace(GITHUB_REPO, 'https://github.com/$1/$2.git$3')
+  .replace(GITHUB_TARBALL, 'https://github.com/$1/$2.git#$3')
 
 // yarn's http resolver: an http(s) URL to a .tgz, a .tar.gz, or a last
 // segment without a dot.
 export function isTarballUrl(range) {
+  // The scheme first, before parsing, which the URL parser lets spaces precede.
+  if (!/^ *https?:/iu.test(range)) return false
   const url = URL.parse(range)
   return url !== null && (url.protocol === 'http:' || url.protocol === 'https:') && /(?:\.tar\.gz|\.tgz|\/[^.]+)$/u.test(url.pathname)
 }
@@ -38,7 +42,7 @@ function expectParams(range, keys, where) {
 
 // A path as a user writes it in a manifest, from the directory of what asks:
 // relative, and on no drive, but `.` and `..` may be anywhere in it.
-export function checkPath(path, where) {
+function checkPath(path, where) {
   if (path === '' || path.startsWith('/') || path.split('/').some((segment) => segment !== '.' && segment !== '..' && segment !== '' && !isWithin(segment))) {
     throw new LockfileError(`${quote(path)} is not a relative path`, where)
   }
@@ -57,19 +61,20 @@ const PATCH_HASH = /^[\da-f]{6}$/u
 // builtins, in the project (`~/`), or from what asks for it, after flags up to
 // the last `!`, of which yarn knows `optional` alone. An absolute path is
 // refused, as it names a file on one machine.
-function patchPathKind(path) {
-  const plain = path.slice(path.lastIndexOf('!') + 1)
+const plainOf = (path) => path.slice(path.lastIndexOf('!') + 1)
+
+function patchPathKind(plain) {
   if (/^builtin<[^<>]+>$/u.test(plain)) return 'builtin'
   return plain.startsWith('~/') ? 'project' : plain.startsWith('/') ? 'absolute' : 'relative'
 }
 
-export const isRelativePatch = (path) => patchPathKind(path) === 'relative'
+export const isRelativePatch = (path) => patchPathKind(plainOf(path)) === 'relative'
 
 function readPatchPath(path, where) {
   const flags = path.slice(0, Math.max(path.lastIndexOf('!'), 0))
   if (flags !== '' && flags !== 'optional') throw new LockfileError(`${quote(path)} has flags yarn does not know, before its last "!"`, where)
-  const kind = patchPathKind(path)
-  const plain = path.slice(path.lastIndexOf('!') + 1)
+  const plain = plainOf(path)
+  const kind = patchPathKind(plain)
   if (kind === 'absolute' || (kind === 'project' && !isWithin(plain.slice(2)))) throw new LockfileError(`${quote(path)} is not a patch in the project, nor one from what asks for it`, where)
   if (kind === 'relative') checkPath(plain, where)
   return kind
@@ -81,12 +86,13 @@ function readPatchPath(path, where) {
 // patch needs.
 function readPatch(range, where) {
   const params = range.params ?? {}
-  const relative = range.selector.split('&').map((path) => readPatchPath(path, where)).includes('relative')
+  const patches = range.selector.split('&')
+  const relative = patches.map((path) => readPatchPath(path, where)).includes('relative')
   expectParams(range, relative || params.locator !== undefined ? ['version', 'hash', 'locator'] : ['version', 'hash'], where)
   if (!PATCH_HASH.test(params.hash)) throw new LockfileError(`${quote(params.hash)} is not the hash of a patch, six hex digits`, where)
   const inner = splitStruct(range.source ?? '', where, 'locator')
   const source = readSource(inner.range, where)
-  return { type: 'patch', inner: source, source: range.source, patches: range.selector.split('&'), version: params.version, hash: params.hash, parent: params.locator === undefined ? undefined : readParent(params.locator, where) }
+  return { type: 'patch', inner: source, source: range.source, patches, version: params.version, hash: params.hash, parent: params.locator === undefined ? undefined : readParent(params.locator, where) }
 }
 
 // A git locator is the repository, normalized, and its commit last after the
@@ -99,7 +105,7 @@ function readGit(reference, where) {
   const params = readParams(reference.slice(hash + 1), where)
   const { commit, ...rest } = params
   const extra = Object.assign(Object.create(null), rest)
-  if (commit === undefined || !isCommit(commit) || Object.keys(params).at(-1) !== 'commit') throw new LockfileError(`${quote(reference)} does not end in a full commit hash, "commit=..."`, where)
+  if (Object.keys(params).at(-1) !== 'commit' || !isCommit(commit)) throw new LockfileError(`${quote(reference)} does not end in a full commit hash, "commit=..."`, where)
   if (Object.keys(extra).some((key) => ['head', 'tag', 'semver'].includes(key))) throw new LockfileError(`${quote(reference)} asks for a ref beside its commit`, where)
   return { type: 'git', repo, commit, extra }
 }

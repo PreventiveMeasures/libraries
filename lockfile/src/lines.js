@@ -8,12 +8,13 @@ export const fail = (detail, number) => new LockfileError(`${detail} at line ${M
 // U+2029, which end a line to a YAML 1.1 reader and some others, as a lone CR does to yarn.
 export const UNWRITTEN = /[\p{Cc}\p{Cs}\uFEFF\uFFFE\uFFFF\u2028\u2029]/u
 
-// npm and yarn read all three anywhere, in a string too, as a conflict, and merge its sides into one.
+// npm and yarn 1 read all three anywhere, in a string too, as a conflict, and merge its sides into one; yarn 4
+// reads the first alone as one.
 const CONFLICT = ['<<<<<<<', '=======', '>>>>>>>']
 
-export function checkConflict(text, tool) {
-  if (CONFLICT.every((marker) => text.includes(marker))) {
-    throw new LockfileError(`${tool} reads a file with ${CONFLICT.map((marker) => quote(marker)).join(', ')} in it as a merge conflict`)
+export function checkConflict(text, tool, markers = CONFLICT) {
+  if (markers.every((marker) => text.includes(marker))) {
+    throw new LockfileError(`${tool} reads a file with ${markers.map((marker) => quote(marker)).join(', ')} in it as a merge conflict`)
   }
 }
 

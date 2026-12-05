@@ -20,23 +20,29 @@ export function checkIdent(name, where) {
 
 const RANGE = /^([^#:]*:)?((?:(?!::)[^#])*)(?:#((?:(?!::).)*))?(?:::(.*))?$/u
 
-export function splitStruct(text, where, noun) {
+// The name and what follows its `@`, unchecked; undefined for what is not
+// name@range.
+export function matchStruct(text) {
   const m = STRUCT.exec(text)
-  if (m === null) throw new LockfileError(`${quote(text)} is not a ${noun}, name@range`, where)
+  return m === null ? undefined : { name: m[1], range: m[2] }
+}
+
+export function splitStruct(text, where, noun) {
+  const struct = matchStruct(text)
+  if (struct === undefined) throw new LockfileError(`${quote(text)} is not a ${noun}, name@range`, where)
   // yarn throws on the range it takes for none.
-  if (m[2] === 'unknown') throw new LockfileError(`${quote(text)} is a ${noun} of the range "unknown", which yarn refuses`, where)
-  return { name: checkIdent(m[1], where), range: m[2] }
+  if (struct.range === 'unknown') throw new LockfileError(`${quote(text)} is a ${noun} of the range "unknown", which yarn refuses`, where)
+  checkIdent(struct.name, where)
+  return struct
 }
 
 const decode = (text, where) => attempt(() => decodeURIComponent(text), () => {
   throw new LockfileError(`${quote(text)} is not percent-encoded as yarn decodes it`, where)
 })
 
-// What Node's querystring.escape keeps as it is, which is encodeURIComponent's
-// set too; yarn writes params with it.
-const escape = (text) => encodeURIComponent(text)
-
-export const stringifyParams = (params) => Object.entries(params).map(([key, value]) => `${escape(key)}=${escape(value)}`).join('&')
+// yarn writes params with Node's querystring.escape, which keeps what
+// encodeURIComponent keeps.
+const stringifyParams = (params) => Object.entries(params).map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join('&')
 
 // querystring.parse reads a `+` as a space, and a key twice as a list: each is
 // refused, as is anything querystring.stringify would not write.
@@ -67,12 +73,7 @@ export function parseRange(range, where) {
 }
 
 // yarn's makeRange encodes `%`, `:` and `#` in the source and the selector.
-const encode = (text) => text.replaceAll('%', '%25').replaceAll(':', '%3A').replaceAll('#', '%23')
-
-export function makeRange({ protocol, source, selector, params }) {
-  const tail = params !== null && Object.keys(params).length > 0 ? `::${stringifyParams(params)}` : ''
-  return `${protocol ?? ''}${source === null ? '' : `${encode(source)}#`}${encode(selector)}${tail}`
-}
+export const encode = (text) => text.replaceAll('%', '%25').replaceAll(':', '%3A').replaceAll('#', '%23')
 
 // What a resolver binds to the package that asks for it, as yarn's
 // bindDescriptor, which leaves a range that has params already as it is.
