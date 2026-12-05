@@ -561,8 +561,8 @@ const build12 = async ({ host = HOST_12, settings = '', importMethod = 'copy', .
   stubRegistry(TARBALLS)
   const { lockfile, manifests, patches } = workspace({ ...spec, major: 12 })
   const patching = spec.patched ? `patchedDependencies:\n  ${spec.patched}: patches/p.patch\n` : ''
-  const { vfs, installed } = await buildPnpmTree({ lockfile, manifests, patches, workspace: `${WORKSPACE}nodeLinker: hoisted\npackageImportMethod: ${importMethod}\n${patching}${settings}`, host })
-  return { vfs, installed, version: (path) => JSON.parse(vfs.readText(`/${path}/package.json`)).version }
+  const { vfs, installed, stats } = await buildPnpmTree({ lockfile, manifests, patches, workspace: `${WORKSPACE}nodeLinker: hoisted\npackageImportMethod: ${importMethod}\n${patching}${settings}`, host })
+  return { vfs, installed, stats, version: (path) => JSON.parse(vfs.readText(`/${path}/package.json`)).version }
 }
 
 const IS_ODD = { 'is-odd@3.0.1': { dependencies: { 'is-number': 'is-number@6.0.0' } }, 'is-number@6.0.0': {} }
@@ -625,8 +625,12 @@ describe('buildPnpmTree with pnpm 12\'s hoisted linker', () => {
   it('leaves out an optional package the host cannot run, though an installed one requires it', async () => {
     const projects = { '.': { optionalDependencies: { 'needs-old-mac': 'needs-old-mac@1.0.0' } } }
     const snapshots = { 'needs-old-mac@1.0.0': { dependencies: { mac: 'mac@1.0.0' }, optional: true }, 'mac@1.0.0': { optional: true } }
-    assert.deepEqual((await build12({ projects, snapshots })).vfs.readdir('/node_modules'), ['needs-old-mac'])
-    assert.deepEqual((await build11({ projects, snapshots })).vfs.readdir('/node_modules'), ['mac', 'needs-old-mac'])
+    const twelve = await build12({ projects, snapshots })
+    assert.deepEqual(twelve.vfs.readdir('/node_modules'), ['needs-old-mac'])
+    assert.deepEqual([twelve.stats.skipped, twelve.stats.incompatible], [1, 0])
+    const eleven = await build11({ projects, snapshots })
+    assert.deepEqual(eleven.vfs.readdir('/node_modules'), ['mac', 'needs-old-mac'])
+    assert.deepEqual([eleven.stats.skipped, eleven.stats.incompatible], [0, 1])
   })
 
   it('patches every copy in place, and makes its bins executable with no CRLF made LF', async () => {

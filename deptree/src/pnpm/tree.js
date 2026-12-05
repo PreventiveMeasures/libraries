@@ -215,7 +215,7 @@ async function buildHoisted({ lockfile, checks, settings, host, project, install
 }
 
 // The hoisted layout of pnpm 12 (hoisted12.js), each copy a parent before what lands in its node_modules;
-// every copy patched in place, and nothing built. `fixes` are what linking bins does to the files
+// every copy patched in place, and nothing built. `left` are the snapshots its walk leaves out too
 async function buildHoisted12({ lockfile, checks, settings, host, project, installed, manifests, names, skipped, unwalked, fetching }) {
   const layout = hoistedLayout12(lockfile, { skipped, leftOut: createWalkerCheck({ host, settings }) })
   const { placed, links, resolved } = hoistedLinks12(lockfile, layout, settings, names)
@@ -225,7 +225,7 @@ async function buildHoisted12({ lockfile, checks, settings, host, project, insta
   const prod = prodPackages(lockfile, layout.skipped, true, unwalked)
   const dev = (node) => !prod.has(packageIdOf(node.key, node.pkg, true))
   const fixes = () => ({ targets: hoistedBinTargets12({ nodes: byDir, projects: new Map([...manifests, ...linked]), resolved, major: host.major }), executable: new Map() })
-  return { byDir, links, fixes, reads: () => hoistedBinReads({ nodes: byDir, building: false, packages: lockfile.packages }), tarballs, dev }
+  return { byDir, links, fixes, reads: () => hoistedBinReads({ nodes: byDir, building: false, packages: lockfile.packages }), tarballs, dev, left: layout.skipped }
 }
 
 // The isolated layout: each package in node_modules/.pnpm, linked from what needs it and where it is
@@ -304,13 +304,13 @@ export async function buildPnpmTree(options) {
   const hoisted = settings.nodeLinker === 'hoisted'
   if (hoisted) checkHoisted(settings, host)
   const checks = { lockfile, hook, fresh, drops }
-  const { byDir, links, fixes, reads, builds, early, tarballs, dev } = await (hoisted ? (major >= 12 ? buildHoisted12 : buildHoisted) : buildIsolated)({ lockfile: installing, checks, settings, host, project, installed, manifests, names, patched, skipped, unwalked, fetching })
+  const { byDir, links, fixes, reads, builds, early, tarballs, dev, left = skipped } = await (hoisted ? (major >= 12 ? buildHoisted12 : buildHoisted) : buildIsolated)({ lockfile: installing, checks, settings, host, project, installed, manifests, names, patched, skipped, unwalked, fetching })
   const laidOut = fetching.sizeEstimateOnly || fetching.lazy
   const { targets, executable } = laidOut ? { targets: new Map(), executable: new Map() } : fixes()
 
   const vfs = new Vfs()
   if (!hoisted) makeDirs(vfs, 'node_modules/.pnpm')
-  const stats = { projects: manifests.size, snapshots: Object.keys(lockfile.packages).length, installed: byDir.size, skipped: skipped.size, incompatible: incompatible.size, tarballs, patched: [...byDir.values()].filter((node) => node.pkg.patchHash !== undefined).length, files: 0, bytes: 0, links: links.size }
+  const stats = { projects: manifests.size, snapshots: Object.keys(lockfile.packages).length, installed: byDir.size, skipped: left.size, incompatible: [...incompatible].filter((key) => !left.has(key)).length, tarballs, patched: [...byDir.values()].filter((node) => node.pkg.patchHash !== undefined).length, files: 0, bytes: 0, links: links.size }
   const listed = []
   const since = (version) => compareVersions(host.pnpm, version) >= 0
   const composing = { major, keepsEmptied: major === 11 || (major === 10 && since('10.2.1')), renames: major < 12 || since('12.15.0'), modes: major < 12 || since('12.11.0'), checkPatched: createPatchedCheck({ host, settings }) }
