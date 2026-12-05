@@ -9,13 +9,10 @@ const FIELDS = ['version', 'resolution', 'dependencies', 'peerDependencies', 'de
 
 const LOCAL = '0.0.0-use.local'
 
-// yarn joins an entry's keys sorted with ", " and splits them at / *, */, losing a space beside a comma.
+// yarn joins an entry's keys, unique and sorted, with ", ", and splits them at / *, */.
 function readDescriptors(key) {
   const descriptors = key.split(/ *, */u)
-  if (descriptors.join(', ') !== key) throw new LockfileError('is not descriptors as yarn joins them, which it would read as others', at('', key))
-  for (const [i, descriptor] of descriptors.entries()) {
-    if (i > 0 && !(descriptors[i - 1] < descriptor)) throw new LockfileError(`${quote(descriptor)} after ${quote(descriptors[i - 1])}, where yarn sorts the keys of an entry the other way`, at('', key))
-  }
+  if ([...new Set(descriptors)].sort().join(', ') !== key) throw new LockfileError('is not descriptors as yarn joins them', at('', key))
   return descriptors
 }
 

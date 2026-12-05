@@ -233,8 +233,9 @@ describe('keys', () => {
   it('sorted and joined as yarn writes them, and read back as it splits them', () => {
     const lock = parse(lockfile([ROOT, npm('a@npm:1.0.0, a@npm:^1.0.0', 'a', '1.0.0')]))
     assert.equal(lock.packages['a@npm:1.0.0'], lock.packages['a@npm:^1.0.0'])
-    refuses(lockfile([ROOT, npm('a@npm:^1.0.0, a@npm:1.0.0', 'a', '1.0.0')]), '["a@npm:^1.0.0, a@npm:1.0.0"]', /"a@npm:1\.0\.0" after "a@npm:\^1\.0\.0"/u)
-    refuses(lockfile([ROOT, npm('a@npm:1.0.0 , a@npm:^1.0.0', 'a', '1.0.0')]), '["a@npm:1.0.0 , a@npm:^1.0.0"]', /is not descriptors as yarn joins them/u)
+    for (const key of ['a@npm:^1.0.0, a@npm:1.0.0', 'a@npm:1.0.0 , a@npm:^1.0.0', 'a@npm:1.0.0, a@npm:1.0.0']) {
+      refuses(lockfile([ROOT, npm(key, 'a', '1.0.0')]), `[${JSON.stringify(key)}]`, /is not descriptors as yarn joins them/u)
+    }
   })
 
   it('a range of a trailing space, last, which yarn reads back as it is', () => {
@@ -253,7 +254,7 @@ describe('keys', () => {
     const long = npm(key, 'a', '1.0.99')
     const text = lockfile([ROOT, long.replace(`${JSON.stringify(key)}:\n`, `? ${JSON.stringify(key)}\n:\n`)])
     assert.equal(parse(text).packages['a@npm:^1.0.0'].descriptors.length, 90)
-    refuses(lockfile([ROOT, long]), undefined, /^a key of 1340 characters, which yarn writes after "\? "/u)
+    refuses(lockfile([ROOT, long]), undefined, /^expected "\? \\"a@npm:\^1\.0\.0, /u)
   })
 
   it('names yarn reads, and a directory may have', () => {
@@ -446,16 +447,16 @@ describe('the syntax yarn writes', () => {
     assert.deepEqual(plain(parse(text.replaceAll('\n', '\r\n'))), plain(parse(text)))
   })
 
-  it('refused where yarn would read it otherwise, or would not write it', () => {
+  it('refused at the first line yarn would write otherwise', () => {
     const cases = [
-      [text.replace('# Manual changes', '# Manual edits'), /header/u],
+      [text.replace('# Manual changes', '# Manual edits'), /found "# Manual edits/u],
       [text.slice(0, -1), /line end at the end of the file/u],
-      [text.replace('version: 1.0.0', 'version: "1.0.0"'), /quoted, where yarn writes it bare/u],
-      [text.replace('\n\n"a@npm', '\n\n\n"a@npm'), /blank line/u],
-      [text.replace('  resolution: "a@npm', '\n  resolution: "a@npm'), /blank line/u],
+      [text.replace('version: 1.0.0', 'version: "1.0.0"'), /^expected " {2}version: 1\.0\.0", as yarn writes it, found " {2}version: \\"1\.0\.0\\""/u],
+      [text.replace('\n\n"a@npm', '\n\n\n"a@npm'), /found a blank line/u],
+      [text.replace('  resolution: "a@npm', '\n  resolution: "a@npm'), /found a blank line/u],
       [`${text}<<<<<<< HEAD\n`, /conflict/u],
-      [text.replace('  linkType: hard', '  linkType: hard\n  linkType: hard'), /twice/u],
-      [text.replace('  languageName: node\n  linkType: hard', '  linkType: hard\n  languageName: node'), /sorts them the other way/u],
+      [text.replace('  linkType: hard', '  linkType: hard\n  linkType: hard'), /^expected a blank line, as yarn writes it, found " {2}linkType: hard"/u],
+      [text.replace('  languageName: node\n  linkType: hard', '  linkType: hard\n  languageName: node'), /^expected " {2}languageName: node", as yarn writes it, found " {2}linkType: hard"/u],
     ]
     for (const [document, message] of cases) refuses(document, undefined, message)
   })
