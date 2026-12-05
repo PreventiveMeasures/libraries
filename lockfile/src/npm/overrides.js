@@ -1,6 +1,5 @@
-// The overrides of the project's package.json, which npm does not write into the lockfile, as npm 11.6.4 and later
-// apply them (Arborist's OverrideSet and Edge): each rule a name, or a name and a range, and the spec npm asks for
-// in place of a dependency of that name whose own spec meets the range. Nested ones are not read.
+// The flat overrides of the project's package.json, as npm 11.6.4 and later apply them (Arborist's OverrideSet and
+// Edge#spec). Nested ones are not read.
 
 import { LockfileError, attempt, placed, quote } from '../error.js'
 import { isName } from '../names.js'
@@ -8,61 +7,37 @@ import { isMapping } from '../shape.js'
 import { readSpec } from './spec.js'
 import { edgeAt, fromPath } from './tree.js'
 
-// npm before 11.6.4 matches a rule by what an override made of the spec,
-// and holds an edge to the override's spec alone; before 11.14 a link
-// passes no overrides on.
-const SINCE = [11, 6, 4]
-const FORWARDS = [11, 14, 0]
-
 const where = (key) => `overrides[${quote(key)}]`
+const release = (npm) => npm.split('.').reduce((sum, part) => sum * 1000 + Number(part), 0)
 
-const before = (npm, bound) => {
-  const version = npm.split('.').map(Number)
-  const index = version.findIndex((part, i) => part !== bound[i])
-  return index !== -1 && version[index] < bound[index]
-}
-
-// Whether a link may pass the overrides on, of the npm given, if any.
-export function checkOverridesNpm(npm) {
-  if (npm === undefined) return true
-  if (before(npm, SINCE)) throw new TypeError(`overrides: npm ${npm} applies them otherwise than npm ${SINCE.join('.')} and later, as read here`)
-  return !before(npm, FORWARDS)
-}
-
-// The rules, in order; `.` at the top npm passes over.
-export function readOverrides(value) {
-  if (value === undefined) return []
+// The rules in order, and whether a link may pass them on, as npm 11.14 and later do at times.
+export function readOverrides(value, semver, npm) {
+  if (value === undefined) return { rules: [], forwards: false }
   if (!isMapping(value)) throw new TypeError('overrides: expected the project\'s package.json overrides, a mapping')
   const rules = []
   for (const [key, spec] of Object.entries(value)) {
     if (key === '.') continue
     if (typeof spec !== 'string') throw new TypeError(`${where(key)}: expected a spec; nested overrides, which npm's releases apply otherwise, are not read`)
-    // npm-package-arg's reading of the key, the range trimmed, `*` where none.
     const at = key.indexOf('@', 1)
     const name = at > 0 ? key.slice(0, at) : key
     if (!isName(name)) throw new TypeError(`${where(key)}: expected a package name, and a range after an "@"`)
     rules.push({ key, name, keySpec: (at > 0 ? key.slice(at + 1).trim() : '') || '*', value: spec || '*' })
   }
-  return rules
+  if (rules.length === 0) return { rules, forwards: false }
+  if (semver === undefined) throw new TypeError('overrides: npm tells which apply by versions, so they need checkVersions')
+  if (typeof semver.intersects !== 'function') throw new TypeError('semver: expected the semver package, with intersects, which overrides need')
+  if (npm !== undefined && release(npm) < 11006004) throw new TypeError(`overrides: npm ${npm} applies them otherwise than npm 11.6.4 and later, as read here`)
+  // npm reads a range not loose, and fails on one it cannot.
+  const bad = rules.find(({ keySpec }) => keySpec !== '*' && semver.validRange(keySpec, false) === null)
+  if (bad !== undefined) throw new TypeError(`${where(bad.key)}: expected a range or a version after the name`)
+  return { rules, forwards: npm === undefined || release(npm) >= 11014000 }
 }
 
-// semver.intersects as npm calls it, not loose, which throws on a range it does not read so.
 const intersects = (range, keySpec, semver) => attempt(() => semver.intersects(range, keySpec), () => {
   throw new LockfileError(`${quote(range)} is a range npm cannot compare with the override's ${quote(keySpec)}, and it fails`)
 })
 
-export function checkRules(rules, semver) {
-  for (const { key, keySpec } of rules) {
-    if (keySpec === '*') continue
-    if (semver.validRange(keySpec, true) === null) throw new TypeError(`${where(key)}: expected a range or a version after the name`)
-    attempt(() => semver.intersects(keySpec, '*'), () => {
-      throw new TypeError(`${where(key)}: ${quote(keySpec)} is a range npm compares nothing with, and fails`)
-    })
-  }
-}
-
-// OverrideSet#getEdgeRule: by the spec as the manifest has it, any tag, path,
-// tarball or repository without a range is met.
+// By the edge's own spec; one with no range, such as a tag or a path, always meets the rule's.
 function applies(rule, edge, semver) {
   if (rule.name !== edge.name) return false
   if (rule.keySpec === '*') return true
@@ -73,18 +48,10 @@ function applies(rule, edge, semver) {
   return true
 }
 
-// Of the root's lists, and else of what asks, the first to have it, as npm reads one, `''` passed over.
-function referenced(node, name) {
-  for (const list of ['devDependencies', 'optionalDependencies', 'dependencies', 'peerDependencies']) {
-    const spec = node[list] !== undefined && Object.hasOwn(node[list], name) ? node[list][name] : undefined
-    if (spec) return spec
-  }
-  return undefined
-}
+const LISTS = ['devDependencies', 'optionalDependencies', 'dependencies', 'peerDependencies']
+const referenced = (node, name) => LISTS.map((list) => (node[list] !== undefined && Object.hasOwn(node[list], name) ? node[list][name] : undefined)).find(Boolean)
 
-// Edge#spec: what an override asks for, a `$name` the root's own spec of that
-// name, or else of what asks; `*` leaves the spec as it is. Undefined where
-// neither has it, as npm fails as it reads the spec.
+// `$name` is the root's spec of that name, else the asker's; undefined where neither has one, which npm fails on.
 function overriddenSpec(edge, rule, root) {
   if (rule.value === '*') return edge.spec
   if (!rule.value.startsWith('$')) return rule.value
@@ -92,31 +59,24 @@ function overriddenSpec(edge, rule, root) {
   return referenced(root, name) ?? referenced(edge.from, name)
 }
 
-// What npm holds the edge to by one of its `overrides`: a spec, and the
-// range it is the override of, if any.
+// The spec npm holds the edge to by one of its `overrides`, undefined for none.
 export function overrideOf(edge, candidate) {
-  if (candidate === undefined) return { spec: edge.spec, keySpec: undefined, key: undefined }
-  const { key, keySpec, spec } = candidate
-  if (spec === undefined) throw new LockfileError(`the override ${quote(key)} asks for the spec of ${quote(candidate.value.slice(1))}, which neither the project nor what asks has, and npm fails on it`)
-  return { spec, keySpec, key }
+  if (candidate === undefined) return { spec: edge.spec }
+  if (candidate.spec === undefined) throw new LockfileError(`the override ${quote(candidate.key)} asks for the spec of ${quote(candidate.value.slice(1))}, which neither the project nor what asks has, and npm fails on it`)
+  return candidate
 }
 
-// The project's set of overrides, which npm gives a node it reaches by no rule.
 const ROOT = Symbol('the root\'s overrides')
 
-// OverrideSet#getEdgeRule of a node's set, by `appliesTo` of a rule and an edge: its own rule first, then the root's in
-// order, the first that applies, and else the set itself. npm compares the edge with no rule after, nor fails on one.
-function ruleOf(context, edge, rules, appliesTo) {
+// OverrideSet#getEdgeRule: the set's own rule, then the root's in order, and else the set itself.
+function ruleOf(context, edge, rules, semver) {
   for (const rule of context === ROOT ? rules : [context, ...rules.filter((other) => other !== context)]) {
-    if (appliesTo(rule, edge)) return rule
+    if (applies(rule, edge, semver)) return rule
   }
   return context
 }
 
-// Every set npm may give each node, as it goes down edges from the root, an edge passing on the rule that applies
-// to it or else its node's set, and of two sets npm 11.21 on takes the root's. From npm 11.14, a link passes its set
-// on to what it leads to, at times. `reached` is what npm reaches through no link, which it gives a set whatever
-// its release.
+// Each set npm may give each node; given two, npm 11.21 and later take the root's. `reached`: reached through no link.
 function contextsOf(nodes, ruleFor, forwards) {
   const root = nodes.get('')
   const contexts = new Map([[root, new Set([ROOT])]])
@@ -138,36 +98,19 @@ function contextsOf(nodes, ruleFor, forwards) {
       if (forwards) into(node.target, own)
       continue
     }
-    for (const edge of node.edges.values()) {
-      if (edge.to === undefined) continue
-      into(edge.to, own.map((context) => ruleFor(context, edge)))
-    }
+    for (const edge of node.edges.values()) if (edge.to !== undefined) into(edge.to, own.map((context) => ruleFor(context, edge)))
   }
   const reached = new Set([root])
   for (const node of reached) for (const edge of node.edges.values()) if (edge.to !== undefined && edge.to.kind !== 'link') reached.add(edge.to)
   return { contexts, reached }
 }
 
-// Each edge a rule may apply to gets `overrides`, what npm may hold it to: a rule and the spec it gives, of each set
-// npm may give its node, or undefined for the edge's own, of a set that gives none or a node npm may give none. Edge#spec
-// applies the rule getEdgeRule gives where it is of the edge's name, the set's own among them, whose range the edge's
-// spec need not meet. npm refuses an override of what the project asks for itself. `forwards`: whether a link may
-// pass the overrides on.
-//
-// Edge#error holds an edge invalid too where its set and its target's conflict (doOverrideSetsConflict), which of
-// flat overrides none do: each set is the root's or one of its rules, whose ruleset has the root's very rules, so
-// haveConflictingRules finds none, from npm 11.6.4 to 11.21.0 alike.
+// Gives each edge an override may apply to `overrides`: each rule npm may hold it to, with its spec, and undefined
+// where npm may hold it to its own. Sets of flat overrides never conflict (doOverrideSetsConflict).
 export function applyOverrides(nodes, rules, semver, forwards) {
   if (rules.length === 0) return
   const root = nodes.get('')
-  const known = new Map()
-  const appliesTo = (rule, edge) => {
-    if (!known.has(edge)) known.set(edge, new Map())
-    const of = known.get(edge)
-    if (!of.has(rule)) of.set(rule, applies(rule, edge, semver))
-    return of.get(rule)
-  }
-  const ruleFor = (context, edge) => placed(() => ruleOf(context, edge, rules, appliesTo), edgeAt(edge))
+  const ruleFor = (context, edge) => placed(() => ruleOf(context, edge, rules, semver), edgeAt(edge))
   const { contexts, reached } = contextsOf(nodes, ruleFor, forwards)
   for (const node of nodes.values()) {
     if (node.kind === 'link') continue
@@ -187,7 +130,7 @@ export function applyOverrides(nodes, rules, semver, forwards) {
   }
 }
 
-// What npm writes the edge asks for: its spec as an override makes it.
+// The spec npm writes for the edge in the tree for npm 6.
 export function askedOf(edge) {
   if (edge.overrides === undefined) return edge.spec
   const specs = new Set(edge.overrides.map((candidate) => overrideOf(edge, candidate).spec))

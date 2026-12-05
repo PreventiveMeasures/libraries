@@ -68,9 +68,8 @@ function passedOver(child, requested) {
   return undefined
 }
 
-// Edge#satisfiedBy, by one of what npm may hold the edge to: met by the override's spec, or, as npm 11.6.4 and later
-// have it, by the edge's own and not the override's range, each read only where the one before is not met. A bundled
-// package npm holds to the edge's own. depValid reads acceptDependencies' range, by `accepts`, where a spec is not met.
+// Edge#satisfiedBy of one candidate: met by the override's spec, or by the edge's own and not the override's range.
+// A bundled package takes no override.
 function verdict(edge, candidate, whyNot, accepts) {
   const { spec, keySpec, key } = overrideOf(edge, edge.to.inBundle ? undefined : candidate)
   const why = whyNot(spec)
@@ -83,8 +82,7 @@ function verdict(edge, candidate, whyNot, accepts) {
 
 const describeOverride = (candidate) => (candidate === undefined ? 'without an override' : `by the override ${quote(candidate.key)}`)
 
-// Edge#valid, of the edge's spec or else acceptDependencies', as each override npm may apply makes it. A spec not
-// read here throws a LockfileError of no place.
+// Edge#valid, of the edge's spec or else acceptDependencies', by each override npm may apply.
 function problem(edge, semver, strict) {
   const { from, to, spec } = edge
   if (edge.type.startsWith('peer') && to.parent === from && from.parent !== undefined) {
@@ -95,14 +93,9 @@ function problem(edge, semver, strict) {
     const requested = readSpec(edge.name, asked, fromPath(from), semver)
     return depValid(to, requested, semver) ?? (own ? passedOver(to, requested) : undefined)
   }
-  let accepted
-  const accepts = () => (accepted ??= edge.accept !== undefined && whyNot(edge.accept) === undefined)
-  if (edge.overrides === undefined) {
-    const why = whyNot(spec)
-    return why === undefined || accepts() ? undefined : `${quote(spec)} ${why}, so npm would install another`
-  }
-  const candidates = edge.overrides
-  // One npm fails on is not met; of none met, the refusal is the failure.
+  const accepts = () => edge.accept !== undefined && whyNot(edge.accept) === undefined
+  const candidates = edge.overrides ?? [undefined]
+  // Of none met, the refusal is what npm fails on, if anything.
   const verdicts = candidates.map((candidate) => attempt(() => verdict(edge, candidate, whyNot, accepts), (error) => {
     if (!(error instanceof LockfileError)) throw error
     return { fails: error.message }

@@ -5,7 +5,7 @@ import { FLAGS, withDevOptional } from './entries.js'
 import { checkFlags } from './flags.js'
 import { readJson } from './json.js'
 import { checkLegacy } from './legacy.js'
-import { applyOverrides, checkOverridesNpm, checkRules, readOverrides } from './overrides.js'
+import { applyOverrides, readOverrides } from './overrides.js'
 import { directoryOf, loadGraph, readNodes, readWorkspaces, targetOf } from './tree.js'
 import { readVersion1 } from './v1.js'
 import { checkEdges } from './valid.js'
@@ -20,13 +20,8 @@ function readOptions(options) {
   if (typeof legacyPeerDeps !== 'boolean') throw new TypeError('legacyPeerDeps: expected a boolean')
   if (npm !== undefined && !(/^\d+\.\d+\.\d+$/u.test(npm) && Number(npm.split('.')[0]) >= 9)) throw new TypeError('npm: expected a version of npm 9 or later, such as 11.12.1')
   if (npm === '11.6.1' || npm === '11.6.2') throw new TypeError(`npm: ${npm} works the flags out in a way not read here`)
-  const rules = readOverrides(options.overrides)
-  if (rules.length > 0) {
-    if (!checkVersions) throw new TypeError('overrides: npm tells which apply by versions, so they need checkVersions')
-    if (typeof semver.intersects !== 'function') throw new TypeError('semver: expected the semver package, with intersects, which overrides need')
-    checkRules(rules, semver)
-  }
-  return { semver: checkVersions ? semver : undefined, legacyPeerDeps, npm, rules, forwards: rules.length > 0 && checkOverridesNpm(npm) }
+  const { rules, forwards } = readOverrides(options.overrides, checkVersions ? semver : undefined, npm)
+  return { semver: checkVersions ? semver : undefined, legacyPeerDeps, npm, rules, forwards }
 }
 
 const FIELDS_V1 = ['name', 'version', 'lockfileVersion', 'requires', 'dependencies']

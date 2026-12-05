@@ -109,10 +109,7 @@ function checkRequires(value, node, escape, where) {
   for (const [name, spec] of Object.entries(written)) {
     if (!Object.hasOwn(expected, name)) throw new LockfileError(`${describe(node)} asks for no such package, or for a peer, which npm leaves out`, at(where, name))
     if (spec !== expected[name]) {
-      const overridden = node.edges.get(name.toLowerCase())?.overrides !== undefined
-      const as = overridden ? `as an override makes what ${describe(node)} asks for` : `as ${describe(node)} asks for it`
-      const why = overridden ? '' : ', which npm writes there of an override alone, and none given makes it so'
-      throw new LockfileError(`expected ${quote(expected[name])}, ${as}, found ${kind(spec)}${why}`, at(where, name))
+      throw new LockfileError(`expected ${quote(expected[name])}, as ${describe(node)} asks for it with the overrides given, found ${kind(spec)}`, at(where, name))
     }
   }
   const missing = Object.keys(expected).find((name) => !Object.hasOwn(written, name))
