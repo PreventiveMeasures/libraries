@@ -62,6 +62,14 @@ function selfAsking(nested) {
 }
 
 const OVERRIDES = { 'b@2': '^2.6.5', 'b@<1.11.4': '1.11.4' }
+
+// Whose `a` takes `b` ^2.6.0 too, by acceptDependencies, which npm reads once
+// it has read the override's spec.
+function accepting() {
+  const lock = project()
+  lock.packages['node_modules/a'].acceptDependencies = { b: '^2.6.0' }
+  return lock
+}
 const at = (location) => `packages["${location}"].dependencies.b`
 
 describe('a dependency an override makes ask for another spec', () => {
@@ -142,6 +150,8 @@ describe('what the project asks for itself', () => {
     own.packages['node_modules/a/node_modules/x'] = published('x', '2.6.0')
     assert.ok(parse(own, { 'b@2': '$x' }))
     refuses(project(), { 'b@2': '$x' }, 'the override "b@2" asks for the spec of "x", which neither the project nor what asks has, and npm fails on it', at('node_modules/a'))
+    refuses(accepting(), { 'b@2': '$x' }, 'the override "b@2" asks for the spec of "x", which neither the project nor what asks has, and npm fails on it', at('node_modules/a'))
+    assert.ok(parse(accepting(), { 'b@2': '9.0.0' }))
   })
 })
 
@@ -357,6 +367,13 @@ describe('whatever npm installs with the overrides as the lockfile says, is read
       assert.equal(await npmOf(lock, { 'x@1': '2.0.0' }), met, nested)
       assert.equal(attemptRead(lock, { 'x@1': '2.0.0' }, { npm: npmVersion }), met, nested)
     }
+  })
+
+  it('a package acceptDependencies takes, of an override npm reads or fails to', { skip }, async () => {
+    assert.equal(await npmOf(accepting(), { 'b@2': '9.0.0' }), true)
+    assert.ok(parse(accepting(), { 'b@2': '9.0.0' }, { npm: npmVersion }))
+    await assert.rejects(npmOf(accepting(), { 'b@2': '$x' }), /Unable to resolve reference \$x/u)
+    assert.equal(attemptRead(accepting(), { 'b@2': '$x' }, { npm: npmVersion }), false)
   })
 })
 

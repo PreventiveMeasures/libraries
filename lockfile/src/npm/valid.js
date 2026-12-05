@@ -69,9 +69,11 @@ function passedOver(child, requested) {
 }
 
 // Edge#satisfiedBy, by one of what npm may hold the edge to: met by the override's spec, or, as npm 11.6.4 and later
-// have it, by the edge's own and not the override's range. A bundled package npm holds to the edge's own.
-function verdict(edge, candidate, whyNot) {
+// have it, by the edge's own and not the override's range. A bundled package npm holds to the edge's own. depValid
+// takes `accepted`, acceptDependencies' range met, wherever it takes a spec, once Edge#spec has read the override's.
+function verdict(edge, candidate, whyNot, accepted) {
   const { spec, keySpec, key } = overrideOf(edge, edge.to.inBundle ? undefined : candidate)
+  if (accepted) return undefined
   const why = whyNot(spec)
   if (why === undefined) return undefined
   if (keySpec === undefined) return `${quote(spec)} ${why}`
@@ -96,10 +98,10 @@ function problem(edge, semver, strict) {
   }
   const first = whyNot(spec)
   if (edge.overrides === undefined && first === undefined) return undefined
-  if (edge.accept !== undefined && whyNot(edge.accept) === undefined) return undefined
+  const accepted = edge.accept !== undefined && whyNot(edge.accept) === undefined
   const candidates = edge.overrides ?? [undefined]
   // One npm fails on is not met; of none met, the refusal is the failure.
-  const verdicts = candidates.map((candidate) => attempt(() => verdict(edge, candidate, whyNot), (error) => {
+  const verdicts = candidates.map((candidate) => attempt(() => verdict(edge, candidate, whyNot, accepted), (error) => {
     if (!(error instanceof LockfileError)) throw error
     return { fails: error.message }
   }))
