@@ -58,6 +58,8 @@ const files = [
   new URL('yaml.d.ts', PKG_DIR),
   new URL('yarn1.js', PKG_DIR),
   new URL('yarn1.d.ts', PKG_DIR),
+  new URL('yarn4.js', PKG_DIR),
+  new URL('yarn4.d.ts', PKG_DIR),
   ...readdirSync(SRC_DIR, { recursive: true })
     .map((name) => name.split(sep).join('/'))
     .filter(sourced)

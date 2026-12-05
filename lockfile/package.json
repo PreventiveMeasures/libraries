@@ -72,6 +72,10 @@
       "types": "./yarn1.d.ts",
       "default": "./yarn1.js"
     },
+    "./yarn4.js": {
+      "types": "./yarn4.d.ts",
+      "default": "./yarn4.js"
+    },
     "./rust-semver.js": {
       "types": "./rust-semver.d.ts",
       "default": "./rust-semver.js"
@@ -205,6 +209,13 @@
     "src/yarn1/parse.js",
     "src/yarn1/resolutions.js",
     "src/yarn1/syntax.js",
+    "src/yarn4/descriptors.js",
+    "src/yarn4/links.js",
+    "src/yarn4/packages.js",
+    "src/yarn4/parse.js",
+    "src/yarn4/references.js",
+    "src/yarn4/structs.js",
+    "src/yarn4/syntax.js",
     "swiftpm.d.ts",
     "swiftpm.js",
     "toml.d.ts",
@@ -214,13 +225,15 @@
     "yaml.d.ts",
     "yaml.js",
     "yarn1.d.ts",
-    "yarn1.js"
+    "yarn1.js",
+    "yarn4.d.ts",
+    "yarn4.js"
   ],
   "engines": {
     "node": ">=24.14.0"
   },
   "scripts": {
-    "test": "node --test ./tests/*.test.js ./tests/bundler/*.test.js ./tests/cargo/*.test.js ./tests/cocoapods/*.test.js ./tests/composer/*.test.js ./tests/foundry/*.test.js ./tests/npm/*.test.js ./tests/poetry/*.test.js ./tests/pylock/*.test.js ./tests/python/*.test.js ./tests/soldeer/*.test.js ./tests/swiftpm/*.test.js ./tests/toml/*.test.js ./tests/uv/*.test.js ./tests/yaml/*.test.js ./tests/yarn1/*.test.js"
+    "test": "node --test ./tests/*.test.js ./tests/bundler/*.test.js ./tests/cargo/*.test.js ./tests/cocoapods/*.test.js ./tests/composer/*.test.js ./tests/foundry/*.test.js ./tests/npm/*.test.js ./tests/poetry/*.test.js ./tests/pylock/*.test.js ./tests/python/*.test.js ./tests/soldeer/*.test.js ./tests/swiftpm/*.test.js ./tests/toml/*.test.js ./tests/uv/*.test.js ./tests/yaml/*.test.js ./tests/yarn1/*.test.js ./tests/yarn4/*.test.js"
   },
   "license": "MIT OR Apache-2.0",
   "author": {
