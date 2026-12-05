@@ -12,7 +12,7 @@ import { claimedBins, fixBins, fixClaimed } from './bins.js'
 import { omittedOf, skippedOf } from './compat.js'
 import { graphOf } from './graph.js'
 import { checkHost, inputsOf } from './inputs.js'
-import { WILDCARD, checkManifests, overridesOf, recalculates, rootEdgesOf } from './manifests.js'
+import { WILDCARD, checkManifests, checkReferences, overridesOf, recalculates, rootEdgesOf } from './manifests.js'
 import { fetchNpmPackage, registryTarball } from './package.js'
 import { checkRatio } from './ratio.js'
 
@@ -147,9 +147,10 @@ function lazyUnpacker({ vfs, kept, tarballOf, settings, host, fetching, stats, f
 }
 
 // The lockfile reader refuses what does not parse.
-function rootListsOf(text) {
+function entriesOf(text) {
   try {
-    return JSON.parse(text)?.packages?.[''] ?? {}
+    const packages = JSON.parse(text)?.packages
+    return packages !== null && typeof packages === 'object' ? packages : {}
   } catch {
     return {}
   }
@@ -169,8 +170,10 @@ export async function buildNpmTree(options) {
   const { settings, manifests } = inputs
   const rootEdges = rootEdgesOf(manifests, settings)
   // npm 10 takes the lockfile's flags as written, where it can.
-  const recalculated = !host.reuse || recalculates(rootListsOf(inputs.lockfile), rootEdges)
+  const entries = entriesOf(inputs.lockfile)
+  const recalculated = !host.reuse || recalculates(entries[''] ?? {}, rootEdges)
   const overrides = overridesOf(manifests, host)
+  checkReferences(overrides, manifests, entries)
   const lockfile = parseNpmLockfile(inputs.lockfile, { semver: { intersects, satisfies, valid, validRange }, legacyPeerDeps: settings.legacyPeerDeps, npm: recalculated ? host.npm : undefined, overrides })
   if (lockfile.lockfileVersion === 1) throw new DeptreeError('of lockfileVersion 1, which has no package.json of its packages, npm fetching each from the registry: not supported', 'package-lock.json')
   checkManifests({ lockfile, manifests, settings, host, rootEdges })

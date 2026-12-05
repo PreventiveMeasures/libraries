@@ -207,7 +207,8 @@ export interface NpmLazyTree extends NpmTree {
  * nothing else of the projects is in the tree. No .bin or .package-lock.json is written, but unless bin-links
  * is false each bin's target is changed as linking it changes it. The lockfile is held to each project's
  * package.json, and each package to the lockfile, as the root's `overrides` make what it asks for, which npm 11
- * applies as npm 11.6.4 and later do; nested overrides, and any with npm 10, are refused.
+ * applies as npm 11.6.4 and later do; nested overrides, any with npm 10, and a `$name` one whose spec the
+ * package.json and the lockfile give otherwise, are refused.
  *
  * @param options - The files, the host and where the tree goes
  * @returns The tree, its counts, and the packages installed
