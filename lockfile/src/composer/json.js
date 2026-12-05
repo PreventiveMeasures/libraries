@@ -21,7 +21,7 @@ const isLong = (source) => /^-?\d+$/u.test(source) && fitsLong(BigInt(source))
 
 // JSON.parse and JSON.stringify put a key that reads as an integer first, where PHP keeps its place: a Map's keys
 // go through them led by a lone surrogate. Outside a string, a quote starts one.
-const STRING = /"(?:[^"\\]|\\.)*"(\s*:)?/gu
+const TOKEN = /"(?:[^"\\]|\\.)*"(\s*:)?|[[{]|[\]}]/gu
 const KEYED = '\uDFFF'
 
 // The keys 0 to n, in order, which PHP writes as a list.
@@ -78,15 +78,19 @@ export function readJson(text) {
 // An object a Map, as the schema tells it from an array.
 export function decodeJson(text, where) {
   const refused = (detail) => new LockfileError(`not JSON as PHP reads it: ${detail}`, where)
-  if (tooDeep(parseJson(text, where), 0)) throw refused(`nested more than ${DEPTH} deep`)
-  const keyed = text.replaceAll(STRING, (string, colon) => (colon === undefined ? string : `"${KEYED}${string.slice(1)}`))
+  parseJson(text, where)
+  // Every string, and the depth, held to here, where JSON.parse keeps no value of a key given again.
+  let depth = 0
+  const keyed = text.replaceAll(TOKEN, (token, colon) => {
+    if (token === '[' || token === '{') {
+      if (++depth > DEPTH) throw refused(`nested more than ${DEPTH} deep`)
+    } else if (token === ']' || token === '}') depth--
+    else if (!JSON.parse(colon === undefined ? token : token.slice(0, -colon.length)).isWellFormed()) throw refused('a lone surrogate, which is not UTF-8')
+    return colon === undefined ? token : `"${KEYED}${token.slice(1)}`
+  })
   const value = JSON.parse(keyed, (key, item, { source }) => {
-    if (typeof item === 'string' && !item.isWellFormed()) throw refused('a lone surrogate, which is not UTF-8')
     if (typeof item === 'number') return isLong(source) ? BigInt(source) : item
-    if (!isMapping(item)) return item
-    const entries = Object.entries(item).map(([name, each]) => [name.slice(1), each])
-    if (!entries.every(([name]) => name.isWellFormed())) throw refused('a lone surrogate, which is not UTF-8')
-    return new Map(entries)
+    return isMapping(item) ? new Map(Object.entries(item).map(([name, each]) => [name.slice(1), each])) : item
   })
   const infinite = findInfinite(value, where)
   if (infinite !== undefined) throw new LockfileError('a number past what a double holds, which Composer refuses of the file', infinite)

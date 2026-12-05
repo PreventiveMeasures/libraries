@@ -472,6 +472,9 @@ describe('with composer.json', () => {
     const nested = (depth) => `{"extra": ${'['.repeat(depth - 1)}1${']'.repeat(depth - 1)}}`
     with_(encode(BASE), nested(511))
     refuses(encode(BASE), 'not JSON as PHP reads it: nested more than 511 deep', 'composerJson', { composerJson: nested(512) })
+    // Of a key given again, as json_decode reads the value it overwrites too.
+    refuses(encode(BASE), 'not JSON as PHP reads it: nested more than 511 deep', 'composerJson', { composerJson: `${nested(512).slice(0, -1)}, "extra": {}}` })
+    refuses(encode(BASE), 'not JSON as PHP reads it: a lone surrogate, which is not UTF-8', 'composerJson', { composerJson: '{"description": "\\ud800", "description": "ok"}' })
     with_(encode(BASE), '{"description": 1e400, "description": "x"}')
     refuses(encode(BASE), '"Fixture/Root" has capitals, which Composer refuses in composer.json', 'composerJson.name', { composerJson: root((json) => (json.name = 'Fixture/Root')) })
     refuses(encode(BASE), 'the root itself, which Composer refuses', 'composerJson.require["fixture/root"]', { composerJson: root((json) => (json.require['fixture/root'] = '*')) })
