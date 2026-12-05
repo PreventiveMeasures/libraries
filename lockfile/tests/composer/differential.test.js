@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
 import { describe, it } from 'node:test'
 import { parseComposerLock } from '../../composer.js'
 import { decodeJson, encodeJson, phpFloat, readJson } from '../../src/composer/json.js'
@@ -21,8 +20,6 @@ import { composer, hasComposer } from './reference.js'
 // named below. Composer 2.7 and later only, which write php-ext.
 
 const S = Object.freeze({ seed: 0x43_4F_4D_50 })
-
-const md5 = (text) => createHash('md5').update(text).digest('hex')
 
 // A character put in or taken out, half the time; by code point, as PHP
 // takes nothing with a lone surrogate.
@@ -206,7 +203,7 @@ describe('against Composer', { skip: !hasComposer() && 'no php, or no Composer p
       }
       const [decoded, hash] = [valueOf(results[index * 2]), valueOf(results[index * 2 + 1])]
       assert.equal(encoded, decoded, JSON.stringify(text))
-      if (encoded !== undefined && hash !== undefined) assert.equal(contentHashOf(text, md5), hash, JSON.stringify(text))
+      if (encoded !== undefined && hash !== undefined) assert.equal(contentHashOf(text), hash, JSON.stringify(text))
     }
   })
 
@@ -272,7 +269,7 @@ describe('against Composer', { skip: !hasComposer() && 'no php, or no Composer p
     for (const [index, { what, text }] of docs.entries()) {
       let refusal
       try {
-        readComposerJson(text, md5)
+        readComposerJson(text)
       } catch (error) {
         assert.equal(error.name, 'LockfileError', error.stack)
         refusal = error.message
@@ -321,7 +318,7 @@ describe('against Composer', { skip: !hasComposer() && 'no php, or no Composer p
         let refusal
         try {
           // A root of nothing, as the reference installs against.
-          parseComposerLock(text, { composerJson: '{}', md5 })
+          parseComposerLock(text, { composerJson: '{}' })
         } catch (error) {
           assert.equal(error.name, 'LockfileError', error.stack)
           refusal = error.message

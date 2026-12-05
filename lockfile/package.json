@@ -135,6 +135,7 @@
     "src/cocoapods/yaml.js",
     "src/composer/json.js",
     "src/composer/lock.js",
+    "src/composer/md5.js",
     "src/composer/package.js",
     "src/composer/php.js",
     "src/composer/pool.js",

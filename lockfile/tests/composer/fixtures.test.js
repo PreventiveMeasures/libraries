@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
 import { describe, it } from 'node:test'
 import { parseComposerLock } from '../../composer.js'
 import { fixtureNames, fixture as text } from './fixtures.js'
@@ -11,7 +10,6 @@ import { fixtureNames, fixture as text } from './fixtures.js'
 // 2.10 keeps. scripts/record-composer.js records them into
 // fixtures.json.br; its header says how.
 
-const md5 = (value) => createHash('md5').update(value).digest('hex')
 const read = (name, options) => parseComposerLock(text(`${name}.lock`), options)
 const plain = (value) => JSON.parse(JSON.stringify(value))
 
@@ -23,13 +21,13 @@ describe('every fixture', () => {
   for (const name of NAMES) {
     it(`${name}: read, and fresh for its composer.json`, () => {
       assert.equal(read(name).fresh, undefined)
-      assert.equal(read(name, { composerJson: text(`${name}.json`), md5 }).fresh, true)
+      assert.equal(read(name, { composerJson: text(`${name}.json`) }).fresh, true)
     })
   }
 })
 
 describe('Composer 2.10', () => {
-  const lock = read('composer-2.10.3', { composerJson: text('composer-2.10.3.json'), md5 })
+  const lock = read('composer-2.10.3', { composerJson: text('composer-2.10.3.json') })
   const { packages } = lock
 
   it('the settings it installs by', () => {

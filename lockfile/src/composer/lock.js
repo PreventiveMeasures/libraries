@@ -150,10 +150,8 @@ function readAliases(value, names) {
 
 export function parseComposerLock(text, options = {}) {
   if (typeof text !== 'string') throw new TypeError('expected a string')
-  const { composerJson, md5 } = checkOptions(options, ['composerJson', 'md5'])
-  if (md5 !== undefined && typeof md5 !== 'function') throw new TypeError('md5: expected a function')
-  if (composerJson !== undefined && md5 === undefined) throw new TypeError("composerJson needs md5: pass a function that returns a string's md5 in hex")
-  const root = composerJson === undefined ? undefined : readComposerJson(composerJson, md5)
+  const { composerJson } = checkOptions(options, ['composerJson'])
+  const root = composerJson === undefined ? undefined : readComposerJson(composerJson)
   const doc = readJson(text)
   const { contentHash, pluginApiVersion, minimumStability } = readTop(doc)
   const sorted = checkEmpties(doc, pluginApiVersion)

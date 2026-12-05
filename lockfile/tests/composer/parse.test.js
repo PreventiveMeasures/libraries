@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
 import { describe, it } from 'node:test'
 import { LockfileError, parseComposerLock } from '../../composer.js'
 
@@ -107,10 +106,7 @@ function replace(...edits) {
   return text
 }
 
-// The md5 a caller in Node passes, which composerJson needs.
-const md5 = (text) => createHash('md5').update(text).digest('hex')
-
-const refuses = (text, message, where, options) => assert.throws(() => parseComposerLock(text, options === undefined ? undefined : { md5, ...options }), (error) => {
+const refuses = (text, message, where, options) => assert.throws(() => parseComposerLock(text, options), (error) => {
   assert.ok(error instanceof LockfileError, error.stack)
   assert.equal(error.message, where === undefined ? message : `${where}: ${message}`)
   assert.equal(error.where, where)
@@ -431,7 +427,7 @@ describe('the packages together', () => {
 
 describe('with composer.json', () => {
   const JSON_ = JSON.stringify({ name: 'fixture/root', require: { 'a/app': '^1.0', 'b/lib': 'dev-main as 2.0.1' }, 'require-dev': { 'd/tool': '^1.5@beta' } })
-  const with_ = (text, json = JSON_) => parseComposerLock(text, { composerJson: json, md5 })
+  const with_ = (text, json = JSON_) => parseComposerLock(text, { composerJson: json })
   const root = (change) => {
     const json = JSON.parse(JSON_)
     change(json)
@@ -443,11 +439,6 @@ describe('with composer.json', () => {
     // Locker::getContentHash of JSON_: md5 of its name, require and
     // require-dev, sorted, as json_encode writes them with no flags.
     assert.equal(with_(edit((doc) => (doc['content-hash'] = '4ab43a9484f1f1184ffcc5527d7b0031'))).fresh, true)
-  })
-
-  it('needs md5 from the caller, as this package has none', () => {
-    assert.throws(() => parseComposerLock(encode(BASE), { composerJson: JSON_ }), { name: 'TypeError', message: "composerJson needs md5: pass a function that returns a string's md5 in hex" })
-    assert.throws(() => parseComposerLock(encode(BASE), { composerJson: JSON_, md5: 'md5' }), { name: 'TypeError', message: 'md5: expected a function' })
   })
 
   it('holds the lockfile to what the root requires', () => {
@@ -506,7 +497,7 @@ describe('with composer.json', () => {
   })
 
   it('holds what is hashed of composer.json to Composer 2.10\'s schema', () => {
-    const json = (value) => ({ composerJson: JSON.stringify(value), md5 })
+    const json = (value) => ({ composerJson: JSON.stringify(value) })
     const repository = (value) => json({ repositories: [value] })
     refuses(encode(BASE), '"master" is not as Composer\'s schema has it', 'composerJson.version', json({ version: 'master' }))
     refuses(encode(BASE), 'expected one of "dev", "alpha", "beta", "rc", "RC", "stable", found the string "Stable"', 'composerJson["minimum-stability"]', json({ 'minimum-stability': 'Stable' }))
@@ -521,7 +512,7 @@ describe('with composer.json', () => {
     refuses(encode(BASE), 'a name, where the key names a repository, which Composer\'s schema refuses', 'composerJson.repositories.x.name', json({ repositories: { x: { type: 'path', url: 'x', name: 'x' } } }))
     const lock = parseComposerLock(encode(BASE), json({ version: 'dev-x as 1.0', extra: [], config: { platform: { php: false } }, repositories: [{ 'packagist.org': false }, { type: 'path', url: 'x', name: 'x', options: { symlink: null } }, { type: 'package', package: [] }] }))
     assert.equal(lock.fresh, false)
-    assert.throws(() => parseComposerLock(encode(BASE), { composerJson: {}, md5 }), TypeError)
+    assert.throws(() => parseComposerLock(encode(BASE), { composerJson: {} }), TypeError)
     assert.throws(() => parseComposerLock(encode(BASE), { composer: '{}' }), TypeError)
   })
 })

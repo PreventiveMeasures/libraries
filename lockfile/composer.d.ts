@@ -20,12 +20,6 @@ export interface ComposerOptions {
    * `composerJson`.
    */
   composerJson?: string;
-  /**
-   * A string's md5, in lowercase hex, by which the content-hash of `composerJson` is taken, and which
-   * `composerJson` needs: this package has no md5 of its own. In Node, of node:crypto,
-   * `(text) => createHash('md5').update(text).digest('hex')`.
-   */
-  md5?: (text: string) => string;
 }
 
 export type Stability = 'stable' | 'RC' | 'beta' | 'alpha' | 'dev';
