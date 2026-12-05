@@ -3,14 +3,14 @@
 // It has no package.json: npm 7 and later fetch each package's from the registry, and the project's from disk.
 
 import { LockfileError, at, placed, quote } from '../error.js'
-import { checkName, checkRepo, isCommit, isVersion } from '../names.js'
+import { checkName, checkRepo, isCommit, isVersion, relativeTo } from '../names.js'
 import { entries, field, flag, record, text, textMap } from '../shape.js'
 import { checkTarball, readFlags, readIntegrity, readResolution, withDevOptional } from './entries.js'
 import { sshUrlOf } from './hosted.js'
 import { FIELDS } from './legacy.js'
 import { GIT_PROTOCOL, readSpec } from './spec.js'
 import { fsParentOf, packageOf, place, resolveEdges, targetOf } from './tree.js'
-import { checkEdge } from './valid.js'
+import { checkEdge, fromPath } from './valid.js'
 
 const NOT_WRITTEN = {
   registry: ['from'],
@@ -145,6 +145,17 @@ function requiresOf(node) {
   return requires
 }
 
+// npm 6 writes a path from the project, npm 7 and later from what asks for it. Both write a link's version from the
+// project, so either path may lead to it; npm 7 and later write a tarball's from what asks for it, so it is either.
+function readPath(edge, base, where) {
+  if (base === '.') return
+  const requested = placed(() => readSpec(edge.name, edge.spec, '.', undefined), where)
+  if (requested.type === 'directory') edge.accept = `file:${relativeTo(base, requested.path)}`
+  else if (requested.type === 'file' && edge.to?.resolution?.tarball === `file:${requested.path}`) {
+    throw new LockfileError(`${quote(edge.spec)} and the version of ${quote(edge.to.location)} name one tarball from the project, as npm 6 writes them, and another from ${quote(base)}, as npm 7 and later do: the lockfile does not say which`, where)
+  }
+}
+
 // None of a directory out of the project, which npm leaves to itself, nor of what a package bundles, which is as
 // its tarball has it.
 function checkRequires(nodes, semver) {
@@ -152,7 +163,9 @@ function checkRequires(nodes, semver) {
     if (node.location.startsWith('../')) continue
     for (const edge of node.edges.values()) {
       if (edge.to?.inBundle && edge.to.parent === node) continue
-      checkEdge(edge, semver, at(requiresAt(node), edge.name))
+      const where = at(requiresAt(node), edge.name)
+      readPath(edge, fromPath(node), where)
+      checkEdge(edge, semver, where)
     }
   }
 }

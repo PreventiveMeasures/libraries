@@ -846,6 +846,23 @@ describe('a lockfile of version 1', () => {
     assert.equal(parse(edit1((l) => (l.dependencies.a.requires.b = '^2.0.0')), { checkVersions: false }).packages['node_modules/a'].requires.b.target, 'node_modules/b')
   })
 
+  // As npm 6 and npm 11.12.1 write a directory that asks for a directory and a tarball by a path.
+  it('a path from the directory that asks or, as npm 6 writes it, from the project; a tarball by either, refused', () => {
+    const asks = (requires, dependencies) => write({
+      name: 'p', version: '1.0.0', lockfileVersion: 1, requires: true,
+      dependencies: { local: { version: 'file:local', requires }, other: { version: 'file:other' }, ...dependencies },
+    })
+    for (const spec of ['file:other', 'file:../other']) assert.deepEqual(plain(parse(asks({ other: spec })).importers.local.requires), { other: { spec, target: 'link:other' } })
+    refuses(asks({ other: 'file:local/other' }), '"file:local/other" asks for a link to "local/local/other", and "node_modules/other" is one to "other", so npm would install another', `${D('local')}.requires.other`)
+    const child = { version: 'file:child-1.0.0.tgz', integrity: I }
+    assert.equal(parse(asks({ child: 'file:../child-1.0.0.tgz' }, { child })).packages['node_modules/child'].resolution.tarball, 'file:child-1.0.0.tgz')
+    assert.equal(parse(asks({}, { child, t: { version: 'file:t-1.0.0.tgz', integrity: I, requires: { child: 'file:child-1.0.0.tgz' } } })).packages['node_modules/t'].requires.child.target, 'node_modules/child')
+    for (const spec of ['file:child-1.0.0.tgz', 'file:../child-1.0.0.tgz']) {
+      refuses(asks({ child: spec }, { child: { ...child, version: spec } }),
+        `"${spec}" and the version of "node_modules/child" name one tarball from the project, as npm 6 writes them, and another from "local", as npm 7 and later do: the lockfile does not say which`, `${D('local')}.requires.child`)
+    }
+  })
+
   it('where a package comes from, as npm writes it', () => {
     refuses(edit1((l) => delete l.dependencies.b.integrity), 'expected an integrity, which npm checks the tarball with', D('b'))
     refuses(edit1((l) => (l.dependencies.f.resolved = 'https://example.com/f.tgz')), 'npm writes none of a tarball', `${D('f')}.resolved`)

@@ -181,7 +181,8 @@ export interface NpmLegacyLockfile {
  * config but `legacyPeerDeps`, and whether a package's os, cpu, libc and engines take the host.
  *
  * Of version 1, each `requires` is held to be met where npm looks, a range met by a tarball, a repository or a
- * directory, of no version there, taken as met; `legacyPeerDeps` and `npm` are not read.
+ * directory, of no version there, taken as met, and a path from what asks or, as npm 6 writes it, from the project;
+ * a tarball by a path that is either is refused. `legacyPeerDeps` and `npm` are not read.
  *
  * @throws LockfileError; TypeError for bad arguments, and for `checkVersions` without `semver`
  */

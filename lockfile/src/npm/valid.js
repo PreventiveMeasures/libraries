@@ -12,7 +12,7 @@ const COMMIT = /^[\dA-Fa-f]{40,64}$/u
 
 // fromPath: a package from a tarball on disk asks from the tarball's
 // directory, any other node from its own.
-function fromPath(node) {
+export function fromPath(node) {
   const tarball = node.resolution?.tarball
   return tarball?.startsWith('file:') ? joinRelative(tarball.slice(5), '..') : directoryOf(node)
 }
