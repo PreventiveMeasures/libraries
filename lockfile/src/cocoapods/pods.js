@@ -2,9 +2,7 @@
 
 import { LockfileError, quote } from '../error.js'
 import { parseRequirement } from '../rubygems/version.js'
-import { checkerOf, string } from '../shape.js'
-
-const checker = checkerOf(string)
+import { stringChecker as checker } from '../shape.js'
 
 // Printable ASCII but a space, which would end the name, a parenthesis, which
 // would start the version, `/` or `\`; no `.` first, which the spec linter refuses.

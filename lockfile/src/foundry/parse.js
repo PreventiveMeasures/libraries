@@ -1,6 +1,6 @@
 import { LockfileError, at, quote } from '../error.js'
 import { checkRefName, isCommit, isWithin, joinRelative, relativeTo } from '../names.js'
-import { checkOptions, checkerOf, entries, mapping, record, string } from '../shape.js'
+import { checkOptions, entries, mapping, record, stringChecker } from '../shape.js'
 import { checkSubmodulePath, findNested, readGitmodules } from './gitmodules.js'
 import { readJson } from './json.js'
 
@@ -22,7 +22,7 @@ function readOptions(options) {
 
 // A short hash, which forge install writes for `@c93f771`, or any other name
 // for a commit, never matches what forge build --locked compares it with.
-const readRev = checkerOf(string)(isCommit, 'a full commit hash, which forge build --locked compares the submodule\'s with')
+const readRev = stringChecker(isCommit, 'a full commit hash, which forge build --locked compares the submodule\'s with')
 
 function readDependency(value, where) {
   const types = Object.keys(record(value, where, TYPES))

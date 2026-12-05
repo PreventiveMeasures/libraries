@@ -83,6 +83,8 @@ export const checkerOf = (read) => (is, what) => (value, where) => {
   return checked
 }
 
+export const stringChecker = checkerOf(string)
+
 export function repeated(items, id = (item) => item) {
   const seen = new Set()
   return items.find((item) => seen.size === seen.add(id(item)).size)

@@ -2,10 +2,9 @@ import { LockfileError, at, quote } from '../error.js'
 import { fail } from '../lines.js'
 import { isGemName, isPlatform } from '../rubygems/gem.js'
 import { compareVersions, isVersion, parseRequirement } from '../rubygems/version.js'
-import { checkerOf, string } from '../shape.js'
+import { stringChecker as checker } from '../shape.js'
 import { splitLockName } from './syntax.js'
 
-const checker = checkerOf(string)
 const checkGemName = checker(isGemName, 'a gem name')
 export const checkVersion = checker(isVersion, 'a version as RubyGems writes one')
 export const checkPlatform = checker(isPlatform, 'a platform as RubyGems writes one')
