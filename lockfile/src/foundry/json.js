@@ -1,70 +1,56 @@
-// As forge's serde_json pretty printer writes foundry.lock, but for line ends an
-// editor adds after the last `}`; keys in any order, as forge 1.3.0 and 1.3.1
-// write a hash map's.
+// foundry.lock as forge's serde_json pretty printer writes it, which is JSON.stringify(value, null, 2), but for line
+// ends an editor adds after the last `}`. Keys in any order, as forge 1.3.0 and 1.3.1 write a hash map's, but for
+// integer-like ones, which JSON.parse puts first; a key given twice, which JSON.parse reads as the last, is refused.
 
-import { quote } from '../error.js'
-import { advance, fail, lines, readJsonString, rest } from '../lines.js'
+import { LockfileError, attempt, quote, raise } from '../error.js'
+import { advance, fail, lines } from '../lines.js'
 
 // A control, which serde_json escapes below U+0020 and no path or name has
 // above; a lone surrogate, not UTF-8; and a byte order mark, which forge does
 // not read at the start, and which is unseen anywhere else.
 const FORBIDDEN = /[\p{Cc}\p{Cs}\uFEFF]/u
 
-// serde_json escapes as JSON.stringify does: `"`, `\` and controls, and no others.
-function readString(line, pos, number) {
-  if (line[pos] !== '"') throw fail(`expected a string, found ${rest(line, pos)}`, number)
-  const [value, end] = readJsonString(line, pos, number)
-  if (!value.isWellFormed()) throw fail(`${quote(line.slice(pos, end))} escapes a lone surrogate, which forge does not read`, number)
-  return [value, end]
-}
+// Past a tag's name, deeper than forge nests anything; refused before JSON.stringify recurses into it.
+const DEPTH = 3
 
-function readEnd(line, pos, number) {
-  if (pos === line.length || (line[pos] === ',' && pos + 1 === line.length)) return pos < line.length
-  throw fail(`expected "," or the end of the line, found ${rest(line, pos)}`, number)
-}
-
-function readValue(src, pos, indent) {
-  const { line, number } = src
-  if (line[pos] === '"' || indent > 4) {
-    const [value, end] = readString(line, pos, number)
-    return [value, readEnd(line, end, number)]
+// Objects as records with a null prototype. `walk.line` follows the line JSON.stringify(value, null, 2) puts each
+// value on, so as to name the first key or string that escapes a lone surrogate.
+function toRecords(value, depth, walk) {
+  if (typeof value === 'string' && !value.isWellFormed()) walk.lone ??= [value, walk.line]
+  if (typeof value !== 'object' || value === null) return value
+  if (depth > DEPTH) throw new LockfileError(`nested more than ${DEPTH} deep, as forge writes nothing`)
+  const array = Array.isArray(value)
+  const record = array ? [] : Object.create(null)
+  const keys = Object.keys(value)
+  for (const key of keys) {
+    walk.line++
+    if (!array && !key.isWellFormed()) walk.lone ??= [key, walk.line]
+    record[key] = toRecords(value[key], depth + 1, walk)
   }
-  if (line.startsWith('{}', pos)) return [Object.create(null), readEnd(line, pos + 2, number)]
-  if (line[pos] === '{' && pos + 1 === line.length) return readObject(src, indent)
-  throw fail(`expected a string or an object, found ${rest(line, pos)}`, number)
+  if (keys.length > 0) walk.line++
+  return record
 }
 
-function readObject(src, indent) {
-  const object = Object.create(null)
-  const seen = new Map()
-  const inner = ' '.repeat(indent + 2)
-  for (let more = true; more;) {
-    advance(src)
-    const { line, number } = src
-    if (line === undefined) throw fail('expected a key, found the end of the file', number + 1)
-    if (!line.startsWith(inner) || line[inner.length] === ' ') throw fail(`expected ${inner.length} spaces of indentation and a key`, number)
-    const [key, end] = readString(line, inner.length, number)
-    if (seen.has(key)) throw fail(`${quote(key)} is a key at line ${seen.get(key) + 1} too`, number)
-    seen.set(key, number)
-    if (!line.startsWith(': ', end)) throw fail(`expected ": " after ${quote(key)}, found ${rest(line, end)}`, number)
-    ;[object[key], more] = readValue(src, end + 2, indent + 2)
+// JSON.parse read the text, so it is no line prefix of its own rendering.
+function compare(found, written) {
+  const line = written.findIndex((item, index) => item !== found[index])
+  if (line !== -1) throw fail(`expected ${quote(written[line])}, as forge writes it, found ${quote(found[line])}`, line)
+  for (let extra = written.length; extra < found.length; extra++) {
+    if (found[extra] !== '') throw fail(`expected the end of the file after the last "}", found ${quote(found[extra])}`, extra)
   }
-  advance(src)
-  const { line, number } = src
-  const close = `${' '.repeat(indent)}}`
-  if (line === undefined) throw fail(`expected ${quote(close)}, closing the object, found the end of the file`, number + 1)
-  if (line !== close && line !== `${close},`) throw fail(`expected ${quote(close)}, closing the object, found ${quote(line)}`, number)
-  return [object, line !== close]
 }
 
 export function readJson(text) {
   const src = lines(text, FORBIDDEN)
   advance(src)
   if (src.line !== '{' && src.line !== '{}') throw fail(`expected "{", or "{}" for no dependencies, found ${src.line === undefined ? 'nothing' : quote(src.line)}`, src.number)
-  const [root, comma] = src.line === '{' ? readObject(src, 0) : [Object.create(null), false]
-  if (comma) throw fail('a comma after the last "}"', src.number)
-  for (advance(src); src.line !== undefined; advance(src)) {
-    if (src.line !== '') throw fail(`expected the end of the file after the last "}", found ${quote(src.line)}`, src.number)
-  }
-  return root
+  const found = []
+  for (; src.line !== undefined; advance(src)) found.push(src.line)
+  // V8's message may show the text around the error, line breaks and bidi controls in it.
+  const value = attempt(() => JSON.parse(text), (error) => raise(`not JSON: ${quote(error.message)}`))
+  const walk = { line: 0, lone: undefined }
+  const records = toRecords(value, 0, walk)
+  compare(found, JSON.stringify(value, null, 2).split('\n'))
+  if (walk.lone !== undefined) throw fail(`${quote(JSON.stringify(walk.lone[0]))} escapes a lone surrogate, which forge does not read`, walk.lone[1])
+  return records
 }

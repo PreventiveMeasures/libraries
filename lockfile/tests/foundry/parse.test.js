@@ -50,6 +50,8 @@ const refuses = (text, message, options) => {
   })
 }
 
+const notJson = (text) => assert.throws(() => parse(text), (error) => error instanceof LockfileError && error.message.startsWith('not JSON: '))
+
 const edit = (from, to, text = BASE) => {
   assert.ok(text.includes(from), from)
   return text.replace(from, to)
@@ -94,23 +96,23 @@ describe('foundry.lock, laid out otherwise than forge does', () => {
   it('refuses JSON of another layout', () => {
     const compact = JSON.stringify({ 'lib/c': { rev: C } })
     refuses(compact, `expected "{", or "{}" for no dependencies, found ${JSON.stringify(compact)} at line 1`)
-    refuses(JSON.stringify(JSON.parse(BASE), null, 4), 'expected 2 spaces of indentation and a key at line 2')
+    refuses(JSON.stringify(JSON.parse(BASE), null, 4), 'expected "  \\"lib/a\\": {", as forge writes it, found "    \\"lib/a\\": {" at line 2')
     refuses(BASE.replaceAll('  ', '\t'), 'U+0009 is not allowed at line 2')
     refuses(edit('{\n  "lib/a"', '{ \n  "lib/a"'), 'expected "{", or "{}" for no dependencies, found "{ " at line 1')
-    refuses(edit('"lib/a": {', '"lib/a" : {'), 'expected ": " after "lib/a", found " : {" at line 2')
-    refuses(edit('"lib/a": {', '"lib/a":{'), 'expected ": " after "lib/a", found ":{" at line 2')
-    refuses(edit(`"rev": "${D}"`, `"rev": "${D}" `), 'expected "," or the end of the line, found " " at line 11')
-    refuses(edit('\n  },\n  "lib/b"', '\n  }\n  ,"lib/b"'), 'expected "}", closing the object, found "  ,\\"lib/b\\": {" at line 8')
-    refuses('{\n}', 'expected 2 spaces of indentation and a key at line 2')
+    refuses(edit('"lib/a": {', '"lib/a" : {'), 'expected "  \\"lib/a\\": {", as forge writes it, found "  \\"lib/a\\" : {" at line 2')
+    refuses(edit('"lib/a": {', '"lib/a":{'), 'expected "  \\"lib/a\\": {", as forge writes it, found "  \\"lib/a\\":{" at line 2')
+    refuses(edit(`"rev": "${D}"`, `"rev": "${D}" `), `expected "      \\"rev\\": \\"${D}\\"", as forge writes it, found "      \\"rev\\": \\"${D}\\" " at line 11`)
+    refuses(edit('\n  },\n  "lib/b"', '\n  }\n  ,"lib/b"'), 'expected "  },", as forge writes it, found "  }" at line 7')
+    refuses('{\n}', 'expected "{}", as forge writes it, found "{" at line 1')
     refuses('', 'expected "{", or "{}" for no dependencies, found nothing at line 1')
     refuses('{}{}', 'expected "{", or "{}" for no dependencies, found "{}{}" at line 1')
   })
 
   it('refuses a comma missing, or one too many', () => {
-    refuses(edit('  },\n  "lib/b"', '  }\n  "lib/b"'), 'expected "}", closing the object, found "  \\"lib/b\\": {" at line 8')
-    refuses(edit(`"rev": "${C}"\n  }\n}`, `"rev": "${C}",\n  }\n}`), 'expected 4 spaces of indentation and a key at line 16')
-    refuses(edit(`"${C}"\n  }\n}`, `"${C}"\n  },\n}`), 'expected 2 spaces of indentation and a key at line 17')
-    refuses(`${BASE.slice(0, -1)}},`, 'a comma after the last "}" at line 17')
+    notJson(edit('  },\n  "lib/b"', '  }\n  "lib/b"'))
+    notJson(edit(`"rev": "${C}"\n  }\n}`, `"rev": "${C}",\n  }\n}`))
+    notJson(edit(`"${C}"\n  }\n}`, `"${C}"\n  },\n}`))
+    notJson(`${BASE.slice(0, -1)}},`)
   })
 
   it('refuses a line longer than 2^20 characters, as forge writes none', () => {
@@ -119,32 +121,33 @@ describe('foundry.lock, laid out otherwise than forge does', () => {
 
   it('refuses what follows the last }, but for line ends', () => {
     refuses(`${BASE}\n \n`, 'expected the end of the file after the last "}", found " " at line 18')
-    refuses(`${BASE}\n{}`, 'expected the end of the file after the last "}", found "{}" at line 18')
+    notJson(`${BASE}\n{}`)
     refuses(`${BASE}\r\n`, 'a CRLF line end, after LF ones at line 17')
-    refuses(BASE.slice(0, -2), 'expected "}", closing the object, found the end of the file at line 17')
+    notJson(BASE.slice(0, -2))
   })
 
   it('refuses a string written otherwise than serde_json writes it', () => {
-    refuses(edit('"lib/a"', '"lib\\/a"'), '"\\"lib\\\\/a\\"" is not written as JSON writes "lib/a" at line 2')
-    refuses(edit('"main"', '"\\u006dain"'), '"\\"\\\\u006dain\\"" is not written as JSON writes "main" at line 10')
+    refuses(edit('"lib/a"', '"lib\\/a"'), 'expected "  \\"lib/a\\": {", as forge writes it, found "  \\"lib\\\\/a\\": {" at line 2')
+    refuses(edit('"main"', '"\\u006dain"'), 'expected "      \\"name\\": \\"main\\",", as forge writes it, found "      \\"name\\": \\"\\\\u006dain\\"," at line 10')
     refuses(edit('"main"', '"ma\\ud800in"'), '"\\"ma\\\\ud800in\\"" escapes a lone surrogate, which forge does not read at line 10')
-    refuses(edit('"main"', '"ma\\xin"'), '"\\"ma\\\\xin\\"" is not a string as JSON writes it at line 10')
-    refuses(edit('"main"', '"main'), 'a string with no closing quote at line 10')
-    refuses(edit('"main"', "'main'"), 'expected a string, found "\'main\'," at line 10')
+    notJson(edit('"main"', '"ma\\xin"'))
+    notJson(edit('"main"', '"main'))
+    notJson(edit('"main"', "'main'"))
     refuses(edit('"main"', '"ma\tin"'), 'U+0009 is not allowed at line 10')
     refuses(`\uFEFF${BASE}`, 'U+FEFF is not allowed at line 1')
   })
 
   it('refuses a key given twice, which forge and JSON.parse read as the last', () => {
-    refuses(edit('"lib/c"', '"lib/a"'), '"lib/a" is a key at line 2 too at line 14')
-    refuses(edit('"name": "main",', '"rev": "main",'), '"rev" is a key at line 10 too at line 11')
+    refuses(edit('"lib/c"', '"lib/a"'), `expected "    \\"rev\\": \\"${C}\\"", as forge writes it, found "    \\"tag\\": {" at line 3`)
+    refuses(edit('"name": "main",', '"rev": "main",'), `expected "      \\"rev\\": \\"${D}\\"", as forge writes it, found "      \\"rev\\": \\"main\\"," at line 10`)
   })
 
   it('refuses a value of another kind, or nested deeper', () => {
-    refuses(edit(`"rev": "${C}"\n  }\n}`, '"rev": 1\n  }\n}'), 'expected a string or an object, found "1" at line 15')
-    refuses(edit(`"rev": "${C}"\n  }\n}`, '"rev": null\n  }\n}'), 'expected a string or an object, found "null" at line 15')
-    refuses(edit('"name": "main",', '"name": {},'), 'expected a string, found "{}," at line 10')
-    refuses(edit('"lib/c": {\n    "rev"', '"lib/c": [\n    "rev"'), 'expected a string or an object, found "[" at line 14')
+    refuses(edit(`"rev": "${C}"\n  }\n}`, '"rev": 1\n  }\n}'), '["lib/c"].rev: expected a string, found the number 1')
+    refuses(edit(`"rev": "${C}"\n  }\n}`, '"rev": null\n  }\n}'), '["lib/c"].rev: expected a string, found null')
+    refuses(edit('"name": "main",', '"name": {},'), '["lib/b"].branch.name: expected a string, found a mapping')
+    refuses(edit('"name": "main",', '"name": {"x": {}},'), 'nested more than 3 deep, as forge writes nothing')
+    notJson(edit('"lib/c": {\n    "rev"', '"lib/c": [\n    "rev"'))
   })
 })
 
@@ -157,7 +160,7 @@ describe('foundry.lock, of entries forge does not write', () => {
     refuses(edit('"tag": {\n      "name": "v1.0.0",\n', '"tag": {\n'), '["lib/a"].tag.name: expected a string, found nothing')
     refuses(edit(`"name": "main",\n      "rev": "${D}"`, '"name": "main"'), '["lib/b"].branch.rev: expected a string, found nothing')
     refuses(edit('"name": "main",', '"name": "main",\n      "url": "x",'), '["lib/b"].branch: unsupported field "url"')
-    refuses(edit('"name": "main",', '"name": {\n      },'), 'expected a string, found "{" at line 10')
+    refuses(edit('"name": "main",', '"name": {\n      },'), 'expected "      \\"name\\": {},", as forge writes it, found "      \\"name\\": {" at line 10')
   })
 
   it('refuses a commit but in full, as forge build --locked compares it', () => {
