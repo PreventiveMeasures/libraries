@@ -13,7 +13,7 @@ const GIT = [
   new RegExp(`^(?:github:|https:\\/\\/github\\.com\\/)?${GITHUB}(?:\\.git)?(?:#.*)?$`, 'u'),
   GITHUB_TARBALL,
 ]
-export const isGit = (range) => GIT.some((re) => re.test(range))
+const isGit = (range) => GIT.some((re) => re.test(range))
 
 export const normalizeRepo = (url) => url
   .replace(/^git\+https:/u, 'https:')
@@ -21,7 +21,7 @@ export const normalizeRepo = (url) => url
   .replace(GITHUB_TARBALL, 'https://github.com/$1/$2.git#$3')
 
 // yarn's http resolver: an http(s) URL to a .tgz, a .tar.gz, or a last segment without a dot.
-export function isTarballUrl(range) {
+function isTarballUrl(range) {
   // A cheap test first; the URL parser lets spaces precede the scheme.
   if (!/^ *https?:/iu.test(range)) return false
   const url = URL.parse(range)

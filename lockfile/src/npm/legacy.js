@@ -2,9 +2,9 @@
 // with `requires` and its own node_modules', or its target's, under `dependencies`. npm 7 and later read `packages`
 // alone and write this from it (Shrinkwrap's buildLegacyLockfile), and it is held to that, so npm 6 reads alike.
 
-import { LockfileError, at, placed, quote } from '../error.js'
+import { LockfileError, at, attempt, placed, quote } from '../error.js'
 import { relativeTo } from '../names.js'
-import { kind, record } from '../shape.js'
+import { kind, orEmpty, record } from '../shape.js'
 import { inDepBundle } from './bundles.js'
 import { FLAGS } from './entries.js'
 import { checkFlags } from './flags.js'
@@ -117,7 +117,7 @@ function checkTree(written, node, where, above, context) {
   const kids = new Set([...node.children.values()].filter((kid) => !above.includes(packageOf(kid).location)))
   if (kids.size === 0) return expectValue(written, undefined, where, node)
   const path = [...above, node.location]
-  const entries = written === undefined ? Object.create(null) : record(written, where)
+  const entries = record(orEmpty(written), where)
   for (const [name, entry] of Object.entries(entries)) {
     const kid = node.children.get(name.toLowerCase())
     const location = `${node.location === '' ? '' : `${node.location}/`}node_modules/${name}`
@@ -191,11 +191,9 @@ export function checkLegacy(written, nodes, semver, npm) {
   } catch (error) {
     // The other way reads alike up to the first `#`, and so fails alike.
     if (!(error instanceof LockfileError) || !seen.hash) throw error
-    try {
-      check(written, nodes, semver, true)
-    } catch {
+    attempt(() => check(written, nodes, semver, true), () => {
       throw error
-    }
+    })
     checkFlags(nodes, ESCAPING, 'an npm that writes a "#" as "%23"')
   }
 }

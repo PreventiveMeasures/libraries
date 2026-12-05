@@ -2,6 +2,7 @@
 
 import { LockfileError, quote } from '../error.js'
 import { isCommit, resolvePath } from '../names.js'
+import { repeated } from '../shape.js'
 import { classify, isRelativePatch, normalizeRepo } from './references.js'
 import { bindRange, checkStruct, matchStruct, parseRange, splitStruct } from './structs.js'
 
@@ -62,7 +63,7 @@ function splitRepoUrl(url, descriptor, where) {
   const [repo, treeish] = hash === -1 ? [url, ''] : [url.slice(0, hash), url.slice(hash + 1)]
   if (!/^[a-z]+=/u.test(treeish)) return { repo, commit: /^(?:commit:)?([\da-f]{40})$/u.exec(treeish)?.[1], extra: [] }
   const params = [...new URLSearchParams(treeish)]
-  if (new Set(params.map(([key]) => key)).size !== params.length) throw refuse(descriptor, 'has a param twice, which yarn refuses', where)
+  if (repeated(params, ([key]) => key) !== undefined) throw refuse(descriptor, 'has a param twice, which yarn refuses', where)
   const commit = params.find(([key]) => key === 'commit')?.[1]
   return { repo, commit, extra: Object.entries(Object.fromEntries(params.filter(([key]) => !REFS.has(key)))) }
 }

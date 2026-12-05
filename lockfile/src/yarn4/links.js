@@ -4,7 +4,7 @@
 import { LockfileError, at, quote } from '../error.js'
 import { entries, mapping, optional, text } from '../shape.js'
 import { bind, bindToRoot, normalizeRange } from './descriptors.js'
-import { checkIdent, encode } from './structs.js'
+import { byIdent, checkIdent, encode } from './structs.js'
 
 // plugin-compat patches these whatever the range.
 const COMPAT = new Set(['fsevents', 'resolve', 'typescript'])
@@ -20,10 +20,7 @@ export const readRules = optional((value, where) => entries(value, where).map(([
   return { from, name: checkIdent(m[3], here), range: m[4], reference: text(reference, here), where: here }
 }))
 
-const readCatalog = optional((value, where) => mapping(value, where, (range, here, name) => {
-  checkIdent(name, here)
-  return text(range, here)
-}))
+const readCatalog = optional(byIdent(text))
 
 export const readCatalogs = (catalog, catalogs) => ({
   catalog: readCatalog(catalog, 'catalog'),
@@ -62,7 +59,6 @@ function targetOf(name, asked, parent, context, where) {
   throw new LockfileError(`${quote(`${name}@${asked}`)} leads to ${quote(target)}, which is no key of the lockfile${hint}`, where)
 }
 
-// Replaces each dependency's range with the key it leads to.
 export function linkDependencies(list, context) {
   for (const { pkg, where } of list) {
     const here = at(where, 'dependencies')

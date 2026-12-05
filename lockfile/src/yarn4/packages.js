@@ -3,7 +3,7 @@ import { checker, isVersion, isWithin, resolvePath } from '../names.js'
 import { field, mapping, orEmpty, record, text } from '../shape.js'
 import { checkDescriptor, isRange } from './descriptors.js'
 import { linkTypeOf, readResolution } from './references.js'
-import { checkIdent, checkStruct, matchStruct } from './structs.js'
+import { byIdent, checkIdent, checkStruct, matchStruct } from './structs.js'
 
 const FIELDS = ['version', 'resolution', 'dependencies', 'peerDependencies', 'dependenciesMeta', 'peerDependenciesMeta', 'bin', 'checksum', 'conditions', 'languageName', 'linkType']
 
@@ -17,7 +17,7 @@ function readDescriptors(key) {
 }
 
 // yarn's cache key: its version, then `c` and the compression level unless mixed.
-export const CACHE_KEY = /^\d+(?:c\d)?$/u
+const CACHE_KEY = /^\d+(?:c\d)?$/u
 export const checkCacheKey = checker((key) => CACHE_KEY.test(key), 'a cache key: its version, and "c" and the compression level, but for mixed')
 
 // yarn 4.0 leaves out the cache key where it is the file's.
@@ -46,8 +46,7 @@ const readMeta = (value, where) => mapping(value, where, (meta, here, key) => {
   return readFlags(meta, here, ['built', 'optional', 'unplugged'])
 })
 
-const readPeerMeta = (value, where) => mapping(value, where, (meta, here, name) => {
-  checkIdent(name, here)
+const readPeerMeta = byIdent((meta, here) => {
   const { optional } = readFlags(meta, here, ['optional'])
   if (optional === undefined) throw new LockfileError('expected optional, the one field of a peer', here)
   return { optional }
@@ -80,10 +79,7 @@ function readConditions(value, where) {
   return value
 }
 
-const readRanges = (value, where) => mapping(value, where, (range, here, alias) => {
-  const struct = { name: checkIdent(alias, here), range: text(range, here) }
-  return checkStruct(struct, `${alias}@${range}`, here, 'descriptor').range
-})
+const readRanges = byIdent((range, here, name) => checkStruct({ name, range: text(range, here) }, `${name}@${range}`, here, 'descriptor').range)
 
 // yarn reads a peer range that is neither a range nor workspace: as `*`.
 const readPeers = (value, where, semver) => mapping(value, where, (range, here, name) => {

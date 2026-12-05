@@ -9,7 +9,7 @@ import { checkTarball, readFlags, readIntegrity, readResolution, withDevOptional
 import { sshUrlOf } from './hosted.js'
 import { FIELDS } from './legacy.js'
 import { GIT_PROTOCOL, readSpec } from './spec.js'
-import { fsParentOf, packageOf, place, resolveEdges, targetOf } from './tree.js'
+import { fsParentOf, newNode, packageOf, place, resolveEdges, targetOf } from './tree.js'
 import { checkEdge, fromPath } from './valid.js'
 
 const NOT_WRITTEN = {
@@ -56,11 +56,6 @@ function resolutionOf(source, entry, where) {
   const integrity = field(entry, 'integrity', where, readIntegrity)
   if (integrity === undefined) throw new LockfileError('expected an integrity, which npm checks the tarball with', where)
   return { type: 'tarball', tarball: source.tarball, integrity }
-}
-
-// Shaped as tree.js's nodes, for its helpers.
-function newNode(location, where, kind, folder, parentLocation) {
-  return { location, where, kind, folder, parentLocation, parent: undefined, children: new Map(), edges: new Map(), edgesIn: [] }
 }
 
 const requiresAt = (node) => at(node.where, 'requires')
@@ -187,6 +182,6 @@ export function readVersion1(doc, semver) {
       packages[node.location] = { name, version, resolution, requires: requiresOf(node), inBundle, ...withDevOptional(node.flags) }
     }
   }
-  const version = doc.version === undefined ? undefined : text(doc.version, 'version')
+  const version = field(doc, 'version', '', text)
   return { lockfileVersion: 1, name: text(doc.name, 'name'), version, importers, packages, links }
 }

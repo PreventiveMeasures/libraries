@@ -131,12 +131,6 @@ export function readResolution(entry, where, name, version) {
   return { type: 'tarball', tarball: resolved, integrity }
 }
 
-export function folderName(location) {
-  const segments = location.split('/')
-  const base = segments.at(-1)
-  return segments.at(-2)?.startsWith('@') ? `${segments.at(-2)}/${base}` : base
-}
-
 // npm writes `''` for the project's own, as a key of `packages` is.
 export function readLink(entry, where) {
   record(entry, where, FIELDS.link, REFUSED)

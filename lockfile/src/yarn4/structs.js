@@ -3,6 +3,7 @@
 
 import { LockfileError, attempt, quote } from '../error.js'
 import { checker } from '../names.js'
+import { mapping } from '../shape.js'
 
 // parseDescriptor and parseLocator, strict. A scope may hold `@` to yarn, which no package name does.
 const STRUCT = /^((?:@[^/]+?\/)?[^@/]+?)@(.+)$/u
@@ -12,6 +13,9 @@ const STRUCT = /^((?:@[^/]+?\/)?[^@/]+?)@(.+)$/u
 const IDENT = /^(?:@(?!\.)[^\0- "*,/:<>?@\\|\u007F-\u{10FFFF}]+\/)?(?!\.)[^\0- "*,/:<>?@\\|\u007F-\u{10FFFF}]+$/u
 
 export const checkIdent = checker((name) => IDENT.test(name), 'a package name yarn reads, or one a directory may have')
+
+// A mapping keyed by package name, each value read with its name.
+export const byIdent = (read) => (value, where) => mapping(value, where, (item, here, name) => read(item, here, checkIdent(name, here)))
 
 const RANGE = /^([^#:]*:)?((?:(?!::)[^#])*)(?:#((?:(?!::).)*))?(?:::(.*))?$/u
 

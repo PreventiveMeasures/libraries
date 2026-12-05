@@ -4,13 +4,19 @@
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkName, checkRelative } from '../names.js'
-import { entries } from '../shape.js'
+import { entries, orEmpty } from '../shape.js'
 import { compile, matches } from '../glob.js'
-import { folderName, readEntry, readLink } from './entries.js'
+import { readEntry, readLink } from './entries.js'
 
 const WHERE = 'packages'
 
 const IN_NODE_MODULES = /^(?:(.+)\/)?node_modules\/((?:@[^/]+\/)?[^/]+)$/u
+
+function folderName(location) {
+  const segments = location.split('/')
+  const base = segments.at(-1)
+  return segments.at(-2)?.startsWith('@') ? `${segments.at(-2)}/${base}` : base
+}
 
 function placeOf(location, where) {
   if (location === '') return { kind: 'root', parent: undefined, folder: undefined }
@@ -26,9 +32,13 @@ function placeOf(location, where) {
   return { kind: 'importer', parent: undefined, folder: folderName(location) }
 }
 
+export function newNode(location, where, kind, folder, parentLocation) {
+  return { location, where, kind, folder, parentLocation, parent: undefined, fsParent: undefined, children: new Map(), links: [], edges: new Map(), edgesIn: [] }
+}
+
 function readNode(location, entry, where) {
   const { kind, parent, folder } = placeOf(location, where)
-  const node = { location, where, kind, parentLocation: parent, folder, parent: undefined, fsParent: undefined, children: new Map(), links: [], edges: new Map(), edgesIn: [] }
+  const node = newNode(location, where, kind, folder, parent)
   if (entry?.link === undefined) return Object.assign(node, readEntry(entry, where, kind === 'package' ? 'package' : 'importer', folder))
   if (kind !== 'package') throw new LockfileError('a link outside a node_modules, where npm writes none', where)
   return Object.assign(node, { kind: 'link', targetLocation: readLink(entry, where), target: undefined })
@@ -135,12 +145,12 @@ function loadEdges(node, workspaces, legacyPeerDeps) {
     node.edges.set(key, edge)
   }
   if (node.kind === 'root') for (const [name, { location }] of workspaces) add(name, 'workspace', `file:${location}`)
-  const meta = node.peerDependenciesMeta ?? Object.create(null)
-  const peers = legacyPeerDeps ? [] : Object.entries(node.peerDependencies ?? {})
+  const meta = orEmpty(node.peerDependenciesMeta)
+  const peers = legacyPeerDeps ? [] : Object.entries(orEmpty(node.peerDependencies))
   for (const [name, spec] of peers) if (!meta[name]?.optional) add(name, 'peer', spec)
   for (const [name, spec] of peers) if (meta[name]?.optional) add(name, 'peerOptional', spec)
   for (const type of node.parent === undefined ? ['prod', 'optional', 'dev'] : ['prod', 'optional']) {
-    for (const [name, spec] of Object.entries(node[LISTS[type]] ?? {})) add(name, type, spec)
+    for (const [name, spec] of Object.entries(orEmpty(node[LISTS[type]]))) add(name, type, spec)
   }
 }
 
