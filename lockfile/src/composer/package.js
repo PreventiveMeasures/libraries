@@ -4,7 +4,7 @@
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkRefName, checkRelative, checkRemote, isCommit, isHexSha1, isHttpUrlAnyCase } from '../names.js'
-import { boolean, checkerOf, entries, field, isMapping, mapping, record, refuse, sequence, string } from '../shape.js'
+import { boolean, entries, field, isMapping, mapping, record, refuse, sequence, string, stringChecker } from '../shape.js'
 import { compareKeys, compareStrings, empty, lower, trim } from './php.js'
 import { normalize, parseConstraints, parseStability } from './semver.js'
 
@@ -294,7 +294,7 @@ function checkTime(value, where) {
   return value
 }
 
-const checkNotificationUrl = checkerOf(string)(isHttpUrlAnyCase, 'an http(s) URL, which Composer posts installs to')
+const checkNotificationUrl = stringChecker(isHttpUrlAnyCase, 'an http(s) URL, which Composer posts installs to')
 
 export const LINKS = { require: 'require', conflict: 'conflict', provide: 'provide', replace: 'replace', requireDev: 'require-dev' }
 

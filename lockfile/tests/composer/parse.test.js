@@ -165,8 +165,8 @@ describe('the text, as Composer writes it', () => {
   it('refuses what json_encode does not write', () => {
     // The first line that differs from what Composer writes back.
     const differs = (expected, found, line) => `expected ${JSON.stringify(expected)}, as Composer writes it, found ${JSON.stringify(found)} at line ${line}`
-    refuses(encode(BASE).slice(0, -1), 'expected a line end after the last "}" at line 113')
-    refuses(`${encode(BASE)}\n`, 'expected the end of the file, as Composer writes it, found "" at line 115')
+    refuses(encode(BASE).slice(0, -1), 'expected a line end at the end of the file, as Composer writes it at line 113')
+    refuses(`${encode(BASE)}\n`, 'expected the end of the file, as Composer writes it, found a blank line at line 114')
     refuses(replace(['\n    "content-hash"', '\r\n    "content-hash"']), differs('    ],', '    ],\r', 6))
     refuses(replace(['"name": "a/app",', '"name": "a/app",\n            "name": "a/app",']), differs('            "version": "1.0.0",', '            "name": "a/app",', 11))
     refuses(replace(['"name": "a/app"', '"name": "a\\/app"']), differs('            "name": "a/app",', '            "name": "a\\/app",', 10))
@@ -472,7 +472,9 @@ describe('with composer.json', () => {
   })
 
   it('refuses a composer.json Composer does not load', () => {
-    refuses(encode(BASE), "not JSON as PHP reads it: Expected ',' or '}' after property value in JSON at position 14 (line 1 column 15)", 'composerJson', { composerJson: '{"name": "x/y"' })
+    refuses(encode(BASE), `not JSON: "Expected ',' or '}' after property value in JSON at position 14 (line 1 column 15)"`, 'composerJson', { composerJson: '{"name": "x/y"' })
+    refuses(encode(BASE), 'the key "0" among others: JSON.parse puts a key that reads as an integer first, where PHP and the content-hash keep its place', 'composerJson', { composerJson: '{"extra": {"a": 1, "0": 2}}' })
+    with_(encode(BASE), '{"extra": {"0": 1}}')
     refuses(encode(BASE), 'a number past what a double holds, which Composer refuses of the file', 'composerJson.extra.n[1]', { composerJson: '{"extra": {"n": [1, -1e400]}}' })
     // As deep as json_decode reads at its depth of 512, the top one of it.
     const nested = (depth) => `{"extra": ${'['.repeat(depth - 1)}1${']'.repeat(depth - 1)}}`
