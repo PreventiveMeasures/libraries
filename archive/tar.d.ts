@@ -81,6 +81,10 @@ export interface UnpackOptions extends SymlinkOptions {
    * it (default: refused)
    *
    * Two names that differ in nothing else are then one name, held to repeat only as the same entry.
+   *
+   * Strip leading directories from `storedName`, not `name`: tar's `strip`, as npm and yarn extract a package
+   * with, splits the name as stored, so `a//b` is `/b` once `a` is stripped, which some extractors drop, and
+   * `a/b//c` is `/c` once two are.
    */
   emptySegments?: boolean;
 }

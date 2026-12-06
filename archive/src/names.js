@@ -19,7 +19,8 @@ function checkText(path, what) {
   return segments
 }
 
-// With `empty`, an empty segment, as in `a//b`, is dropped as a `.` one is: extracting resolves it away
+// With `empty`, an empty segment, as in `a//b`, is dropped as a `.` one is: extracting resolves it away, but
+// stripping a leading directory off the name as stored does not, so it is for a caller to ask for
 export function cleanPath(path, what, directory = false, empty = false) {
   const segments = checkText(path, what)
   if (segments.at(-1) === '') {
