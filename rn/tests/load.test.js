@@ -94,6 +94,15 @@ for (const name of ['esbuild', 'esbuild-0.25']) {
       }
     })
 
+    it('hands Babel non-ASCII text as written, not as escapes, so plugins reading template literals see the source', async () => {
+      const text = 'can’t be disabled…'
+      for (const [file, source] of [['/app/index.ts', `export const label = (x: string): string => t(\`\${x} ${text}\`)\n`], ['/app/index.js', `class A { static { t(\`\${x} ${text}\`) } }\n`]]) {
+        const { input } = await load(source, {}, file)
+        assert.ok(input.code.includes(text), input.code)
+        assert.doesNotMatch(input.code, /\\u[\da-f]{4}/iu)
+      }
+    })
+
     it('lets Babel report unsupported syntax using the original source', async () => {
       const source = 'export const value = (\n'
       const { input } = await load(source)
