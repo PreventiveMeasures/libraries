@@ -2,9 +2,10 @@
 
 import { LockfileError, parseCargoManifest } from '@preventive/lockfile/cargo.js'
 import { TomlError, parseToml } from '@preventive/lockfile/toml.js'
-import { dirname } from '@preventive/vfs/path.js'
+import { compareNames, dirname } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { UNSAFE } from '../mount.js'
+import { checkProject } from '../project.js'
 import { readUnlinked } from './inputs.js'
 import { checkDefaultMembers, checkLists, explicitMembers, isExcluded, parts } from './members.js'
 
@@ -151,4 +152,13 @@ export function findWorkspace(project, config, folded) {
     if (found !== name) throw new DeptreeError(`${quote(fileOf(dir))} is of ${quote(found)}, not ${quote(name)}, which cargo fails on`, where)
   }
   return { root: context.root, packages: context.packages, read: context.read }
+}
+
+export function findCargoMembers(options) {
+  const { project, os } = options ?? {}
+  checkProject(project)
+  const context = contextOf(project, os === 'darwin')
+  loadMembers(context)
+  const members = context.packages.entries().filter(([, { member, manifest }]) => member && manifest.package !== undefined).map(([dir]) => dir)
+  return members.toArray().sort((a, b) => (a === '.' ? -1 : b === '.' ? 1 : compareNames(a, b)))
 }

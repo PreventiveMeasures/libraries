@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 import { compress } from '@preventive/archive/compression.js'
 import { pack } from '@preventive/archive/tar.js'
 import { createVfs } from '@preventive/vfs'
-import { DeptreeError, LockfileError, TomlError, buildCargoTree } from '../cargo.js'
+import { DeptreeError, LockfileError, TomlError, buildCargoTree, findCargoMembers } from '../cargo.js'
 import { vendoredPackages } from '../src/cargo/registry.js'
 import { gathered, rawTar, sha256, slowed, stubRegistry } from './registry.js'
 
@@ -281,6 +281,29 @@ describe('a workspace', () => {
     await assert.rejects(run({ 'cfg/config.toml': patch, '.cargo': { type: 'symlink', target: 'cfg' } }), /^DeptreeError: "\.cargo": a link where cargo reads its config is not supported$/u)
     stubCrates(crates)
     assert.equal((await buildCargoTree({ lockfile, manifests: manifestsOf({ ...files, 'Cargo.toml': root }), config: patch, host: HOST })).stats.vendored, 2)
+  })
+})
+
+describe('findCargoMembers', () => {
+  it('lists the members cargo lists, with no lockfile to read', async () => {
+    const { files } = await workspace()
+    assert.deepEqual(findCargoMembers({ project: createVfs(files) }), ['.', 'crates/lib', 'crates/lib/inner'])
+    const virtual = { 'Cargo.toml': '[workspace]\nmembers = ["b", "a"]\n', 'a/Cargo.toml': '[package]\nname = "a"\nversion = "0.1.0"\n\n[dependencies]\nc = { path = "../c" }\n', 'b/Cargo.toml': '[package]\nname = "b"\nversion = "0.1.0"\n', 'c/Cargo.toml': '[package]\nname = "c"\nversion = "0.1.0"\n' }
+    assert.deepEqual(findCargoMembers({ project: createVfs(virtual) }), ['a', 'b', 'c'])
+  })
+
+  it('refuses as buildCargoTree refuses, a path in another case on macOS alone', async () => {
+    const { files } = await workspace()
+    const root = files['Cargo.toml']
+    const refused = (changed, message, options = {}) => assert.throws(() => findCargoMembers({ project: createVfs({ ...files, ...changed }), ...options }), message)
+    refused({ 'Cargo.toml': root.replace('crates/*', 'crates/**') }, /^DeptreeError: Cargo\.toml: workspace\.members\[0\]: "crates\/\*\*" has a `\*\*` or a `\[`, which is not supported$/u)
+    refused({ 'crates/lib/inner/Cargo.toml': `${files['crates/lib/inner/Cargo.toml']}\n[workspace]\n` }, /^DeptreeError: crates\/lib\/inner\/Cargo\.toml: a member with a \[workspace\] of its own, which cargo refuses$/u)
+    const { 'Cargo.toml': _, ...rootless } = files
+    assert.throws(() => findCargoMembers({ project: createVfs(rootless) }), /^DeptreeError: the project has no Cargo\.toml$/u)
+    const cased = { 'Cargo.toml': root.replace('crates/*', 'Crates/lib') }
+    refused(cased, /^DeptreeError: Cargo\.toml: workspace\.members\[0\]: "Crates\/lib" takes nothing, which cargo fails on$/u)
+    refused(cased, /^DeptreeError: Cargo\.toml: workspace\.members\[0\]: "Crates" is "crates" on macOS, which is not supported$/u, { os: 'darwin' })
+    assert.throws(() => findCargoMembers({}), /^TypeError: project must be a Vfs/u)
   })
 })
 

@@ -2,7 +2,7 @@
  * The vendor directory `cargo vendor` makes from a Cargo.lock, built in memory
  *
  * ```js
- * import { buildCargoTree } from '@preventive/deptree/cargo.js'
+ * import { buildCargoTree, findCargoMembers } from '@preventive/deptree/cargo.js'
  * ```
  *
  * Packages come from crates.io alone, each .crate held to the lockfile's checksum. Whatever that cargo would
@@ -82,6 +82,13 @@ export interface CargoTreeRead extends CargoTreeCommon {
  */
 export type CargoTreeOptions = CargoTreeGiven | CargoTreeRead;
 
+/** What findCargoMembers reads */
+export interface CargoMembersOptions {
+  project: CargoProject;
+  /** `darwin` refuses a member path that names a directory there only in another case, as buildCargoTree does */
+  os?: string;
+}
+
 /** What was vendored */
 export interface CargoTreeStats {
   /** The lockfile's packages */
@@ -132,6 +139,16 @@ export interface CargoTree {
  * @throws DeptreeError, LockfileError or TomlError saying where; TypeError for options of the wrong type
  */
 export function buildCargoTree(options: CargoTreeOptions): Promise<CargoTree>;
+
+/**
+ * The directories of the members `cargo build --workspace` builds, `project` taken to be the workspace's
+ * root; refused as buildCargoTree refuses them, as is a root with no Cargo.toml
+ *
+ * @returns Each member with a [package], `.` first where the root has one, then in code point order: each
+ * directory `workspace.members` takes that `exclude` doesn't, and each path dependency of a member it doesn't
+ * @throws DeptreeError saying where; TypeError for a `project` of the wrong type
+ */
+export function findCargoMembers(options: CargoMembersOptions): string[];
 
 /** A refusal */
 export class DeptreeError extends Error {
