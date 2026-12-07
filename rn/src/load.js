@@ -213,7 +213,7 @@ const decorated = (code) => code.includes('__decoratorStart(')
 
 // With `sourcemap`, the code ends with its map to `contents` as an inline comment, which Babel reads.
 async function lower({ esbuild, sourcemap }, contents, loader, path, options) {
-  const transform = (source) => esbuild.transform(source, { loader, jsx: 'preserve', sourcefile: path, logLevel: 'silent', ...options, ...(sourcemap && { sourcemap: 'external' }) })
+  const transform = (source) => esbuild.transform(source, { loader, jsx: 'preserve', sourcefile: path, logLevel: 'silent', charset: 'utf8', ...options, ...(sourcemap && { sourcemap: 'external' }) })
   const mapped = ({ code, map }) => (sourcemap ? `${code}//# sourceMappingURL=data:application/json;charset=utf-8;base64,${Buffer.from(map).toString('base64')}\n` : code)
   // Without `<`, TSX cannot contain JSX: no React sentinel or extra parse is needed.
   if (loader === 'tsx' && contents.includes('<')) {
