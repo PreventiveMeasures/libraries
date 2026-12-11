@@ -464,9 +464,10 @@ describe('no-think wire form', () => {
     // opt-out on either route, so omitting the effort field is all we can do.
     ['moonshotai/kimi-k3', false, false],
     ['moonshotai/kimi-k3.1-pro', false, false],
-    // Astra, 6.1 Sol and both 6.2 models reject `reasoning_effort: 'none'`
+    // Astra, 6.1 Sol, both 6.2 models and 6.3 Astra reject `reasoning_effort: 'none'`
     // and floor at `low`, so thinking cannot be turned off on any of these
     // rows — pro least of all, since pro IS a reasoning mode.
+    ['openai/gpt-6.3-astra', false, false],
     ['openai/gpt-6.2-astra', false, false],
     ['openai/gpt-6.2-astra-pro', false, false],
     ['openai/gpt-6.2-sol', false, false],
@@ -850,6 +851,7 @@ describe('long-context tier', () => {
   // cached input, cache writes (null where the page lists none), output. A
   // million tokens on any prompt leg is already past the 272K line.
   for (const [model, input, cached, write, output] of [
+    ['openai/gpt-6.3-astra', 16, 0.8, 20, 60],
     ['openai/gpt-6.2-astra', 16, 0.8, 20, 60],
     ['openai/gpt-6.2-sol', 4, 0.2, 5, 15],
     ['openai/gpt-6-astra', 20, 2, 25, 75],
@@ -1081,6 +1083,37 @@ describe('gpt-6 sol and luna', () => {
 
   it('does not accept the Anthropic task-budgets beta', () => {
     for (const model of [SOL, LUNA]) assert.equal(canTaskBudget(model), false, model)
+  })
+})
+
+describe('gpt-6.3 astra', () => {
+  // OpenAI's flagship from 2026-12-11, at 6.2 Astra's rates and limits.
+  const ASTRA = 'openai/gpt-6.3-astra'
+
+  it('registers the published $8 / $40 per Mtok and a 128,000 max_tokens', () => {
+    assert.equal(baseRate(ASTRA, 'input', 'output'), 8 + 40)
+    assert.equal(getMaxTokens(ASTRA), 128_000)
+  })
+
+  it('bills cache reads at the published $0.40, 0.05x of input, and 30-minute writes at $10, 1.25x', () => {
+    assert.equal(baseRate(ASTRA, 'cacheRead'), 0.4)
+    assert.equal(baseRate(ASTRA, 'cacheWrite5m'), 10)
+  })
+
+  it('takes low through max with no off switch, and compacts and reads cache breakpoints as the other GPT-6 rows do', () => {
+    assert.deepEqual(effortsFor(ASTRA), ['low', 'medium', 'high', 'xhigh', 'max'])
+    assert.equal(canDisableThink(ASTRA), false)
+    assert.equal(readsCacheBreakpoint(ASTRA), true)
+    assert.equal(compactThresholdFor(ASTRA, 128_000), 794_000)
+  })
+
+  it('has no pro row: OpenAI says 6.3 Astra does not support pro mode, and OpenRouter lists no alias', () => {
+    assert.equal(reasoningModeFor(ASTRA), undefined)
+    assert.equal(KNOWN_MODELS.includes(`${ASTRA}-pro`), false)
+  })
+
+  it('leads the OpenAI rows, as it leads OpenAI\'s flagship lineup', () => {
+    assert.equal(KNOWN_MODELS.find((id) => id.startsWith('openai/')), ASTRA)
   })
 })
 
