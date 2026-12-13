@@ -65,6 +65,19 @@ function copiedReaching(a, b, least) {
   return copied
 }
 
+// git's -B at its default scores (diffcore-break.c should_break): a pair under 400 bytes is never broken, and one
+// whose old side lost 60% of its bytes (the merge score) is a rewrite that stays broken, its old content free to have
+// moved, a break below it merged back.
+const BREAK_SIZE = 400
+const MERGE_SCORE = 36000
+
+// Whether a file changed in place, `src` to `dst`, is such a rewrite.
+export function rewritten(src, dst) {
+  if (src.length === 0 || Math.max(src.length, dst.length) < BREAK_SIZE) return false
+  const copied = Math.min(copiedBytes(spanCounts(src), spanCounts(dst)), src.length)
+  return Math.trunc((src.length - copied) * MAX_SCORE / src.length) >= MERGE_SCORE
+}
+
 // Bytes, null for a link. `counts` gives a file's span counts, cached: one file meets many. `early` is not for
 // git's passes, whose candidates below `minimum` break ties by their scores.
 export function similarity(src, dst, minimum, counts, early = false) {

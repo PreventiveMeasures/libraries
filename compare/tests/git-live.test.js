@@ -54,6 +54,9 @@ describe('git agrees', { skip: recent ? false : 'git 2.44 or later is not on the
       // Renames by path are no git's, but a patch naming them is one git applies.
       const byPath = formatPatch(compareTrees(entriesOf(pair.old), entriesOf(pair.new), options))
       if (appliable(byPath)) assert.ok(repo.applies(byPath), 'and with renames by path')
+      // Nor are renames from rewrites, a path renamed and added again.
+      const fromRewrites = formatPatch(compareTrees(entriesOf(pair.old), entriesOf(pair.new), { ...options, renamesFromRewrites: true }))
+      if (appliable(fromRewrites)) assert.ok(repo.applies(fromRewrites), 'and with renames from rewrites')
     })
   }
 })

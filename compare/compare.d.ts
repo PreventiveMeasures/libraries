@@ -99,6 +99,15 @@ export interface CompareOptions extends LineOptions {
    * respelled, is under 2 KiB, about 80 lines, too few to tell by.
    */
   renamesByForm?: boolean;
+  /**
+   * Also take the old side of a file rewritten in place for a deleted file, its content free to have moved: paired,
+   * it is renamed there and its new side added at its path; else it stays changed (default: false)
+   *
+   * A file is rewritten where its old side lost 60% of its bytes, as git's -B tells one it breaks and keeps broken,
+   * no pair under 400 bytes; or where its type changed. git -B -M would have it copied there and rewritten. Its path,
+   * still taken, pairs it by no rename by path: only content does.
+   */
+  renamesFromRewrites?: boolean;
   /** Pairs renames only where it gives both paths the same group, such as a package's */
   renameGroup?: (path: string) => unknown;
   /**
@@ -128,7 +137,7 @@ export type Status = 'added' | 'deleted' | 'modified' | 'renamed' | 'type-change
  */
 export interface FileStatus {
   status: Status;
-  /** Null for an added file; a rename's under its old path */
+  /** Null for an added file; a rename's under its old path, which `renamesFromRewrites` may have added again */
   old: TreeFile | null;
   /** Null for a deleted file */
   new: TreeFile | null;

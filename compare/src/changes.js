@@ -1,8 +1,8 @@
 import { proveTypeOnly } from '#types'
-import { MAX_SCORE } from './similarity.js'
+import { MAX_SCORE, rewritten } from './similarity.js'
 import { findRenames } from './renames.js'
 import { checkBoolean, checkLimit, checkLineOptions, contentOf, textOf } from './text.js'
-import { readTree, sameContent } from './tree.js'
+import { bytesOf, readTree, sameContent } from './tree.js'
 
 // git's defaults: -M at 50%, diff.renameLimit at 1000.
 const DEFAULT_RENAMES = 50
@@ -26,9 +26,10 @@ function minimumScore(renames) {
   return Math.max(1, Math.trunc(MAX_SCORE * percent / 100))
 }
 
-function checkOptions({ renamesByPath, renamesByForm, renameLimit, renameGroup, paths, lines }) {
+function checkOptions({ renamesByPath, renamesByForm, renamesFromRewrites, renameLimit, renameGroup, paths, lines }) {
   checkBoolean('renamesByPath', renamesByPath)
   checkBoolean('renamesByForm', renamesByForm)
+  checkBoolean('renamesFromRewrites', renamesFromRewrites)
   checkLimit('renameLimit', renameLimit)
   if (renameGroup !== null && typeof renameGroup !== 'function') throw new TypeError(`renameGroup must be a function, not ${typeof renameGroup}`)
   if (paths !== 'tree' && paths !== 'keys') throw new RangeError(`paths must be 'tree' or 'keys', not ${paths}`)
@@ -83,6 +84,9 @@ function pathChanges(old, fresh) {
   return { changes, deleted, added }
 }
 
+// A file changed in place past git's -B, or a type change, which -B always breaks: its old side may have moved.
+const rewrite = ({ status: kind, old, new: fresh }) => kind === 'type-changed' || (kind === 'modified' && old.type === 'file' && rewritten(bytesOf(old.data), bytesOf(fresh.data)))
+
 function renamePairs(deleted, added, { group, ...options }) {
   if (group === null) return findRenames(deleted, added, options)
   const pairs = new Map()
@@ -96,18 +100,28 @@ function renamePairs(deleted, added, { group, ...options }) {
   return pairs
 }
 
-export function compareTrees(a, b, { renames = true, renamesByPath = true, renamesByForm = false, renameLimit = DEFAULT_RENAME_LIMIT, renameGroup = null, paths = 'tree', lines = true, horizon, whitespace, ignoreCase, shortest } = {}) {
+export function compareTrees(a, b, { renames = true, renamesByPath = true, renamesByForm = false, renamesFromRewrites = false, renameLimit = DEFAULT_RENAME_LIMIT, renameGroup = null, paths = 'tree', lines = true, horizon, whitespace, ignoreCase, shortest } = {}) {
   const minimum = minimumScore(renames)
-  checkOptions({ renamesByPath, renamesByForm, renameLimit, renameGroup, paths, lines })
+  checkOptions({ renamesByPath, renamesByForm, renamesFromRewrites, renameLimit, renameGroup, paths, lines })
   const lineOptions = checkLineOptions({ horizon, whitespace, ignoreCase, shortest })
   const keys = paths === 'keys'
-  const { changes, deleted, added } = pathChanges(readTree(a, 'old', keys), readTree(b, 'new', keys))
-  const pairs = minimum === null ? new Map() : renamePairs(deleted, added, { minimum, limit: renameLimit, byPath: renamesByPath, byForm: renamesByForm, group: renameGroup })
+  const found = pathChanges(readTree(a, 'old', keys), readTree(b, 'new', keys))
+  const { deleted, added } = found
+  // Rewritten files' old sides follow the deleted files as sources, by their index: only those
+  // of a group a file is added to, as none other could pair.
+  const groups = renameGroup === null ? null : new Set(added.map((file) => renameGroup(file.path)))
+  const rewrites = minimum !== null && renamesFromRewrites && added.length > 0
+    ? found.changes.filter((change) => (groups === null || groups.has(renameGroup(change.old.path))) && rewrite(change)) : []
+  const sources = [...deleted, ...rewrites.map((change) => change.old)]
+  const pairs = minimum === null ? new Map() : renamePairs(sources, added, { minimum, limit: renameLimit, byPath: renamesByPath, byForm: renamesByForm, group: renameGroup, rewrites: new Set(rewrites.map((change) => change.old)) })
+  const moved = new Set(pairs.values().map(({ source }) => source))
+  // A rewrite whose old side moved leaves its new side added; one whose did not stays as it was, as git merges it back.
+  const movedAway = new Set(rewrites.filter((_, i) => moved.has(deleted.length + i)))
+  const changes = found.changes.map((change) => (movedAway.has(change) ? status('added', null, change.new) : change))
   for (const [d, file] of added.entries()) {
     const pair = pairs.get(d)
-    changes.push(pair === undefined ? status('added', null, file) : status('renamed', deleted[pair.source], file, Math.trunc(pair.score * 100 / MAX_SCORE)))
+    changes.push(pair === undefined ? status('added', null, file) : status('renamed', sources[pair.source], file, Math.trunc(pair.score * 100 / MAX_SCORE)))
   }
-  const moved = new Set(pairs.values().map(({ source }) => source))
   for (const [s, file] of deleted.entries()) if (!moved.has(s)) changes.push(status('deleted', file, null))
   changes.sort((x, y) => byPath((x.new ?? x.old).path, (y.new ?? y.old).path))
   return (lines ? changes.map((change) => ({ ...change, ...contentOf(change.old, change.new, lineOptions) })) : changes).map(stamped)

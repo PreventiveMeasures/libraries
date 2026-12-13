@@ -76,9 +76,12 @@ function outdone({ pairs, used, scoreOf }, { remaining, open }, { s, d, score },
     || remaining.some((r) => r !== s && !used.has(r) && scoreOf(r, d, better) >= better)
 }
 
+// A file deleted, which a path may pair; not one rewritten, its path still taken.
+const pathed = ({ sources, rewrites }, s) => sources[s].type === 'file' && !rewrites.has(sources[s])
+
 function buildRenames(context, left, weigh, minimum) {
   const { sources, dests, pairs, used, record, scoreOf } = context
-  const byKey = Map.groupBy(left.remaining.filter((s) => sources[s].type === 'file'), (s) => buildKey(sources[s].path))
+  const byKey = Map.groupBy(left.remaining.filter((s) => pathed(context, s)), (s) => buildKey(sources[s].path))
   const candidates = left.open.filter((d) => dests[d].type === 'file')
     .flatMap((d) => (byKey.get(buildKey(dests[d].path)) ?? []).map((s) => ({ s, d, score: scoreOf(s, d, 0) })))
   for (const pair of candidates.sort((x, y) => y.score - x.score)) {
@@ -90,15 +93,15 @@ function buildRenames(context, left, weigh, minimum) {
 function familyRenames(context, left, weigh, minimum) {
   const { sources, dests, pairs, used, record, scoreOf } = context
   const buckets = new Map()
-  const keyed = (files, indices, side) => new Map(indices.filter((i) => files[i].type === 'file').map((i) => {
+  const keyed = (files, indices, side) => new Map(indices.map((i) => {
     const keys = familyKeys(files[i].path)
     for (const key of keys) {
       (buckets.get(key) ?? buckets.set(key, { sources: [], dests: [] }).get(key))[side].push(i)
     }
     return [i, keys]
   }))
-  const destKeys = keyed(dests, left.open.filter((d) => !pairs.has(d)), 'dests')
-  const sourceKeys = keyed(sources, left.remaining.filter((s) => !used.has(s)), 'sources')
+  const destKeys = keyed(dests, left.open.filter((d) => !pairs.has(d) && dests[d].type === 'file'), 'dests')
+  const sourceKeys = keyed(sources, left.remaining.filter((s) => !used.has(s) && pathed(context, s)), 'sources')
   const partner = (keys, side) => {
     const met = new Set(keys.flatMap((key) => buckets.get(key)[side]))
     return met.size === 1 ? [...met][0] : -1
@@ -210,8 +213,9 @@ const unpaired = ({ sources, dests, pairs, used }) => ({
 // git's stricter score, for a pair names alone put forward.
 const stricter = (minimum) => halfway(minimum, minimum)
 
-// Each added file's index in `dests` to its rename, { source, score }.
-export function findRenames(sources, dests, { minimum, limit, byPath, byForm = false }) {
+// Each added file's index in `dests` to its rename, { source, score }. `rewrites` are sources rewritten in place
+// (compareTrees renamesFromRewrites), which only content pairs.
+export function findRenames(sources, dests, { minimum, limit, byPath, byForm = false, rewrites = new Set() }) {
   const pairs = new Map(), used = new Set()
   if (sources.length === 0 || dests.length === 0) return pairs
   const counted = new Map(), encoded = new Map(), punctuated = new Map()
@@ -219,7 +223,7 @@ export function findRenames(sources, dests, { minimum, limit, byPath, byForm = f
   const counts = (data) => counted.get(data) ?? counted.set(data, spanCounts(data)).get(data)
   const punctuatedCounts = (data) => punctuated.get(data) ?? punctuated.set(data, spanCounts(data, PUNCTUATION)).get(data)
   const context = {
-    sources, dests, pairs, used,
+    sources, dests, pairs, used, rewrites,
     sourceNames: sources.map((file) => basename(file.path)),
     destNames: dests.map((file) => basename(file.path)),
     record(d, s, score) {
