@@ -100,22 +100,13 @@ export interface CompareOptions extends LineOptions {
    */
   renamesByForm?: boolean;
   /**
-   * Also take the old side of a file rewritten in place for a deleted file, its content free to have moved: paired,
-   * it is renamed there and its new side added at its path; else it stays changed (default: false)
-   *
-   * A file is rewritten where its old side lost 60% of its bytes, as git's -B tells one it breaks and keeps broken,
-   * no pair under 400 bytes; or where its type changed. git -B -M would have it copied there and rewritten. Its path,
-   * still taken, pairs it by no rename by path: only content does.
+   * Also renames, by content alone, a file rewritten in place (git -B: 400 bytes or more and 60% of them gone, or its
+   * type changed), its path then added; unpaired, it stays modified (default: false)
    */
   renamesFromRewrites?: boolean;
   /**
-   * Also take an added file left unpaired for a copy of the deleted or changed file holding the most of it, at least
-   * git's stricter score of its bytes (75%) and 400 of them, as git counts what a file copied: its diff removes the rest
-   * of that file (default: false)
-   *
-   * A file a part of which another keeps is so copied, and each part of a file split in two. One deleted, or rewritten
-   * (`renamesFromRewrites`), whose content no rename took is renamed to its copy it scores best with, its other copies
-   * copied, as git -C has them. An unchanged file is copied from by none, as git without --find-copies-harder.
+   * Also marks an added file copied from the deleted or changed file holding 75% of its bytes, 400 at least; a source
+   * that left its path is renamed to its best copy instead, as git -C has it (default: false)
    */
   copies?: boolean;
   /** Pairs renames only where it gives both paths the same group, such as a package's */
@@ -147,10 +138,7 @@ export type Status = 'added' | 'deleted' | 'modified' | 'renamed' | 'copied' | '
  */
 export interface FileStatus {
   status: Status;
-  /**
-   * Null for an added file; a rename's or a copy's under its old path, which `renamesFromRewrites` may have added
-   * again, and a copy's still changed or there, or renamed to another
-   */
+  /** Null for an added file; a rename's or a copy's under its old path, which another change may also name */
   old: TreeFile | null;
   /** Null for a deleted file */
   new: TreeFile | null;

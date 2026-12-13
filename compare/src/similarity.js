@@ -49,8 +49,7 @@ function copiedBytes(a, b) {
   return copied
 }
 
-// The bytes copied, or 0 once they cannot reach `least`, which is bytes times MAX_SCORE: a score times the size it is
-// of (the larger file's, a copy's own).
+// The bytes copied, or 0 once they cannot reach `least` (bytes times MAX_SCORE).
 export function copiedReaching(a, b, least) {
   let copied = 0, restA = a.total, restB = b.total
   for (let i = 0, j = 0; i < a.hashes.length && j < b.hashes.length;) {
@@ -66,16 +65,15 @@ export function copiedReaching(a, b, least) {
   return copied
 }
 
-// git's -B at its default scores (diffcore-break.c should_break): a pair under 400 bytes is never broken, and one
-// whose old side lost 60% of its bytes (the merge score) is a rewrite that stays broken, its old content free to have
-// moved, a break below it merged back.
-const BREAK_SIZE = 400
+// git -B's defaults (diffcore-break.c should_break): no pair under BREAK_SIZE bytes breaks, and one whose old side
+// lost MERGE_SCORE of its bytes stays broken.
+export const BREAK_SIZE = 400
 const MERGE_SCORE = 36000
 
-// Whether a file changed in place, `src` to `dst`, is such a rewrite.
-export function rewritten(src, dst) {
+// Whether a file changed in place, its bytes `src` to `dst`, is a rewrite -B keeps broken.
+export function rewritten(src, dst, counts = spanCounts) {
   if (src.length === 0 || Math.max(src.length, dst.length) < BREAK_SIZE) return false
-  const copied = Math.min(copiedBytes(spanCounts(src), spanCounts(dst)), src.length)
+  const copied = Math.min(copiedBytes(counts(src), counts(dst)), src.length)
   return Math.trunc((src.length - copied) * MAX_SCORE / src.length) >= MERGE_SCORE
 }
 

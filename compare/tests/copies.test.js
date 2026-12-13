@@ -1,18 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { compareTrees, formatPatch } from '../compare.js'
-import { entriesOf, gitVersion, repository } from './git.js'
-
-const version = gitVersion()
-const recent = version !== null && (version[0] > 2 || (version[0] === 2 && version[1] >= 44))
+import { entriesOf, liveSkip, moduleOf as module, repository } from './git.js'
 
 const changesOf = (old, fresh, options) => compareTrees(entriesOf(old), entriesOf(fresh), { copies: true, ...options })
 const summary = (old, fresh, options) => changesOf(old, fresh, options).map(({ status, old: from, new: to, similarity, insertions, deletions }) =>
   `${status} ${from && to && from.path !== to.path ? `${from.path} -> ${to.path} ${similarity}%` : (to ?? from).path} +${insertions} -${deletions}`)
 
-// A module of `n` functions from the `from`th, each line its own, and its two halves.
-const module = (name, n = 12, from = 0) => Array.from({ length: n }, (_, k) => from + k)
-  .map((i) => `export function ${name}${i}(input, options) {\n  return run${i}(input, options, '${name}-${i}')\n}\n`).join('')
 const CODE = module('curve'), FIRST = module('curve', 6), SECOND = CODE.slice(FIRST.length)
 
 const CASES = {
@@ -70,7 +64,7 @@ describe('copies', () => {
   })
 })
 
-describe('copies: git agrees', { skip: recent ? false : 'git 2.44 or later is not on the PATH' }, () => {
+describe('copies: git agrees', { skip: liveSkip() }, () => {
   for (const [name, [old, fresh]] of Object.entries(CASES)) {
     it(`writes a patch git applies: ${name}`, (t) => {
       const repo = repository(old, fresh)

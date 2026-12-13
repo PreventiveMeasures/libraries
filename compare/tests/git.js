@@ -26,6 +26,16 @@ export function gitVersion() {
   }
 }
 
+// A live suite's skip: none with git 2.44 or later on the PATH.
+export function liveSkip() {
+  const version = gitVersion()
+  return version !== null && (version[0] > 2 || (version[0] === 2 && version[1] >= 44)) ? false : 'git 2.44 or later is not on the PATH'
+}
+
+// A module of `n` functions from the `from`th, each line its own: 400 bytes from 6.
+export const moduleOf = (name, n = 12, from = 0) => Array.from({ length: n }, (_, k) => from + k)
+  .map((i) => `export function ${name}${i}(input, options) {\n  return run${i}(input, options, '${name}-${i}')\n}\n`).join('')
+
 // A tree as entries for compareTrees.
 export const entriesOf = (tree) => Object.entries(tree).map(([name, spec]) => {
   if (typeof spec === 'string') return { name, data: spec }
@@ -110,7 +120,7 @@ export function readNumstat(text) {
 // Our changes in those two shapes.
 const LETTER = { 'added': 'A', 'deleted': 'D', 'modified': 'M', 'renamed': 'R', 'copied': 'C', 'type-changed': 'T' }
 const gitMode = (file) => (file === null ? '000000' : file.type === 'symlink' ? '120000' : (0o100000 | file.mode).toString(8))
-const pathsOf = (change) => (change.status === 'renamed' || change.status === 'copied' ? [change.old.path, change.new.path] : [(change.new ?? change.old).path])
+const pathsOf = (change) => (change.similarity === null ? [(change.new ?? change.old).path] : [change.old.path, change.new.path])
 
 export const rawOf = (changes) => changes.map((change) => ({
   status: LETTER[change.status] + (change.similarity === null ? '' : String(change.similarity).padStart(3, '0')),

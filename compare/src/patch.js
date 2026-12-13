@@ -9,6 +9,7 @@ import { checkLineOptions, lineChangeSet, textOf } from './text.js'
 import { sameContent } from './tree.js'
 
 const STATUSES = new Set(['added', 'deleted', 'modified', 'renamed', 'copied'])
+const MOVED = new Map([['renamed', 'rename'], ['copied', 'copy']])
 const gitMode = (file) => (file.type === 'symlink' ? '120000' : (0o100000 | file.mode).toString(8))
 
 // git ends a label holding a space with a tab, so patch reads the whole name.
@@ -48,7 +49,7 @@ function body(one, two, blocks, from, to, { context, ...options }) {
 }
 
 // As git does, a header with nothing under it is left out.
-function section(one, two, similarity, blocks, options, moved = 'rename') {
+function section(one, two, similarity, blocks, options, moved) {
   const a = quote((one ?? two).path, 'a/'), b = quote((two ?? one).path, 'b/')
   let meta = ''
   if (one === null) meta += `new file mode ${gitMode(two)}\n`
@@ -66,7 +67,7 @@ export function formatPatch(changes, { context = 3, ...lineOptions } = {}) {
   for (const { status, old, new: fresh, similarity, blocks } of changes) {
     // git writes a type change as a deletion and a creation.
     if (status === 'type-changed') out += section(old, null, null, null, options) + section(null, fresh, null, null, options)
-    else if (STATUSES.has(status)) out += section(old, fresh, status === 'renamed' || status === 'copied' ? similarity : null, blocks, options, status === 'copied' ? 'copy' : 'rename')
+    else if (STATUSES.has(status)) out += section(old, fresh, MOVED.has(status) ? similarity : null, blocks, options, MOVED.get(status))
     else throw new TypeError(`${JSON.stringify(status)} is not a change's status`)
   }
   return out

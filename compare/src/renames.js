@@ -5,7 +5,7 @@
 import { crc32 } from '@exodus/bytes/crc.js'
 import { chunkRenames } from './chunks.js'
 import { scriptForm } from './form.js'
-import { MAX_SCORE, PUNCTUATION, copiedReaching, similarity, spanCounts } from './similarity.js'
+import { BREAK_SIZE, MAX_SCORE, PUNCTUATION, copiedReaching, similarity, spanCounts } from './similarity.js'
 import { textOf } from './text.js'
 import { bytesOf, sameContent } from './tree.js'
 
@@ -76,12 +76,9 @@ function outdone({ pairs, used, scoreOf }, { remaining, open }, { s, d, score },
     || remaining.some((r) => r !== s && !used.has(r) && scoreOf(r, d, better) >= better)
 }
 
-// A file deleted, which a path may pair; not one rewritten, its path still taken.
-const pathed = ({ sources, rewrites }, s) => sources[s].type === 'file' && !rewrites.has(sources[s])
-
 function buildRenames(context, left, weigh, minimum) {
-  const { sources, dests, pairs, used, record, scoreOf } = context
-  const byKey = Map.groupBy(left.remaining.filter((s) => pathed(context, s)), (s) => buildKey(sources[s].path))
+  const { sources, dests, pairs, used, record, scoreOf, pathed } = context
+  const byKey = Map.groupBy(left.remaining.filter(pathed), (s) => buildKey(sources[s].path))
   const candidates = left.open.filter((d) => dests[d].type === 'file')
     .flatMap((d) => (byKey.get(buildKey(dests[d].path)) ?? []).map((s) => ({ s, d, score: scoreOf(s, d, 0) })))
   for (const pair of candidates.sort((x, y) => y.score - x.score)) {
@@ -91,17 +88,17 @@ function buildRenames(context, left, weigh, minimum) {
 
 // As triage's Compare pairs them (its detectRenames).
 function familyRenames(context, left, weigh, minimum) {
-  const { sources, dests, pairs, used, record, scoreOf } = context
+  const { sources, dests, pairs, used, record, scoreOf, pathed } = context
   const buckets = new Map()
-  const keyed = (files, indices, side) => new Map(indices.map((i) => {
+  const keyed = (files, indices, side) => new Map(indices.filter((i) => files[i].type === 'file').map((i) => {
     const keys = familyKeys(files[i].path)
     for (const key of keys) {
       (buckets.get(key) ?? buckets.set(key, { sources: [], dests: [] }).get(key))[side].push(i)
     }
     return [i, keys]
   }))
-  const destKeys = keyed(dests, left.open.filter((d) => !pairs.has(d) && dests[d].type === 'file'), 'dests')
-  const sourceKeys = keyed(sources, left.remaining.filter((s) => !used.has(s) && pathed(context, s)), 'sources')
+  const destKeys = keyed(dests, left.open.filter((d) => !pairs.has(d)), 'dests')
+  const sourceKeys = keyed(sources, left.remaining.filter((s) => !used.has(s) && pathed(s)), 'sources')
   const partner = (keys, side) => {
     const met = new Set(keys.flatMap((key) => buckets.get(key)[side]))
     return met.size === 1 ? [...met][0] : -1
@@ -213,17 +210,25 @@ const unpaired = ({ sources, dests, pairs, used }) => ({
 // git's stricter score, for a pair names alone put forward.
 const stricter = (minimum) => halfway(minimum, minimum)
 
-// Each added file's index in `dests` to its rename, { source, score }. `rewrites` are sources rewritten in place
-// (compareTrees renamesFromRewrites), which only content pairs.
-export function findRenames(sources, dests, { minimum, limit, byPath, byForm = false, rewrites = new Set() }) {
+// A file's bytes (null for a link) and their span counts, each worked out once.
+export function spanCache() {
+  const counted = new Map(), encoded = new Map()
+  return {
+    bytes: (file) => (file.type === 'file' ? encoded.get(file) ?? encoded.set(file, bytesOf(file.data)).get(file) : null),
+    counts: (data) => counted.get(data) ?? counted.set(data, spanCounts(data)).get(data),
+  }
+}
+
+// Each added file's index in `dests` to its rename, { source, score }. Only content pairs `rewrites`, sources whose
+// paths are still taken.
+export function findRenames(sources, dests, { minimum, limit, byPath, byForm = false, rewrites, cache: { bytes, counts } }) {
   const pairs = new Map(), used = new Set()
   if (sources.length === 0 || dests.length === 0) return pairs
-  const counted = new Map(), encoded = new Map(), punctuated = new Map()
-  const bytes = (file) => (file.type === 'file' ? encoded.get(file) ?? encoded.set(file, bytesOf(file.data)).get(file) : null)
-  const counts = (data) => counted.get(data) ?? counted.set(data, spanCounts(data)).get(data)
+  const punctuated = new Map()
   const punctuatedCounts = (data) => punctuated.get(data) ?? punctuated.set(data, spanCounts(data, PUNCTUATION)).get(data)
   const context = {
-    sources, dests, pairs, used, rewrites,
+    sources, dests, pairs, used,
+    pathed: (s) => sources[s].type === 'file' && !rewrites.has(sources[s]),
     sourceNames: sources.map((file) => basename(file.path)),
     destNames: dests.map((file) => basename(file.path)),
     record(d, s, score) {
@@ -246,32 +251,23 @@ export function findRenames(sources, dests, { minimum, limit, byPath, byForm = f
   return pairs
 }
 
-// The least a copy holds, as git's -B breaks no pair under it: fewer bytes than that are too few to tell by.
-const COPY_SIZE = 400
-
-// Copies (compareTrees copies): each added file left whose bytes one source holds the most of, at least git's
-// stricter score of them and COPY_SIZE, git's line spans counted, as git counts what a file copied; the rest of that
-// source removed in its diff. A source that went from its path (any but `stays`) and no rename took is renamed to
-// the one of its copies it scores best with, as git calls the last of a deleted file's copies its rename.
-export function findCopies(sources, dests, pairs, { minimum, limit, stays }) {
+// Pairs each added file left with the source holding most of its bytes, at least git's stricter score and BREAK_SIZE:
+// a copy, or a rename where the source left its path (not in `stays`) and no rename took it, as git -C has it.
+export function findCopies(sources, dests, pairs, { minimum, limit, stays, cache: { bytes, counts } }) {
   const open = dests.keys().filter((d) => !pairs.has(d) && dests[d].type === 'file').toArray()
   const from = sources.keys().filter((s) => sources[s].type === 'file').toArray()
   if (open.length === 0 || from.length === 0 || open.length * from.length > limit * limit) return
   const least = stricter(minimum)
-  const counted = new Map(), encoded = new Map()
-  const bytes = (file) => encoded.get(file) ?? encoded.set(file, bytesOf(file.data)).get(file)
-  const counts = (data) => counted.get(data) ?? counted.set(data, spanCounts(data)).get(data)
   const copies = []
   for (const d of open) {
     const to = bytes(dests[d])
-    if (to.length < COPY_SIZE) continue
+    if (to.length < BREAK_SIZE) continue
     let best = null
     for (const s of from) {
-      // A source smaller than its share of the copy cannot hold it.
       const was = bytes(sources[s])
       if (was.length * MAX_SCORE < least * to.length) continue
       const copied = copiedReaching(counts(was), counts(to), least * to.length)
-      if (copied < COPY_SIZE || copied * MAX_SCORE < least * to.length) continue
+      if (copied < BREAK_SIZE) continue
       if (best === null || copied > best.copied || (copied === best.copied && was.length < best.size)) best = { s, copied, size: was.length }
     }
     if (best !== null) copies.push({ d, s: best.s, score: Math.trunc(best.copied * MAX_SCORE / Math.max(best.size, to.length)) })

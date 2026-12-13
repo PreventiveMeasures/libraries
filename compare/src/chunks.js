@@ -48,10 +48,9 @@ function oneChunk(a, b) {
   return start > 0 && HASH.test(x) && HASH.test(y) && (RANDOM.test(x) || RANDOM.test(y))
 }
 
-// A source rewritten in place (`rewrites`) is no chunk, its name still taken.
-export function chunkRenames({ sources, dests, pairs, used, rewrites, record, punctuatedScoreOf }, { remaining, open }, bar, outdone) {
+export function chunkRenames({ sources, dests, pairs, used, pathed, record, punctuatedScoreOf }, { remaining, open }, bar, outdone) {
   const names = (files, indices) => new Map(indices.filter((i) => files[i].type === 'file').map((i) => [i, nameOf(files[i].path)]))
-  const destNames = names(dests, open), sourceNames = names(sources, remaining.filter((s) => !rewrites.has(sources[s])))
+  const destNames = names(dests, open), sourceNames = names(sources, remaining.filter(pathed))
   const byKey = Map.groupBy(sourceNames.keys(), (s) => sourceNames.get(s).key)
   const opens = Map.groupBy(destNames.keys(), (d) => destNames.get(d).key)
   const chunks = []

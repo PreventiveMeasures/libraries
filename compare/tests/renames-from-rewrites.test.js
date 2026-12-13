@@ -1,16 +1,11 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { compareTrees, formatPatch } from '../compare.js'
-import { entriesOf, gitVersion, rawOf, readRaw, repository } from './git.js'
-
-const version = gitVersion()
-const recent = version !== null && (version[0] > 2 || (version[0] === 2 && version[1] >= 44))
+import { entriesOf, liveSkip, moduleOf as module, rawOf, readRaw, repository } from './git.js'
 
 const summary = (old, fresh, options) => compareTrees(entriesOf(old), entriesOf(fresh), { lines: false, renamesFromRewrites: true, ...options })
   .map(({ status, old: from, new: to, similarity }) => (status === 'renamed' ? `${from.path} -> ${to.path} ${similarity}%` : `${status} ${(to ?? from).path}`))
 
-// A module of `n` functions, over 400 bytes from 6, each line its own.
-const module = (name, n = 12) => Array.from({ length: n }, (_, i) => `export function ${name}${i}(input, options) {\n  return run${i}(input, options, '${name}-${i}')\n}\n`).join('')
 const CODE = module('curve')
 const ALIAS = "export * from './curve.native.mjs'\n"
 
@@ -68,7 +63,7 @@ describe('renamesFromRewrites', () => {
   })
 })
 
-describe('renamesFromRewrites: git agrees', { skip: recent ? false : 'git 2.44 or later is not on the PATH' }, () => {
+describe('renamesFromRewrites: git agrees', { skip: liveSkip() }, () => {
   const CASES = [
     { old: { 'curve.mjs': CODE }, new: { 'curve.mjs': ALIAS, 'curve.native.mjs': CODE.replace("'curve-3'", "'curve-three'") } },
     { old: { 'a.mjs': CODE, 'b.mjs': module('other') }, new: { 'a.mjs': ALIAS, 'b.mjs': module('changed'), 'c/a.mjs': CODE, 'd.mjs': module('other') } },
@@ -77,8 +72,8 @@ describe('renamesFromRewrites: git agrees', { skip: recent ? false : 'git 2.44 o
   // git -B -M has a rewrite whose old content moved copied there, and rewritten in place: M, or T, with its score.
   const asGit = (raw) => {
     const rewritten = new Set(raw.filter(({ status }) => /^[MT]\d/u.test(status)).map(({ paths }) => paths[0]))
-    return raw.flatMap((change) => (change.status.startsWith('C') && rewritten.has(change.paths[0]) ? [{ ...change, status: `R${change.status.slice(1)}` }]
-      : rewritten.has(change.paths[0]) && change.paths.length === 1 ? [{ ...change, status: 'A', oldMode: '000000' }] : [change]))
+    return raw.map((change) => (rewritten.has(change.paths[0]) && change.status.startsWith('C') ? { ...change, status: `R${change.status.slice(1)}` }
+      : rewritten.has(change.paths[0]) && change.paths.length === 1 ? { ...change, status: 'A', oldMode: '000000' } : change))
   }
   const byPaths = (list) => list.toSorted((a, b) => (a.paths.join('\0') < b.paths.join('\0') ? -1 : 1))
 
