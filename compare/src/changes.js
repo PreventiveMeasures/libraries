@@ -1,6 +1,6 @@
 import { proveTypeOnly } from '#types'
-import { MAX_SCORE } from './similarity.js'
-import { findRenames } from './renames.js'
+import { MAX_SCORE, rewritten } from './similarity.js'
+import { findCopies, findRenames, spanCache } from './renames.js'
 import { checkBoolean, checkLimit, checkLineOptions, contentOf, textOf } from './text.js'
 import { readTree, sameContent } from './tree.js'
 
@@ -26,9 +26,11 @@ function minimumScore(renames) {
   return Math.max(1, Math.trunc(MAX_SCORE * percent / 100))
 }
 
-function checkOptions({ renamesByPath, renamesByForm, renameLimit, renameGroup, paths, lines }) {
+function checkOptions({ renamesByPath, renamesByForm, renamesFromRewrites, copies, renameLimit, renameGroup, paths, lines }) {
   checkBoolean('renamesByPath', renamesByPath)
   checkBoolean('renamesByForm', renamesByForm)
+  checkBoolean('renamesFromRewrites', renamesFromRewrites)
+  checkBoolean('copies', copies)
   checkLimit('renameLimit', renameLimit)
   if (renameGroup !== null && typeof renameGroup !== 'function') throw new TypeError(`renameGroup must be a function, not ${typeof renameGroup}`)
   if (paths !== 'tree' && paths !== 'keys') throw new RangeError(`paths must be 'tree' or 'keys', not ${paths}`)
@@ -83,32 +85,52 @@ function pathChanges(old, fresh) {
   return { changes, deleted, added }
 }
 
-function renamePairs(deleted, added, { group, ...options }) {
-  if (group === null) return findRenames(deleted, added, options)
+// A change git -B breaks, its old side free to have moved: a type change, or a file rewritten in place.
+const rewrite = ({ status: kind, old, new: fresh }, { bytes, counts }) => kind === 'type-changed' || (kind === 'modified' && old.type === 'file' && rewritten(bytes(old), bytes(fresh), counts))
+
+// Renames from the sources not in `stays`, which come last, so share their indices; then copies from any.
+function pairsOf(sources, dests, { stays, copies, ...options }) {
+  const pairs = findRenames(sources.filter((file) => !stays.has(file)), dests, options)
+  if (copies) findCopies(sources, dests, pairs, { ...options, stays })
+  return pairs
+}
+
+function renamePairs(sources, added, { group, ...options }) {
+  if (group === null) return pairsOf(sources, added, options)
   const pairs = new Map()
   const groupsOf = (files) => Map.groupBy(files.keys(), (i) => group(files[i].path))
-  const sourcesBy = groupsOf(deleted)
+  const sourcesBy = groupsOf(sources)
   for (const [key, ds] of groupsOf(added)) {
     const ss = sourcesBy.get(key)
     if (ss === undefined) continue
-    for (const [d, { source, score }] of findRenames(ss.map((s) => deleted[s]), ds.map((i) => added[i]), options)) pairs.set(ds[d], { source: ss[source], score })
+    for (const [d, pair] of pairsOf(ss.map((s) => sources[s]), ds.map((i) => added[i]), options)) pairs.set(ds[d], { ...pair, source: ss[pair.source] })
   }
   return pairs
 }
 
-export function compareTrees(a, b, { renames = true, renamesByPath = true, renamesByForm = false, renameLimit = DEFAULT_RENAME_LIMIT, renameGroup = null, paths = 'tree', lines = true, horizon, whitespace, ignoreCase, shortest } = {}) {
+export function compareTrees(a, b, { renames = true, renamesByPath = true, renamesByForm = false, renamesFromRewrites = false, copies = false, renameLimit = DEFAULT_RENAME_LIMIT, renameGroup = null, paths = 'tree', lines = true, horizon, whitespace, ignoreCase, shortest } = {}) {
   const minimum = minimumScore(renames)
-  checkOptions({ renamesByPath, renamesByForm, renameLimit, renameGroup, paths, lines })
+  checkOptions({ renamesByPath, renamesByForm, renamesFromRewrites, copies, renameLimit, renameGroup, paths, lines })
   const lineOptions = checkLineOptions({ horizon, whitespace, ignoreCase, shortest })
   const keys = paths === 'keys'
-  const { changes, deleted, added } = pathChanges(readTree(a, 'old', keys), readTree(b, 'new', keys))
-  const pairs = minimum === null ? new Map() : renamePairs(deleted, added, { minimum, limit: renameLimit, byPath: renamesByPath, byForm: renamesByForm, group: renameGroup })
+  const { changes: found, deleted, added } = pathChanges(readTree(a, 'old', keys), readTree(b, 'new', keys))
+  // Changed files a rename could take or a copy come from: those of a group a file is added to.
+  const groups = renameGroup === null ? null : new Set(added.map((file) => renameGroup(file.path)))
+  const pairing = minimum === null || added.length === 0 ? [] : found.filter((change) => groups === null || groups.has(renameGroup(change.old.path)))
+  const cache = spanCache()
+  const rewrites = new Set(renamesFromRewrites ? pairing.filter((change) => rewrite(change, cache)).map((change) => change.old) : [])
+  const stays = copies ? pairing.map((change) => change.old).filter((file) => file.type === 'file' && !rewrites.has(file)) : []
+  const sources = [...deleted, ...rewrites, ...stays]
+  const pairs = minimum === null ? new Map() : renamePairs(sources, added, { minimum, limit: renameLimit, byPath: renamesByPath, byForm: renamesByForm, group: renameGroup,
+    rewrites, stays: new Set(stays), copies, cache })
+  const moved = new Set(pairs.values().filter((pair) => !pair.copy).map((pair) => sources[pair.source]))
+  // A rewrite whose old side moved leaves its new side added; else it stays modified, as git merges it back.
+  const changes = found.map((change) => (moved.has(change.old) ? status('added', null, change.new) : change))
   for (const [d, file] of added.entries()) {
     const pair = pairs.get(d)
-    changes.push(pair === undefined ? status('added', null, file) : status('renamed', deleted[pair.source], file, Math.trunc(pair.score * 100 / MAX_SCORE)))
+    changes.push(pair === undefined ? status('added', null, file) : status(pair.copy ? 'copied' : 'renamed', sources[pair.source], file, Math.trunc(pair.score * 100 / MAX_SCORE)))
   }
-  const moved = new Set(pairs.values().map(({ source }) => source))
-  for (const [s, file] of deleted.entries()) if (!moved.has(s)) changes.push(status('deleted', file, null))
+  for (const file of deleted) if (!moved.has(file)) changes.push(status('deleted', file, null))
   changes.sort((x, y) => byPath((x.new ?? x.old).path, (y.new ?? y.old).path))
   return (lines ? changes.map((change) => ({ ...change, ...contentOf(change.old, change.new, lineOptions) })) : changes).map(stamped)
 }

@@ -99,6 +99,16 @@ export interface CompareOptions extends LineOptions {
    * respelled, is under 2 KiB, about 80 lines, too few to tell by.
    */
   renamesByForm?: boolean;
+  /**
+   * Also renames, by content alone, a file rewritten in place (git -B: 400 bytes or more and 60% of them gone, or its
+   * type changed), its path then added; unpaired, it stays modified (default: false)
+   */
+  renamesFromRewrites?: boolean;
+  /**
+   * Also marks an added file copied from the deleted or changed file holding 75% of its bytes, 400 at least; a source
+   * that left its path is renamed to its best copy instead, as git -C has it (default: false)
+   */
+  copies?: boolean;
   /** Pairs renames only where it gives both paths the same group, such as a package's */
   renameGroup?: (path: string) => unknown;
   /**
@@ -120,21 +130,21 @@ export type TreeFile =
   | { path: string; type: 'file'; mode: number; data: string | Uint8Array }
   | { path: string; type: 'symlink'; target: string };
 
-/** git's statuses, A, D, M, R and T */
-export type Status = 'added' | 'deleted' | 'modified' | 'renamed' | 'type-changed';
+/** git's statuses, A, D, M, R, C and T */
+export type Status = 'added' | 'deleted' | 'modified' | 'renamed' | 'copied' | 'type-changed';
 
 /**
  * One path that differs, and what became of it
  */
 export interface FileStatus {
   status: Status;
-  /** Null for an added file; a rename's under its old path */
+  /** Null for an added file; a rename's or a copy's under its old path, which another change may also name */
   old: TreeFile | null;
   /** Null for a deleted file */
   new: TreeFile | null;
   /**
-   * A rename's, as git's similarity index: the percentage of the new file the old one accounts for, 100 where the
-   * content is unchanged; else null
+   * A rename's or a copy's, as git's similarity index: the percentage of the larger file the bytes they share make,
+   * 100 where the content is unchanged; else null
    */
   similarity: number | null;
   /**
@@ -198,7 +208,7 @@ export interface Layout {
 export type TypeOnlyReason = 'unsupported' | 'unparsed' | 'code' | 'disagree';
 
 /**
- * Every path the trees do not have the same, in git's order: by path in code point order, a rename at its new one
+ * Every path the trees do not have the same, in git's order: by path in code point order, a rename or a copy at its new one
  *
  * A file is the same when its content and its mode are, a link when its target is.
  *
