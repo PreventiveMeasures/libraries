@@ -108,12 +108,12 @@ export function readNumstat(text) {
 }
 
 // Our changes in those two shapes.
-const LETTER = { 'added': 'A', 'deleted': 'D', 'modified': 'M', 'renamed': 'R', 'type-changed': 'T' }
+const LETTER = { 'added': 'A', 'deleted': 'D', 'modified': 'M', 'renamed': 'R', 'copied': 'C', 'type-changed': 'T' }
 const gitMode = (file) => (file === null ? '000000' : file.type === 'symlink' ? '120000' : (0o100000 | file.mode).toString(8))
-const pathsOf = (change) => (change.status === 'renamed' ? [change.old.path, change.new.path] : [(change.new ?? change.old).path])
+const pathsOf = (change) => (change.status === 'renamed' || change.status === 'copied' ? [change.old.path, change.new.path] : [(change.new ?? change.old).path])
 
 export const rawOf = (changes) => changes.map((change) => ({
-  status: LETTER[change.status] + (change.status === 'renamed' ? String(change.similarity).padStart(3, '0') : ''),
+  status: LETTER[change.status] + (change.similarity === null ? '' : String(change.similarity).padStart(3, '0')),
   oldMode: gitMode(change.old), newMode: gitMode(change.new), paths: pathsOf(change),
 }))
 

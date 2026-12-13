@@ -5,7 +5,7 @@
 import { crc32 } from '@exodus/bytes/crc.js'
 import { chunkRenames } from './chunks.js'
 import { scriptForm } from './form.js'
-import { MAX_SCORE, PUNCTUATION, similarity, spanCounts } from './similarity.js'
+import { MAX_SCORE, PUNCTUATION, copiedReaching, similarity, spanCounts } from './similarity.js'
 import { textOf } from './text.js'
 import { bytesOf, sameContent } from './tree.js'
 
@@ -244,4 +244,42 @@ export function findRenames(sources, dests, { minimum, limit, byPath, byForm = f
   scoredRenames(context, unpaired(context), minimum, aside)
   if (byForm) formRenames(context, minimum)
   return pairs
+}
+
+// The least a copy holds, as git's -B breaks no pair under it: fewer bytes than that are too few to tell by.
+const COPY_SIZE = 400
+
+// Copies (compareTrees copies): each added file left whose bytes one source holds the most of, at least git's
+// stricter score of them and COPY_SIZE, git's line spans counted, as git counts what a file copied; the rest of that
+// source removed in its diff. A source that went from its path (any but `stays`) and no rename took is renamed to
+// the one of its copies it scores best with, as git calls the last of a deleted file's copies its rename.
+export function findCopies(sources, dests, pairs, { minimum, limit, stays }) {
+  const open = dests.keys().filter((d) => !pairs.has(d) && dests[d].type === 'file').toArray()
+  const from = sources.keys().filter((s) => sources[s].type === 'file').toArray()
+  if (open.length === 0 || from.length === 0 || open.length * from.length > limit * limit) return
+  const least = stricter(minimum)
+  const counted = new Map(), encoded = new Map()
+  const bytes = (file) => encoded.get(file) ?? encoded.set(file, bytesOf(file.data)).get(file)
+  const counts = (data) => counted.get(data) ?? counted.set(data, spanCounts(data)).get(data)
+  const copies = []
+  for (const d of open) {
+    const to = bytes(dests[d])
+    if (to.length < COPY_SIZE) continue
+    let best = null
+    for (const s of from) {
+      // A source smaller than its share of the copy cannot hold it.
+      const was = bytes(sources[s])
+      if (was.length * MAX_SCORE < least * to.length) continue
+      const copied = copiedReaching(counts(was), counts(to), least * to.length)
+      if (copied < COPY_SIZE || copied * MAX_SCORE < least * to.length) continue
+      if (best === null || copied > best.copied || (copied === best.copied && was.length < best.size)) best = { s, copied, size: was.length }
+    }
+    if (best !== null) copies.push({ d, s: best.s, score: Math.trunc(best.copied * MAX_SCORE / Math.max(best.size, to.length)) })
+  }
+  const renamed = new Set(pairs.values().map(({ source }) => source))
+  for (const { d, s, score } of copies.sort((x, y) => y.score - x.score)) {
+    const rename = !stays.has(sources[s]) && !renamed.has(s)
+    if (rename) renamed.add(s)
+    pairs.set(d, { source: s, score, copy: !rename })
+  }
 }

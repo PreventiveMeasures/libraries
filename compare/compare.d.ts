@@ -108,6 +108,16 @@ export interface CompareOptions extends LineOptions {
    * still taken, pairs it by no rename by path: only content does.
    */
   renamesFromRewrites?: boolean;
+  /**
+   * Also take an added file left unpaired for a copy of the deleted or changed file holding the most of it, at least
+   * git's stricter score of its bytes (75%) and 400 of them, as git counts what a file copied: its diff removes the rest
+   * of that file (default: false)
+   *
+   * A file a part of which another keeps is so copied, and each part of a file split in two. One deleted, or rewritten
+   * (`renamesFromRewrites`), whose content no rename took is renamed to its copy it scores best with, its other copies
+   * copied, as git -C has them. An unchanged file is copied from by none, as git without --find-copies-harder.
+   */
+  copies?: boolean;
   /** Pairs renames only where it gives both paths the same group, such as a package's */
   renameGroup?: (path: string) => unknown;
   /**
@@ -129,21 +139,24 @@ export type TreeFile =
   | { path: string; type: 'file'; mode: number; data: string | Uint8Array }
   | { path: string; type: 'symlink'; target: string };
 
-/** git's statuses, A, D, M, R and T */
-export type Status = 'added' | 'deleted' | 'modified' | 'renamed' | 'type-changed';
+/** git's statuses, A, D, M, R, C and T */
+export type Status = 'added' | 'deleted' | 'modified' | 'renamed' | 'copied' | 'type-changed';
 
 /**
  * One path that differs, and what became of it
  */
 export interface FileStatus {
   status: Status;
-  /** Null for an added file; a rename's under its old path, which `renamesFromRewrites` may have added again */
+  /**
+   * Null for an added file; a rename's or a copy's under its old path, which `renamesFromRewrites` may have added
+   * again, and a copy's still changed or there, or renamed to another
+   */
   old: TreeFile | null;
   /** Null for a deleted file */
   new: TreeFile | null;
   /**
-   * A rename's, as git's similarity index: the percentage of the new file the old one accounts for, 100 where the
-   * content is unchanged; else null
+   * A rename's or a copy's, as git's similarity index: the percentage of the larger file the bytes they share make,
+   * 100 where the content is unchanged; else null
    */
   similarity: number | null;
   /**
@@ -207,7 +220,7 @@ export interface Layout {
 export type TypeOnlyReason = 'unsupported' | 'unparsed' | 'code' | 'disagree';
 
 /**
- * Every path the trees do not have the same, in git's order: by path in code point order, a rename at its new one
+ * Every path the trees do not have the same, in git's order: by path in code point order, a rename or a copy at its new one
  *
  * A file is the same when its content and its mode are, a link when its target is.
  *

@@ -49,8 +49,9 @@ function copiedBytes(a, b) {
   return copied
 }
 
-// `least` is a score times the larger file's size, as the bytes copied times MAX_SCORE are.
-function copiedReaching(a, b, least) {
+// The bytes copied, or 0 once they cannot reach `least`, which is bytes times MAX_SCORE: a score times the size it is
+// of (the larger file's, a copy's own).
+export function copiedReaching(a, b, least) {
   let copied = 0, restA = a.total, restB = b.total
   for (let i = 0, j = 0; i < a.hashes.length && j < b.hashes.length;) {
     if (a.hashes[i] < b.hashes[j]) restA -= a.bytes[i++]
