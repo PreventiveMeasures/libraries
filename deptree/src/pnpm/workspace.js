@@ -24,7 +24,7 @@ function compile(glob, where, dot) {
   if (glob === '' || glob.startsWith('/') || UNSUPPORTED.test(glob) || glob.includes('!') || names.some((name) => name !== '**' && name.includes('**'))) {
     throw new DeptreeError(`${quote(glob)} is not supported: only \`*\`, \`**\` as a whole name and a leading \`!\` are`, where)
   }
-  return { names: names.map((name) => (name === '**' ? name : compileName(name, dot))), dot, raw: names }
+  return { names: names.map((name) => (name === '**' ? name : compileName(name, dot))), dot }
 }
 
 const takes = (glob, names) => reach(glob.names, names, glob.dot).at(-1)

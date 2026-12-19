@@ -16,9 +16,9 @@ const MODEL_COMPONENTS = ['OptGuideOnDeviceModel', 'OptGuideManifestModel']
 // holding any.
 const LEDGER_COMPONENT = 'OptimizationGuideModelsManifest'
 
-// Chrome's user data dirs, and so its component trees, for every channel chromeTarget() takes: dev
-// is google-chrome-unstable on Linux, canary Chrome SxS on Windows and absent on Linux. Read only
-// to FIND weights.
+// This platform's Chrome user data dirs, and so its component trees, for every channel
+// chromeTarget() takes: dev is google-chrome-unstable on Linux, canary Chrome SxS on Windows and
+// absent on Linux, and any other platform has none. Read only to FIND weights.
 const USER_DATA_DIRS = {
   darwin: [
     `${homedir()}/Library/Application Support/Google/Chrome`,
@@ -37,7 +37,7 @@ const USER_DATA_DIRS = {
     `${env('LOCALAPPDATA')}\\Google\\Chrome Dev\\User Data`,
     `${env('LOCALAPPDATA')}\\Google\\Chrome SxS\\User Data`,
   ],
-}
+}[process.platform] ?? []
 
 function positionIn(root, dir) {
   if (!root || !dir) return undefined
@@ -52,11 +52,10 @@ export function rootOwning(roots, modelDir) {
 // The user data dir to seed state from: the root that HOLDS the model, since discovery searches
 // every channel and the first root with any component can be a different Chrome's.
 function activeUserDataDir(modelDir) {
-  const roots = USER_DATA_DIRS[process.platform] ?? []
   // No owner means a CHROME_MODEL_DIR outside every root: nothing to mirror, and the execution
   // override names it outright, so any root will do here.
-  return rootOwning(roots, modelDir) ??
-    roots.find((dir) => MODEL_COMPONENTS.some((component) => existsSync(join(dir, component))))
+  return rootOwning(USER_DATA_DIRS, modelDir) ??
+    USER_DATA_DIRS.find((dir) => MODEL_COMPONENTS.some((component) => existsSync(join(dir, component))))
 }
 
 // Only the ONE model asked for, so nothing else is in front of the browser, and mirrored rather
@@ -126,7 +125,7 @@ function compareVersions(a, b) {
 // Every component root that exists, not the first: a stale or empty stable root would otherwise
 // hide a Canary install that has the weights.
 function modelComponentRoots() {
-  return (USER_DATA_DIRS[process.platform] ?? [])
+  return USER_DATA_DIRS
     .flatMap((dir) => MODEL_COMPONENTS.map((component) => join(dir, component)))
     .filter((root) => existsSync(root))
 }

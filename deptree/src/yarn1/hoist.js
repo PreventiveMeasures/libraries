@@ -77,7 +77,7 @@ export class Hoister {
     const isRequired = !isIncompatible && ((isDirectRequire && !ref.ignore) || parent?.isRequired === true)
     const parts = (parent?.parts ?? []).concat(ref.name)
     const key = implode(parts)
-    const info = { key, parts, ref, isDirectRequire, isRequired, isIncompatible }
+    const info = { key, parts, ref, isRequired, isIncompatible }
     this.tree.set(key, info)
     this.taintKey(key, info)
     for (const dependency of new Set(ref.dependencies)) this.levelQueue.push([dependency, info])

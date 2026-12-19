@@ -1,9 +1,9 @@
 // Ported from Metro's baseJSBundle and wrapModule (MIT, Copyright (c) Meta Platforms, Inc. and affiliates).
 
-import { dirname, relative, resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 
 import { EMPTY, newState, posixRelative } from '@preventive/rn/src/build-host.js'
-import { ANY, importWarnings, loadCached, loweredOf, supportedOf, withDefaults } from '@preventive/rn/src/bundle.js'
+import { ANY, importWarnings, loadCached, loweredOf, notResolved, supportedOf, withDefaults } from '@preventive/rn/src/bundle.js'
 import { jsval } from '@preventive/rn/src/jsval.js'
 import { GLOBAL } from '@preventive/rn/src/serializer.js'
 import { keptOf } from './bundler.js'
@@ -34,7 +34,7 @@ export function createModuleBundler(options) {
       const read = new Set()
       try {
         const state = newState({ ...run, changes }, read)
-        return await graphOf({ ...run, onProgress, supported: await supported, trusted: changes !== null, at }, state, [runtime, ...run.polyfills])
+        return await graphOf({ ...run, onProgress, supported: await supported, changes, at }, state, [runtime, ...run.polyfills])
       } catch (error) {
         throw Object.assign(new Error(error?.message ?? String(error)), { errors: errorsOf(error, null), files: [...read] })
       }
@@ -186,7 +186,7 @@ const checking = (resolvable, projectRoot) => ({
   name: 'metro-module',
   setup(build) {
     build.onResolve({ filter: ANY }, ({ path }) => (resolvable.has(path) ? { path, external: true } : undefined))
-    build.onLoad({ filter: ANY }, ({ path }) => ({ errors: [{ text: `esbuild resolved ${relative(projectRoot, path)} where Metro resolves nothing` }] }))
+    build.onLoad({ filter: ANY }, ({ path }) => notResolved(projectRoot, path))
   },
 })
 

@@ -1,16 +1,18 @@
 import { utf8fromString } from '@exodus/bytes/utf8.js'
 import { DeptreeError, quote } from '../error.js'
+import { isMapping } from '../manifest.js'
 import { checkHostKeys, checkLeftOut, checkProject, readBytes, readText, typeOf } from '../project.js'
-import { isObject } from './podspec.js'
 
-// 1.13 to 1.17 download, clean and lock a pod alike but for the clone's .git, which tree.js follows
-const VERSION = /^1\.1[3-7]\.\d+$/u
+// 1.13 to 1.17 download, clean and lock a pod alike but for the clone's .git, which keepsGit follows
+const VERSION = /^1\.(1[3-7])\.\d+$/u
 
 export function checkHost(host) {
   checkHostKeys(host, ['cocoapods', 'os'], 'cocoapods and os')
-  if (!VERSION.test(host.cocoapods)) throw new DeptreeError(`CocoaPods ${quote(host.cocoapods)} is not supported: only 1.13.0 to 1.17.x are`, 'host.cocoapods')
+  const minor = VERSION.exec(host.cocoapods)?.[1]
+  if (minor === undefined) throw new DeptreeError(`CocoaPods ${quote(host.cocoapods)} is not supported: only 1.13.0 to 1.17.x are`, 'host.cocoapods')
   if (host.os !== 'darwin' && host.os !== 'linux') throw new DeptreeError(`${quote(host.os)} is not supported: only macOS and Linux are`, 'host.os')
-  return { cocoapods: host.cocoapods, os: host.os }
+  // 1.13 to 1.15 copy a download into the cache with FileUtils.cp_r, which copies .git; 1.16 on, rsync
+  return { os: host.os, keepsGit: Number(minor) < 16 }
 }
 
 const PLATFORMS = new Set(['ios', 'osx', 'tvos', 'visionos', 'watchos'])
@@ -41,7 +43,7 @@ const LOCKFILE = 'lockfile must be the Podfile.lock text, or left out where proj
 const PODSPECS = 'podspecs must be an object of podspecs by name, each as text or bytes, or left out'
 function podspecsOf(podspecs, project) {
   if (podspecs !== undefined) {
-    if (!isObject(podspecs)) throw new TypeError(PODSPECS)
+    if (!isMapping(podspecs)) throw new TypeError(PODSPECS)
     const given = new Map(Object.entries(podspecs))
     for (const value of given.values()) if (!(typeof value === 'string' ? value.isWellFormed() : value instanceof Uint8Array)) throw new TypeError(PODSPECS)
     return (name) => {

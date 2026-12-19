@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { hash } from 'node:crypto'
 import { join, posix } from 'node:path'
 
 import { assertOneOf, assertSha256, assertion, matches } from './args.js'
@@ -21,7 +21,7 @@ const assertArch = assertOneOf(ARCHES)
 function electronGetPaths(url) {
   const parsed = new URL(url)
   parsed.pathname = posix.dirname(parsed.pathname)
-  const dir = createHash('sha256').update(parsed.toString()).digest('hex')
+  const dir = hash('sha256', parsed.toString())
   return [absolute(process.env.electron_config_cache), cacheDirFor('electron')].filter(Boolean).map((root) => join(root, dir, posix.basename(url)))
 }
 

@@ -42,7 +42,7 @@ function renamedNames(before, after, { extension = 'js', otherExtension = extens
   checkAnalysis(before, a)
   checkAnalysis(after, b)
   const paired = pairing(before, after, a, b)
-  checkPairing(a, b, paired)
+  checkPairing(b, paired)
   const given = givenNames(a, b, paired)
   if (!given) return { reason: 'unverified' }
   checkGiven(a, b, paired.map, given)
@@ -60,10 +60,10 @@ function renamedNames(before, after, { extension = 'js', otherExtension = extens
   // A read of names can act otherwise only where one is renamed, and `.name` reads a function's or
   // class's alone: one only where a name renamed is one's.
   const naming = changed.some((variable) => variable.naming || paired.map.get(variable)?.naming)
-  const reads = changed.length === 0 ? [] : [...new Set([...a.reads, ...b.reads])].filter((read) => read !== 'name' || naming).toSorted()
+  const reads = changed.length === 0 ? [] : [...a.reads.union(b.reads)].filter((read) => read !== 'name' || naming).toSorted()
   const root = (variable) => variable.scope.parent === null
   const assumed = changed.some((variable) => (scripts[0] && root(variable)) || (scripts[1] && paired.map.has(variable) && root(paired.map.get(variable)))) ? why : []
-  return { text, renamed, apart: changed.length - renamed, kind: { module: a.module, commonjs: a.commonjs, own: a.own }, reads, assumed }
+  return { text, renamed, reads, assumed }
 }
 
 // oxc is loaded out of the try: one missing is thrown, not taken for a text it

@@ -99,8 +99,11 @@ function familyRenames(context, left, weigh, minimum) {
   }))
   const destKeys = keyed(dests, left.open.filter((d) => !pairs.has(d)), 'dests')
   const sourceKeys = keyed(sources, left.remaining.filter((s) => !used.has(s) && pathed(s)), 'sources')
+  // The one file a side holds under the keys, or -1: given up at a second, as a key with a directory left open may
+  // gather many.
   const partner = (keys, side) => {
-    const met = new Set(keys.flatMap((key) => buckets.get(key)[side]))
+    const met = new Set()
+    for (const key of keys) for (const i of buckets.get(key)[side]) if (met.add(i).size > 1) return -1
     return met.size === 1 ? [...met][0] : -1
   }
   for (const [s, keys] of sourceKeys) {
@@ -191,12 +194,11 @@ export const formMinimum = (minimum, size) => (size < SMALL_FORM ? stricter(mini
 // A file a build reformatted shares few of git's line spans: pairs left scored by text form, its spans cut at
 // punctuation as a form has no lines.
 function formRenames(context, minimum) {
-  const counted = new Map(), forms = new Map()
+  const forms = new Map()
   const form = (file) => (forms.has(file) ? forms.get(file) : forms.set(file, formOf(file)).get(file))
-  const counts = (data) => counted.get(data) ?? counted.set(data, spanCounts(data, PUNCTUATION)).get(data)
   const scoreOf = (s, d) => {
     const [a, b] = [form(context.sources[s]), form(context.dests[d])]
-    const least = formMinimum(minimum, Math.max(a?.length ?? 0, b?.length ?? 0)), score = similarity(a, b, least, counts)
+    const least = formMinimum(minimum, Math.max(a?.length ?? 0, b?.length ?? 0)), score = similarity(a, b, least, context.punctuatedCounts)
     return score >= least ? score : 0
   }
   scoredRenames({ ...context, scoreOf }, unpaired(context), formMinimum(minimum, SMALL_FORM), [])
@@ -221,7 +223,7 @@ export function spanCache() {
 
 // Each added file's index in `dests` to its rename, { source, score }. Only content pairs `rewrites`, sources whose
 // paths are still taken.
-export function findRenames(sources, dests, { minimum, limit, byPath, byForm = false, rewrites, cache: { bytes, counts } }) {
+export function findRenames(sources, dests, { minimum, limit, byPath, byForm, rewrites, cache: { bytes, counts } }) {
   const pairs = new Map(), used = new Set()
   if (sources.length === 0 || dests.length === 0) return pairs
   const punctuated = new Map()
@@ -236,6 +238,7 @@ export function findRenames(sources, dests, { minimum, limit, byPath, byForm = f
       used.add(s)
     },
     bytes,
+    punctuatedCounts,
     scoreOf: (s, d, least) => similarity(bytes(sources[s]), bytes(dests[d]), least, counts),
     punctuatedScoreOf: (s, d, least) => similarity(bytes(sources[s]), bytes(dests[d]), least, punctuatedCounts, true),
   }

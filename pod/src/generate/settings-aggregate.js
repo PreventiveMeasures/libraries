@@ -12,7 +12,7 @@ function runpaths(aggregate, pods) {
   const paths = pods.some((pod) => pod.usesSwift) ? ['/usr/lib/swift'] : []
   paths.push("'@executable_path/Frameworks'", "'@loader_path/Frameworks'")
   if (aggregate.requiresHostTarget) paths.push("'@executable_path/../../Frameworks'")
-  return [...new Set(paths)]
+  return paths
 }
 
 // The warnings of the pods that inhibit theirs, silenced in the app's build too.

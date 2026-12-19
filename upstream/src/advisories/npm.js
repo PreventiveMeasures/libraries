@@ -5,7 +5,6 @@ import { NPM_REGISTRY, answersHead, buildUrl, isNotFound, recover, request } fro
 import { chunks, pool } from '../pool.js'
 import { compareVersions } from '../semver.js'
 import { advisoryUrl, covered, detailsOf, isText, metrics, publicOnly } from './common.js'
-import { withRepositories } from './github.js'
 import { RECORDS_AT_ONCE, getVuln, osvRows } from './osv.js'
 import { npmRepos } from './repos.js'
 
@@ -116,6 +115,6 @@ export const NPM = {
   advisories: async (asked, options) => {
     const [registry, osv] = await Promise.all([registryAdvisories(asked), options.osv ? osvOfPublic(asked, options) : []])
     const rows = withOsv(registry, osv)
-    return await withRepositories(options.details ? await withDetails(rows) : rows, asked, options, NPM)
+    return options.details ? await withDetails(rows) : rows
   },
 }

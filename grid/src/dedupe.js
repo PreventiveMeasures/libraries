@@ -91,19 +91,17 @@ function unionFind(size) {
   return { find, unite }
 }
 
-// The text is compared again on a hash match, as twenty thousand texts stand a real chance of a collision
+// Keyed by the folded text itself, not a hash of it: twenty thousand texts stand a real chance of a
+// collision, and with the text as the key none can pass for a copy and no copy re-reads its original
 function exactPass(entries, shingle, unite) {
   const seen = new Map()
   const sets = new Map()
   for (const [i, entry] of entries.entries()) {
     const list = words(entry.text)
     const joined = list.join(' ')
-    const key = hashSeed(joined)
-    const held = seen.get(key)
-    const twin = held?.find((j) => words(entries[j].text).join(' ') === joined)
+    const twin = seen.get(joined)
     if (twin === undefined) {
-      if (held) held.push(i)
-      else seen.set(key, [i])
+      seen.set(joined, i)
       sets.set(i, shingles(list, shingle))
     } else {
       unite(twin, i)

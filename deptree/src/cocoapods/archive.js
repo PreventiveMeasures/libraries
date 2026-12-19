@@ -44,14 +44,13 @@ function entriesOf(entries, where) {
   const files = new Map()
   const links = new Map()
   for (const entry of entries) {
-    const { name, type } = entry
+    const { name, type, mode } = entry
     if (name === '.' || dirs.has(name) || files.has(name) || links.has(name)) continue
     const at = `${where}: ${quote(name)}`
     const segments = name.split('/')
     if (segments.some(isGit)) throw gitRefusal(at)
     if (segments.some((segment) => segment.startsWith('._'))) throw new DeptreeError('a name starting with `._`, which bsdtar on macOS reads as the extended attributes of another', at)
-    const mode = type === 'hardlink' ? undefined : entry.mode
-    if (mode !== undefined && type !== 'symlink' && (mode & SPECIAL) !== 0) throw new DeptreeError(`a mode of ${mode.toString(8)}, with a bit tar sets or drops by who extracts it`, at)
+    if (type !== 'hardlink' && type !== 'symlink' && (mode & SPECIAL) !== 0) throw new DeptreeError(`a mode of ${mode.toString(8)}, with a bit tar sets or drops by who extracts it`, at)
     if (type === 'directory') {
       if ((mode & 0o700) !== 0o700) throw dirRefusal(mode, at)
       dirs.add(name)
@@ -177,8 +176,7 @@ async function unzipped(bytes, where) {
 // RemoteFile#extract_with_type's flattening of one directory, moved to its name and `.tmp` first. A link
 // there, which Pathname#directory? follows, is refused, as is a name the moves would meet: one ending in
 // `.`, which Pathname#sub_ext reads otherwise, or one in it of the name it is moved to.
-function flattened(contents, where) {
-  const tops = topsOf(contents)
+function flattened(contents, tops, where) {
   if (tops.size !== 1) return contents
   const [top] = tops
   if (contents.files.has(top)) return contents
@@ -196,6 +194,7 @@ function flattened(contents, where) {
 // `source` is sourceOf's of :http; the contents are as writeFiles takes them.
 export async function archiveOf(bytes, source, where) {
   const contents = source.archive === 'zip' ? await unzipped(bytes, where) : await untarred(bytes, where)
-  if (topsOf(contents).has(source.file)) throw new DeptreeError(`the archive holds ${quote(source.file)}, the name RemoteFile downloads it under where it extracts it`, where)
-  return source.flatten ? flattened(contents, where) : contents
+  const tops = topsOf(contents)
+  if (tops.has(source.file)) throw new DeptreeError(`the archive holds ${quote(source.file)}, the name RemoteFile downloads it under where it extracts it`, where)
+  return source.flatten ? flattened(contents, tops, where) : contents
 }

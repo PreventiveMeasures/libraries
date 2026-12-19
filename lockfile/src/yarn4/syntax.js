@@ -82,9 +82,10 @@ function compare(found, written) {
 export function readRecords(text) {
   // yarn install merges a file with this anywhere in it as a conflict.
   checkConflict(text, 'yarn', ['<<<<<<<'])
-  const found = text.replaceAll('\r\n', '\n').split('\n')
-  compare(found.slice(0, 3), HEADER.split('\n').slice(0, 3))
+  const normalized = text.replaceAll('\r\n', '\n')
+  compare(normalized.split('\n', 3), HEADER.split('\n').slice(0, 3))
   const tree = readTree(lines(text, UNWRITTEN))
-  compare(found, `${HEADER}${stringify(tree)}`.split('\n'))
+  const written = `${HEADER}${stringify(tree)}`
+  if (written !== normalized) throw unwritten(normalized.split('\n'), written.split('\n'), 'yarn')
   return Object.entries(tree).map(([key, value]) => ({ key, value }))
 }

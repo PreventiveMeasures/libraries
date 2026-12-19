@@ -5,7 +5,7 @@ import { globSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync } fro
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
-import { digest } from './fingerprint.js'
+import { attempt, digest } from './fingerprint.js'
 import { readEntry, touch, writeEntry } from './load-pack.js'
 import { printable } from './terminal.js'
 
@@ -92,12 +92,8 @@ export function entriesOf(projectRoot, platform) {
   const patterns = Array.from({ length: depth + 1 }, (_, n) => `${'*/'.repeat(n)}${files}`)
   const named = new Set()
   for (const path of globSync(patterns, { cwd: native, exclude: SKIPPED })) {
-    let code
-    try {
-      code = readFileSync(join(native, path), 'utf8')
-    } catch {
-      continue
-    }
+    const code = attempt(() => readFileSync(join(native, path), 'utf8'))
+    if (code === null) continue
     const found = roots.flatMap((pattern) => Array.from(code.matchAll(pattern), (match) => match[1]))
     for (const root of found.length > 0 ? found : unnamed) named.add(root.replace(/^\.?\//u, ''))
   }
@@ -106,9 +102,5 @@ export function entriesOf(projectRoot, platform) {
 }
 
 function exists(projectRoot, root) {
-  try {
-    return readdirSync(join(projectRoot, dirname(root))).some((name) => name.startsWith(`${basename(root)}.`))
-  } catch {
-    return false
-  }
+  return attempt(() => readdirSync(join(projectRoot, dirname(root))).some((name) => name.startsWith(`${basename(root)}.`))) ?? false
 }

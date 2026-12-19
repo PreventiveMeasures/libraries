@@ -1,7 +1,7 @@
 // A project.pbxproj as Xcodeproj writes it: an ASCII property list, the objects by kind and id, with the
 // comments Xcode has beside an id.
 
-import { createHash } from 'node:crypto'
+import { hash } from 'node:crypto'
 
 const QUOTED = /^$|[^\w.$/]|^___/u
 const ESCAPES = { '\u0007': String.raw`\a`, '\b': String.raw`\b`, '\f': String.raw`\f`, '\n': String.raw`\n`, '\r': String.raw`\r`, '\t': String.raw`\t`, '\v': String.raw`\v`, '"': String.raw`\"`, '\\': '\\\\' }
@@ -47,7 +47,7 @@ function assignIds(objects) {
   for (const object of objects.keys()) {
     const key = keyOf(object)
     let id
-    for (let salt = 0; id === undefined || taken.has(id); salt++) id = createHash('md5').update(`${key}#${salt}`).digest('hex').toUpperCase()
+    for (let salt = 0; id === undefined || taken.has(id); salt++) id = hash('md5', `${key}#${salt}`).toUpperCase()
     taken.add(id)
     ids.set(object, id)
   }

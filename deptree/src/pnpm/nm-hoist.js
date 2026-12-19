@@ -28,49 +28,50 @@ function counter(limit, what, stats) {
   }
 }
 
-// hoistTo of one node: its hoisting, until no name has another ident to try.
-function hoistToNode(rootNodePath, parentShadowedNodes, options, flags, step) {
+// hoistTo of one node: its hoisting, until no name has another ident to try,
+// and whether it changed the graph.
+function hoistToNode(rootNodePath, options, step) {
   const rootNode = rootNodePath.at(-1)
   step(rootNodePath.length)
   const preferenceMap = buildPreferenceMap(rootNode, step)
   step(preferenceMap.size)
   const hoistIdentMap = getHoistIdentMap(rootNode, preferenceMap)
   const usedDependencies = rootNodePath.length === 1 ? new Map() : options.fastLookupPossible ? getZeroRoundUsedDependencies(rootNodePath, step) : getUsedDependencies(rootNodePath, step)
-  const hoistIdents = new Map([...hoistIdentMap].map(([name, idents]) => [name, idents[0]]))
-  const shadowedNodes = new Map()
+  let changed = false
   let wasStateChanged
   do {
-    const state = { rootNode, rootNodePath, usedDependencies, hoistIdents, parentShadowedNodes, shadowedNodes, options, step, seenNodes: new Set(), isGraphChanged: false, anotherRoundNeeded: false }
+    const state = { rootNode, rootNodePath, usedDependencies, hoistIdentMap, options, step, seenNodes: new Set(), isGraphChanged: false }
     hoistGraph(state)
-    if (state.isGraphChanged) flags.isGraphChanged = true
-    if (state.anotherRoundNeeded) flags.anotherRoundNeeded = true
+    changed ||= state.isGraphChanged
     wasStateChanged = false
     step(hoistIdentMap.size)
     for (const [name, idents] of hoistIdentMap) {
       if (idents.length > 1 && !rootNode.dependencies.has(name)) {
-        hoistIdents.delete(name)
         idents.shift()
-        hoistIdents.set(name, idents[0])
         wasStateChanged = true
       }
     }
   } while (wasStateChanged)
-  return shadowedNodes
+  return changed
 }
 
 // hoistTo: each node of the tree in turn becomes the root hoisted to, depth
-// first along every path that does not come back to a package on it. The
-// locators on the path are read by nothing else but the debug output.
+// first along every path that does not come back to a package on it, and
+// whether any changed the graph. The locators on the path are read by
+// nothing else but the debug output.
 function hoistTo(tree, options, step) {
-  const flags = { anotherRoundNeeded: false, isGraphChanged: false }
+  let changed = false
   const locators = new Set([tree.locator])
-  const enter = (path, parentShadowedNodes) => ({ path, shadowedNodes: hoistToNode(path, parentShadowedNodes, options, flags, step), items: regularDependencies(path.at(-1)) })
-  depthFirst(enter([tree], new Map()), (dependency, frame) => {
+  const enter = (path) => {
+    changed = hoistToNode(path, options, step) || changed
+    return { path, items: regularDependencies(path.at(-1)) }
+  }
+  depthFirst(enter([tree]), (dependency, frame) => {
     if (locators.has(dependency.locator)) return undefined
     locators.add(dependency.locator)
-    return enter([...frame.path, dependency], frame.shadowedNodes)
+    return enter([...frame.path, dependency])
   }, ({ path }) => locators.delete(path.at(-1).locator))
-  return flags
+  return changed
 }
 
 // The working copy of the tree: a node per package node of the tree, shared where the tree shares it, and
@@ -134,10 +135,12 @@ export function hoist(tree, { maxSteps = MAX_STEPS, maxNodes = MAX_NODES, stats,
   const step = counter(maxSteps, `takes more than ${maxSteps} steps`, stats)
   const treeCopy = cloneTree(tree, step)
   const options = { fastLookupPossible: true, pnpm12 }
+  // Another round follows any that changed the graph. Yarn's asks for one too where a package moves under a name
+  // that hoisting to the root above found shadowed, which it records for that, but such a move changes the graph
+  // as well, so the record is left out.
   let anotherRoundNeeded
   do {
-    const result = hoistTo(treeCopy, options, step)
-    anotherRoundNeeded = result.anotherRoundNeeded || result.isGraphChanged
+    anotherRoundNeeded = hoistTo(treeCopy, options, step)
     options.fastLookupPossible = false
   } while (anotherRoundNeeded)
   return shrinkTree(treeCopy, maxNodes, stats, pnpm12)

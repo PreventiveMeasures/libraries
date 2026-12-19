@@ -1,7 +1,7 @@
 // Each pod's podspec as the JSON CocoaPods keeps of it, Pods/Local Podspecs/<name>.podspec.json, held to the
 // lockfile's checksum.
 
-import { createHash } from 'node:crypto'
+import { hash } from 'node:crypto'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve, sep } from 'node:path'
 
@@ -10,8 +10,8 @@ import { dirGlob } from '../pathlist.js'
 import { jsonSpecJson, toMaps } from './json.js'
 import { podspecJson } from './read.js'
 
-const posixOf = (path) => path.split(sep).join('/')
-const sha1 = (bytes) => createHash('sha1').update(bytes).digest('hex')
+export const posixOf = (path) => path.split(sep).join('/')
+const sha1 = (bytes) => hash('sha1', bytes)
 
 // What a podspec read without Ruby may read of the disk: read.js's `files`.
 const FILES = {

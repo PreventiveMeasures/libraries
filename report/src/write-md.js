@@ -96,7 +96,7 @@ function headerList(doc, ctx, cases) {
 
 function documentEntries(groups, ctx) {
   const buckets = Map.groupBy(groups, (g) => displayedSeverity(g[0], ctx.severityMode) ?? 'informational')
-  const order = [...SEVERITIES, ...[...buckets.keys()].filter((s) => !SEVERITIES.includes(s))]
+  const order = new Set(SEVERITIES).union(buckets)
   const taken = new Set()
   const entries = []
   for (const severity of order) {

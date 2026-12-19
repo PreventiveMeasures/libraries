@@ -32,7 +32,7 @@ export function listPod(root, where) {
   } catch (error) {
     throw new PodError(`its directory ${quote(root)} cannot be read`, where, { cause: error })
   }
-  const list = { root, where, files: byUpcase(files), dirs: byUpcase(dirs), cache: new Map() }
+  const list = { where, files: byUpcase(files), dirs: byUpcase(dirs), cache: new Map() }
   list.lowerDirs = new Set(list.dirs.map((dir) => dir.toLowerCase()))
   return list
 }

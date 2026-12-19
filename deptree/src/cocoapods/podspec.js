@@ -2,7 +2,9 @@
 // naming a pod's files on a platform: the spec's, the platform's over it, and an inherited one's parent's
 // under both. What CocoaPods fails on, or one release reads otherwise than another, is refused.
 
+import { utf8toString } from '@exodus/bytes/utf8.js'
 import { DeptreeError, quote } from '../error.js'
+import { isMapping } from '../manifest.js'
 import { UNSAFE, isInside } from '../mount.js'
 import { CASE_UNSTABLE } from './unicode.js'
 
@@ -21,7 +23,6 @@ const LISTS = ['source_files', 'exclude_files', 'resources', 'preserve_paths', '
 // One path each, inherited: a subspec takes its parent's where it has none.
 const PATHS = ['prefix_header_file', 'module_map']
 
-export const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 // Given at all: a podspec leaves a value out as undefined, null or false.
 export const given = (value) => value !== undefined && value !== null && value !== false
 // Not what reads otherwise than written, nor what CocoaPods compares by a case releases map otherwise
@@ -30,11 +31,11 @@ const isText = (value) => typeof value === 'string' && value.isWellFormed() && !
 function readJson(bytes, where) {
   let json
   try {
-    json = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes))
+    json = JSON.parse(utf8toString(bytes))
   } catch {
     throw new DeptreeError('its podspec is not JSON, as trunk serves one', where)
   }
-  if (!isObject(json)) throw new DeptreeError('its podspec is not a JSON object', where)
+  if (!isMapping(json)) throw new DeptreeError('its podspec is not a JSON object', where)
   return json
 }
 
@@ -47,7 +48,7 @@ function specOf(hash, parent, at, where) {
     if (list === undefined || list === null) continue
     if (!Array.isArray(list)) throw new DeptreeError(`${at}${key} is not a list of specs`, where)
     list.forEach((child, index) => {
-      if (!isObject(child)) throw new DeptreeError(`${at}${key}[${index}] is not a spec`, where)
+      if (!isMapping(child)) throw new DeptreeError(`${at}${key}[${index}] is not a spec`, where)
       spec.children.push(specOf(child, spec, `${at}${key}[${index}].`, where))
     })
   }
@@ -74,7 +75,7 @@ export function specNamed(root, name) {
 // Specification#platform_hash: a name, names, or names to deployment targets; anything else, none
 function platformNames(spec, where) {
   const value = spec.attributes.platforms
-  const named = typeof value === 'string' ? [[value, null]] : Array.isArray(value) ? value.map((name) => [name, null]) : isObject(value) ? Object.entries(value) : []
+  const named = typeof value === 'string' ? [[value, null]] : Array.isArray(value) ? value.map((name) => [name, null]) : isMapping(value) ? Object.entries(value) : []
   return named.map(([name, target]) => {
     if (typeof name !== 'string' || PLATFORM_NAMES[name] === undefined) throw new DeptreeError(`${spec.at}platforms names ${typeof name === 'string' ? quote(name) : 'what is no name'}, not a platform CocoaPods takes alike in each release`, where)
     if (target !== null && !(typeof target === 'string' && DEPLOYMENT_TARGET.test(target))) throw new DeptreeError(`${spec.at}platforms.${name} is not a deployment target`, where)
@@ -95,7 +96,7 @@ export function platformsOf(spec, where) {
 function platformHash(spec, platform, where) {
   const value = spec.attributes[platform]
   if (!given(value)) return undefined
-  if (!isObject(value)) throw new DeptreeError(`${spec.at}${platform} is not a hash of values for the platform`, where)
+  if (!isMapping(value)) throw new DeptreeError(`${spec.at}${platform} is not a hash of values for the platform`, where)
   return value
 }
 
@@ -136,7 +137,7 @@ function pathOf(spec, key, platform, where) {
 // _prepare_on_demand_resources: patterns, or a hash of `paths` and a `category` name
 function onDemandPatterns(patterns, what, where) {
   if (typeof patterns === 'string' || Array.isArray(patterns)) return patternsOf(patterns, what, where)
-  if (!isObject(patterns)) throw new DeptreeError(`${what} is not file patterns, or a hash of them, which CocoaPods fails on`, where)
+  if (!isMapping(patterns)) throw new DeptreeError(`${what} is not file patterns, or a hash of them, which CocoaPods fails on`, where)
   if (Object.hasOwn(patterns, 'category') && typeof patterns.category !== 'string') throw new DeptreeError(`${what}.category is not a name, which CocoaPods fails on`, where)
   return patternsOf(patterns.paths, `${what}.paths`, where)
 }
@@ -148,7 +149,7 @@ function hashOf(spec, key, platform, where, prepare) {
   const whats = [`${spec.at}${key}`, `${spec.at}${platform}.${key}`]
   for (const [index, value] of rawValues(spec, key, platform, where).entries()) {
     if (value === undefined || value === null) continue
-    if (!isObject(value)) throw new DeptreeError(`${whats[index]} is not a hash, which CocoaPods fails on`, where)
+    if (!isMapping(value)) throw new DeptreeError(`${whats[index]} is not a hash, which CocoaPods fails on`, where)
     for (const [name, patterns] of Object.entries(value)) {
       const what = `${whats[index]}[${quote(name)}]`
       if (result.has(name) && prepare === onDemandPatterns) throw new DeptreeError(`${what} is given for the spec and for ${platform} too, which CocoaPods fails on`, where)
@@ -171,7 +172,7 @@ export function consumerOf(spec, platform, where) {
 // The license file, as RootAttributesAccessors#license reads it: of a hash alone, its `text` text
 export function licenseFileOf(root, where) {
   const license = root.attributes.license
-  if (!isObject(license)) return undefined
+  if (!isMapping(license)) return undefined
   if (given(license.text) && typeof license.text !== 'string') throw new DeptreeError('license.text is not text, which CocoaPods fails on', where)
   const file = license.file
   if (!given(file)) return undefined

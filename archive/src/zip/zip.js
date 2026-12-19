@@ -68,8 +68,8 @@ export async function zip(entries, { method = 'deflate', symlinksAbove } = {}) {
     centrals.push(record([[4, CENTRAL], [2, MADE_BY], ...common, [2, 0], [2, 0], [2, 0], [4, attributes], [4, offset]]), name, extra)
     offset += 30 + name.length + extra.length + stored.length
   }
-  const directory = concat(centrals)
-  if (offset + directory.length > MAX_SIZE) throw new ArchiveError('the archive would need zip64')
-  const end = record([[4, END], [2, 0], [2, 0], [2, count], [2, count], [4, directory.length], [4, offset], [2, 0]])
-  return concat([...locals, directory, end])
+  const directorySize = centrals.reduce((total, chunk) => total + chunk.length, 0)
+  if (offset + directorySize > MAX_SIZE) throw new ArchiveError('the archive would need zip64')
+  const end = record([[4, END], [2, 0], [2, 0], [2, count], [2, count], [4, directorySize], [4, offset], [2, 0]])
+  return concat([...locals, ...centrals, end])
 }

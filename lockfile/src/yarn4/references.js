@@ -106,10 +106,10 @@ function readNpm(range, where) {
 }
 
 // file: and exec: give the path as both source and selector, and a hash of what they found.
-function readLocal(type, range, where) {
+function readLocal(range, where) {
   const params = expectParams(range, ['hash', 'locator'], where)
   if (range.source !== range.selector) throw new LockfileError(`expected the path ${quote(range.selector)} before "#" too`, where)
-  return { type, path: checkPath(range.selector, where), hash: checkHash(params.hash, where), parent: readParent(params.locator, where) }
+  return { type: range.protocol.slice(0, -1), path: checkPath(range.selector, where), hash: checkHash(params.hash, where), parent: readParent(params.locator, where) }
 }
 
 // Which resolver yarn picks for a range, in its order: workspace:, which reads the rest as a directory,
@@ -135,7 +135,7 @@ function readSource(reference, where) {
       if (range.source !== null) throw new LockfileError(`${quote(reference)} has a "#", which a ${range.protocol} path does not`, where)
       return { type: range.protocol.slice(0, -1), path: checkPath(range.selector, where), parent: readParent(range.params.locator, where) }
     case 'file:': case 'exec:':
-      return readLocal(range.protocol.slice(0, -1), range, where)
+      return readLocal(range, where)
     default:
       throw new LockfileError(`${quote(reference)} is a reference of no protocol yarn 4 locks${range.protocol === 'jsr:' ? ', but for jsr:, which is not supported' : ''}`, where)
   }

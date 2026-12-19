@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { hash } from 'node:crypto'
 import { readdir } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -15,10 +15,13 @@ const DIR = 'cocoapods/podspecs'
 // Where a spec repo keeps a version's podspec: under a directory each for
 // the first three hex digits of the md5 of the name, as
 // Pod::Source::Metadata shards trunk, and CocoaPods/Specs with it.
-export function specPath(name, version) {
-  const shard = createHash('md5').update(name).digest('hex').slice(0, 3)
+function specPath(name, version) {
+  const shard = hash('md5', name).slice(0, 3)
   return ['Specs', ...shard, name, version, `${name}.podspec.json`]
 }
+
+// Trunk's CDN serves a podspec at the same path a spec repo keeps it under.
+export const podspecUrl = (name, version) => buildUrl(COCOAPODS_CDN, specPath(name, version).map(encodeSegment))
 
 // CocoaPods' spec repos, a directory each under $CP_REPOS_DIR, else $CP_HOME_DIR/repos, else ~/.cocoapods/repos:
 // `trunk` with podspecs as the CDN served them, `master` a clone of CocoaPods/Specs, others a team's own.
@@ -70,7 +73,7 @@ export async function getPodspec(name, version, checksum) {
   assertPod('getPodspec', name, version)
   assertSha1('getPodspec', 'checksum', checksum)
   const what = `${name}@${version}`
-  const locate = () => buildUrl(COCOAPODS_CDN, specPath(name, version).map(encodeSegment))
+  const locate = () => podspecUrl(name, version)
   return await verifiedDownload({
     method: 'getPodspec', dir: DIR, what, entry: `${what}-${checksum}`, ext: 'podspec.json', algorithm: 'sha1', expected: checksum,
     local: await localPaths(name, version), locate, options: { redirect: 'follow' },

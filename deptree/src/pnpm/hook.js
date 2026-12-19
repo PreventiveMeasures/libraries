@@ -4,7 +4,7 @@
 import { intersects, satisfies, validRange } from '@preventive/upstream/semver.js'
 import { relative } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
-import { checkNesting } from '../manifest.js'
+import { checkNesting, isMapping } from '../manifest.js'
 import { createMatcher } from '../matcher.js'
 import { extend, extensionsOf, inRange } from './extensions.js'
 
@@ -57,7 +57,7 @@ function checkFields(manifest, where) {
   for (const kind of [...KINDS, 'peerDependencies']) {
     const deps = manifest[kind]
     if (deps === undefined) continue
-    if (deps === null || typeof deps !== 'object' || Array.isArray(deps) || Object.values(deps).some((spec) => typeof spec !== 'string')) {
+    if (!isMapping(deps) || Object.values(deps).some((spec) => typeof spec !== 'string')) {
       throw new DeptreeError('expected a mapping of names to specifiers', `${where}.${kind}`)
     }
   }

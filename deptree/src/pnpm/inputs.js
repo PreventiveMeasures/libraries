@@ -3,7 +3,7 @@ import { parseYaml } from '@preventive/lockfile/yaml.js'
 import { valid } from '@preventive/upstream/semver.js'
 import { normalize } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
-import { readManifest } from '../manifest.js'
+import { isMapping, readManifest } from '../manifest.js'
 import { checkHostKeys, checkLeftOut, checkProject, checkTexts, nodeGiven, readText, typeOf } from '../project.js'
 import { pinnedPnpm, readManifests } from './projects.js'
 import { readers } from './readers.js'
@@ -61,14 +61,6 @@ function named(file, error) {
   return error instanceof LockfileError || error instanceof YamlError ? new DeptreeError(error.message, file, { cause: error }) : error
 }
 
-function readNamed(file, read, text) {
-  try {
-    return read(text)
-  } catch (error) {
-    throw named(file, error)
-  }
-}
-
 export async function readLockfile(text) {
   const read = await parsePnpmLockfile(text).catch((error) => {
     throw named('pnpm-lock.yaml', error)
@@ -78,7 +70,14 @@ export async function readLockfile(text) {
 }
 
 // One of comments alone, or empty, sets nothing, as pnpm reads it.
-const readWorkspace = (text) => (text === undefined || /^(?:[\t ]*(?:#.*)?(?:\r?\n|$))*$/u.test(text) ? undefined : readNamed('pnpm-workspace.yaml', parseYaml, text))
+function readWorkspace(text) {
+  if (text === undefined || /^(?:[\t ]*(?:#.*)?(?:\r?\n|$))*$/u.test(text)) return undefined
+  try {
+    return parseYaml(text)
+  } catch (error) {
+    throw named('pnpm-workspace.yaml', error)
+  }
+}
 
 // A root package.json that is a link is refused unread, as findProjects does.
 const ROOT = 'manifests["."]'
@@ -99,7 +98,7 @@ function workspaceOf(workspace, text, major, root) {
 
 // Read before the rest of pnpm-workspace.yaml, to find the projects by.
 function packagesOf(workspace) {
-  if (workspace !== undefined && (workspace === null || typeof workspace !== 'object' || Array.isArray(workspace))) throw new DeptreeError('expected a mapping', 'pnpm-workspace.yaml')
+  if (workspace !== undefined && !isMapping(workspace)) throw new DeptreeError('expected a mapping', 'pnpm-workspace.yaml')
   return workspace?.packages === undefined ? undefined : readers.globs(workspace.packages, 'pnpm-workspace.yaml: packages')
 }
 

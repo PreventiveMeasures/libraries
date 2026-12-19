@@ -11,8 +11,8 @@ function requireSupported(ok, detail) { if (!ok) throw new Error(`Markdown (gene
 function links(text) {
   return [...new Set(text.split('\n').map((line) => line.trim()).filter(Boolean))].map((raw) => {
     requireSupported(/^https?:\/\/[^\s()[\]{}"'<>`\\]+$/iu.test(raw) && !/[.,;!?]$/u.test(raw), 'link syntax; use bare URLs on separate lines')
-    let url
-    try { url = new URL(raw) } catch { requireSupported(false, 'URL') }
+    const url = URL.parse(raw)
+    requireSupported(url, 'URL')
     const [owner, name, kind, ref, ...path] = url.pathname.slice(1).split('/')
     requireSupported(['github.com', 'www.github.com'].includes(url.hostname) && !url.username && !url.password && !url.port
       && [owner, name].every((part) => part && /^[\w-][\w.-]*$/u.test(part)), 'repository URL')

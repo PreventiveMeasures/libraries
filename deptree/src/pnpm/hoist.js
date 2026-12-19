@@ -5,6 +5,7 @@
 import { compareNames } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { createMatcher } from '../matcher.js'
+import { depthFirst } from './nm-hoist.js'
 
 // pnpm's graphWalker on a stack: a level's nodes are listed, and all their children stepped to, before the
 // first child's are, so a node's depth is not always its least
@@ -21,16 +22,10 @@ function walk(nodes, starts) {
     return found
   }
   const walked = []
-  const level = (depth, found) => {
+  depthFirst({ depth: 0, items: [step(starts)].values() }, (found, { depth }) => {
     for (const node of found) walked.push({ node, depth })
-    return { depth: depth + 1, next: found.map((node) => step(node.children.values())), i: 0 }
-  }
-  const stack = [level(0, step(starts))]
-  while (stack.length > 0) {
-    const top = stack.at(-1)
-    if (top.i === top.next.length) stack.pop()
-    else stack.push(level(top.depth, top.next[top.i++]))
-  }
+    return { depth: depth + 1, items: found.map((node) => step(node.children.values())).values() }
+  })
   return walked
 }
 

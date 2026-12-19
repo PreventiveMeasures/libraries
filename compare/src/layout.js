@@ -26,8 +26,8 @@ function rootPaths(base, other, root) {
   return { paths, paired, moved }
 }
 
-export function detectRoot(basePaths, otherPaths) {
-  const base = new Set(basePaths), other = new Set(otherPaths)
+// The layout through the likeliest root, or through none where no root wins: detectRoot keeps its root alone.
+function bestLayout(base, other) {
   const likeliest = (within, from) => {
     const counts = new Map()
     for (const path of within) {
@@ -43,19 +43,23 @@ export function detectRoot(basePaths, otherPaths) {
     }
     return tied ? null : best
   }
-  const same = rootPaths(base, other, null).paired
+  const same = { root: null, ...rootPaths(base, other, null) }
   const found = [[{ base: '', other: likeliest(other, base) }, base], [{ base: likeliest(base, other), other: '' }, other]]
     .filter(([root]) => root.base !== null && root.other !== null)
     .map(([root, side]) => ({ root, side, ...rootPaths(base, other, root) }))
-    .filter(({ side, paired, moved }) => paired > same && moved * 2 >= side.size)
-  if (found.length === 2 && found[0].paired === found[1].paired) return null
-  return found.toSorted((a, b) => b.paired - a.paired)[0]?.root ?? null
+    .filter(({ side, paired, moved }) => paired > same.paired && moved * 2 >= side.size)
+  if (found.length === 2 && found[0].paired === found[1].paired) return same
+  return found.toSorted((a, b) => b.paired - a.paired)[0] ?? same
+}
+
+export function detectRoot(basePaths, otherPaths) {
+  return bestLayout(new Set(basePaths), new Set(otherPaths)).root
 }
 
 export function treeLayout(basePaths, otherPaths) {
-  const base = [...basePaths], other = new Set(otherPaths)
-  const root = detectRoot(base, other)
-  return { root, paths: rootPaths(base, other, root).paths }
+  // The spread refuses a basePaths that is not iterable, which new Set alone takes for empty when null.
+  const { root, paths } = bestLayout(new Set([...basePaths]), new Set(otherPaths))
+  return { root, paths }
 }
 
 export function layoutPackageDirs(baseDirs, otherDirs, layout) {

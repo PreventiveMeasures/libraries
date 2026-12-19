@@ -3,7 +3,8 @@
 import { isPodArchiveUrl } from '@preventive/upstream/cocoapods.js'
 import { DeptreeError, quote } from '../error.js'
 import { githubRepoOf } from '../github.js'
-import { given, isObject } from './podspec.js'
+import { isMapping } from '../manifest.js'
+import { given } from './podspec.js'
 
 // cocoapods-downloader's strategies; a source names one of them alone.
 const STRATEGIES = ['git', 'hg', 'http', 'scp', 'svn']
@@ -30,7 +31,7 @@ export class SourceRefusal extends DeptreeError {}
 export function sourceOf(podspec, where, prepares = false) {
   if (given(podspec.attributes.prepare_command) && !prepares) throw new SourceRefusal('a prepare_command, a script CocoaPods runs in the download, is not supported', where)
   const source = podspec.attributes.source
-  if (!isObject(source)) throw new SourceRefusal('its podspec has no source to download it from', where)
+  if (!isMapping(source)) throw new SourceRefusal('its podspec has no source to download it from', where)
   const strategies = STRATEGIES.filter((strategy) => Object.hasOwn(source, strategy))
   if (strategies.length !== 1) throw new SourceRefusal('its podspec\'s source names no one way to download it, which CocoaPods fails on', where)
   if (strategies[0] === 'http') return httpSourceOf(source, where)

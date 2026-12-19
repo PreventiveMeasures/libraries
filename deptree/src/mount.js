@@ -41,6 +41,8 @@ export const isInside = (path) => path !== '' && path.split('/').every((segment)
 // Both paths from one directory in normal form, `.` being that one.
 export const within = (parent, child) => child === parent || (parent === '.' ? child !== '..' && !child.startsWith('../') : child.startsWith(`${parent}/`))
 
+export const parentsOf = (path) => path.split('/').slice(0, -1).map((_, index, names) => names.slice(0, index + 1).join('/'))
+
 // What the lockfile reader refuses in a path: a backslash, a separator on
 // Windows, and what reads otherwise than it is written (a control character,
 // a line or paragraph separator, a bidirectional control).
@@ -65,7 +67,6 @@ export function makeDirs(vfs, path, real = new Set()) {
     }
     real.add(at)
   }
-  return `/${path}`
 }
 
 export function checkWrite(vfs, root, path, real) {

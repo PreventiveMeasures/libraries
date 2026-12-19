@@ -105,7 +105,7 @@ export async function fetchYarnPackage({ name, version, integrity, sha1: pinned 
   }
   const manifest = readManifest(text, `${where}: package.json`)
   if (manifest.name !== name || manifest.version !== version) throw new DeptreeError(`package.json is for ${quote(`${manifest.name}@${manifest.version}`)}`, where)
-  return { ...withBins({ files, dirs }, manifest, where), sha1, integrity: fetched.integrity, about: fetched.about }
+  return { ...withBins({ files, dirs }, fixLists(manifest), where), sha1, integrity: fetched.integrity, about: fetched.about }
 }
 
 // Read from the project as yarn reads it at every install, modes as they are; its package.json is held to
@@ -142,7 +142,7 @@ export function readYarnDirectory(project, { name, version, entry, dir }, where)
     const locked = Object.values(entry[kind] ?? {}).sort()
     if (listed.join('\n') !== locked.join('\n')) throw new DeptreeError(`package.json's ${kind} are not the lockfile's, ${why}`, where)
   }
-  return withBins(withDirs(files, where, dirs), manifest, where)
+  return withBins(withDirs(files, where, dirs), fixed, where)
 }
 
 // As yarn's fetcher leaves a package in its cache (base-fetcher.js): each

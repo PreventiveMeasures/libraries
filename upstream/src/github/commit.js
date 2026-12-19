@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
-import { createHash } from 'node:crypto'
+import { hash } from 'node:crypto'
 import { inflateSync } from 'node:zlib'
 
 import { assertArgs, assertRepo, assertion, isSha1, printable, show } from '../args.js'
 import { GITHUB_WEB, buildUrl, request } from '../http.js'
+import { objectId } from '../tree.js'
 
 // A commit object is a few KiB; one past this is refused rather than read.
 const MAX_OBJECT = 1024 * 1024
@@ -67,7 +68,7 @@ function packOf(bytes, method) {
 function commitIn(pack, sha, method) {
   assert.ok(pack.length >= 32 && pack.toString('latin1', 0, 4) === 'PACK' && [2, 3].includes(pack.readUInt32BE(4)), `${method}: GitHub's packfile is no packfile`)
   const end = pack.length - 20
-  assert.ok(createHash('sha1').update(pack.subarray(0, end)).digest().equals(pack.subarray(end)), `${method}: GitHub's packfile does not match its trailer`)
+  assert.ok(hash('sha1', pack.subarray(0, end), 'buffer').equals(pack.subarray(end)), `${method}: GitHub's packfile does not match its trailer`)
   let at = 12
   for (let count = pack.readUInt32BE(8); count > 0; count--) {
     let byte = pack[at++]
@@ -92,7 +93,7 @@ function commitIn(pack, sha, method) {
     }
     at += object.engine.bytesWritten
     if (type !== 1 || object.buffer.length !== size) continue
-    const id = createHash('sha1').update(`commit ${size}\0`).update(object.buffer).digest('hex')
+    const id = objectId('commit', object.buffer).toString('hex')
     if (id === sha) return object.buffer
   }
   assert.fail(`${method}: GitHub's packfile holds no commit ${sha}`)

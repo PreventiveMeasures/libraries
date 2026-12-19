@@ -26,8 +26,7 @@ function c99ext(name, where) {
 
 function specOf(hash, parent, where) {
   if (!isObject(hash) || typeof hash.name !== 'string' || hash.name === '' || hash.name.includes('/')) throw new PodError('its podspec has a spec with no name', where)
-  const spec = { name: parent === undefined ? hash.name : `${parent.name}/${hash.name}`, attributes: hash, parent, subspecs: [], root: parent?.root }
-  spec.root ??= spec
+  const spec = { name: parent === undefined ? hash.name : `${parent.name}/${hash.name}`, attributes: hash, parent, subspecs: [] }
   for (const key of ['subspecs', 'testspecs', 'appspecs']) {
     const list = hash[key] ?? []
     if (!Array.isArray(list)) throw new PodError(`its podspec's ${key} is not a list`, where)

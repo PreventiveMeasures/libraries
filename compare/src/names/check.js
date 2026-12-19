@@ -18,7 +18,7 @@ export function checkAnalysis(text, { scopes, variables, occurrences, globals })
   for (const at of scopes) for (const [name, variable] of at.names) holds(known.has(variable) && variable.name === name, `a scope's ${name} no variable of its name`)
 }
 
-export function checkPairing(a, b, { map, support, weak }) {
+export function checkPairing(b, { map, support, weak }) {
   const news = new Set(b.variables), taken = new Set()
   for (const [variable, to] of map) {
     holds(variable.aside && to.aside && news.has(to), `${variable.name} paired with ${to.name}, the two not both renamable`)

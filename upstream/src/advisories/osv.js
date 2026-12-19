@@ -10,7 +10,7 @@ import { assertPypiName, assertPypiVersion, compareVersions as comparePypiVersio
 import { compareVersions as compareGemVersions, isVersion as isGemVersion, readRange as readGemRange } from '../rubygems/version.js'
 import { compareVersions as compareSemver, isExactVersion } from '../semver.js'
 import { advisoryUrl, coveredBy, detailsOf, inRange, isCve, isId, isText, metrics, order } from './common.js'
-import { bySemver, withRepositories } from './github.js'
+import { bySemver } from './github.js'
 import { boundGemRange, boundPypiRange } from './patched.js'
 import { packagistRows } from './packagist.js'
 import { composerRepos, crateRepos, gemRepos, pypiRepos } from './repos.js'
@@ -39,7 +39,7 @@ export const CARGO = {
   lookUp: crateRepos,
   assertName: assertCrateName,
   assertVersion: assertCrateVersion,
-  advisories: (asked, options) => osvAdvisories(CARGO, asked, options),
+  advisories: (asked, options) => osvRows(CARGO, asked, options),
 }
 // OSV, and Packagist's own, which has the FriendsOfPHP advisories OSV lacks.
 export const COMPOSER = {
@@ -55,7 +55,7 @@ export const COMPOSER = {
   }),
   advisories: async (asked, options) => {
     const [osv, packagist] = await Promise.all([osvRows(COMPOSER, asked, options), packagistRows(asked)])
-    return await withRepositories([...osv, ...sameIds(packagist, osv)], asked, options, COMPOSER)
+    return [...osv, ...sameIds(packagist, osv)]
   },
 }
 
@@ -72,7 +72,7 @@ export const GEM = {
   versionsIn: coveredBy(readGemRange),
   advisories: async (asked, options) => {
     const [osv, rubysec] = await Promise.all([osvRows(GEM, asked, options), options.github ? rubysecRows(options.github, asked, options) : []])
-    return await withRepositories([...osv, ...sameIds(rubysec, osv)], asked, options, GEM)
+    return [...osv, ...sameIds(rubysec, osv)]
   },
 }
 
@@ -125,7 +125,7 @@ export const SWIFT = {
     const osvName = (name) => spelling.get(name.toLowerCase()) ?? name
     const askedAs = new Map([...asked.keys()].map((name) => [osvName(name), name]))
     const rows = await osvRows(SWIFT, new Map([...asked].map(([name, versions]) => [osvName(name), versions])), options)
-    return await withRepositories(rows.map((row) => ({ ...row, name: askedAs.get(row.name) })), asked, options, SWIFT)
+    return rows.map((row) => ({ ...row, name: askedAs.get(row.name) }))
   },
 }
 
@@ -142,7 +142,7 @@ export const PYPI = {
   compare: (a, b) => comparePypiVersions(a, b) || order(a, b),
   bound: boundPypiRange,
   versionsIn: coveredBy(readPypiRange),
-  advisories: (asked, options) => osvAdvisories(PYPI, asked, options),
+  advisories: (asked, options) => osvRows(PYPI, asked, options),
 }
 
 // The ids OSV answers each query with, a thousand queries a request.
@@ -336,8 +336,4 @@ export async function osvRows({ osv }, asked, { details, cache, githubAliases = 
   }
   rows.sort((a, b) => order(a.name, b.name) || order(a.id, b.id))
   return rows
-}
-
-async function osvAdvisories(ecosystem, asked, options) {
-  return await withRepositories(await osvRows(ecosystem, asked, options), asked, options, ecosystem)
 }

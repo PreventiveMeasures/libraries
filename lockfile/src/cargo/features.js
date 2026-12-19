@@ -117,7 +117,6 @@ class FeatureResolver {
     this.decoupleHost = graph.resolver >= 2
     this.decoupleDev = graph.resolver >= 2 && !this.dev
     this.ignoreInactive = graph.resolver >= 2 && !all
-    this.trackForHost = this.decoupleHost || this.ignoreInactive
     this.platforms = new Map()
     this.depsOf = new Map()
     this.activated = new Map()
@@ -144,7 +143,7 @@ class FeatureResolver {
     if (!this.depsOf.has(id)) {
       this.depsOf.set(id, this.graph.packages[key].dependencies
         .filter((dep) => this.targeted.has(dep) && !(dep.kind === 'dev' && this.decoupleDev) && (dep.target === undefined || !this.ignoreInactive || this.activeFor(dep, fk)))
-        .map((dep) => ({ dep, depFk: this.trackForHost && this.forHost(dep) ? 'host' : fk })))
+        .map((dep) => ({ dep, depFk: this.decoupleHost && this.forHost(dep) ? 'host' : fk })))
     }
     return this.depsOf.get(id)
   }
@@ -221,14 +220,14 @@ class FeatureResolver {
   }
 
   resolveRoot(key, values) {
-    for (const fk of this.trackForHost && this.graph.packages[key].manifest.procMacroTarget ? ['normal', 'host'] : ['normal']) {
+    for (const fk of this.decoupleHost && this.graph.packages[key].manifest.procMacroTarget ? ['normal', 'host'] : ['normal']) {
       for (const value of values) this.activateValue(key, fk, value)
       this.activatePkg(key, fk, [], 'roots')
     }
   }
 
   // As cargo's unit graph: dev-dependencies only from a start's own targets.
-  reach(starts, follow) {
+  reach(starts, check = () => {}) {
     const reached = new Map()
     const visit = (key, fk) => {
       if (!reached.has(`${fk} ${key}`)) reached.set(`${fk} ${key}`, [key, fk])
@@ -241,7 +240,8 @@ class FeatureResolver {
         if (!this.targeted.has(dep) || (dep.optional && !on?.has(dep.name))) continue
         if (dep.kind === 'dev' && !(this.dev && own.has(`${fk} ${key}`))) continue
         if (dep.target !== undefined && this.host !== undefined && !this.activeFor(dep, fk)) continue
-        if (follow(key, dep)) visit(dep.resolved, fk === 'host' || this.forHost(dep) ? 'host' : 'normal')
+        check(key, dep)
+        visit(dep.resolved, fk === 'host' || this.forHost(dep) ? 'host' : 'normal')
       }
     }
     return reached
@@ -251,7 +251,7 @@ class FeatureResolver {
   result(built) {
     const libraries = built.map((key) => [key, this.graph.packages[key].manifest.procMacro ? 'host' : 'normal'])
     this.reach(libraries, (key, dep) => this.checkNamed(key, dep))
-    const reached = this.reach(built.flatMap((key) => this.builtKinds(key).map((fk) => [key, fk])), () => true)
+    const reached = this.reach(built.flatMap((key) => this.builtKinds(key).map((fk) => [key, fk])))
     const result = Object.create(null)
     for (const key of Object.keys(this.graph.packages)) {
       const [normal, host] = ['normal', 'host'].map((fk) => (reached.has(`${fk} ${key}`) ? [...this.enabled(key, fk)].sort() : undefined))
@@ -265,7 +265,6 @@ class FeatureResolver {
     const named = (item) => item.name.replaceAll('-', '_')
     const other = this.graph.packages[key].dependencies.find((item) => this.targeted.has(item) && item.resolved === dep.resolved && named(item) !== named(dep))
     if (other !== undefined) throw new LockfileError(`depends on ${quote(dep.resolved)} as both ${quote(dep.name)} and ${quote(other.name)}, which cargo refuses to build`, key)
-    return true
   }
 }
 

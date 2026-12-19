@@ -260,7 +260,6 @@ function levelOne(parts) {
 // A rule as ignore-walk reads one, or as npm-packlist makes one, by the
 // minimatch pnpm bundles: `5.1.6`, `5.1.9` or `10.2`.
 function compile(pattern, minimatch, where) {
-  if (pattern.startsWith('#')) return { negate: false, globParts: [], test: () => false }
   checkLength(pattern, where)
   const bangs = pattern.match(/^!*/u)[0].length
   const body = pattern.slice(bangs)

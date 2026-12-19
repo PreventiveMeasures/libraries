@@ -18,13 +18,14 @@ export function readPlatform(value, where) {
 
 export const undecided = (platform) => platform.name === undefined || platform.decides !== undefined
 
+export const checkPlatform = (text, where) => parsePlatform(text) ?? raise(`${quote(text)} is neither a target's name nor a cfg(\u2026) cargo reads`, where)
+
 export function matchCargoPlatform(platform) {
   const read = readPlatform(platform, 'platform')
   const parsed = new Map()
   return (target) => {
     if (typeof target !== 'string') throw new TypeError('expected a platform as a [target] table names it')
-    if (!parsed.has(target)) parsed.set(target, parsePlatform(target))
-    const spec = parsed.get(target) ?? raise(`${quote(target)} is neither a target's name nor a cfg(\u2026) cargo reads`)
-    return platformMatches(spec, read)
+    if (!parsed.has(target)) parsed.set(target, checkPlatform(target))
+    return platformMatches(parsed.get(target), read)
   }
 }

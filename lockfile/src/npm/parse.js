@@ -16,12 +16,12 @@ const FIELDS = ['name', 'version', 'lockfileVersion', 'requires', 'packages', ..
 
 function readOptions(options) {
   const { semver, legacyPeerDeps = false, npm } = checkOptions(options, OPTIONS)
-  const checkVersions = checkSemver(options, SEMVER)
+  const checked = checkSemver(options, SEMVER) ? semver : undefined
   if (typeof legacyPeerDeps !== 'boolean') throw new TypeError('legacyPeerDeps: expected a boolean')
   if (npm !== undefined && !(/^\d+\.\d+\.\d+$/u.test(npm) && Number(npm.split('.')[0]) >= 9)) throw new TypeError('npm: expected a version of npm 9 or later, such as 11.12.1')
   if (npm === '11.6.1' || npm === '11.6.2') throw new TypeError(`npm: ${npm} works the flags out in a way not read here`)
-  const { rules, forwards } = readOverrides(options.overrides, checkVersions ? semver : undefined, npm)
-  return { semver: checkVersions ? semver : undefined, legacyPeerDeps, npm, rules, forwards }
+  const { rules, forwards } = readOverrides(options.overrides, checked, npm)
+  return { semver: checked, legacyPeerDeps, npm, rules, forwards }
 }
 
 const FIELDS_V1 = ['name', 'version', 'lockfileVersion', 'requires', 'dependencies']

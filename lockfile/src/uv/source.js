@@ -4,7 +4,7 @@
 import { LockfileError, at, quote } from '../error.js'
 import { checkRepo, checkWithin, isCommit } from '../names.js'
 import { checkPath, checkSubdirectory } from '../python/files.js'
-import { optional } from '../shape.js'
+import { optional, repeated } from '../shape.js'
 import { oneOf, string, table } from '../toml/shape.js'
 import { checkUrl } from './shape.js'
 
@@ -24,7 +24,7 @@ export function readGit(value, where) {
   const pairs = [...url.searchParams]
   const unknown = pairs.find(([key]) => !QUERY.has(key))
   if (unknown !== undefined) throw notGit(value, `uv does not read ${quote(unknown[0])}`, where)
-  if (new Set(pairs.map(([key]) => key)).size !== pairs.length) throw notGit(value, 'a key twice in the query', where)
+  if (repeated(pairs, ([key]) => key) !== undefined) throw notGit(value, 'a key twice in the query', where)
   const named = pairs.filter(([key]) => REFERENCES.has(key))
   if (named.length > 1) throw notGit(value, 'more than one of branch=, tag= and rev=', where)
   const query = Object.fromEntries(pairs)

@@ -2,12 +2,13 @@
 // for 11, pnpm 12's own port, of whose glob syntax only `*`, `?` and `**`, read alike, are followed. Refused:
 // a link the walk meets, which they treat differently, and a mode no checkout has under umask 022 or 002.
 
-import { utf8toString } from '@exodus/bytes/utf8.js'
+import { utf8fromStringLoose, utf8toString } from '@exodus/bytes/utf8.js'
 import { compareVersions, valid } from '@preventive/upstream/semver.js'
 import { normalize } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
+import { isMapping } from '../manifest.js'
 import { readBytes } from '../project.js'
-import { bytesOf, gitignoreGlob, matched, matchedOrParents } from './gitignore.js'
+import { gitignoreGlob, matched, matchedOrParents } from './gitignore.js'
 import { pack10, pack11 } from './npm-packlist.js'
 
 const MODES = new Set([0o644, 0o664, 0o755, 0o775])
@@ -78,7 +79,7 @@ const fieldPath = (path) => path.replace(/^(?:\.\/)+/u, '').replace(/^\/+/u, '')
 // this many bytes of them.
 const MAX_GLOBS_12 = 16 * 1024
 const checkGlobs12 = (lines, what, where) => {
-  if (lines.reduce((sum, line) => sum + bytesOf(line).length + 1, 0) > MAX_GLOBS_12) throw new DeptreeError(`${what} of more than ${MAX_GLOBS_12 / 1024} KiB, all of which pnpm 12 may drop as too large a regexp, is not supported`, where)
+  if (lines.reduce((sum, line) => sum + utf8fromStringLoose(line).length + 1, 0) > MAX_GLOBS_12) throw new DeptreeError(`${what} of more than ${MAX_GLOBS_12 / 1024} KiB, all of which pnpm 12 may drop as too large a regexp, is not supported`, where)
 }
 
 // pnpm 12's `files` allowlist: its matcher, or undefined where no entry is
@@ -138,7 +139,7 @@ function walk12(view, { globs }, where) {
 function pack12(view, manifest, where) {
   const files = Array.isArray(manifest.files) ? filesOf12(view, manifest.files, where) : {}
   const main = typeof manifest.main === 'string' ? [manifest.main] : []
-  const bins = typeof manifest.bin === 'string' ? [manifest.bin] : manifest.bin !== null && typeof manifest.bin === 'object' && !Array.isArray(manifest.bin) ? Object.values(manifest.bin).filter((bin) => typeof bin === 'string') : []
+  const bins = typeof manifest.bin === 'string' ? [manifest.bin] : isMapping(manifest.bin) ? Object.values(manifest.bin).filter((bin) => typeof bin === 'string') : []
   const fields = [...main, ...bins].map(fieldPath)
   const kept = new Set(walk12(view, files, where).filter((rel) => !alwaysExcluded(rel) && !rel.startsWith('node_modules/')
     && (files.globs === undefined || includedBy12(files.globs, rel, files.named) || (!rel.includes('/') && alwaysIncluded(rel)) || fields.includes(rel))))

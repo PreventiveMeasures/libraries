@@ -1,7 +1,7 @@
 // install_modules_dependencies of scripts/react_native_pods.rb and the helpers it is made of: what React Native
 // does to a module's specification, each a port of a family's Ruby (rn.js).
 
-import { addDependency, setAttribute } from './json.js'
+import { setAttribute } from './json.js'
 
 // Helpers::Constants.
 export const FOLLY_VERSION = '2024.11.18.00'
@@ -71,8 +71,7 @@ function inherit(config, field, flag, refuse) {
 }
 
 // NewArchitectureHelper.install_modules_dependencies of 78.
-export function install78(spec, { env, refuse }) {
-  const depend = (...args) => addDependency(spec, args, undefined, refuse)
+export function install78(spec, depend, { env, refuse }) {
   const newArch = [null, '1'].includes(env('RCT_NEW_ARCH_ENABLED'))
   const flags = ` ${newArch ? '-DRCT_NEW_ARCH_ENABLED=1 ' : ''}${FOLLY_FLAGS_78}`
   const config = configOf(spec, refuse)
@@ -132,9 +131,8 @@ export function prebuiltCore(family, spec, depend, refuse) {
 }
 
 // NewArchitectureHelper.install_modules_dependencies of 83 on, of the new architecture alone.
-export const installLater = (family) => (spec, state) => {
+export const installLater = (family) => (spec, depend, state) => {
   const { env, prebuilt, refuse } = state
-  const depend = (...args) => addDependency(spec, args, undefined, refuse)
   const flags = ' -DRCT_NEW_ARCH_ENABLED=1 '
   const config = configOf(spec, refuse)
   const paths = ['"$(PODS_ROOT)/Headers/Private/Yoga"']

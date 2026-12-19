@@ -104,7 +104,8 @@ function check(ok, message) {
 function stringArray(value, field) {
   if (value === undefined) return []
   check(Array.isArray(value), `${field} is not an array`)
-  for (const item of value) check(typeof item === 'string' || item === null, `${field} holds ${JSON.stringify(item)}`)
+  // The message is built for a bad item alone, as sourcesContent is most of a map and serializing it would copy it all.
+  for (const item of value) if (typeof item !== 'string' && item !== null) throw new SourceMapError(`${field} holds ${JSON.stringify(item)}`)
   return value
 }
 

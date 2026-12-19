@@ -111,7 +111,8 @@ export function encodeHeader(f) {
   return block
 }
 
-const isOctal = (block, offset, size) => /^ *[0-7]+ *$/u.test(ascii(field(block, offset, size)))
+// Only for a field readNumber has taken, so one in base 256 or else spaces around octal digits, if any
+const isOctal = (block, offset, size) => block[offset] !== 0x80 && block[offset] !== 0xff && field(block, offset, size).some((byte) => byte !== 0x20)
 
 // Strings come back as bytes: GNU cuts a long name at 100 bytes, not always on a whole character
 export function decodeHeader(block, at) {

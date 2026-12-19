@@ -67,8 +67,7 @@ function podTarget(pod, platformName, options) {
 }
 
 // Each target's dependencies, direct and all of them, the nearest first.
-function wire(podTargets) {
-  const byName = new Map(podTargets.map((target) => [target.name, target]))
+function wire(podTargets, byName) {
   for (const target of podTargets) {
     target.dependencies = target.dependencyNames.map((name) => byName.get(name) ?? fail(`depends on ${quote(name)}, which the lockfile does not install`, target.where))
   }
@@ -109,8 +108,8 @@ export function analyze(pods, user, config) {
     modularHeaders: config.pods[pod.name]?.modularHeaders ?? config.modularHeaders,
     inhibitWarnings: config.pods[pod.name]?.inhibitWarnings ?? config.inhibitWarnings,
   })).sort((a, b) => byBytes(a.name, b.name))
-  wire(podTargets)
   const byName = new Map(podTargets.map((target) => [target.name, target]))
+  wire(podTargets, byName)
   const aggregates = integrated.map((userTarget) => {
     const where = `targets[${quote(userTarget.name)}]`
     const names = config.targets[userTarget.name]?.pods

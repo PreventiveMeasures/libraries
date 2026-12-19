@@ -60,7 +60,7 @@ function readCase(body, sectionRe, entryTitle, tier) {
   const f = { file: 'unknown', line: '?' }
   let analyzer = null
   for (const [label, value] of facts) {
-    if (label.trim().toLowerCase() === 'analyzer') analyzer = readAnalyzer(value)
+    if (label.toLowerCase() === 'analyzer') analyzer = readAnalyzer(value)
     else applyFact(f, label, value)
   }
   if (!f.severity) f.severity = tier || 'medium'

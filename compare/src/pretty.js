@@ -63,7 +63,6 @@ function templateString(node) {
 }
 // What a tagged template's text, which its tag reads as written, or a statement, which as a string may be a
 // directive (`"use strict"`), is held as: no template there is read as a string.
-const HOLDERS = new Set(['TaggedTemplateExpression', 'ExpressionStatement'])
 const holds = (node, key) => (node.type === 'TaggedTemplateExpression' && key === 'quasi') || (node.type === 'ExpressionStatement' && key === 'expression')
 function literal(node, reads, held) {
   const raw = reads.booleans ? booleanRaw(node) : null
@@ -88,8 +87,8 @@ function longhand(text, node) {
 
 // Braces put around a statement an `if` holds bare where oxfmt broke it over lines (brokenBare), to print again;
 // null where none is.
-function rebraced(code, extension) {
-  const result = SCRIPTS.has(extension) && /\bif\b/u.test(code) ? parsed(code, extension) : null
+function rebraced(code, extension, parse) {
+  const result = SCRIPTS.has(extension) && /\bif\b/u.test(code) ? parse(code, extension) : null
   const edits = result === null ? [] : picked(result.program, (node) => brokenBare(code, node, result.comments)).flatMap(({ start, end }) => [[start, start, '{'], [end, end, '}']])
   return edits.length > 0 ? edited(code, edits) : null
 }
@@ -116,8 +115,7 @@ function sameTree(a, b, reads) {
       pairs = [keys.map((key) => x[key]), keys.map((key) => y[key])]
     }
     if (pairs[0].length !== pairs[1].length) return false
-    const holder = reads.templates && keys.length > 0 && (HOLDERS.has(x.type) || HOLDERS.has(y.type))
-    pairs[0].forEach((node, i) => work.push([node, pairs[1][i], holder && (holds(x, keys[i]) || holds(y, keys[i]))]))
+    pairs[0].forEach((node, i) => work.push([node, pairs[1][i], reads.templates && (holds(x, keys[i]) || holds(y, keys[i]))]))
   }
   return true
 }
@@ -172,7 +170,7 @@ function readings(program, reads, also = () => {}) {
   return found
 }
 
-function respelled(text, program, types, reads, extra = []) {
+function respelled(text, program, types, reads, extra) {
   const edits = [...extra]
   const found = readings(program, reads, (node) => {
     if (node.regex) edits.push([node.end - node.regex.flags.length, node.end, sorted(node.regex.flags)])
@@ -213,11 +211,11 @@ function droppedBraces(text, code, program, copy) {
 
 // A safeguard on oxfmt's own output, not a comparison of any two texts: not
 // exported by the package.
-export function sameCode(text, formatted, extension = 'js', csstree = null, tree = parsed(text, extension)) {
+export function sameCode(text, formatted, extension = 'js', csstree = null, tree = parsed(text, extension), parse = parsed) {
   if (extension === 'css') return csstree !== null && sameCss(csstree, text, formatted)
   if (extension === 'json') return sameList(jsonForm(text), jsonForm(formatted))
   if (!SCRIPTS.has(extension)) return false
-  const [before, after] = [tree, parsed(formatted, extension)]
+  const [before, after] = [tree, parse(formatted, extension)]
   if (before === null || after === null) return false
   // `!0` and `!1`, and templates, read as literals only where the text writes one so: format() writes
   // literals for them nowhere else, so a copy of any other has none.
@@ -249,9 +247,9 @@ function names(text, program) {
 // The copy as the file writes what oxfmt writes otherwise in layout alone, names and comments paired in order: a
 // name's escapes (`\u{61}`), so a copy shows no character the file only escapes (a joiner, a lookalike); a block
 // comment oxfmt moves before the operator, `,`, `?` or `:` it followed (`a &&/* c */\nb`), where it may matter.
-function asWritten(text, code, extension, tree) {
+function asWritten(text, code, extension, tree, parse) {
   if (!SCRIPTS.has(extension) || !/\\u|\/\*/u.test(text)) return code
-  const [before, after] = [tree, parsed(code, extension)]
+  const [before, after] = [tree, parse(code, extension)]
   if (before === null || after === null) return code
   const edits = []
   const [olds, news] = [names(text, before.program), names(code, after.program)]
@@ -281,7 +279,7 @@ function asWritten(text, code, extension, tree) {
 }
 
 // A literal is set apart from a word it follows, as a minifier writes `return!0`.
-function asLiterals(text, tree, extra = []) {
+function asLiterals(text, tree, extra) {
   const reads = { booleans: /![01]/u.test(text), templates: text.includes('`') }
   if (tree === null || !(reads.booleans || reads.templates)) return edited(text, extra)
   const edits = [...extra]
@@ -295,9 +293,9 @@ function asLiterals(text, tree, extra = []) {
 // A script's block comments over several lines, a license's say, each end their line: what oxfmt leaves after one
 // (`*/ class A {`) goes to the next, indented as its first line. A comment holding a line break ends a line to the
 // parser already (`return /*\n*/ 1` returns), so this changes nothing it reads; the check after says so.
-function breakAfterComments(code, extension) {
+function breakAfterComments(code, extension, parse) {
   if (!SCRIPTS.has(extension) || !/\*\/[\t ]*\S/u.test(code)) return code
-  const result = parsed(code, extension)
+  const result = parse(code, extension)
   if (!result) return code
   let from = 0, out = ''
   for (const { type, value, start, end } of result.comments) {
@@ -355,20 +353,22 @@ export async function format(text, extension) {
   }
   let normalized = edits.length > 0
   // asWritten only where oxfmt's copy is refused: a copy the check takes respelled nothing so, as its text
-  // would differ.
+  // would differ. The tree last parsed is kept, as up to four steps read the same copy, and a file may be a bundle.
   const printed = async (input, brace) => {
+    let last = null
+    const parse = (code) => (last?.code === code ? last : (last = { code, tree: parsed(code, extension) })).tree
     let copy = await print(input)
-    const braces = brace && copy !== null ? rebraced(copy, extension) : null
+    const braces = brace && copy !== null ? rebraced(copy, extension, parse) : null
     if (braces !== null) {
       normalized = true
       copy = await print(braces)
     }
     if (copy === null) return { error: 'unformattable' }
     const checked = (printedCopy) => {
-      const code = breakAfterComments(printedCopy, extension)
-      return sameCode(text, code, extension, kind.csstree, tree) ? { code } : null
+      const code = breakAfterComments(printedCopy, extension, parse)
+      return sameCode(text, code, extension, kind.csstree, tree, parse) ? { code } : null
     }
-    return attempt(() => checked(copy) ?? checked(asWritten(text, copy, extension, tree))) ?? { error: 'pretty-mismatch' }
+    return attempt(() => checked(copy) ?? checked(asWritten(text, copy, extension, tree, parse))) ?? { error: 'pretty-mismatch' }
   }
   const literals = typed(extension) ? null : tree
   const dropped = tree === null ? [] : emptyComments(text, tree)

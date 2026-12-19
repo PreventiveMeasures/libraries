@@ -148,7 +148,7 @@ function edgesOf(entry, pool) {
 // `items` are the packages read, `{ pkg, links, where }`, the non-dev first;
 // `aliases` the root's; `root` what readComposerJson reads, or undefined.
 export function resolve(items, aliases, minimumStability, stabilityFlags, root) {
-  const bases = items.map(({ pkg, links, where }) => ({ name: lower(pkg.name), version: pkg.normalized, exact: exactly(pkg.normalized), stability: pkg.stability, links, pkg, where }))
+  const bases = items.map(({ pkg, links, where }) => ({ name: lower(pkg.name), exact: exactly(pkg.normalized), stability: pkg.stability, links, pkg, where }))
   const rooted = root === undefined ? [] : [{ ...root, exact: root.version === undefined ? undefined : exactly(root.version), where: WHERE, root: true }]
   checkNames([...rooted, ...bases])
   const byName = new Map(bases.map((entry) => [entry.name, entry]))

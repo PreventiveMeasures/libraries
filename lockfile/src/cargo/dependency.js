@@ -1,4 +1,3 @@
-import { parsePlatform } from '../crate/cargo-platform.js'
 import { parseVersionReq } from '../crate/semver.js'
 import { LockfileError, at, quote, raise } from '../error.js'
 import { checkRepo } from '../names.js'
@@ -6,6 +5,7 @@ import { field, optional, orEmpty } from '../shape.js'
 import { isTable } from '../toml/value.js'
 import { boolean, checkCrateName, checkFeature, entries, refuse, string, strings, stringsOf, table, tableOf } from './shape.js'
 import { isBase } from './lock.js'
+import { checkPlatform } from './platform.js'
 import { differ, sourceOf } from './sources.js'
 
 export const NIGHTLY = 'which only a nightly cargo reads, is not supported'
@@ -139,7 +139,7 @@ export function gatherDependencies(doc, workspace, edition) {
   }
   gather(doc, undefined, undefined)
   for (const [platform, value, here] of entries(orEmpty(doc.target), 'target')) {
-    if (parsePlatform(platform) === undefined) throw new LockfileError(`${quote(platform)} is neither a target's name nor a cfg(\u2026) cargo reads`, here)
+    checkPlatform(platform, here)
     table(value, here, KINDS.flatMap(([key]) => [key, key.replaceAll('-', '_')]))
     gather(value, here, platform)
   }

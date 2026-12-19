@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
+import { hash } from 'node:crypto'
 
 import { ourCachePaths, readBytes, readRegularFile, writeBytes } from './cache.js'
 import { request } from './http.js'
@@ -8,9 +8,9 @@ import { gitTreeOfTarball } from './tree.js'
 // A hash as each registry writes it: npm's integrity, `sha512-` and base64; crates.io's and Soldeer's checksum,
 // a sha256 in hex; Podfile.lock's of a podspec, a sha1 in hex; a git tree id for a tarball of that tree.
 const DIGESTS = {
-  sha512: (bytes) => `sha512-${createHash('sha512').update(bytes).digest('base64')}`,
-  sha256: (bytes) => createHash('sha256').update(bytes).digest('hex'),
-  sha1: (bytes) => createHash('sha1').update(bytes).digest('hex'),
+  sha512: (bytes) => `sha512-${hash('sha512', bytes, 'base64')}`,
+  sha256: (bytes) => hash('sha256', bytes),
+  sha1: (bytes) => hash('sha1', bytes),
   tree: gitTreeOfTarball,
 }
 

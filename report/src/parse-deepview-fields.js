@@ -29,7 +29,7 @@ function readLink(s) {
 }
 
 function autolinkUrl(s) {
-  const m = /^<(https?:[^>\s]*)>$/u.exec(s.trim())
+  const m = /^<(https?:[^>\s]*)>$/u.exec(s)
   return m ? m[1] : null
 }
 
@@ -52,7 +52,7 @@ export function tierOf(label) {
 // The link is the report's own `location`, which the card prefers to one it builds.
 function readLocation(value) {
   const out = {}
-  let s = value.trim()
+  let s = value
   const named = / \u00B7 (`+)(.+?)\1$/u.exec(s)
   if (named) {
     Object.assign(out, exportNames(codeSpan(named[0])))
@@ -72,7 +72,7 @@ const VARIES = ' (varies across reports \u2014 '
 // merge, not a field.
 function readSeverity(value) {
   const out = {}
-  let s = value.trim()
+  let s = value
   if (s.endsWith(CRITICAL_FLAG)) {
     out.critical = true
     s = s.slice(0, -CRITICAL_FLAG.length)
@@ -113,37 +113,37 @@ export function readAnalyzer(value) {
 }
 
 export function readRepository(value) {
-  const s = value.trim()
-  const link = readLink(s)
+  const link = readLink(value)
   if (link) return link.label.trim()
-  return autolinkUrl(s) ?? s
+  return autolinkUrl(value) ?? value
 }
 
 // A link has the short hash in its label and the whole one at the end of its URL.
 function readCommit(value) {
-  const link = readLink(value.trim())
+  const link = readLink(value)
   if (link) {
     const tail = link.url.split('/').at(-1) ?? ''
     if (isCommitHash(tail)) return tail
     return codeSpan(link.label) ?? tail
   }
-  return codeSpan(value) ?? value.trim()
+  return codeSpan(value) ?? value
 }
 
 function readPackage(value) {
-  const s = codeSpan(value) ?? value.trim()
+  const s = codeSpan(value) ?? value
   const at = s.lastIndexOf('@')
   return { npm: at > 0 ? { name: s.slice(0, at), version: s.slice(at + 1) } : { name: s } }
 }
 
 function readRevalidation(value) {
-  const s = value.trim().toLowerCase()
+  const s = value.toLowerCase()
   if (s === 'the revalidation pass itself') return 'revalidation'
   return REVALIDATE_KINDS.includes(s) ? s : undefined
 }
 
 // Not read: `Analyzer`, settled for the document at once; the reader's `Triage` and `Fix`, which follow the id in
-// the viewer; `Report`, now this file. `priority`'s reader comes last, replacing the plain one.
+// the viewer; `Report`, now this file. `priority`'s reader comes last, replacing the plain one. Each value comes
+// trimmed, as splitFacts leaves it.
 const FACT_READERS = new Map([
   ...[['Category', 'category'], ...PLAIN_FIELDS].map(([label, field]) => [label.toLowerCase(), (f, v) => { f[field] = v }]),
   ...[...CODE_FIELDS, ['Found while analyzing', 'discoveredIn']].map(([label, field]) => [label.toLowerCase(), (f, v) => { f[field] = codeSpan(v) ?? v }]),
@@ -151,7 +151,7 @@ const FACT_READERS = new Map([
   ['severity', (f, v) => Object.assign(f, readSeverity(v))],
   ['confidence', (f, v) => { const m = /^(\d+(?:\.\d+)?)\/10$/u.exec(v); if (m) f.confidence = Number(m[1]) }],
   ['revalidation', (f, v) => { const kind = readRevalidation(v); if (kind) f.revalidate = kind }],
-  ['revalidated by', (f, v) => { const s = v.trim(); if (s) f.revalidateSource = SOURCE_KEYS.get(s.toLowerCase()) ?? s }],
+  ['revalidated by', (f, v) => { if (v) f.revalidateSource = SOURCE_KEYS.get(v.toLowerCase()) ?? v }],
   ['repository', (f, v) => { f.repo = { github: readRepository(v) } }],
   ['introduced in', (f, v) => { f.commitHash = readCommit(v) }],
   ['package', (f, v) => { f.package = readPackage(v) }],
@@ -159,8 +159,8 @@ const FACT_READERS = new Map([
 ])
 
 export function applyFact(f, label, value) {
-  const read = FACT_READERS.get(label.trim().toLowerCase())
-  if (read) read(f, value.trim())
+  const read = FACT_READERS.get(label.toLowerCase())
+  if (read) read(f, value)
 }
 
 export const FACT_RE = /^- \*\*([^*\n]+?):\*\* ?(.*)$/u

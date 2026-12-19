@@ -14,7 +14,6 @@ import { graphOf } from './graph.js'
 import { checkHost, inputsOf } from './inputs.js'
 import { WILDCARD, checkManifests, checkReferences, overridesOf, recalculates, rootEdgesOf } from './manifests.js'
 import { fetchNpmPackage, registryTarball } from './package.js'
-import { checkRatio } from './ratio.js'
 
 const whereOf = (node) => `packages[${quote(node.location)}]`
 
@@ -60,9 +59,9 @@ function tarballsOf(nodes) {
 
 async function fetchAll(tarballs, host, fetching) {
   const fetched = new Map()
-  const fetch = (tarball, where) => (fetching.sizeEstimateOnly ? fetchSize(tarball.name, tarball.version, tarball.integrity, where, fetching) : fetchNpmPackage(tarball, where, host.ratio ? checkRatio : undefined, fetching))
+  const fetch = (tarball, where) => (fetching.sizeEstimateOnly ? fetchSize(tarball.name, tarball.version, tarball.integrity, where, fetching) : fetchNpmPackage(tarball, where, host.ratio, fetching))
   await eachConcurrently(tarballs.values(), async ({ tarball, where, nodes: copies }) => {
-    const pkg = { ...await fetch(tarball, where), integrity: tarball.integrity }
+    const pkg = await fetch(tarball, where)
     for (const node of copies) fetched.set(node, pkg)
   }, ({ where }) => where)
   return fetched
@@ -71,7 +70,7 @@ async function fetchAll(tarballs, host, fetching) {
 // npm 10 makes every package's directory before leaving out those the host
 // cannot run, or --omit=dev omits, and leaves the directories they were in.
 function residueOf(nodes, left) {
-  const removed = new Set([...left].map((node) => node.location))
+  const removed = new Set(left.map((node) => node.location))
   const inRemoved = (dir) => {
     for (let at = dir; at !== '.'; at = dirname(at)) if (removed.has(at)) return true
     return false
@@ -111,15 +110,13 @@ function writeTree({ lockfile, kept, fetched, changed, residue, sizeEstimateOnly
 function lazyUnpacker({ vfs, kept, tarballOf, settings, host, fetching, stats, folded, entryOf }) {
   const limit = limited()
   const claimed = settings.binLinks ? claimedBins(kept) : new Map()
-  const left = new Map([...new Set(tarballOf.values())].map((group) => [group, group.nodes.length]))
+  const left = new Map()
   const fetched = new Map()
-  const counted = new Set()
   const fetchOnce = (group) => {
     if (!fetched.has(group)) {
-      fetched.set(group, limit(() => fetchNpmPackage(group.tarball, group.where, host.ratio ? checkRatio : undefined, fetching)).then((got) => {
-        counted.add(group)
-        stats.tarballs = counted.size
-        return { ...got, integrity: group.tarball.integrity }
+      fetched.set(group, limit(() => fetchNpmPackage(group.tarball, group.where, host.ratio, fetching)).then((got) => {
+        stats.tarballs++
+        return got
       }, (error) => {
         throw refusalOf(error, group.where)
       }))
@@ -132,7 +129,7 @@ function lazyUnpacker({ vfs, kept, tarballOf, settings, host, fetching, stats, f
     const tree = new Vfs()
     const written = { files: 0, bytes: 0, links: 0 }
     try {
-      const fixed = claimed.has(node.location) ? fixClaimed(node.location, claimed.get(node.location), got) : new Map()
+      const fixed = claimed.has(node) ? fixClaimed(node.location, claimed.get(node), got) : new Map()
       writeFiles(tree, node.location, { dirs: got.dirs, files: withFixed(got.files, fixed) }, written)
       writeInto(vfs, tree, folded)
     } catch (error) {
@@ -140,7 +137,7 @@ function lazyUnpacker({ vfs, kept, tarballOf, settings, host, fetching, stats, f
     }
     stats.files += written.files
     stats.bytes += written.bytes
-    left.set(group, left.get(group) - 1)
+    left.set(group, (left.get(group) ?? group.nodes.length) - 1)
     if (left.get(group) === 0) fetched.delete(group)
     return entryOf(node, got)
   })
@@ -170,10 +167,9 @@ export async function buildNpmTree(options) {
   const { settings, manifests } = inputs
   const rootEdges = rootEdgesOf(manifests, settings)
   // npm 10 takes the lockfile's flags as written, where it can.
-  const entries = entriesOf(inputs.lockfile)
-  const recalculated = !host.reuse || recalculates(entries[''] ?? {}, rootEdges)
+  const recalculated = !host.reuse || recalculates(entriesOf(inputs.lockfile)[''] ?? {}, rootEdges)
   const overrides = overridesOf(manifests, host)
-  checkReferences(overrides, manifests, entries)
+  checkReferences(overrides, manifests, () => entriesOf(inputs.lockfile))
   const lockfile = parseNpmLockfile(inputs.lockfile, { semver: { intersects, satisfies, valid, validRange }, legacyPeerDeps: settings.legacyPeerDeps, npm: recalculated ? host.npm : undefined, overrides })
   if (lockfile.lockfileVersion === 1) throw new DeptreeError('of lockfileVersion 1, which has no package.json of its packages, npm fetching each from the registry: not supported', 'package-lock.json')
   checkManifests({ lockfile, manifests, settings, host, rootEdges })
@@ -186,7 +182,7 @@ export async function buildNpmTree(options) {
   const tarballs = tarballsOf(kept)
   const fetched = fetching.lazy ? new Map() : await fetchAll(tarballs, host, fetching)
   const changed = settings.binLinks && !fetching.sizeEstimateOnly && !fetching.lazy ? fixBins(kept, fetched) : new Map()
-  const residue = host.reuse ? residueOf(nodes, new Set([...skipped, ...omitted])) : new Set()
+  const residue = host.reuse ? residueOf(nodes, [...skipped, ...omitted]) : new Set()
   const { vfs, stats: written } = writeTree({ lockfile, kept, fetched, changed, residue, sizeEstimateOnly: fetching.sizeEstimateOnly, lazy: fetching.lazy })
   const packages = Object.keys(lockfile.packages).length
   const stats = { packages, installed: kept.length, skipped: packages - kept.length - omitted.size, tarballs: fetching.lazy ? 0 : tarballs.size, ...written }

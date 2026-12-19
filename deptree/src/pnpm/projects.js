@@ -3,7 +3,7 @@
 
 import { compareVersions, isExactVersion, satisfies, valid, validRange } from '@preventive/upstream/semver.js'
 import { DeptreeError, difference, quote } from '../error.js'
-import { own, readManifest } from '../manifest.js'
+import { isMapping, own, readManifest } from '../manifest.js'
 import { createMatcher } from '../matcher.js'
 import { extensionsOf } from './extensions.js'
 import { KINDS, checkCatalogResolutions, checkLinkTargets, checkLinkedPackages, indexProjects, resolvedOf, sameSpecifier } from './frozen.js'
@@ -105,7 +105,7 @@ function mismatch(importer, manifest, autoInstallPeers, host, where) {
   const linksDirectory = directory != null && manifest.publishConfig.linkDirectory !== false
   if (major >= 11 && (importer.publishDirectory !== undefined && importer.linkDirectory) !== linksDirectory) return `linkDirectory is ${!linksDirectory} in the lockfile and publishConfig.linkDirectory ${linksDirectory} in package.json`
   const meta = manifest.dependenciesMeta ?? {}
-  if (typeof meta !== 'object' || Array.isArray(meta)) throw new DeptreeError('expected a mapping', `${where}.dependenciesMeta`)
+  if (!isMapping(meta)) throw new DeptreeError('expected a mapping', `${where}.dependenciesMeta`)
   for (const [alias, item] of Object.entries(meta)) {
     for (const [flag, since, why] of META_FLAGS) {
       if (own(item, flag) !== undefined && compareVersions(host.pnpm, since) >= 0) throw new DeptreeError(`not supported: ${why}`, `${where}.dependenciesMeta[${quote(alias)}].${flag}`)

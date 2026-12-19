@@ -77,12 +77,12 @@ export class PodTree {
       if (node.type === 'file' && pending.length > 0) return undefined
       at = next
     }
-    return at === '' ? { path: '', node: { type: 'directory' } } : { path: at, node: this.nodes.get(at) }
+    return at === '' ? { type: 'directory' } : this.nodes.get(at)
   }
 
   // File.directory? and File.exist?, which follow links.
   isDirectory(path) {
-    return this.resolve(path)?.node.type === 'directory'
+    return this.resolve(path)?.type === 'directory'
   }
 
   exists(path) {

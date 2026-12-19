@@ -24,7 +24,7 @@ export async function issueTurn({ model, maxTokens, systemPrompt, messages, thin
   let { request, response } = await send(taskBudgetAlways)
   let error = checkResponse(response)
   let failedAttemptResponse = null
-  if (isMaxTokensTruncation(error) && taskBudgetOnError && !taskBudgetAlways) {
+  if (isMaxTokensTruncation(error) && taskBudgetOnError) {
     if (debug) console.warn(`[debug] ${label} (turn ${turn}): truncated, retrying with task_budget`)
     failedAttemptResponse = response
     ;({ request, response } = await send(true))

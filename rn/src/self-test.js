@@ -1,4 +1,5 @@
 import { aliasing } from './babel-aliases.js'
+import { ANY } from './bundle.js'
 
 // rn-bundle --self-test: `kept` is the cache of a build with keepPlugins (every config plugin run).
 export async function differences(esbuild, ours, kept) {
@@ -28,8 +29,6 @@ export async function differences(esbuild, ours, kept) {
 
 const UTF8 = new TextDecoder('utf-8', { fatal: true })
 const MAP = /\/\/# sourceMappingURL=data:[^\n]*\n?$/u
-// eslint-disable-next-line require-unicode-regexp -- esbuild's filters are Go regexps, which take no `u`
-const ANY = /.*/
 
 async function printed(esbuild, contents, mapped = null) {
   const text = typeof contents === 'string' ? contents : UTF8.decode(contents)

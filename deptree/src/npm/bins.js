@@ -4,6 +4,7 @@
 
 import { basename, dirname, join } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
+import { parentsOf } from '../mount.js'
 import { fixShebang, isModules } from '../tarball.js'
 
 const collator = new Intl.Collator('en')
@@ -27,12 +28,12 @@ function modulesOf(location) {
 export function claimedBins(nodes) {
   const seen = new Set()
   const claimed = new Map()
-  for (const { location, pkg } of nodes.toSorted((a, b) => collator.compare(a.location, b.location))) {
-    for (const [name, path] of binsOf(pkg.bin)) {
-      const link = `${modulesOf(location)}/.bin/${name}`
+  for (const node of nodes.toSorted((a, b) => collator.compare(a.location, b.location))) {
+    for (const [name, path] of binsOf(node.pkg.bin)) {
+      const link = `${modulesOf(node.location)}/.bin/${name}`
       if (seen.has(link)) continue
       seen.add(link)
-      claimed.set(location, [...claimed.get(location) ?? [], path])
+      claimed.set(node, [...claimed.get(node) ?? [], path])
     }
   }
   return claimed
@@ -42,9 +43,8 @@ export function fixClaimed(location, paths, { files, dirs }) {
   const where = `packages[${quote(location)}].bin`
   const changed = new Map()
   for (const path of paths) {
-    const segments = path.split('/')
-    if (isModules(segments[0])) throw new DeptreeError(`${quote(path)} is in the package's own node_modules, where npm installs its dependencies, which is not supported`, where)
-    if (segments.slice(1).some((_, i) => files.has(segments.slice(0, i + 1).join('/')))) throw new DeptreeError(`${quote(path)} runs through a file, which npm fails on`, where)
+    if (isModules(path.split('/')[0])) throw new DeptreeError(`${quote(path)} is in the package's own node_modules, where npm installs its dependencies, which is not supported`, where)
+    if (parentsOf(path).some((dir) => files.has(dir))) throw new DeptreeError(`${quote(path)} runs through a file, which npm fails on`, where)
     const file = files.get(path)
     if (file === undefined) {
       if (!dirs.has(path)) continue
@@ -56,11 +56,10 @@ export function fixClaimed(location, paths, { files, dirs }) {
 }
 
 export function fixBins(nodes, fetched) {
-  const byLocation = new Map(nodes.map((node) => [node.location, node]))
   const changed = new Map()
-  for (const [location, paths] of claimedBins(nodes)) {
-    const fixed = fixClaimed(location, paths, fetched.get(byLocation.get(location)))
-    if (fixed.size > 0) changed.set(location, fixed)
+  for (const [node, paths] of claimedBins(nodes)) {
+    const fixed = fixClaimed(node.location, paths, fetched.get(node))
+    if (fixed.size > 0) changed.set(node.location, fixed)
   }
   return changed
 }

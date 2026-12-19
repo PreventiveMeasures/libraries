@@ -1,15 +1,14 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { dirname, join, relative, resolve, sep } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 
 import { parsePodfileLock } from '@preventive/lockfile/cocoapods.js'
 
 import { readConfig } from './config.js'
 import { PodError, quote } from './error.js'
 import { readSpec, readUserProject } from './generate/generate.js'
-import { contextOf, podspecOf } from './podspec/podspec.js'
+import { contextOf, podspecOf, posixOf } from './podspec/podspec.js'
 
 const read = (path) => (existsSync(path) ? readFileSync(path) : undefined)
-const posixOf = (path) => path.split(sep).join('/')
 
 function projectOf(dir, config) {
   const names = config.project === undefined ? readdirSync(dir).filter((name) => name.endsWith('.xcodeproj') && name !== 'Pods.xcodeproj') : [config.project]

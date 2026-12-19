@@ -88,7 +88,7 @@ function addHeader(native, target, accessor, file, path) {
   const visibility = accessor.publicHeaders.includes(path) ? 'Public' : accessor.projectHeaders.includes(path) ? 'Project' : accessor.privateHeaders.includes(path) ? 'Private' : 'Project'
   const acl = target.framework ? visibility : 'Project'
   const mappingsDir = accessor.consumer.header_mappings_dir
-  if (!target.framework || !mappingsDir || acl === 'Project') {
+  if (!mappingsDir || acl === 'Project') {
     file.settings = { ATTRIBUTES: [acl] }
     return
   }
@@ -183,7 +183,7 @@ function addBundles(project, target, addSupport) {
 
 function addScriptPhases(native, target, addSupport, lists) {
   const move = (phase, kind, before) => {
-    const at = native.buildPhases.findIndex((one) => one.isa === `PBX${kind}BuildPhase`)
+    const at = native.buildPhases.indexOf(phaseOf(native, kind))
     const from = native.buildPhases.indexOf(phase)
     if (at === -1 || (before ? from < at : from > at)) return
     native.buildPhases.splice(from, 1)
@@ -222,7 +222,7 @@ function addScriptPhases(native, target, addSupport, lists) {
 // PodTargetInstaller#add_swift_library_compatibility_header_phase: a Swift library's generated header, put
 // where importers find it, with a module map that names it.
 function compatibilityHeaderPhase(target) {
-  if (target.accessors.some((accessor) => accessor.moduleMap !== undefined)) throw new PodError('a Swift pod built as a static library with a module map of its own is not supported, as CocoaPods refuses it', target.where)
+  if (target.customModuleMap !== undefined) throw new PodError('a Swift pod built as a static library with a module map of its own is not supported, as CocoaPods refuses it', target.where)
   const moduleMap = `\${PODS_ROOT}/${target.moduleMapLink}`
   const umbrella = `\${PODS_ROOT}/${posix.join(posix.dirname(target.moduleMapLink), `${target.label}-umbrella.h`)}`
   const generated = '${DERIVED_SOURCES_DIR}/${PRODUCT_MODULE_NAME}-Swift.h'
@@ -298,7 +298,7 @@ export function addPodTarget(project, target, write) {
   }
   addFile(native, 'Sources', addSupport(`${target.label}-dummy.m`, support.dummySource(target.label)))
   addScriptPhases(native, target, addSupport, lists)
-  return finish(project, target, native, bundles, addSupport)
+  finish(project, target, native, bundles, addSupport)
 }
 
 // The .xcconfig of each type of configuration, which the target's and its bundles' are based on.
@@ -308,5 +308,4 @@ function finish(project, target, native, bundles, addSupport) {
   for (const one of [native, ...bundles]) for (const configuration of configurationsOf(one)) configuration.baseConfigurationReference = refs[project.configurations[configuration.name]]
   target.native = native
   target.bundles = bundles
-  return native
 }

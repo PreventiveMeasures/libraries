@@ -28,7 +28,7 @@ async function* pages(method, headers, pageUrl, maxPages = MAX_PAGES) {
 
 // A list GitHub pages by a cursor instead: only the `after` of each page's Link `next` is read, so the next page
 // is asked of the list `pageUrl` names, wherever the link points. A next link proves a page more.
-async function* cursorPages(method, headers, pageUrl, maxPages = MAX_PAGES) {
+async function* cursorPages(method, headers, pageUrl) {
   const paging = { per_page: PER_PAGE }
   for (let page = 1; ; page++) {
     const answer = await requestWithHeaders(pageUrl(paging), { as: 'json', headers })
@@ -38,7 +38,7 @@ async function* cursorPages(method, headers, pageUrl, maxPages = MAX_PAGES) {
     if (next === undefined) return
     paging.after = URL.parse(next)?.searchParams.get('after')
     assert.ok(paging.after, `${method}: page ${page} links the next with no cursor`)
-    assert.ok(page < maxPages, `${method}: more than ${maxPages} pages`)
+    assert.ok(page < MAX_PAGES, `${method}: more than ${MAX_PAGES} pages`)
   }
 }
 

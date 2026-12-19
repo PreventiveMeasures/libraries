@@ -4,6 +4,7 @@
 
 import { DeptreeError, quote } from '../error.js'
 import { fetchTarball, fromMirror, isModules, ownTarball, withDirs } from '../tarball.js'
+import { checkRatio } from './ratio.js'
 
 const UMASK = 0o022
 
@@ -68,9 +69,9 @@ function unpack(entries, where) {
   return withDirs(files, where)
 }
 
-export async function fetchNpmPackage({ name, version, integrity }, where, check, fetching) {
-  const { bytes, entries, inflated, about } = await fetchTarball(name, version, integrity, where, fetching)
-  await check?.(bytes, inflated, where)
+export async function fetchNpmPackage(tarball, where, ratio, fetching) {
+  const { bytes, entries, inflated, integrity, about } = await fetchTarball(tarball.name, tarball.version, tarball.integrity, where, fetching)
+  await (ratio && checkRatio(bytes, inflated, where))
   checkPaxSizes(entries, where)
-  return { ...unpack(entries, where), about }
+  return { ...unpack(entries, where), integrity, about }
 }

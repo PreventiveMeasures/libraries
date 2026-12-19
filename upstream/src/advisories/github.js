@@ -117,9 +117,10 @@ async function reposOf(asked, known, lookUp, cache) {
   return (name) => known.get(name) ?? found.get(name)
 }
 
-// What each package's repository publishes for it, in versions `rows` don't already report under that GHSA.
+// What each package's repository publishes for it, in versions `rows` don't already report under that GHSA. An
+// ecosystem with no `lookUp` adds none: it asks its repositories itself, if it has any.
 export async function withRepositories(rows, asked, { github, repoAdvisories, known, details, cache }, { github: ecosystem, lookUp, versionsIn, bound, nameKey = (name) => name }) {
-  if (!repoAdvisories) return rows
+  if (!repoAdvisories || lookUp === undefined) return rows
   const reported = new Set(rows.flatMap((row) => [row.id, row.ghsa, ...row.aliases].filter(isGhsa).flatMap((id) => row.versions.map((version) => `${row.name} ${id} ${version}`))))
   const repoOf = await reposOf(asked, known, lookUp, cache)
   const takes = (name, pkg) => pkg.ecosystem === ecosystem && typeof pkg.name === 'string' && nameKey(pkg.name) === nameKey(name)

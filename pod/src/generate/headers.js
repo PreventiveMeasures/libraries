@@ -25,11 +25,11 @@ export function headersOf(target) {
   return { private: mappingsOf(target, (accessor) => accessor.headers), public: mappingsOf(target, (accessor) => accessor.publicHeaders) }
 }
 
-// HeadersStore#search_paths of the public store, for the pod `name`, or for every pod with headers there.
-export function publicSearchPaths(targets, name, modular) {
+// HeadersStore#search_paths of the public store, for each of `targets` with headers there.
+export function publicSearchPaths(targets, modular) {
   const paths = []
   for (const target of targets) {
-    if (target.headerLinks.public.size === 0 || (name !== undefined && target.name !== name)) continue
+    if (target.headerLinks.public.size === 0) continue
     paths.push('${PODS_ROOT}/Headers/Public')
     if (!modular) paths.push(`\${PODS_ROOT}/Headers/Public/${target.name}`)
   }

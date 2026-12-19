@@ -4,10 +4,8 @@ import { fenceRanges, inFence, normalizeNewlines, readFences } from './md-struct
 // (javascript:, data:).
 export function isHttpUrl(s) {
   if (typeof s !== 'string' || s.length === 0) return false
-  try {
-    const u = new URL(s)
-    return u.protocol === 'http:' || u.protocol === 'https:'
-  } catch { return false }
+  const protocol = URL.parse(s)?.protocol
+  return protocol === 'http:' || protocol === 'https:'
 }
 
 // A `|` is escaped in a code span too, where GitHub still reads it as a column break.
@@ -76,7 +74,7 @@ export function plural(n, noun) {
 }
 
 export function joinBlocks(blocks) {
-  return blocks.filter((b) => typeof b === 'string' && b.trim()).map((b) => b.replace(/\s+$/u, '')).join('\n\n')
+  return blocks.filter((b) => typeof b === 'string' && b.trim()).map((b) => b.trimEnd()).join('\n\n')
 }
 
 // A prose line opening on `#`, after any backslashes, is escaped with one more, so neither a renderer nor

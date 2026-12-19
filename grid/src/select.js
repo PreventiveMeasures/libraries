@@ -38,12 +38,12 @@ export async function select({ task, focus, questions, rows, request, models, to
   const target = finalTarget(live.length, final, minFinal)
 
   const routing = useGate
-    ? await gate({ task, focus, questions, request, model: strong, think, effort, tally, ask })
+    ? await gate({ ...shared, focus, questions, model: strong })
     : { extraQuestions: [], fullScan: false, reason: 'gate skipped' }
 
   const extra = routing.extraQuestions.length > 0
   const columns = extra ? [...questions, ...routing.extraQuestions] : questions
-  const table = extra ? await supplement({ task, rows: live, extraQuestions: routing.extraQuestions, model: cheap, concurrency, think, effort, tally, ask }) : live
+  const table = extra ? await supplement({ ...shared, rows: live, extraQuestions: routing.extraQuestions, model: cheap }) : live
 
   // Extra columns make every page this request's own, so the request leads from the first stage on
   const narrowed = await narrow({
