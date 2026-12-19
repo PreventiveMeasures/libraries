@@ -46,16 +46,16 @@ export const readWith = (value, where) => new Map(entries(value, where).map(([na
 function readPeer(value, where, name) {
   if (typeof value === 'string') return { range: value }
   record(value, where, ['specifier', 'version', 'with', 'optional', 'below'])
-  const { version, optional, below } = value
-  if (below !== undefined && below !== true) throw new LockfileError('expected true, the only value pnpm writes', at(where, 'below'))
-  if (version === undefined && (value.with !== undefined || below !== undefined)) throw new LockfileError('a binding with no version', where)
+  const { version, optional } = value
+  const below = flag(value.below, at(where, 'below'))
+  if (version === undefined && (value.with !== undefined || below)) throw new LockfileError('a binding with no version', where)
   if (version === undefined && optional === undefined) throw new LockfileError('expected the range alone, as pnpm writes a peer it says nothing more of', where)
   checkName(name, where)
   return {
     range: field(value, 'specifier', where, string),
     optional: field(value, 'optional', where, boolean),
     binding: version === undefined ? undefined : bindingOf(value, where, name),
-    below: below === true,
+    below,
   }
 }
 
@@ -73,7 +73,7 @@ function readDeclared(value, where, alias, recorded) {
   const injected = flag(value.injected, at(where, 'injected'))
   if (!recorded && injected) throw new LockfileError('injected in a directory whose declarations are not recorded', where)
   if (value.version === undefined && (specifier === undefined || value.with !== undefined)) throw new LockfileError('a reference with no version', where)
-  if (specifier !== undefined && specifier === value.version && value.with === undefined && !injected) throw new LockfileError('expected the specifier alone, as pnpm writes one that is its reference too', where)
+  if (specifier === value.version && value.with === undefined && !injected) throw new LockfileError('expected the specifier alone, as pnpm writes one that is its reference too', where)
   const ref = value.version === undefined ? undefined : bindingOf(value, where, alias)
   return { specifier, ref, injected }
 }
@@ -123,8 +123,8 @@ function readSnapshot(value, where) {
 
 const sameRef = (a, b) => a.version === b.version && sameWith(a.with, b.with)
 export const sameWith = (a, b) => (a === undefined || b === undefined ? a === b : a.size === b.size && a.entries().every(([name, ref]) => b.has(name) && sameRef(ref, b.get(name))))
-const MAPS = ['dependencies', 'optionalDependencies', 'own', 'below']
 const MAP_FIELD = { dependencies: 'dependencies', optionalDependencies: 'optionalDependencies', own: 'peerDependencies', below: 'peerDependencies' }
+const MAPS = Object.keys(MAP_FIELD)
 
 // pnpm writes what every snapshot has alike once, on the package, and on no
 // snapshot again.
@@ -163,11 +163,12 @@ function resolutionOf(key, entry, where) {
     if (directory === undefined) throw new LockfileError('records no resolution, and its key is no directory\'s', where)
     return { type: 'directory', directory }
   }
-  const tarball = isMapping(resolution) && resolution.type === undefined
+  record(resolution, at(where, 'resolution'))
+  const tarball = resolution.type === undefined
   if (tarball && Object.keys(resolution).every((name) => name === 'integrity')) throw new LockfileError('expected the integrity alone, as pnpm writes a registry package\'s resolution', at(where, 'resolution'))
   if (tarball && resolution.integrity !== undefined) throw new LockfileError('expected the integrity beside the resolution, as pnpm writes it', at(at(where, 'resolution'), 'integrity'))
   if (!tarball && integrity !== undefined) throw new LockfileError('an integrity is a tarball\'s, and pnpm writes none beside another resolution', at(where, 'integrity'))
-  if (isMapping(resolution) && resolution.type === 'directory' && resolution.directory === directory) throw new LockfileError('the directory of the key, which pnpm writes no resolution for', at(where, 'resolution'))
+  if (resolution.type === 'directory' && resolution.directory === directory) throw new LockfileError('the directory of the key, which pnpm writes no resolution for', at(where, 'resolution'))
   return tarball && integrity !== undefined ? { integrity, ...resolution } : resolution
 }
 

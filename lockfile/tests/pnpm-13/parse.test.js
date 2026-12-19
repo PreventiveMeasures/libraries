@@ -168,13 +168,14 @@ describe('a lockfile of 13.0 is held to what pnpm writes', () => {
     await refuses((doc) => (doc.packages['d@1.0.0'] = { resolution: { integrity: I } }), 'expected the integrity alone, as pnpm writes a registry package\'s resolution', 'packages["d@1.0.0"].resolution')
     await refuses((doc) => (d(doc).resolution = { tarball: 'https://example.com/d.tgz', integrity: I }), 'expected the integrity beside the resolution, as pnpm writes it', 'packages["d@1.0.0"].resolution.integrity')
     await refuses((doc) => (doc.packages['d@1.0.0'] = {}), 'records no resolution, and its key is no directory\'s', 'packages["d@1.0.0"]')
+    await refuses((doc) => (d(doc).resolution = null), 'expected a mapping, found null', 'packages["d@1.0.0"].resolution')
     await refuses((doc) => (d(doc).deprecated = 'no'), 'pnpm writes no deprecation in lockfileVersion 13.0', 'packages["d@1.0.0"].deprecated')
     await refuses((doc) => (d(doc).integrity = 'sha1-x'), '"sha1-x" is not a sha1, sha256, sha384 or sha512 integrity', 'packages["d@1.0.0"].integrity')
   })
 
   it('a peer as its range alone where nothing more is said of it', async () => {
     await refuses((doc) => (doc.packages['t@1.0.0'].peerDependencies.r = { specifier: '*' }), 'expected the range alone, as pnpm writes a peer it says nothing more of', 'packages["t@1.0.0"].peerDependencies.r')
-    await refuses((doc) => (doc.packages['t@1.0.0'].snapshots[0].peerDependencies.r.below = false), 'expected true, the only value pnpm writes', 'packages["t@1.0.0"].snapshots[0].peerDependencies.r.below')
+    await refuses((doc) => (doc.packages['t@1.0.0'].snapshots[0].peerDependencies.r.below = false), 'expected true, found the boolean false', 'packages["t@1.0.0"].snapshots[0].peerDependencies.r.below')
   })
 
   it('settings and versions read before the keys are built from them', async () => {

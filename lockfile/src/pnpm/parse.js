@@ -123,7 +123,7 @@ export async function parsePnpmLockfile(source, options = {}) {
   if (found === null) throw new LockfileError('expected the env document the first "---" starts to end at a line of "---"')
   // Anything else, the YAML would refuse or read.
   const alone = /^(?: *\r?\n)* *$/u.test(source.slice(separator.lastIndex))
-  const json = !alone && source.startsWith('{', separator.lastIndex)
+  const json = source.startsWith('{', separator.lastIndex)
   const envOnly = alone || json
   const docs = parseYamlStream(envOnly ? source.slice(0, found.index + 1) : source)
   if (docs.length !== (envOnly ? 1 : 2)) {

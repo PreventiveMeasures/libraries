@@ -5,7 +5,7 @@ import { LockfileError, at, quote } from '../error.js'
 import { KINDS } from '../graph.js'
 import { checkName, checkRelative, isVersion, relativeTo } from '../names.js'
 import { compareCodePoints } from '../order.js'
-import { entries, field, flag, isMapping, kind as kindOf, mapping, orEmpty, record, string, text } from '../shape.js'
+import { entries, field, flag, isMapping, kind as kindOf, mapping, orEmpty, record, repeated, string, text } from '../shape.js'
 import { packageKeyOf, splitName } from './key.js'
 import { readEntry, readWith, refVersion } from './next-packages.js'
 import { restoreSections, sorted } from './restore-keys.js'
@@ -38,18 +38,13 @@ const readCatalogs = (value, where) => mapping(orEmpty(value), where, (names, he
 // pnpm's injected_paths.
 function injectedPaths(keys) {
   const paths = new Map()
-  for (const key of keys) {
-    const [name, ref] = splitName(key)
-    if (ref?.startsWith('file:')) paths.set(name, paths.has(name) ? undefined : ref.slice(5))
-  }
+  for (const [name, ref] of keys.map(splitName)) if (ref?.startsWith('file:')) claim(paths, name, ref.slice(5))
   return paths
 }
 
 function oneToOne(claims) {
-  const byName = new Map(claims.entries().filter(([, id]) => id !== undefined))
-  const counts = new Map()
-  for (const id of byName.values()) counts.set(id, (counts.get(id) ?? 0) + 1)
-  return new Map(byName.entries().filter(([, id]) => counts.get(id) === 1))
+  const byId = Map.groupBy(claims.keys().filter((name) => claims.get(name) !== undefined), (name) => claims.get(name))
+  return new Map(byId.entries().filter(([, names]) => names.length === 1).map(([id, [name]]) => [name, id]))
 }
 
 const claim = (claims, name, id) => claims.set(name, claims.has(name) && claims.get(name) !== id ? undefined : id)
@@ -125,7 +120,7 @@ function readProjects(value, where, given) {
         const there = at(at(at(where, id), kind), alias)
         const follows = implied(context, id, alias, dep.specifier)
         if (dep.version === undefined && follows === undefined) throw new LockfileError(`no version follows from ${quote(dep.specifier)}`, there)
-        if (dep.version !== undefined && dep.version === follows) throw new LockfileError('expected the specifier alone, as pnpm writes a dependency whose version follows from it', there)
+        if (dep.version === follows) throw new LockfileError('expected the specifier alone, as pnpm writes a dependency whose version follows from it', there)
         dep.version ??= readImporterVersion(follows, there, alias)
       }
     }
@@ -171,22 +166,20 @@ export async function fromNext(doc) {
   if (unrecorded !== undefined) throw new LockfileError('expected it, as pnpm records it from 12.23: an earlier variant of the format is not read', at('settings', unrecorded))
   const base = readSettings(Object.fromEntries(Object.keys(SETTINGS).filter((name) => settings[name] !== undefined).map((name) => [name, settings[name]])), 'settings')
   const catalogs = readCatalogs(settings.catalogs, 'settings.catalogs')
-  const patches = new Map(Object.entries(readPatches(settings.patchedDependencies, 'settings.patchedDependencies')).map(([selector, { hash }]) => [selector, hash]))
+  const patches = new Map(Object.entries(readPatches(settings.patchedDependencies, 'settings.patchedDependencies')))
   const packages = new Map(entries(orEmpty(doc.packages), 'packages').map(([key, entry, here]) => [key, readEntry(key, entry, here)]))
   const projects = readProjects(doc.projects, 'projects', { catalogs, injected: injectedPaths(packages.keys()) })
   const restored = await restoreSections(packages, projects, base, patches)
-  const snapshots = Object.create(null)
-  for (const [key, entry] of restored.snapshots.toSorted(([a], [b]) => compareCodePoints(a, b))) {
-    if (key in snapshots) throw new LockfileError(`two snapshots of a package are both read as ${quote(key)}`, at('packages', packageKeyOf(key)))
-    snapshots[key] = entry
-  }
+  const snapshots = restored.snapshots.toSorted(([a], [b]) => compareCodePoints(a, b))
+  const twice = repeated(snapshots, ([key]) => key)?.[0]
+  if (twice !== undefined) throw new LockfileError(`two snapshots of a package are both read as ${quote(twice)}`, at('packages', packageKeyOf(twice)))
   const v9 = Object.create(null)
   v9.lockfileVersion = '13.0'
   v9.settings = base
   for (const name of RECORDS) if (settings[name] !== undefined) v9[name] = name === 'catalogs' ? catalogs : settings[name]
   v9.importers = Object.fromEntries(projects.entries().map(([id, project]) => [id, v9Importer(project, restored.versions.get(id))]))
   v9.packages = Object.fromEntries(packages.entries().map(([key, { info }]) => [key, info]))
-  v9.snapshots = snapshots
+  v9.snapshots = Object.fromEntries(snapshots)
   if (doc.time !== undefined) v9.time = doc.time
   return v9
 }
@@ -199,9 +192,6 @@ export function placeNext(error, v9) {
   if (section === 'importers') return new LockfileError(detail, `projects${rest}`)
   if (RECORDS.includes(section)) return new LockfileError(detail, `settings.${where}`)
   if (section !== 'snapshots') return error
-  const key = Object.keys(v9.snapshots).find((name) => {
-    const here = at('snapshots', name)
-    return where.startsWith(here) && [undefined, '.', '['].includes(where[here.length])
-  })
+  const key = Object.keys(v9.snapshots).find((name) => where.startsWith(at('snapshots', name)))
   return key === undefined ? error : new LockfileError(detail, at('packages', packageKeyOf(key)))
 }

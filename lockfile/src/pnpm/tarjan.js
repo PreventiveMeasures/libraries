@@ -4,15 +4,13 @@
 export function components(count, neighbors) {
   const index = new Int32Array(count).fill(-1)
   const low = new Int32Array(count)
-  const onStack = new Uint8Array(count)
   const stack = []
-  const found = { components: [], componentOf: new Int32Array(count) }
+  const found = { components: [], componentOf: new Int32Array(count).fill(-1) }
   let next = 0
   const frames = []
   const enter = (node) => {
     index[node] = low[node] = next++
     stack.push(node)
-    onStack[node] = 1
     frames.push({ node, edges: neighbors(node), position: 0 })
   }
   const leave = () => {
@@ -25,7 +23,6 @@ export function components(count, neighbors) {
     const component = []
     for (;;) {
       const member = stack.pop()
-      onStack[member] = 0
       found.componentOf[member] = found.components.length
       component.push(member)
       if (member === node) break
@@ -43,7 +40,7 @@ export function components(count, neighbors) {
       }
       const to = frame.edges[frame.position++]
       if (index[to] === -1) enter(to)
-      else if (onStack[to]) low[frame.node] = Math.min(low[frame.node], index[to])
+      else if (found.componentOf[to] === -1) low[frame.node] = Math.min(low[frame.node], index[to])
     }
   }
   return found

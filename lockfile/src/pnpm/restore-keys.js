@@ -3,7 +3,7 @@
 import { toHex } from '@exodus/bytes/hex.js'
 import { utf8fromString } from '@exodus/bytes/utf8.js'
 import { compareCodePoints } from '../order.js'
-import { isAliasRef, packageKeyOf, splitName } from './key.js'
+import { packageKeyOf, splitName } from './key.js'
 import { patchOf } from './packages.js'
 import { buildGraph } from './restore.js'
 import { components } from './tarjan.js'
@@ -44,7 +44,7 @@ function peerSuffix(segments, maxLength) {
 // As pnpm's get_patch_info: a directory's version is its `file:` source.
 function patchGroup(graph, sid, patches) {
   const selector = patchOf({ name: graph.names[sid], version: graph.infos[sid].version ?? splitName(graph.keys[sid])[1] }, patches)
-  return selector === undefined ? '' : `(patch_hash=${patches.get(selector)})`
+  return selector === undefined ? '' : `(patch_hash=${patches.get(selector).hash})`
 }
 
 function cyclicNames(graph) {
@@ -91,7 +91,7 @@ async function keysOf(graph, { dedupePeers, peersSuffixMaxLength = 1000 }, patch
 function unboundBelow(graph) {
   const declared = graph.infos.map((info) => Object.keys(info.peerDependencies))
   const own = graph.entries.map((entry, sid) => declared[sid].filter((name) => !entry.own.has(name) && !entry.dependencies.has(name) && !entry.optionalDependencies.has(name)))
-  const children = graph.children.map(({ list }) => list.map(([, child]) => child))
+  const children = graph.children.map((byAlias) => [...byAlias.values()])
   const order = components(graph.keys.length, (sid) => children[sid])
   const below = Array.from({ length: graph.keys.length })
   for (const [component, members] of order.components.entries()) {
@@ -104,17 +104,13 @@ function unboundBelow(graph) {
   return (sid) => (below[sid].size === 0 ? below[sid] : below[sid].difference(new Set(declared[sid])))
 }
 
-function restoredRef(version, to, keys) {
-  if (to === undefined) return version
-  const key = keys[to]
-  return isAliasRef(version) ? key : splitName(key)[1]
-}
+const restoredRef = (version, to, keys) => (to === undefined ? version : keys[to])
 
 export const sorted = (entries) => Object.fromEntries(entries.toSorted(([a], [b]) => compareCodePoints(a, b)))
 
 function entryOf(graph, sid, keys, unbound) {
   const entry = graph.entries[sid]
-  const child = ([alias, ref]) => [alias, restoredRef(ref.version, graph.children[sid].byAlias.get(alias), keys)]
+  const child = ([alias, ref]) => [alias, restoredRef(ref.version, graph.children[sid].get(alias), keys)]
   const dependencies = [...entry.dependencies].map(child)
   const optionalDependencies = [...entry.optionalDependencies].map(child)
   const meta = graph.infos[sid].peerDependenciesMeta
@@ -139,7 +135,7 @@ export async function restoreSections(packages, importers, settings, patches) {
   const unbound = unboundBelow(graph)
   const snapshots = keys.map((key, sid) => [key, entryOf(graph, sid, keys, unbound)])
   const versions = new Map(importers.entries().map(([id, importer]) => {
-    const chosen = graph.importerChildren.get(id).byAlias
+    const chosen = graph.importerChildren.get(id)
     return [id, new Map(importer.byAlias.entries().map(([alias, dep]) => [alias, restoredRef(dep.version, chosen.get(alias), keys)]))]
   }))
   return { snapshots, versions }

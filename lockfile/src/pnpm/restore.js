@@ -18,10 +18,8 @@ const bindingsOf = (entry) => [...entry.own, ...entry.below]
 const namesBinding = (wanted, binding) => wanted.version === binding.version
   && (wanted.with === undefined || (binding.with === undefined ? wanted.with.size === 0 : sameWith(binding.with, wanted.with)))
 
-function sameTarget(name, a, b) {
-  if (a.version.startsWith('link:') || b.version.startsWith('link:')) return a.version === b.version
-  return resolveKey(a.version, name) === resolveKey(b.version, name)
-}
+const sameTarget = (name, a, b) => a.version === b.version
+  || (!a.version.startsWith('link:') && !b.version.startsWith('link:') && refToKey(a.version, name) === refToKey(b.version, name))
 
 function createGraph(packages, importers) {
   const graph = { keys: [], names: [], infos: [], entries: [], byPackage: new Map(), importers }
@@ -48,31 +46,31 @@ function bindingInScope(graph, { importer, snapshot: sid }, name, ref) {
   return importer === undefined && graph.names[sid] === name && resolveKey(ref.version, name) === graph.keys[sid] ? 1 : 0
 }
 
-function snapshotInScope(graph, start, count, referrer) {
+// The highest `score`, then the fewest bindings; undefined rules a snapshot out.
+function bestOf(graph, start, count, score) {
   let best
   for (let sid = start; sid < start + count; sid++) {
-    const stands = bindingsOf(graph.entries[sid]).map(([name, ref]) => bindingInScope(graph, referrer, name, ref))
-    if (stands.includes(-1)) continue
-    const agreeing = stands.filter((stand) => stand === 1).length
-    const absent = stands.length - agreeing
-    if (best === undefined || agreeing > best.agreeing || (agreeing === best.agreeing && absent < best.absent)) best = { sid, agreeing, absent }
-  }
-  return best?.sid ?? start
-}
-
-function snapshotWithBindings(graph, start, count, peers) {
-  if (peers === undefined) return undefined
-  let best
-  for (let sid = start; sid < start + count; sid++) {
-    const { own, below } = graph.entries[sid]
-    const binds = peers.entries().every(([name, wanted]) => {
-      const bound = own.get(name) ?? below.get(name)
-      return bound !== undefined && namesBinding(wanted, bound)
-    })
-    if (binds && (best === undefined || own.size + below.size < best.count)) best = { sid, count: own.size + below.size }
+    const entry = graph.entries[sid]
+    const [value, size] = [score(entry), entry.own.size + entry.below.size]
+    if (value !== undefined && (best === undefined || value > best.value || (value === best.value && size < best.size))) best = { sid, value, size }
   }
   return best?.sid
 }
+
+function snapshotInScope(graph, start, count, referrer) {
+  return bestOf(graph, start, count, (entry) => {
+    const stands = bindingsOf(entry).map(([name, ref]) => bindingInScope(graph, referrer, name, ref))
+    return stands.includes(-1) ? undefined : stands.filter((stand) => stand === 1).length
+  }) ?? start
+}
+
+const snapshotWithBindings = (graph, start, count, peers) => peers && bestOf(graph, start, count, ({ own, below }) => {
+  const binds = peers.entries().every(([name, wanted]) => {
+    const bound = own.get(name) ?? below.get(name)
+    return bound !== undefined && namesBinding(wanted, bound)
+  })
+  return binds ? 0 : undefined
+})
 
 function snapshotOf(graph, key, peers, otherwise) {
   const range = graph.byPackage.get(key)
@@ -89,8 +87,7 @@ function childrenOf(graph, refs, referrer) {
     const sid = snapshotOf(graph, key, ref.with, (start, count) => snapshotInScope(graph, start, count, referrer))
     if (sid !== undefined) list.push([alias, sid])
   }
-  list.sort(([a], [b]) => compareNames(a, b))
-  return { list, byAlias: new Map(list) }
+  return new Map(list.sort(([a], [b]) => compareNames(a, b)))
 }
 
 function parentsOf(graph) {
@@ -107,11 +104,11 @@ function parentsOf(graph) {
       const sid = queue.pop()
       if (visited[sid]) continue
       visited[sid] = 1
-      for (const [, child] of graph.children[sid].list) if (!visited[child]) reach(child, { snapshot: sid })
+      for (const child of graph.children[sid].values()) if (!visited[child]) reach(child, { snapshot: sid })
     }
   }
   for (const id of [...graph.importerChildren.keys()].sort(compareCodePoints)) {
-    for (const [, child] of graph.importerChildren.get(id).list) reach(child, { importer: id })
+    for (const child of graph.importerChildren.get(id).values()) reach(child, { importer: id })
     drain()
   }
   const unreached = parent.keys().filter((sid) => parent[sid] === undefined).toArray()
@@ -128,8 +125,8 @@ function linkedAbove(graph, sid, name, start, count) {
   let referrer = graph.parent[sid]
   while (referrer !== undefined) {
     const linked = referrer.importer === undefined
-      ? graph.children[referrer.snapshot].byAlias.get(name) ?? (graph.names[referrer.snapshot] === name ? referrer.snapshot : undefined)
-      : graph.importerChildren.get(referrer.importer).byAlias.get(name)
+      ? graph.children[referrer.snapshot].get(name) ?? (graph.names[referrer.snapshot] === name ? referrer.snapshot : undefined)
+      : graph.importerChildren.get(referrer.importer).get(name)
     if (linked !== undefined && linked >= start && linked < start + count) return linked
     referrer = referrer.importer === undefined ? graph.parent[referrer.snapshot] : undefined
   }

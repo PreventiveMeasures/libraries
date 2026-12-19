@@ -38,7 +38,7 @@ function toRecords(value, depth, count) {
 // `first` is the file's line the document starts on. A key given twice,
 // which pnpm reads as its last, is refused: each colon not in a string
 // follows a key, so the text has more of them than the value has keys.
-export function parseLockfileJson(text, first = 0) {
+export function parseLockfileJson(text, first) {
   const lineOf = (pos) => first + (text.slice(0, pos).match(/\n/gu)?.length ?? 0)
   const char = UNWRITTEN_RAW.exec(text)?.[0]
   if (char !== undefined) throw new YamlError(`${hex(char)} is not allowed`, lineOf(text.indexOf(char)))
