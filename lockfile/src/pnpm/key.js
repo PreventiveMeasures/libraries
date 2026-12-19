@@ -63,7 +63,6 @@ export const fromBase32Bare = (hash) => fromBase32(hash, { padding: false })
 
 export const isHash = (hash, bytes, decode) => attempt(() => hash === hash.toLowerCase() && decode(hash).length === bytes, () => false)
 
-// `name@rest` at its `@`, past a scope's.
 export function splitName(spec) {
   const sep = spec.indexOf('@', 1)
   return sep === -1 ? [spec, undefined] : [spec.slice(0, sep), spec.slice(sep + 1)]

@@ -7,7 +7,6 @@ import { fromBase32Bare, isHash, packageKeyOf, refToKey, splitPackageKey, splitS
 import { readRelative, readResolution } from './resolution.js'
 
 const INFO = ['resolution', 'version', 'name', 'engines', 'cpu', 'os', 'libc', 'deprecated', 'hasBin', 'bundledDependencies', 'peerDependencies', 'peerDependenciesMeta']
-// A lockfile of 13.0 records a directory's specifiers too.
 const INFO_13 = [...INFO, 'specifiers']
 const SNAPSHOT = ['dependencies', 'optionalDependencies', 'optional', 'transitivePeerDependencies']
 

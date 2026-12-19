@@ -9,7 +9,8 @@ import { YamlError } from '../yaml/error.js'
 
 const MAX_DEPTH = 64
 const UNWRITTEN_RAW = new RegExp(`[${UNWRITTEN.source}--[\t\n\r]]`, 'v')
-// pnpm escapes controls alone so; any other, a lone surrogate or an escaped colon, is refused.
+// pnpm escapes only controls so. Any other is refused: an escaped colon would
+// hide a key from the count below.
 const ESCAPE = /\\u(?!00[01][\da-f])/iu
 const TRAILING = /,(?=[\t ]*\r?\n[\t\n\r ]*[\]}])/gu
 
@@ -19,8 +20,7 @@ function colonsIn(text) {
   return count
 }
 
-// Objects with a null prototype, so a key is only ever a key; `count` has
-// the keys and the colons in strings.
+// Null prototypes, so a key is only ever a key.
 function toRecords(value, depth, count) {
   if (typeof value === 'string') count.colons += colonsIn(value)
   if (typeof value !== 'object' || value === null) return value

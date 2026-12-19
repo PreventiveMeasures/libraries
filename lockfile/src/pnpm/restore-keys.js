@@ -1,5 +1,4 @@
-// Each snapshot's key from its providers, as pnpm's resolver writes a peer
-// suffix, and its entry with its peers among its dependencies, as in v9.
+// v9's keys and entries, the peer suffix as pnpm's resolver writes it.
 
 import { toHex } from '@exodus/bytes/hex.js'
 import { utf8fromString } from '@exodus/bytes/utf8.js'
@@ -27,7 +26,6 @@ function linkVersion(path) {
   return path === '' ? '' : '+'
 }
 
-// A peer from a `file:` path with parentheses before its own peers.
 function inParentheses(segment) {
   const ref = splitName(segment)[1]
   return ref.startsWith('file:') && /[()]/u.test(packageKeyOf(ref.slice(5)))
@@ -35,8 +33,7 @@ function inParentheses(segment) {
 
 const hashed = async (text) => `(${toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', utf8fromString(text)))).slice(0, 32)})`
 
-// pnpm's createPeerDepGraphHash, which hashes peers such as that whatever
-// their length, NUL-separated.
+// pnpm's createPeerDepGraphHash, which hashes such peers whatever their length.
 function peerSuffix(segments, maxLength) {
   const sorted = segments.toSorted(compareCodePoints)
   if (sorted.some(inParentheses)) return hashed(`\0${sorted.join('\0')}`)
@@ -44,13 +41,12 @@ function peerSuffix(segments, maxLength) {
   return utf8fromString(body).length > maxLength ? hashed(body) : `(${body})`
 }
 
-// As pnpm's get_patch_info, a directory's `file:` source its version.
+// As pnpm's get_patch_info: a directory's version is its `file:` source.
 function patchGroup(graph, sid, patches) {
   const selector = patchOf({ name: graph.names[sid], version: graph.infos[sid].version ?? splitName(graph.keys[sid])[1] }, patches)
   return selector === undefined ? '' : `(patch_hash=${patches.get(selector)})`
 }
 
-// The names on a cycle from a package's name to those of the peers it binds.
 function cyclicNames(graph) {
   const index = new Map()
   const edges = []
@@ -86,13 +82,12 @@ async function keysOf(graph, { dedupePeers, peersSuffixMaxLength = 1000 }, patch
     })
     return `${base}${await peerSuffix(segments, peersSuffixMaxLength)}`
   }
-  // Each component follows its providers'.
   for (const members of order.components) for (const sid of members) keys[sid] = await keyOf(sid)
   return keys
 }
 
-// The peers declared below each snapshot that nothing binds, less those it
-// declares itself, which its dependents list.
+// transitivePeerDependencies where none are recorded: peers wanted below that
+// nothing binds, less the snapshot's own, which its dependents list.
 function unboundBelow(graph) {
   const declared = graph.infos.map((info) => Object.keys(info.peerDependencies))
   const own = graph.entries.map((entry, sid) => declared[sid].filter((name) => !entry.own.has(name) && !entry.dependencies.has(name) && !entry.optionalDependencies.has(name)))
@@ -109,7 +104,6 @@ function unboundBelow(graph) {
   return (sid) => (below[sid].size === 0 ? below[sid] : below[sid].difference(new Set(declared[sid])))
 }
 
-// The reference made to lead to the snapshot `to`, where one was chosen.
 function restoredRef(version, to, keys) {
   if (to === undefined) return version
   const key = keys[to]

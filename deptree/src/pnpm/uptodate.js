@@ -94,7 +94,7 @@ export async function checkUpToDate(lockfile, settings, { overrides, extensions 
   const locked = lockfile.settings
   if (locked.autoInstallPeers !== undefined && locked.autoInstallPeers !== settings.autoInstallPeers) throw outdated('settings.autoInstallPeers', `autoInstallPeers is ${locked.autoInstallPeers} in the lockfile`)
   if (Boolean(locked.dedupePeers) !== settings.dedupePeers) throw outdated('settings.dedupePeers', `dedupePeers is ${Boolean(locked.dedupePeers)} in the lockfile`)
-  // Which the settings leave off; pnpm 12.12 and later hold a lockfile to it.
+  // deptree refuses the setting; pnpm 12.12 and later hold a lockfile to it.
   if (locked.addMissingPeerTypes && compareVersions(pnpm, '12.12.0') >= 0) throw outdated('settings.addMissingPeerTypes', 'addMissingPeerTypes is true in the lockfile')
   if ((locked.peersSuffixMaxLength ?? 1000) !== settings.peersSuffixMaxLength) throw outdated('settings.peersSuffixMaxLength', `peersSuffixMaxLength is ${locked.peersSuffixMaxLength ?? 'left at 1000'} in the lockfile`)
   checkResolution(locked, settings, pnpm)

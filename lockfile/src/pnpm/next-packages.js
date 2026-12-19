@@ -1,6 +1,5 @@
-// The `packages` of a lockfile of 13.0 (@pnpm/lockfile, next_format/package.rs):
-// one entry per package, with its snapshots listed where it has several, and
-// references with no peer or patch group. Each held to what pnpm writes.
+// `packages` of 13.0 (@pnpm/lockfile, next_format/package.rs), each entry held
+// to what pnpm writes.
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkIntegrity, checkName } from '../names.js'
@@ -24,7 +23,6 @@ const SNAPSHOT_REFUSED = { id: REFUSED.id }
 
 const bindingOf = (value, where, alias) => ({ version: refVersion(value.version, at(where, 'version'), alias), with: field(value, 'with', where, readWith) })
 
-// `{version, with}` where the bindings in `with` name the snapshot.
 function readRef(value, where, alias) {
   if (isMapping(value)) {
     record(value, where, ['version', 'with'])
@@ -44,8 +42,7 @@ export function refVersion(value, where, alias) {
 
 export const readWith = (value, where) => new Map(entries(value, where).map(([name, item, here]) => [name, readRef(item, here, checkName(name, here))]))
 
-// A peer: its range alone, or with its meta and binding, `below` where a
-// dependency below needs it and the package does not declare it.
+// `below`: a dependency below needs the peer, which the package does not declare.
 function readPeer(value, where, name) {
   if (typeof value === 'string') return { range: value }
   record(value, where, ['specifier', 'version', 'with', 'optional', 'below'])
@@ -114,7 +111,6 @@ function readGraph(holder, where, peers, refs) {
   }
 }
 
-// A listed snapshot's peers are bindings alone.
 function readSnapshot(value, where) {
   record(value, where, GRAPH, SNAPSHOT_REFUSED)
   const peers = mapping(orEmpty(value.peerDependencies), at(where, 'peerDependencies'), (item, here, name) => {
@@ -155,8 +151,8 @@ function overShared(shared, list, where) {
   }))
 }
 
-// The resolution as v9 writes it: an integrity alone is a registry tarball's,
-// none a directory's of the `file:` key, a tarball's is kept apart.
+// In 13.0 an integrity alone is a registry tarball's, no resolution is the
+// `file:` key's directory, and a tarball's integrity sits beside it.
 function resolutionOf(key, entry, where) {
   const { resolution } = entry
   const integrity = field(entry, 'integrity', where, checkIntegrity)
@@ -182,7 +178,6 @@ function checkDisjoint({ dependencies, optionalDependencies, own, below }, where
   if (twice !== undefined) throw new LockfileError(`${quote(twice)} is bound as a peer and a dependency, or twice`, at(where, 'peerDependencies'))
 }
 
-// Its metadata as a v9 `packages` entry, and its snapshots.
 export function readEntry(key, entry, where) {
   record(entry, where, ENTRY, REFUSED)
   const peers = Object.entries(mapping(orEmpty(entry.peerDependencies), at(where, 'peerDependencies'), readPeer))

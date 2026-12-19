@@ -64,8 +64,7 @@ function setFlags(importers, packages, env) {
   }
 }
 
-// `next`: 13.0 is read too, in v9's shape, in which pnpm keeps its current lockfile of a lockfile of 13.0 and
-// fromNext gives one.
+// `next`: v9's shape under 13.0 too, as fromNext gives it and pnpm keeps its current lockfile.
 function readDocument(doc, prefix, env, current, next = current) {
   const where = prefix === '' ? undefined : prefix
   const version = record(doc, where).lockfileVersion
@@ -104,8 +103,8 @@ async function readNext(json, first, current) {
 }
 
 // pnpm 11 and later lead with the env document after a line of `---`, split off on the text as pnpm splits it
-// (@pnpm/lockfile.fs, yamlDocuments.js) at the next line of `---` alone; a blank rest is no lockfile. A project's
-// lockfile opening with `{` is one of 13.0, in JSON; a line number counts from the top of the file.
+// (@pnpm/lockfile.fs, yamlDocuments.js) at the next line of `---` alone; a blank rest is no lockfile. The YAML is
+// read as one stream still, so a line number counts from the top, and has to hold the documents the split does.
 export async function parsePnpmLockfile(source, options = {}) {
   if (typeof source !== 'string') throw new TypeError('expected a string')
   const { current = false } = checkOptions(options, OPTIONS)

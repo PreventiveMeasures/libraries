@@ -1,12 +1,11 @@
-// pnpm 12.23's next_format/read: each reference matched to a snapshot, each
-// peer to its provider, by the scope a walk from the importers reaches it in.
-// pnpm's orders decide ties, so they are kept; restore-keys.js builds keys.
+// pnpm's next_format/read: the snapshot each reference and peer leads to, by
+// the scope a walk from the importers reaches it in. pnpm's orders break ties.
 
 import { compareCodePoints } from '../order.js'
 import { refToKey, splitName } from './key.js'
 import { sameWith } from './next-packages.js'
 
-// pnpm's order of names: unscoped first, then by scope and name.
+// pnpm's order of names.
 const partsOf = (name) => (name.startsWith('@') ? [name.slice(1, name.indexOf('/')), name.slice(name.indexOf('/') + 1)] : ['', name])
 function compareNames(a, b) {
   const [[scopeA, bareA], [scopeB, bareB]] = [partsOf(a), partsOf(b)]
@@ -49,8 +48,6 @@ function bindingInScope(graph, { importer, snapshot: sid }, name, ref) {
   return importer === undefined && graph.names[sid] === name && resolveKey(ref.version, name) === graph.keys[sid] ? 1 : 0
 }
 
-// Of those the scope does not disagree with, the one it agrees with most,
-// then lacks fewest; the first where it disagrees with all.
 function snapshotInScope(graph, start, count, referrer) {
   let best
   for (let sid = start; sid < start + count; sid++) {
@@ -63,7 +60,6 @@ function snapshotInScope(graph, start, count, referrer) {
   return best?.sid ?? start
 }
 
-// Of those binding all `peers` name, the one of the fewest bindings.
 function snapshotWithBindings(graph, start, count, peers) {
   if (peers === undefined) return undefined
   let best
@@ -97,8 +93,6 @@ function childrenOf(graph, refs, referrer) {
   return { list, byAlias: new Map(list) }
 }
 
-// The first referrer of each snapshot: a depth-first walk from each importer
-// in order, then from each snapshot none reaches, in key order.
 function parentsOf(graph) {
   const count = graph.keys.length
   const parent = Array.from({ length: count })
@@ -129,8 +123,7 @@ function parentsOf(graph) {
   return parent
 }
 
-// The candidate linked as `name` by the nearest referrer up the parents;
-// a parent is reached before its child, so the walk ends.
+// A parent is reached before its child, so this ends.
 function linkedAbove(graph, sid, name, start, count) {
   let referrer = graph.parent[sid]
   while (referrer !== undefined) {

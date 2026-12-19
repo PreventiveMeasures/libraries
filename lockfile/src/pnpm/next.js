@@ -1,6 +1,5 @@
-// A lockfile of 13.0, as the v9 document pnpm 12.23 and later hold it as in
-// memory and install from (@pnpm/lockfile, next_format), for parse.js to
-// read as it reads a v9 one.
+// A lockfile of 13.0 as the v9 document pnpm holds it as in memory
+// (@pnpm/lockfile, next_format), which parse.js then reads as v9.
 
 import { LockfileError, at, quote } from '../error.js'
 import { KINDS } from '../graph.js'
@@ -13,14 +12,13 @@ import { restoreSections, sorted } from './restore-keys.js'
 import { SETTINGS, readPatches, readSettings } from './settings.js'
 
 const FIELDS = ['lockfileVersion', 'settings', 'projects', 'packages', 'time']
-// pnpm 12.23 and later always record these, which tells their variant of
-// the format from earlier ones, which are not read; pnpm 12 dedupePeerDependents too.
+// pnpm records these from 12.23, which tells the variant read from earlier ones.
 const RESOLUTION = ['autoDedupe', 'dedupeInjectedDeps', 'linkWorkspacePackages']
 const RECORDS = ['catalogs', 'overrides', 'patchedDependencies', 'packageExtensionsChecksum', 'pnpmfileChecksum', 'ignoredOptionalDependencies']
 const PROJECT = ['name', ...KINDS, 'publishDirectory', 'linkDirectory']
 
-// A catalog records an `npm:` alias's version bare; a range or a dist-tag,
-// which has no scheme, implies none.
+// pnpm's catalog_implied_version: an `npm:` alias's version bare, and none for
+// a range or a dist-tag, which has no scheme.
 function catalogVersion(specifier) {
   const version = specifier.startsWith('npm:') ? splitName(specifier.slice(4))[1] : specifier
   return version !== undefined && (version.includes(':') || isVersion(version)) ? version : undefined
@@ -37,7 +35,7 @@ const readCatalogs = (value, where) => mapping(orEmpty(value), where, (names, he
   return item
 }))
 
-// By name, the path of a package of one `name@file:<path>` key alone.
+// pnpm's injected_paths.
 function injectedPaths(keys) {
   const paths = new Map()
   for (const key of keys) {
@@ -47,7 +45,6 @@ function injectedPaths(keys) {
   return paths
 }
 
-// The names claimed once, of ids no other name claims.
 function oneToOne(claims) {
   const byName = new Map(claims.entries().filter(([, id]) => id !== undefined))
   const counts = new Map()
@@ -76,8 +73,7 @@ const workspaceName = (target) => {
   return range === undefined ? undefined : name
 }
 
-// As pnpm's implied_version: what a dependency written as its specifier
-// alone resolves to, or undefined.
+// pnpm's implied_version.
 function implied(context, id, alias, specifier) {
   if (specifier.startsWith('workspace:')) {
     const name = workspaceName(specifier.slice(10))
@@ -155,8 +151,7 @@ function checkNames(projects, where) {
   }
 }
 
-// pnpm 12.23 and later rebuild the dependenciesMeta of each injected
-// dependency, and drop any other.
+// pnpm rebuilds dependenciesMeta from `injected` alone.
 function v9Importer({ project, kinds, byAlias }, versions) {
   const importer = Object.create(null)
   for (const kind of KINDS) importer[kind] = sorted(Object.entries(kinds[kind]).map(([alias, dep]) => [alias, { specifier: dep.specifier, version: versions.get(alias) }]))
@@ -196,8 +191,6 @@ export async function fromNext(doc) {
   return v9
 }
 
-// A refusal of fromNext's document, placed where the lockfile of 13.0 has
-// what it is about.
 export function placeNext(error, v9) {
   if (!(error instanceof LockfileError) || error.where === undefined) return error
   const { detail, where } = error
