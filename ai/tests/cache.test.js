@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import { after, before, describe, it } from 'node:test'
 
-import { mkdir, readFile, rm } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { buildCacheOpts, cacheDir, cacheKey, dropRequestsAfterFirst, getCacheStats, getCached, getFallback, getPartial, invalidateCacheEntry, isMaxStringLengthError, isSidecar, setCache, setCacheDir, setFallback, setInvalid, setPartial, stripThinkingSignatures } from '../src/cache.js'
+import { buildCacheOpts, cacheDir, cacheKey, dropRequestsAfterFirst, getCacheStats, getCached, getFallback, getPartial, invalidateCacheEntry, isMaxStringLengthError, isSidecar, modelSubdir, setCache, setCacheDir, setFallback, setInvalid, setPartial, stripThinkingSignatures } from '../src/cache.js'
 import { listCacheEntries, rehashCache } from '../src/cache-scan.js'
 
 // Somewhere of this run's own. The layer has no default — the caller says
@@ -204,6 +204,31 @@ suite('model name as a cache directory', () => {
     // check rather than a stricter character set.
     assert.equal(await getCached('no-such-entry', opts('anthropic/claude-opus-4.5')), null)
     assert.equal(await getCached('no-such-entry', opts('a..b')), null)
+  })
+})
+
+suite('renamed type migration', () => {
+  // `solidity.security` is the one rename the table holds, from `solidity`. Models of its own, as a
+  // directory once migrated stays migrated for the rest of the process.
+  const uniqueModel = () => `test/migrate-${randomBytes(8).toString('hex')}`
+  const opts = (model, systemPrompt = 'p') => ({ type: 'solidity.security', model, systemPrompt, think: false })
+  const seedOld = async (model, systemPrompt, userContent) => {
+    const dir = join(cacheDir(), await modelSubdir('solidity', model, systemPrompt))
+    await mkdir(dir, { recursive: true })
+    await writeFile(join(dir, `${await cacheKey(systemPrompt, userContent)}.md`), `old answer for ${model}`)
+  }
+
+  it('moves every model\'s and every prompt\'s directory, not only the first the type is read under', async (t) => {
+    t.mock.method(console, 'log', () => {})
+    const [a, b] = [uniqueModel(), uniqueModel()]
+    await seedOld(a, 'p', 'q')
+    await seedOld(b, 'p', 'q')
+    await seedOld(a, 'other prompt', 'q')
+    // Once per type, the second model kept its old directory and missed, and the answer it was
+    // re-asked for then filled the new one, where the next run's rename failed with ENOTEMPTY.
+    assert.equal((await getCached('q', opts(a)))?.text, `old answer for ${a}`)
+    assert.equal((await getCached('q', opts(b)))?.text, `old answer for ${b}`)
+    assert.equal((await getCached('q', opts(a, 'other prompt')))?.text, `old answer for ${a}`)
   })
 })
 
