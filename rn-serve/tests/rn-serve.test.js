@@ -217,7 +217,8 @@ describe('rn-serve', () => {
     const query = 'platform=ios&dev=true&excludeSource=true&sourcePaths=url-server'
     await fetchRaw(bundleUrl(query))
     const map = JSON.parse(String((await fetchRaw(`${server.url}/index.map?${query}`)).body))
-    const polyfill = '/[metro-project]/node_modules/@react-native/metro-config/node_modules/@react-native/js-polyfills/polyfill.js'
+    // Each segment encoded, as Metro's RootUrlMap has it: an @ too.
+    const polyfill = '/[metro-project]/node_modules/%40react-native/metro-config/node_modules/%40react-native/js-polyfills/polyfill.js'
     assert.ok(['/[metro-project]/index.js', polyfill].every((source) => map.sources.includes(source)) && !('sourcesContent' in map), String(map.sources))
     assert.ok(map.x_google_ignoreList.includes(map.sources.indexOf(polyfill)) && !map.x_google_ignoreList.includes(map.sources.indexOf('/[metro-project]/index.js')))
     const source = await fetchRaw(`${server.url}/[metro-project]/index.js`)
@@ -1272,6 +1273,26 @@ describe("rn-serve, of rn.config.json's port", () => {
       assert.notEqual(new URL(over.url).port, String(port))
     } finally {
       await over.stop()
+    }
+  })
+})
+
+describe('rn-serve, of a project whose path has a %', () => {
+  const { root, cleanup } = writeTree({ '100%app/package.json': { name: 'app' }, '100%app/index.js': 'globalThis.result = 1\n' })
+  after(cleanup)
+
+  it('leaves the port its own dev server has, as of any other path, not failing to read its header', async () => {
+    const app = join(root, '100%app')
+    const server = await serve(app)
+    try {
+      const port = new URL(server.url).port
+      const same = spawnSync(process.execPath, [BIN, `--port=${port}`], { cwd: app, encoding: 'utf8' })
+      assert.deepEqual([same.status, same.stdout.trim(), same.stderr], [0, `rn-serve: a dev server for this project is running on port ${port} already`, ''])
+      const other = spawnSync(process.execPath, [BIN, `--port=${port}`], { cwd: root, encoding: 'utf8' })
+      assert.equal(other.status, 1)
+      assert.match(other.stderr, /a dev server for .*100%app is running on port/u)
+    } finally {
+      await server.stop()
     }
   })
 })

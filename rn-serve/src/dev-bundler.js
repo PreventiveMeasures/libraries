@@ -115,9 +115,11 @@ export function createDevBundler({ projectRoot, esbuild, targetOptions, host = d
       return out
     },
     files,
-    asset: (httpServerLocation, name, type) => builds.values().flatMap(({ last }) => (last?.ok ? last.assets : [])).find((data) => data.httpServerLocation === httpServerLocation && data.name === name && data.type === type) ?? null,
-    sourceFile: (path) => (hasFile(path) ? host.readFile(path) : null),
-    readSource: (path) => (hasFile(path) ? utf8(host.readFile(path)) : null),
+    // Of its last good build too, as its app runs that while a rebuild fails.
+    asset: (httpServerLocation, name, type) => builds.values().flatMap(({ last, good }) => [...(last?.ok ? last.assets : []), ...(good?.assets ?? [])]).find((data) => data.httpServerLocation === httpServerLocation && data.name === name && data.type === type) ?? null,
+    // Null of one removed since, as of one no build read.
+    sourceFile: (path) => (hasFile(path) ? readOrNull(host, path) : null),
+    readSource: (path) => (hasFile(path) ? readOrNull(host, path, utf8) : null),
     dispose: () => evict(0),
   }
 }
@@ -126,6 +128,14 @@ export function createDevBundler({ projectRoot, esbuild, targetOptions, host = d
 // (bundler.js's keptOf()).
 function unwatched(caches, watched) {
   for (const { files: kept } of caches.values()) for (const path of kept.keys()) if (!watched(path)) kept.delete(path)
+}
+
+function readOrNull(host, path, decode = (bytes) => bytes) {
+  try {
+    return decode(host.readFile(path))
+  } catch {
+    return null
+  }
 }
 
 function changedAt(edits, path) {

@@ -58,13 +58,17 @@ const reply = (response, status, body, headers = {}) => {
 }
 const replyJson = (response, status, value) => reply(response, status, JSON.stringify(value), JSON_TYPE)
 
+// /status's X-React-Native-Project-Root, as React Native's middleware sends it: the root, percent-encoded as a file
+// URL's path is (a `%` of a name left as it is).
+export const rootHeaderOf = (projectRoot) => new URL(`file:///${projectRoot}`).pathname.slice(1)
+
 // `watchFolders` are the Metro config's, project root first.
 export function createDevServer({ projectRoot, watchFolders = [projectRoot], esbuild, devBundler, gate, log = () => {}, clientLogs = true, style }) {
   const sources = sourceRoutes(projectRoot, watchFolders)
   // One client log, and so one group state, for all apps, as in Metro.
   const hot = createHot(clientLogs ? createClientLog(log, style) : () => {})
   const network = createNetworkInspector()
-  const rootHeader = new URL(`file:///${projectRoot}`).pathname.slice(1)
+  const rootHeader = rootHeaderOf(projectRoot)
   let mounted = { middleware: (request, response, next) => next(), websocketEndpoints: {} }
   const { broadcast, connect: messageConnect } = createMessages()
   const sockets = {
@@ -94,7 +98,8 @@ export function createDevServer({ projectRoot, watchFolders = [projectRoot], esb
     if (request.method === 'GET' || request.method === 'HEAD') {
       // The raw path: URL parsing drops the `..` of /assets/../x, an asset outside the project root.
       const rawPath = request.url.split('?')[0]
-      if (rawPath.startsWith('/assets/')) return serveAsset(request, response, rawPath, url.searchParams.get('platform'), devBundler)
+      // A bundle or map first, as Metro has it: an update names a module of a top-level assets/ directory there.
+      if (rawPath.startsWith('/assets/') && !/\.(?:bundle|map)$/u.test(rawPath)) return serveAsset(request, response, rawPath, url.searchParams.get('platform'), devBundler)
       const source = sourceOfRequest(url.pathname, sources)
       if (source !== undefined) {
         const data = source === null ? null : devBundler.sourceFile(source)

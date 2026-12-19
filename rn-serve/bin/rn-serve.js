@@ -23,6 +23,7 @@ import { parseArgs, format as printf, styleText } from 'node:util'
 import { babelAliases, buildEnvOf, defines, failer, flowStripper, locateThrough, peers, projectBabel } from '@preventive/rn/src/cli.js'
 import { createDevBundler } from '../src/dev-bundler.js'
 import { createDevToolsOpener } from '../src/devtools.js'
+import { attempt } from '../src/fingerprint.js'
 import { createGate, hostnamesOf, isLoopback } from '../src/gate.js'
 import { applicationIdOf, launchAndroid, sdkTool, variantApk } from '../src/launch-android.js'
 import { launchIos } from '../src/launch-ios.js'
@@ -32,7 +33,7 @@ import { maxWorkersOf, metroOptions } from '@preventive/rn/src/metro-options.js'
 import { REPORTER } from '../src/network.js'
 import { babelSwitchesOf, extendedMetro, flagOf, inlineRequiresOf, metroConfigOf, readRnConfig, withInlineRequires } from '@preventive/rn/src/rn-config.js'
 import { restrictionsOf } from '@preventive/rn/src/restrictions.js'
-import { bundlingError, createDevServer } from '../src/serve.js'
+import { bundlingError, createDevServer, rootHeaderOf } from '../src/serve.js'
 import { bundleName, cacheDirOf, lastBuilds, usersOwn } from '../src/serve-cache.js'
 import { printable } from '../src/terminal.js'
 import { createWatcher } from '../src/watch.js'
@@ -244,7 +245,8 @@ function status(ms, cached) {
 // Logs each build, built or failed, and its warnings: of a bundle, those its build before didn't have.
 const warned = new Map()
 function built({ request, outcome, ms, cached }) {
-  watcher.update(devBundler.files())
+  // A file it read may have changed before its directory was watched: told of then, as the watcher can't.
+  watcher.update(devBundler.files(), Date.now() - ms)
   // Prune once per run, after the first build has touched its packs; also drop the old Babel-only cache.
   if (cacheDir !== null) pruned ??= prune(cacheDir, { before: [usersOwn('rn-serve-babel')] })
   const what = `${bundleName(request)} ${status(ms, cached)}`
@@ -279,10 +281,9 @@ async function portTaken({ code, message }) {
   if (code !== 'EADDRINUSE') fail(message)
   const response = await fetch(`http://${urlHost}:${port}/status`).catch(() => null)
   if ((await response?.text().catch(() => null)) !== 'packager-status:running') fail(`port ${port} is taken: pass another with --port`)
-  // The header has the root percent-encoded, as a file URL's path.
+  // Compared as the header has it, which a `%` in a name can leave no URI component.
   const header = response.headers.get('x-react-native-project-root')
-  const root = header === null ? null : decodeURIComponent(header)
-  if (root !== projectRoot) fail(`a dev server for ${root} is running on port ${port}: pass another with --port`)
+  if (header !== rootHeaderOf(projectRoot)) fail(`a dev server for ${header === null ? null : (attempt(() => decodeURIComponent(header)) ?? header)} is running on port ${port}: pass another with --port`)
   log(`rn-serve: a dev server for this project is running on port ${port} already`)
   process.exit(0)
 }
