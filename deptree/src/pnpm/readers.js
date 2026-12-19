@@ -3,6 +3,7 @@
 
 import { valid } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
+import { isMapping } from '../manifest.js'
 import { REGISTRY } from '../tarball.js'
 
 const ON_FAIL = new Set(['download', 'error', 'warn', 'ignore'])
@@ -33,7 +34,7 @@ export const readers = {
   // Only a list: pnpm fails on a string alone where it sorts or maps it.
   list: (value, where, expected = 'a list of strings') => [...checked(Array.isArray(value) && value.every((item) => typeof item === 'string'), value, expected, where)],
   globs: (value, where) => [...checked(Array.isArray(value) && value.every((item) => typeof item === 'string' && item !== ''), value, 'a list of non-empty strings', where)],
-  mapping: (value, where) => checked(value !== null && typeof value === 'object' && !Array.isArray(value), value, 'a mapping', where),
+  mapping: (value, where) => checked(isMapping(value), value, 'a mapping', where),
   minutes: (value, where) => checked(typeof value === 'number' && Number.isFinite(value) && value >= 0, value, 'a non-negative number of minutes', where),
   strictBoolean: (value, where) => checked(typeof value === 'boolean', value, 'true or false', where),
   noProxy: (value, where) => checked(value === null || typeof value === 'string' || typeof value === 'boolean', value, 'a string, true or false', where),

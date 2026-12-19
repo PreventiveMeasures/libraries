@@ -49,16 +49,16 @@ export function checkLocalChildren(lockfile, { overrides, extensions }) {
     if (overridden.some(({ target }) => target.range !== undefined && target.range !== '' && target.range !== '*')) {
       throw new DeptreeError(`an override with a range for ${quote(alias)} names its directory, which pnpm 11 and 12 take only as far as the package asks for it in that range, and that is not supported`, where)
     }
-    return overridden.length > 0 || extensions.some(({ name, range, extension }) => name === pkg.name && (range === undefined || satisfies(pkg.version, range))
-      && ['dependencies', 'optionalDependencies'].some((field) => typeof extension[field]?.[alias] === 'string' && localOf(extension[field][alias], `${where}: packageExtensions`)?.dir === dir))
+    return overridden.length > 0 || extensionsOf(extensions, pkg, where).some(({ extension }) => ['dependencies', 'optionalDependencies'].some((field) => typeof extension[field]?.[alias] === 'string'
+      && localOf(extension[field][alias], `${where}: packageExtensions`)?.dir === dir))
   }
   for (const [key, pkg] of Object.entries(lockfile.packages)) {
     if (pkg.resolution.type === 'directory') continue
     for (const [alias, target] of Object.entries({ ...pkg.dependencies, ...pkg.optionalDependencies })) {
-      const where = `snapshots[${quote(key)}]`
       const link = target.startsWith('link:') ? target.slice(5) : undefined
       const dir = link ?? (lockfile.packages[target]?.resolution.type === 'directory' ? lockfile.packages[target].resolution.directory : undefined)
       if (dir === undefined || (link !== undefined && projects.has(link))) continue
+      const where = `snapshots[${quote(key)}]`
       const peer = Object.hasOwn(pkg.peerDependencies, alias) || Object.hasOwn(pkg.peerDependenciesMeta, alias)
       if (link !== undefined && peer && peerLinks.has(`${alias}\0${link}`)) continue
       if (named(pkg, alias, dir, where)) continue
@@ -80,12 +80,13 @@ export function readDirectoryPackage(project, pkg, where, host) {
 // which no other resolver takes, and links to a directory of that name.
 const ALIASED = /(?:^|\/)(npm:(@[^/]+\/[^/]+)@(workspace:[^/]*))$/u
 
-// pnpm links to a directory that is not there all the same, warning at most as it resolves: refused, from the
-// project given, or without it for the spec pnpm takes for a path, unless the project holds that directory
+// The projects' manifests, then those of the directories links lead to in the project given. pnpm links to a
+// directory that is not there all the same, warning at most as it resolves: refused, from the project given, or
+// without it for the spec pnpm takes for a path, unless the project holds that directory
 export function readLinked(links, nodes, projects, project) {
-  const linked = new Map()
+  const linked = new Map(projects)
   for (const [path, target] of links) {
-    if (nodes.has(target) || projects.has(target) || linked.has(target) || target === '..' || target.startsWith('../')) continue
+    if (nodes.has(target) || linked.has(target) || target === '..' || target.startsWith('../')) continue
     const aliased = ALIASED.exec(target)
     if (aliased !== null && (project === undefined || typeOf(project, `/${target}`) === undefined)) {
       const [, spec, name, range] = aliased

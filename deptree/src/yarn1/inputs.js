@@ -1,4 +1,4 @@
-import { valid } from '@preventive/upstream/semver.js'
+import { isExactVersion } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
 import { readManifest, readManifests } from '../manifest.js'
 import { checkHostKeys, checkLeftOut, checkProject, checkTexts, nodeGiven, readText, typeOf } from '../project.js'
@@ -12,19 +12,19 @@ function yarnOf(yarn, root) {
   let pinned
   if (packageManager !== undefined) {
     const match = typeof packageManager === 'string' ? /^([^@]+)@([^+]+)(?:\+.*)?$/u.exec(packageManager) : null
-    if (match === null || match[1] !== 'yarn' || valid(match[2]) !== match[2]) throw new DeptreeError(`${quote(String(packageManager))} is not yarn at an exact version, which corepack would run instead`, 'manifests["."].packageManager')
+    if (match === null || match[1] !== 'yarn' || !isExactVersion(match[2])) throw new DeptreeError(`${quote(String(packageManager))} is not yarn at an exact version, which corepack would run instead`, 'manifests["."].packageManager')
     pinned = match[2]
   }
   const version = yarn ?? pinned
   if (version === undefined) throw new TypeError('host.yarn must be given where the root package.json\'s packageManager pins no yarn')
   if (pinned !== undefined && pinned !== version) throw new DeptreeError(`the project is installed by yarn ${pinned}, which corepack runs, not ${version}`, 'manifests["."].packageManager')
-  if (!/^1\.22\.\d+$/u.test(version) || valid(version) !== version) throw new DeptreeError(`yarn ${quote(version)} is not supported: only yarn 1.22.x is`, 'host.yarn')
+  if (!/^1\.22\.\d+$/u.test(version) || !isExactVersion(version)) throw new DeptreeError(`yarn ${quote(version)} is not supported: only yarn 1.22.x is`, 'host.yarn')
   return version
 }
 
 export function checkHost(host, root) {
   checkHostKeys(host, ['os', 'cpu'], 'os and cpu, node where it is known, and yarn where it is not pinned')
-  if (nodeGiven(host.node) && valid(host.node) !== host.node) throw new DeptreeError(`${quote(host.node)} is not an exact version`, 'host.node')
+  if (nodeGiven(host.node) && !isExactVersion(host.node)) throw new DeptreeError(`${quote(host.node)} is not an exact version`, 'host.node')
   if (host.os === 'win32') throw new DeptreeError('Windows is not supported: yarn links bins there with shims, and workspaces with junctions', 'host.os')
   return { yarn: yarnOf(host.yarn, root), node: host.node, os: host.os, cpu: host.cpu }
 }

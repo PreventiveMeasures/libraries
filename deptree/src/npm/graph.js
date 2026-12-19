@@ -21,9 +21,10 @@ const childKey = (parent, name) => `${parent}\n${name.toLowerCase()}`
 
 function childrenOf(nodes) {
   const children = new Map()
-  for (const { location } of nodes.values()) {
+  for (const node of nodes.values()) {
+    const { location } = node
     const found = IN_NODE_MODULES.exec(location)
-    if (found !== null) children.set(childKey(found[1] ?? '', location.slice(location.lastIndexOf('node_modules/') + 'node_modules/'.length)), nodes.get(location))
+    if (found !== null) children.set(childKey(found[1] ?? '', location.slice(location.lastIndexOf('node_modules/') + 'node_modules/'.length)), node)
   }
   return children
 }
@@ -57,7 +58,7 @@ export function graphOf(lockfile, manifests) {
       if (target === undefined) continue
       const to = target.startsWith('link:') ? linkOf(node, name, target, tree) : nodes.get(target)
       if (to === undefined) throw new DeptreeError(`its ${quote(name)} is met by ${quote(target)}, which the lockfile does not have`, quote(node.location))
-      const edge = { type, optional: type === 'optional' || type === 'peerOptional', from: node, to }
+      const edge = { optional: type === 'optional' || type === 'peerOptional', from: node, to }
       node.edgesOut.push(edge)
       to.edgesIn.push(edge)
     }

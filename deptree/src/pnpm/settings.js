@@ -3,6 +3,7 @@
 
 import { valid, validRange } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
+import { isMapping } from '../manifest.js'
 import { parseNpmrc } from '../npmrc.js'
 import { replaceReferences } from './overrides.js'
 import { MANIFEST_KEYS, READ, checkRegistry, known12, npmrcReader, readerOf, readers, unrecognized12 } from './readers.js'
@@ -87,7 +88,7 @@ const CAMEL = /^[a-z][\dA-Za-z]*$/u
 
 // pnpm 12 passes over a key with no value.
 function fromWorkspace(workspace, major, pinned) {
-  if (workspace === null || typeof workspace !== 'object' || Array.isArray(workspace)) throw new DeptreeError('expected a mapping', 'pnpm-workspace.yaml')
+  if (!isMapping(workspace)) throw new DeptreeError('expected a mapping', 'pnpm-workspace.yaml')
   const settings = new Map()
   for (const [name, value] of Object.entries(workspace)) {
     const where = `pnpm-workspace.yaml: ${name}`

@@ -109,7 +109,7 @@ function without(packages, edges, drop) {
   return kept
 }
 
-const same = (a, b) => a.size === b.size && [...a].every((key) => b.has(key))
+const same = (a, b) => a.size === b.size && a.isSubsetOf(b)
 
 function refusalOf(edges, all, fixed, packages) {
   const listed = [...edges].flatMap(([parent, aliases]) => [...aliases].map((alias) => ({ parent, alias, target: packages[parent].dependencies[alias] ?? packages[parent].optionalDependencies[alias] })))

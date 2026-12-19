@@ -4,7 +4,7 @@
 import { compareVersions, valid } from '@preventive/upstream/semver.js'
 import { basename, compareNames, join, normalize } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
-import { checkNesting } from '../manifest.js'
+import { checkNesting, isMapping } from '../manifest.js'
 import { within } from '../mount.js'
 
 // A package whose directory has no package.json is still linked by these names
@@ -91,7 +91,7 @@ function commands12(dir, manifest, files, base, where) {
   }
   if (bin !== undefined && bin !== '') {
     const entries = typeof bin === 'string' ? (name === undefined ? [] : [[name, bin]])
-      : bin !== null && typeof bin === 'object' && !Array.isArray(bin) ? Object.entries(bin).filter(([, rel]) => typeof rel === 'string') : []
+      : isMapping(bin) ? Object.entries(bin).filter(([, rel]) => typeof rel === 'string') : []
     const commands = []
     for (const [command, rel] of entries) {
       const unscoped = command[0] === '@' && command.includes('/') ? command.slice(command.indexOf('/') + 1) : command
@@ -127,7 +127,7 @@ export function commandsOf(dir, manifest, files, base, where, major) {
     for (const [command, rel] of entries) {
       const name = command[0] === '@' ? command.slice(command.indexOf('/') + 1) : command
       if (!uriSafe(name)) continue
-      if (name === '' || name === '.' || name === '..' || name.includes('/')) {
+      if (name === '' || name === '.' || name === '..') {
         if (major >= 11) continue
         throw new DeptreeError(`a bin named ${quote(name)} is not supported`, where)
       }
@@ -196,7 +196,7 @@ function bundledIn(files) {
 export function parseManifest(file, where) {
   try {
     const manifest = JSON.parse(decoder.decode(file.data))
-    if (manifest === null || typeof manifest !== 'object' || Array.isArray(manifest)) throw new Error('not an object')
+    if (!isMapping(manifest)) throw new Error('not an object')
     return checkNesting(manifest, where)
   } catch (error) {
     if (error instanceof DeptreeError) throw error

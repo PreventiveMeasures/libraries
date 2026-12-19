@@ -152,8 +152,6 @@ export async function buildCocoaPodsTree(options) {
   const only = onlyOf(all.only)
   const host = checkHost(all.host)
   const folded = host.os === 'darwin'
-  // 1.13 to 1.15 copy a download into the cache with FileUtils.cp_r, which copies .git; 1.16 on, rsync
-  const keepsGit = Number(host.cocoapods.split('.')[1]) < 16
   // Refused before anything is fetched; mount checks again.
   if (into !== undefined) checkNoPods(into, folded)
   const lock = await parsePodfileLock(inputs.lockfile, inputs.podfile === undefined ? {} : { podfile: inputs.podfile })
@@ -167,12 +165,11 @@ export async function buildCocoaPodsTree(options) {
   const { prepare } = all
   if (prepare !== undefined && typeof prepare !== 'function') throw new TypeError('prepare must be a function that runs a prepare_command, or left out')
   const plans = await planAll(fetched, { github, podspecs: inputs.podspecs, platforms, prepare }, skipped)
-  const contents = await installAll(plans, github, { folded, keepsGit, prepare })
+  const contents = await installAll(plans, github, { folded, keepsGit: host.keepsGit, prepare })
   // In the lockfile's order, whatever order the fetches finished in.
   const downloaded = fetched.filter(({ name }) => plans.has(name))
   const vfs = new Vfs()
   const stats = { pods: roots.length, downloaded: downloaded.length, files: 0, bytes: 0, links: 0 }
-  if (downloaded.length > 0) makeDirs(vfs, 'Pods')
   for (const { name } of downloaded) writeFiles(vfs, `Pods/${name}`, contents.get(name), stats)
   if (manifest) writeManifest(vfs, inputs.lockfile, stats)
   const installed = downloaded.map((root) => installedOf(root, plans.get(root.name)))

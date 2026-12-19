@@ -49,17 +49,16 @@ export async function extractZip(bytes, checksum, where) {
   })
   // The zip crate keys entries by their stored names: of two of one name, the later is extracted where the first was
   const last = new Map()
-  for (const [index, entry] of entries.entries()) {
+  for (const entry of entries) {
     const here = `${where}: ${quote(entry.storedName)}`
     const refusal = extraRefusal(entry.extra)
     if (refusal !== undefined) throw new DeptreeError(`${refusal}, which Soldeer fails on`, here)
     if (!(entry.flags & UTF8) && NON_ASCII.test(entry.storedName)) throw new DeptreeError('a name not flagged UTF-8, which Soldeer reads as CP437, is not supported', here)
-    last.set(entry.storedName, index)
+    last.set(entry.storedName, entry)
   }
   const dirs = new Set()
   const files = new Map()
-  for (const index of last.values()) {
-    const entry = entries[index]
+  for (const entry of last.values()) {
     if (entry.name === '.') continue
     const components = entry.name.split('/')
     if (components.some((component) => component.includes(':'))) throw new DeptreeError('a name with a ":" in it, which Soldeer fails on', `${where}: ${quote(entry.storedName)}`)

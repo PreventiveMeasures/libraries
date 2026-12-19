@@ -42,8 +42,10 @@ const referred = (lists, name) => REFERRED.map((list) => ({ list, spec: isMappin
 
 // npm reads a `$name` override's spec from package.json and the lockfile reader from the lockfile, which no edge
 // holds alike for a peer under legacy-peer-deps. A workspace's is read where the root has none.
-export function checkReferences(overrides, manifests, entries) {
+export function checkReferences(overrides, manifests, readEntries) {
   const names = new Set(Object.values(overrides ?? {}).filter((spec) => typeof spec === 'string' && spec.startsWith('$')).map((spec) => spec.slice(1)))
+  if (names.size === 0) return
+  const entries = readEntries()
   const as = (spec) => (spec === undefined ? 'nothing' : quote(spec))
   const projects = [['.', manifests.get('.')], ...[...manifests].filter(([dir]) => dir !== '.')]
   for (const name of names) {
@@ -61,7 +63,7 @@ export function checkReferences(overrides, manifests, entries) {
 
 function specsOf(manifest, list, at) {
   const specs = manifest[list] ?? {}
-  if (typeof specs !== 'object' || Array.isArray(specs) || Object.values(specs).some((spec) => typeof spec !== 'string')) {
+  if (!isMapping(specs) || Object.values(specs).some((spec) => typeof spec !== 'string')) {
     throw new DeptreeError('expected a mapping of names to specs, which npm fails without', `${at}.${list}`)
   }
   return specs

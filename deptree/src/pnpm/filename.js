@@ -34,10 +34,21 @@ function isAmbiguous(depPath, filename, rule) {
   return /[+\\:*?"<>|#]/u.test(location.replace(/^\/\//u, ''))
 }
 
+// The rules of each pnpm version asked for, worked out once rather than for
+// every key of a lockfile.
+const RULES = new Map()
+function rulesOf(pnpm) {
+  if (!RULES.has(pnpm)) {
+    const major = majorOf(pnpm)
+    const rule = (ESCAPES[major] ?? []).filter((version) => compareVersions(pnpm, version) >= 0).length
+    const escapesTrailing = TRAILING[major] !== undefined && compareVersions(pnpm, TRAILING[major]) >= 0
+    RULES.set(pnpm, { major, rule, escapesTrailing })
+  }
+  return RULES.get(pnpm)
+}
+
 export async function depPathToFilename(depPath, maxLength, pnpm = '10.0.0') {
-  const major = majorOf(pnpm)
-  const rule = (ESCAPES[major] ?? []).filter((version) => compareVersions(pnpm, version) >= 0).length
-  const escapesTrailing = TRAILING[major] !== undefined && compareVersions(pnpm, TRAILING[major]) >= 0
+  const { major, rule, escapesTrailing } = rulesOf(pnpm)
   let filename = depPath.replace(/[\\/:*?"<>|#]/gu, '+')
   if (filename.includes('(')) filename = filename.replace(/\)$/u, '').replace(/\)\(|\(|\)/gu, '_')
   const hashed = filename

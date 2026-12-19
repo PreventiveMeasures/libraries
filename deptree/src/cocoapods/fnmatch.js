@@ -109,8 +109,16 @@ function helper(P, p0, S, s0) {
 export const fnmatch = (pattern, path) => matcher(pattern)(path)
 
 export function matcher(pattern) {
-  const P = Array.from(pattern)
-  return (path) => matches(P, Array.from(path))
+  return anyMatcher([pattern])
+}
+
+// Whether a path matches any of `patterns`, the path read into characters once for them all
+export function anyMatcher(patterns) {
+  const chars = patterns.map((pattern) => Array.from(pattern))
+  return (path) => {
+    const S = Array.from(path)
+    return chars.some((P) => matches(P, S))
+  }
 }
 
 function matches(P, S) {

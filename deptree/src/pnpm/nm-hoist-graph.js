@@ -165,16 +165,11 @@ function getSortedRegularDependencies(node, step) {
   return dependencies
 }
 
-// Whether a node of `node`'s name on the path, other than it, shadows it,
-// which the parent then records.
-function isShadowed(nodePath, node, shadowedNodes) {
+// Whether a node of `node`'s name on the path, other than it, shadows it.
+function isShadowed(nodePath, node) {
   for (let idx = nodePath.length - 1; idx >= 1; idx--) {
     const parentDep = nodePath[idx].dependencies.get(node.name)
-    if (!parentDep || parentDep.ident === node.ident) continue
-    const parentNode = nodePath.at(-1)
-    if (!shadowedNodes.has(parentNode)) shadowedNodes.set(parentNode, new Set())
-    shadowedNodes.get(parentNode).add(node.name)
-    return true
+    if (parentDep && parentDep.ident !== node.ident) return true
   }
   return false
 }
@@ -212,7 +207,7 @@ function nestedStillResolve(top, resolves, step) {
     for (const child of children) {
       if (child === top) continue
       const known = carried.get(child)
-      const narrowed = known === undefined ? into : new Set([...known].filter((name) => into.has(name)))
+      const narrowed = known === undefined ? into : known.intersection(into)
       if (narrowed.size === known?.size) continue
       carried.set(child, narrowed)
       pending.push([child, narrowed])
@@ -221,15 +216,16 @@ function nestedStillResolve(top, resolves, step) {
   return carried.entries().every(([nested, names]) => nested.hoistedDependencies.values().every((dep) => names.has(dep.name) || resolves(dep)))
 }
 
-// Whether `node` goes to the root, in the order the checks are made, as one shadowing it is recorded as it is
-// found. One that waits for its peers to go first does so whatever its hoisted dependencies say. pnpm 12 leaves
-// the root's package under another name in place, and holds what a moving node carries to the same check
-function getNodeHoistInfo(rootNode, nodePath, node, usedDependencies, hoistIdents, shadowedNodes, { fastLookupPossible, pnpm12 }, step) {
+// Whether `node` goes to the root, in the order the checks are made; the ident tried for its name is the first
+// hoistIdentMap has left. One that waits for its peers to go first does so whatever its hoisted dependencies
+// say. pnpm 12 leaves the root's package under another name in place, and holds what a moving node carries to
+// the same check
+function getNodeHoistInfo(rootNode, nodePath, node, usedDependencies, hoistIdentMap, { fastLookupPossible, pnpm12 }, step) {
   const no = { isHoistable: NO }
   if (node.ident === nodePath.at(-1).ident || node.dependencyKind === WORKSPACE || rootNode.peerNames.has(node.name)) return no
   if (pnpm12 && node.ident === rootNode.ident && node.name !== rootNode.name) return no
   const usedDep = usedDependencies.get(node.name)
-  if ((usedDep && usedDep.ident !== node.ident) || isShadowed(nodePath, node, shadowedNodes) || hoistIdents.get(node.name) !== node.ident) return no
+  if ((usedDep && usedDep.ident !== node.ident) || isShadowed(nodePath, node) || hoistIdentMap.get(node.name)?.[0] !== node.ident) return no
   const dependsOn = peersDependOn(rootNode, nodePath, node)
   if (dependsOn === null) return no
   if (dependsOn.size > 0) return { isHoistable: DEPENDS, dependsOn }
@@ -243,13 +239,13 @@ function getNodeHoistInfo(rootNode, nodePath, node, usedDependencies, hoistIdent
 // hoistGraph's hoistNodeDependencies, of one parent: what of its own it hoists to the root, and the children it
 // could not hoist, to go on into. pnpm 12 has a root that drops one of its own package serve that one's keys
 function hoistNodeDependencies(state, nodePath, parentNode, newNodes) {
-  const { rootNode, usedDependencies, hoistIdents, parentShadowedNodes, shadowedNodes, options, step } = state
+  const { rootNode, usedDependencies, hoistIdentMap, options, step } = state
   const fullPath = [rootNode, ...nodePath, parentNode]
   const dependantTree = new Map()
   const hoistInfos = new Map()
   for (const subDependency of getSortedRegularDependencies(parentNode, step)) {
     step(fullPath.length + subDependency.peerNames.size + subDependency.hoistedDependencies.size)
-    const hoistInfo = getNodeHoistInfo(rootNode, fullPath, subDependency, usedDependencies, hoistIdents, shadowedNodes, options, step)
+    const hoistInfo = getNodeHoistInfo(rootNode, fullPath, subDependency, usedDependencies, hoistIdentMap, options, step)
     hoistInfos.set(subDependency, hoistInfo)
     if (hoistInfo.isHoistable === DEPENDS) {
       for (const node of hoistInfo.dependsOn) {
@@ -265,7 +261,6 @@ function hoistNodeDependencies(state, nodePath, parentNode, newNodes) {
   for (const node of hoistInfos.keys()) {
     if (unhoistableNodes.has(node)) continue
     state.isGraphChanged = true
-    if (parentShadowedNodes.get(parentNode)?.has(node.name)) state.anotherRoundNeeded = true
     parentNode.dependencies.delete(node.name)
     parentNode.hoistedDependencies.set(node.name, node)
     const hoistedNode = rootNode.dependencies.get(node.name)

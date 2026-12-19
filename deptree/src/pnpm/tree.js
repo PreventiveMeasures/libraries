@@ -206,7 +206,7 @@ async function buildHoisted({ lockfile, checks, settings, host, project, install
   const builtOf = (built) => hoistedBuilds(byDir, new Set(projects), built, { hardlinks, keepsModules, idOf, changesOf, pnpm: host.pnpm })
   const fixes = () => {
     const built = building ? builtOf(builds) : []
-    const targets = hoistedBinTargets({ nodes: byDir, projects: new Map([...manifests, ...linked]), modules: hoistedModules(byDir, links, projects, manifests, lockfile), builds: built, hardlinks, keepsModules, idOf, major })
+    const targets = hoistedBinTargets({ nodes: byDir, projects: linked, modules: hoistedModules(byDir, links, projects, manifests, lockfile), builds: built, hardlinks, keepsModules, idOf, major })
     return { targets, executable: new Map() }
   }
   // With lazy, those that may drop a node_modules are fetched with the tree.
@@ -224,7 +224,7 @@ async function buildHoisted12({ lockfile, checks, settings, host, project, insta
   const linked = readLinked(links, byDir, manifests, project)
   const prod = prodPackages(lockfile, layout.skipped, true, unwalked)
   const dev = (node) => !prod.has(packageIdOf(node.key, node.pkg, true))
-  const fixes = () => ({ targets: hoistedBinTargets12({ nodes: byDir, projects: new Map([...manifests, ...linked]), resolved, major: host.major }), executable: new Map() })
+  const fixes = () => ({ targets: hoistedBinTargets12({ nodes: byDir, projects: linked, resolved, major: host.major }), executable: new Map() })
   return { byDir, links, fixes, reads: () => hoistedBinReads({ nodes: byDir, building: false, packages: lockfile.packages }), tarballs, dev, left: layout.skipped }
 }
 
@@ -241,7 +241,7 @@ async function buildIsolated({ lockfile, checks, settings, host, project, instal
   const dev = (node) => !prod.has(node.dir)
   const linking = {
     nodes: byDir,
-    projects: new Map([...manifests, ...linked]),
+    projects: linked,
     direct,
     links,
     publicHoist: settings.publicHoistPattern?.length > 0,
@@ -310,7 +310,7 @@ export async function buildPnpmTree(options) {
 
   const vfs = new Vfs()
   if (!hoisted) makeDirs(vfs, 'node_modules/.pnpm')
-  const stats = { projects: manifests.size, snapshots: Object.keys(lockfile.packages).length, installed: byDir.size, skipped: left.size, incompatible: [...incompatible].filter((key) => !left.has(key)).length, tarballs, patched: [...byDir.values()].filter((node) => node.pkg.patchHash !== undefined).length, files: 0, bytes: 0, links: links.size }
+  const stats = { projects: manifests.size, snapshots: Object.keys(lockfile.packages).length, installed: byDir.size, skipped: left.size, incompatible: incompatible.difference(left).size, tarballs, patched: [...byDir.values()].filter((node) => node.pkg.patchHash !== undefined).length, files: 0, bytes: 0, links: links.size }
   const listed = []
   const since = (version) => compareVersions(host.pnpm, version) >= 0
   const composing = { major, keepsEmptied: major === 11 || (major === 10 && since('10.2.1')), renames: major < 12 || since('12.15.0'), modes: major < 12 || since('12.11.0'), checkPatched: createPatchedCheck({ host, settings }) }

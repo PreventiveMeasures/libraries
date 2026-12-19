@@ -1,4 +1,4 @@
-import { valid } from '@preventive/upstream/semver.js'
+import { isExactVersion } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
 import { walkWorkspaces } from '../glob.js'
 import { readManifest, readManifests } from '../manifest.js'
@@ -10,7 +10,7 @@ const LIBCS = new Set(['glibc', 'musl'])
 
 export function checkHost(host) {
   checkHostKeys(host, ['npm', 'os', 'cpu'], 'npm, os and cpu, node where it is known, and libc on Linux')
-  if (nodeGiven(host.node) && valid(host.node) !== host.node) throw new DeptreeError(`${quote(host.node)} is not an exact version`, 'host.node')
+  if (nodeGiven(host.node) && !isExactVersion(host.node)) throw new DeptreeError(`${quote(host.node)} is not an exact version`, 'host.node')
   if (host.os === 'win32') throw new DeptreeError('Windows is not supported: npm links bins there with shims, and workspaces with junctions', 'host.os')
   if (host.os === 'linux' ? !LIBCS.has(host.libc) : host.libc !== undefined) {
     throw new TypeError(host.os === 'linux' ? 'host.libc must be glibc or musl on Linux' : 'host.libc must be left out but on Linux')

@@ -4,6 +4,7 @@
 
 import { basename, dirname, join, normalize } from '@preventive/vfs/path.js'
 import { quote } from '../error.js'
+import { isMapping } from '../manifest.js'
 import { glob } from './glob.js'
 import { NO_TRAVERSAL_5, caseless, fromParts, rulesOf } from './minimatch.js'
 
@@ -86,13 +87,15 @@ function visit(view, walker, entries, engine, result = new Set()) {
   if (engine.major >= 11 && walker.rules.has('package.json')) walker.rules.delete('.npmignore')
   if (walker.rules.has('.npmignore') || (engine.major >= 11 && walker.rules.has('package.json'))) walker.rules.delete('.gitignore')
   for (const entry of entries) {
+    // The partial match, for a directory, is the costlier, and only a
+    // directory needs it where the whole one keeps the entry.
     const file = engine.filter(walker, entry, false)
-    const dir = engine.filter(walker, entry, true)
+    const dir = file ? undefined : engine.filter(walker, entry, true)
     if ((!file && !dir) || entry.includes('*')) continue
     const rel = relOf(walker, entry)
     if (view.type(rel) !== 'directory') {
       if (file) result.add(rel)
-    } else if (dir) visit(view, engine.child(walker, entry, rel, file), view.entries(rel), engine, result)
+    } else if (dir ?? engine.filter(walker, entry, true)) visit(view, engine.child(walker, entry, rel, file), view.entries(rel), engine, result)
   }
   return result
 }
@@ -102,7 +105,7 @@ function normalizeBin(pkg) {
   const { bin } = pkg
   const named = typeof bin === 'string' ? (pkg.name ? { [pkg.name]: bin } : {})
     : Array.isArray(bin) ? Object.fromEntries(bin.map((path) => [basename(String(path)), path]))
-      : bin !== null && typeof bin === 'object' ? bin : {}
+      : isMapping(bin) ? bin : {}
   const clean = Object.entries(named).map(([key, path]) => [
     join('/', basename(key.replaceAll(/[:\\]/gu, '/'))).slice(1),
     typeof path === 'string' ? join('/', path).replaceAll('\\', '/').slice(1) : '',
@@ -110,9 +113,12 @@ function normalizeBin(pkg) {
   return clean.length > 0 ? Object.fromEntries(clean) : undefined
 }
 
+// The paths a package.json's browser, main and bin name, which both npm-packlists keep.
+const fieldPaths = (pkg) => [pkg.browser, pkg.main, ...Object.values(pkg.bin ?? {})].filter(Boolean)
+
 // npm-packlist 5's mustHaveFilesFromPackage, of `pkg` with its bin normalized.
 const mustHaves5 = (pkg) => [
-  ...[pkg.browser, pkg.main, ...Object.values(pkg.bin ?? {})].filter(Boolean).map((path) => `/${path}`),
+  ...fieldPaths(pkg).map((path) => `/${path}`),
   '/package.json', '/npm-shrinkwrap.json', '!/package-lock.json', MUST_HAVES_5,
 ]
 
@@ -171,7 +177,7 @@ function processPackage(view, walker, pkg, where, alternates) {
     else ignores.push(`!${file}`)
   }
   if (pkg.files) walker.rules.set('package.json', rulesOf(['*', ...ignores], '10.2', where))
-  const fields = [pkg.browser, pkg.main, ...pkg.bin === undefined || pkg.bin === null ? [] : Object.values(pkg.bin)].filter(Boolean).map((path) => `!/${path}`)
+  const fields = fieldPaths(pkg).map((path) => `!/${path}`)
   walker.rules.set(STRICT, rulesOf([...strict, ...fields, ...alternates ? ['!/package.yaml', '!/package.json5'] : []], '10.2', where))
 }
 

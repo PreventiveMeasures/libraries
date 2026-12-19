@@ -3,7 +3,7 @@
 // 1.17 have them, in Ruby 2.6 to 3.4
 
 import { DeptreeError, quote } from '../error.js'
-import { expandBraces, matcher } from './fnmatch.js'
+import { anyMatcher, expandBraces } from './fnmatch.js'
 
 // FileAccessor::GLOB_PATTERNS; a source file's extensions, Xcodeproj's header ones after CocoaPods' own
 const HEADERS = ['.h', '.hh', '.hpp', '.ipp', '.tpp', '.hxx', '.def', '.inl', '.inc']
@@ -65,8 +65,7 @@ class PathList {
       if (expanded === undefined) throw new DeptreeError(`the file pattern ${quote(pattern)} is too long, expands to too many, or has a backslash in braces`, this.tree.where)
       this.budget.matches += expanded.length * list.length
       if (this.budget.matches > MAX_MATCHES) throw new DeptreeError(`its file patterns take more than ${MAX_MATCHES} matches of a path to clean it, which is not followed`, this.tree.where)
-      const matchers = expanded.map(matcher)
-      return list.filter((path) => matchers.some((matches) => matches(path)))
+      return list.filter(anyMatcher(expanded))
     })
     if (exclude.length > 0) {
       const excluded = new Set(this.glob(exclude, { dirPattern: EXCLUDED_DIR, includeDirs }))
@@ -154,8 +153,8 @@ export function clean(tree, accessors, licenseFile, budget) {
 export function lock(tree, accessors, budget) {
   const list = new PathList(tree, budget)
   for (const path of new Set(uniqueOf(accessors).flatMap((values) => sourceFiles(list, values)))) {
-    const resolved = tree.resolve(path)
-    if (resolved === undefined) throw new DeptreeError(`the source file ${quote(path)} links to nothing, and CocoaPods fails on it as it makes it read-only`, tree.where)
-    if (resolved.node.type === 'file') resolved.node.mode &= ~0o200
+    const node = tree.resolve(path)
+    if (node === undefined) throw new DeptreeError(`the source file ${quote(path)} links to nothing, and CocoaPods fails on it as it makes it read-only`, tree.where)
+    if (node.type === 'file') node.mode &= ~0o200
   }
 }

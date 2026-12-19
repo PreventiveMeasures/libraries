@@ -6,7 +6,7 @@ import { packageKeyOf } from '@preventive/lockfile/pnpm.js'
 import { basename, compareNames, dirname } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { within } from '../mount.js'
-import { hoistedLayout, modulesOf, pkgId12, projectLinks, readable, workspaceHoists } from './hoisted.js'
+import { hoistedLayout, modulesOf, pkgId12, readable, workspaceHoists } from './hoisted.js'
 import { validForOldPackages } from './overrides.js'
 
 // pnpm 12 holds each alias it places to validate-npm-package-name's rule for
@@ -30,7 +30,7 @@ const dependenciesOf = ({ dependencies, devDependencies, optionalDependencies })
 // it, else its own of the package, else the package's first (walk.rs's direct_dep_location)
 export function hoistedLayout12(lockfile, { skipped, leftOut }) {
   checkKeys(lockfile)
-  const { placed, skipped: left } = hoistedLayout(lockfile, { autoInstallPeers: true, skipped, leftOut, checkAlias, pnpm12: true })
+  const { placed, links, skipped: left } = hoistedLayout(lockfile, { skipped, leftOut, checkAlias, pnpm12: true })
   const first = new Map()
   const firstOfId = new Map()
   for (const { key, dir, served } of placed.values()) {
@@ -52,13 +52,13 @@ export function hoistedLayout12(lockfile, { skipped, leftOut }) {
     }
     direct.set(id, deps)
   }
-  return { placed, direct, skipped: left }
+  return { placed, direct, links, skipped: left }
 }
 
 // What each project links, by where, and the copies then: a dependency in no node_modules it resolves from
 // (direct_links.rs), named projects as for pnpm 11, and `link:`s, a copy there moved to .ignored_<name> beside
 // it (symlink_dir/replace.rs); `resolved`, by node_modules, what each project's bins are linked of, twice
-export function hoistedLinks12(lockfile, { placed, direct, skipped }, settings, names) {
+export function hoistedLinks12(lockfile, { placed, direct, links: projectLinked, skipped }, settings, names) {
   const links = new Map()
   for (const [id, deps] of direct) {
     if (id === '.') continue
@@ -73,7 +73,7 @@ export function hoistedLinks12(lockfile, { placed, direct, skipped }, settings, 
   const ordered = new Map([...names].sort(([, a], [, b]) => compareNames(a, b)))
   for (const [path, id] of workspaceHoists(placed, lockfile, settings, ordered)) links.set(path, id)
   const moved = new Map()
-  for (const [path, target] of projectLinks(lockfile)) {
+  for (const [path, target] of projectLinked) {
     if (placed.has(path)) moved.set(path, `${dirname(path)}/.ignored_${basename(path)}`)
     links.set(path, target)
   }

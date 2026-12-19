@@ -3,6 +3,7 @@
 
 import { satisfies, validRange } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
+import { depthFirst } from './nm-hoist.js'
 
 // pnpm's checkList. pnpm 10 counts the exclusions over every value the host
 // is taken to be, so a list of them alone takes nothing where there is more
@@ -235,23 +236,16 @@ export function skippedSnapshots(lockfile, context) {
   const skipped = new Set()
   // Depth first, as pnpm recurses, on a stack of its own: a chain of
   // snapshots as long as a lockfile can make runs out of none.
-  const stack = [{ keys: projectKeys(lockfile, ids, walked).values(), installable: true }]
-  while (stack.length > 0) {
-    const { keys, installable: parentInstallable } = stack.at(-1)
-    const { value: key, done } = keys.next()
-    if (done) {
-      stack.pop()
-      continue
-    }
-    if (picked.has(key)) continue
+  depthFirst({ items: projectKeys(lockfile, ids, walked).values(), installable: true }, (key, { installable: parentInstallable }) => {
+    if (picked.has(key)) return undefined
     const pkg = lockfile.packages[key]
     const installable = parentInstallable && check(key, pkg) !== false
     if (!installable && pkg.optional) skipped.add(key)
     picked.add(key)
     const { keys: next, projects } = split(Object.values({ ...pkg.dependencies, ...pkg.optionalDependencies }), lockfile)
     for (const id of projects) walked.add(id)
-    stack.push({ keys: [...next, ...projectKeys(lockfile, projects, walked)].values(), installable })
-  }
+    return { items: [...next, ...projectKeys(lockfile, projects, walked)].values(), installable }
+  })
   // @pnpm/deps.graph-builder checks the rest again, each on its own.
   return checkEach([...picked].filter((key) => !skipped.has(key)), (key) => check(key, lockfile.packages[key]), skipped)
 }

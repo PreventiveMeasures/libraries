@@ -239,7 +239,7 @@ export function hoistedBinReads({ nodes, building, packages }) {
 // pnpm's hoisted linker links each node_modules' bins as it fills it, then each project's again, its own
 // dependencies first; between, where a patch is configured, each of `builds` links its dependencies' and
 // its own. `modules` are those node_modules, with their packages by alias and a project's package.json.
-export function hoistedBinTargets({ nodes, projects, modules, builds = [], hardlinks = true, keepsModules = false, idOf = (key) => key, major }) {
+export function hoistedBinTargets({ nodes, projects, modules, builds, hardlinks, keepsModules, idOf, major }) {
   const commandsOfDir = commandReader(nodes, projects, major)
   const filling = linker(major)
   const projectsAgain = linker(major)

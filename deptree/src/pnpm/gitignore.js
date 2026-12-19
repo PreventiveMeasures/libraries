@@ -7,8 +7,6 @@ import { checkGlob, checkLength } from './minimatch.js'
 // What Rust's trim_end takes off: White_Space.
 const TRAILING = /[\t-\r \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+$/u
 
-export const bytesOf = (path) => utf8fromStringLoose(path)
-
 const SLASH = 0x2F
 const NEWLINE = 0x0A
 const notSlash = (byte) => byte !== SLASH
@@ -24,7 +22,7 @@ function tokensOf(text) {
   for (let i = 0; i < glob.length; i++) {
     const char = glob[i]
     if (char !== '*') {
-      tokens.push(...(char === '?' ? ['ANY'] : bytesOf(char)))
+      tokens.push(...(char === '?' ? ['ANY'] : utf8fromStringLoose(char)))
       continue
     }
     if (glob[i + 1] !== '*') {
@@ -109,14 +107,13 @@ export function gitignoreGlob(line, where) {
   const onlyDir = text.endsWith('/')
   if (onlyDir) text = text.slice(0, -1)
   checkGlob(text, where, { parent: true })
-  let actual = text
-  if (!absolute && !text.includes('/') && !actual.startsWith('**/') && actual !== '**') actual = `**/${actual}`
-  if (actual.endsWith('/**')) actual = `${actual}/*`
-  return { whitelist, onlyDir, matches: automatonOf(tokensOf(actual)) }
+  if (!absolute && !text.includes('/') && text !== '**') text = `**/${text}`
+  if (text.endsWith('/**')) text = `${text}/*`
+  return { whitelist, onlyDir, matches: automatonOf(tokensOf(text)) }
 }
 
 export function matched(globs, path, isDir) {
-  const bytes = bytesOf(path)
+  const bytes = utf8fromStringLoose(path)
   const found = globs.findLast((glob) => (!glob.onlyDir || isDir) && glob.matches(bytes))
   return found === undefined ? undefined : found.whitelist ? 'whitelist' : 'ignore'
 }

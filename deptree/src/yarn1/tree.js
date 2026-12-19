@@ -99,10 +99,10 @@ async function fetchChecked(resolved, host, settings, project, fetching) {
       checkSha1(ref.entry.resolution.sha1, fetched.get(head).sha1, whereOf(ref))
       fetched.set(ref, fetched.get(head))
       ref.hasBins = head === ref && fetched.get(ref).hasBins
-      manifest = head === ref ? fixLists(fetched.get(ref).manifest) : { name: ref.name, version: ref.version }
+      manifest = head === ref ? fetched.get(ref).manifest : { name: ref.name, version: ref.version }
     } else if (ref.kind === 'directory') {
       ref.hasBins = fetched.get(ref).hasBins
-      manifest = fixLists(fetched.get(ref).manifest)
+      manifest = fetched.get(ref).manifest
     }
     const bundled = manifest.bundleDependencies ?? manifest.bundledDependencies
     if (bundled && !(Array.isArray(bundled) && bundled.length === 0)) throw new DeptreeError('a package with bundled dependencies is not supported', whereOf(ref))
