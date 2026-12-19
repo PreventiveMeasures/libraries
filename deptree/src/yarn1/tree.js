@@ -11,7 +11,7 @@ import { checkBinLinks } from './bins.js'
 import { incompatibility } from './compat.js'
 import { Hoister } from './hoist.js'
 import { checkHost, inputsOf } from './inputs.js'
-import { checkRoot, fixLists } from './manifest.js'
+import { checkRoot, fixLists, resolveRelative } from './manifest.js'
 import { checkSha1, checkShared, fetchYarnPackage, readYarnDirectory, registryTarball } from './package.js'
 import { resolvePeers } from './peers.js'
 import { AGGREGATOR, aggregatorOf, rulesOf, topRequests, workspacesOf } from './requests.js'
@@ -66,7 +66,7 @@ function locationOf(names, workspaces) {
 // each ignored (install.js's markIgnored), installed only where something else needs it
 function resolveProject(inputs, host, production) {
   const lockfile = parseYarn1Lockfile(inputs.lockfile, { manifests: Object.fromEntries(inputs.manifests), semver: { clean, satisfies, valid, validRange } })
-  const manifests = new Map([...inputs.manifests].map(([dir, manifest]) => [dir, fixLists(manifest)]))
+  const manifests = new Map([...inputs.manifests].map(([dir, manifest]) => [dir, resolveRelative(fixLists(manifest), dir)]))
   const root = manifests.get('.')
   const workspaces = workspacesOf(manifests)
   if (workspaces.size > 0) workspaces.set(AGGREGATOR, aggregatorOf(root, workspaces))

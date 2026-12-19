@@ -360,6 +360,25 @@ describe('buildYarn1Tree', () => {
     await assert.rejects(buildYarn1Tree({ project: at({ d: 'latest' }, entry('d@latest', 'd@1.0.0')), host: HOST }), /^DeptreeError: yarn resolves these in the order the filesystem answers it, which is not set: "d@latest", "l@file:\.\/local\/l"$/u)
   })
 
+  // yarn reads a project's file: range from the project's own directory, and
+  // asks for it by its path from the lockfile's (resolveRelative).
+  it('reads a workspace\'s file: directory from the workspace\'s directory', async () => {
+    const at = (range, entries, files = {}) => projectOf({
+      'yarn.lock': lockfile(...entries),
+      'package.json': { name: 'root', version: '1.0.0', private: true, workspaces: ['packages/*'], dependencies: { l: 'file:./local/l' } },
+      'packages/w/package.json': { name: 'w', version: '1.0.0', dependencies: { l: range } },
+      'local/l/package.json': { name: 'l', version: '1.5.0' },
+      'local/l/i.js': 'l',
+      ...files,
+    })
+    const { vfs } = await buildYarn1Tree({ project: at('file:../../local/l', ['"l@file:./local/l", "l@file:local/l":\n  version "1.5.0"\n']), host: HOST })
+    assert.equal(vfs.readText('/node_modules/l/i.js'), 'l')
+    assert.equal(vfs.isDirectory('/packages/w/node_modules'), false)
+    // Its own local/l, not the root's: one beneath the top level.
+    const own = at('file:./local/l', ['"l@file:./local/l":\n  version "1.5.0"\n', '"l@file:./packages/w/local/l":\n  version "2.0.0"\n'], { 'packages/w/local/l/package.json': { name: 'l', version: '2.0.0' } })
+    await assert.rejects(buildYarn1Tree({ project: own, host: HOST }), /^DeptreeError: "l@file:\.\/packages\/w\/local\/l": a file: directory asked for beneath the top level, and not by the root or a resolution first, is not supported$/u)
+  })
+
   it('installs a package the host cannot run where the settings say to ignore its platform', async () => {
     stubRegistry(TARBALLS)
     const { vfs } = await buildYarn1Tree({ project: project({ '.yarnrc': '--ignore-platform true\n' }), host: HOST })
