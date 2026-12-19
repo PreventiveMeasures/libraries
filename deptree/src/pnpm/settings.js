@@ -136,6 +136,10 @@ function derive(get) {
     nodeLinker: get('nodeLinker') ?? 'isolated',
     hoistingLimits: get('hoistingLimits') ?? 'none',
     externalDependencies: get('externalDependencies') ?? [],
+    lockfileFormat: get('lockfile')?.format,
+    autoDedupe: get('autoDedupe') ?? false,
+    dedupeInjectedDeps: get('dedupeInjectedDeps') ?? true,
+    dedupePeerDependents: get('dedupePeerDependents') ?? true,
   }
 }
 
