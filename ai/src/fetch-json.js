@@ -87,7 +87,10 @@ function retryReason(err) {
 // `retries` is per request, as one run can hold a batch that should outlast a flaky upstream and an
 // interactive request that should fail at once. ask() checks it is a count.
 export async function fetchJSON(url, options, { debug, label, retries = RETRIES } = {}) {
-  await queue.claim()
+  // Released into the queue it claimed: setFetchConcurrency swaps `queue`, and a slot handed to the
+  // new one strands every request still waiting in the old, and lifts the new one past its limit.
+  const slots = queue
+  await slots.claim()
   try {
     // Each class counts its OWN re-asks. A single shared counter let a transient prelude spend the
     // flat budget a later failure was entitled to: two 429s followed by a 200 carrying non-JSON
@@ -121,6 +124,6 @@ export async function fetchJSON(url, options, { debug, label, retries = RETRIES 
       }
     }
   } finally {
-    queue.release()
+    slots.release()
   }
 }
