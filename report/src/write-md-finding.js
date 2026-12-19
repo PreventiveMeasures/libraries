@@ -164,12 +164,9 @@ function descriptionBlocks(f, ctx, depth) {
   const carried = cut && firstLine(body) !== title ? `${title}\n\n${body}` : body
   const sections = descriptionSections(stutter ? '' : carried)
   const firstLabel = sections.findIndex((s) => s.label !== null)
-  const lead = firstLabel === -1 ? sections : sections.slice(0, firstLabel)
-  const rest = firstLabel === -1 ? [] : sections.slice(firstLabel)
-  const blocks = lead.map((s) => prose(s.body))
+  const blocks = sections.map((s) => (s.label === null ? prose(s.body) : section(depth, s.label, s.body)))
   const evidence = evidenceList(f, ctx)
-  if (evidence) blocks.push(`${heading(depth, 'Evidence')}\n\n${evidence}`)
-  for (const s of rest) blocks.push(s.label === null ? prose(s.body) : section(depth, s.label, s.body))
+  if (evidence) blocks.splice(firstLabel === -1 ? blocks.length : firstLabel, 0, `${heading(depth, 'Evidence')}\n\n${evidence}`)
   return blocks
 }
 

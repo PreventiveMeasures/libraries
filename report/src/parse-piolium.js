@@ -56,14 +56,12 @@ export function parsePioliumFindings(content) {
     findings.push(finding)
     if (id) seen.add(id)
   }
-  const emit = (entries) => { for (const entry of entries) push(entry) }
 
   for (const [header, body] of Object.entries(sections)) {
     const groupSev = severityGroupOf(header)
-    if (groupSev || DETAIL_HEADERS.has(header) || header.startsWith('findings by severity')) {
-      emit(parseFindingsBody(body, groupSev, index, pending))
-    } else if (!EXCLUDED_HEADERS.test(header) && hasIdBlocks(body)) {
-      emit(parseFindingsBody(body, headerSeverity(header), index, pending))
+    const named = Boolean(groupSev) || DETAIL_HEADERS.has(header) || header.startsWith('findings by severity')
+    if (named || (!EXCLUDED_HEADERS.test(header) && hasIdBlocks(body))) {
+      for (const entry of parseFindingsBody(body, named ? groupSev : headerSeverity(header), index, pending)) push(entry)
     }
   }
 

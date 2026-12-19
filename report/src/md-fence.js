@@ -3,9 +3,9 @@
 
 // A backtick fence's info string holds no backtick, so a line opening on ```x``` is inline code.
 const FENCE_RE = /^( *)(`{3,}|~{3,})(.*)$/u
-// An ATX heading, a quote or a thematic break interrupts a paragraph; fences, HTML blocks and list markers are
-// asked about apart.
-const INTERRUPT_RE = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|>|([-*_])(?:[ \t]*\1){2,}[ \t]*$)/u
+// An ATX heading or a quote interrupts a paragraph, as a thematic break (THEMATIC_RE) does; fences, HTML blocks and
+// list markers are asked about apart.
+const INTERRUPT_RE = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|>)/u
 const THEMATIC_RE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/u
 const SETEXT_RE = /^ {0,3}(?:=+|-+)[ \t]*$/u
 // `m[0].length` is the column the item's continuation lines are indented to.
@@ -53,7 +53,7 @@ function opener(rest, paragraph, within = paragraph) {
   // An empty item can't interrupt a paragraph.
   const empty = thematic || (paragraph && within) ? null : EMPTY_ITEM_RE.exec(rest)
   if (empty) return { item: empty[0].trimEnd().length + 1 }
-  return INTERRUPT_RE.test(rest) || null
+  return thematic || INTERRUPT_RE.test(rest) || null
 }
 
 // Fences included, each end exclusive; a dangling fence runs to the end of the text.

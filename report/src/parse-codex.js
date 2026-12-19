@@ -20,7 +20,11 @@ function parseCsvRows(text) {
         if (text[i + 1] === '"') { field += '"'; i++ }
         else { inQuote = false }
       } else {
-        field += c
+        // The run up to the next quote at once: descriptions, always quoted, are most of an export.
+        const end = text.indexOf('"', i)
+        const stop = end === -1 ? text.length : end
+        field += text.slice(i, stop)
+        i = stop - 1
       }
     } else if (c === '"') {
       inQuote = true

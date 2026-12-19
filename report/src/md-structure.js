@@ -73,22 +73,21 @@ export function parseLabelledFields(body) {
   const fields = Object.create(null)
   const labels = Object.create(null)
   const proseLines = []
-  let key = null
   let keyLabel = ''
   let buf = []
   let fence = ''
-  const setField = (k, label, value) => {
+  const setField = (label, value) => {
+    const k = label.toLowerCase()
     if (!k || k in fields) return
     fields[k] = value.trim()
     labels[k] = label
   }
   const flush = () => {
-    if (key) setField(key, keyLabel, buf.join('\n'))
-    key = null
+    if (keyLabel) setField(keyLabel, buf.join('\n'))
     keyLabel = ''
     buf = []
   }
-  const keep = (line) => { (key ? buf : proseLines).push(line) }
+  const keep = (line) => { (keyLabel ? buf : proseLines).push(line) }
   for (const line of body.split('\n')) {
     const fm = /^ {0,3}(```|~~~)/u.exec(line)
     const delimiter = fm !== null && (!fence || fm[1] === fence)
@@ -98,7 +97,7 @@ export function parseLabelledFields(body) {
       continue
     }
     if (!line.trim()) {
-      if (key) flush()
+      if (keyLabel) flush()
       else proseLines.push(line)
       continue
     }
@@ -108,12 +107,11 @@ export function parseLabelledFields(body) {
       let k = label[1].trim()
       let rest = label[2]
       let seg
-      while ((seg = /\s+[\u00B7\u2022]\s+\*\*([^:*]+):\*\*\s*/u.exec(rest)) !== null) {
-        setField(k.toLowerCase(), k, rest.slice(0, seg.index))
+      while ((seg = /(?<=\s)[\u00B7\u2022]\s+\*\*([^:*]+):\*\*\s*/u.exec(rest)) !== null) {
+        setField(k, rest.slice(0, seg.index))
         k = seg[1].trim()
         rest = rest.slice(seg.index + seg[0].length)
       }
-      key = k.toLowerCase()
       keyLabel = k
       buf = [rest]
       continue
