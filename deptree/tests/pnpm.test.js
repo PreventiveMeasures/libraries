@@ -974,6 +974,7 @@ describe('buildPnpmTree for pnpm 12', () => {
     await assert.rejects(built({ locked: `${env('12.8.0')}${flatLockfile()}`, fields: pinned }), /^DeptreeError: env\.importers\["\."\]\.packageManagerDependencies\.pnpm: "pnpm@12\.8\.0" is not pnpm 12\.8\.1, which pnpm 12 would run or fail on$/u)
     const ranged = { devEngines: { packageManager: { name: 'pnpm', version: '^12.0.0' } } }
     assert.equal((await built({ locked: `${env()}${flatLockfile()}`, fields: ranged })).vfs.readText('/node_modules/p/index.js'), 'module.exports = 2\n')
+    assert.equal((await built({ locked: `${env()}${flatLockfile()}`, fields: ranged, host: { ...HOST_12, pnpm: 'v12.8.1' } })).vfs.readText('/node_modules/p/index.js'), 'module.exports = 2\n')
     await assert.rejects(built({ fields: { devEngines: { packageManager: { name: 'pnpm', version: '^11.0.0', onFail: 'error' } } } }), /^DeptreeError: manifests\["\."\]\.devEngines\.packageManager: pnpm 12\.8\.1 is not in "\^11\.0\.0", which pnpm 12 switches from or refuses$/u)
     await assert.rejects(built({ fields: { devEngines: { packageManager: [{ name: 'yarn' }] } } }), /^DeptreeError: manifests\["\."\]\.devEngines\.packageManager: the project is installed by "yarn", which pnpm 12 refuses$/u)
     await built({ fields: { devEngines: { packageManager: [{ name: 'yarn' }, { name: 'npm' }] } } })
@@ -1932,6 +1933,9 @@ describe('buildPnpmTree reading the project', () => {
     await assert.rejects(fromProject({}, { host: machine }), /^TypeError: host\.pnpm must be given where the root package\.json's packageManager pins no pnpm$/u)
     await assert.rejects(build({ host: machine }), /^TypeError: host\.pnpm must be given where the root package\.json's packageManager pins no pnpm$/u)
     await assert.rejects(build({ manifest: pinned, host: { ...HOST, pnpm: '10.34.6' } }), /^DeptreeError: manifests\["\."\]\.packageManager: the project is installed by pnpm 10\.33\.4, which pnpm switches to, not 10\.34\.6$/u)
+    // host.pnpm as `v10.33.4` is the pinned pnpm, and a line break after the version no exact one.
+    assert.equal((await build({ manifest: pinned, host: { ...HOST, pnpm: 'v10.33.4' } })).isSymlink('/node_modules/a'), true)
+    await assert.rejects(build({ manifest: root({ packageManager: 'pnpm@10.33.4\n' }) }), /^DeptreeError: manifests\["\."\]\.packageManager: "pnpm@10\.33\.4\\n" is not pnpm at an exact version$/u)
   })
 })
 
