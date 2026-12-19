@@ -4,7 +4,8 @@ const BLANKS = /[ \t\n\v\f\r]+/gu
 const TRAILING = /(?<![ \t\n\v\f\r])[ \t\n\v\f\r]+$/u
 
 // Case folding in the C locale reaches ASCII and stops
-const fold = (text) => text.replace(/[A-Z]/gu, (c) => c.toLowerCase())
+const UPPER = /[A-Z]/gu
+const fold = (text) => text.replace(UPPER, (c) => c.toLowerCase())
 
 // null compares records as they are. A record keeps its terminator, which the whitespace options take as whitespace.
 export function lineComparisonKey({ ignoreCase = false, whitespace = 'none' } = {}) {
