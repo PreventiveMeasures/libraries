@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { describe, it } from 'node:test'
 import { applyChangeSet } from '../src/apply.js'
 import { changeSet, diff, formatChangeSet } from '../src/diff.js'
@@ -110,6 +111,30 @@ describe('a free run sits where GNU puts it, in every format', () => {
       assert.equal(formatChangeSet(a, b, blocks, { format, context, ...comparison }), body)
     })
   }
+})
+
+// Two files too far apart for a shortest change set to be worth its search:
+// past a cost about the root of their size, and 4096 at least since diffutils
+// 3.4, diff splits the search at the furthest point it reached. Split sooner
+// and the change set is a different one, and longer. The pair is 2000 lines
+// each of four kinds drawn by the seeded generator below; what GNU diff 3.10
+// prints for it is held by its count of changed lines and its SHA-256.
+describe('a costly search gives up where GNU does', () => {
+  function random(seed) {
+    let state = seed
+    return () => {
+      state = Math.imul(state, 1664525) + 1013904223
+      return ((state >>> 8) & 0xFFFFFF) / 0x1000000
+    }
+  }
+  it('prints the change set diff 3.10 prints', () => {
+    const next = random(20261219)
+    const draw = () => Array.from({ length: 2000 }, () => `${Math.floor(next() * 4)}\n`).join('')
+    const a = draw(), b = draw()
+    const body = diff(a, b, { format: 'normal' })
+    assert.equal(body.split('\n').filter((line) => line.startsWith('< ') || line.startsWith('> ')).length, 1400)
+    assert.equal(createHash('sha256').update(body).digest('hex'), '3aa6396daa263c97b314ceec87e2781f9d1d294c07e7c717b6149d2629b02e64')
+  })
 })
 
 // A context hunk prints each file's side, and leaves out a side with no
@@ -263,6 +288,18 @@ describe('formatChangeSet prints a change set as diff prints it', () => {
     assert.throws(() => formatChangeSet(a, b, blocks), DiffError)
   })
 
+  it('takes a context of whole lines, as diff does', () => {
+    // A context of '2' added as text once grouped hunks that overlapped, the
+    // first keeping a line the second removed, and that still read back.
+    const a = 'a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n', b = 'a\nb\nX\nd\ne\nf\ng\nh\nY\nj\n'
+    const blocks = changeSet(a, b)
+    for (const format of ['unified', 'context']) {
+      for (const context of [-1, 1.5, NaN, '2', null]) assert.throws(() => formatChangeSet(a, b, blocks, { format, context }), RangeError, `${format}, ${String(context)}`)
+    }
+    assert.equal(formatChangeSet(a, b, blocks, { context: Infinity }), diff(a, b, { context: Infinity }))
+    // The normal format prints none, and does not read it.
+    assert.equal(formatChangeSet(a, b, blocks, { format: 'normal', context: NaN }), diff(a, b, { format: 'normal' }))
+  })
   it('prints as unified, context or normal alone', () => {
     for (const format of ['brief', 'git', 'toString']) assert.throws(() => formatChangeSet('a\n', 'b\n', changeSet('a\n', 'b\n'), { format }), RangeError, format)
   })

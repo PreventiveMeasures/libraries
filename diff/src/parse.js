@@ -126,16 +126,20 @@ function parseNormal(lines, at) {
   return { hunk, next: i }
 }
 
-// A context hunk lists each side apart, leaving one out that has no changes of its own
+// A context hunk lists each side apart, leaving one out that has no changes of its own. A side is read for
+// the lines its range gives, as patch reads it: what follows the last hunk, a blank line or a mail
+// signature, can start like a line of one.
 function parseContext(lines, at) {
   const fence = CONTEXT_FENCE.exec(lines[at] ?? '')
   if (!fence) return null
   const oldHead = CONTEXT_OLD.exec(lines[at + 1] ?? '')
   if (!oldHead) throw new PatchError("'*** ' range expected", at + 1)
-  const old = readSide(lines, at + 2, '-')
+  // The first side is left out when its range line is followed straight away by the second's
+  const oldShown = !CONTEXT_NEW.test(lines[at + 2] ?? '')
+  const old = readSide(lines, at + 2, oldShown ? sideCount(oldHead, at + 1) : 0, '-')
   const newHead = CONTEXT_NEW.exec(lines[old.next] ?? '')
   if (!newHead) throw new PatchError("'--- ' range expected", old.next)
-  const fresh = readSide(lines, old.next + 1, '+')
+  const fresh = readSide(lines, old.next + 1, newShown(lines, old.next, newHead, oldShown, old) ? sideCount(newHead, old.next) : 0, '+')
   // A side left out covers the other side's context lines
   const lhs = old.lines.length === 0 ? fresh.lines.filter((l) => l.tag === ' ') : old.lines
   const rhs = fresh.lines.length === 0 ? old.lines.filter((l) => l.tag === ' ') : fresh.lines
@@ -145,22 +149,41 @@ function parseContext(lines, at) {
   return { hunk: { oldStart, newStart, label: fence[1] || null, lines: interleave(lhs, rhs) }, next: fresh.next }
 }
 
-function readSide(lines, at, tag) {
+// `*** 3,5 ****` is three lines, and a side that is printed has one at least, so `*** 3 ****` is one
+function sideCount(head, at) {
+  const count = head[2] === undefined ? (Number(head[1]) > 0 ? 1 : 0) : Number(head[2]) - Number(head[1]) + 1
+  if (count < 0) throw new PatchError('a context range counts backwards', at)
+  return count
+}
+
+// Left out, the second side would be the first side's context and nothing else. So it is there when the first
+// side was left out or changes a line on both sides (`!`), or when its range holds more lines than that
+// context. A lone number, covering one line or none, could be either where there is no context; there only
+// the next line can say.
+function newShown(lines, at, newHead, oldShown, old) {
+  if (!oldShown || old.both) return true
+  const context = old.lines.filter((l) => l.tag === ' ').length
+  if (newHead[2] !== undefined) return sideCount(newHead, at) > context
+  return context === 0 && /^[!+] /u.test(lines[at + 1] ?? '')
+}
+
+function readSide(lines, at, count, tag) {
   const out = []
-  let i = at
-  for (; i < lines.length; i++) {
+  let both = false, i = at
+  for (; out.length < count; i++) {
     const raw = lines[i]
-    if (CONTEXT_FENCE.test(raw) || CONTEXT_OLD.test(raw) || CONTEXT_NEW.test(raw)) break
-    if (isNoNewline(raw)) {
-      if (out.length === 0) throw new PatchError('a no-newline marker follows no line', i)
-      out.at(-1).text = chop(out.at(-1).text)
-      continue
-    }
+    if (raw === undefined) throw new PatchError('the patch ends inside a hunk', i)
+    // One that follows a line is taken with it, below
+    if (isNoNewline(raw)) throw new PatchError('a no-newline marker follows no line', i)
+    // A bare newline is a context line whose blanks were stripped
     const mark = raw === '\n' ? ' ' : raw[0]
-    if (mark !== ' ' && mark !== '!' && mark !== '-' && mark !== '+') break
-    out.push({ tag: mark === ' ' ? ' ' : tag, text: raw === '\n' ? raw : raw.slice(2) })
+    if (mark !== ' ' && mark !== '!' && mark !== '-' && mark !== '+') throw new PatchError(`a hunk line begins with ${JSON.stringify(mark)}`, i)
+    if (mark === '!') both = true
+    let text = raw === '\n' ? raw : raw.slice(2)
+    if (isNoNewline(lines[i + 1])) { text = chop(text); i++ }
+    out.push({ tag: mark === ' ' ? ' ' : tag, text })
   }
-  return { lines: out, next: i }
+  return { lines: out, next: i, both }
 }
 
 function interleave(lhs, rhs) {

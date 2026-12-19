@@ -106,6 +106,40 @@ describe("diff's own output reads back the same, whatever format it is in", () =
   }
 })
 
+// A patch saved with a blank line after it, or mailed with a signature under
+// it, is still that patch. A unified or normal hunk counts its lines, and a
+// context hunk does too, by its ranges: read until something stopped it, a
+// blank line under a hunk with no context once read as a kept line of it, and
+// moved the insertion a line up.
+describe('text after the last hunk is not read into it', () => {
+  const TRAILERS = ['\n', '\n\nThanks!\n', '-- \n2.43.0\n']
+  for (const recording of RECORDINGS) {
+    if (recording.stdout === '') continue
+    it(recording.command, () => {
+      const [a, b] = recording.names.map((name) => FILES[name])
+      const { blocks } = parseDiff(recording.stdout)[0]
+      for (const trailer of TRAILERS) {
+        const files = parseDiff(recording.stdout + trailer)
+        assert.equal(files.length, 1, JSON.stringify(trailer))
+        assert.deepEqual(files[0].blocks, blocks, JSON.stringify(trailer))
+        assert.equal(applyChangeSet(a, files[0].blocks), b, JSON.stringify(trailer))
+      }
+    })
+  }
+  it('an insertion with no context, then a blank line', () => {
+    // diff -C0 of x y z against x y NEW z
+    const [file] = parseDiff('***************\n*** 2 ****\n--- 3 ----\n+ NEW\n\n')
+    assert.deepEqual(positions(file.blocks), ['2,2,2,3'])
+    assert.equal(applyChangeSet('x\ny\nz\n', file.blocks), 'x\ny\nNEW\nz\n')
+  })
+  it('a deletion with no context, then a signature', () => {
+    // diff -C0 of x y z against x z: the second side is left out
+    const [file] = parseDiff('***************\n*** 2 ****\n- y\n--- 1 ----\n-- \nsomeone\n')
+    assert.deepEqual(positions(file.blocks), ['1,2,1,1'])
+    assert.equal(applyChangeSet('x\ny\nz\n', file.blocks), 'x\nz\n')
+  })
+})
+
 describe('the header names the files, when it is there to', () => {
   it('reads a unified header', () => {
     const [file] = parseDiff('--- old.txt\n+++ new.txt\n@@ -1 +1 @@\n-a\n+b\n')
@@ -149,6 +183,8 @@ describe('what cannot be read is refused, and says where', () => {
     ['a normal hunk whose range counts backwards', '5,2c1\n< a\n---\n> b\n'],
     ['a context hunk with no new-side range', '***************\n*** 1 ****\n! a\n'],
     ['a context side opening with a no-newline marker', '***************\n*** 1 ****\n\\ No newline at end of file\n--- 1 ----\n'],
+    ['a context side shorter than its range', '***************\n*** 1,3 ****\n! a\n  b\n--- 1,3 ----\n! c\n  b\n  d\n'],
+    ['a context side that ends with the patch', '***************\n*** 1,2 ****\n  a\n! b\n--- 1,2 ----\n  a\n'],
   ]) {
     it(name, () => {
       assert.throws(() => parseDiff(text), PatchError, name)
