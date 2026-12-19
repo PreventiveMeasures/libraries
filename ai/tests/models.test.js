@@ -425,6 +425,7 @@ describe('no-think wire form', () => {
     ['google/gemini-3.1-flash-lite-preview', true, true],
     ['google/gemini-4-carbon', false, false],
     ['google/gemini-4-neon', false, false],
+    ['google/gemini-helium', false, false],
     ['google/gemini-4-argon', false, false],
     ['google/gemini-4-hydrogen', false, false],
     ['google/gemini-3.8-flash', false, false],
@@ -734,6 +735,34 @@ describe('gemini 4 neon', () => {
   it('sits where Google\'s models page lists it: Carbon, Neon, Hydrogen, with the deprecated Argon after', () => {
     const gemini4 = KNOWN_MODELS.filter((id) => id.startsWith('google/gemini-4-'))
     assert.deepEqual(gemini4, ['google/gemini-4-carbon', 'google/gemini-4-neon', 'google/gemini-4-hydrogen', 'google/gemini-4-argon'])
+  })
+})
+
+describe('gemini helium', () => {
+  // Google's successor to Hydrogen, on Hydrogen's rate card. Google adds a
+  // `minimal` level, near-off rather than off. The table has no rung for
+  // it, so the row offers low through xhigh, as Hydrogen does.
+  const HELIUM = 'google/gemini-helium'
+
+  it('prices at Google\'s $1.50 / $7.50 per Mtok, with cached input at $0.075, 0.05x of input', () => {
+    assert.equal(baseRate(HELIUM, 'input'), 1.5)
+    assert.equal(baseRate(HELIUM, 'output'), 7.5)
+    assert.equal(baseRate(HELIUM, 'cacheRead'), 0.075)
+  })
+
+  it('registers the 65,536 default output cap, the most any of its OpenRouter endpoints allows', () => {
+    assert.equal(getMaxTokens(HELIUM), 64 * 1024)
+  })
+
+  it('thinks with no off switch, at low through xhigh', () => {
+    assert.equal(canThink(HELIUM), true)
+    assert.equal(canDisableThink(HELIUM), false)
+    assert.deepEqual(effortsFor(HELIUM), ['low', 'medium', 'high', 'xhigh'])
+  })
+
+  it('sits where Google\'s featured models list it: Carbon, Neon, Helium, ahead of Hydrogen', () => {
+    const lineup = ['google/gemini-4-carbon', 'google/gemini-4-neon', HELIUM, 'google/gemini-4-hydrogen']
+    assert.deepEqual(KNOWN_MODELS.filter((id) => lineup.includes(id)), lineup)
   })
 })
 

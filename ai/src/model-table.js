@@ -78,6 +78,7 @@ export const MAIN_MODELS = [
   ['openai/gpt-oss-120b', { input: 0.09, output: 0.36, maxTokens: 128 * 1024, canThink: false, openRouterOnly: true }],
   ['google/gemini-4-carbon', { input: 4, output: 20, cacheReadPrice: 0.2, maxTokens: 64 * 1024, noThink: 'unsupported', efforts: ['low', 'medium', 'high'] }],
   ['google/gemini-4-neon', { input: 3, output: 15, cacheReadPrice: 0.15, maxTokens: 64 * 1024, noThink: 'unsupported', efforts: EFFORTS_THROUGH_XHIGH }],
+  ['google/gemini-helium', { input: 1.5, output: 7.5, cacheReadPrice: 0.075, maxTokens: 64 * 1024, noThink: 'unsupported', efforts: EFFORTS_THROUGH_XHIGH }],
   ['google/gemini-4-hydrogen', { input: 1.5, output: 7.5, cacheReadPrice: 0.075, maxTokens: 64 * 1024, noThink: 'unsupported', efforts: EFFORTS_THROUGH_XHIGH }],
   ['google/gemini-3.8-flash', { input: 0.75, output: 3.75, maxTokens: 64 * 1024, noThink: 'unsupported' }],
   ['google/gemini-3.5-flash-lite', { input: 0.3, output: 2.5, maxTokens: 64 * 1024, noThink: 'unsupported', efforts: ['low', 'medium', 'high'] }],
