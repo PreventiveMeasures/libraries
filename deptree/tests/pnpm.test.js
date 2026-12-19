@@ -1617,6 +1617,15 @@ describe('buildPnpmTree into a given Vfs', () => {
         await assert.rejects(built('11.28.7', { dependencies: { p: '1.0.0' }, engines: { runtime: { name: 'node', version: '24.0.0', onFail: 'download' } } }), /^DeptreeError: "foo@file:vendor\/foo": a node runtime pnpm 11 would hold it to is not supported$/u)
       })
 
+      // pnpm 12 holds one at a full commit, a SHA-256 one from 12.30.0, or a tarball URL to the source it is locked to.
+      it('refuses a git or URL dependency for pnpm 12', async () => {
+        const commit = (length) => `#${'a'.repeat(length)}`
+        for (const spec of [`github:p/p${commit(40)}`, `git+https://github.com/p/p.git${commit(64)}`, 'p/p', 'git@github.com:p/p.git', 'https://example.com/p-1.0.0.tgz']) {
+          for (const pnpm of ['12.8.1', '12.30.0']) await assert.rejects(built(pnpm, { dependencies: { p: spec } }), /^DeptreeError: "foo@file:vendor\/foo": a git or URL dependency, "p", of a directory pnpm 12 holds to the lockfile is not supported$/u, `${pnpm} ${spec}`)
+        }
+        await built('12.30.0', { dependencies: { p: 'latest' } })
+      })
+
       // A peer that is also a dependency may go unrecorded; for pnpm 12, but where it installs the peer.
       it('holds its peers to the lockfile\'s as pnpm 11 does', async () => {
         const peered = await locked(undefined, { fooEntry: '    peerDependencies:\n      q: ^1.0.0\n    peerDependenciesMeta:\n      q:\n        optional: true\n' })
