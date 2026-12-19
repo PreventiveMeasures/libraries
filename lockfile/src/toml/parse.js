@@ -3,21 +3,22 @@
 // make tables (`pending`) only their own section adds to, not through an implicit one, as Cargo's toml crate has it.
 
 import { TomlError, assert, excerpt } from './error.js'
-import { endLine, inlineKind, isTable, putDotted, readLine } from './value.js'
+import { endLine, inlineKind, isInlineTable, isTable, putDotted, readLine } from './value.js'
 
 function kind(state, value) {
   if (state.arrays.has(value)) return 'an array of tables'
-  return isTable(value) && !state.fixed.has(value) ? 'a table' : inlineKind(value)
+  return isTable(value) && !isInlineTable(value) ? 'a table' : inlineKind(value)
 }
 
 const named = (keys) => excerpt(keys.join('.'))
 
+// Nothing adds to an inline table written as a value.
 function walk(state, src, keys) {
   let table = state.root
   for (const key of keys) {
     if (!(key in table)) state.implicit.add(table[key] = Object.create(null))
     const next = state.arrays.has(table[key]) ? table[key].at(-1) : table[key]
-    assert(isTable(next) && !state.fixed.has(next), src, () => `${excerpt(key)} is ${kind(state, next)}, which a header cannot add to`)
+    assert(isTable(next) && !isInlineTable(next), src, () => `${excerpt(key)} is ${kind(state, next)}, which a header cannot add to`)
     table = next
   }
   return table
@@ -39,15 +40,13 @@ function putHeader(state, src, keys, array) {
 }
 
 function throughRefused(state, key, next) {
-  if (!isTable(next) || state.fixed.has(next)) return `${excerpt(key)} is ${kind(state, next)}, which a dotted key cannot add to`
+  if (!isTable(next) || isInlineTable(next)) return `${excerpt(key)} is ${kind(state, next)}, which a dotted key cannot add to`
   if (state.implicit.has(next)) return `a dotted key through ${excerpt(key)}, a table a header made on its way, is not supported`
   return `${excerpt(key)} is a table declared elsewhere, which a dotted key cannot add to`
 }
 
 function putPending(state, src, keys, value) {
   putDotted(src, state.current, state.pending, keys, value, (key, next) => throughRefused(state, key, next))
-  // Nothing adds to an inline table written as a value.
-  if (isTable(value)) state.fixed.add(value)
 }
 
 // U+FFFD is TOML, but a lenient decoder writes it for bytes that are not
@@ -66,7 +65,7 @@ export function parseToml(text) {
   checkText(text)
   const root = Object.create(null)
   const src = { text, pos: 0, line: 0 }
-  const state = { root, current: root, implicit: new Set(), pending: new Set(), arrays: new Set(), fixed: new Set() }
+  const state = { root, current: root, implicit: new Set(), pending: new Set(), arrays: new Set() }
   while (src.pos < text.length) {
     const line = readLine(src)
     if (line?.header === true) putHeader(state, src, line.keys, line.array)

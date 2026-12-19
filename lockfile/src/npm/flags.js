@@ -6,7 +6,7 @@ import { packageOf, resolveParent } from './tree.js'
 
 const ALL = [...FLAGS, 'extraneous']
 
-const initial = (nodes) => new Map([...nodes.values()].map((node) => [node, Object.fromEntries(ALL.map((flag) => [flag, node.kind !== 'root']))]))
+const initial = (nodes) => new Map(nodes.values().map((node) => [node, Object.fromEntries(ALL.map((flag) => [flag, node.kind !== 'root']))]))
 
 // resetParents: a flag a node is without, the nodes it is in are without.
 function resetParents(flags, node, flag) {
@@ -82,7 +82,7 @@ function calcFlagsBefore(nodes) {
     descend(start, (node) => {
       unset(node)
       if (node.kind === 'link') unset(node.target)
-    }, (node) => [...packageOf(node).edges.values()]
+    }, (node) => packageOf(node).edges.values()
       .filter(({ type, to }) => to !== undefined && flags.get(to)[flag] && ((flag !== 'peer' && type === 'peer') || type === 'prod'))
       .map(({ to }) => to))
   }
@@ -103,7 +103,7 @@ function calcFlagsBefore(nodes) {
     }
     return node
   }
-  descend(nodes.get(''), step, (node, stepped) => [...stepped.edges.values()].map(({ to }) => to).filter((to) => to !== undefined))
+  descend(nodes.get(''), step, (node, stepped) => stepped.edges.values().map(({ to }) => to).filter((to) => to !== undefined))
   return flags
 }
 

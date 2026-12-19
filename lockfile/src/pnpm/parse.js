@@ -2,7 +2,7 @@ import { parseYamlStream } from '../yaml/parse.js'
 import { fromHex } from '@exodus/bytes/hex.js'
 import { LockfileError, at, quote } from '../error.js'
 import { KINDS, flagsOf, unreached } from '../graph.js'
-import { checkIntegrity, checkName, checkRelative, isVersion } from '../names.js'
+import { checkIntegrity, checkName, checkRelative, isHexSha256, isVersion } from '../names.js'
 import { boolean, checkOptions, count, field, kind, mapping, orEmpty, record, string, text, textMap, texts } from '../shape.js'
 import { ENV_KINDS, readImporters } from './importers.js'
 import { fromBase32Bare, isHash, splitPackageKey } from './key.js'
@@ -45,7 +45,7 @@ const readPatches = (value, where) => mapping(orEmpty(value), where, (item, here
   if (full) record(item, here, ['hash', 'path'])
   const hashAt = full ? at(here, 'hash') : here
   const hash = text(full ? item.hash : item, hashAt)
-  if (!isHash(hash, 32, fromHex) && !isHash(hash, 16, fromBase32Bare)) throw new LockfileError(`${quote(hash)} is not a patch hash`, hashAt)
+  if (!isHexSha256(hash) && !isHash(hash, 16, fromBase32Bare)) throw new LockfileError(`${quote(hash)} is not a patch hash`, hashAt)
   checkSelector(selector, here)
   return { hash, path: full ? checkRelative(item.path, at(here, 'path')) : undefined }
 })

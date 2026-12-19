@@ -49,7 +49,7 @@ function applies(rule, edge, semver) {
 }
 
 const LISTS = ['devDependencies', 'optionalDependencies', 'dependencies', 'peerDependencies']
-const referenced = (node, name) => LISTS.map((list) => (node[list] !== undefined && Object.hasOwn(node[list], name) ? node[list][name] : undefined)).find(Boolean)
+const referenced = (node, name) => LISTS.map((list) => node[list]?.[name]).find(Boolean)
 
 // `$name` is the root's spec of that name, else the asker's; undefined where neither has one, which npm fails on.
 function overriddenSpec(edge, rule, root) {

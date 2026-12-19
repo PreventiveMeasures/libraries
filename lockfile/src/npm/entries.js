@@ -71,8 +71,7 @@ const readWorkspaces = stringsOr((value, where) => {
   return strings(value.packages, at(where, 'packages'))
 })
 
-const READERS = {
-  __proto__: null,
+const READERS = Object.entries({
   dependencies: specs,
   optionalDependencies: specs,
   peerDependencies: specs,
@@ -91,7 +90,7 @@ const READERS = {
   bin: filledMapping(readBin),
   deprecated: text,
   workspaces: readWorkspaces,
-}
+})
 
 export const withDevOptional = (flags) => ({ ...flags, devOptional: flags.devOptional || flags.dev || flags.optional })
 
@@ -142,7 +141,7 @@ export function readLink(entry, where) {
 export function readEntry(entry, where, kindOf, folder) {
   record(entry, where, FIELDS[kindOf], REFUSED)
   const read = Object.create(null)
-  for (const [key, reader] of Object.entries(READERS)) read[key] = field(entry, key, where, reader)
+  for (const [key, reader] of READERS) read[key] = field(entry, key, where, reader)
   if (kindOf === 'importer' && folder !== undefined && read.bundleDependencies !== undefined) {
     throw new LockfileError('a bundle of a directory, which is not supported', at(where, 'bundleDependencies'))
   }

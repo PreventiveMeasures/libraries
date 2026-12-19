@@ -8,53 +8,51 @@ function split(text) {
   return parts
 }
 
-const none = () => undefined
-
 // Gem::Platform#initialize's reading of the OS, in its order, of RubyGems 3
 // and of 4, which takes a `-` before its version; each test as unanchored as
 // RubyGems has it.
 const OSES = {
   3: [
     [/aix(\d+)?/u, 'aix'],
-    [/cygwin/u, 'cygwin', none],
+    [/cygwin/u, 'cygwin'],
     [/darwin(\d+)?/u, 'darwin'],
-    [/^macruby$/u, 'macruby', none],
+    [/^macruby$/u, 'macruby'],
     [/freebsd(\d+)?/u, 'freebsd'],
-    [/^(?:java|jruby)$/u, 'java', none],
+    [/^(?:java|jruby)$/u, 'java'],
     [/^java([\d.]*)/u, 'java'],
     [/^dalvik(\d+)?$/u, 'dalvik'],
-    [/^dotnet$/u, 'dotnet', none],
+    [/^dotnet$/u, 'dotnet'],
     [/^dotnet([\d.]*)/u, 'dotnet'],
     [/linux-?(\w+)?/u, 'linux'],
-    [/mingw32/u, 'mingw32', none],
+    [/mingw32/u, 'mingw32'],
     [/mingw-?(\w+)?/u, 'mingw'],
     [/(mswin\d+)(_(\d+))?/u, undefined, (m) => m[3]],
-    [/netbsdelf/u, 'netbsdelf', none],
+    [/netbsdelf/u, 'netbsdelf'],
     [/openbsd(\d+\.\d+)?/u, 'openbsd'],
     [/solaris(\d+\.\d+)?/u, 'solaris'],
-    [/wasi/u, 'wasi', none],
+    [/wasi/u, 'wasi'],
     [/^(\w+_platform)(\d+)?/u, undefined, (m) => m[2]],
   ],
   4: [
     [/aix-?(\d+)?/u, 'aix'],
-    [/cygwin/u, 'cygwin', none],
+    [/cygwin/u, 'cygwin'],
     [/darwin-?(\d+)?/u, 'darwin'],
-    [/^macruby$/u, 'macruby', none],
+    [/^macruby$/u, 'macruby'],
     [/^macruby-?(\d+(?:\.\d+)*)?/u, 'macruby'],
     [/freebsd-?(\d+)?/u, 'freebsd'],
-    [/^(?:java|jruby)$/u, 'java', none],
+    [/^(?:java|jruby)$/u, 'java'],
     [/^java-?(\d+(?:\.\d+)*)?/u, 'java'],
     [/^dalvik-?(\d+)?$/u, 'dalvik'],
-    [/^dotnet$/u, 'dotnet', none],
+    [/^dotnet$/u, 'dotnet'],
     [/^dotnet-?(\d+(?:\.\d+)*)?/u, 'dotnet'],
     [/linux-?(\w+)?/u, 'linux'],
-    [/mingw32/u, 'mingw32', none],
+    [/mingw32/u, 'mingw32'],
     [/mingw-?(\w+)?/u, 'mingw'],
     [/(mswin\d+)(?:[_-](\d+))?/u, undefined, (m) => m[2]],
-    [/netbsdelf/u, 'netbsdelf', none],
+    [/netbsdelf/u, 'netbsdelf'],
     [/openbsd-?(\d+\.\d+)?/u, 'openbsd'],
     [/solaris-?(\d+\.\d+)?/u, 'solaris'],
-    [/wasi/u, 'wasi', none],
+    [/wasi/u, 'wasi'],
     [/^(\w+_platform)-?(\d+)?/u, undefined, (m) => m[2]],
   ],
 }

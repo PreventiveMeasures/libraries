@@ -5,6 +5,7 @@
 import { LockfileError, at, quote } from '../error.js'
 import { checkRefName, checkRelative, checkRemote, isCommit, isHexSha1, isHttpUrlAnyCase } from '../names.js'
 import { boolean, entries, field, isMapping, mapping, record, refuse, sequence, string, stringChecker } from '../shape.js'
+import { daysIn } from '../toml/datetime.js'
 import { compareKeys, compareStrings, empty, lower, trim } from './php.js'
 import { normalize, parseConstraints, parseStability } from './semver.js'
 
@@ -99,15 +100,11 @@ const PLATFORM = /^(?:php(?:-64bit|-ipv6|-zts|-debug)?|hhvm|(?:ext|lib)-[a-z0-9]
 export const isPlatform = (name) => PLATFORM.test(lower(name))
 
 function readLinks(value, where, version) {
-  const written = Object.create(null)
   sortedKeys(record(value, where), where)
-  const links = entries(value, where).map(([target, pretty, here]) => {
+  return entries(value, where).map(([target, pretty, here]) => {
     if (!TARGET.test(target)) throw new LockfileError(`${quote(target)} is not a package name in lowercase, as Composer writes a link's`, here)
-    const constraint = readConstraint(pretty, here, version)
-    written[target] = pretty
-    return { target, pretty, constraint }
+    return { target, pretty, constraint: readConstraint(pretty, here, version) }
   })
-  return { written, links }
 }
 
 // From the lockfile's directory, as Composer writes the one it was given.
@@ -256,7 +253,7 @@ function readSuggest(value, where) {
   })
 }
 
-const readScripts = (value, where) => mapping(record(value, where), where, (listeners, here) => {
+const readScripts = (value, where) => mapping(value, where, (listeners, here) => {
   if (!Array.isArray(listeners)) throw refuse('a sequence, as Composer writes even one listener', listeners, here)
   return listeners.map((item, index) => string(item, `${here}[${index}]`))
 })
@@ -287,8 +284,7 @@ const RFC3339 = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})[+-](\d{2}):(\d
 function checkTime(value, where) {
   const match = RFC3339.exec(string(value, where))
   const [year, month, day, hour, minute, second, offsetHours, offsetMinutes] = match === null ? [] : match.slice(1).map(Number)
-  const days = new Date(Date.UTC(2000, month, 0)).getUTCDate() - (month === 2 && (year % 4 !== 0 || (year % 100 === 0 && year % 400 !== 0)) ? 1 : 0)
-  if (match === null || month < 1 || month > 12 || day < 1 || day > days || hour > 23 || minute > 59 || second > 59 || offsetMinutes > 59 || offsetHours > 24) {
+  if (match === null || month < 1 || month > 12 || day < 1 || day > daysIn(year, month) || hour > 23 || minute > 59 || second > 59 || offsetMinutes > 59 || offsetHours > 24) {
     throw new LockfileError(`${quote(value)} is not a time as Composer writes one, as 2026-10-02T00:00:00+00:00`, where)
   }
   return value
@@ -323,9 +319,8 @@ export function readPackage(value, where, dev) {
   const written = Object.create(null)
   const links = {}
   for (const [property, key] of Object.entries(LINKS)) {
-    const read = field(value, key, where, (given, here) => readLinks(given, here, value.version))
-    written[property] = read?.written ?? Object.create(null)
-    links[property] = read?.links ?? []
+    links[property] = field(value, key, where, (given, here) => readLinks(given, here, value.version)) ?? []
+    written[property] = value[key] ?? Object.create(null)
   }
   const free = (key) => field(value, key, where, nonEmpty)
   const pkg = {

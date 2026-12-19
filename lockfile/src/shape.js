@@ -60,9 +60,9 @@ export function texts(value, where, check = (item) => item) {
   return sequence(value, where).map((item, index) => check(text(item, `${where}[${index}]`), `${where}[${index}]`))
 }
 
-export function mapping(value, where, read, list = entries) {
+export function mapping(value, where, read) {
   const map = Object.create(null)
-  for (const [key, item, here] of list(value, where)) map[key] = read(item, here, key)
+  for (const [key, item, here] of entries(value, where)) map[key] = read(item, here, key)
   return map
 }
 

@@ -43,9 +43,9 @@ export function readAlias(doc, text, line) {
   return doc.anchors.get(m[1])
 }
 
-export function closingQuote(text, from = 1) {
+export function closingQuote(text) {
   const quote = text[0]
-  for (let at = from; at < text.length; at++) {
+  for (let at = 1; at < text.length; at++) {
     if (quote === '"' && text[at] === '\\') at++
     else if (text[at] === quote) {
       if (quote === "'" && text[at + 1] === "'") at++
@@ -55,10 +55,18 @@ export function closingQuote(text, from = 1) {
   return -1
 }
 
+// Spaces off the end, in time linear in the length, which / +$/ is not: it starts over from each space of a run.
+function trimSpaces(text) {
+  let end = text.length
+  while (text[end - 1] === ' ') end--
+  return text.slice(0, end)
+}
+
 // An escaped space (`\ `) is kept; a lone `\` at the end escapes the line break.
 function lineEnd(text, double) {
-  const trailing = / *$/u.exec(text).index
-  const escapes = /\\*$/u.exec(text.slice(0, trailing))[0].length
+  const trailing = trimSpaces(text).length
+  let escapes = 0
+  while (text[trailing - 1 - escapes] === '\\') escapes++
   if (double && escapes % 2 === 1) return trailing === text.length ? { text: text.slice(0, -1), escaped: true } : { text: text.slice(0, trailing + 1), escaped: false }
   return { text: text.slice(0, trailing), escaped: false }
 }
@@ -101,12 +109,12 @@ export function readQuotedLines(doc, first, owner) {
 
 export function readPlainLines(doc, first, indent) {
   if (/(?:^| )#/u.test(first)) return first
-  let breaks = 0, text = first.replace(/ +$/u, '')
+  let breaks = 0, text = trimSpaces(first)
   for (let line = doc.line; line !== undefined; line = doc.advance()) {
     if (line.text === '') { breaks++; continue }
     if (line.indent <= indent || line.text.startsWith('#') || isMarker(line)) break
     noTab(line)
-    text += `${breaks > 0 ? '\n'.repeat(breaks) : ' '}${line.text.replace(/ +$/u, '')}`
+    text += `${breaks > 0 ? '\n'.repeat(breaks) : ' '}${trimSpaces(line.text)}`
     breaks = 0
     if (/ #/u.test(line.text)) { doc.advance(); break }
   }
@@ -146,7 +154,7 @@ export function readFlowLines(doc, first, owner, indent) {
   let breaks = 0, ended = false, last = null, plain = false, scan = flowScan(first, 0, null), tabbed = null, text = ''
   for (let line = owner; ;) {
     if (scan.open === -1) throw new YamlError('a quoted scalar in a flow collection does not close on its line', line.number)
-    const kept = scan.kept.replace(/ +$/u, '')
+    const kept = trimSpaces(scan.kept)
     if (kept !== '') {
       const goesOn = plain && !/^(?:[,\]}]|:(?:[ ,[\]{}]|$))/u.test(kept)
       if (goesOn && ended) throw new YamlError('a plain scalar in a flow collection goes on past a comment', line.number)

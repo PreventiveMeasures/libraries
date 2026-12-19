@@ -53,6 +53,9 @@ export function parseLockSource(text, where, edge) {
 }
 
 const CRATES_IO = new URL('https://github.com/rust-lang/crates.io-index')
+// The same for every dependency on crates.io, so worked out once.
+const CRATES_IO_IDENTITY = identity('registry', CRATES_IO)
+const CRATES_IO_TABLE = canonical(CRATES_IO)
 const cratesIo = (source) => source.registry === undefined || source.registry === 'crates-io'
 
 // A registry named, not by its index: which one, only cargo's config says.
@@ -66,7 +69,7 @@ export function sourceIdentity(source, parent) {
     return identity('git', new URL(source.url), reference)
   }
   if (source.index !== undefined) return identity(source.index.startsWith('sparse+') ? 'sparse' : 'registry', new URL(source.index))
-  return cratesIo(source) ? identity('registry', CRATES_IO) : ANY_REGISTRY
+  return cratesIo(source) ? CRATES_IO_IDENTITY : ANY_REGISTRY
 }
 
 const tableUrl = (key) => (key === 'crates-io' ? CRATES_IO : URL.parse(key))
@@ -85,7 +88,7 @@ export function patchedAs(source) {
   if (source.type === 'path') return undefined
   if (source.type === 'git') return canonical(new URL(source.url))
   if (source.index !== undefined) return canonical(new URL(source.index))
-  return cratesIo(source) ? canonical(CRATES_IO) : `registry ${source.registry}`
+  return cratesIo(source) ? CRATES_IO_TABLE : `registry ${source.registry}`
 }
 
 const FIELDS = ['version', 'package', 'patch']

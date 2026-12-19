@@ -117,7 +117,7 @@ function checkRequires(value, node, escape, where) {
 }
 
 function checkTree(written, node, where, above, context) {
-  const kids = new Set([...node.children.values()].filter((kid) => !above.includes(packageOf(kid).location)))
+  const kids = new Set(node.children.values().filter((kid) => !above.includes(packageOf(kid).location)))
   if (kids.size === 0) return expectValue(written, undefined, where, node)
   const path = [...above, node.location]
   const entries = record(orEmpty(written), where)

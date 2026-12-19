@@ -37,8 +37,6 @@ const FORMS = [['dev', 0], ['alpha', 1], ['a', 1], ['beta', 2], ['b', 2], ['RC',
 
 const formOf = (word) => FORMS.find(([name]) => word.startsWith(name))?.[1] ?? -1
 
-const sign = (difference) => (difference > 0 ? 1 : difference < 0 ? -1 : 0)
-
 // PHP_INT_MAX.
 export const LONG_MAX = 2n ** 63n - 1n
 export const fitsLong = (value) => value <= LONG_MAX && value >= -LONG_MAX - 1n
@@ -51,9 +49,9 @@ const strtol = (part) => {
 }
 
 function comparePart(left, right) {
-  if (isDigit(left[0]) && isDigit(right[0])) return sign(Number(strtol(left) - strtol(right)))
-  if (!isDigit(left[0]) && !isDigit(right[0])) return sign(formOf(left) - formOf(right))
-  return isDigit(left[0]) ? sign(formOf('#N#') - formOf(right)) : sign(formOf(left) - formOf('#N#'))
+  if (isDigit(left[0]) && isDigit(right[0])) return Math.sign(Number(strtol(left) - strtol(right)))
+  const form = (part) => formOf(isDigit(part[0]) ? '#N#' : part)
+  return Math.sign(form(left) - form(right))
 }
 
 const encoder = new TextEncoder()
@@ -97,7 +95,7 @@ const OPERATORS = {
 export const versionCompare = (version1, version2, operator) => OPERATORS[operator](compareVersions(version1, version2))
 
 // Byte order, which is UTF-8's, which is code points'.
-export const compareBytes = (left, right) => sign(compareCodePoints(left, right))
+export const compareBytes = (left, right) => Math.sign(compareCodePoints(left, right))
 
 // What is_numeric_string takes.
 const NUMERIC = /^[ \t\n\r\v\f]*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?[ \t\n\r\v\f]*$/u
@@ -119,11 +117,11 @@ export function compareStrings(left, right) {
   const b = numeric(right)
   if (a === undefined || b === undefined) return compareBytes(left, right)
   if (a.overflow !== undefined && a.overflow !== 0 && a.overflow === b.overflow && a.double - b.double === 0) return compareBytes(left, right)
-  if (a.double === undefined && b.double === undefined) return sign(Number(a.long - b.long))
-  if (a.double === undefined) return b.overflow === 0 ? sign(Number(a.long) - b.double) : -b.overflow
-  if (b.double === undefined) return a.overflow === 0 ? sign(a.double - Number(b.long)) : a.overflow
+  if (a.double === undefined && b.double === undefined) return Math.sign(Number(a.long - b.long))
+  if (a.double === undefined) return b.overflow === 0 ? Math.sign(Number(a.long) - b.double) : -b.overflow
+  if (b.double === undefined) return a.overflow === 0 ? Math.sign(a.double - Number(b.long)) : a.overflow
   if (a.double === b.double && !Number.isFinite(a.double)) return compareBytes(left, right)
-  return sign(a.double - b.double)
+  return Math.sign(a.double - b.double)
 }
 
 // A key of a PHP array: an integer where the string is one as PHP writes
@@ -143,7 +141,7 @@ export function compareKeys(left, right) {
   if (typeof a === 'string' && typeof b === 'string') return compareStrings(a, b)
   const [long, text, flip] = typeof a === 'bigint' ? [a, b, 1] : [b, a, -1]
   const number = numeric(text)
-  if (number?.long !== undefined) return flip * sign(Number(long - number.long))
-  if (number?.double !== undefined) return flip * sign(Number(long) - number.double)
+  if (number?.long !== undefined) return flip * Math.sign(Number(long - number.long))
+  if (number?.double !== undefined) return flip * Math.sign(Number(long) - number.double)
   return flip * compareBytes(String(long), text)
 }
