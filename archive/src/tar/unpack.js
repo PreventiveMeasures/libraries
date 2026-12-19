@@ -52,8 +52,7 @@ class Unpacker {
   #extended = [] // each extended header since the last entry, as entries list them
   #global = null
   #awaiting = null // the header whose body is next: { at, size, entry } or { at, size, extended }
-  #zeros = 0
-  #done = false
+  #zeros = 0 // of the two zero blocks that end the archive
   #count = 0
   #maxEntries
   #trailingGlobal
@@ -76,7 +75,7 @@ class Unpacker {
       this.#chunks.push(chunk)
       this.#buffered += chunk.length
     }
-    while (!this.#done) {
+    while (this.#zeros < 2) {
       const bytes = this.#take(this.#awaiting ? blocks(this.#awaiting.size) : BLOCK)
       if (bytes === null) return
       const entry = this.#awaiting ? this.#body(bytes) : this.#header(bytes)
@@ -87,7 +86,7 @@ class Unpacker {
   }
 
   end() {
-    if (this.#done) return
+    if (this.#zeros === 2) return
     if (this.#position === 0 && this.#buffered === 0) throw new ArchiveError('the archive is empty')
     if (this.#awaiting === null && this.#buffered === 0) throw new ArchiveError(this.#zeros ? 'the archive ends with a lone zero block' : 'the archive has no end marker', this.#position)
     throw new ArchiveError('the archive is truncated', this.#position)
@@ -122,7 +121,7 @@ class Unpacker {
     if (isZeroBlock(block)) {
       // A global header may trail if the caller takes it so, as GNU tar does
       if (this.#extended.some(({ kind }) => kind !== 'global' || !this.#trailingGlobal)) throw new ArchiveError('an extended header is not followed by an entry', at)
-      this.#done = ++this.#zeros === 2
+      this.#zeros++
       return
     }
     if (this.#zeros) throw new ArchiveError('a lone zero block where a header should be', at)

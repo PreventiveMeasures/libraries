@@ -5,6 +5,8 @@ import { checkString, hasUnsafe, quote, tooLong } from './text.js'
 const PATH_MAX = 4096 // bytes of the name as stored, a directory's slash counted
 const NAME_MAX = 255 // bytes of a segment
 
+const isStep = (segment) => segment !== '' && segment !== '.'
+
 function checkText(path, what) {
   checkString(path, what)
   if (path === '') throw new ArchiveError(`${what} is empty`)
@@ -13,7 +15,7 @@ function checkText(path, what) {
   if (path.startsWith('/')) throw new ArchiveError(`${what} ${quote(path)} is absolute`)
   const segments = path.split('/')
   // Windows resolves `C:x` from that drive, and `./C:x` or `.//C:x` is `C:x` once `.` and empty segments are dropped
-  if (/^[a-zA-Z]:/u.test(segments.find((segment) => segment !== '.' && segment !== '') ?? '')) throw new ArchiveError(`${what} ${quote(path)} starts with a drive letter`)
+  if (/^[a-zA-Z]:/u.test(segments.find(isStep) ?? '')) throw new ArchiveError(`${what} ${quote(path)} starts with a drive letter`)
   if (tooLong(path, PATH_MAX)) throw new ArchiveError(`${what} ${quote(path)} is longer than ${PATH_MAX} bytes`)
   if (segments.some((segment) => tooLong(segment, NAME_MAX))) throw new ArchiveError(`${what} ${quote(path)} has a segment longer than ${NAME_MAX} bytes`)
   return segments
@@ -44,7 +46,6 @@ export function levelsAbove(above = 0) {
   return above
 }
 
-const isStep = (segment) => segment !== '' && segment !== '.'
 const beyond = (above) => above === 0 ? 'outside the archive' : `more than ${above} level${above === 1 ? '' : 's'} above the archive`
 
 // The depth is counted rather than the path spelled out, which would cost a deep walk its depth squared

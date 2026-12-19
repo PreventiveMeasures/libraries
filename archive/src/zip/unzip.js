@@ -20,6 +20,9 @@ const ENCRYPTED = 1
 const DESCRIBED = 8 // sizes and CRC follow the data, and may be 0 in the local header
 const DOS_DIRECTORY = 0x10
 
+// What a local header repeats of the central one, by its offset in the local one
+const SHARED = [[4, 'version', 'a different version'], [6, 'flags', 'different flags'], [8, 'method', 'a different compression method'], [10, 'time', 'a different time'], [12, 'date', 'a different date']]
+
 // Bounds-checked reads of `bytes`, which sit at `base` in the archive, by the archive's own offsets
 function reader(bytes, base = 0) {
   const data = view(bytes)
@@ -140,8 +143,7 @@ async function readLocal(read, entry) {
   const extraLength = r.u16(at + 28)
   r = await read(at, 30 + nameLength + extraLength, stop)
   if (!sameBytes(r.range(at + 30, nameLength), entry.name)) throw new ArchiveError('the local header names a different entry', at)
-  const shared = [[4, 'version', 'a different version'], [6, 'flags', 'different flags'], [8, 'method', 'a different compression method'], [10, 'time', 'a different time'], [12, 'date', 'a different date']]
-  for (const [field, key, what] of shared) {
+  for (const [field, key, what] of SHARED) {
     if (r.u16(at + field) !== entry[key]) throw new ArchiveError(`the local header has ${what}`, at)
   }
   extras(r.range(at + 30 + nameLength, extraLength), at)
