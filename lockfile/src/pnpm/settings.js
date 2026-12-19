@@ -11,6 +11,8 @@ export const SETTINGS = {
   excludeLinksFromLockfile: boolean,
   injectWorkspacePackages: boolean,
   peersSuffixMaxLength: count,
+  // On by default from pnpm 13: missing @types peers added, as optional ones.
+  addMissingPeerTypes: boolean,
   // pnpm 12 records these in 13.0, and in 9.0 with lockfile.includeResolutionSettings.
   autoDedupe: boolean,
   dedupeInjectedDeps: boolean,

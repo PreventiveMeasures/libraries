@@ -32,7 +32,12 @@ export interface PnpmSettings {
   excludeLinksFromLockfile?: boolean;
   injectWorkspacePackages?: boolean;
   peersSuffixMaxLength?: number;
-  /** Recorded in every lockfile of 13.0, and in 9.0 with `lockfile.includeResolutionSettings` */
+  /** Set where pnpm added the `@types` peers packages miss, as optional ones: by default from pnpm 13 */
+  addMissingPeerTypes?: boolean;
+  /**
+   * Recorded in every lockfile of 13.0, and in 9.0 with `lockfile.includeResolutionSettings`; pnpm 13 records
+   * no dedupePeerDependents, which it drops
+   */
   autoDedupe?: boolean;
   dedupeInjectedDeps?: boolean;
   dedupePeerDependents?: boolean;

@@ -126,7 +126,8 @@ describe('a lockfile of 13.0 is held to what pnpm writes', () => {
 
   it('a dependency whose version follows from its specifier as the specifier alone', async () => {
     await refuses((doc) => (doc.projects['p/a'].dependencies.d = { specifier: '1.0.0', version: '1.0.0' }), 'expected the specifier alone, as pnpm writes a dependency whose version follows from it', 'projects["p/a"].dependencies.d')
-    await refuses((doc) => (doc.projects['p/a'].dependencies.d = '^1.0.0'), '"^1.0.0" leads to "d@^1.0.0", which is not in snapshots', 'projects["p/a"].dependencies.d.version')
+    await refuses((doc) => (doc.projects['p/a'].dependencies.d = '^1.0.0'), 'no version follows from "^1.0.0"', 'projects["p/a"].dependencies.d')
+    await refuses((doc) => (doc.settings.catalogs.default.r = 'latest'), 'no version follows from "latest"', 'settings.catalogs.default.r')
     await refuses((doc) => (doc.projects['p/a'].dependencies.d = 'catalog:other'), 'no version follows from "catalog:other"', 'projects["p/a"].dependencies.d')
     await refuses((doc) => (doc.settings.catalogs.default.r = { specifier: '18.0.0', version: '18.0.0' }), 'expected the specifier alone, as pnpm writes an entry whose version follows from it', 'settings.catalogs.default.r')
   })

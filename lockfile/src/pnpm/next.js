@@ -4,7 +4,7 @@
 
 import { LockfileError, at, quote } from '../error.js'
 import { KINDS } from '../graph.js'
-import { checkName, checkRelative, relativeTo } from '../names.js'
+import { checkName, checkRelative, isVersion, relativeTo } from '../names.js'
 import { compareCodePoints } from '../order.js'
 import { entries, field, flag, isMapping, kind as kindOf, mapping, orEmpty, record, string, text } from '../shape.js'
 import { packageKeyOf, splitName } from './key.js'
@@ -13,14 +13,18 @@ import { restoreSections, sorted } from './restore-keys.js'
 import { SETTINGS, readPatches, readSettings } from './settings.js'
 
 const FIELDS = ['lockfileVersion', 'settings', 'projects', 'packages', 'time']
-// pnpm 12.23 and later always record the resolution settings, which tells
-// their variant of the format from earlier ones, which are not read.
-const RESOLUTION = ['autoDedupe', 'dedupeInjectedDeps', 'dedupePeerDependents', 'linkWorkspacePackages']
+// pnpm 12.23 and later always record these, which tells their variant of
+// the format from earlier ones, which are not read; pnpm 12 dedupePeerDependents too.
+const RESOLUTION = ['autoDedupe', 'dedupeInjectedDeps', 'linkWorkspacePackages']
 const RECORDS = ['catalogs', 'overrides', 'patchedDependencies', 'packageExtensionsChecksum', 'pnpmfileChecksum', 'ignoredOptionalDependencies']
 const PROJECT = ['name', ...KINDS, 'publishDirectory', 'linkDirectory']
 
-// A catalog records an `npm:` alias's version bare.
-const catalogVersion = (specifier) => (specifier.startsWith('npm:') ? splitName(specifier.slice(4))[1] : specifier)
+// A catalog records an `npm:` alias's version bare; a range or a dist-tag,
+// which has no scheme, implies none.
+function catalogVersion(specifier) {
+  const version = specifier.startsWith('npm:') ? splitName(specifier.slice(4))[1] : specifier
+  return version !== undefined && (version.includes(':') || isVersion(version)) ? version : undefined
+}
 
 const readCatalogs = (value, where) => mapping(orEmpty(value), where, (names, here) => mapping(names, here, (item, there) => {
   if (!isMapping(item)) {
@@ -88,6 +92,7 @@ function implied(context, id, alias, specifier) {
     if (entry === undefined) return undefined
     return entry.specifier.startsWith('npm:') ? `${splitName(entry.specifier.slice(4))[0]}@${entry.version}` : entry.version
   }
+  if (catalogVersion(specifier) === undefined) return undefined
   return specifier.startsWith('npm:') ? specifier.slice(4) : specifier
 }
 

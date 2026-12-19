@@ -131,6 +131,12 @@ describe('a lockfile of 13.0', () => {
     await build(V13, { workspace: `${WORKSPACE}dedupePeerDependents: false\n` })
   })
 
+  it('held to addMissingPeerTypes, off, from 12.12, as pnpm 13 records it on', async () => {
+    const added = V9.replace('excludeLinksFromLockfile: false\n', '$&  addMissingPeerTypes: true\n')
+    await assert.rejects(build(added), { message: 'settings.addMissingPeerTypes: addMissingPeerTypes is true in the lockfile, which a frozen install refuses' })
+    assert.deepEqual(listing((await build(added, { host: { ...HOST, pnpm: '12.11.0' } })).vfs), listing((await build(V9)).vfs))
+  })
+
   it('as pnpm 12.23.0 and later read it alone', async () => {
     for (const [pnpm, reads] of [['12.22.0', 'reads its earlier variant'], ['12.19.0', 'reads its earlier variant'], ['12.18.0', 'does not read one'], ['11.28.2', 'does not read one']]) {
       await assert.rejects(build(V13, { host: { ...HOST, pnpm } }), { name: 'DeptreeError', message: `lockfileVersion: a lockfile of 13.0 is read as pnpm 12.23.0 and later write and read it, and pnpm "${pnpm}" ${reads}` })

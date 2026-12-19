@@ -59,10 +59,10 @@ const RUNS = [
   { name: 'pnpm-9-hooks', pnpm: '9.15.9', hooks: true },
   { name: 'pnpm-12-hooks', pnpm: '12.6.0', hooks: true },
   { name: 'pnpm-12-parentheses', pnpm: '12.25.1', parentheses: true },
-  { name: 'pnpm-13', pnpm: '12.25.1', format: 'v13' },
-  { name: 'pnpm-13-env', pnpm: '12.25.1', packageManager: 'pnpm@12.25.1', config: true, format: 'v13' },
-  { name: 'pnpm-13-hooks', pnpm: '12.25.1', hooks: true, format: 'v13' },
-  { name: 'pnpm-13-parentheses', pnpm: '12.25.1', parentheses: true, format: 'v13' },
+  { name: 'pnpm-13', pnpm: '12.30.1', format: 'v13' },
+  { name: 'pnpm-13-env', pnpm: '12.30.1', packageManager: 'pnpm@12.30.1', config: true, format: 'v13' },
+  { name: 'pnpm-13-hooks', pnpm: '12.30.1', hooks: true, format: 'v13' },
+  { name: 'pnpm-13-parentheses', pnpm: '12.30.1', parentheses: true, format: 'v13' },
 ]
 
 const HOOKS = {

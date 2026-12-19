@@ -27,7 +27,7 @@ import { brotliCompressSync, brotliDecompressSync } from 'node:zlib'
 
 const OUT = new URL('../tests/pnpm-13/fixtures.json.br', import.meta.url)
 // The format is pnpm's experimental one, read as its latest variant alone.
-const VERSIONS = ['12.25.1']
+const VERSIONS = ['12.30.1', '13.0.0-alpha.0']
 
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`
 const manifest = (name, fields = {}) => json({ name, version: '1.0.0', private: true, ...fields })
