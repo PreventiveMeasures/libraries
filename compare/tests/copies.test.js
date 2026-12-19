@@ -53,6 +53,14 @@ describe('copies', () => {
     assert.deepEqual(summary(old, { 'x.mjs': FIRST, 'y.mjs': copy }), ['modified x.mjs +0 -18', 'renamed w.mjs -> y.mjs 57% +0 -18'], 'one deleted renamed to it, as its only copy')
   })
 
+  it('copies from the first by path of files holding it alike, whatever order the entries come in', () => {
+    const fresh = { 'b.mjs': FIRST, 'a.mjs': FIRST, 'c.mjs': SECOND }, old = { 'b.mjs': CODE, 'a.mjs': CODE }
+    const reversed = (tree) => Object.fromEntries(Object.entries(tree).toReversed())
+    for (const [from, to] of [[old, fresh], [reversed(old), reversed(fresh)]]) {
+      assert.deepEqual(summary(from, to), ['modified a.mjs +0 -18', 'modified b.mjs +0 -18', 'copied a.mjs -> c.mjs 50% +0 -18'])
+    }
+  })
+
   it('keeps copies within a group', () => {
     const [old, fresh] = CASES['half kept, half copied']
     const after = { 'p/x.mjs': fresh['x.mjs'], 'q/y.mjs': fresh['y.mjs'] }, moved = { 'p/x.mjs': old['x.mjs'] }

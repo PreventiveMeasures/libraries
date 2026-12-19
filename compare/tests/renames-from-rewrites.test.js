@@ -48,6 +48,12 @@ describe('renamesFromRewrites', () => {
     assert.deepEqual(summary({ 'a.mjs': CODE, 'b.mjs': CODE }, { 'a.mjs': ALIAS, 'c.mjs': CODE }), ['modified a.mjs', 'b.mjs -> c.mjs 100%'], 'the deleted one first')
   })
 
+  it('pairs the first by path of rewrites alike, as git -B -M does, whatever order the entries come in', () => {
+    const fresh = { 'b.mjs': `${ALIAS}//\n`, 'a.mjs': ALIAS, 'c.mjs': CODE }, old = { 'b.mjs': CODE, 'a.mjs': CODE }
+    const reversed = (tree) => Object.fromEntries(Object.entries(tree).toReversed())
+    for (const [from, to] of [[old, fresh], [reversed(old), reversed(fresh)]]) assert.deepEqual(summary(from, to), ['added a.mjs', 'modified b.mjs', 'a.mjs -> c.mjs 100%'])
+  })
+
   it('takes a file turned into a link to where it went', () => {
     assert.deepEqual(summary({ 'curve.mjs': CODE }, { 'curve.mjs': { link: 'curve.native.mjs' }, 'curve.native.mjs': CODE }), ['added curve.mjs', 'curve.mjs -> curve.native.mjs 100%'])
     assert.deepEqual(summary({ 'curve.mjs': CODE }, { 'curve.mjs': { link: 'elsewhere.mjs' } }), ['type-changed curve.mjs'], 'nowhere')
