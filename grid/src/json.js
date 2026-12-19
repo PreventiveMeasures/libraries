@@ -64,7 +64,7 @@ export function numberOf(value) {
 }
 
 // By numberOf's rules, so `true` or `[1]` is never the first row
-export function ordinalOf(value, size) {
+function ordinalOf(value, size) {
   const n = numberOf(value)
   return n !== undefined && Number.isInteger(n) && n >= 1 && n <= size ? n : undefined
 }
