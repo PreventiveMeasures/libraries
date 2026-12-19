@@ -136,6 +136,8 @@ function derive(get) {
     nodeLinker: get('nodeLinker') ?? 'isolated',
     hoistingLimits: get('hoistingLimits') ?? 'none',
     externalDependencies: get('externalDependencies') ?? [],
+    pnpmfile: get('pnpmfile'),
+    ignorePnpmfile: get('ignorePnpmfile') ?? false,
   }
 }
 

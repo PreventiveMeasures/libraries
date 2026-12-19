@@ -33,6 +33,8 @@ const DEFAULTS = {
   nodeLinker: 'isolated',
   hoistingLimits: 'none',
   externalDependencies: [],
+  pnpmfile: undefined,
+  ignorePnpmfile: false,
 }
 
 describe('parseNpmrc', () => {
@@ -95,7 +97,13 @@ describe('readSettings', () => {
   // [] loads no pnpmfile, not even the default one; any other is refused. An
   // .npmrc's is passed over.
   it('reads pnpmfile', () => {
-    for (const major of [10, 11, 12]) assert.deepEqual(read({ workspace: 'pnpmfile: []\n', major }), read({ major }))
+    // [] loads none, nor does ignorePnpmfile: the root's own is refused otherwise.
+    for (const major of [10, 11, 12]) {
+      assert.deepEqual(read({ workspace: 'pnpmfile: []\n', major }), { ...read({ major }), pnpmfile: [] })
+      assert.deepEqual(read({ workspace: 'ignorePnpmfile: true\n', major }), { ...read({ major }), ignorePnpmfile: true })
+    }
+    assert.equal(read({ npmrc: 'ignore-pnpmfile=true\n' }).ignorePnpmfile, true)
+    assert.equal(read({ npmrc: 'ignore-pnpmfile=true\n', major: 11 }).ignorePnpmfile, false, 'pnpm 11 reads no such setting from an .npmrc')
     assert.deepEqual(read({ npmrc: 'pnpmfile=hooks.cjs\n' }), DEFAULTS)
     assert.throws(() => read({ workspace: 'pnpmfile: .pnpmfile.cjs\n' }), /^DeptreeError: pnpm-workspace\.yaml: pnpmfile: "\.pnpmfile\.cjs" is not supported: a pnpmfile's hooks are not run here$/u)
     assert.throws(() => read({ workspace: 'pnpmfile: .pnpmfile.mjs\n', major: 12 }), /pnpmfile: "\.pnpmfile\.mjs" is not supported/u, 'pnpm 12 takes a string too')

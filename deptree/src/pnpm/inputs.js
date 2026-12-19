@@ -153,6 +153,18 @@ export function manifestsOf(inputs, lockfile, pnpm) {
   return { manifests: readManifests(readManifestTexts(project, ids), lockfile), ...installs }
 }
 
+// pnpm loads the root's .pnpmfile.cjs, and from pnpm 11 its .pnpmfile.mjs before it, but where
+// pnpmfile is [] or ignorePnpmfile is set; one with hooks, even none, has its pnpmfileChecksum in a
+// lockfile pnpm writes, and a frozen install fails where that is not there. Its hooks are not run
+// here, so one read from `project`, a file or not, is refused unread; given texts, there is none.
+export function checkPnpmfile(inputs, { pnpmfile, ignorePnpmfile }, major, folded) {
+  if (!inputs.reading || pnpmfile !== undefined || ignorePnpmfile) return
+  const names = major >= 11 ? ['.pnpmfile.mjs', '.pnpmfile.cjs'] : ['.pnpmfile.cjs']
+  const { project } = inputs
+  const found = folded ? project.readdir('/').find((name) => names.includes(name.toLowerCase())) : names.find((name) => typeOf(project, `/${name}`, false) !== undefined)
+  if (found !== undefined) throw new DeptreeError('a pnpmfile\'s hooks are not run here, and a frozen install fails where one with hooks has no pnpmfileChecksum in the lockfile', quote(found))
+}
+
 export function patchesOf(inputs, configured) {
   if (inputs.reading) return readPatches(inputs.project, configured)
   const entries = inputs.patches instanceof Map ? [...inputs.patches] : Object.entries(inputs.patches ?? {})

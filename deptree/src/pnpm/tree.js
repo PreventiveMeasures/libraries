@@ -22,7 +22,7 @@ import { listExtensions } from './extensions.js'
 import { createHook } from './hook.js'
 import { productionLockfile, unwalkedEdges } from './production.js'
 import { listOverrides } from './overrides.js'
-import { checkHost, inputsOf, manifestsOf, patchesOf, readLockfile } from './inputs.js'
+import { checkHost, checkPnpmfile, inputsOf, manifestsOf, patchesOf, readLockfile } from './inputs.js'
 import { checkProjects, pinsPnpm, workspaceNames } from './projects.js'
 import { readSettings } from './settings.js'
 import { checkUpToDate } from './uptodate.js'
@@ -149,7 +149,8 @@ function installedOf(node, dev, patches, sizeEstimateOnly) {
 }
 
 // Later links win: each node's children, then what is hoisted, then each
-// project's direct dependencies.
+// project's direct dependencies. pnpm 12 makes both hoist roots where it
+// hoists any, so .pnpm/node_modules is there, empty, where all are public.
 function linksOf(byDir, direct, settings, projects, major, hoisting) {
   const links = new Map()
   for (const node of byDir.values()) {
@@ -157,11 +158,12 @@ function linksOf(byDir, direct, settings, projects, major, hoisting) {
     const self = node.children.get(node.name)
     if (major < 12 && byDir.has(self)) links.set(`${node.dir}/node_modules/${node.name}`, self)
   }
-  for (const [path, dir] of hoist(byDir, direct, settings, projects, major, hoisting)) links.set(path, dir)
+  const hoisted = hoist(byDir, direct, settings, projects, major, hoisting)
+  for (const [path, dir] of hoisted) links.set(path, dir)
   for (const [id, children] of direct) {
     for (const [alias, dir] of children) links.set(`${modulesOf(id)}/${alias}`, dir)
   }
-  return links
+  return { links, dirs: major >= 12 && hoisted.size > 0 ? ['node_modules/.pnpm/node_modules'] : [] }
 }
 
 // The import methods with which each copy of a package is its own.
@@ -235,7 +237,7 @@ async function buildIsolated({ lockfile, checks, settings, host, project, instal
   const { nodes, direct, hoisting } = await buildGraph(lockfile, skipped, settings.virtualStoreDirMaxLength, host.pnpm)
   for (const node of nodes.values()) checkSource(node, installed)
   const { byDir, tarballs } = await fetchNodes(nodes, checks, project, host, fetching)
-  const links = linksOf(byDir, direct, settings, names, major, hoisting)
+  const { links, dirs } = linksOf(byDir, direct, settings, names, major, hoisting)
   const linked = readLinked(links, byDir, manifests, project)
   const prod = reachedInProd(lockfile.importers, nodes, byDir, unwalked)
   const dev = (node) => !prod.has(node.dir)
@@ -253,7 +255,7 @@ async function buildIsolated({ lockfile, checks, settings, host, project, instal
     const targets = binTargets(linking)
     return { targets, executable: executableElsewhere(byDir, targets, settings.packageImportMethod, major) }
   }
-  return { byDir, links, fixes, reads: () => binReads(linking), tarballs, dev }
+  return { byDir, links, dirs, fixes, reads: () => binReads(linking), tarballs, dev }
 }
 
 export async function buildPnpmTree(options) {
@@ -285,6 +287,7 @@ export async function buildPnpmTree(options) {
   if (empty !== undefined) throw new DeptreeError('pnpm 12 refuses as broken a lockfile with `file:` and an empty path', quote(empty))
   const settings = readSettings({ workspace, npmrc: inputs.npmrc, manifest: manifests.get('.'), major, pinned: pinsPnpm(manifests.get('.'), host.pnpm) })
   checkWorkspace(Object.keys(lockfile.importers), settings.packages, major)
+  checkPnpmfile(inputs, settings, major, folded)
   const overrides = listOverrides(settings.overrides, settings.catalogs, major)
   const extensions = listExtensions(settings.packageExtensions, major)
   const installed = checkLocalOverrides(overrides, project)
@@ -304,12 +307,13 @@ export async function buildPnpmTree(options) {
   const hoisted = settings.nodeLinker === 'hoisted'
   if (hoisted) checkHoisted(settings, host)
   const checks = { lockfile, hook, fresh, drops }
-  const { byDir, links, fixes, reads, builds, early, tarballs, dev, left = skipped } = await (hoisted ? (major >= 12 ? buildHoisted12 : buildHoisted) : buildIsolated)({ lockfile: installing, checks, settings, host, project, installed, manifests, names, patched, skipped, unwalked, fetching })
+  const { byDir, links, dirs = [], fixes, reads, builds, early, tarballs, dev, left = skipped } = await (hoisted ? (major >= 12 ? buildHoisted12 : buildHoisted) : buildIsolated)({ lockfile: installing, checks, settings, host, project, installed, manifests, names, patched, skipped, unwalked, fetching })
   const laidOut = fetching.sizeEstimateOnly || fetching.lazy
   const { targets, executable } = laidOut ? { targets: new Map(), executable: new Map() } : fixes()
 
   const vfs = new Vfs()
   if (!hoisted) makeDirs(vfs, 'node_modules/.pnpm')
+  for (const dir of dirs) makeDirs(vfs, dir)
   const stats = { projects: manifests.size, snapshots: Object.keys(lockfile.packages).length, installed: byDir.size, skipped: left.size, incompatible: [...incompatible].filter((key) => !left.has(key)).length, tarballs, patched: [...byDir.values()].filter((node) => node.pkg.patchHash !== undefined).length, files: 0, bytes: 0, links: links.size }
   const listed = []
   const since = (version) => compareVersions(host.pnpm, version) >= 0

@@ -965,6 +965,22 @@ describe('buildPnpmTree for pnpm 12', () => {
   const built = ({ locked = flatLockfile(), fields = {}, workspace = PATCHED_IN_YAML, host = HOST_12 } = {}) => buildResult({ lockfile: locked, manifest: root({ pnpm: { patchedDependencies: undefined }, ...fields }), workspace, host })
   const pinned = { packageManager: 'pnpm@12.8.1' }
 
+  // pnpm 12 makes both hoist roots where it hoists anything, so .pnpm/node_modules
+  // is there, empty, where all it hoists is public; pnpm 10 and 11 make neither then.
+  it('makes .pnpm/node_modules, empty, where it hoists publicly alone', async () => {
+    stubRegistry(TARBALLS)
+    for (const [host, made] of [[HOST_11, false], [HOST_12, true]]) {
+      const publicly = (await built({ workspace: `${PATCHED_IN_YAML}publicHoistPattern: [d]\nhoistPattern: []\n`, host })).vfs
+      assert.equal(publicly.readlink('/node_modules/d'), '.pnpm/d@1.0.0/node_modules/d', host.pnpm)
+      assert.equal(publicly.isDirectory('/node_modules/.pnpm/node_modules'), made, host.pnpm)
+      if (made) assert.deepEqual(publicly.readdir('/node_modules/.pnpm/node_modules'), [])
+      const flat = (await built({ workspace: `${PATCHED_IN_YAML}shamefullyHoist: true\n`, host })).vfs
+      assert.equal(flat.isDirectory('/node_modules/.pnpm/node_modules'), made, host.pnpm)
+    }
+    const none = (await built({ workspace: `${PATCHED_IN_YAML}publicHoistPattern: [nothing-here]\nhoistPattern: []\n` })).vfs
+    assert.equal(none.isDirectory('/node_modules/.pnpm/node_modules'), false, 'nothing hoisted')
+  })
+
   // pnpm 12 records a pin of pnpm 12 in the lockfile's env document, and a
   // frozen install fails where it is not there, or is another pnpm.
   it('holds the pnpm the root pins to the lockfile\'s record of it', async () => {
@@ -1858,6 +1874,34 @@ describe('buildPnpmTree reading the project', () => {
       await assert.rejects(buildPnpmTree({ project: logged, host: HOST }), /^DeptreeError: package\.json: pnpm\.patchedDependencies\["p@1\.0\.0"\]: an absolute patch path is not supported$/u, path)
       assert.deepEqual(read.filter((at) => at.includes('patch')), [], path)
     }
+  })
+
+  // pnpm loads the root's .pnpmfile.cjs, and pnpm 11 and 12 its .pnpmfile.mjs first; a frozen
+  // install fails where one with hooks has no pnpmfileChecksum in the lockfile.
+  it('refuses a pnpmfile at the root, but where pnpm passes it over', async () => {
+    stubRegistry(TARBALLS)
+    const hooks = 'module.exports = { hooks: { readPackage: (pkg) => pkg } }\n'
+    const refused = (name) => new RegExp(`^DeptreeError: "${name.replaceAll('.', '\\.')}": a pnpmfile's hooks are not run here, and a frozen install fails where one with hooks has no pnpmfileChecksum in the lockfile$`, 'u')
+    await assert.rejects(fromProject({ '.pnpmfile.cjs': hooks }), refused('.pnpmfile.cjs'))
+    await assert.rejects(fromProject({ '.pnpmfile.cjs': { type: 'directory' } }), refused('.pnpmfile.cjs'))
+    await assert.rejects(fromProject({ '.pnpmfile.cjs': { type: 'symlink', target: 'hooks.cjs' }, 'hooks.cjs': hooks }), refused('.pnpmfile.cjs'))
+    // pnpm 10 passes over an .mjs one, one elsewhere, and the root's where told to.
+    for (const more of [{ '.pnpmfile.mjs': hooks }, { 'lib/.pnpmfile.cjs': hooks }, { '.pnpmfile.cjs': hooks, 'pnpm-workspace.yaml': 'pnpmfile: []\n' }, { '.pnpmfile.cjs': hooks, '.npmrc': 'ignore-pnpmfile=true\n' }]) {
+      assert.equal((await fromProject(more)).vfs.isSymlink('/node_modules/a'), true, Object.keys(more).join())
+    }
+    const later = { 'pnpm-lock.yaml': flatLockfile(), 'package.json': UNPATCHED }
+    for (const host of [HOST_11, HOST_12]) {
+      for (const name of ['.pnpmfile.mjs', '.pnpmfile.cjs']) await assert.rejects(fromProject({ ...later, 'pnpm-workspace.yaml': PATCHED_IN_YAML, [name]: hooks }, { host }), refused(name), host.pnpm)
+      for (const told of ['ignorePnpmfile: true\n', 'pnpmfile: []\n']) {
+        const { vfs } = await fromProject({ ...later, 'pnpm-workspace.yaml': `${PATCHED_IN_YAML}${told}`, '.pnpmfile.mjs': hooks, '.pnpmfile.cjs': hooks }, { host })
+        assert.equal(vfs.isSymlink('/node_modules/a'), true, `${host.pnpm} ${told}`)
+      }
+    }
+    // By any case where the host's filesystem folds it, and only there.
+    await assert.rejects(fromProject({ '.PnpmFile.cjs': hooks }, { host: { ...HOST, os: 'darwin', libc: 'unknown' } }), refused('.PnpmFile.cjs'))
+    assert.equal((await fromProject({ '.PnpmFile.cjs': hooks })).vfs.isSymlink('/node_modules/a'), true)
+    // Given texts, there is none: the project is read for links alone.
+    assert.equal((await build({ project: createVfs({ '.pnpmfile.cjs': hooks }) })).isSymlink('/node_modules/a'), true)
   })
 
   it('reads the package.json of every project pnpm finds', async () => {

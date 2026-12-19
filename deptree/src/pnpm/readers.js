@@ -107,6 +107,8 @@ export const READ = {
   // [] loads none, not even the default one. An .npmrc's is passed over: a
   // pnpmfile with hooks puts its pnpmfileChecksum in the lockfile, which is refused (tree.js).
   pnpmfile: { kind: 'pnpmfile', check: (value, where) => (Array.isArray(value) && value.length === 0) || never('a pnpmfile\'s hooks are not run here')(value, where), rc: false },
+  // Whether the root's own pnpmfile is passed over, which is refused otherwise (inputs.js).
+  ignorePnpmfile: { kind: 'boolean' },
   registry: { kind: 'text', check: checkRegistry },
   virtualStoreDirMaxLength: { kind: 'count' },
   hoist: { kind: 'boolean' },

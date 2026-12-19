@@ -95,7 +95,11 @@ export interface PnpmTreeGiven extends PnpmTreeCommon {
   project?: PnpmProject;
 }
 
-/** The files read from `project`, as pnpm reads them; none of them may be given */
+/**
+ * The files read from `project`, as pnpm reads them; none of them may be given
+ *
+ * A pnpmfile at its root, whose hooks are not run, is refused where pnpm would load it; given texts, there is none.
+ */
 export interface PnpmTreeRead extends PnpmTreeCommon {
   lockfile?: undefined;
   manifests?: undefined;
