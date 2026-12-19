@@ -49,10 +49,10 @@ export function parseDiff(text) {
 // `--- a`/`+++ b` above a unified diff, `*** a`/`--- b` above a context one, or `diff --git a/x b/y`
 function fileHeader(line, starred) {
   // Prefixes and all: stripping them is -p's job, and -p is the applier's
-  const git = /^diff --git (\S+) (\S+)\n?$/u.exec(line)
+  const git = /^diff --git (\S+) (\S+)\r?\n?$/u.exec(line)
   if (git) return { names: { old: git[1], new: git[2] } }
   if (CONTEXT_OLD.test(line) || CONTEXT_NEW.test(line)) return null
-  const m = /^(\*\*\* |--- |\+\+\+ )(.*?)(?:\t.*)?\n?$/u.exec(line)
+  const m = /^(\*\*\* |--- |\+\+\+ )(.*?)(?:\t.*)?\r?\n?$/u.exec(line)
   if (!m) return null
   return { slot: m[1] === '*** ' || (m[1] === '--- ' && !starred) ? 'old' : 'new', name: m[2] }
 }
@@ -119,7 +119,7 @@ function parseNormal(lines, at) {
   }
   side(oldCount, '<', '-')
   if (letter === 'c') {
-    if (lines[i] !== '---\n') throw new PatchError("'---' expected", i)
+    if (!/^---\r?\n$/u.test(lines[i] ?? '')) throw new PatchError("'---' expected", i)
     i++
   }
   side(newCount, '>', '+')

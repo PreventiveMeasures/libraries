@@ -93,3 +93,12 @@ describe('what is not a diff is left alone', () => {
     assert.deepEqual(styles.slice(1, 4), ['bold', 'bold', 'cyan'])
   })
 })
+
+// Lines split for display keep a CR, so the markers allow one.
+describe('a diff with CRLF line ends', () => {
+  it('is still a diff, styled line by line', () => {
+    const text = '@@ -1 +1 @@\r\n-a\r\n+b\r\n'
+    assert.equal(diffFormat(text), 'unified')
+    assert.deepEqual(diffLineStyles(text), ['cyan', 'red', 'green', null])
+  })
+})

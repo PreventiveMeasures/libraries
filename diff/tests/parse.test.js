@@ -4,6 +4,7 @@ import { applyChangeSet, applyRecords } from '../src/apply.js'
 import { splitRecords } from '../src/compare.js'
 import { formatContext, formatNormal, formatUnified } from '../src/format.js'
 import { DiffError, diffLines } from '../src/myers.js'
+import { diff } from '../src/diff.js'
 import { PatchError, parseDiff } from '../src/parse.js'
 import { FILES, RECORDINGS } from './fixtures/gnu-diff.js'
 
@@ -138,6 +139,23 @@ describe('text after the last hunk is not read into it', () => {
     assert.deepEqual(positions(file.blocks), ['1,2,1,1'])
     assert.equal(applyChangeSet('x\ny\nz\n', file.blocks), 'x\nz\n')
   })
+})
+
+// A patch checked out or mailed with CRLF line ends has them on its markers
+// too. Those were read for normal commands alone, so a unified or context
+// patch read as no diff at all, and applied as no change.
+describe('a patch with CRLF line ends', () => {
+  const a = 'one\r\ntwo\r\nthree\r\n', b = 'one\r\nTWO\r\nthree\r\nfour\r\n'
+  for (const format of ['unified', 'context', 'normal']) {
+    it(format, () => {
+      const header = format === 'unified' ? '--- a.txt\n+++ b.txt\n' : format === 'context' ? '*** a.txt\n--- b.txt\n' : ''
+      const patch = (header + diff(a, b, { format })).replace(/\r?\n/gu, '\r\n')
+      const files = parseDiff(patch)
+      assert.equal(files.length, 1)
+      assert.equal(applyChangeSet(a, files[0].blocks), b)
+      if (format !== 'normal') assert.deepEqual([files[0].old, files[0].new], ['a.txt', 'b.txt'])
+    })
+  }
 })
 
 describe('the header names the files, when it is there to', () => {
