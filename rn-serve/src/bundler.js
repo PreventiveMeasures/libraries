@@ -18,7 +18,6 @@ export async function createBundler(options) {
     rebuild: (onProgress = null, changes = null, at = null) => {
       graph.onProgress = onProgress
       run.changes = changes
-      run.trusted = changes !== null
       run.at = at
       return linking(run, async () => graph.result(await context.rebuild())).catch((error) => {
         throw Object.assign(error, { files: graph.files() })
@@ -28,10 +27,11 @@ export async function createBundler(options) {
   }
 }
 
-// Trusted, as a change the watcher sees lets the file go from the cache (dev-bundler.js's changed()). Not one read
-// before a change of it the watcher saw: a load under way as it changes keeps what it read before.
+// Only in a build after a watcher's changes, not a full one, as a change the watcher sees lets the file go from the
+// cache (dev-bundler.js's changed()). Not one read before a change of it the watcher saw: a load under way as it
+// changes keeps what it read before.
 export function keptOf(options, path) {
-  const hit = options.trusted ? options.cache?.get(path) : undefined
+  const hit = options.changes ? options.cache?.get(path) : undefined
   const since = options.changedAt?.(path) ?? null
   return hit === undefined || (since !== null && !(hit.at >= since)) ? undefined : hit.result
 }

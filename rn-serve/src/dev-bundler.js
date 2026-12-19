@@ -9,11 +9,11 @@ import { prelude } from '@preventive/rn/src/serializer.js'
 import { createBundler } from './bundler.js'
 import { memo } from './fingerprint.js'
 import { moduleName } from './hot.js'
-import { concatMaps, indexMappings } from './mappings.js'
+import { concatMapsJson, indexMappings } from './mappings.js'
 import { createModuleBundler, defineCall, withBundled, wrapped } from './modules.js'
 // bundle()'s namespaces (metro-polyfill:, ...).
 export const NAMESPACED = /^metro-[a-z]+:/u
-const NO_METRO = Object.freeze({ assetExts: defaults.assetExts, resolver: {}, blockList: null, polyfills: () => [], runBeforeMain: null, assetRegistryPath: null, minifyRefusal: null, transformRefusal: () => null, inlineRequires: () => Promise.resolve(null), inlining: () => Promise.resolve(null), ownTransformOptions: false })
+const NO_METRO = Object.freeze({ assetExts: defaults.assetExts, resolver: {}, blockList: null, polyfills: () => [], runBeforeMain: null, assetRegistryPath: null, minifyRefusal: null, transformRefusal: () => null, inlineRequires: () => Promise.resolve(null) })
 const refused = (version, text) => ({ ok: false, version, errors: [{ text, location: null }], files: new Set() })
 
 export const inside = (root, path) => {
@@ -74,11 +74,13 @@ export function createDevBundler({ projectRoot, esbuild, targetOptions, host = d
     return outcome
   }
 
-  // Those each build read, and its last good one: watched while a build fails, as its app runs those.
-  const files = () => new Set(builds.values().flatMap(({ last, good }) => [...(last?.files ?? []), ...(good?.files ?? [])]))
-  // Source requests and code frames need one membership check, not a union of every bundle's files.
+  // Those each build read, and its last good one: watched while a build fails, as its app runs those. The two are
+  // one outcome after a build that didn't fail.
+  const files = () => new Set(builds.values().flatMap(({ last, good }) => (good === last ? [last] : [last, good])).flatMap((outcome) => outcome?.files ?? []))
+  // Source requests, code frames and the caches' pruning need one membership check, not a union of every bundle's
+  // files.
   const hasFile = (path) => builds.values().some(({ last, good }) => last?.files.has(path) || good?.files.has(path))
-  const uncovered = () => unwatched(config.caches, files())
+  const uncovered = () => unwatched(config.caches, hasFile)
 
   return {
     get,
@@ -123,7 +125,7 @@ export function createDevBundler({ projectRoot, esbuild, targetOptions, host = d
 // The watcher sees no change of a file no build read, which a watcher-caused build would take unread
 // (bundler.js's keptOf()).
 function unwatched(caches, watched) {
-  for (const { files: kept } of caches.values()) for (const path of kept.keys()) if (!watched.has(path)) kept.delete(path)
+  for (const { files: kept } of caches.values()) for (const path of kept.keys()) if (!watched(path)) kept.delete(path)
 }
 
 function changedAt(edits, path) {
@@ -220,7 +222,7 @@ function moduleOutcome(builds, { entryFile, platform, dev, minify }, projectRoot
   for (const { request, last } of [...builds.values()].toReversed()) {
     if (request.platform !== platform || request.dev !== dev || request.minify !== minify || last?.modules === undefined) continue
     const record = last.modules.values().find((each) => each.name === name)
-    if (record !== undefined) return withIndex({ ok: true, version: last.version, js: defineCall(record), map: JSON.stringify(concatMaps(wrapped(record))), assets: [], files: new Set() }, projectRoot)
+    if (record !== undefined) return withIndex({ ok: true, version: last.version, js: defineCall(record), map: concatMapsJson(wrapped(record)), assets: [], files: new Set() }, projectRoot)
   }
   return null
 }
