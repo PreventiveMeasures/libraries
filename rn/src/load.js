@@ -4,6 +4,7 @@ import { Buffer } from 'node:buffer'
 import { extname, relative } from 'node:path'
 
 import { FORCED } from './babel-switches.js'
+import { posixRelative } from './build-host.js'
 import { RESOLVER, resolverOf } from './module-resolver.js'
 
 // Any other file is read as JSX, as @react-native/babel-preset reads JS: react-native's own .js files contain JSX.
@@ -112,7 +113,7 @@ async function throughBabel(options, path, contents, loader) {
   } catch (error) {
     // Reported in the file itself, not at the import; with a line only if Babel saw the original source.
     const at = error.loc !== undefined && source.code === contents ? lineOf(error, contents) : {}
-    return { errors: [{ text: `Babel: ${error.message.replace(`${path}: `, '')}`, location: { file: relative(projectRoot, path).replaceAll('\\', '/'), ...at } }] }
+    return { errors: [{ text: `Babel: ${error.message.replace(`${path}: `, '')}`, location: { file: posixRelative(projectRoot, path), ...at } }] }
   }
 }
 

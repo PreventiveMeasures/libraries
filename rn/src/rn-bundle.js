@@ -1,9 +1,10 @@
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 import { assetCatalogFiles, assetsDestFiles } from './assets-dest.js'
 import { profileReport, timedBefore } from './babel-worker.js'
+import { posixRelative } from './build-host.js'
 import { bundle } from './bundle.js'
 import { TRANSFORM_PROFILES, babelAliases, bigBuild, buildEnvOf, defines, flowStripper, peers, projectBabel } from './cli.js'
 import { diskHost } from './defaults.js'
@@ -207,7 +208,7 @@ function reported(found, size, cwd, stderr) {
   const cut = (line) => (line.length > 160 ? `${line.slice(0, 160)}...` : line)
   stderr.write(`rn-bundle: --self-test: ${found.length} of ${size} modules differ from Babel's output with each of the config's plugins:\n`)
   for (const { path, line, ours, kept } of found) {
-    const name = relative(cwd, path).replaceAll('\\', '/')
+    const name = posixRelative(cwd, path)
     stderr.write(line === null ? `  ${name}: in ${ours === null ? 'that' : 'this'} build alone\n` : `  ${name}:${line}\n    - ${cut(ours)}\n    + ${cut(kept)}\n`)
   }
   return 1

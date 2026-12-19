@@ -22,6 +22,7 @@ export function newState(run, read = new Set(), made = () => {}) {
   const assets = new Map()
   let registry = run.assetRegistryPath
   let packageOf = null
+  const checked = new Map()
   const state = {
     read,
     graph,
@@ -45,7 +46,7 @@ export function newState(run, read = new Set(), made = () => {}) {
       if (restrict === null || found === null || found.kind === 'empty') return []
       packageOf ??= packagesOf(host)
       const files = found.kind === 'asset' ? assetFilesOf(found.key, platform, host) : [found.key]
-      return files.map((path) => realOf(host, path)).flatMap((path) => restrict(path, packageOf(path)))
+      return files.map((path) => realOf(host, path)).flatMap((path) => memo(checked, path, () => restrict(path, packageOf(path))))
     },
   }
   made(state)
