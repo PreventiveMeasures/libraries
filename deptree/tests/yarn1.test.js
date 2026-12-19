@@ -269,6 +269,14 @@ describe('buildYarn1Tree', () => {
     assert.deepEqual(findYarn1Workspaces({ project: files }), ['.', '.packages/w', 'x/.packages/v'])
   })
 
+  it('refuses workspaces.packages that is no sequence', () => {
+    const root = { name: 'root', version: '1.0.0', private: true, workspaces: { packages: 'packages/*' } }
+    const files = projectOf({ 'yarn.lock': lockfile(), 'package.json': root, 'packages/w/package.json': '{}' })
+    const refusal = (error) => error instanceof DeptreeError && error.message === 'manifests["."].workspaces.packages: expected a sequence of globs, where yarn takes no workspaces at all'
+    assert.throws(() => findYarn1Workspaces({ project: files }), refusal)
+    return assert.rejects(buildYarn1Tree({ project: files, host: HOST }), refusal)
+  })
+
   it('gives a dependency a resolution applies to the resolution\'s package', async () => {
     stubRegistry(TARBALLS)
     const root = { name: 'root', version: '1.0.0', dependencies: { a: '^1.0.0', b: '^2.0.0' }, resolutions: { 'a/b': '2.0.0' } }

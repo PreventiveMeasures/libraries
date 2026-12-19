@@ -256,6 +256,8 @@ describe('a workspace', () => {
     await refused({ 'Cargo.toml': root.replace('"crates/lib"', '"crates/extra/../lib"') }, /^DeptreeError: Cargo\.toml: dependencies\.lib: "crates\/extra\/\.\.\/lib" has a `\.\.` after a name, which is not supported$/u)
     await refused({ 'patched/Cargo.toml': files['patched/Cargo.toml'].replace('"leaf"', '"leafy"') }, /^DeptreeError: Cargo\.toml: patch\."crates-io"\.leaf: "patched\/Cargo\.toml" is of "leafy", not "leaf", which cargo fails on$/u)
     await refused({ 'crates/extra/Cargo.toml': '[workspace]\n' }, /^DeptreeError: crates\/extra\/Cargo\.toml: a manifest with no \[package\], which cargo fails on as a path dependency$/u)
+    // A [patch] path at the root, when the root is a virtual manifest.
+    await refused({ 'Cargo.toml': root.replace(/^\[package\][^[]*/u, '').replace('{ path = "patched" }', '{ path = "." }').replace(/\[dependencies\][^[]*/u, '') }, /^DeptreeError: Cargo\.toml: patch\."crates-io"\.leaf: "Cargo\.toml" is a virtual manifest, with no \[package\], which cargo fails on$/u)
     await refused({ 'crates/lib/Cargo.toml': files['crates/lib/Cargo.toml'].replace('"inner"', '"gone"') }, /^DeptreeError: crates\/lib\/Cargo\.toml: dependencies\.inner: "crates\/lib\/gone\/Cargo\.toml" is not there, which cargo fails on$/u)
     await refused({ 'crates/lib/Cargo.toml': `${files['crates/lib/Cargo.toml']}x = \n` }, /^DeptreeError: crates\/lib\/Cargo\.toml: /u)
     await refused({ 'crates/link': { type: 'symlink', target: 'lib' } }, /^DeptreeError: "crates\/link": a link where cargo looks for members is not supported$/u)

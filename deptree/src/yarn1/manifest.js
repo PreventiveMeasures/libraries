@@ -64,8 +64,11 @@ export function resolveRelative(manifest, dir) {
   return resolved
 }
 
+// yarn's extractWorkspaces passes over a `packages` that is not a list, which the lockfile reader refuses.
 export function globsOf({ workspaces }) {
-  return (Array.isArray(workspaces) ? workspaces : workspaces?.packages ?? []).map((glob) => String(glob).replace(/^(?:\.\/)+|\/+$/gu, ''))
+  const globs = Array.isArray(workspaces) ? workspaces : workspaces?.packages ?? []
+  if (!Array.isArray(globs)) throw new DeptreeError('expected a sequence of globs, where yarn takes no workspaces at all', 'manifests["."].workspaces.packages')
+  return globs.map((glob) => String(glob).replace(/^(?:\.\/)+|\/+$/gu, ''))
 }
 
 // What normalize-manifest fails on in the root's name and version, which the lockfile reader does not read.
