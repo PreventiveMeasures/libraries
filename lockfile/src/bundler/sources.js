@@ -94,9 +94,13 @@ const READERS = { GIT: readGit, PATH: readPath, GEM: readGem }
 
 // Bundler sorts git and path sources by identifier, of which the lockfile has
 // this much: none where it leaves out credentials or lowers a scheme's capitals.
+// A path source's is the path as the Gemfile gives it, absolute or from the
+// directory of an eval_gemfile's file, where the lockfile writes one from its
+// own: so of the order of two, the lockfile says nothing, but of one and a git
+// source, its start says it all.
 function orderKey(source) {
   if (source.type === 'gem') return undefined
-  if (source.type === 'path') return `source at \`${source.path}\``
+  if (source.type === 'path') return 'source at `'
   const url = /^([A-Za-z][\w+.-]*):\/\/([^/]*)/u.exec(source.remote)
   return url !== null && (/[A-Z]/u.test(url[1]) || url[2].includes('@')) ? undefined : `${source.remote} (`
 }

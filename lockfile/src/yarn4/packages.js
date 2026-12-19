@@ -1,6 +1,6 @@
 import { LockfileError, at, quote } from '../error.js'
 import { checker, isVersion, isWithin, resolvePath } from '../names.js'
-import { field, mapping, orEmpty, record, text } from '../shape.js'
+import { field, mapping, orEmpty, record, string, text } from '../shape.js'
 import { checkDescriptor, isRange } from './descriptors.js'
 import { linkTypeOf, readResolution } from './references.js'
 import { byIdent, checkIdent, checkStruct, matchStruct } from './structs.js'
@@ -81,10 +81,10 @@ function readConditions(value, where) {
 
 const readRanges = byIdent((range, here, name) => checkStruct({ name, range: text(range, here) }, `${name}@${range}`, here, 'descriptor').range)
 
-// yarn reads a peer range that is neither a range nor workspace: as `*`.
+// yarn reads a peer range that is neither a range nor workspace: as `*`; an empty one, as semver reads it, is `*` too.
 const readPeers = (value, where, semver) => mapping(value, where, (range, here, name) => {
   checkIdent(name, here)
-  const peer = text(range, here)
+  const peer = string(range, here)
   if (semver !== undefined && !peer.startsWith('workspace:') && !isRange(peer, semver)) {
     throw new LockfileError(`${quote(peer)} is not a range, which yarn reads as "*"`, here)
   }

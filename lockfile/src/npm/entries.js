@@ -55,6 +55,10 @@ function funding(value, where) {
 }
 const readFunding = (value, where) => (Array.isArray(value) ? filled(value, where).map((item, index) => funding(item, `${where}[${index}]`)) : funding(value, where))
 
+// Old packages list licenses in a sequence, of names or of a type and a URL each, which npm writes as the package
+// has it (tv4 1.3.0); one of a type alone, it writes as that type.
+const readLicense = (value, where) => (Array.isArray(value) ? filled(value, where).map((item, index) => funding(item, `${where}[${index}]`)) : text(value, where))
+
 // A bin as npm-normalize-package-bin leaves it, as npm writes one: its name a segment with no `:`, its target a
 // path within the package, on Windows too, which a `/` may end. bin-links reads any other otherwise than as
 // written, and a reader that does not normalize it may link a name or a target outside the package.
@@ -86,7 +90,7 @@ const READERS = Object.entries({
   os: strings,
   cpu: strings,
   libc: strings,
-  license: stringsOr(text),
+  license: readLicense,
   bin: filledMapping(readBin),
   deprecated: text,
   workspaces: readWorkspaces,

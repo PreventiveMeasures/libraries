@@ -3,10 +3,13 @@ import { checkNormalName } from '../python/pep508.js'
 import { isDateTime } from '../toml/datetime.js'
 import { checker, string, stringsOf, tableOf } from '../toml/shape.js'
 
+// The url crate leaves a `^` in a path as it is, where the URL standard escapes it; neither takes one in a host.
+const whatwg = (value) => value.replace(/^[^?#]*/u, (path) => path.replaceAll('^', '%5E'))
+
 // As the url crate writes it, as uv writes one.
 export function checkUrl(value, where, schemes = ['https:', 'http:', 'file:']) {
   const url = URL.parse(string(value, where))
-  if (url === null || url.href !== value || !schemes.includes(url.protocol)) {
+  if (url === null || url.href !== whatwg(value) || !schemes.includes(url.protocol)) {
     throw new LockfileError(`${quote(value)} is not a URL in normal form, of ${schemes.map((scheme) => scheme.slice(0, -1)).join(', ')}`, where)
   }
   if (url.username !== '' || url.password !== '') throw new LockfileError(`${quote(value)} has credentials in it, which uv does not write`, where)

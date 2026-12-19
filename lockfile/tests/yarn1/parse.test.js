@@ -280,8 +280,46 @@ describe('with the manifests', () => {
     const at = 'manifests["."].resolutions.a'
     refuses(text, '"latest" is a range yarn ignores in a resolution: neither a semver range nor a source', at, withRoot({ resolutions: { a: 'latest' } }))
     refuses(text, '"latest" is a range yarn ignores in a resolution: neither a semver range nor a source', at, withRoot({ resolutions: { a: 'latest' } }), { checkVersions: false, semver: undefined })
-    refuses(text, '"npm:a@1.1.0" is a range yarn ignores in a resolution: neither a semver range nor a source', at, withRoot({ resolutions: { a: 'npm:a@1.1.0' } }))
     assert.equal(lock(BASE, withRoot({ resolutions: { '//': 'a note' } })).packages['a@^1.0.0'].version, '1.1.0')
+  })
+
+  // yarn's getExoticResolver hands an `npm:` alias to the registry's
+  // resolver, whose isVersion takes any range of its protocol: as yarn
+  // 1.22.22 writes `is-number: npm:is-number@7.0.0`, and the React 19 RC's
+  // `@types/react: npm:types-react@19.0.0-rc.1`, which the root asks for too.
+  it('a resolution to an npm: alias, of the package or another', () => {
+    const tarball = (name, version, sha1, integrity) => `  resolved "https://registry.yarnpkg.com/${name}/-/${name.split('/').at(-1)}-${version}.tgz#${sha1}"\n  integrity sha512-${integrity}`
+    const same = [
+      'is-number@^6.0.0, "is-number@npm:is-number@7.0.0":', '  version "7.0.0"',
+      tarball('is-number', '7.0.0', '7535345b896734d5f80c4d06c50955527a14f12b', '41Cifkg6e8TylSpdtTpeLVMqvSBEVzTttHvERD741+pnZ8ANv0004MRL43QKPDlK9cGvNp6NZWZUBlbGXYxxng=='), '',
+      'is-odd@3.0.1:', '  version "3.0.1"',
+      tarball('is-odd', '3.0.1', '65101baf3727d728b66fa62f50cda7f2d3989601', 'CQpnWPrDwmP1+SMHXZhtLtJv90yiyVfluGsX5iNCVkrhQtU3TQHsUWPG9wkdk9Lgd5yNpAg9jQEo90CBaXgWMA=='),
+      '  dependencies:', '    is-number "^6.0.0"', '',
+    ]
+    const sameRoot = { name: 'root', version: '1.0.0', private: true, dependencies: { 'is-odd': '3.0.1' }, resolutions: { 'is-number': 'npm:is-number@7.0.0' } }
+    assert.equal(parse([HEADER, '', ...same].join('\n'), { '.': sameRoot }).packages['is-number@^6.0.0'].version, '7.0.0')
+    const other = [
+      HEADER, '',
+      '"@types/react-dom@18.3.0":', '  version "18.3.0"',
+      tarball('@types/react-dom', '18.3.0', '0cbc818755d87066ab6ca74fbedb2547d74a82b0', 'EhwApuTmMBmXuFOikhQLIBUn6uFg81SwLMOAUgodJF14SOBOCMdU04gDoYi0WOJJHD144TL32z4yDqCW3dnkQg=='),
+      '  dependencies:', '    "@types/react" "*"', '',
+      '"@types/react@*", "@types/react@npm:types-react@19.0.0-rc.1":', '  version "19.0.0-rc.1"',
+      tarball('types-react', '19.0.0-rc.1', '576d1a702f6d0cc5b24813a293913e5cbfeaa647', 'RshndUfqTW6K3STLPis8BtAYCGOkMbtvYsi90gmVNDZBXUyUc5juf2PE9LfS/JmOlUIRO8cWTS/1MTnmhjDqyQ=='),
+      '  dependencies:', '    csstype "^3.0.2"', '',
+      'csstype@^3.0.2:', '  version "3.2.4"',
+      tarball('csstype', '3.2.4', 'e3c565add00793c36f089cc14b70d04d784daa19', 'PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ=='), '',
+    ].join('\n')
+    const otherRoot = { name: 'root', version: '1.0.0', private: true, dependencies: { '@types/react-dom': '18.3.0' }, devDependencies: { '@types/react': 'npm:types-react@19.0.0-rc.1' }, resolutions: { '@types/react': 'npm:types-react@19.0.0-rc.1' } }
+    const { packages } = parse(other, { '.': otherRoot })
+    assert.equal(packages['@types/react@*'], packages['@types/react@npm:types-react@19.0.0-rc.1'])
+    assert.equal(packages['@types/react@*'].resolution.tarball, 'https://registry.yarnpkg.com/types-react/-/types-react-19.0.0-rc.1.tgz')
+    assert.equal(parse(other, { '.': { ...otherRoot, devDependencies: undefined } }).packages['@types/react@*'].version, '19.0.0-rc.1')
+    const key = '["@types/react@*"]'
+    refuses(other, '"@types/react@*" asks for the registry, and is given what "@types/react@npm:types-react@19.0.0-rc.1" names, which no resolution does', key, { '.': { ...otherRoot, resolutions: undefined } })
+    refuses(other, '"@types/react@*" asks for the registry, and is given what "@types/react@npm:types-react@19.0.0-rc.1" names, which only a resolution may, as the manifests would say', key)
+    refuses(other, '"@types/react@*" is given what the resolution "@types/react" resolves to, which yarn applies to no dependency of the root\'s own', 'manifests["."].devDependencies["@types/react"]', { '.': { ...otherRoot, devDependencies: { '@types/react': '*' } } })
+    refuses(other.replace('types-react/-/types-react-', '@types/react/-/react-'), '"https://registry.yarnpkg.com/@types/react/-/react-19.0.0-rc.1.tgz" is not the registry\'s tarball of types-react@19.0.0-rc.1', `${key}.resolved`, { '.': otherRoot })
+    refuses(other.replace(/"https:\/\/registry\.yarnpkg\.com\/types-react\/[^\n]*\n[^\n]*/u, `"git+https://example.com/t.git#${'0'.repeat(40)}"`), '"@types/react@npm:types-react@19.0.0-rc.1" resolves to another source than it names', `${key}.resolved`, { '.': otherRoot })
   })
 
   it('refuses a pattern nothing asks for', () => {
@@ -526,7 +564,8 @@ describe('refuses an entry yarn does not write, or installs otherwise', () => {
 
   it('patterns asking for two packages of the registry, or an alias of no package', () => {
     refuses(edit(['"my-b@npm:b@1.0.0":', '"my-b@npm:b@1.0.0", "my-b@npm:c@1.0.0":']), '"my-b@npm:b@1.0.0" and "my-b@npm:c@1.0.0" ask for two packages, "b" and "c"', '["my-b@npm:b@1.0.0"]')
-    refuses(edit(['"my-b@npm:b@1.0.0":', 'my-b@1.0.0, "my-b@npm:b@1.0.0":']), '"my-b@1.0.0" and "my-b@npm:b@1.0.0" ask for two packages, "my-b" and "b"', '["my-b@1.0.0"]')
+    refuses(edit(['"my-b@npm:b@1.0.0":', 'my-b@1.0.0, "my-b@npm:b@1.0.0":']), '"my-b@1.0.0" asks for the registry, and is given what "my-b@npm:b@1.0.0" names, which only a resolution may, as the manifests would say', '["my-b@1.0.0"]')
+    refuses(edit(['"my-b@npm:b@1.0.0":', 'my-b@1.0.0, "my-b@npm:b@1.0.0", "my-b@npm:c@1.0.0":']), '"my-b@1.0.0" and "my-b@npm:b@1.0.0" ask for two packages, "my-b" and "b"', '["my-b@1.0.0"]')
     refuses(edit(['"my-b@npm:b@1.0.0":', '"my-b@npm:B!@1.0.0":']), '"B!" is not a package name', '["my-b@npm:B!@1.0.0"]')
   })
 

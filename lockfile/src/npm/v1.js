@@ -183,5 +183,6 @@ export function readVersion1(doc, semver) {
     }
   }
   const version = field(doc, 'version', '', text)
-  return { lockfileVersion: 1, name: text(doc.name, 'name'), version, importers, packages, links }
+  // npm 6 writes the project's name where its package.json has one.
+  return { lockfileVersion: 1, name: field(doc, 'name', '', text), version, importers, packages, links }
 }

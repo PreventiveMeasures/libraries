@@ -260,9 +260,10 @@ class FeatureResolver {
     return result
   }
 
-  // The library is taken to be named after its package.
+  // Resolve::extern_crate_name_and_dep_name: a renamed dependency by its key, any other by its library's name. One
+  // that names its own package as `package`, which cargo takes as renamed, is not told apart here.
   checkNamed(key, dep) {
-    const named = (item) => item.name.replaceAll('-', '_')
+    const named = (item) => (item.package === item.name ? this.graph.packages[item.resolved].manifest.lib.name : item.name.replaceAll('-', '_'))
     const other = this.graph.packages[key].dependencies.find((item) => this.targeted.has(item) && item.resolved === dep.resolved && named(item) !== named(dep))
     if (other !== undefined) throw new LockfileError(`depends on ${quote(dep.resolved)} as both ${quote(dep.name)} and ${quote(other.name)}, which cargo refuses to build`, key)
   }

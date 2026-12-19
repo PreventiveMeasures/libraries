@@ -156,9 +156,16 @@ describe('packages', () => {
     refuses(edit(['socks = ["PySocks (>=1.5.6,!=1.5.7)"]', 'socks = ["PySocks (>=1.5.6,!=1.5.7)"]\nSocks = ["win-inet-pton"]']), '"Socks" is not a name in normal form, "socks"', 'package[0].extras.Socks')
     refuses(edit(['[extras]\ngit = ["b"]', '[extras]\nGit_Things = ["b"]']), '"Git_Things" is not a name in normal form, "git-things"', 'extras.Git_Things')
     refuses(edit(['c = ">=1.0,<2.0 || >2.1"', 'c = {version = ">=1.0,<2.0 || >2.1", extras = ["Fast"]}']), '"Fast" is not a name in normal form, "fast"', 'package[0].dependencies.c.extras[0]')
-    // Poetry writes a group's name in normal form, and reads another as that.
-    refuses(edit(['groups = ["main"]', 'groups = ["main", "Main"]']), '"Main" is not a name in normal form, "main"', 'package[0].groups[1]')
-    refuses(edit(['groups = ["main", "dev"]', 'groups = ["main", "Dev_Tools"]']), '"Dev_Tools" is not a name in normal form, "dev-tools"', 'package[1].groups[1]')
+    // A group's name is read in normal form, so two that are one are one group twice.
+    refuses(edit(['groups = ["main"]', 'groups = ["main", "Main"]']), '"main" is listed twice', 'package[0].groups')
+    refuses(edit(['groups = ["main"]', 'groups = ["main", "Not A Name"]']), '"Not A Name" is not a package name', 'package[0].groups[1]')
+    refuses(edit(['markers = {dev = "sys_platform == \\"win32\\""}', 'markers = {dev = "sys_platform == \\"win32\\"", Dev = "sys_platform == \\"linux\\""}']), '"Dev" is a group given a marker already', 'package[1].markers.Dev')
+  })
+
+  it('a group\'s name as Poetry 2.0 and 2.1 write it, as declared, in normal form', () => {
+    const declared = parsePoetryLock(edit(['groups = ["main", "dev"]\nmarkers = {dev', 'groups = ["main", "Dev_Tools"]\nmarkers = {Dev_Tools']))
+    assert.deepEqual(declared.packages[1].groups, ['main', 'dev-tools'])
+    assert.deepEqual({ ...declared.packages[1].markers }, { main: undefined, 'dev-tools': 'sys_platform == "win32"' })
   })
 
   it('refuses develop but of a directory or git, and its absence there', () => {
@@ -195,8 +202,12 @@ describe('packages', () => {
     refuses(edit(['branch = "main"}', 'branch = "main", tag = "v1"}']), 'branch and tag, of which Poetry writes one', 'package[0].dependencies.b')
   })
 
-  it('refuses a name that is another\'s in normal form, and a package listed twice', () => {
-    refuses(edit(['c = ">=1.0', 'pysocks = "1"\nc = ">=1.0']), '"PySocks" and "pysocks" are one name', 'package[0].dependencies.PySocks')
+  it('a dependency its metadata spells two ways, keyed by each as Poetry writes them', () => {
+    const twice = parsePoetryLock(edit(['c = ">=1.0', 'pysocks = "1"\nc = ">=1.0']))
+    assert.deepEqual(Object.keys(twice.packages[0].dependencies), ['b', 'pysocks', 'c', 'PySocks', 'd'])
+  })
+
+  it('refuses a package listed twice', () => {
     const again = '[[package]]\nname = "A"\nversion = "1.0"\ndescription = ""\noptional = false\npython-versions = "*"\ngroups = ["main"]\nfiles = []\n\n[extras]'
     refuses(edit(['[extras]', again]), '"A 1.0" is listed twice, first as package[0]', 'package[2]')
   })
@@ -205,7 +216,8 @@ describe('packages', () => {
     refuses(edit(['socks = ["PySocks (>=1.5.6,!=1.5.7)"]', 'socks = ["PySocks (>=1.5.6"]']), '"PySocks (>=1.5.6" is not a requirement', 'package[0].extras.socks[0]')
   })
 
-  it('refuses a root extra of no package', () => {
-    refuses(edit(['git = ["b"]', 'git = ["e"]']), '"e" names no package in the lockfile', 'extras.git[0]')
+  it('a root extra of a package Poetry left unlocked, as no Python the project takes meets its markers', () => {
+    assert.deepEqual(plain(parsePoetryLock(edit(['git = ["b"]', 'git = ["b", "futures"]'])).extras), { git: ['b', 'futures'] })
+    refuses(edit(['git = ["b"]', 'git = ["e e"]']), '"e e" is not a package name', 'extras.git[0]')
   })
 })

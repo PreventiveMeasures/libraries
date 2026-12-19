@@ -32,22 +32,29 @@ function readMetadata(value) {
   return { lockVersion: readLockVersion(value['lock-version'], here('lock-version')), pythonVersions: text(value['python-versions'], here('python-versions')), contentHash }
 }
 
+// By group in normal form, as readGroups hands them back.
 function readMarkers(value, groups, where) {
   const every = typeof value === 'string' ? checkMarker(value, where) : undefined
   const markers = Object.create(null)
   for (const group of groups) markers[group] = every
   if (value === undefined || every !== undefined) return markers
+  const seen = new Set()
   for (const [group, marker, here] of entries(value, where)) {
-    if (!Object.hasOwn(markers, group)) throw new LockfileError(`${quote(group)} is not one of the package's groups`, here)
-    markers[group] = checkMarker(marker, here)
+    const normal = normalGroup(group, here)
+    if (!Object.hasOwn(markers, normal)) throw new LockfileError(`${quote(group)} is not one of the package's groups`, here)
+    if (seen.has(normal)) throw new LockfileError(`${quote(group)} is a group given a marker already`, here)
+    seen.add(normal)
+    markers[normal] = checkMarker(marker, here)
   }
   return markers
 }
 
-// In normal form, as Poetry writes it: another it reads as that would be read
-// here as another group.
+const normalGroup = (name, where) => normalName(checkName(name, where))
+
+// Poetry 2.0 and 2.1 write a group's name as pyproject.toml declares it, 2.2 and later in normal form, which
+// is what Poetry reads either as: handed back in normal form, so that one name is one group.
 function readGroups(value, where) {
-  const groups = strings(value, where, checkNormalName)
+  const groups = strings(value, where).map((group, index) => normalGroup(group, `${where}[${index}]`))
   if (groups.length === 0) throw new LockfileError('expected a group at least', where)
   const twice = repeated(groups)
   if (twice !== undefined) throw new LockfileError(`${quote(twice)} is listed twice`, where)
@@ -77,13 +84,9 @@ function readPackage(value, where, lockVersion) {
   }
 }
 
-function readRootExtras(value, names) {
-  const known = (name, where) => {
-    if (!names.has(normalName(checkName(name, where)))) throw new LockfileError(`${quote(name)} names no package in the lockfile`, where)
-    return name
-  }
-  return tableOf(value, 'extras', checkNormalName, stringsOf(known))
-}
+// As pyproject.toml declares them: a package whose markers no Python the project takes meets is named, though
+// Poetry locks no package of the name.
+const readRootExtras = (value) => tableOf(value, 'extras', checkNormalName, stringsOf(checkName))
 
 // Poetry's identity of a package.
 const identity = (pkg) => JSON.stringify([normalName(pkg.name), versionKeyOf(pkg.version), pkg.source ?? null])
@@ -94,6 +97,6 @@ export function parsePoetryLock(text_) {
   const { lockVersion, pythonVersions, contentHash } = readMetadata(doc.metadata)
   const packages = array(doc.package ?? [], 'package').map((item, index) => readPackage(item, `package[${index}]`, lockVersion))
   checkListedOnce(packages, identity, (pkg) => `${pkg.name} ${pkg.version}`)
-  const extras = readRootExtras(doc.extras, new Set(packages.map((pkg) => normalName(pkg.name))))
+  const extras = readRootExtras(doc.extras)
   return { lockVersion, pythonVersions, contentHash, extras, packages }
 }

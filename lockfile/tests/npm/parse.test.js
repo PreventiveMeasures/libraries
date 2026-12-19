@@ -207,6 +207,9 @@ describe('what else npm writes is read', () => {
 
   it('licenses in a sequence, as old packages have them', () => {
     assert.deepEqual(parse(edit((l) => (l.packages['node_modules/b'].license = ['MIT', 'Apache2']))).packages['node_modules/b'].license, ['MIT', 'Apache2'])
+    // Of a type and a URL each, as npm 10 and 11 write tv4 1.3.0's.
+    const licenses = [{ type: 'Public Domain', url: 'http://geraintluff.github.io/tv4/LICENSE.txt' }, { type: 'MIT', url: 'http://jsonary.com/LICENSE.txt' }]
+    assert.deepEqual(plain(parse(edit((l) => (l.packages['node_modules/b'].license = licenses))).packages['node_modules/b'].license), licenses)
   })
 
   it('a link to a package of another node_modules', () => {
@@ -822,6 +825,15 @@ describe('a lockfile of version 1', () => {
     assert.deepEqual(plain(lock.importers.d.requires), { b: { spec: '*', target: 'node_modules/b' } })
     assert.deepEqual(plain(lock.importers['packages/ws'].requires), { b: { spec: '^2.0.0', target: 'packages/ws/node_modules/b' } })
     assert.deepEqual([lock.lockfileVersion, lock.name, lock.version], [1, 'base', '1.0.0'])
+  })
+
+  it('of a project of no name, or no dependencies, as npm 6 writes it', () => {
+    const nameless = parse(write({ requires: true, lockfileVersion: 1, dependencies: { ms: { version: '2.1.3', resolved: 'https://registry.npmjs.org/ms/-/ms-2.1.3.tgz', integrity: I } } }))
+    assert.deepEqual([nameless.name, nameless.version, Object.keys(nameless.packages)], [undefined, undefined, ['node_modules/ms']])
+    const empty = parse(write({ name: 'e6', version: '1.0.0', lockfileVersion: 1 }))
+    assert.deepEqual([empty.name, empty.version, Object.keys(empty.packages)], ['e6', '1.0.0', []])
+    refuses(write({ name: 'e6', lockfileVersion: 1, dependencies: {} }), 'expected true, found nothing', 'requires')
+    refuses(write({ name: 'e6', lockfileVersion: 3, packages: { '': { name: 'e6' } } }), 'expected true, found nothing', 'requires')
   })
 
   it('a name and a version of the registry alone, an alias\'s its own', () => {

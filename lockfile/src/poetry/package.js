@@ -4,7 +4,7 @@
 import { LockfileError, at, quote } from '../error.js'
 import { checkRepo, isCommit, isWithin } from '../names.js'
 import { DIGESTS, checkHash, checkHttpUrl, checkPath, checkSubdirectory } from '../python/files.js'
-import { checkMarker, checkName, checkNormalName, checkRequirementText, normalName } from '../python/pep508.js'
+import { checkMarker, checkName, checkNormalName, checkRequirementText } from '../python/pep508.js'
 import { field } from '../shape.js'
 import { arrayOf, boolean, checker, entries, oneOf, string, stringsOf, table, tableOf, text } from '../toml/shape.js'
 
@@ -51,14 +51,12 @@ function readConstraint(value, where) {
   }
 }
 
+// By name as the package's metadata spells it, which Poetry keys them by: one spelled two ways is two keys.
 export function readDependencies(value, where) {
   const dependencies = Object.create(null)
   if (value === undefined) return dependencies
-  const seen = new Map()
   for (const [name, item, here] of entries(value, where)) {
-    const normal = normalName(checkName(name, here))
-    if (seen.has(normal)) throw new LockfileError(`${quote(name)} and ${quote(seen.get(normal))} are one name`, here)
-    seen.set(normal, name)
+    checkName(name, here)
     if (Array.isArray(item) && item.length === 0) throw new LockfileError('an empty array, where Poetry writes a constraint', here)
     dependencies[name] = Array.isArray(item) ? arrayOf(readConstraint)(item, here) : [readConstraint(item, here)]
   }

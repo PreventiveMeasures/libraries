@@ -255,10 +255,11 @@ describe('sources', () => {
       return text.replace(git, '').replace('\nGEM\n', `\n${git}GEM\n`)
     }
     refuses(moved(BASE), 'the git source "https://github.com/o/g.git" after the path source ".", where Bundler sorts them the other way at line 7')
-    // By code point, as Bundler 4.0.17 writes these: U+FF01 before U+10000.
+    // Path sources in either order: Bundler sorts them by the path the Gemfile gives, which 4.0.18 writes `zzz`
+    // first of `aaa` and `/abs/zzz`, and 2.5.22 `sub/aaa` first of `bbb` and an eval_gemfile's `aaa`.
     const paths = (first, second) => edit(['PATH\n  remote: .\n', `PATH\n  remote: ${first}\n  specs:\n\nPATH\n  remote: ${second}\n`])
-    assert.deepEqual(parseGemfileLock(paths('a/\uFF01', 'a/\u{10000}')).sources.map((source) => source.path), [undefined, 'a/\uFF01', 'a/\u{10000}', undefined])
-    refuses(paths('a/\u{10000}', 'a/\uFF01'), 'the path source "a/\uFF01" after the path source "a/\u{10000}", where Bundler sorts them the other way at line 13')
+    assert.deepEqual(parseGemfileLock(paths('zzz', 'aaa')).sources.map((source) => source.path), [undefined, 'zzz', 'aaa', undefined])
+    assert.deepEqual(parseGemfileLock(paths('sub/aaa', 'bbb')).sources.map((source) => source.path), [undefined, 'sub/aaa', 'bbb', undefined])
     // Bundler sorts it by its URL less the token, which the lockfile keeps.
     assert.equal(parseGemfileLock(moved(edit(['https://github.com', 'https://user:token@github.com']))).sources[1].type, 'git')
     refuses(edit(['\nPLATFORMS\n', '\nGEM\n  specs:\n\nPLATFORMS\n']), 'a GEM source of no remote after one of a remote, where Bundler writes it first at line 24')

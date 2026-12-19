@@ -125,7 +125,7 @@ export function encodeJson(value, indent) {
     return item instanceof Map ? Object.fromEntries(entries.map(([name, each]) => [`${KEYED}${name}`, each])) : item
   }, indent === undefined ? undefined : ' ')
   // Only a string holds these, a slash or a lone surrogate, which only leads a Map's key; JSON.stringify writes at
-  // most 10 characters of indentation.
-  if (indent !== undefined) return json.replaceAll(/^ +/gmu, (spaces) => indent.repeat(spaces.length)).replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029')
+  // most 10 characters of indentation. U+2028 and U+2029 are escaped first, as a line starts after them to `^`.
+  if (indent !== undefined) return json.replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029').replaceAll(/^ +/gmu, (spaces) => indent.repeat(spaces.length))
   return json.replaceAll('"\\udfff', '"').replaceAll('/', '\\/').replaceAll(/[\u0080-\u{10FFFF}]/gu, escape)
 }

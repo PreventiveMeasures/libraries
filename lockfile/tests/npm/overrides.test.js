@@ -69,6 +69,13 @@ describe('a dependency an override makes ask for another spec', () => {
     refuses(project(), {}, '"2.2.3" is not satisfied by "node_modules/a/node_modules/b", 2.6.6, so npm would install another', at('node_modules/a'))
   })
 
+  it('a tarball on disk, from the project\'s directory, as Arborist\'s fromPath has an overridden edge ask from', () => {
+    const lock = asking('^1.0.0')
+    lock.packages['node_modules/b'].resolved = 'file:vendor/b-2.0.0.tgz'
+    assert.equal(parse(lock, { b: 'file:vendor/b-2.0.0.tgz' }).packages['node_modules/b'].resolution.tarball, 'file:vendor/b-2.0.0.tgz')
+    refuses(lock, {}, '"^1.0.0" is not satisfied by "node_modules/b", 2.0.0, so npm would install another', at('node_modules/a'))
+  })
+
   it('held to the override\'s spec, or to its own by a package out of the override\'s range', () => {
     refuses(project({ nested: '2.5.0' }), OVERRIDES, '"2.2.3", overridden by "b@2" as "^2.6.5", is not satisfied by "node_modules/a/node_modules/b", 2.5.0, so npm would install another', at('node_modules/a'))
     assert.ok(parse(project({ top: '1.11.4' }), OVERRIDES))

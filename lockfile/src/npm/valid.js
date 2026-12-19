@@ -89,14 +89,21 @@ function problem(edge, semver, strict) {
     return `${quote(spec)} is met in the node_modules of the package that asks for it, which npm holds a peer not to be`
   }
   if (to.folder !== edge.name) return `is met by ${describe(to)}, which npm takes for it, though the names are in other cases`
-  const whyNot = (asked, own = strict) => {
-    const requested = readSpec(edge.name, asked, fromPath(from), semver)
-    return depValid(to, requested, semver) ?? (own ? passedOver(to, requested) : undefined)
+  // Arborist's fromPath: where an override applies to the edge, the project's directory, so that an override may name
+  // a tarball from there; its own spec too, and a bundled package's.
+  const checkFrom = (base) => {
+    const whyNot = (asked, own = strict) => {
+      const requested = readSpec(edge.name, asked, base, semver)
+      return depValid(to, requested, semver) ?? (own ? passedOver(to, requested) : undefined)
+    }
+    return { whyNot, accepts: () => edge.accept !== undefined && whyNot(edge.accept) === undefined }
   }
-  const accepts = () => edge.accept !== undefined && whyNot(edge.accept) === undefined
   const candidates = edge.overrides ?? [undefined]
   // Of none met, the refusal is what npm fails on, if anything.
-  const verdicts = candidates.map((candidate) => attempt(() => verdict(edge, candidate, whyNot, accepts), (error) => {
+  const verdicts = candidates.map((candidate) => attempt(() => {
+    const { whyNot, accepts } = checkFrom(candidate === undefined ? fromPath(from) : '.')
+    return verdict(edge, candidate, whyNot, accepts)
+  }, (error) => {
     if (!(error instanceof LockfileError)) throw error
     return { fails: error.message }
   }))
