@@ -75,15 +75,15 @@ export function addAggregateTarget(project, aggregate, write) {
     setAll(native, 'MODULEMAP_FILE', `Target Support Files/${aggregate.label}/${aggregate.label}.modulemap`)
     addFile(native, 'Headers', addSupport(`${aggregate.label}-umbrella.h`, support.umbrellaHeader(aggregate)), { ATTRIBUTES: [aggregate.framework ? 'Public' : 'Project'] })
   }
+  const configurations = Object.keys(project.configurations)
   const lists = (kind, inputs, outputs) => {
     if (Number(project.objectVersion) < 50) return
     const script = `\${PODS_ROOT}/Target Support Files/${aggregate.label}/${aggregate.label}-${kind}.sh`
-    for (const name of Object.keys(project.configurations)) {
+    for (const name of configurations) {
       write(aggregate, `${aggregate.label}-${kind}-${name}-input-files.xcfilelist`, [script, ...inputs].join('\n'))
       write(aggregate, `${aggregate.label}-${kind}-${name}-output-files.xcfilelist`, outputs.join('\n'))
     }
   }
-  const configurations = Object.keys(project.configurations)
   const frameworks = [...new Set(aggregate.podTargets.flatMap(frameworkPaths))]
   const xcframeworks = aggregate.podTargets.flatMap(dynamicXcframeworks)
   if (frameworks.length + xcframeworks.length > 0 && !aggregate.requiresHostTarget) {
@@ -103,7 +103,6 @@ export function addAggregateTarget(project, aggregate, write) {
   addSupport(`${aggregate.label}-acknowledgements.plist`, plist)
   addFile(native, 'Sources', addSupport(`${aggregate.label}-dummy.m`, support.dummySource(aggregate.label)))
   aggregate.native = native
-  return native
 }
 
 // PodTargetDependencyInstaller and AggregateTargetDependencyInstaller: a pod's target depends on its resource

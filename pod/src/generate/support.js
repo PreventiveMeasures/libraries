@@ -9,8 +9,8 @@ const script = (name) => readFileSync(new URL(`scripts/${name}`, import.meta.url
 const PLATFORM_HEADER = '#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern "C"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n'
 const header = (imports) => `${PLATFORM_HEADER}${imports.map((path) => `#import "${path}"\n`).join('')}`
 
-export const moduleMap = (target, extraHeaders = []) =>
-  `${target.framework ? 'framework ' : ''}module ${target.moduleName} {\n  ${[`umbrella header "${target.label}-umbrella.h"`, ...extraHeaders].join('\n  ')}\n\n  export *\n  module * { export * }\n}\n`
+export const moduleMap = (target) =>
+  `${target.framework ? 'framework ' : ''}module ${target.moduleName} {\n  umbrella header "${target.label}-umbrella.h"\n\n  export *\n  module * { export * }\n}\n`
 
 // A pod's public headers as its umbrella header imports them: by name or from header_mappings_dir, and under
 // header_dir where it is not a framework.

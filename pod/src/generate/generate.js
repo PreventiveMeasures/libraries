@@ -21,18 +21,18 @@ export { readUserProject } from './user-project.js'
 
 function moduleMapLink(target) {
   if (target.framework) return `Target Support Files/${target.label}/${target.label}.modulemap`
-  const store = target.accessors.some((accessor) => accessor.moduleMap !== undefined) ? 'Private' : 'Public'
+  const store = target.customModuleMap === undefined ? 'Public' : 'Private'
   return `Headers/${store}/${target.moduleName}/${target.label}.modulemap`
 }
 
 // PodTargetInstaller#install!: a module map is written for a built target that defines a module unless a spec
 // says none is, and an umbrella header with it unless the module map is the pod's own.
-function prepare(target, targets) {
+function prepare(target) {
   target.headerLinks = headersOf(target)
-  target.moduleMapLink = moduleMapLink(target)
   target.customModuleMap = target.accessors.map((accessor) => accessor.moduleMap).find((path) => path !== undefined)
+  target.moduleMapLink = moduleMapLink(target)
   target.writesModuleMap = target.shouldBuild && target.definesModule && target.consumers.every((consumer) => consumer.module_map !== false)
-  target.settings = podSettings(target, targets)
+  target.settings = podSettings(target)
 }
 
 function podfileRef(project, dir) {
@@ -93,7 +93,7 @@ function checkIntegration(aggregates, files) {
 export function generate(input) {
   const { dir, sandbox, config, user } = input
   const { podTargets, aggregates, configurations } = analyze(input.pods, user, config)
-  for (const target of podTargets) prepare(target, podTargets)
+  for (const target of podTargets) prepare(target)
   checkStaticDependencies(aggregates)
   for (const target of podTargets) target.configText = configText(target.settings.config)
   const lowest = aggregates.map((aggregate) => aggregate.platform.target).reduce((least, target) => (compareVersions(target, least) < 0 ? target : least))
@@ -131,5 +131,5 @@ export function generate(input) {
   files.set('Pods.xcodeproj/project.pbxproj', writeProject(project))
   for (const pod of input.pods) if (pod.external) files.set(`Local Podspecs/${pod.name}.podspec.json`, pod.bytes)
   files.set('Manifest.lock', input.lockText)
-  return { files, links: headerLinks(podTargets, sandbox), podTargets, aggregates, project }
+  return { files, links: headerLinks(podTargets, sandbox), podTargets, aggregates }
 }

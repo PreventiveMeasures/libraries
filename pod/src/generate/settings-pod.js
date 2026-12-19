@@ -58,8 +58,7 @@ function vendored(target) {
 const xcframeworkNames = (xcframeworks, framework, dynamic) => [...new Set(xcframeworks.filter((one) => one.framework === framework && one.dynamic === dynamic).map((one) => (framework ? one.name : linkerName(one.slices[0].binary))))]
 const frameworksOf = (target) => target.consumers.flatMap((consumer) => consumer.frameworks)
 
-// `targets` are all the pod targets.
-export function podSettings(target, targets) {
+export function podSettings(target) {
   const builtDynamic = target.shouldBuild && !target.static
   const ownBuildDir = `${BUILD_DIR}/${target.label}`
   return lazy({
@@ -105,17 +104,17 @@ export function podSettings(target, targets) {
       return target.usesSwift ? `${ownBuildDir}/${target.moduleName}.modulemap` : `\${PODS_ROOT}/${target.moduleMapLink}`
     },
     swiftIncludePathsToImport: () => (target.usesSwift && !target.framework ? [ownBuildDir] : []),
-    publicHeaderSearchPaths: () => sorted(headerSearchPaths(target, targets, false)),
+    publicHeaderSearchPaths: () => sorted(headerSearchPaths(target, false)),
     merged: () => mergedXcconfigs(target.consumers.map((consumer) => consumer.pod_target_xcconfig)),
-    config: (my) => configOf(settingsOf(target, targets, my), my.merged),
+    config: (my) => configOf(settingsOf(target, my), my.merged),
   })
 }
 
 // PodTarget#header_search_paths.
-function headerSearchPaths(target, targets, includePrivate) {
+function headerSearchPaths(target, includePrivate) {
   const paths = includePrivate ? privateSearchPaths(target) : []
-  paths.push(...publicSearchPaths(targets, target.name, target.definesModule && target.plainHeaders))
-  for (const other of target.recursiveDependencies) paths.push(...publicSearchPaths(targets, other.name, target.definesModule && other.plainHeaders))
+  paths.push(...publicSearchPaths([target], target.definesModule && target.plainHeaders))
+  for (const other of target.recursiveDependencies) paths.push(...publicSearchPaths([other], target.definesModule && other.plainHeaders))
   return [...new Set(paths)]
 }
 
@@ -127,7 +126,7 @@ function swiftFlagsOf(target, moduleMaps) {
   return flags
 }
 
-function settingsOf(target, targets, my) {
+function settingsOf(target, my) {
   const dependents = target.recursiveDependencies
   const ownBuildDir = `${BUILD_DIR}/${target.label}`
   const imported = target.shouldBuild
@@ -152,7 +151,7 @@ function settingsOf(target, targets, my) {
     PODS_DEVELOPMENT_LANGUAGE: '${DEVELOPMENT_LANGUAGE}',
     SYSTEM_FRAMEWORK_SEARCH_PATHS: [],
     LIBRARY_SEARCH_PATHS: uniqueSorted(librarySearchPaths).filter((path) => path !== ownBuildDir),
-    HEADER_SEARCH_PATHS: sorted([...headerSearchPaths(target, targets, true), ...xcframeworkHeaders]),
+    HEADER_SEARCH_PATHS: sorted([...headerSearchPaths(target, true), ...xcframeworkHeaders]),
     SWIFT_INCLUDE_PATHS: uniqueSorted([...dependents.flatMap((other) => other.settings.swiftIncludePathsToImport), ...dependents.flatMap((other) => other.settings.staticLibrarySearchPaths)]),
     // Inherited alone, so that a spec's own comes after `$(inherited)`.
     LD_RUNPATH_SEARCH_PATHS: undefined,

@@ -89,7 +89,7 @@ function markBuild(spec, depend, { refuse }) {
 export function helpersOf(family) {
   const jsc = (call) => call.env('USE_THIRD_PARTY_JSC') === '1'
   const all = {
-    install_modules_dependencies: ofSpec((spec, depend, call) => (family === 78 ? install78 : installLater(family))(spec, call)),
+    install_modules_dependencies: ofSpec(family === 78 ? install78 : installLater(family)),
     min_ios_version_supported: constant(() => IOS),
     min_supported_versions: constant(() => new Map([['ios', IOS]])),
     rct_cxx_language_standard: constant(() => CXX),

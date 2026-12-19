@@ -75,15 +75,9 @@ export function configOf(settings, specSettings) {
 // BuildSettings#merged_xcconfigs of each consumer's xcconfig. A plural setting has each value once; a singular
 // one, or a yes or no, given otherwise by two is left out, as CocoaPods warns and leaves it.
 export function mergedXcconfigs(byConsumer) {
-  const values = new Map()
-  for (const xcconfig of byConsumer) {
-    for (const [key, value] of Object.entries(xcconfig)) {
-      if (!values.has(key)) values.set(key, [])
-      if (!values.get(key).includes(value)) values.get(key).push(value)
-    }
-  }
   const merged = {}
-  for (const [key, unique] of values) {
+  for (const [key, entries] of Map.groupBy(byConsumer.flatMap((xcconfig) => Object.entries(xcconfig)), ([name]) => name)) {
+    const unique = [...new Set(entries.map(([, value]) => value))]
     const flags = unique.every((value) => typeof value === 'string' && /^(?:yes|no)$/iu.test(value))
     if (!flags && PLURAL.has(key)) merged[key] = unique.join(' ')
     else if (unique.length === 1) [merged[key]] = unique
