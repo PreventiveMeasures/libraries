@@ -448,6 +448,8 @@ describe('no-think wire form', () => {
     ['deepseek/deepseek-v4-pro', true, true],
     ['xiaomi/mimo-v2.6-pro', true, true],
     ['xiaomi/mimo-v2.6-flash', true, true],
+    ['mistralai/mistral-5-flash', false, false],
+    ['mistralai/mistral-5-nano', false, false],
     ['mistralai/mistral-large-4-0', false, false],
     // Meta's API 400s on reasoning_effort "none".
     ['meta/muse-wonder', false, false],
@@ -1816,6 +1818,44 @@ describe('meta muse ember', () => {
     assert.equal(canThink(EMBER), true)
     assert.equal(canDisableThink(EMBER), false)
     assert.deepEqual(effortsFor(EMBER), ['low', 'medium', 'high', 'xhigh', 'max'])
+  })
+})
+
+describe('mistral 5 nano and flash', () => {
+  // Mistral's preview prices are $0.105 / $0.30 for Nano and $0.21 / $0.60
+  // for Flash, with cached input at $0.0125 and $0.025, about 0.12x. Its
+  // OpenRouter endpoint runs both 50% off, with no end date given: recheck,
+  // and return to Mistral's prices when the discount ends. The separate
+  // `contributor` endpoint, 20% lower again, is not the rate used here.
+  const NANO = 'mistralai/mistral-5-nano'
+  const FLASH = 'mistralai/mistral-5-flash'
+  const bill = (model, field) => calculateCost(model, { ...emptyUsage(), [field]: 1_000_000 })
+
+  for (const [model, input, output, cached] of [[NANO, 0.0525, 0.15, 0.00625], [FLASH, 0.105, 0.3, 0.0125]]) {
+    it(`${model}: prices at half of Mistral's rate, $${input} / $${output} per Mtok with $${cached} cached`, () => {
+      assert.equal(bill(model, 'input'), input)
+      assert.equal(bill(model, 'output'), output)
+      assert.equal(bill(model, 'cacheRead'), cached)
+    })
+  }
+
+  it('registers 256K of output on both', () => {
+    for (const model of [NANO, FLASH]) assert.equal(getMaxTokens(model), 256 * 1024, model)
+  })
+
+  it('reasons at low, high or max, defaulting to high, with no off switch', () => {
+    // The model cards list Low / High / Max (default High) and no none.
+    for (const model of [NANO, FLASH]) {
+      assert.equal(canThink(model), true, model)
+      assert.deepEqual(effortsFor(model), ['low', 'high', 'max'], model)
+      assert.deepEqual(normalizeThinkEffort(model, true), { useThink: true, useEffort: 'high' }, model)
+      assert.equal(canDisableThink(model), false, model)
+    }
+  })
+
+  it('runs Flash, Nano, then Large 4', () => {
+    const lineup = [FLASH, NANO, 'mistralai/mistral-large-4-0']
+    assert.deepEqual(KNOWN_MODELS.filter((id) => lineup.includes(id)), lineup)
   })
 })
 

@@ -114,6 +114,8 @@ export const MAIN_MODELS = [
   ['moonshotai/kimi-k3', { input: 3, output: 15, cacheWritePrice: 3, maxTokens: 131_072, noThink: 'unsupported', efforts: ['low', 'high', 'max'] }],
   ['xiaomi/mimo-v2.6-pro', { input: 0.435, output: 0.87, cacheReadPrice: 0.0036, maxTokens: 128 * 1024, noThink: 'explicit' }],
   ['xiaomi/mimo-v2.6-flash', { input: 0.14, output: 0.28, cacheReadPrice: 0.0028, maxTokens: 128 * 1024, noThink: 'explicit' }],
+  ['mistralai/mistral-5-flash', { input: 0.105, output: 0.3, cacheReadPrice: 0.0125, maxTokens: 256 * 1024, noThink: 'unsupported', efforts: ['low', 'high', 'max'] }],
+  ['mistralai/mistral-5-nano', { input: 0.0525, output: 0.15, cacheReadPrice: 0.00625, maxTokens: 256 * 1024, noThink: 'unsupported', efforts: ['low', 'high', 'max'] }],
   ['mistralai/mistral-large-4-0', { input: 0.7, output: 2.1, maxTokens: 256 * 1024, noThink: 'unsupported', efforts: ['low', 'medium', 'high'] }],
   ['meta/muse-wonder', { input: 4, output: 20, cacheReadPrice: 0.2, maxTokens: 128 * 1024, noThink: 'unsupported' }],
   ['meta/muse-ember', { input: 0.1, output: 0.5, cacheReadPrice: 0.004, longContext: { above: 200_000, input: 3, output: 3 }, maxTokens: 128 * 1024, noThink: 'unsupported' }],
