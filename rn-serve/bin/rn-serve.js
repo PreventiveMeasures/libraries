@@ -23,7 +23,6 @@ import { parseArgs, format as printf, styleText } from 'node:util'
 import { babelAliases, buildEnvOf, defines, failer, flowStripper, locateThrough, peers, projectBabel } from '@preventive/rn/src/cli.js'
 import { createDevBundler } from '../src/dev-bundler.js'
 import { createDevToolsOpener } from '../src/devtools.js'
-import { attempt } from '../src/fingerprint.js'
 import { createGate, hostnamesOf, isLoopback } from '../src/gate.js'
 import { applicationIdOf, launchAndroid, sdkTool, variantApk } from '../src/launch-android.js'
 import { launchIos } from '../src/launch-ios.js'
@@ -33,7 +32,7 @@ import { maxWorkersOf, metroOptions } from '@preventive/rn/src/metro-options.js'
 import { REPORTER } from '../src/network.js'
 import { babelSwitchesOf, extendedMetro, flagOf, inlineRequiresOf, metroConfigOf, readRnConfig, withInlineRequires } from '@preventive/rn/src/rn-config.js'
 import { restrictionsOf } from '@preventive/rn/src/restrictions.js'
-import { bundlingError, createDevServer, rootHeaderOf } from '../src/serve.js'
+import { bundlingError, createDevServer, rootHeaderOf, rootOfHeader } from '../src/serve.js'
 import { bundleName, cacheDirOf, lastBuilds, usersOwn } from '../src/serve-cache.js'
 import { printable } from '../src/terminal.js'
 import { createWatcher } from '../src/watch.js'
@@ -281,9 +280,11 @@ async function portTaken({ code, message }) {
   if (code !== 'EADDRINUSE') fail(message)
   const response = await fetch(`http://${urlHost}:${port}/status`).catch(() => null)
   if ((await response?.text().catch(() => null)) !== 'packager-status:running') fail(`port ${port} is taken: pass another with --port`)
-  // Compared as the header has it, which a `%` in a name can leave no URI component.
+  // The root the header names, as this one's would. React Native's may have lost part of one (a `#` and what follows):
+  // it then names another, never this one.
   const header = response.headers.get('x-react-native-project-root')
-  if (header !== rootHeaderOf(projectRoot)) fail(`a dev server for ${header === null ? null : (attempt(() => decodeURIComponent(header)) ?? header)} is running on port ${port}: pass another with --port`)
+  const root = header === null ? null : rootOfHeader(header)
+  if (root !== rootOfHeader(rootHeaderOf(projectRoot))) fail(`a dev server for ${root} is running on port ${port}: pass another with --port`)
   log(`rn-serve: a dev server for this project is running on port ${port} already`)
   process.exit(0)
 }

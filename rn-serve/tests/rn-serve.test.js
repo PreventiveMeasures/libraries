@@ -1278,7 +1278,7 @@ describe("rn-serve, of rn.config.json's port", () => {
 })
 
 describe('rn-serve, of a project whose path has a %', () => {
-  const { root, cleanup } = writeTree({ '100%app/package.json': { name: 'app' }, '100%app/index.js': 'globalThis.result = 1\n' })
+  const { root, cleanup } = writeTree(Object.fromEntries(['100%app', 'my app', 'my%20app'].flatMap((dir) => [[`${dir}/package.json`, { name: 'app' }], [`${dir}/index.js`, 'globalThis.result = 1\n']])))
   after(cleanup)
 
   it('leaves the port its own dev server has, as of any other path, not failing to read its header', async () => {
@@ -1291,6 +1291,20 @@ describe('rn-serve, of a project whose path has a %', () => {
       const other = spawnSync(process.execPath, [BIN, `--port=${port}`], { cwd: root, encoding: 'utf8' })
       assert.equal(other.status, 1)
       assert.match(other.stderr, /a dev server for .*100%app is running on port/u)
+    } finally {
+      await server.stop()
+    }
+  })
+
+  it("leaves no port to another project whose root's header React Native's would make the same", async () => {
+    const server = await serve(join(root, 'my app'))
+    try {
+      const port = new URL(server.url).port
+      const same = spawnSync(process.execPath, [BIN, `--port=${port}`], { cwd: join(root, 'my app'), encoding: 'utf8' })
+      assert.equal(same.status, 0, same.stderr)
+      const other = spawnSync(process.execPath, [BIN, `--port=${port}`], { cwd: join(root, 'my%20app'), encoding: 'utf8' })
+      assert.equal(other.status, 1)
+      assert.match(other.stderr, /a dev server for .*\/my app is running on port/u)
     } finally {
       await server.stop()
     }

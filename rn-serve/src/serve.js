@@ -4,7 +4,7 @@
 
 import { Buffer } from 'node:buffer'
 import { createServer } from 'node:http'
-import { extname, join, posix, resolve } from 'node:path'
+import { extname, join, posix, resolve, sep } from 'node:path'
 
 import { assetRecord, parseAssetPath } from '@preventive/rn/src/assets.js'
 import { diskHost } from '@preventive/rn/src/defaults.js'
@@ -59,8 +59,13 @@ const reply = (response, status, body, headers = {}) => {
 const replyJson = (response, status, value) => reply(response, status, JSON.stringify(value), JSON_TYPE)
 
 // /status's X-React-Native-Project-Root, as React Native's middleware sends it: the root, percent-encoded as a file
-// URL's path is (a `%` of a name left as it is).
-export const rootHeaderOf = (projectRoot) => new URL(`file:///${projectRoot}`).pathname.slice(1)
+// URL's path is. What that URL loses is escaped first, for the header to read back as this root alone: a `%`, `#` or
+// `?`, a control character or a space (one at the end is dropped), a `\` of a POSIX name (read as a separator).
+const LOST = new Set(['%', '#', '?', ...(sep === '/' ? ['\\'] : [])])
+const escapedOfUrl = (char) => (LOST.has(char) || char <= ' ' ? `%${char.codePointAt(0).toString(16).toUpperCase().padStart(2, '0')}` : char)
+export const rootHeaderOf = (projectRoot) => new URL(`file:///${[...projectRoot].map(escapedOfUrl).join('')}`).pathname.slice(1)
+// The root a header names, `/` its separator. Of React Native's, a `%` of a name, which is no escape, as it is.
+export const rootOfHeader = (header) => attempt(() => decodeURIComponent(header)) ?? header
 
 // `watchFolders` are the Metro config's, project root first.
 export function createDevServer({ projectRoot, watchFolders = [projectRoot], esbuild, devBundler, gate, log = () => {}, clientLogs = true, style }) {

@@ -11,6 +11,7 @@ import esbuild from 'esbuild'
 import { bundleRequest, toJscSafeUrl, toNormalUrl } from '../src/bundle-url.js'
 import { createGate, hostnamesOf, isLoopback } from '../src/gate.js'
 import { indexMappings } from '../src/mappings.js'
+import { rootHeaderOf, rootOfHeader } from '../src/serve.js'
 import { drawCodeFrame, stackOf, symbolicate } from '../src/symbolicate.js'
 import { createClientLog, printable } from '../src/terminal.js'
 import { createDevBundler } from '../src/dev-bundler.js'
@@ -289,6 +290,19 @@ describe('symbolication', () => {
   it("tests no name longer than a path for React Native's own", () => {
     const { stack } = symbolicate([{ file: `${'a'.repeat(4096)}/Libraries/Core/x.js` }], new Map(), () => null)
     assert.equal(stack[0].collapse, false)
+  })
+})
+
+describe("/status's project root header", () => {
+  it("reads back as its root alone, of each name, as React Native's of an ordinary one", () => {
+    // Of those a file URL loses, or of one another's escapes.
+    const roots = ['/work/app', '/work/my app', '/work/my%20app', '/work/100%app', '/work/app#copy', '/work/app?x', '/work/café', '/work/tab\tx', '/work/app ', ...(sep === '/' ? ['/work/a\\b', '/work/a/b'] : [])]
+    for (const root of roots) assert.equal(rootOfHeader(rootHeaderOf(root)), root, root)
+    assert.equal(new Set(roots.map(rootHeaderOf)).size, roots.length)
+    for (const root of ['/work/my app/café', '/work/[x](y)+z@s']) assert.equal(rootHeaderOf(root), new URL(`file:///${root}`).pathname.slice(1), root)
+    // React Native's: a `%` of a name as it is; a root cut at its `#`, another.
+    assert.equal(rootOfHeader('/work/100%app'), '/work/100%app')
+    assert.notEqual(rootOfHeader(new URL('file:////work/app#copy').pathname.slice(1)), '/work/app#copy')
   })
 })
 
