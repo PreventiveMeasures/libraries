@@ -425,6 +425,7 @@ describe('no-think wire form', () => {
     ['google/gemini-3.1-flash-lite-preview', true, true],
     ['google/gemini-4-carbon', false, false],
     ['google/gemini-4-neon', false, false],
+    ['google/gemini-helium', false, false],
     ['google/gemini-4-argon', false, false],
     ['google/gemini-4-hydrogen', false, false],
     ['google/gemini-3.8-flash', false, false],
@@ -447,6 +448,8 @@ describe('no-think wire form', () => {
     ['deepseek/deepseek-v4-pro', true, true],
     ['xiaomi/mimo-v2.6-pro', true, true],
     ['xiaomi/mimo-v2.6-flash', true, true],
+    ['mistralai/mistral-5-flash', false, false],
+    ['mistralai/mistral-5-nano', false, false],
     ['mistralai/mistral-large-4-0', false, false],
     // Meta's API 400s on reasoning_effort "none".
     ['meta/muse-wonder', false, false],
@@ -731,9 +734,37 @@ describe('gemini 4 neon', () => {
     }
   })
 
-  it('sits where Google\'s models page lists it: Carbon, Neon, Hydrogen, with the deprecated Argon after', () => {
+  it('sits where Google\'s models page lists it: after Carbon, above the outdated Hydrogen and the deprecated Argon', () => {
     const gemini4 = KNOWN_MODELS.filter((id) => id.startsWith('google/gemini-4-'))
     assert.deepEqual(gemini4, ['google/gemini-4-carbon', 'google/gemini-4-neon', 'google/gemini-4-hydrogen', 'google/gemini-4-argon'])
+  })
+})
+
+describe('gemini helium', () => {
+  // Google's successor to Hydrogen, on Hydrogen's rate card. Google adds a
+  // `minimal` level, near-off rather than off. The table has no rung for
+  // it, so the row offers low through xhigh, as Hydrogen does.
+  const HELIUM = 'google/gemini-helium'
+
+  it('prices at Google\'s $1.50 / $7.50 per Mtok, with cached input at $0.075, 0.05x of input', () => {
+    assert.equal(baseRate(HELIUM, 'input'), 1.5)
+    assert.equal(baseRate(HELIUM, 'output'), 7.5)
+    assert.equal(baseRate(HELIUM, 'cacheRead'), 0.075)
+  })
+
+  it('registers the 65,536 default output cap, the most any of its OpenRouter endpoints allows', () => {
+    assert.equal(getMaxTokens(HELIUM), 64 * 1024)
+  })
+
+  it('thinks with no off switch, at low through xhigh', () => {
+    assert.equal(canThink(HELIUM), true)
+    assert.equal(canDisableThink(HELIUM), false)
+    assert.deepEqual(effortsFor(HELIUM), ['low', 'medium', 'high', 'xhigh'])
+  })
+
+  it('sits where Google\'s featured models list it: Carbon, Neon, Helium, ahead of Hydrogen', () => {
+    const lineup = ['google/gemini-4-carbon', 'google/gemini-4-neon', HELIUM, 'google/gemini-4-hydrogen']
+    assert.deepEqual(KNOWN_MODELS.filter((id) => lineup.includes(id)), lineup)
   })
 })
 
@@ -1790,6 +1821,44 @@ describe('meta muse ember', () => {
   })
 })
 
+describe('mistral 5 nano and flash', () => {
+  // Mistral's preview prices are $0.105 / $0.30 for Nano and $0.21 / $0.60
+  // for Flash, with cached input at $0.0125 and $0.025, about 0.12x. Its
+  // OpenRouter endpoint runs both 50% off, with no end date given: recheck,
+  // and return to Mistral's prices when the discount ends. The separate
+  // `contributor` endpoint, 20% lower again, is not the rate used here.
+  const NANO = 'mistralai/mistral-5-nano'
+  const FLASH = 'mistralai/mistral-5-flash'
+  const bill = (model, field) => calculateCost(model, { ...emptyUsage(), [field]: 1_000_000 })
+
+  for (const [model, input, output, cached] of [[NANO, 0.0525, 0.15, 0.00625], [FLASH, 0.105, 0.3, 0.0125]]) {
+    it(`${model}: prices at half of Mistral's rate, $${input} / $${output} per Mtok with $${cached} cached`, () => {
+      assert.equal(bill(model, 'input'), input)
+      assert.equal(bill(model, 'output'), output)
+      assert.equal(bill(model, 'cacheRead'), cached)
+    })
+  }
+
+  it('registers 256K of output on both', () => {
+    for (const model of [NANO, FLASH]) assert.equal(getMaxTokens(model), 256 * 1024, model)
+  })
+
+  it('reasons at low, high or max, defaulting to high, with no off switch', () => {
+    // The model cards list Low / High / Max (default High) and no none.
+    for (const model of [NANO, FLASH]) {
+      assert.equal(canThink(model), true, model)
+      assert.deepEqual(effortsFor(model), ['low', 'high', 'max'], model)
+      assert.deepEqual(normalizeThinkEffort(model, true), { useThink: true, useEffort: 'high' }, model)
+      assert.equal(canDisableThink(model), false, model)
+    }
+  })
+
+  it('runs Flash, Nano, then Large 4', () => {
+    const lineup = [FLASH, NANO, 'mistralai/mistral-large-4-0']
+    assert.deepEqual(KNOWN_MODELS.filter((id) => lineup.includes(id)), lineup)
+  })
+})
+
 describe('mistral large 4', () => {
   // GA now, at $0.70 / $2.10 with cached input at $0.07, the usual 0.10x,
   // in place of the preview's $0.68 / $2.09 sale price.
@@ -1936,6 +2005,9 @@ describe('supportedModels', () => {
       ['openai/gpt-6.2-astra', 'openai/gpt-6-astra'],
       ['google/gemini-3.5-flash-lite', 'google/gemini-3.1-pro-preview'],
       ['google/gemini-3.5-flash-lite', 'google/gemini-4-argon'],
+      ['google/gemini-3.5-flash-lite', 'google/gemini-4-hydrogen'],
+      ['google/gemini-4-hydrogen', 'google/gemini-3.8-flash'],
+      ['google/gemini-3.8-flash', 'google/gemini-4-argon'],
       ['qwen/qwen3.8-flash', 'qwen/qwen3.8-max'],
       ['nvidia/nemotron-3.5-lightning', 'nvidia/nemotron-3-super-120b-a12b'],
       ['anthropic/claude-haiku-5.5', 'anthropic/claude-fable-5.1'],
