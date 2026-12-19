@@ -5,11 +5,12 @@ import { lineComparisonKey } from './compare.js'
 import { slideRuns } from './slide.js'
 
 // Past this many edit steps in one subproblem, split at the furthest point reached rather than search on
-// for a shortest change set, as GNU does unless --minimal
-function costLimit(total) {
+// for a shortest change set, as GNU does unless --minimal: about the root of the diagonals, and 4096 at
+// least since diffutils 3.4 (256 before it, which splits sooner and prints longer diffs than 3.10 does)
+function costLimit(diagonals) {
   let limit = 1
-  for (let i = total; i !== 0; i >>= 2) limit <<= 1
-  return Math.max(256, limit)
+  for (let i = diagonals; i !== 0; i >>= 2) limit <<= 1
+  return Math.max(4096, limit)
 }
 
 export function diffLines(a, b, { ignoreCase = false, whitespace = 'none', minimal = false, discard = true, slide = true, horizon = Infinity } = {}) {
@@ -144,7 +145,7 @@ function intern(a, b, key) {
 function compareSequences(A, B, xs, ys, changedA, changedB, minimal) {
   const diagonals = A.length + B.length + 3
   // Diagonal d = x - y ranges over [-M-1, N+1], offset into the arrays
-  const search = { A, B, fd: new Int32Array(diagonals), bd: new Int32Array(diagonals), base: B.length + 1, limit: costLimit(A.length + B.length) }
+  const search = { A, B, fd: new Int32Array(diagonals), bd: new Int32Array(diagonals), base: B.length + 1, limit: costLimit(diagonals) }
   const stack = [{ xoff: 0, xlim: A.length, yoff: 0, ylim: B.length, minimal }]
   while (stack.length) {
     let { xoff, xlim, yoff, ylim, minimal: findMinimal } = stack.pop()

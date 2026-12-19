@@ -36,8 +36,11 @@ export function changeSet(a, b, { horizon = 3, ...options } = {}) {
     .map(({ a0, a1, b0, b1 }) => ({ a0, a1, b0, b1, remove: from.slice(a0, a1), insert: to.slice(b0, b1) }))
 }
 
+// Refused as diff refuses it: a context such as '2' groups hunks that overlap, the first keeping a line the
+// second removes, and the check after printing misses that, as each block still reads back where it is
 export function formatChangeSet(a, b, blocks, { format = 'unified', context = 3, label = null, ...comparison } = {}) {
   const print = printer(format)
+  if (format !== 'normal') lineCount(context, 'context')
   const from = splitRecords(a), to = splitRecords(b)
   verifyChangeSet(from, to, blocks, lineComparisonKey(comparison))
   return print(from, to, blocks, { context, label })
