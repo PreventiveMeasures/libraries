@@ -42,8 +42,17 @@ const fail = (message) => {
   throw new Failed(message)
 }
 
+function parsed(argv) {
+  try {
+    return parseArgs({ args: argv, options: OPTIONS, allowPositionals: true, allowNegative: true })
+  } catch (error) {
+    if (!error?.code?.startsWith('ERR_PARSE_ARGS_')) throw error
+    return fail(error.message)
+  }
+}
+
 function argsOf(argv) {
-  const { values, positionals } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true, allowNegative: true })
+  const { values, positionals } = parsed(argv)
   if (positionals.length !== 1) fail('one entry file is required')
   if (values.platform === undefined) fail('--platform is required, e.g. --platform=ios')
   if (values.output === undefined && !values['self-test']) fail('--output is required')

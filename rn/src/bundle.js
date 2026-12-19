@@ -143,12 +143,20 @@ const realSources = (file) => {
   return { path: file.path, text, contents: encoder.encode(text) }
 }
 
-// Kept in `store` to spare a later run loading the config.
+// Kept in `store` to spare a later run loading the config. A missing entry is left to the build to report.
 export async function loweredOf({ babel, babelPlugins, host = diskHost, projectRoot, entry, store }) {
   if (babel === null) return {}
-  const path = host.realpath(resolve(projectRoot, entry))
+  const path = realOrGiven(host, resolve(projectRoot, entry))
   const lowered = () => loweredAt(babelPlugins, path)
   return await (store === null ? lowered() : store.keep('lowered', path, lowered))
+}
+
+const realOrGiven = (host, path) => {
+  try {
+    return host.realpath(path)
+  } catch {
+    return path
+  }
 }
 
 export async function loweredAt(babelPlugins, path) {

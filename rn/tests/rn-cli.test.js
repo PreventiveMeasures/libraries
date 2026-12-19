@@ -164,6 +164,12 @@ describe('rn-cli bundle, of a project with a Babel config', () => {
     assert.deepEqual(translated(r).filter((arg) => arg.startsWith('--unstable')), ['--unstable-transform-profile=hermes-stable'])
   })
 
+  it('fails of a missing entry as rn-bundle fails without a Babel config: an error of the build, not a crash', () => {
+    const r = run(['bundle', '--entry-file', 'missing.js', '--bundle-output', 'out/missing.js'])
+    assert.equal(r.status, 1)
+    assert.match(r.stderr, /rn-bundle: esbuild reported 1 error/u)
+  })
+
   it('takes no --babel, which is no option of `react-native bundle`', () => {
     const r = run(['bundle', '--entry-file', 'index.js', '--bundle-output', 'out/main.jsbundle', '--babel', 'false'])
     assert.equal(r.status, 1)
