@@ -1,7 +1,7 @@
 // Each project's package.json, through its read-package hook, held to its importer as a frozen install
 // holds it (@pnpm/lockfile.verification). Every importer has to be a project, or pnpm would leave it out.
 
-import { isExactVersion, satisfies, valid, validRange } from '@preventive/upstream/semver.js'
+import { compareVersions, isExactVersion, satisfies, valid, validRange } from '@preventive/upstream/semver.js'
 import { DeptreeError, difference, quote } from '../error.js'
 import { own, readManifest } from '../manifest.js'
 import { createMatcher } from '../matcher.js'
@@ -65,10 +65,20 @@ function checkKind(importer, kinds, kind, unresolved, major) {
   return undefined
 }
 
+// The flags of dependenciesMeta that pnpm reads from a version on, refused as not supported.
+const META_FLAGS = [
+  ['optional', '12.29.0', 'pnpm 12.29 and later make a direct dependency optional by it'],
+  ['tool', '12.30.0', 'pnpm 12.30 and later link a direct dependency it marks under node_modules/.pnpm-tools, and hoist it nowhere'],
+]
+
 // Why pnpm finds `importer` out of date: of the specifiers, the first
 // difference, as pnpm's diffFlatRecords finds.
-function mismatch(importer, manifest, autoInstallPeers, major, where) {
-  const unresolved = new Set(major >= 11 ? Object.keys(manifest.optionalDependencies ?? {}).filter((name) => importer.specifiers[name] === undefined) : [])
+function mismatch(importer, manifest, autoInstallPeers, host, where) {
+  const { major } = host
+  // An optional dependency the importer lacks is let go, by pnpm 12 only before 12.30 and then only where
+  // the lockfile records resolvePlatforms, which the lockfile reader refuses.
+  const unlocked = major >= 11 && compareVersions(host.pnpm, '12.30.0') < 0
+  const unresolved = new Set(unlocked ? Object.keys(manifest.optionalDependencies ?? {}).filter((name) => importer.specifiers[name] === undefined) : [])
   const { kinds, all } = wantedOf(manifest, autoInstallPeers, unresolved)
   const specified = difference(importer.specifiers, all, ['the lockfile', 'package.json'], (a, b) => sameSpecifier(a, b, major))
   if (specified !== undefined) return `the specifiers differ: ${specified}`
@@ -78,6 +88,11 @@ function mismatch(importer, manifest, autoInstallPeers, major, where) {
   if (major >= 11 && (importer.publishDirectory !== undefined && importer.linkDirectory) !== linksDirectory) return `linkDirectory is ${!linksDirectory} in the lockfile and publishConfig.linkDirectory ${linksDirectory} in package.json`
   const meta = manifest.dependenciesMeta ?? {}
   if (typeof meta !== 'object' || Array.isArray(meta)) throw new DeptreeError('expected a mapping', `${where}.dependenciesMeta`)
+  for (const [alias, item] of Object.entries(meta)) {
+    for (const [flag, since, why] of META_FLAGS) {
+      if (own(item, flag) !== undefined && compareVersions(host.pnpm, since) >= 0) throw new DeptreeError(`not supported: ${why}`, `${where}.dependenciesMeta[${quote(alias)}].${flag}`)
+    }
+  }
   if (metaOf(importer.dependenciesMeta) !== metaOf(meta)) return 'dependenciesMeta differs'
   for (const kind of KINDS) {
     const reason = checkKind(importer, kinds, kind, unresolved, major)
@@ -228,11 +243,11 @@ export function checkProjects(lockfile, manifests, { hook, extensions = [], host
       continue
     }
     const hooked = hook(manifest, where, { dir: id })
-    const reason = mismatch(importer, hooked, settings.autoInstallPeers, host.major, where)
+    const reason = mismatch(importer, hooked, settings.autoInstallPeers, host, where)
     if (reason !== undefined) throw new DeptreeError(`the lockfile is not up to date with this package.json, which a frozen install refuses: ${reason}`, where)
     checkLinkTargets({ id, manifest: hooked, importer }, where)
+    if (host.major === 11 || compareVersions(host.pnpm, '12.26.0') >= 0) checkCatalogResolutions(importer, lockfile.catalogs, where, host.major)
     if (host.major === 11) {
-      checkCatalogResolutions(importer, lockfile.catalogs, where)
       index ??= indexProjects(manifests)
       checkLinkedPackages({ manifest: hooked, importer, index, linkWorkspacePackages: settings.linkWorkspacePackages }, where)
     }
