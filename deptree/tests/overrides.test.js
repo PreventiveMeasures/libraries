@@ -73,7 +73,7 @@ describe('listOverrides for pnpm 11', () => {
 describe('checkLocalChildren', () => {
   const I = `sha512-${'A'.repeat(86)}==`
   // `links` is the snapshot's link; the root links t to vendor/t beside it, or packages/p does with `inner`.
-  const locked = ({ links = '', peer = '', inner = false } = {}) => parsePnpmLockfile(`lockfileVersion: '9.0'
+  const locked = async ({ links = '', peer = '', inner = false } = {}) => (await parsePnpmLockfile(`lockfileVersion: '9.0'
 
 importers:
 
@@ -95,27 +95,26 @@ snapshots:
   a@1.0.0:
     dependencies:
       t: ${links || 'file:vendor/t'}
-${links ? '' : '\n  t@file:vendor/t: {}\n'}`).lockfile
+${links ? '' : '\n  t@file:vendor/t: {}\n'}`)).lockfile
   const check = (lockfile, overrides = {}, extensions = {}) => checkLocalChildren(lockfile, { overrides: listOverrides(overrides, {}, 11), extensions: listExtensions(extensions, 11) })
 
-  it('takes a project, a peer an importer links too, or what an override or a package extension names', () => {
-    check(locked({ links: 'link:packages/p' }))
-    check(locked({ links: 'link:vendor/t', peer: true }))
-    check(locked({ links: 'link:vendor/t', peer: true, inner: true }))
-    check(locked({ links: 'link:vendor/t' }), { t: 'link:./vendor/t' })
-    check(locked({ links: 'link:vendor/t' }), { 'a@1>t': 'link:vendor/t/' })
-    check(locked(), { t: 'file:./vendor/t' })
-    check(locked({ links: 'link:vendor/t' }), {}, { 'a@1': { dependencies: { t: 'link:vendor/t' } } })
+  it('takes a project, a peer an importer links too, or what an override or a package extension names', async () => {
+    check(await locked({ links: 'link:packages/p' }))
+    check(await locked({ links: 'link:vendor/t', peer: true }))
+    check(await locked({ links: 'link:vendor/t', peer: true, inner: true }))
+    check(await locked({ links: 'link:vendor/t' }), { t: 'link:./vendor/t' })
+    check(await locked({ links: 'link:vendor/t' }), { 'a@1>t': 'link:vendor/t/' })
+    check(await locked(), { t: 'file:./vendor/t' })
+    check(await locked({ links: 'link:vendor/t' }), {}, { 'a@1': { dependencies: { t: 'link:vendor/t' } } })
   })
 
-  it('refuses any other', () => {
+  it('refuses any other', async () => {
     const refused = /^DeptreeError: snapshots\["a@1\.0\.0"\]: its "t" is the directory "vendor\/t", which no project, override or package extension gives it, and which pnpm 11 and 12 refuse$/u
-    assert.throws(() => check(locked({ links: 'link:vendor/t' })), refused)
-    assert.throws(() => check(locked({ links: 'link:vendor/t', peer: false })), refused)
-    assert.throws(() => check(locked({ links: 'link:vendor/t', inner: true })), refused)
-    assert.throws(() => check(locked()), refused)
-    assert.throws(() => check(locked({ links: 'link:vendor/t' }), { 'b>t': 'link:vendor/t', t: 'link:vendor/u' }), refused)
-    assert.throws(() => check(locked({ links: 'link:vendor/t' }), {}, { 'a@2': { dependencies: { t: 'link:vendor/t' } } }), refused)
-    assert.throws(() => check(locked({ links: 'link:vendor/t' }), { 't@^1': 'link:vendor/t' }), /an override with a range for "t" names its directory/u)
+    const linked = await locked({ links: 'link:vendor/t' })
+    assert.throws(() => check(linked), refused)
+    for (const lockfile of [await locked({ links: 'link:vendor/t', peer: false }), await locked({ links: 'link:vendor/t', inner: true }), await locked()]) assert.throws(() => check(lockfile), refused)
+    assert.throws(() => check(linked, { 'b>t': 'link:vendor/t', t: 'link:vendor/u' }), refused)
+    assert.throws(() => check(linked, {}, { 'a@2': { dependencies: { t: 'link:vendor/t' } } }), refused)
+    assert.throws(() => check(linked, { 't@^1': 'link:vendor/t' }), /an override with a range for "t" names its directory/u)
   })
 })

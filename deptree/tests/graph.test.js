@@ -15,7 +15,7 @@ const I = 'sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfu
 const yaml = (key) => (key.startsWith('@') ? `'${key}'` : key)
 
 // `graph` maps a key to its dependencies; `meta` to YAML for its package.
-function lockfile({ root, graph, meta = {}, snapshotMeta = {} }) {
+async function lockfile({ root, graph, meta = {}, snapshotMeta = {} }) {
   const importer = Object.entries(root).map(([kind, aliases]) => `    ${kind}:\n${aliases.map((alias) => `      ${yaml(alias)}:\n        specifier: 1.0.0\n        version: 1.0.0\n`).join('')}`).join('')
   const packages = Object.keys(graph).map((key) => `  ${yaml(key)}:\n    resolution: {integrity: ${I}}\n${meta[key] ?? ''}`).join('\n')
   const snapshots = Object.entries(graph).map(([key, deps]) => {
@@ -23,7 +23,7 @@ function lockfile({ root, graph, meta = {}, snapshotMeta = {} }) {
     const body = `${list === '' ? '' : `    dependencies:\n${list}`}${snapshotMeta[key] ?? ''}`
     return body === '' ? `  ${yaml(key)}: {}\n` : `  ${yaml(key)}:\n${body}`
   }).join('\n')
-  return parsePnpmLockfile(`lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n${importer}\npackages:\n\n${packages}\nsnapshots:\n\n${snapshots}`).lockfile
+  return (await parsePnpmLockfile(`lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n${importer}\npackages:\n\n${packages}\nsnapshots:\n\n${snapshots}`)).lockfile
 }
 
 const settings = { hoistPattern: ['*'], publicHoistPattern: [] }
@@ -41,25 +41,25 @@ const hoisted = async (lock, { skipped = new Set(), major } = {}) => {
 }
 
 describe('skippedSnapshots', () => {
-  it('leaves out an optional package first reached through one left out, as pnpm does', () => {
-    const lock = lockfile({ root: { optionalDependencies: ['m', 'n'] }, ...THROUGH_M })
+  it('leaves out an optional package first reached through one left out, as pnpm does', async () => {
+    const lock = await lockfile({ root: { optionalDependencies: ['m', 'n'] }, ...THROUGH_M })
     assert.deepEqual([...skippedSnapshots(lock, on10).skipped], ['m@1.0.0', 'k@1.0.0'])
   })
 
-  it('keeps it where it is first reached through one kept', () => {
-    const lock = lockfile({ root: { dependencies: ['n'], optionalDependencies: ['m'] }, ...THROUGH_M })
+  it('keeps it where it is first reached through one kept', async () => {
+    const lock = await lockfile({ root: { dependencies: ['n'], optionalDependencies: ['m'] }, ...THROUGH_M })
     assert.deepEqual([...skippedSnapshots(lock, on10).skipped], ['m@1.0.0'])
   })
 
-  it('installs a package that is not optional, whatever the host', () => {
-    const lock = lockfile({ root: { dependencies: ['m'] }, graph: { 'm@1.0.0': {} }, meta: THROUGH_M.meta })
+  it('installs a package that is not optional, whatever the host', async () => {
+    const lock = await lockfile({ root: { dependencies: ['m'] }, graph: { 'm@1.0.0': {} }, meta: THROUGH_M.meta })
     assert.deepEqual([...skippedSnapshots(lock, on10).skipped], [])
     const strict = { host: HOST, settings: { engineStrict: true } }
     assert.throws(() => skippedSnapshots(lock, strict), /^DeptreeError: "m@1\.0\.0": the host does not take its os, cpu or libc/u)
   })
 
-  it('leaves out an optional package whose engines.node the host\'s Node does not take', () => {
-    const lock = lockfile({ root: { optionalDependencies: ['m'] }, graph: { 'm@1.0.0': {} }, meta: { 'm@1.0.0': '    engines: {node: \'>=99\'}\n' }, snapshotMeta: { 'm@1.0.0': '    optional: true\n' } })
+  it('leaves out an optional package whose engines.node the host\'s Node does not take', async () => {
+    const lock = await lockfile({ root: { optionalDependencies: ['m'] }, graph: { 'm@1.0.0': {} }, meta: { 'm@1.0.0': '    engines: {node: \'>=99\'}\n' }, snapshotMeta: { 'm@1.0.0': '    optional: true\n' } })
     assert.deepEqual([...skippedSnapshots(lock, on10).skipped], ['m@1.0.0'])
     const newer = { host: HOST, settings: { nodeVersion: '99.0.0' } }
     assert.deepEqual([...skippedSnapshots(lock, newer).skipped], [])
@@ -72,13 +72,13 @@ describe('skippedSnapshots for pnpm 11', () => {
   const on11 = { host: { ...HOST, major: 11 }, settings: {} }
   const skipped11 = (lock, on = on11) => [...skippedSnapshots(lock, on).skipped]
 
-  it('keeps what an installed package reaches, whichever way is walked first', () => {
-    const lock = lockfile({ root: { optionalDependencies: ['m', 'n'] }, ...THROUGH_M })
+  it('keeps what an installed package reaches, whichever way is walked first', async () => {
+    const lock = await lockfile({ root: { optionalDependencies: ['m', 'n'] }, ...THROUGH_M })
     assert.deepEqual(skipped11(lock), ['m@1.0.0'])
   })
 
-  it('installs what an installed optional package requires, whatever the host', () => {
-    const lock = lockfile({ root: { optionalDependencies: ['p'] }, graph: { 'p@1.0.0': { c: '1.0.0' }, 'c@1.0.0': {} }, meta: { 'c@1.0.0': '    os: [darwin]\n' }, snapshotMeta: { 'p@1.0.0': '    optional: true\n', 'c@1.0.0': '    optional: true\n' } })
+  it('installs what an installed optional package requires, whatever the host', async () => {
+    const lock = await lockfile({ root: { optionalDependencies: ['p'] }, graph: { 'p@1.0.0': { c: '1.0.0' }, 'c@1.0.0': {} }, meta: { 'c@1.0.0': '    os: [darwin]\n' }, snapshotMeta: { 'p@1.0.0': '    optional: true\n', 'c@1.0.0': '    optional: true\n' } })
     assert.deepEqual(skipped11(lock), [])
     assert.deepEqual([...skippedSnapshots(lock, on10).skipped], ['c@1.0.0'], 'pnpm 10 leaves it out')
     assert.deepEqual([...skippedSnapshots(lock, on11).incompatible], ['c@1.0.0'])
@@ -86,16 +86,16 @@ describe('skippedSnapshots for pnpm 11', () => {
 
   // As pnpm 11.29.0 and 12.25.1 install: an os named alone is no platform,
   // as from 11.28.12 and 12.19, but for a package that declares one.
-  it('infers an optional package\'s platform from its name', () => {
+  it('infers an optional package\'s platform from its name', async () => {
     const names = ['bin-win32-x64', 'bin-linux-x64', 'bin-x64', 'get-windows', 'arm64-tool-darwin']
     const meta = { 'arm64-tool-darwin@1.0.0': '    libc: [glibc]\n' }
-    const lock = lockfile({ root: { optionalDependencies: names }, graph: Object.fromEntries(names.map((name) => [`${name}@1.0.0`, {}])), meta, snapshotMeta: Object.fromEntries(names.map((name) => [`${name}@1.0.0`, '    optional: true\n'])) })
+    const lock = await lockfile({ root: { optionalDependencies: names }, graph: Object.fromEntries(names.map((name) => [`${name}@1.0.0`, {}])), meta, snapshotMeta: Object.fromEntries(names.map((name) => [`${name}@1.0.0`, '    optional: true\n'])) })
     assert.deepEqual(skipped11(lock), ['bin-win32-x64@1.0.0', 'arm64-tool-darwin@1.0.0'])
     assert.deepEqual([...skippedSnapshots(lock, on10).skipped], [], 'pnpm 10 infers nothing')
   })
 
-  it('takes a list of exclusions where the host is taken to be more than one thing', () => {
-    const lock = lockfile({ root: { optionalDependencies: ['m'] }, graph: { 'm@1.0.0': {} }, meta: { 'm@1.0.0': '    os: [\'!win32\']\n' }, snapshotMeta: { 'm@1.0.0': '    optional: true\n' } })
+  it('takes a list of exclusions where the host is taken to be more than one thing', async () => {
+    const lock = await lockfile({ root: { optionalDependencies: ['m'] }, graph: { 'm@1.0.0': {} }, meta: { 'm@1.0.0': '    os: [\'!win32\']\n' }, snapshotMeta: { 'm@1.0.0': '    optional: true\n' } })
     const wider = { supportedArchitectures: { os: ['current', 'darwin'] } }
     assert.deepEqual(skipped11(lock, { host: { ...HOST, major: 11 }, settings: wider }), [])
     assert.deepEqual([...skippedSnapshots(lock, { host: HOST, settings: wider }).skipped], ['m@1.0.0'], 'pnpm 10 counts the exclusions twice')
@@ -107,26 +107,26 @@ describe('skippedSnapshots for pnpm 12', () => {
   const on11 = (given = {}) => ({ host: { ...HOST, major: 11 }, settings: given })
   const optional = { 'opt@1.0.0': '    optional: true\n', 'bad@1.0.0': '    optional: true\n' }
 
-  it('refuses with engineStrict what an installed package requires that the host cannot run', () => {
-    const lock = lockfile({ root: { optionalDependencies: ['opt'] }, graph: { 'opt@1.0.0': { bad: '1.0.0' }, 'bad@1.0.0': {} }, meta: { 'bad@1.0.0': "    engines: {node: '>=99'}\n" }, snapshotMeta: optional })
+  it('refuses with engineStrict what an installed package requires that the host cannot run', async () => {
+    const lock = await lockfile({ root: { optionalDependencies: ['opt'] }, graph: { 'opt@1.0.0': { bad: '1.0.0' }, 'bad@1.0.0': {} }, meta: { 'bad@1.0.0': "    engines: {node: '>=99'}\n" }, snapshotMeta: optional })
     assert.deepEqual([...skippedSnapshots(lock, on11({ engineStrict: true })).incompatible], ['bad@1.0.0'])
     assert.throws(() => skippedSnapshots(lock, on12({ engineStrict: true })), /^DeptreeError: "bad@1\.0\.0": the host does not take its engines\.node, which engineStrict refuses$/u)
     assert.deepEqual([...skippedSnapshots(lock, on12()).incompatible], ['bad@1.0.0'])
   })
 
-  it('takes the first entry of a list that names the host\'s', () => {
-    const lock = lockfile({ root: { optionalDependencies: ['c'] }, graph: { 'c@1.0.0': {} }, meta: { 'c@1.0.0': "    cpu: [x64, '!x64']\n" }, snapshotMeta: { 'c@1.0.0': '    optional: true\n' } })
+  it('takes the first entry of a list that names the host\'s', async () => {
+    const lock = await lockfile({ root: { optionalDependencies: ['c'] }, graph: { 'c@1.0.0': {} }, meta: { 'c@1.0.0': "    cpu: [x64, '!x64']\n" }, snapshotMeta: { 'c@1.0.0': '    optional: true\n' } })
     assert.deepEqual([...skippedSnapshots(lock, on12()).skipped], [])
     assert.deepEqual([...skippedSnapshots(lock, on11()).skipped], ['c@1.0.0'])
   })
 
-  it('refuses an engines.node npm\'s semver does not read where it decides what is installed', () => {
+  it('refuses an engines.node npm\'s semver does not read where it decides what is installed', async () => {
     for (const range of ['node >= 0.8', '1.2.3 - x']) {
-      const lock = lockfile({ root: { optionalDependencies: ['e'] }, graph: { 'e@1.0.0': {} }, meta: { 'e@1.0.0': `    engines: {node: '${range}'}\n` }, snapshotMeta: { 'e@1.0.0': '    optional: true\n' } })
+      const lock = await lockfile({ root: { optionalDependencies: ['e'] }, graph: { 'e@1.0.0': {} }, meta: { 'e@1.0.0': `    engines: {node: '${range}'}\n` }, snapshotMeta: { 'e@1.0.0': '    optional: true\n' } })
       assert.throws(() => skippedSnapshots(lock, on12()), /^DeptreeError: "e@1\.0\.0": its engines\.node, ".+", pnpm 12 reads otherwise than npm's semver, which is not supported$/u, range)
       skippedSnapshots(lock, on11())
     }
-    const required = lockfile({ root: { dependencies: ['e'] }, graph: { 'e@1.0.0': {} }, meta: { 'e@1.0.0': "    engines: {node: 'node >= 0.8'}\n" } })
+    const required = await lockfile({ root: { dependencies: ['e'] }, graph: { 'e@1.0.0': {} }, meta: { 'e@1.0.0': "    engines: {node: 'node >= 0.8'}\n" } })
     assert.deepEqual([...skippedSnapshots(required, on12()).incompatible], ['e@1.0.0'], 'it only warns of one installed anyway')
   })
 })
@@ -148,7 +148,7 @@ describe('buildGraph', () => {
 
 describe('hoist', () => {
   it('takes an alias for the shallowest parent first, then by directory', async () => {
-    const lock = lockfile({ root: { dependencies: ['a', 'b'] }, graph: { 'a@1.0.0': { q: '1.0.0' }, 'b@1.0.0': { r: '1.0.0' }, 'r@1.0.0': { q: '2.0.0' }, 'q@1.0.0': {}, 'q@2.0.0': {} } })
+    const lock = await lockfile({ root: { dependencies: ['a', 'b'] }, graph: { 'a@1.0.0': { q: '1.0.0' }, 'b@1.0.0': { r: '1.0.0' }, 'r@1.0.0': { q: '2.0.0' }, 'q@1.0.0': {}, 'q@2.0.0': {} } })
     assert.deepEqual(await hoisted(lock), { q: 'q@1.0.0', r: 'r@1.0.0' })
   })
 
@@ -161,7 +161,7 @@ describe('hoist', () => {
       'b@1.0.0': { y: '1.0.0' }, 'y@1.0.0': { at: '1.0.0', zs: '1.0.0' },
       'at@1.0.0': { q: '1.0.0' }, 'zs@1.0.0': { q: '2.0.0' }, 'q@1.0.0': {}, 'q@2.0.0': {},
     }
-    const links = await hoisted(lockfile({ root: { dependencies: ['a', 'b'] }, graph }))
+    const links = await hoisted(await lockfile({ root: { dependencies: ['a', 'b'] }, graph }))
     assert.equal(links.q, 'q@2.0.0')
   })
 
@@ -169,7 +169,7 @@ describe('hoist', () => {
   it('walks, and leaves out of, a chain longer than a stack takes', async () => {
     const N = 20_000
     const graph = Object.fromEntries(Array.from({ length: N }, (_, i) => [`p${i}@1.0.0`, i + 1 < N ? { [`p${i + 1}`]: '1.0.0' } : {}]))
-    const lock = lockfile({ root: { dependencies: ['p0'] }, graph, meta: { [`p${N - 1}@1.0.0`]: '    os: [darwin]\n' }, snapshotMeta: { [`p${N - 1}@1.0.0`]: '    optional: true\n' } })
+    const lock = await lockfile({ root: { dependencies: ['p0'] }, graph, meta: { [`p${N - 1}@1.0.0`]: '    os: [darwin]\n' }, snapshotMeta: { [`p${N - 1}@1.0.0`]: '    optional: true\n' } })
     assert.deepEqual([...skippedSnapshots(lock, on10).skipped], [`p${N - 1}@1.0.0`])
     for (const major of [10, 11, 12]) assert.equal(Object.keys(await hoisted(lock, { major, skipped: new Set([`p${N - 1}@1.0.0`]) })).length, N - 2, `pnpm ${major}`)
   })
@@ -180,13 +180,13 @@ describe('hoist', () => {
 // before g's d@2; holds back the root's s, left out, from u's s@2; and
 // takes the nodes of one depth in the order of their directories' names,
 // foo@1.0.0's before foo@1.0.0-rc.1's, which pnpm 11 has the other way.
-describe('hoist for pnpm 12', () => {
+describe('hoist for pnpm 12', async () => {
   const graph = {
     'a@1.0.0': { z: '1.0.0' }, 'z@1.0.0': { d: '1.0.0' }, 'f@1.0.0': { g: '1.0.0' }, 'g@1.0.0': { d: '2.0.0' },
     'd@1.0.0': {}, 'd@2.0.0': {}, 'opt@1.0.0': { d: '1.0.0' }, 's@1.0.0': {}, 's@2.0.0': {}, 'u@1.0.0': { s: '2.0.0' },
     'p@1.0.0': { foo: '1.0.0' }, 'q@1.0.0': { foo: '1.0.0-rc.1' }, 'foo@1.0.0': { x: '1.0.0' }, 'foo@1.0.0-rc.1': { x: '2.0.0' }, 'x@1.0.0': {}, 'x@2.0.0': {},
   }
-  const lock = lockfile({ root: { dependencies: ['a', 'f', 'u', 'p', 'q'], optionalDependencies: ['opt', 's'] }, graph })
+  const lock = await lockfile({ root: { dependencies: ['a', 'f', 'u', 'p', 'q'], optionalDependencies: ['opt', 's'] }, graph })
   const skipped = new Set(['opt@1.0.0', 's@1.0.0'])
 
   it('hoists as pnpm 12 does, and pnpm 11 otherwise', async () => {
@@ -216,7 +216,7 @@ describe('hoist by the graph', () => {
   // `@a-c/d@1.0.0` sorts before `@a/b@1.0.0`, and its directory,
   // `@a-c+d@1.0.0`, after `@a+b@1.0.0`.
   it('takes the snapshots of one depth in the order of their directories', async () => {
-    const lock = lockfile({ root: { dependencies: ['@a/b', '@a-c/d'] }, graph: { '@a/b@1.0.0': { q: '1.0.0' }, '@a-c/d@1.0.0': { q: '2.0.0' }, 'q@1.0.0': {}, 'q@2.0.0': {} } })
+    const lock = await lockfile({ root: { dependencies: ['@a/b', '@a-c/d'] }, graph: { '@a/b@1.0.0': { q: '1.0.0' }, '@a-c/d@1.0.0': { q: '2.0.0' }, 'q@1.0.0': {}, 'q@2.0.0': {} } })
     assert.equal((await links(lock, { major: 10 })).q, 'q@1.0.0')
   })
 
@@ -225,7 +225,7 @@ describe('hoist by the graph', () => {
       'a@1.0.0': { o: '1.0.0', l: 'link:../l' }, 'b@1.0.0': { o: '2.0.0', l: '1.0.0', q: '1.0.0' },
       'o@1.0.0': {}, 'o@2.0.0': {}, 'l@1.0.0': {}, 'q@1.0.0': {}, 's@1.0.0': {}, 's@2.0.0': {}, 'u@1.0.0': { s: '2.0.0' },
     }
-    const lock = lockfile({ root: { dependencies: ['a', 'b', 'u'], optionalDependencies: ['s'] }, graph, snapshotMeta: { 's@1.0.0': '    optional: true\n' } })
+    const lock = await lockfile({ root: { dependencies: ['a', 'b', 'u'], optionalDependencies: ['s'] }, graph, snapshotMeta: { 's@1.0.0': '    optional: true\n' } })
     const options = { skipped: new Set(['o@1.0.0', 's@1.0.0']), projects: new Map([['packages/x', 'Q']]) }
     assert.deepEqual(await links(lock, { ...options, major: 10 }), { Q: 'packages/x', l: 'l@1.0.0', o: 'o@2.0.0', q: 'q@1.0.0', s: 's@2.0.0' })
   })

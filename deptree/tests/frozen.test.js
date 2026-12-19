@@ -25,7 +25,7 @@ describe('sameSpecifier', () => {
 const I = 'sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg=='
 
 describe('checkCatalogResolutions', () => {
-  const lockfile = (version) => parsePnpmLockfile(`lockfileVersion: '9.0'
+  const lockfile = async (version) => (await parsePnpmLockfile(`lockfileVersion: '9.0'
 
 catalogs:
   default:
@@ -49,19 +49,19 @@ packages:
 snapshots:
 
   q@1.2.0: {}
-`).lockfile
+`)).lockfile
 
-  it('holds a catalog dependency to the version the catalog records', () => {
-    const matching = lockfile('1.2.0')
+  it('holds a catalog dependency to the version the catalog records', async () => {
+    const matching = await lockfile('1.2.0')
     checkCatalogResolutions(matching.importers['.'], matching.catalogs, 'x')
-    const stale = lockfile('1.3.0')
+    const stale = await lockfile('1.3.0')
     assert.throws(() => checkCatalogResolutions(stale.importers['.'], stale.catalogs, 'x'), /^DeptreeError: x: "q" resolved to "1\.2\.0", and the lockfile's catalog "default" to "1\.3\.0"/u)
   })
 })
 
 describe('checkLinkedPackages', () => {
-  const check = (spec, version, { linkWorkspacePackages = false } = {}) => {
-    const lockfile = parsePnpmLockfile(`lockfileVersion: '9.0'
+  const check = async (spec, version, { linkWorkspacePackages = false } = {}) => {
+    const lockfile = (await parsePnpmLockfile(`lockfileVersion: '9.0'
 
 importers:
 
@@ -83,7 +83,7 @@ packages:
 snapshots:
 
   a@1.2.0: {}
-`}`).lockfile
+`}`)).lockfile
     const b = { name: 'b', dependencies: { a: spec } }
     const projects = new Map([['.', { name: 'root' }], ['packages/a', { name: 'a', version: '1.2.0' }], ['packages/b', b], ['packages/x', { name: 'x', version: '1.2.0' }]])
     const importer = lockfile.importers['packages/b']
@@ -91,16 +91,16 @@ snapshots:
     checkLinkedPackages({ manifest: b, importer, index: indexProjects(projects), linkWorkspacePackages }, 'x')
   }
 
-  it('takes a workspace package linked where its version is in range, and one from the registry where it is not', () => {
-    check('workspace:^1.0.0', 'link:../a')
-    check('workspace:*', 'link:../a')
-    check('workspace:../a', 'link:../a')
-    check('link:../a', 'link:../a')
-    check('../a', 'link:../a')
-    check('./../a/', 'link:../a')
-    check('^1.0.0', '1.2.0')
-    check('^1.0.0', 'link:../a', { linkWorkspacePackages: true })
-    check('^2.0.0', 'link:../a')
+  it('takes a workspace package linked where its version is in range, and one from the registry where it is not', async () => {
+    await check('workspace:^1.0.0', 'link:../a')
+    await check('workspace:*', 'link:../a')
+    await check('workspace:../a', 'link:../a')
+    await check('link:../a', 'link:../a')
+    await check('../a', 'link:../a')
+    await check('./../a/', 'link:../a')
+    await check('^1.0.0', '1.2.0')
+    await check('^1.0.0', 'link:../a', { linkWorkspacePackages: true })
+    await check('^2.0.0', 'link:../a')
   })
 
   const refused = [
@@ -117,6 +117,6 @@ snapshots:
     ['a path from the home directory led by a backslash', ['~\\a', 'link:../a'], /"~\\\\a" is not a path from the project, which is not supported/u],
   ]
   for (const [what, [spec, version, options], pattern] of refused) {
-    it(`refuses ${what}`, () => assert.throws(() => check(spec, version, options), pattern))
+    it(`refuses ${what}`, () => assert.rejects(check(spec, version, options), pattern))
   }
 })

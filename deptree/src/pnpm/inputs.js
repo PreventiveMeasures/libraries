@@ -57,17 +57,22 @@ export function checkHost(host) {
 }
 
 // Both files are YAML: unnamed, a refusal of one reads as one of the other.
+function named(file, error) {
+  return error instanceof LockfileError || error instanceof YamlError ? new DeptreeError(error.message, file, { cause: error }) : error
+}
+
 function readNamed(file, read, text) {
   try {
     return read(text)
   } catch (error) {
-    if (error instanceof LockfileError || error instanceof YamlError) throw new DeptreeError(error.message, file, { cause: error })
-    throw error
+    throw named(file, error)
   }
 }
 
-export function readLockfile(text) {
-  const read = readNamed('pnpm-lock.yaml', parsePnpmLockfile, text)
+export async function readLockfile(text) {
+  const read = await parsePnpmLockfile(text).catch((error) => {
+    throw named('pnpm-lock.yaml', error)
+  })
   if (read.lockfile === undefined) throw new DeptreeError('it holds the env document pnpm 11 writes alone, not the project\'s lockfile, which a frozen install cannot do without', 'pnpm-lock.yaml')
   return read
 }
