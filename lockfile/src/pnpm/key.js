@@ -63,6 +63,12 @@ export const fromBase32Bare = (hash) => fromBase32(hash, { padding: false })
 
 export const isHash = (hash, bytes, decode) => attempt(() => hash === hash.toLowerCase() && decode(hash).length === bytes, () => false)
 
+// `name@rest` at its `@`, past a scope's.
+export function splitName(spec) {
+  const sep = spec.indexOf('@', 1)
+  return sep === -1 ? [spec, undefined] : [spec.slice(0, sep), spec.slice(sep + 1)]
+}
+
 export function splitPackageKey(key, where) {
   const sep = key.indexOf('@', 1)
   if (sep === -1 || sep === key.length - 1) throw new LockfileError(`${quote(key)} is not a key of the form name@version`, where)
@@ -72,4 +78,5 @@ export function splitPackageKey(key, where) {
 
 // pnpm's refToRelative, but for `link:`. A reference that names its package first, by an `@` before any `:` or
 // `(`, is an alias for that package (`my-q: q@1.5.1`).
-export const refToKey = (ref, alias) => (/^[^:(]*@/u.test(ref) ? ref : `${alias}@${ref}`)
+export const isAliasRef = (ref) => /^[^:(]*@/u.test(ref)
+export const refToKey = (ref, alias) => (isAliasRef(ref) ? ref : `${alias}@${ref}`)

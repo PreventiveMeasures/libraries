@@ -2,6 +2,7 @@
 // settings (@pnpm/lockfile.settings-checker's getOutdatedLockfileSetting),
 // naming the setting as pnpm names it.
 
+import { compareVersions } from '@preventive/upstream/semver.js'
 import { normalize } from '@preventive/vfs/path.js'
 import { DeptreeError, difference, quote } from '../error.js'
 import { sha256Hex } from '../hash.js'
@@ -52,7 +53,30 @@ function checkPatches(locked, hashes, major) {
   if (detail !== undefined) throw outdated('patchedDependencies', `the patches differ: ${detail}`)
 }
 
-export async function checkUpToDate(lockfile, settings, { overrides, extensions }, given, major) {
+// A lockfile of 13.0 is read as pnpm 12.23 and later write it. They hold a
+// directory's recorded package.json to a check of their own, not built here.
+export function checkFormat(lockfile, settings, host) {
+  const before19 = compareVersions(host.pnpm, '12.19.0') < 0
+  const before23 = compareVersions(host.pnpm, '12.23.0') < 0
+  if (settings.lockfileFormat !== undefined && before19) throw new DeptreeError(`pnpm ${quote(host.pnpm)} fails on it, which pnpm has from 12.19.0`, 'pnpm-workspace.yaml: lockfile.format')
+  if (lockfile.lockfileVersion !== '13.0') return
+  if (before23) throw new DeptreeError(`a lockfile of 13.0 is read as pnpm 12.23.0 and later write and read it, and pnpm ${quote(host.pnpm)} ${before19 ? 'does not read one' : 'reads its earlier variant'}`, 'lockfileVersion')
+  const recorded = Object.keys(lockfile.packages).find((key) => lockfile.packages[key].specifiers !== undefined)
+  if (recorded !== undefined) throw new DeptreeError('a directory whose package.json the lockfile records is not supported: pnpm holds a frozen install to it by a check of its own, which is not built here', quote(recorded))
+}
+
+// From 12.23, with lockfile.format v13, pnpm holds a lockfile of either
+// format to these, which it records in 13.0 alone.
+const RESOLUTION = ['autoDedupe', 'dedupeInjectedDeps', 'dedupePeerDependents', 'linkWorkspacePackages']
+function checkResolution(locked, settings, pnpm) {
+  if (settings.lockfileFormat !== 'v13' || compareVersions(pnpm, '12.23.0') < 0) return
+  const changed = RESOLUTION.find((name) => locked[name] !== settings[name])
+  if (changed === undefined) return
+  const recorded = locked[changed]
+  throw outdated(`settings.${changed}`, `${changed} is ${recorded === undefined ? 'unrecorded' : JSON.stringify(recorded)} in the lockfile and ${JSON.stringify(settings[changed])} in the settings, with lockfile.format v13`)
+}
+
+export async function checkUpToDate(lockfile, settings, { overrides, extensions }, given, { pnpm, major }) {
   const { hashes, byHash } = await hashPatches(settings.patchedDependencies, given)
   for (const [name, catalog] of Object.entries(lockfile.catalogs)) {
     for (const [alias, { specifier }] of Object.entries(catalog)) {
@@ -71,6 +95,7 @@ export async function checkUpToDate(lockfile, settings, { overrides, extensions 
   if (locked.autoInstallPeers !== undefined && locked.autoInstallPeers !== settings.autoInstallPeers) throw outdated('settings.autoInstallPeers', `autoInstallPeers is ${locked.autoInstallPeers} in the lockfile`)
   if (Boolean(locked.dedupePeers) !== settings.dedupePeers) throw outdated('settings.dedupePeers', `dedupePeers is ${Boolean(locked.dedupePeers)} in the lockfile`)
   if ((locked.peersSuffixMaxLength ?? 1000) !== settings.peersSuffixMaxLength) throw outdated('settings.peersSuffixMaxLength', `peersSuffixMaxLength is ${locked.peersSuffixMaxLength ?? 'left at 1000'} in the lockfile`)
+  checkResolution(locked, settings, pnpm)
   checkPatchUse(lockfile, hashes)
   if (major >= 11) checkPeerPatches(lockfile, hashes)
   return byHash

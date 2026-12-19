@@ -2,7 +2,10 @@
 // tests/fixtures/pnpm-*.yaml. Needs npm, git and network access to the npm
 // registry and github.com:
 //
-//     node lockfile/scripts/record-pnpm.js
+//     node lockfile/scripts/record-pnpm.js [<name>...]
+//
+// With names, only the runs of those names are recorded, so the rest stay
+// as they were recorded, against the registry as it was.
 //
 // One workspace, installed by each version in a temporary directory of its
 // own, pulls in every kind of dependency a v9 lockfile records: a registry
@@ -31,13 +34,19 @@
 //
 // The parentheses project's directories have paths ending in `)` and `(`,
 // which pnpm 12.24 and later key with a `/` after them, and with `(` inside.
+//
+// The runs with `format` write a lockfile of 13.0, which goes with what
+// pnpm read it as into tests/pnpm-13/fixtures.json.br, as
+// scripts/record-pnpm-13.js describes.
 
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { brotliCompressSync, brotliDecompressSync } from 'node:zlib'
 
 const OUT = new URL('../tests/fixtures/', import.meta.url)
+const NEXT = new URL('../tests/pnpm-13/fixtures.json.br', import.meta.url)
 
 const RUNS = [
   { name: 'pnpm-9', pnpm: '9.15.9' },
@@ -50,6 +59,10 @@ const RUNS = [
   { name: 'pnpm-9-hooks', pnpm: '9.15.9', hooks: true },
   { name: 'pnpm-12-hooks', pnpm: '12.6.0', hooks: true },
   { name: 'pnpm-12-parentheses', pnpm: '12.25.1', parentheses: true },
+  { name: 'pnpm-13', pnpm: '12.25.1', format: 'v13' },
+  { name: 'pnpm-13-env', pnpm: '12.25.1', packageManager: 'pnpm@12.25.1', config: true, format: 'v13' },
+  { name: 'pnpm-13-hooks', pnpm: '12.25.1', hooks: true, format: 'v13' },
+  { name: 'pnpm-13-parentheses', pnpm: '12.25.1', parentheses: true, format: 'v13' },
 ]
 
 const HOOKS = {
@@ -170,7 +183,13 @@ const PARENTHESES = {
   'user/package.json': { name: 'user', version: '1.0.0', peerDependencies: { tail: '*' } },
 }
 
-for (const run of RUNS) {
+const only = process.argv.slice(2)
+const unknown = only.find((name) => !RUNS.some((run) => run.name === name))
+if (unknown !== undefined) throw new Error(`no run is named ${unknown}`)
+
+const next = existsSync(NEXT) ? JSON.parse(brotliDecompressSync(readFileSync(NEXT)).toString('utf8')) : {}
+const runs = RUNS.filter(({ name }) => only.length === 0 || only.includes(name))
+for (const run of runs) {
   const dir = mkdtempSync(join(tmpdir(), `${run.name}-`))
   const pnpm = (...args) => execFileSync('npx', ['-y', `pnpm@${run.pnpm}`, ...args, `--config.store-dir=${dir}.store`], { cwd: dir, stdio: 'inherit' })
   try {
@@ -178,11 +197,20 @@ for (const run of RUNS) {
     else if (run.hooks) layHooks(dir, run)
     else if (run.parentheses) for (const [name, content] of Object.entries(PARENTHESES)) write(dir, name, content)
     else lay(dir, run)
+    if (run.format !== undefined) appendFileSync(join(dir, 'pnpm-workspace.yaml'), `lockfile:\n  format: ${run.format}\n`)
     if (!run.bare) pnpm('install')
     if (run.config) pnpm('add', '--config', CONFIG)
-    copyFileSync(join(dir, 'pnpm-lock.yaml'), new URL(`${run.name}.yaml`, OUT))
+    if (run.format === undefined) {
+      copyFileSync(join(dir, 'pnpm-lock.yaml'), new URL(`${run.name}.yaml`, OUT))
+    } else {
+      const lockfile = readFileSync(join(dir, 'pnpm-lock.yaml'), 'utf8')
+      for (const project of ['.', 'packages/ws-a', 'packages/ws-b']) rmSync(join(dir, project, 'node_modules'), { recursive: true, force: true })
+      pnpm('install', '--frozen-lockfile', '--ignore-scripts')
+      next[run.name] = { lockfile, read: readFileSync(join(dir, 'node_modules/.pnpm/lock.yaml'), 'utf8') }
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true })
     rmSync(`${dir}.store`, { recursive: true, force: true })
   }
 }
+if (runs.some((run) => run.format !== undefined)) writeFileSync(NEXT, brotliCompressSync(JSON.stringify(next)))
