@@ -94,11 +94,13 @@ describe('what is not a diff is left alone', () => {
   })
 })
 
-// Lines split for display keep a CR, so the markers allow one.
+// As parseDiff has it: a patch whose markers end in CRLF is not read, so it is
+// not taken for a diff either.
 describe('a diff with CRLF line ends', () => {
-  it('is still a diff, styled line by line', () => {
-    const text = '@@ -1 +1 @@\r\n-a\r\n+b\r\n'
-    assert.equal(diffFormat(text), 'unified')
-    assert.deepEqual(diffLineStyles(text), ['cyan', 'red', 'green', null])
+  it('is not taken for one, in any format', () => {
+    for (const text of ['@@ -1 +1 @@\r\n-a\r\n+b\r\n', '***************\r\n*** 1 ****\r\n! a\r\n--- 1 ----\r\n! b\r\n', '0a1\r\n> a\r\n']) {
+      assert.equal(diffFormat(text), null, JSON.stringify(text))
+      assert.equal(diffLineStyles(text), null, JSON.stringify(text))
+    }
   })
 })
