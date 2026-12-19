@@ -1,6 +1,5 @@
-import { blocksHold } from '../blocks.js'
 import { markedBlocks } from '../marked.js'
-import { checkLineOptions, ranges, shownChangeSet } from '../text.js'
+import { changeSetHolds, checkLineOptions, ranges, shownChangeSet } from '../text.js'
 import { renameMap } from './rename.js'
 
 function diffsOf(before, after, { extension = 'js', otherExtension = extension, whitespace = ['none'] } = {}) {
@@ -15,7 +14,7 @@ function diffsOf(before, after, { extension = 'js', otherExtension = extension, 
   let unmarked = false
   const diffs = settings.map((options) => {
     const blocks = shownChangeSet(renamed, after, options).map(ranges)
-    if (!blocksHold(renamed, after, blocks, options)) throw new Error('change blocks that do not take the old side to the new')
+    if (!changeSetHolds(renamed, after, blocks, options)) throw new Error('change blocks that do not take the old side to the new')
     const marks = mapped.reason ? [] : markedBlocks(before, mapped.text, after, options)
     unmarked ||= marks === null
     return { whitespace: options.whitespace, blocks, marks: marks ?? [] }
