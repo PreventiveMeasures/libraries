@@ -98,12 +98,13 @@ export function unwalkedEdges(lockfile, { pnpm, major, resolvePeersFromWorkspace
   return rule === undefined || rule.refused ? new Map() : satisfactionEdges(lockfile, rule, resolvePeersFromWorkspaceRoot)
 }
 
+// With no prototype, as the lockfile reader's maps have, so an alias as `constructor` reads nothing inherited.
 function without(packages, edges, drop) {
-  const kept = { ...packages }
+  const kept = { __proto__: null, ...packages }
   for (const [parent, aliases] of edges) {
     const pkg = packages[parent]
     if (pkg === undefined) continue
-    const keep = (deps) => Object.fromEntries(Object.entries(deps).filter(([alias, target]) => !aliases.has(alias) || !drop(target)))
+    const keep = (deps) => ({ __proto__: null, ...Object.fromEntries(Object.entries(deps).filter(([alias, target]) => !aliases.has(alias) || !drop(target))) })
     kept[parent] = { ...pkg, dependencies: keep(pkg.dependencies), optionalDependencies: keep(pkg.optionalDependencies) }
   }
   return kept

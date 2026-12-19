@@ -346,6 +346,15 @@ describe('the project held to the lockfile', () => {
     await refuses(given({ root: { ...ROOT, dependencies: [] } }), 'expected a mapping of names to specs, which npm fails without', 'manifests["."].dependencies')
   })
 
+  // npm 10 checks the root's edges against the lockfile before the lockfile is read.
+  it('refuses a root list of the lockfile that is no mapping, with npm 10 as with npm 11', async () => {
+    for (const list of ['devDependencies', 'optionalDependencies', 'peerDependenciesMeta']) {
+      const lock = LOCK()
+      lock.packages[''][list] = null
+      for (const host of [HOST, NPM10]) await refuses(given({ lock, host }), 'expected a mapping, found null', `packages[""].${list}`, LockfileError)
+    }
+  })
+
   it('each workspace its name and version', async () => {
     await refuses(given({ workspace: { ...WORKSPACE, version: '1.0.1' } }), 'is "1.0.1", and the lockfile has "1.0.0", which npm ci refuses', 'manifests["packages/w"].version')
     await refuses({ ...given(), manifests: { '.': json(ROOT) } }, 'a workspace of the lockfile npm does not find', 'manifests["packages/w"]')

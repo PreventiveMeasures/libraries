@@ -20,7 +20,7 @@ const OTHERS = [
 
 // The setuid, setgid and sticky bits.
 const SPECIAL = 0o7000
-const UMASK = 0o022
+export const UMASK = 0o022
 
 const topsOf = ({ dirs, files, links }) => new Set([...dirs, ...files.keys(), ...links.keys()].map((path) => path.split('/')[0]))
 
@@ -196,5 +196,8 @@ export async function archiveOf(bytes, source, where) {
   const contents = source.archive === 'zip' ? await unzipped(bytes, where) : await untarred(bytes, where)
   const tops = topsOf(contents)
   if (tops.has(source.file)) throw new DeptreeError(`the archive holds ${quote(source.file)}, the name RemoteFile downloads it under where it extracts it`, where)
-  return source.flatten ? flattened(contents, tops, where) : contents
+  if (!source.flatten) return contents
+  const out = flattened(contents, tops, where)
+  if (out !== contents && topsOf(out).has(source.file)) throw new DeptreeError(`the one directory in the archive holds ${quote(source.file)}, which flattening moves onto the download, which RemoteFile then removes`, where)
+  return out
 }

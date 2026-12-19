@@ -43,7 +43,9 @@ function pnpmOf(pnpm, root) {
   if (pnpm !== undefined && (typeof pnpm !== 'string' || pnpm === '')) throw new TypeError('host.pnpm must be a non-empty string, or left out')
   const version = pnpm ?? pinnedPnpm(root()?.packageManager)
   if (version === undefined) throw new TypeError('host.pnpm must be given where the root package.json\'s packageManager pins no pnpm')
-  return { pnpm: version, major: majorOf(version) }
+  // As one exact version, so that `v12.25.1`, which it may be given as, compares equal to the pinned 12.25.1.
+  const major = majorOf(version)
+  return { pnpm: valid(version), major }
 }
 
 // All of host but its pnpm, which pnpmOf reads.

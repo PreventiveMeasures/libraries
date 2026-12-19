@@ -152,7 +152,7 @@ function wantedPackageManager(manifest) {
     return { name: entry.name, version, devEngines: true, onFail }
   }
   if (typeof manifest.packageManager !== 'string') return undefined
-  const [, name, version] = /^(@?[^@]*)(?:@(.*))?$/u.exec(manifest.packageManager)
+  const [, name, version] = /^(@?[^@]*)(?:@(.*))?$/su.exec(manifest.packageManager)
   const exact = version === undefined ? undefined : version.replace(/\+.*$/u, '')
   return { name, version: isExactVersion(exact) && valid(exact) === exact ? exact : undefined, devEngines: false, onFail: undefined }
 }

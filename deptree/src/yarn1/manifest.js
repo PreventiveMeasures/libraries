@@ -1,5 +1,6 @@
 // A package.json as yarn 1's util/normalize-manifest reads it.
 
+import { join } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 
 // yarn's cleanDependencies: a name in several of these lists is kept in the
@@ -40,8 +41,34 @@ export function fixLists(manifest) {
   return cleanDependencies(fixed)
 }
 
+// yarn's resolveRelative, after fixLists: a project's `file:` and `link:` ranges go from its directory, `dir`,
+// to the lockfile's, keeping a leading `./`, as the lockfile reader reads them. An absolute path, which the
+// lockfile reader refuses, is left as it is.
+const RELATIVE = ['devDependencies', 'dependencies', 'optionalDependencies', 'peerDependencies']
+function rebased(value, dir) {
+  const prefix = typeof value === 'string' ? /^(?:file|link):/u.exec(value)?.[0] : undefined
+  if (prefix === undefined || value.startsWith('/', prefix.length)) return value
+  const path = value.slice(prefix.length)
+  const target = join(dir, path).replace(/(?<=.)\/+$/u, '')
+  return `${prefix}${target !== '.' && /^\.(?:\/|$)/u.test(path) && !/^\.{0,2}\//u.test(target) ? './' : ''}${target}`
+}
+export function resolveRelative(manifest, dir) {
+  const resolved = { ...manifest }
+  for (const kind of RELATIVE) {
+    const list = manifest[kind]
+    if (!list || typeof list !== 'object') continue
+    const copy = Array.isArray(list) ? [...list] : { ...list }
+    for (const name of Object.keys(copy)) copy[name] = rebased(copy[name], dir)
+    resolved[kind] = copy
+  }
+  return resolved
+}
+
+// yarn's extractWorkspaces passes over a `packages` that is not a list, which the lockfile reader refuses.
 export function globsOf({ workspaces }) {
-  return (Array.isArray(workspaces) ? workspaces : workspaces?.packages ?? []).map((glob) => String(glob).replace(/^(?:\.\/)+|\/+$/gu, ''))
+  const globs = Array.isArray(workspaces) ? workspaces : workspaces?.packages ?? []
+  if (!Array.isArray(globs)) throw new DeptreeError('expected a sequence of globs, where yarn takes no workspaces at all', 'manifests["."].workspaces.packages')
+  return globs.map((glob) => String(glob).replace(/^(?:\.\/)+|\/+$/gu, ''))
 }
 
 // What normalize-manifest fails on in the root's name and version, which the lockfile reader does not read.

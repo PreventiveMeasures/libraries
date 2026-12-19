@@ -148,7 +148,8 @@ export function findWorkspace(project, config, folded) {
     if (!context.packages.has(dir)) others.push(...load(context, dir, false, where))
   }
   for (const { dir, name, where } of patches) {
-    const found = context.packages.get(dir).manifest.package.name
+    const found = context.packages.get(dir).manifest.package?.name
+    if (found === undefined) throw new DeptreeError(`${quote(fileOf(dir))} is a virtual manifest, with no [package], which cargo fails on`, where)
     if (found !== name) throw new DeptreeError(`${quote(fileOf(dir))} is of ${quote(found)}, not ${quote(name)}, which cargo fails on`, where)
   }
   return { root: context.root, packages: context.packages, read: context.read }

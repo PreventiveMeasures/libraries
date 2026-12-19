@@ -352,7 +352,8 @@ export function hoistedModules(byDir, links, projects, manifests, lockfile) {
   }
   for (const { dir, modules, alias } of byDir.values()) add(modules, alias, dir)
   const filled = [...projects, ...byDir.keys().map((dir) => `${dir}/node_modules`)]
-  const all = filled.filter((dir) => placedIn.has(dir)).map((dir) => ({ dir, entries: placedIn.get(dir) }))
+  // A copy: the links added below are a project's second pass alone.
+  const all = filled.filter((dir) => placedIn.has(dir)).map((dir) => ({ dir, entries: [...placedIn.get(dir)] }))
   for (const [path, target] of links) {
     const end = path.lastIndexOf('/node_modules/') + '/node_modules'.length
     add(path.slice(0, end), path.slice(end + 1), target)

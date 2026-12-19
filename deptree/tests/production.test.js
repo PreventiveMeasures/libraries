@@ -38,6 +38,7 @@ const PNPM_TARBALLS = await Promise.all([
   tarball('supports-color', '10.2.2'),
   tarball('ajv', '8.17.1'),
   tarball('ajv-formats', '3.0.1', {}, { manifest: { dependencies: { ajv: '^8.0.0' }, peerDependencies: { ajv: '^8.0.0' }, peerDependenciesMeta: { ajv: { optional: true } } } }),
+  tarball('constructor', '8.1.1'),
 ])
 
 describe('buildPnpmTree with production', () => {
@@ -167,6 +168,16 @@ describe('buildPnpmTree with production', () => {
       assert.deepEqual(layout(vfs), expected)
       assert.equal(JSON.parse(vfs.readText('/node_modules/is-number/package.json')).version, '6.0.0')
     }
+  })
+
+  // debug's optional peer has a name a plain object inherits: the lists --prod
+  // leaves are read by alias, as the lockfile reader's are, with none.
+  it('reads a dependency by a name of Object.prototype as any other in pnpm 12\'s hoisted layout', async () => {
+    const lockfile = `${head}  .:\n    dependencies:\n      debug:\n        specifier: 4.3.7\n        version: 4.3.7(constructor@8.1.1)\n    devDependencies:\n      constructor:\n        specifier: 8.1.1\n        version: 8.1.1\n\npackages:\n\n${packages(['constructor@8.1.1', 'debug@4.3.7', 'ms@2.1.3'], { 'debug@4.3.7': DEBUG_PEER.replaceAll('supports-color', 'constructor') })}\nsnapshots:\n\n  constructor@8.1.1: {}\n\n  debug@4.3.7(constructor@8.1.1):\n    dependencies:\n      ms: 2.1.3\n    optionalDependencies:\n      constructor: 8.1.1\n\n  ms@2.1.3: {}\n`
+    const manifests = { '.': JSON.stringify({ name: 'root', version: '1.0.0', dependencies: { debug: '4.3.7' }, devDependencies: { constructor: '8.1.1' } }) }
+    stubRegistry(PNPM_TARBALLS)
+    const { vfs } = await buildPnpmTree({ lockfile, manifests, workspace: 'nodeLinker: hoisted\npackageImportMethod: copy\n', host: { ...HOST, pnpm: '12.26.0' }, production: true })
+    assert.deepEqual(layout(vfs), ['node_modules/debug/', 'node_modules/ms/'])
   })
 
   // As pnpm 11.27.1, 11.28.13 and 11.29.0 hoisted, and 11.27.1, 11.28.13 and 12.23.0 isolated, installed.

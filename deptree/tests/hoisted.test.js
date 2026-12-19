@@ -43,6 +43,7 @@ const TARBALLS = await Promise.all([
   tarball('needs-old-mac', '1.0.0', {}, { manifest: { dependencies: { mac: '1.0.0' } } }),
   tarball('uses-ms', '1.0.0', {}, { manifest: { peerDependencies: { ms: '^2.1.0' } } }),
   tarball('wraps', '1.0.0', {}, { manifest: { dependencies: { 'uses-ms': '1.0.0' } } }),
+  tarball('needs-tool', '1.0.0', {}, { manifest: { dependencies: { tool: '1.0.0' } } }),
 ])
 const byKey = new Map(TARBALLS.map((t) => [`${t.name}@${t.version}`, t]))
 
@@ -204,6 +205,23 @@ describe('buildPnpmTree with the hoisted linker', () => {
     assert.deepEqual(vfs.readdir('/node_modules'), ['needs-zzz', 'tool', 'zzz'])
     assert.equal(vfs.stat('/node_modules/tool/cli.js').mode, 0o755)
     assert.equal(vfs.readText('/node_modules/tool/cli.js'), '#!/usr/bin/env node\nconsole.log(1)\r\n')
+  })
+
+  // A node_modules is linked first with what pnpm copied there alone; a project linked into it comes in on
+  // the root's second linking, when tool's command has already been fixed, though zz is the greater.
+  it('fixes a copied package\'s command whatever a project linked beside it has of that name', async () => {
+    for (const bin of [{ y: 'y.js' }, { x: 'x.js' }]) {
+      stubRegistry(TARBALLS)
+      const { lockfile, manifests } = workspace({
+        projects: { '.': { dependencies: { 'needs-tool': 'needs-tool@1.0.0', zz: 'workspace:packages/zz' } }, 'packages/zz': {} },
+        snapshots: { 'needs-tool@1.0.0': { dependencies: { tool: 'tool@1.0.0' } }, 'tool@1.0.0': {} },
+      })
+      const zz = JSON.stringify({ ...JSON.parse(manifests['packages/zz']), bin })
+      const { vfs } = await buildPnpmTree({ lockfile, manifests: { ...manifests, 'packages/zz': zz }, npmrc: NPMRC, workspace: WORKSPACE, host: HOST })
+      assert.deepEqual(vfs.readdir('/node_modules'), ['needs-tool', 'tool', 'zz'])
+      assert.equal(vfs.stat('/node_modules/tool/cli.js').mode, 0o755)
+      assert.equal(vfs.readText('/node_modules/tool/cli.js'), '#!/usr/bin/env node\nconsole.log(1)\r\n')
+    }
   })
 
   it('requires an import method that copies', async () => {
