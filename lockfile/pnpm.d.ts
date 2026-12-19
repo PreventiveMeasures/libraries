@@ -150,10 +150,13 @@ export interface PnpmLockfileFile {
 /**
  * Read a pnpm-lock.yaml of `lockfileVersion: '9.0'`
  *
+ * Asynchronous, so that a format whose keys are hashed can be read with WebCrypto.
+ *
  * @throws YamlError for YAML pnpm would not write; LockfileError for what this reader does not know, or a
- *   lockfile that contradicts itself; TypeError for anything but a string, or bad options
+ *   lockfile that contradicts itself; TypeError for anything but a string, or bad options (all as
+ *   rejections)
  */
-export function parsePnpmLockfile(text: string, options?: PnpmOptions): PnpmLockfileFile;
+export function parsePnpmLockfile(text: string, options?: PnpmOptions): Promise<PnpmLockfileFile>;
 
 /**
  * The key in `packages` of a snapshot key, its patch hash and peers dropped

@@ -119,7 +119,7 @@ function readDocument(doc, prefix, env, current) {
 // pnpm 11 and later lead with the env document after a line of `---`, split off on the text as pnpm splits it
 // (@pnpm/lockfile.fs, yamlDocuments.js) at the next line of `---` alone; a blank rest is no lockfile. The YAML is
 // read as one stream still, so a line number counts from the top, and has to hold the documents the split does.
-export function parsePnpmLockfile(source, options = {}) {
+function readFile(source, options = {}) {
   if (typeof source !== 'string') throw new TypeError('expected a string')
   const { current = false } = checkOptions(options, OPTIONS)
   if (typeof current !== 'boolean') throw new TypeError('current: expected a boolean')
@@ -141,3 +141,6 @@ export function parsePnpmLockfile(source, options = {}) {
   }
   return { lockfile: alone ? undefined : readDocument(docs[1], '', false, current), env: readDocument(docs[0], 'env', true, false) }
 }
+
+// Asynchronous, so that a format whose keys are hashed can be read with WebCrypto.
+export const parsePnpmLockfile = (source, options) => Promise.try(readFile, source, options)
