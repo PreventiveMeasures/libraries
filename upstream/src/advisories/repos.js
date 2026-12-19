@@ -4,8 +4,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { show } from '../args.js'
 import { addRepos, readRepos } from '../cache.js'
 import { lookUpCrateRepos } from '../cargo/repos.js'
-import { specPath } from '../cocoapods.js'
-import { COCOAPODS_CDN, PACKAGIST_REPO, PYPI, RUBYGEMS, SOLDEER_API, buildUrl, encodeSegment, isNotFound, recover, request } from '../http.js'
+import { podspecUrl } from '../cocoapods.js'
+import { PACKAGIST_REPO, PYPI, RUBYGEMS, SOLDEER_API, buildUrl, encodeSegment, isNotFound, recover, request } from '../http.js'
 import { getVersionDocument } from '../npm/versions.js'
 import { getRepo } from '../package.js'
 import { pool } from '../pool.js'
@@ -45,12 +45,12 @@ async function fetchSoldeerRepo(name) {
 
 // Trunk's CDN redirects to jsDelivr.
 async function fetchPodRepo(name, version) {
-  const url = buildUrl(COCOAPODS_CDN, specPath(name, version).map(encodeSegment))
+  const url = podspecUrl(name, version)
   const podspec = await request(url, { as: 'json', redirect: 'follow' }).catch(recover(isNotFound, null))
   if (podspec === null) return null
   assert.ok(podspec?.name === name && podspec.version === version, `advisories: trunk answered for ${show(podspec?.name)} ${show(podspec?.version)}, not ${name} ${version}`)
   const { git, http } = podspec.source ?? {}
-  return [git, http, podspec.homepage].map(repoOfLink).find((repo) => repo !== undefined) ?? null
+  return firstRepo([git, http, podspec.homepage])
 }
 
 // rubygems.org takes 10 requests a second from one address.
@@ -67,13 +67,14 @@ async function pacedForGems() {
 // tag's archive or a release's asset.
 const TREE_PAGE = /^(?<repo>(?i:https?:\/\/github\.com)\/[\w-]+\/[\w.-]+)\/(?:tree|blob|archive|releases\/download)\//u
 const repoOfLink = (url) => githubRepoOfUrl(url) ?? githubRepoOfUrl(TREE_PAGE.exec(typeof url === 'string' ? url : '')?.groups.repo)
+const firstRepo = (links) => links.map(repoOfLink).find((repo) => repo !== undefined) ?? null
 
 async function fetchGemRepo(name) {
   await pacedForGems()
   const answer = await request(buildUrl(RUBYGEMS, ['api', 'v1', 'gems', `${name}.json`]), { as: 'json' }).catch(recover(isNotFound, null))
   if (answer === null) return null
   assert.ok(answer?.name === name, `advisories: rubygems.org answered for ${show(answer?.name)}, not ${name}`)
-  return [answer.source_code_uri, answer.homepage_uri].map(repoOfLink).find((repo) => repo !== undefined) ?? null
+  return firstRepo([answer.source_code_uri, answer.homepage_uri])
 }
 
 // One version's JSON, not the project's, which lists every release's files
@@ -89,7 +90,7 @@ async function fetchPypiRepo(name, version) {
   const info = answer?.info
   assert.ok(typeof info?.name === 'string' && normalName(info.name) === normalName(name), `advisories: PyPI answered for ${show(info?.name)}, not ${name}`)
   const links = [...Object.entries(info.project_urls ?? {}), ['home_page', info.home_page]].toSorted((a, b) => rank(a) - rank(b))
-  return links.map(([, url]) => repoOfLink(url)).find((repo) => repo !== undefined) ?? null
+  return firstRepo(links.map(([, url]) => url))
 }
 
 async function npmRepo(name, version, cache) {

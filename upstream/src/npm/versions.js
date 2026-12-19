@@ -26,20 +26,19 @@ export function checkedDist(method, name, version, dist) {
 
 const distOf = (method, name, version, json) => checkedDist(method, name, version, { tarball: json.dist?.tarball, integrity: json.dist?.integrity })
 
-function isKeepable(method, name, version, json) {
-  if (json?.name !== name || json.version !== version) return false
+function keptDist(method, name, version, json) {
+  if (json?.name !== name || json.version !== version) return undefined
   try {
-    distOf(method, name, version, json)
-    return true
+    return distOf(method, name, version, json)
   } catch {
-    return false
+    return undefined
   }
 }
 
 // One whose dist is refused is answered all the same.
 async function keepDocument(method, name, version, json, cache) {
   assert.ok(json.version === version, `${method}: the registry answered for ${name}@${show(json.version)}, not ${name}@${version}`)
-  if (isKeepable(method, name, version, json)) await writeJSON(DIR, `${name}@${version}`, json, cache)
+  if (keptDist(method, name, version, json) !== undefined) await writeJSON(DIR, `${name}@${version}`, json, cache)
   return json
 }
 
@@ -47,16 +46,15 @@ async function keepDocument(method, name, version, json, cache) {
 // cache's repo records. Null where the registry does not have that version (its 404 alone, not a cache failure).
 export async function getVersionDocument(method, name, version, cache) {
   const kept = await readJSON(DIR, `${name}@${version}`, cache)
-  if (isKeepable(method, name, version, kept)) return kept
+  if (keptDist(method, name, version, kept) !== undefined) return kept
   const json = await getDocument(method, name, version).catch(recover(isNotFound, null))
   return json && await keepDocument(method, name, version, json, cache)
 }
 
 // A cache never supplies a dist, only confirms one.
 export function matchingDist(method, name, version, json, given) {
-  if (!isKeepable(method, name, version, json)) return undefined
-  const dist = distOf(method, name, version, json)
-  return dist.integrity === given.integrity && dist.tarball === given.tarball ? dist : undefined
+  const dist = keptDist(method, name, version, json)
+  return dist !== undefined && dist.integrity === given.integrity && dist.tarball === given.tarball ? dist : undefined
 }
 
 export async function getVersion(method, name, version, given, cache) {

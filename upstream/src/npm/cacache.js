@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer'
-import { createHash } from 'node:crypto'
+import { hash } from 'node:crypto'
 import { join } from 'node:path'
 
 import { readRegularFile } from '../cache.js'
@@ -8,18 +8,17 @@ import { readRegularFile } from '../cache.js'
 // index file by the key's sha256 of `<sha1 of entry>\t<entry>` lines, the last whole one counting and one with no
 // integrity a deletion; the content filed by its sha512, and checked against it.
 const KEY = 'make-fetch-happen:request-cache:'
-const digest = (algorithm, data, encoding) => createHash(algorithm).update(data).digest(encoding)
 const shard = (hex) => [hex.slice(0, 2), hex.slice(2, 4), hex.slice(4)]
 export const contentPath = (cache, sha512) => join(cache, 'content-v2', 'sha512', ...shard(Buffer.from(sha512, 'base64').toString('hex')))
 const decoder = new TextDecoder('utf-8')
 
 async function lastEntry(root, key) {
-  const bytes = await readRegularFile(join(root, 'index-v5', ...shard(digest('sha256', key, 'hex'))))
+  const bytes = await readRegularFile(join(root, 'index-v5', ...shard(hash('sha256', key))))
   let entry = null
   for (const line of bytes ? decoder.decode(bytes).split('\n') : []) {
     const tab = line.indexOf('\t')
     const json = line.slice(tab + 1)
-    if (tab < 0 || digest('sha1', json, 'hex') !== line.slice(0, tab)) continue
+    if (tab < 0 || hash('sha1', json) !== line.slice(0, tab)) continue
     try {
       const parsed = JSON.parse(json)
       if (parsed?.key === key) entry = parsed
@@ -36,5 +35,5 @@ export async function readNpmCached(root, url) {
   const sha512 = /(?:^|\s)sha512-([\d+/A-Za-z]+={0,2})(?=[\s?]|$)/u.exec(integrity)?.[1]
   if (sha512 === undefined) return null
   const body = await readRegularFile(contentPath(root, sha512))
-  return body && digest('sha512', body, 'base64') === sha512 ? { body, metadata: entry.metadata } : null
+  return body && hash('sha512', body, 'base64') === sha512 ? { body, metadata: entry.metadata } : null
 }

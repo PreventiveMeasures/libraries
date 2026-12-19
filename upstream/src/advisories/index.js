@@ -4,7 +4,7 @@ import { assertArgs, assertBoolean, assertOneOf, assertRepo, assertVersions, isI
 import { assertCache } from '../cache.js'
 import { SEVERITIES, isMalware, order } from './common.js'
 import { GITHUB } from './actions.js'
-import { COCOAPODS, SOLDEER, assertClient } from './github.js'
+import { COCOAPODS, SOLDEER, assertClient, withRepositories } from './github.js'
 import { NPM } from './npm.js'
 import { CARGO, COMPOSER, GEM, PYPI, SWIFT } from './osv.js'
 import { RUBY } from './rubysec.js'
@@ -89,7 +89,8 @@ export async function advisories(packages, options = {}) {
     const asked = new Map(names.map((name) => [name, [...named.get(name).versions].toSorted(compare)]))
     const known = new Map(names.filter((name) => named.get(name).github).map((name) => [name, named.get(name).github]))
     const internal = new Set(names.filter((name) => named.get(name).internal))
-    const rows = await find(asked, { github: options.github, repoAdvisories: options.repoAdvisories === true, details: options.details === true, osv: options.osv === true, githubAliases: options.githubAliases !== false, known, internal, cache: options.cache })
+    const context = { github: options.github, repoAdvisories: options.repoAdvisories === true, details: options.details === true, osv: options.osv === true, githubAliases: options.githubAliases !== false, known, internal, cache: options.cache }
+    const rows = await withRepositories(await find(asked, context), asked, context, ECOSYSTEMS[ecosystem])
     return oneRowPerAdvisory(rows.filter((row) => row.versions.length > 0), asked).map((row) => ({ ecosystem, ...row, ...(isMalware(row) && { malware: true }) }))
   }))
   return found.flat().toSorted((a, b) => order(a.ecosystem, b.ecosystem) || order(a.name, b.name))
