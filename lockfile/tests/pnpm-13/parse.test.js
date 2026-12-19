@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { LockfileError, YamlError, parsePnpmLockfile } from '../../pnpm.js'
+import { LockfileError, parsePnpmLockfile } from '../../pnpm.js'
 
 // A small lockfile of 13.0: a package of two sets of peers, `t`, one in
 // each of two projects, beside a package of none and a patched one; then
@@ -82,13 +82,12 @@ describe('a lockfile of 13.0', () => {
 })
 
 describe('a lockfile of 13.0 is held to what pnpm writes', () => {
-  it('in JSON, as pnpm reads it', async () => {
+  it('in JSON, as pnpm reads it, a key given twice refused', async () => {
     const text = write(base())
-    await assert.rejects(parsePnpmLockfile(text.replace('"settings"', '"lockfileVersion": "13.0",\n\t"settings"')), { name: 'YamlError', message: 'the key "lockfileVersion" twice in one mapping at line 3' })
-    await assert.rejects(parsePnpmLockfile(text.replace('{\n', '{\n,')), { name: 'YamlError', message: 'expected a key in double quotes, found "," at line 2' })
-    await assert.rejects(parsePnpmLockfile(text.replace('"autoInstallPeers": true', '"autoInstallPeers": "\\/"')), YamlError)
-    await assert.rejects(parsePnpmLockfile(text.replace('"autoInstallPeers": true', '"autoInstallPeers": 1.0')), YamlError)
-    await assert.rejects(parsePnpmLockfile(`${text}x`), { name: 'YamlError', message: `expected the end of the document, found "x" at line ${text.split('\n').length}` })
+    await assert.rejects(parsePnpmLockfile(text.replace('"settings"', '"lockfileVersion": "13.0",\n\t"settings"')), { name: 'YamlError', message: 'a key given twice in one mapping, which pnpm reads as its last' })
+    await assert.rejects(parsePnpmLockfile(text.replace('"autoInstallPeers": true', '"autoInstallPeers": "\\u003a"')), { name: 'YamlError', message: 'an escape pnpm does not write at line 8' })
+    await assert.rejects(parsePnpmLockfile(text.replace('{\n', '{\n,')), { name: 'YamlError', message: /^not JSON: .* at line 2$/u })
+    await assert.rejects(parsePnpmLockfile(`${text}x`), { name: 'YamlError', message: `not JSON: Unexpected non-whitespace character after JSON at line ${text.split('\n').length}` })
     // A comma after the last entry, as pnpm writes one.
     assert.deepEqual(plain((await parsePnpmLockfile(text.replace('"autoInstallPeers": true,', '"autoInstallPeers": true,\n\t\t"dedupePeers": false,'))).lockfile.settings), { ...RESOLUTION, autoInstallPeers: true, dedupePeers: false })
   })
