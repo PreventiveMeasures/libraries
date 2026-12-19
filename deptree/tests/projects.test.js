@@ -253,12 +253,12 @@ describe('checkProjects for pnpm 12', () => {
   const at = (pnpm) => ({ ...HOST_12, pnpm })
 
   // From 12.30.0 only a lockfile that records resolvePlatforms may lack one, and the lockfile reader refuses that.
-  it('refuses an optional dependency the importer lacks, as pnpm does from 12.30.0', () => {
+  it('refuses an optional dependency the importer lacks, as pnpm does from 12.30.0', async () => {
     const manifest = { ...MANIFEST, optionalDependencies: { gone: '1.0.0' } }
     check12(manifest, { host: at('12.29.0') })
     assert.throws(() => check12(manifest, { host: at('12.30.0') }), /^DeptreeError: manifests\["\."\]: the lockfile is not up to date with this package\.json, which a frozen install refuses: the specifiers differ: "gone" is nothing in the lockfile and "1\.0\.0" in package\.json$/u)
     check12(manifest, { host: at('12.30.0'), hook: createHook({ overrides: [], ignored: ['gone'] }) })
-    assert.throws(() => parsePnpmLockfile("lockfileVersion: '9.0'\n\nsettings:\n  resolvePlatforms: [linux-x64]\n\nimporters:\n\n  .: {}\n"), /^LockfileError: settings: unsupported field "resolvePlatforms"$/u)
+    await assert.rejects(parsePnpmLockfile("lockfileVersion: '9.0'\n\nsettings:\n  resolvePlatforms: [linux-x64]\n\nimporters:\n\n  .: {}\n"), /^LockfileError: settings: unsupported field "resolvePlatforms"$/u)
   })
 
   // pnpm 11 checks a target that is a version alone; pnpm 12, from 12.26.0, an alias by its own version too.
