@@ -31,7 +31,7 @@ function readFile(value, where, source, wheel) {
   if (value['upload-time'] !== undefined && value.upload_time !== undefined) throw new LockfileError('upload-time and upload_time, which are one field to uv', where)
   const url = field(value, 'url', where, checkUrl)
   const file = {
-    url: url?.href,
+    url: url && value.url,
     path: field(value, 'path', where, checkPath),
     filename: field(value, 'filename', where, string),
     hash: field(value, 'hash', where, (hash, here) => checkHash(hash, here, HASHES)),

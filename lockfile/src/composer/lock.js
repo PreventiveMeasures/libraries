@@ -51,15 +51,13 @@ function readTop(doc) {
   return { contentHash, pluginApiVersion, minimumStability }
 }
 
-// Of plugin-api-version 2.9.0, Composer 2.9 and later, `{}`; of 2.6.0, 2.6 to
-// 2.8, either; before, `[]`; all three alike. Whether they are sorted, as
-// Locker::fixupJsonDataType sorts where it writes `{}`.
+// `{}` from Composer 2.8, `[]` before; all three alike. Not by plugin-api-version: `composer bump` rewrites the
+// file with the running Composer's, and keeps the version it was written with (Locker::updateHash, which from 2.8
+// runs fixupJsonDataType; before, a read and a write). Whether they are sorted, as fixupJsonDataType sorts where
+// it writes `{}`.
 function checkEmpties(doc, pluginApiVersion) {
   const object = EMPTIES.find((key) => isEmptyObject(doc[key]))
   const list = EMPTIES.find((key) => Array.isArray(doc[key]) && doc[key].length === 0)
-  const writes = pluginApiVersion === '2.9.0' ? '{}' : pluginApiVersion === '2.6.0' ? undefined : '[]'
-  const unlike = writes === '{}' ? list : writes === '[]' ? object : undefined
-  if (unlike !== undefined) throw new LockfileError(`"${writes === '{}' ? '[]' : '{}'}", which Composer of plugin-api-version ${pluginApiVersion} writes as "${writes}"`, unlike)
   if (object !== undefined && list !== undefined) throw new LockfileError(`"[]", where ${quote(object)} is "{}", as no Composer writes them both`, list)
   return object !== undefined || pluginApiVersion === '2.9.0'
 }

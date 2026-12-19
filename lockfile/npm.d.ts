@@ -85,8 +85,8 @@ export interface NpmManifest {
   libc: string[] | undefined;
   /** Each name one segment, each target a path within the package, as npm-normalize-package-bin leaves them */
   bin: Record<string, string>;
-  /** Old packages list licenses in an array */
-  license: string | string[] | undefined;
+  /** Old packages list licenses in an array, of names or of a type and a URL each */
+  license: string | (string | { type: string | undefined; url: string | undefined })[] | undefined;
   funding: NpmFunding | NpmFunding[] | undefined;
   deprecated: string | undefined;
   hasInstallScript: boolean;
@@ -169,7 +169,8 @@ export interface NpmLegacyPackage extends NpmLegacyFlags {
 /** The tree alone: no package.json, so no dependencies of the project, nor any package's peers, bin, engines or scripts */
 export interface NpmLegacyLockfile {
   lockfileVersion: 1;
-  name: string;
+  /** Undefined where package.json has none, as npm 6 writes it */
+  name: string | undefined;
   version: string | undefined;
   /** By directory from the lockfile's: each a link leads to */
   importers: Record<string, NpmLegacyImporter>;

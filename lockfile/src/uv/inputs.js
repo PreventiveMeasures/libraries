@@ -30,12 +30,12 @@ function readRequirementSource(value, where) {
     return {
       type,
       specifier: field(value, 'specifier', where, checkSpecifiers),
-      index: field(value, 'index', where, checkUrl)?.href,
+      index: field(value, 'index', where, checkUrl) && value.index,
       conflict: field(value, 'conflict', where, readConflictItem),
     }
   }
   if (type === 'git') return readGit(value.git, here)
-  if (type === 'url') return { type, url: checkUrl(value.url, here, ['https:', 'http:']).href, subdirectory: field(value, 'subdirectory', where, checkSubdirectory) }
+  if (type === 'url') return { type, url: checkUrl(value.url, here, ['https:', 'http:']) && value.url, subdirectory: field(value, 'subdirectory', where, checkSubdirectory) }
   return { type, path: checkPath(value[type], here) }
 }
 

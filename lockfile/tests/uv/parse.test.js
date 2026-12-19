@@ -214,6 +214,14 @@ describe('files', () => {
     refuses(edit([`source = { git = "https://github.com/o/b?tag=v2#${C}" }`, `source = { git = "https://github.com/o/b?tag=v2#${C}" }\nwheels = []`]), 'wheels, which a git source has none of', 'package[1].wheels')
   })
 
+  it('a URL with a "^" in its path, which the url crate leaves as it is, as written', () => {
+    const url = 'https://files.example.com/a^b/a-1.0.0-py3-none-any.whl'
+    const text = edit([`source = { ${PYPI} }\ndependencies`, `source = { url = "${url}" }\ndependencies`], [WHEEL, `{ url = "${url}", hash = "sha256:${H}" }`]).replace(/^sdist = .*\n/mu, '')
+    const [a] = Object.values(parseUvLock(text).packages)
+    assert.deepEqual([a.source.url, a.wheels[0].url], [url, url])
+    refuses(text.replaceAll('a^b', 'a%5Eb').replace('a%5Eb', 'a^b'), '"https://files.example.com/a%5Eb/a-1.0.0-py3-none-any.whl" is not the URL the source names', 'package[0].wheels[0].url')
+  })
+
   it('refuses the file of a URL without its hash', () => {
     const url = 'https://files.example.com/a-1.0.0-py3-none-any.whl'
     const text = edit([`source = { ${PYPI} }\ndependencies`, `source = { url = "${url}" }\ndependencies`], [WHEEL, `{ url = "${url}" }`])

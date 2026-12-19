@@ -51,7 +51,7 @@ export function readGit(value, where) {
 // A scheme as uv's split_scheme finds one, of two characters or more, as one is a
 // drive's. A URL not in normal form, `https:/x`, is refused, not read as a path.
 function readRegistry(value, where) {
-  if (/^[A-Za-z][\dA-Za-z+.-]+:/u.test(string(value, where))) return { type: 'registry', url: checkUrl(value, where).href, path: undefined }
+  if (/^[A-Za-z][\dA-Za-z+.-]+:/u.test(string(value, where))) return { type: 'registry', url: checkUrl(value, where) && value, path: undefined }
   return { type: 'registry', url: undefined, path: checkPath(value, where) }
 }
 

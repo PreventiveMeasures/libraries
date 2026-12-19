@@ -30,7 +30,9 @@ function readVersion(doc) {
   const version = record(doc, undefined).lockfileVersion
   if (version !== 1 && version !== 2 && version !== 3) throw new LockfileError(`unsupported version: expected 1, 2 or 3, found ${kind(version)}`, 'lockfileVersion')
   record(doc, undefined, version === 1 ? FIELDS_V1 : version === 2 ? [...FIELDS, 'dependencies'] : FIELDS)
-  if (doc.requires !== true) throw refuse('true', doc.requires, 'requires')
+  // npm 6 writes it with the dependencies alone, of which a project that has none has no field.
+  const bare = version === 1 && doc.requires === undefined && doc.dependencies === undefined
+  if (doc.requires !== true && !bare) throw refuse('true', doc.requires, 'requires')
   return version
 }
 

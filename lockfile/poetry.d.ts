@@ -60,13 +60,13 @@ export interface PoetryPackage {
   optional: boolean;
   /** A Poetry constraint */
   pythonVersions: string;
-  /** Of lock-version 2.1, the groups that need it; undefined of 2.0 */
+  /** Of lock-version 2.1, the groups that need it, in normal form as Poetry 2.2 and later write them; undefined of 2.0 */
   groups: string[] | undefined;
-  /** Of lock-version 2.1, by group, the marker it is needed under, undefined for always; undefined of 2.0 */
+  /** Of lock-version 2.1, by group in normal form, the marker it is needed under, undefined for always; undefined of 2.0 */
   markers: Record<string, string | undefined> | undefined;
   /** The files Poetry may install it from, hashes as `algorithm:hex`; none for a directory or a repository */
   files: { file: string; hash: string }[];
-  /** By name as written: one entry for each marker it is asked for under */
+  /** By name as written, so one the metadata spells two ways is two keys: one entry for each marker it is asked for under */
   dependencies: Record<string, PoetryDependency[]>;
   /** By extra: what it adds, in PEP 508's text, as the package has it */
   extras: Record<string, string[]>;
@@ -82,7 +82,10 @@ export interface PoetryLockfile {
   pythonVersions: string;
   /** The sha256 of what pyproject.toml asks for, by which Poetry tells the lockfile is fresh */
   contentHash: string;
-  /** The project's extras, by name in normal form: the packages each turns on */
+  /**
+   * The project's extras, by name in normal form: the packages each turns on, as declared, so one Poetry left
+   * unlocked, as no Python the project takes meets its markers, may be named
+   */
   extras: Record<string, string[]>;
   /** A name may be listed more than once, at other versions or from other sources, each for its own markers */
   packages: PoetryPackage[];

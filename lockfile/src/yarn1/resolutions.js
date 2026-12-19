@@ -65,8 +65,9 @@ function checkApplied(packages, { importers, workspaces, rules, aggregated }, ex
     const rule = rules.find((item, i) => item.name === alias && accepts(tests[i], path[i]))
     if (direct) {
       // yarn applies no resolution to the root's own, nor says so where one
-      // would apply, and installs the two by the order it resolves them in.
-      if (mixed !== undefined) throw refuse(node, kind, alias, `is given what ${by}, which yarn applies to no dependency of the root's own`)
+      // would apply, and installs the two by the order it resolves them in;
+      // the root may ask for what the resolution names itself.
+      if (mixed !== undefined && !mixed.sources.includes(target)) throw refuse(node, kind, alias, `is given what ${by}, which yarn applies to no dependency of the root's own`)
       if (rule !== undefined && !gives(rule, entry)) throw refuse(node, kind, alias, `is not given ${quote(rule.pattern)} as the resolution ${quote(rule.path)} says, which yarn ignores for the root's own dependencies`)
       mark(node, kind, alias, undefined)
       return enqueue(lead(target), next)

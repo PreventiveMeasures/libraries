@@ -476,6 +476,12 @@ describe('resolveCargoFeatures', () => {
     assert.throws(() => resolveCargoFeatures(twice(', optional = true'), { packages: ['app 0.1.0'], features: ['bb'], host: HOST }), refusedWith(message))
   })
 
+  it('names a dependency not renamed by its library, as cargo names its crate', () => {
+    const bee = (lib) => link({ change: { 'app 0.1.0': `${MANIFESTS['app 0.1.0']}bee = { package = "b", version = "2" }\n`, [B2]: `${MANIFESTS[B2]}${lib}` } })
+    assert.equal(resolveCargoFeatures(bee('\n[lib]\nname = "bee"\n'), { packages: ['app 0.1.0'], host: HOST })[B2].normal.length, 1)
+    assert.throws(() => resolveCargoFeatures(bee(''), { packages: ['app 0.1.0'], host: HOST }), refusedWith(`app 0.1.0: depends on "${B2}" as both "b" and "bee", which cargo refuses to build`))
+  })
+
   // c twice, for no platform and as a Windows dev-dependency, or a
   // build-dependency: only a test built for Windows depends on it, which a
   // proc-macro's is not, or the build script.

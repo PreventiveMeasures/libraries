@@ -226,6 +226,8 @@ describe('an entry', () => {
     const peers = lockfile([ROOT, a({ peerDependencies: { b: 'next-ish range' } })])
     refuses(peers, '["a@npm:^1.0.0"].peerDependencies.b', /is not a range, which yarn reads as "\*"/u)
     assert.equal(parse(peers, { semver: undefined, checkVersions: false }).packages['a@npm:^1.0.0'].peerDependencies.b, 'next-ish range')
+    // An empty one, which yarn writes as package.json has it.
+    assert.equal(parse(lockfile([ROOT, a({ peerDependencies: { b: '' } })])).packages['a@npm:^1.0.0'].peerDependencies.b, '')
   })
 })
 

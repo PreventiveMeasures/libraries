@@ -75,7 +75,9 @@ function readTargets(manifest, dir, where, context) {
 }
 
 // yarn's parsePatternInfo, which ignores a path ending in `/` or `*` or with
-// `//`, and a range neither semver nor a source, as a tag or `npm:` alias.
+// `//`, and a range neither semver nor a source, as a tag. An `npm:` or
+// `yarn:` alias is a source: getExoticResolver hands it to the registry's
+// resolver, whose isVersion takes any range of its protocol.
 function readResolutions(value, where, semver) {
   const rules = []
   for (const [path, range, here] of entries(orEmpty(value), where)) {
@@ -88,7 +90,7 @@ function readResolutions(value, where, semver) {
     const other = names.slice(0, -1).find((segment) => segment !== '**' && !isName(segment.replaceAll(/[*?]/gu, 'x')))
     if (other !== undefined) throw new LockfileError(`${quote(other)} is not a package name, or a glob of one`, here)
     const target = string(range, here)
-    if (sourceOf(target) === 'registry' && !isRange(target, semver)) throw new LockfileError(`${quote(target)} is a range yarn ignores in a resolution: neither a semver range nor a source`, here)
+    if (sourceOf(target) === 'registry' && !/^(?:npm|yarn):/u.test(target) && !isRange(target, semver)) throw new LockfileError(`${quote(target)} is a range yarn ignores in a resolution: neither a semver range nor a source`, here)
     rules.push({ path, tests, name, range: target, pattern: `${name}@${target}`, where: here })
   }
   return rules
