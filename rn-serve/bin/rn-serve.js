@@ -32,7 +32,7 @@ import { maxWorkersOf, metroOptions } from '@preventive/rn/src/metro-options.js'
 import { REPORTER } from '../src/network.js'
 import { babelSwitchesOf, extendedMetro, flagOf, inlineRequiresOf, metroConfigOf, readRnConfig, withInlineRequires } from '@preventive/rn/src/rn-config.js'
 import { restrictionsOf } from '@preventive/rn/src/restrictions.js'
-import { bundlingError, createDevServer } from '../src/serve.js'
+import { bundlingError, createDevServer, rootHeaderOf, rootOfHeader } from '../src/serve.js'
 import { bundleName, cacheDirOf, lastBuilds, usersOwn } from '../src/serve-cache.js'
 import { printable } from '../src/terminal.js'
 import { createWatcher } from '../src/watch.js'
@@ -244,7 +244,8 @@ function status(ms, cached) {
 // Logs each build, built or failed, and its warnings: of a bundle, those its build before didn't have.
 const warned = new Map()
 function built({ request, outcome, ms, cached }) {
-  watcher.update(devBundler.files())
+  // A file it read may have changed before its directory was watched: told of then, as the watcher can't.
+  watcher.update(devBundler.files(), Date.now() - ms)
   // Prune once per run, after the first build has touched its packs; also drop the old Babel-only cache.
   if (cacheDir !== null) pruned ??= prune(cacheDir, { before: [usersOwn('rn-serve-babel')] })
   const what = `${bundleName(request)} ${status(ms, cached)}`
@@ -279,10 +280,11 @@ async function portTaken({ code, message }) {
   if (code !== 'EADDRINUSE') fail(message)
   const response = await fetch(`http://${urlHost}:${port}/status`).catch(() => null)
   if ((await response?.text().catch(() => null)) !== 'packager-status:running') fail(`port ${port} is taken: pass another with --port`)
-  // The header has the root percent-encoded, as a file URL's path.
+  // The root the header names, as this one's would. React Native's may have lost part of one (a `#` and what follows):
+  // it then names another, never this one.
   const header = response.headers.get('x-react-native-project-root')
-  const root = header === null ? null : decodeURIComponent(header)
-  if (root !== projectRoot) fail(`a dev server for ${root} is running on port ${port}: pass another with --port`)
+  const root = header === null ? null : rootOfHeader(header)
+  if (root !== rootOfHeader(rootHeaderOf(projectRoot))) fail(`a dev server for ${root} is running on port ${port}: pass another with --port`)
   log(`rn-serve: a dev server for this project is running on port ${port} already`)
   process.exit(0)
 }

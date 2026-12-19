@@ -11,7 +11,7 @@ import { keptLookups, resolutionOf } from '../src/resolution.js'
 import { diskHost } from '@preventive/rn/src/defaults.js'
 import { createDevBundler } from '../src/dev-bundler.js'
 import { createDevServer } from '../src/serve.js'
-import { writeTree } from './fixtures.js'
+import { png, writeTree } from './fixtures.js'
 
 describe('keptLookups', () => {
   it("keeps what it looked up after a file's contents change, a save by rename, or a path it never looked up added; not after a package.json changes, nor a path it looked up is added, removed or made another kind", () => {
@@ -219,6 +219,30 @@ describe('a dev server, of /reload', () => {
   })
 })
 
+describe('a dev server, of a module in a top-level assets/ directory', () => {
+  it('serves its bundle and map, as an update names them, where an asset would be', async () => {
+    const asked = []
+    const devBundler = {
+      get: (request) => (asked.push([request.kind, request.entryFile, request.shallow]), { ok: true, js: 'module', map: '{"version":3,"sources":[],"names":[],"mappings":""}' }),
+      asset: () => null,
+    }
+    const { server } = createDevServer({ projectRoot: process.cwd(), esbuild, devBundler, gate: () => null })
+    await new Promise((done) => {
+      server.listen(0, '127.0.0.1', done)
+    })
+    try {
+      const at = (path) => fetch(`http://127.0.0.1:${server.address().port}${path}`)
+      const query = '?platform=ios&dev=true&minify=false&modulesOnly=true&runModule=false&shallow=true'
+      assert.deepEqual([(await at(`/assets/icons.js.bundle${query}`)).status, (await at(`/assets/icons.js.map${query}`)).status], [200, 200])
+      assert.deepEqual(asked, [['bundle', './assets/icons.js', true], ['map', './assets/icons.js', true]])
+      // An asset, still.
+      assert.equal(await (await at('/assets/img/logo.png?platform=ios')).text(), 'rn-serve: no such asset in a bundle served\n')
+    } finally {
+      server.close()
+    }
+  })
+})
+
 describe('a dev bundler, serving sources', () => {
   it('serves current sources from retained builds, including the last good build during errors, and drops evicted sources', async () => {
     const oldRuntime = createRequire(import.meta.url).resolve('metro-runtime-0.81/src/polyfills/require.js')
@@ -241,6 +265,10 @@ describe('a dev bundler, serving sources', () => {
         // Source requests still read disk; only membership comes from the retained sets.
         edit('dep.js', "module.exports = 'edited'\n")
         assert.deepEqual(source('dep.js'), ["module.exports = 'edited'\n", "module.exports = 'edited'\n"])
+        // Removed since: none, as of a file no build read, for a stack to be symbolicated without its code frame.
+        rmSync(join(root, 'dep.js'))
+        assert.deepEqual(source('dep.js'), [null, null])
+        edit('dep.js', "module.exports = 'edited'\n")
         bundler.files().add(join(root, 'private.js'))
         assert.deepEqual(source('private.js'), [null, null])
         // The failed build no longer reads dep.js, but the running app's last good build did.
@@ -261,6 +289,31 @@ describe('a dev bundler, serving sources', () => {
         await bundler.dispose()
         cleanup()
       }
+    }
+  })
+})
+
+describe('a dev bundler, serving assets', () => {
+  it('serves the assets of the last good build while a rebuild fails, as its app runs that', async () => {
+    const { root, cleanup } = writeTree({
+      'index.js': "globalThis.logo = require('./img/logo.png')\n",
+      'img/logo.png': png(20, 10),
+      'node_modules/react-native/package.json': { name: 'react-native' },
+      'node_modules/react-native/Libraries/Image/AssetRegistry.js': 'exports.registerAsset = () => 1\n',
+    })
+    const bundler = createDevBundler({ projectRoot: root, esbuild, targetOptions: () => ({ define: {} }) })
+    const request = { kind: 'bundle', entryFile: './index', platform: 'ios', dev: true, minify: false }
+    const logo = () => bundler.asset('/assets/img', 'logo', 'png')?.name ?? null
+    try {
+      assert.equal((await bundler.get(request)).ok, true)
+      assert.equal(logo(), 'logo')
+      writeFileSync(join(root, 'index.js'), 'const broken = (\n')
+      bundler.changed()
+      assert.equal((await bundler.get(request)).ok, false)
+      assert.equal(logo(), 'logo')
+    } finally {
+      await bundler.dispose()
+      cleanup()
     }
   })
 })

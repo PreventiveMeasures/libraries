@@ -10,10 +10,12 @@ import { attempt } from './fingerprint.js'
 // As Metro's dev server serves sources with sourcePaths=url-server, the project root first.
 export const sourceRoutes = (projectRoot, watchFolders) => [['/[metro-project]/', projectRoot], ...watchFolders.map((folder, i) => [`/[metro-watchFolders]/${i}/`, folder])]
 
+// Each segment encoded, as Metro's RootUrlMap has it: a `#` or `?` in a file's name is no fragment or query.
+const encoded = (path) => path.split(sep).map(encodeURIComponent).join('/')
 const urlPathOf = (path, routes) => {
-  for (const [prefix, root] of routes) if (path.startsWith(root + sep)) return prefix + encodeURI(path.slice(root.length + 1).split(sep).join('/'))
-  const posix = path.split(sep).join('/')
-  return encodeURI(posix.startsWith('/') ? posix : `/${posix}`)
+  for (const [prefix, root] of routes) if (path.startsWith(root + sep)) return prefix + encoded(path.slice(root.length + 1))
+  const posix = encoded(path)
+  return posix.startsWith('/') ? posix : `/${posix}`
 }
 
 // Server's _getModuleSourceUrl; RN DevTools ask for url-server and excludeSource. `text`'s sources are

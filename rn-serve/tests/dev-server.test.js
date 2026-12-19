@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
+import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, sep } from 'node:path'
 import { after, describe, it } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { createContext, runInContext } from 'node:vm'
 
 import esbuild from 'esbuild'
@@ -9,6 +11,7 @@ import esbuild from 'esbuild'
 import { bundleRequest, toJscSafeUrl, toNormalUrl } from '../src/bundle-url.js'
 import { createGate, hostnamesOf, isLoopback } from '../src/gate.js'
 import { indexMappings } from '../src/mappings.js'
+import { rootHeaderOf, rootOfHeader } from '../src/serve.js'
 import { drawCodeFrame, stackOf, symbolicate } from '../src/symbolicate.js'
 import { createClientLog, printable } from '../src/terminal.js'
 import { createDevBundler } from '../src/dev-bundler.js'
@@ -214,6 +217,10 @@ describe('source maps, as Metro serves them', () => {
     const served = JSON.parse(servedSourceMap(map, { projectRoot, routes, urlServer: true, excludeSource: true }))
     assert.deepEqual(served.sources, ['/[metro-project]/index.js', '/[metro-project]/node_modules/x/a%20b.js', '/[metro-watchFolders]/1/shared/s.js', '/elsewhere/e.js', '/[metro-project]/node_modules/p/p.js', 'metro-main:index.js'])
     assert.equal('sourcesContent' in served, false)
+    // Each segment encoded, as Metro's RootUrlMap has it: a `#` or `?` in a name is read back as the file's.
+    const named = JSON.parse(servedSourceMap(JSON.stringify({ version: 3, sources: ['src/a#b?c.js', join(sep, 'else', '@s', 'd#.js')], names: [], mappings: 'AAAA' }), { projectRoot, routes, urlServer: true }))
+    assert.deepEqual(named.sources, ['/[metro-project]/src/a%23b%3Fc.js', '/else/%40s/d%23.js'])
+    assert.equal(sourceOfRequest(new URL(`http://localhost${named.sources[0]}`).pathname, routes), join(projectRoot, 'src/a#b?c.js'))
   })
 
   it('reads a source request back to its file, inside its route alone', () => {
@@ -286,16 +293,31 @@ describe('symbolication', () => {
   })
 })
 
+describe("/status's project root header", () => {
+  it("reads back as its root alone, of each name, as React Native's of an ordinary one", () => {
+    // Of those a file URL loses, or of one another's escapes.
+    const roots = ['/work/app', '/work/my app', '/work/my%20app', '/work/100%app', '/work/app#copy', '/work/app?x', '/work/café', '/work/tab\tx', '/work/app ', ...(sep === '/' ? ['/work/a\\b', '/work/a/b'] : [])]
+    for (const root of roots) assert.equal(rootOfHeader(rootHeaderOf(root)), root, root)
+    assert.equal(new Set(roots.map(rootHeaderOf)).size, roots.length)
+    for (const root of ['/work/my app/café', '/work/[x](y)+z@s']) assert.equal(rootHeaderOf(root), new URL(`file:///${root}`).pathname.slice(1), root)
+    // React Native's: a `%` of a name as it is; a root cut at its `#`, another.
+    assert.equal(rootOfHeader('/work/100%app'), '/work/100%app')
+    assert.notEqual(rootOfHeader(new URL('file:////work/app#copy').pathname.slice(1)), '/work/app#copy')
+  })
+})
+
 describe('watching', () => {
-  // fs.watch, as a record of what is watched, and a way to fire a change.
+  // fs.watch, as a record of what is watched, and a way to fire a change; of a directory in `missing`, as fs.watch fails.
   const fakeWatch = () => {
     const watched = new Map()
+    const missing = new Set()
     const watch = (dir, { recursive }, listener) => {
+      if (missing.has(dir)) throw Object.assign(new Error(`ENOENT: ${dir}`), { code: 'ENOENT' })
       const watcher = { close: () => watched.delete(dir), on: () => watcher }
       watched.set(dir, { recursive, listener })
       return watcher
     }
-    return { watch, watched, fire: (dir, name, event = 'change') => watched.get(dir).listener(event, name) }
+    return { watch, watched, missing, fire: (dir, name, event = 'change') => watched.get(dir).listener(event, name) }
   }
   const files = ['/app/index.js', '/app/src/a/b.js', '/app/node_modules/pkg/lib/x.js', '/store/dep/lib/y.js']
 
@@ -329,6 +351,91 @@ describe('watching', () => {
     fake.fire('/app', 'rn-serve.log')
     fake.fire('/store/dep/lib', 'y.js')
     assert.deepEqual(changes, ['/app/src/a/b.js', '/app/node_modules/pkg/package.json', '/app/node_modules/new-pkg', '/store/dep/lib/y.js'])
+  })
+
+  it('watches anew a directory removed or replaced, whose own watch inotify ends without an error', () => {
+    const fake = fakeWatch()
+    const watcher = createWatcher('/app', () => {}, { watch: fake.watch, recursive: false })
+    watcher.update(files)
+    // Replaced, as its parent sees it, or as its own watch does.
+    for (const [dir, name] of [['/app/src', 'a'], ['/app/src/a', 'a']]) {
+      const before = fake.watched.get('/app/src/a')
+      fake.fire(dir, name, 'rename')
+      assert.notEqual(fake.watched.get('/app/src/a'), before, `${dir} ${name}`)
+    }
+    // Removed, then made again with no update() between.
+    fake.missing.add('/app/src/a')
+    fake.fire('/app/src', 'a', 'rename')
+    assert.equal(fake.watched.has('/app/src/a'), false)
+    fake.missing.delete('/app/src/a')
+    fake.fire('/app/src', 'a', 'rename')
+    assert.equal(fake.watched.has('/app/src/a'), true)
+    watcher.close()
+  })
+
+  it('tells of what changed as a build ran, before its directory was watched: a file it read edited or removed, one it looked up added', () => {
+    const { root, cleanup } = writeTree({ 'index.js': '', 'old.js': '', 'src/a.js': '', 'src/gone.js': '', 'later/b.js': '' })
+    const at = (name) => join(root, name)
+    const changes = []
+    const watcher = createWatcher(root, (path, event) => changes.push([path, event]), { watch: fakeWatch().watch, recursive: false })
+    try {
+      // Built an hour ago, of what it read and looked up (index.ios.js, never there; src/a.ios.js, added since). Each
+      // unchanged since but src/a.js, edited, and src, of a file removed and another added.
+      const since = Date.now() - 3_600_000
+      const before = new Date(since - 60_000)
+      for (const name of ['index.js', 'old.js', 'src/gone.js', 'later/b.js']) utimesSync(at(name), before, before)
+      rmSync(at('src/gone.js'))
+      writeFileSync(at('src/a.ios.js'), '')
+      utimesSync(root, before, before)
+      const built = ['index.js', 'index.ios.js', 'old.js', 'src/a.js', 'src/a.ios.js', 'src/gone.js'].map(at)
+      watcher.update(built, since)
+      assert.deepEqual(changes, [[at('src/a.js'), 'rename'], [at('src/a.ios.js'), 'rename'], [at('src/gone.js'), 'rename']])
+      // Watched since: what the watch didn't see, its own.
+      changes.length = 0
+      writeFileSync(at('later/b.js'), '1')
+      watcher.update([...built, at('later/b.js')], since)
+      assert.deepEqual(changes, [[at('later/b.js'), 'rename']])
+      changes.length = 0
+      watcher.update([...built, at('later/b.js')])
+      assert.deepEqual(changes, [])
+    } finally {
+      watcher.close()
+      cleanup()
+    }
+  })
+
+  it('sees edits in a directory removed and made again, as a checkout or a generator does', async () => {
+    const { root, cleanup } = writeTree({ 'index.js': '', 'gen/a.js': '1' })
+    const dir = join(root, 'gen')
+    const file = join(dir, 'a.js')
+    const changes = []
+    const watcher = createWatcher(root, (path, event) => changes.push([path, event]), { recursive: false })
+    // Until the watcher reports `path`, or a second goes by; then forgets what it reported.
+    const seen = async (path) => {
+      for (let waited = 0; !changes.some(([changed]) => changed === path) && waited < 1000; waited += 20) await sleep(20)
+      const found = changes.some(([changed]) => changed === path)
+      changes.length = 0
+      return found
+    }
+    try {
+      for (const between of [true, false]) {
+        watcher.update([join(root, 'index.js'), file])
+        rmSync(dir, { recursive: true })
+        assert.ok(await seen(dir), 'the removal')
+        // Rebuilt in between, its directory missing, or not.
+        if (between) watcher.update([join(root, 'index.js'), file])
+        mkdirSync(dir)
+        assert.ok(await seen(dir), 'the directory back')
+        writeFileSync(file, '2')
+        assert.ok(await seen(file), `the file back, ${between ? 'rebuilt' : 'not rebuilt'} in between`)
+        watcher.update([join(root, 'index.js'), file])
+        writeFileSync(file, '3')
+        assert.ok(await seen(file), `the edit, ${between ? 'rebuilt' : 'not rebuilt'} in between`)
+      }
+    } finally {
+      watcher.close()
+      cleanup()
+    }
   })
 })
 

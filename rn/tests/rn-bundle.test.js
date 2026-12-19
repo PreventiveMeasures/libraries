@@ -119,6 +119,12 @@ describe('rn-bundle', () => {
     const noPlatform = await run(['--output=out.js', 'index.js'])
     assert.equal(noPlatform.status, 1)
     assert.match(noPlatform.stderr, /--platform is required/u)
+    // An option it doesn't take, or one missing its value, as any other mistake: a message, no stack.
+    for (const [args, message] of [[['--platform=ios', '--bogus', '--output=out.js', 'index.js'], /^rn-bundle: Unknown option '--bogus'/u], [['--output=out.js', 'index.js', '--platform'], /^rn-bundle: Option '--platform <value>' argument missing\n$/u]]) {
+      const r = await run(args)
+      assert.equal(r.status, 1, args.join(' '))
+      assert.match(r.stderr, message, args.join(' '))
+    }
   })
 
   it('builds for release unless --dev, as Metro does, a --define overriding either', async () => {
