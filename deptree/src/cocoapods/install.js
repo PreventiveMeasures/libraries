@@ -2,6 +2,7 @@
 // spec on every platform, copied into Pods/, cleaned there for the specs installed, its sources made read-only
 
 import { DeptreeError, quote } from '../error.js'
+import { UMASK } from './archive.js'
 import { clean, lock } from './clean.js'
 import { PodTree } from './podtree.js'
 import { allSpecs, consumerOf, licenseFileOf, platformsOf } from './podspec.js'
@@ -32,10 +33,11 @@ export function planPod(podspec, installed, platforms, where) {
 export function installPod(contents, plan, { folded, keepsGit, where }) {
   const tree = new PodTree(keepsGit ? { ...contents, dirs: [...contents.dirs, '.git'] } : contents, folded, where)
   const budget = { matches: 0 }
-  // Downloader::Cache#copy_and_clean; its copy into Pods/, FileUtils.cp_r under a 0o022 umask, keeps the
-  // download's modes
+  // Downloader::Cache#copy_and_clean; then its copy into Pods/, FileUtils.cp_r, which makes each file under a
+  // 0o022 umask: write for the group and others, which unzip restores as the archive has it, is dropped
   clean(tree, plan.every, plan.license, budget)
   if (tree.nodes.has('.git')) throw new DeptreeError('its file patterns keep the .git of the clone, which CocoaPods before 1.16 copies into its cache, and which is not built', where)
+  for (const node of tree.nodes.values()) if (node.type === 'file') node.mode &= ~UMASK
   // PodSourceInstaller#clean!, then Installer#lock_pod_sources.
   clean(tree, plan.used, plan.license, budget)
   lock(tree, plan.used, budget)

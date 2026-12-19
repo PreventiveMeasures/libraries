@@ -517,6 +517,17 @@ describe('installPod', () => {
     assert.throws(() => install({ files: { '\u{10D50}.h': '' }, links: {} }), /a letter whose case each release of Ruby maps otherwise/u)
   })
 
+  // unzip restores the modes a zip made on Unix has; the copy into Pods/,
+  // FileUtils.cp_r, makes each file under a 0o022 umask.
+  it('drops write for the group and others, as its copy into Pods/ does', () => {
+    const podspec = readPodspec(Buffer.from(JSON.stringify({ name: 'Pod', version: '1.0.0', source_files: '*.h', preserve_paths: '*.sh' })), 'Pod', '1.0.0', 'pod')
+    const modes = { 'Foo.h': 0o666, 'Bar.h': 0o640, 'run.sh': 0o777 }
+    const contents = { dirs: [], files: new Map(Object.entries(modes).map(([path, mode]) => [path, { data: Buffer.from(''), mode }])), links: new Map() }
+    const out = installPod(contents, planPod(podspec, [podspec], undefined, 'pod'), { folded: false, keepsGit: false, where: 'pod' })
+    assert.deepEqual(Object.fromEntries([...out.files].map(([path, { mode }]) => [path, mode.toString(8)])), { 'Foo.h': '444', 'Bar.h': '440', 'run.sh': '755' })
+    assert.equal(contents.files.get('Foo.h').mode, 0o666, 'the download is left as it is')
+  })
+
   it('refuses a pod that takes too many matches to clean, before making them', () => {
     const files = Object.fromEntries(Array.from({ length: 50_000 }, (_, i) => [`f${i}.h`, '']))
     const spec = { source_files: Array.from({ length: 12 }, (_, i) => `{a${i},b${i}}`).join('') }
@@ -588,6 +599,8 @@ describe('archiveOf', () => {
       [[{ name: 'x', type: 'symlink', linkname: 'y' }], /the one thing in the archive is a link/u],
       [[{ name: 'x./a', data: Buffer.from('') }], /has a name ending in `\.`/u],
       [[{ name: 'x/x.tmp', data: Buffer.from('') }], /holds "x\.tmp", the name it is moved to/u],
+      [[{ name: 'x/a.h', data: Buffer.from('') }, { name: 'x/file.tgz', data: Buffer.from('') }], /the one directory in the archive holds "file\.tgz", which flattening moves onto the download/u],
+      [[{ name: 'x/a.h', data: Buffer.from('') }, { name: 'x/file.tgz/b', data: Buffer.from('') }], /the one directory in the archive holds "file\.tgz"/u],
     ]) await assert.rejects(extract(entries), (error) => error instanceof DeptreeError && message.test(error.message), JSON.stringify(entries))
     await assert.rejects(archiveOf(Buffer.from('BZh91AY&SY'), tgz, 'pod'), /compressed with bzip2, which is not read here/u)
     await assert.rejects(archiveOf(Buffer.from('not a tar at all'), tgz, 'pod'), /its archive cannot be read/u)
