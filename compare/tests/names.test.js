@@ -346,9 +346,10 @@ describe('renamedDiff', () => {
   })
 
   it('gives the shortest diff where it costs little, which the search past its cutoff may not', async () => {
-    // Long texts sharing little: the search gives up on the shortest.
+    // Long texts sharing little: the search gives up on the shortest. Past 4096 steps, as diff's has since diffutils
+    // 3.4, which some 4600 lines each, nearly all changed, take it past.
     const next = random(7).next
-    const statements = () => lines(Array.from({ length: 3000 }, () => `f(${Math.floor(next() * 100000)});`))
+    const statements = () => lines(Array.from({ length: 4600 }, () => `f(${Math.floor(next() * 100000)});`))
     const [before, after] = [statements(), statements()]
     const edits = (blocks) => blocks.reduce((n, block) => n + block.a1 - block.a0 + block.b1 - block.b0, 0)
     const { blocks } = await renamedDiff(before, after)
