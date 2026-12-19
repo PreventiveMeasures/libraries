@@ -88,14 +88,14 @@ export async function ask({ model, maxTokens, systemPrompt, userContent, think =
     // Snapshot the pre-turn messages array before buildRequestBody -- appendToolResults mutates it
     // in place, so a post-hoc capture would leak the next turn's state into this entry.
     const preMessages = [...messages]
-    // Head turn only: siblings sharing this prefix wait for its reply, to read the cache entry it
-    // writes rather than each write one. Released as the reply lands: later turns extend a prefix
-    // nobody shares.
-    const release = turn === history.length ? await claimPrefix(gateKey) : null
+    // The first request through this prefix goes alone: siblings sharing it wait for its reply, to
+    // read the cache entry it writes rather than each write one. Released as the reply lands, so a
+    // later turn, extending a prefix nobody shares, finds the gate already open and passes through.
+    const release = await claimPrefix(gateKey)
     const { request, response, error, failedAttemptResponse } = await issueTurn({
       model, maxTokens, systemPrompt, messages, think, effort, tools, label, turn,
       taskBudgetAlways, taskBudgetOnError, debug, retries,
-    }).finally(() => release?.())
+    }).finally(release)
     // The truncated attempt's tokens were paid for too.
     if (failedAttemptResponse) addUsage(totalUsage, normalizeUsage(failedAttemptResponse, model))
     const usage = normalizeUsage(response, model)

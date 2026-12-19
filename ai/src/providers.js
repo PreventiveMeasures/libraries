@@ -236,7 +236,6 @@ const ADAPTERS = {
   openrouter: {
     ...CHAT_COMPLETIONS_SHAPE,
     ...endpoint((env('OPENROUTER_API_URL') || 'https://openrouter.ai/api') + '/v1/chat/completions', 'OPENROUTER_API_KEY'),
-    apiUrlEnv: 'OPENROUTER_API_URL',
 
     // Thinking off on a row that reasons unless told not to, by OpenRouter's own
     // `reasoning.enabled`, which it translates per upstream. Not in CHAT_COMPLETIONS_SHAPE: a
@@ -268,15 +267,13 @@ const ADAPTERS = {
     // Resolved per request rather than at module load, so this and the tag probe in src/ollama.js
     // always agree on which server is being asked.
     urlFor: () => `${ollamaOrigin()}/v1/chat/completions`,
-    apiUrlEnv: 'OLLAMA_API_URL',
-    apiKey: () => env('OLLAMA_API_KEY'),
     // Omitted rather than sent empty: a local server rejects nothing, but a proxy in front of one
     // can reject a Bearer with no token after it.
     authHeader: (key) => (key ? bearerAuth(key) : {}),
     // The default preflight demands a key, which no local server has, so selection would fail on
     // exactly the machines this is for. Nothing else is checkable here: whether the tag is pulled
     // is a question only the server can answer, and it answers it on the first turn.
-    preflight: () => env('OLLAMA_API_KEY') ?? null,
+    preflight: () => env('OLLAMA_API_KEY'),
 
     // Ollama addresses a model by tag and keeps one per precision, so what goes on the wire is
     // never the registry id.
