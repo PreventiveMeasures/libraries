@@ -732,7 +732,7 @@ describe('gemini 4 neon', () => {
     }
   })
 
-  it('sits where Google\'s models page lists it: Carbon, Neon, Hydrogen, with the deprecated Argon after', () => {
+  it('sits where Google\'s models page lists it: after Carbon, above the outdated Hydrogen and the deprecated Argon', () => {
     const gemini4 = KNOWN_MODELS.filter((id) => id.startsWith('google/gemini-4-'))
     assert.deepEqual(gemini4, ['google/gemini-4-carbon', 'google/gemini-4-neon', 'google/gemini-4-hydrogen', 'google/gemini-4-argon'])
   })
@@ -1965,6 +1965,9 @@ describe('supportedModels', () => {
       ['openai/gpt-6.2-astra', 'openai/gpt-6-astra'],
       ['google/gemini-3.5-flash-lite', 'google/gemini-3.1-pro-preview'],
       ['google/gemini-3.5-flash-lite', 'google/gemini-4-argon'],
+      ['google/gemini-3.5-flash-lite', 'google/gemini-4-hydrogen'],
+      ['google/gemini-4-hydrogen', 'google/gemini-3.8-flash'],
+      ['google/gemini-3.8-flash', 'google/gemini-4-argon'],
       ['qwen/qwen3.8-flash', 'qwen/qwen3.8-max'],
       ['nvidia/nemotron-3.5-lightning', 'nvidia/nemotron-3-super-120b-a12b'],
       ['anthropic/claude-haiku-5.5', 'anthropic/claude-fable-5.1'],
