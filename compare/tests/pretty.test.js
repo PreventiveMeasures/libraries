@@ -106,7 +106,7 @@ describe('sameCode', () => {
     for (const [text, formatted] of [['{"x":"a b"}', '{ "x": "ab" }\n'], ['{"x":"1.50"}', '{ "x": "1.5" }\n'], ['{"x":1}', '{ "x": 1 } // c\n'],
       ['{"x":0.100000000000000004}', '{ "x": 0.1 }\n'], ['{"x":1.0}', '{ "x": 1 }\n'], ['{"x":1e0}', '{ "x": 1 }\n'],
       // Numbers JSON does not have, which a copy would show as valid.
-      ['{"x":.5}', '{ "x": 0.5 }\n'], ['{"x":1.}', '{ "x": 1 }\n'], ['{"x":1.e5}', '{ "x": 1e5 }\n'],
+      ['{"x":.5}', '{ "x": 0.5 }\n'], ['{"x":1.}', '{ "x": 1 }\n'], ['{"x":1.e5}', '{ "x": 1e5 }\n'], ['{"x":- 1}', '{ "x": -1 }\n'], ['[-\n  1]', '[-1]\n'],
       // A double quote in a string quoted otherwise, and a line carried on by a backslash, keep the strings after it strings.
       [`['a"b', "c  d"]`, `['a"b', "c d"]\n`], ['["x\\\r\n  1.50 y"]', '["x\\\r\n1.5y"]\n'],
       // Blanks JSON does not have, a no-break space and a byte order mark, which a copy would drop.
@@ -223,6 +223,7 @@ describe('format', () => {
     assert.deepEqual(await format('function (', 'js'), { error: 'unformattable' })
     assert.deepEqual(await format('a', 'md'), { error: 'unsupported' })
     assert.deepEqual(await format('a{--x:{foo}}', 'css'), { error: 'pretty-mismatch' })
+    assert.deepEqual(await format('[- 1]', 'json'), { error: 'pretty-mismatch' }, 'a number JSON does not have, which oxfmt writes as one it does')
   })
 
   it('answers rather than throws where its own check gives out', async () => {

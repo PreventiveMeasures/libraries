@@ -80,6 +80,8 @@ function pathChanges(old, fresh) {
     else if (!sameFile(file, now)) changes.push(status('modified', file, now))
   }
   for (const [path, file] of fresh) if (!old.has(path)) added.push(file)
+  // Changes too, as rewrites and copies take their sources from them: equals pair alike in whatever order the entries came.
+  changes.sort((a, b) => byPath(a.old.path, b.old.path))
   deleted.sort((a, b) => byPath(a.path, b.path))
   added.sort((a, b) => byPath(a.path, b.path))
   return { changes, deleted, added }

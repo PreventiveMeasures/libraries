@@ -23,7 +23,9 @@ const sorted = (flags) => [...flags].toSorted().join('')
 // JSON has no point without a digit either side: such a number is kept as written, or a copy would read as
 // valid, as would one with other blanks than JSON's four, which stay.
 const jsonNumber = (text) => (/^\.|\.(?!\d)/u.test(text) ? text.toLowerCase() : numberSpelling(text))
-const jsonForm = (text) => text.split(LITERAL).map((part, i) => (i % 2 ? (part.startsWith('/') ? indentless(part) : part) : part.replaceAll(/[\t\n\r ]/gu, '').replaceAll(NUMBER, jsonNumber)))
+// Nor has it a blank after a `-`, outside a string only a number's sign: `- 1` keeps one, or a copy's `-1` would read as valid.
+const jsonBlanks = (part) => part.replaceAll(/-?[\t\n\r ]+/gu, (blanks) => (blanks.startsWith('-') ? '- ' : ''))
+const jsonForm = (text) => text.split(LITERAL).map((part, i) => (i % 2 ? (part.startsWith('/') ? indentless(part) : part) : jsonBlanks(part).replaceAll(NUMBER, jsonNumber)))
 
 const sameList = (a, b) => a.length === b.length && a.every((item, i) => item === b[i])
 
