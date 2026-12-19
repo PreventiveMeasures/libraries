@@ -71,12 +71,22 @@ const TYPE_RENAMES = new Map([
   ['solidity.security', 'solidity'],
 ])
 
-const migratedTypes = new Set()
+// Per directory, not per type: the model and prompt are in the path, and a type's second model left
+// unmigrated misses every old entry, then fills the new directory the next run's rename fails on
+// (ENOTEMPTY). A lookup racing the rename waits for it; a failure throws to the caller that ran it.
+const migrations = new Map()
 export async function runTypeMigrations(type, model, systemPrompt) {
-  if (migratedTypes.has(type)) return
-  migratedTypes.add(type)
   const previous = TYPE_RENAMES.get(type)
   if (!previous) return
+  const id = [cacheDir(), type, model, systemPrompt].join('\u0000')
+  const pending = migrations.get(id)
+  if (pending) return await pending
+  const migration = migrateType(previous, type, model, systemPrompt)
+  migrations.set(id, migration.catch(() => {}))
+  await migration
+}
+
+async function migrateType(previous, type, model, systemPrompt) {
   const oldDir = join(cacheDir(), await modelSubdir(previous, model, systemPrompt))
   const newDir = join(cacheDir(), await modelSubdir(type, model, systemPrompt))
   try {

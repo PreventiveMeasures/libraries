@@ -2,7 +2,7 @@ import http from 'node:http'
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 
-import { RETRIES, fetchJSON, isTransientHttpFailure, parseRetryAfter, retryDelayMs } from '../src/fetch-json.js'
+import { RETRIES, fetchJSON, isTransientHttpFailure, parseRetryAfter, retryDelayMs, setFetchConcurrency } from '../src/fetch-json.js'
 
 // The body a kimi-k3 run dies on, verbatim. It arrives under two statuses
 // — a 400 as often as a 429 — which is the whole reason the classifier
@@ -341,5 +341,39 @@ describe('fetchJSON retries', () => {
     assert.equal(n, RETRIES + 1)
     assert.equal(err.status, 400)
     assert.deepEqual(slept, [1000, 1000])
+  })
+})
+
+describe('setFetchConcurrency', () => {
+  let server
+  let url
+  let inFlight = 0
+  let most = 0
+
+  before(async () => {
+    // Slow enough that the requests behind the first are still waiting for a slot when the limit
+    // changes.
+    server = http.createServer((req, res) => {
+      most = Math.max(most, ++inFlight)
+      setTimeout(() => { inFlight--; res.end('{}') }, 20)
+    })
+    await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve) })
+    url = `http://127.0.0.1:${server.address().port}/`
+  })
+
+  after(async () => {
+    setFetchConcurrency(Infinity)
+    await new Promise((resolve) => { server.close(resolve) })
+  })
+
+  it('still runs the requests queued under the limit it replaced', { timeout: 5000 }, async () => {
+    setFetchConcurrency(1)
+    // One claims the only slot and two queue behind it, all before the first await.
+    const all = Promise.all([1, 2, 3].map(() => fetchJSON(url, { method: 'POST', body: '{}' }, { retries: 0 })))
+    setFetchConcurrency(4)
+    // A slot released into the new queue rather than the one it came from left these two waiting
+    // forever, and the new queue a slot over its limit.
+    assert.deepEqual(await all, [{}, {}, {}])
+    assert.equal(most, 1, 'the requests already queued keep the limit they queued under')
   })
 })
