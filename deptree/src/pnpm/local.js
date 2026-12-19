@@ -3,7 +3,7 @@ import { DeptreeError, difference, quote } from '../error.js'
 import { readManifest } from '../manifest.js'
 import { readText, typeOf } from '../project.js'
 import { extensionsOf } from './extensions.js'
-import { parseSpec } from './frozen.js'
+import { isRemoteSpec, parseSpec } from './frozen.js'
 import { localOf } from './overrides.js'
 import { checkManifest } from './package.js'
 import { packDirectory } from './packlist.js'
@@ -132,6 +132,8 @@ function checkFresh(read, pkg, { packages, autoInstallPeers }, where) {
       }
       if (spec.startsWith('file:') || spec.startsWith('link:')) continue
       if (spec.startsWith('workspace:')) throw new DeptreeError(`a workspace: dependency, ${quote(name)}, of a directory pnpm 12 holds to the lockfile is not supported`, where)
+      // pnpm 12 holds one at a full commit or a tarball URL to the source the lockfile locks it to.
+      if (isRemoteSpec(spec)) throw new DeptreeError(`a git or URL dependency, ${quote(name)}, of a directory pnpm 12 holds to the lockfile is not supported`, where)
       if (localOf(spec, where) !== undefined || !resolvesTo(name, spec, target, packages)) throw outdated(`${kind}.${name} is not resolved as it asks`)
     }
   }

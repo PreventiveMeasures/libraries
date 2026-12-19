@@ -119,12 +119,44 @@ describe('checkProjects', () => {
     assert.throws(() => check({ ...MANIFEST, dependencies: { ...MANIFEST.dependencies, q: '^2.0.0' } }, { lockfile }), /dependencies\.q resolved to "1\.2\.0", which is not in "\^2\.0\.0"/u)
   })
 
-  // pnpm resolves `*` to a prerelease `latest`, writing this lockfile.
-  it('takes a prerelease for a range of `*`, but not for another', async () => {
-    const locked = async (spec) => (await parsePnpmLockfile(`lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      q:\n        specifier: '${spec}'\n        version: 1.3.0-beta.1\n\npackages:\n\n  q@1.3.0-beta.1:\n    resolution: {integrity: ${I}}\n\nsnapshots:\n\n  q@1.3.0-beta.1: {}\n`)).lockfile
-    for (const spec of ['*', 'x', '']) check({ dependencies: { q: spec } }, { lockfile: await locked(spec) })
-    const ranged = await locked('>=1.0.0')
-    assert.throws(() => check({ dependencies: { q: '>=1.0.0' } }, { lockfile: ranged }), /dependencies\.q resolved to "1\.3\.0-beta\.1", which is not in ">=1\.0\.0"/u)
+  const locked = async (spec, version = '1.3.0-beta.1') => (await parsePnpmLockfile(`lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      q:\n        specifier: '${spec}'\n        version: ${version}\n\npackages:\n\n  q@${version}:\n    resolution: {integrity: ${I}}\n\nsnapshots:\n\n  q@${version}: {}\n`)).lockfile
+  const hostOf = (pnpm) => ({ ...HOST, pnpm, major: Number(pnpm.split('.')[0]) })
+
+  it('checks no version before pnpm 10.15.0', async () => {
+    const lockfile = await locked('^2.0.0', '1.2.0')
+    check({ dependencies: { q: '^2.0.0' } }, { lockfile, host: hostOf('10.14.0') })
+    assert.throws(() => check({ dependencies: { q: '^2.0.0' } }, { lockfile, host: hostOf('10.15.0') }), /dependencies\.q resolved to "1\.2\.0", which is not in "\^2\.0\.0"/u)
+  })
+
+  // pnpm resolves an any-version range to a prerelease `latest`, writing this lockfile, which pnpm takes from
+  // 11.28.11, and pnpm 12 for `*` from 12.18.0 and for its other spellings from 12.30.0.
+  it('takes a prerelease for an any-version range as each pnpm does', async () => {
+    const taken = [
+      ['10.14.0', ['*', 'x', '', '||', '>=1.0.0']],
+      ['10.15.0', []],
+      ['11.28.10', []],
+      ['11.28.11', ['*', 'x', '', '||']],
+      ['12.17.0', ['', '||']],
+      ['12.18.0', ['*', '', '||']],
+      ['12.29.0', ['*', '', '||']],
+      ['12.30.0', ['*', 'x', '', '||']],
+    ]
+    for (const [pnpm, specs] of taken) {
+      for (const spec of ['*', 'x', '', '||', '>=1.0.0']) {
+        const run = async () => check({ dependencies: { q: spec } }, { lockfile: await locked(spec), host: hostOf(pnpm) })
+        if (specs.includes(spec)) await run()
+        else await assert.rejects(run, /dependencies\.q resolved to "1\.3\.0-beta\.1", which is not in "/u, `${pnpm} ${spec}`)
+      }
+    }
+  })
+
+  it('refuses an ill-formed range, which pnpm 12 reads loosely before 12.22', async () => {
+    for (const spec of ['^1.0.0 || ', '1.2.0beta', '^1.0.0 foo']) {
+      for (const pnpm of ['10.14.0', '12.21.0', '12.30.0']) {
+        const lockfile = await locked(spec, '1.2.0')
+        assert.throws(() => check({ dependencies: { q: spec } }, { lockfile, host: hostOf(pnpm) }), /^DeptreeError: manifests\["\."\]: not supported: "q" asks for ".+", an ill-formed range, which pnpm 12 reads loosely before 12\.22$/u)
+      }
+    }
   })
 
   // A package.json is a plain object, with Object.prototype's names in it.

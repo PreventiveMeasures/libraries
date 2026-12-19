@@ -47,7 +47,25 @@ function wantedOf(manifest, autoInstallPeers, unresolved) {
 // it is not set.
 const metaOf = (meta) => JSON.stringify(Object.entries(meta).map(([name, item]) => [name, item?.injected === true, item?.node]).sort())
 
-function checkKind(importer, kinds, kind, unresolved, major) {
+// Strictly invalid but taken loosely, or with an empty `||` member beside another, which pnpm 12 drops.
+function illFormed(spec) {
+  const members = spec.split('||')
+  return (validRange(spec) === null && validRange(spec, { loose: true }) !== null) || (members.some((member) => member.trim() === '') && members.some((member) => member.trim() !== ''))
+}
+
+// Whether pnpm holds a resolved version to `spec`: no range before pnpm 10.15, an any-version range too before
+// 11.28.11, 12.18 for `*` alone and 12.30 for the rest, but never an empty one in pnpm 12.
+function holdsTo(spec, { pnpm, major }) {
+  const since = (version) => compareVersions(pnpm, version) >= 0
+  const range = validRange(spec)
+  if (range === null || (major === 10 && !since('10.15.0'))) return false
+  if (range !== '*') return true
+  if (major < 12) return !since('11.28.11')
+  return !spec.split('||').every((member) => member.trim() === '') && !since(spec === '*' ? '12.18.0' : '12.30.0')
+}
+
+function checkKind(importer, kinds, kind, unresolved, host, where) {
+  const { major } = host
   const locked = importer[kind]
   const wanted = kind === 'devDependencies' ? kinds[kind] : omit(kinds[kind], unresolved)
   const names = Object.keys(wanted).filter((name) => kind === 'optionalDependencies'
@@ -57,8 +75,8 @@ function checkKind(importer, kinds, kind, unresolved, major) {
   for (const name of names) {
     if (!locked[name] || !sameSpecifier(importer.specifiers[name], wanted[name], major)) return `${kind}.${name} is not what package.json asks for`
     const spec = importer.specifiers[name]
-    // pnpm resolves `*` to a prerelease `latest`, and checks no such range.
-    if (validRange(spec) === null || validRange(spec) === '*') continue
+    if (illFormed(spec)) throw new DeptreeError(`not supported: ${quote(name)} asks for ${quote(spec)}, an ill-formed range, which pnpm 12 reads loosely before 12.22`, where)
+    if (!holdsTo(spec, host)) continue
     const version = resolvedOf(name, locked[name])
     if (valid(version) !== null && !satisfies(version, spec)) return `${kind}.${name} resolved to ${quote(version)}, which is not in ${quote(spec)}`
   }
@@ -95,7 +113,7 @@ function mismatch(importer, manifest, autoInstallPeers, host, where) {
   }
   if (metaOf(importer.dependenciesMeta) !== metaOf(meta)) return 'dependenciesMeta differs'
   for (const kind of KINDS) {
-    const reason = checkKind(importer, kinds, kind, unresolved, major)
+    const reason = checkKind(importer, kinds, kind, unresolved, host, where)
     if (reason !== undefined) return reason
   }
   return undefined

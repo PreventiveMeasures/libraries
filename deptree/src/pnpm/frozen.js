@@ -43,6 +43,9 @@ function gitSpecifier(specifier) {
   return gitUrl(host, path, committish)
 }
 
+// A git or URL specifier, of a source other than a registry or a path.
+export const isRemoteSpec = (spec) => gitSpecifier(spec) !== undefined || /^(?:[A-Za-z][\w+.-]*:\/\/|git@|(?:github|gitlab|bitbucket|gist):)/u.test(spec)
+
 // dependencySpecifiersAreEqual: pnpm 11 matches git specifiers however spelled.
 export function sameSpecifier(a, b, major) {
   if (a === b) return true
