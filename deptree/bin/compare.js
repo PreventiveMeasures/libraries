@@ -28,8 +28,9 @@ export function projectView(root) {
 }
 
 // What deptree never builds: .bin, each manager's record of its install and pnpm 11's unread package map,
-// a Soldeer clone's .git, and what CocoaPods generates in Pods but Manifest.lock
-const NOT_BUILT = /(?:^|\/)node_modules\/(?:\.bin|\.modules\.yaml|\.pnpm-workspace-state(?:-v\d+)?\.json|\.pnpm\/lock\.yaml|\.package-lock\.json|\.package-map\.json|\.yarn-integrity)(?:\/|$)|^dependencies\/[^/]+\/\.git(?:\/|$)|^Pods\/(?:Local Podspecs|Headers|Target Support Files|\.project_cache|[^/]+\.xcodeproj)(?:\/|$)/u
+// pnpm 12's mark on a package's directory that its files may be the store's (as where they were restored
+// from its side-effects cache), a Soldeer clone's .git, and what CocoaPods generates in Pods but Manifest.lock
+const NOT_BUILT = /(?:^|\/)node_modules\/(?:\.bin|\.modules\.yaml|\.pnpm-workspace-state(?:-v\d+)?\.json|\.pnpm\/lock\.yaml|\.pnpm\/[^/]+\/\.pnpm-shared-files|\.package-lock\.json|\.package-map\.json|\.yarn-integrity)(?:\/|$)|^dependencies\/[^/]+\/\.git(?:\/|$)|^Pods\/(?:Local Podspecs|Headers|Target Support Files|\.project_cache|[^/]+\.xcodeproj)(?:\/|$)/u
 
 // Everything under each of `dirs` as `view` has it, links not followed and files read whole; a directory
 // deptree never builds is one entry, not entered
