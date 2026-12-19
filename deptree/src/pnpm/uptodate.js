@@ -2,6 +2,7 @@
 // settings (@pnpm/lockfile.settings-checker's getOutdatedLockfileSetting),
 // naming the setting as pnpm names it.
 
+import { compareVersions } from '@preventive/upstream/semver.js'
 import { normalize } from '@preventive/vfs/path.js'
 import { DeptreeError, difference, quote } from '../error.js'
 import { sha256Hex } from '../hash.js'
@@ -52,7 +53,26 @@ function checkPatches(locked, hashes, major) {
   if (detail !== undefined) throw outdated('patchedDependencies', `the patches differ: ${detail}`)
 }
 
-export async function checkUpToDate(lockfile, settings, { overrides, extensions }, given, major) {
+// A local path override as pnpm's LocalSpec reads it at an empty base: its
+// protocol, whether it is relative, and its path lexically normalized.
+function localOverride(value) {
+  const protocol = ['file:', 'link:'].find((prefix) => value.startsWith(prefix))
+    ?? (/^(?:[./\\]|~[/\\])/u.test(value) ? '' : /^workspace:(?:[./]|[A-Za-z]:[/\\])/u.test(value) ? 'workspace:' : undefined)
+  if (protocol === undefined) return undefined
+  let path = value.replaceAll('\\', '/').slice(protocol.length)
+  const trimmed = path.replace(/^\/+/u, '')
+  if (protocol !== '' && /^(?:[~.]|[A-Za-z]:)/u.test(trimmed)) path = trimmed
+  const home = path.startsWith('~/')
+  const folded = normalize(home ? path.slice(2) : path)
+  const clean = folded.length > 1 ? folded.replace(/\/$/u, '') : folded
+  return JSON.stringify([protocol, !home && !/^(?:\/|[A-Za-z]:)/u.test(path), home ? `~/${clean}` : clean])
+}
+
+// pnpm 12.29 and later take two spellings of one local path override alike.
+const sameOverride = (a, b) => a === b || (localOverride(a) !== undefined && localOverride(a) === localOverride(b))
+
+export async function checkUpToDate(lockfile, settings, { overrides, extensions }, given, host) {
+  const { major } = host
   const { hashes, byHash } = await hashPatches(settings.patchedDependencies, given)
   for (const [name, catalog] of Object.entries(lockfile.catalogs)) {
     for (const [alias, { specifier }] of Object.entries(catalog)) {
@@ -60,7 +80,7 @@ export async function checkUpToDate(lockfile, settings, { overrides, extensions 
       if (!sameSpecifier(specifier, configured, major)) throw outdated('catalogs', `${quote(alias)} is ${quote(specifier)} in the lockfile's catalog ${quote(name)}, and ${configured === undefined ? 'nothing' : quote(configured)} in the settings`)
     }
   }
-  const overridden = difference(lockfile.overrides, Object.fromEntries(overrides.map(({ selector, spec }) => [selector, spec])), SIDES)
+  const overridden = difference(lockfile.overrides, Object.fromEntries(overrides.map(({ selector, spec }) => [selector, spec])), SIDES, compareVersions(host.pnpm, '12.29.0') >= 0 ? sameOverride : undefined)
   if (overridden !== undefined) throw outdated('overrides', `the overrides differ: ${overridden}`)
   const extended = await extensionsChecksum(extensions, major)
   if (lockfile.packageExtensionsChecksum !== extended) throw outdated('packageExtensionsChecksum', extended === undefined ? 'the lockfile was resolved with package extensions, and the settings have none' : 'the package extensions in the settings are not those the lockfile was resolved with')

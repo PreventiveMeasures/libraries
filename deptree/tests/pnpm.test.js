@@ -1280,6 +1280,25 @@ describe('buildPnpmTree into a given Vfs', () => {
       }
     })
 
+    // pnpm 12.29 and later take another spelling of the path, lexically normalized, though not of the protocol.
+    it('takes another spelling of its path than the lockfile\'s, as pnpm 12 does from 12.29.0', async () => {
+      stubRegistry([await app])
+      const configuredAs = (locked, configured, pnpm) => buildLinked({ ...locked, overrides: `overrides:\n  foo: ${configured}\n` }, { ...both({ 'package.json': locked.manifest, ...vendored }), host: { ...HOST, pnpm } })
+      const spellings = [
+        ['link:./vendor/foo', 'link:vendor/foo', 'link:./vendor/x/../foo/', /^DeptreeError: overrides: the overrides differ: "foo" is "link:\.\/vendor\/foo" in the lockfile and "link:\.\/vendor\/x\/\.\.\/foo\/" in the settings, which a frozen install refuses$/u],
+        ['./vendor/foo', './vendor/foo', './vendor/./foo', /^DeptreeError: overrides: the overrides differ: "foo" is "\.\/vendor\/foo" in the lockfile and "\.\/vendor\/\.\/foo" in the settings/u],
+      ]
+      for (const [spec, specifier, respelled, refused] of spellings) {
+        const locked = await linked(spec, specifier, { v11: true })
+        await configuredAs(locked, spec, '12.28.0')
+        const { vfs } = await configuredAs(locked, respelled, '12.29.0')
+        assert.equal(vfs.realpath('/node_modules/foo'), '/vendor/foo', respelled)
+        await assert.rejects(configuredAs(locked, respelled, '12.28.0'), refused, respelled)
+      }
+      const locked = await linked('link:./vendor/foo', 'link:vendor/foo', { v11: true })
+      await assert.rejects(configuredAs(locked, 'file:./vendor/foo', '12.29.0'), /^DeptreeError: overrides: the overrides differ: "foo" is "link:\.\/vendor\/foo" in the lockfile and "file:\.\/vendor\/foo" in the settings/u)
+    })
+
     // What the tree is mounted into is not read: the project is.
     it('refuses it without a project, or where the project does not hold it', async () => {
       stubRegistry([await app])

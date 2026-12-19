@@ -57,6 +57,25 @@ snapshots:
     const stale = await lockfile('1.3.0')
     assert.throws(() => checkCatalogResolutions(stale.importers['.'], stale.catalogs, 'x'), /^DeptreeError: x: "q" resolved to "1\.2\.0", and the lockfile's catalog "default" to "1\.3\.0"/u)
   })
+
+  // pnpm 12's catalog_version: a key's version, an alias's own, less its peers; a link's or file's specifier.
+  it('holds every target to the version the catalog records for pnpm 12', () => {
+    const importer = (target) => ({ specifiers: { q: 'catalog:' }, dependencies: { q: target }, devDependencies: {}, optionalDependencies: {} })
+    const catalogs = (specifier, version) => ({ default: { q: { specifier, version } } })
+    const recorded = [
+      ['q@1.2.0(z@1.0.0)', '^1.0.0', '1.2.0'],
+      ['bar@1.2.0', 'npm:bar@^1.0.0', '1.2.0'],
+      ['bar@file:vendor/bar', 'npm:bar@file:./vendor/bar', 'file:vendor/bar'],
+      ['link:vendor/q', 'link:./vendor/q', 'link:./vendor/q'],
+      ['q@file:vendor/q(z@1.0.0)', 'file:./vendor/q', 'file:./vendor/q'],
+    ]
+    for (const [target, specifier, version] of recorded) {
+      checkCatalogResolutions(importer(target), catalogs(specifier, version), 'x', 12)
+      assert.throws(() => checkCatalogResolutions(importer(target), catalogs(specifier, '1.3.0'), 'x', 12), /^DeptreeError: x: "q" resolved to "[^"]+", and the lockfile's catalog "default" to "1\.3\.0", which pnpm 12 refuses a frozen install for$/u, target)
+    }
+    assert.throws(() => checkCatalogResolutions(importer('bar@1.2.0'), catalogs('npm:bar@^1.0.0', 'bar@1.2.0'), 'x', 12), /"q" resolved to "1\.2\.0", and the lockfile's catalog "default" to "bar@1\.2\.0"/u)
+    checkCatalogResolutions(importer('bar@1.2.0'), catalogs('npm:bar@^1.0.0', '1.3.0'), 'x', 11)
+  })
 })
 
 describe('checkLinkedPackages', () => {

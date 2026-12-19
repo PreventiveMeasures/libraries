@@ -249,4 +249,45 @@ describe('checkProjects for pnpm 12', () => {
       assert.throws(() => run({ [kind]: { q: '^1.0.0' } }), /^DeptreeError: manifests\["packages\/x"\]: the lockfile has no importer for this project, which has dependencies, and pnpm 12 refuses it$/u, kind)
     }
   })
+
+  const at = (pnpm) => ({ ...HOST_12, pnpm })
+
+  // From 12.30.0 only a lockfile that records resolvePlatforms may lack one, and the lockfile reader refuses that.
+  it('refuses an optional dependency the importer lacks, as pnpm does from 12.30.0', () => {
+    const manifest = { ...MANIFEST, optionalDependencies: { gone: '1.0.0' } }
+    check12(manifest, { host: at('12.29.0') })
+    assert.throws(() => check12(manifest, { host: at('12.30.0') }), /^DeptreeError: manifests\["\."\]: the lockfile is not up to date with this package\.json, which a frozen install refuses: the specifiers differ: "gone" is nothing in the lockfile and "1\.0\.0" in package\.json$/u)
+    check12(manifest, { host: at('12.30.0'), hook: createHook({ overrides: [], ignored: ['gone'] }) })
+    assert.throws(() => parsePnpmLockfile("lockfileVersion: '9.0'\n\nsettings:\n  resolvePlatforms: [linux-x64]\n\nimporters:\n\n  .: {}\n"), /^LockfileError: settings: unsupported field "resolvePlatforms"$/u)
+  })
+
+  // pnpm 11 checks a target that is a version alone; pnpm 12, from 12.26.0, an alias by its own version too.
+  it('holds a catalog dependency to the version its catalog records, as pnpm 12 does from 12.26.0', () => {
+    const cataloged = (q, r) => {
+      const lockfile = cloned()
+      Object.assign(lockfile.importers['.'].specifiers, { q: 'catalog:', r: 'catalog:' })
+      lockfile.catalogs = { default: { q: { specifier: '^1.0.0', version: q }, r: { specifier: 'npm:q@^1.0.0', version: r } } }
+      return lockfile
+    }
+    const manifest = { ...MANIFEST, dependencies: { q: 'catalog:', r: 'catalog:' } }
+    for (const pnpm of ['12.25.0', '12.26.0']) check12(manifest, { lockfile: cataloged('1.2.0', '1.2.0'), host: at(pnpm) })
+    check12(manifest, { lockfile: cataloged('1.3.0', '1.3.0'), host: at('12.25.0') })
+    check(manifest, { lockfile: cataloged('1.2.0', '1.3.0'), host: { ...HOST, pnpm: '11.28.2', major: 11 } })
+    const stale = (name, version) => new RegExp(`^DeptreeError: manifests\\["\\."\\]: "${name}" resolved to "1\\.2\\.0", and the lockfile's catalog "default" to "${version.replaceAll('.', '\\.')}", which pnpm 12 refuses a frozen install for$`, 'u')
+    assert.throws(() => check12(manifest, { lockfile: cataloged('1.3.0', '1.2.0'), host: at('12.26.0') }), stale('q', '1.3.0'))
+    assert.throws(() => check12(manifest, { lockfile: cataloged('1.2.0', '1.3.0'), host: at('12.26.0') }), stale('r', '1.3.0'))
+  })
+
+  // pnpm compares dependenciesMeta whole, and the lockfile reader refuses either flag in it.
+  it('refuses dependenciesMeta.*.optional from pnpm 12.29.0, and .tool from 12.30.0', () => {
+    const flagged = (flags) => ({ ...MANIFEST, dependenciesMeta: { q: flags } })
+    const unsupported = (flag, why) => new RegExp(`^DeptreeError: manifests\\["\\."\\]\\.dependenciesMeta\\["q"\\]\\.${flag}: not supported: ${why}$`, 'u')
+    assert.throws(() => check12(flagged({ optional: true }), { host: at('12.28.0') }), /which a frozen install refuses: dependenciesMeta differs$/u)
+    for (const optional of [true, false]) {
+      assert.throws(() => check12(flagged({ optional }), { host: at('12.29.0') }), unsupported('optional', 'pnpm 12\\.29 and later make a direct dependency optional by it'))
+    }
+    assert.throws(() => check12(flagged({ tool: true }), { host: at('12.29.0') }), /which a frozen install refuses: dependenciesMeta differs$/u)
+    assert.throws(() => check12(flagged({ tool: true }), { host: at('12.30.0') }), unsupported('tool', 'pnpm 12\\.30 and later link a direct dependency it marks under node_modules/\\.pnpm-tools, and hoist it nowhere'))
+    check12({ ...MANIFEST, dependenciesMeta: {} }, { host: at('12.30.0') })
+  })
 })

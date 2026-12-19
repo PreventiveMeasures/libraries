@@ -56,16 +56,25 @@ export const resolvedOf = (alias, target) => packageKeyOf(target.startsWith(`${a
 
 const targetOf = (importer, alias) => importer.dependencies[alias] ?? importer.devDependencies[alias] ?? importer.optionalDependencies[alias]
 
-// catalogResolutionsAreUpToDate.
-export function checkCatalogResolutions(importer, catalogs, where) {
+// As pnpm 12's catalog_version reads a target: the version of its key, an alias's own, less its peers; the
+// entry's specifier for a link: or file: one.
+function catalogVersion(alias, target, specifier) {
+  if (target.startsWith('link:') || target.startsWith(`${alias}@file:`)) return specifier
+  const key = packageKeyOf(target)
+  return key.slice(key.indexOf('@', 1) + 1)
+}
+
+// catalogResolutionsAreUpToDate, which checks a version alone; pnpm 12's
+// InconsistentCatalogVersion, from 12.26, checks every target.
+export function checkCatalogResolutions(importer, catalogs, where, major = 11) {
   for (const [alias, specifier] of Object.entries(importer.specifiers)) {
     const name = catalogOf(specifier)
     if (name === undefined) continue
-    const version = catalogEntry(catalogs, name, alias)?.version
+    const entry = catalogEntry(catalogs, name, alias)
     const target = targetOf(importer, alias)
-    if (version === undefined || target === undefined) continue
-    const resolved = resolvedOf(alias, target)
-    if (valid(resolved) !== null && resolved !== version) throw new DeptreeError(`${quote(alias)} resolved to ${quote(resolved)}, and the lockfile's catalog ${quote(name)} to ${quote(version)}, which pnpm 11 refuses a frozen install for`, where)
+    if (entry === undefined || target === undefined) continue
+    const resolved = major >= 12 ? catalogVersion(alias, target, entry.specifier) : resolvedOf(alias, target)
+    if ((major >= 12 || valid(resolved) !== null) && resolved !== entry.version) throw new DeptreeError(`${quote(alias)} resolved to ${quote(resolved)}, and the lockfile's catalog ${quote(name)} to ${quote(entry.version)}, which pnpm ${major} refuses a frozen install for`, where)
   }
 }
 
