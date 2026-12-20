@@ -121,6 +121,7 @@
     "src/pnpm/projects.js",
     "src/pnpm/readers.js",
     "src/pnpm/settings.js",
+    "src/pnpm/subrange.js",
     "src/pnpm/tree.js",
     "src/pnpm/uptodate.js",
     "src/pnpm/workspace.js",
