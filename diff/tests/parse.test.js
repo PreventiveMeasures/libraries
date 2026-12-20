@@ -4,6 +4,7 @@ import { applyChangeSet, applyRecords } from '../src/apply.js'
 import { splitRecords } from '../src/compare.js'
 import { formatContext, formatNormal, formatUnified } from '../src/format.js'
 import { DiffError, diffLines } from '../src/myers.js'
+import { diff } from '../src/diff.js'
 import { PatchError, parseDiff } from '../src/parse.js'
 import { FILES, RECORDINGS } from './fixtures/gnu-diff.js'
 
@@ -138,6 +139,41 @@ describe('text after the last hunk is not read into it', () => {
     assert.deepEqual(positions(file.blocks), ['1,2,1,1'])
     assert.equal(applyChangeSet('x\ny\nz\n', file.blocks), 'x\nz\n')
   })
+})
+
+// diff ends its markers with a bare newline, so a patch whose markers end in
+// CRLF was converted whole, and whether a CR before a line's newline in it is
+// the line's or the conversion's, nothing in it says: converted, a patch that
+// makes `one\n` and one that makes `one\r\n` are the same bytes. Written as
+// either, it would change one of those files wrong, so it is not read, in any
+// format. A normal patch of `a` and `d` commands was once read, and wrote CRs.
+describe('a patch with CRLF line ends is not read', () => {
+  const crlf = (text) => text.replace(/\r?\n/gu, '\r\n')
+  for (const format of ['unified', 'context', 'normal']) {
+    it(format, () => {
+      for (const [a, b] of [['one\ntwo\n', 'one\nTWO\n'], ['', 'one\n'], ['', 'one\r\n'], ['one\ntwo\n', 'two\n']]) {
+        const patch = crlf(diff(a, b, { format }))
+        assert.deepEqual(parseDiff(patch), [], JSON.stringify(patch))
+      }
+      assert.equal(crlf(diff('', 'one\n', { format })), crlf(diff('', 'one\r\n', { format })), 'the two patches are one')
+    })
+  }
+})
+
+// A CR before a line's newline is that line's text, as diff writes it and as a
+// pnpm patch of a file with CRLF line ends carries it, and so it is written.
+describe('a CR in a line is its content', () => {
+  for (const [name, a, b] of [
+    ['on lines ending CRLF', 'one\r\ntwo\r\n', 'one\r\nTWO\r\nthree\r\n'],
+    ['on a last line ending in a lone CR, with no newline', 'one\ntwo\r', 'one\nTWO\r'],
+  ]) {
+    it(name, () => {
+      for (const format of ['unified', 'context', 'normal']) {
+        const files = parseDiff(diff(a, b, { format }))
+        assert.equal(applyChangeSet(a, files[0].blocks), b, format)
+      }
+    })
+  }
 })
 
 describe('the header names the files, when it is there to', () => {
