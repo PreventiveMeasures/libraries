@@ -641,15 +641,15 @@ describe('buildPnpmTree refuses', () => {
   })
 
   // pnpm 10.34.10, 11.29.1 and 12.30.1 install redlock@5.0.0-beta.2, whose
-  // package.json says `v5.0.0-beta.2`: a version semver holds equal is taken.
+  // package.json says `v5.0.0-beta.2`, and reinstall it from their stores;
+  // pnpm 12.30.1 refuses `=1.0.0`, `v=1.0.0` and ` 1.0.0 ` there for 1.0.0.
   it('a tarball whose package.json is for another package', async () => {
     const other = async (manifest) => serving(await tarball('b', '1.0.0', { 'package.json': JSON.stringify(manifest) }))
     await refuses({ lockfile: await other({ name: 'bb', version: '1.0.0' }) }, /^"b@1\.0\.0": package.json is for "bb@1\.0\.0"/u)
-    await refuses({ lockfile: await other({ name: 'b', version: '1.0.1' }) }, /^"b@1\.0\.0": package.json is for "b@1\.0\.1"/u)
-    await refuses({ lockfile: await other({ name: 'b', version: 1 }) }, /^"b@1\.0\.0": package.json is for "b@1"/u)
-    for (const version of ['v1.0.0', '=v1.0.0', ' 1.0.0', '1.0.0+build']) {
-      assert.equal((await buildResult({ lockfile: await other({ name: 'b', version }) })).stats.installed, 8, version)
+    for (const version of ['1.0.1', 1, '=1.0.0', 'v=1.0.0', ' 1.0.0 ', '1.0.0+build', 'vv1.0.0']) {
+      await refuses({ lockfile: await other({ name: 'b', version }) }, new RegExp(`^"b@1\\.0\\.0": package.json is for ${RegExp.escape(JSON.stringify(`b@${version}`))}$`, 'u'))
     }
+    assert.equal((await buildResult({ lockfile: await other({ name: 'b', version: 'v1.0.0' }) })).stats.installed, 8)
   })
 
   // pnpm passes over a symlink, and npm packs none: a tarball with one was

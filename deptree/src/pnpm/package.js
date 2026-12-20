@@ -2,7 +2,7 @@
 // packs, more than pnpm holds it to: a dependency the lockfile left out would be found wherever it is hoisted
 
 import { packageKeyOf } from '@preventive/lockfile/pnpm.js'
-import { compareVersions, valid } from '@preventive/upstream/semver.js'
+import { compareVersions } from '@preventive/upstream/semver.js'
 import { normalize } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { checkNesting, isMapping } from '../manifest.js'
@@ -60,10 +60,11 @@ function hasBin({ bin, directories }, major) {
   return directories?.bin ? undefined : false
 }
 
-// pnpm's equalOrSemverEqual, by which it holds a package in its store to the
-// lockfile: redlock@5.0.0-beta.2's package.json says `v5.0.0-beta.2`.
-const loose = { loose: true }
-const sameVersion = (version, wanted) => version === wanted || (valid(version, loose) !== null && valid(wanted, loose) !== null && compareVersions(version, wanted, loose) === 0)
+// As pnpm holds a package in its store to the lockfile, a leading `v` is
+// taken: redlock@5.0.0-beta.2's package.json says `v5.0.0-beta.2`. pnpm 10's
+// and 11's equalOrSemverEqual takes `=1.0.0` and ` 1.0.0 ` too, which pnpm 12
+// refuses, and `1.0.0+build`, which is not supported.
+const sameVersion = (version, wanted) => version === wanted || version === `v${wanted}`
 
 function readManifest(files, pkg, where) {
   const file = files.get('package.json')
