@@ -344,6 +344,27 @@ describe('buildYarn1Tree', () => {
     assert.deepEqual(calls.filter((call) => !call.endsWith('.tgz')), ['https://registry.npmjs.org/b', 'https://registry.npmjs.org/b/1.0.0'])
   })
 
+  // yarn cleans a version as it reads a package.json, loose as its semver is:
+  // yarn 1.22.22 installs redlock@5.0.0-beta.2, whose says `v5.0.0-beta.2`,
+  // and writes 1.5.0 for a directory's `v1.5.0`. Another version is refused.
+  it('installs a package whose package.json writes its version otherwise', async () => {
+    const root = (dependencies) => ({ name: 'root', version: '1.0.0', dependencies })
+    const served = async (version) => {
+      const b = await tarball('b', '1.0.0', { 'index.js': 'b1' }, { manifest: { version } })
+      stubRegistry([...TARBALLS.filter((t) => t !== T['b@1.0.0']), b])
+      const lock = lockfile(`b@^1.0.0:\n  version "1.0.0"\n  resolved "${yarnpkg('b', '1.0.0')}#${sha1(b.bytes)}"\n  integrity ${b.integrity}\n`)
+      return buildYarn1Tree({ project: projectOf({ 'yarn.lock': lock, 'package.json': root({ b: '^1.0.0' }) }), host: HOST })
+    }
+    for (const version of ['v1.0.0', '=v1.0.0', ' 1.0.0']) {
+      const { vfs, installed } = await served(version)
+      assert.equal(JSON.parse(vfs.readText('/node_modules/b/package.json')).version, version, 'its package.json as it is')
+      assert.equal(installed[0].version, '1.0.0', version)
+    }
+    await assert.rejects(served('1.0.1'), /^DeptreeError: "b@\^1\.0\.0": package\.json is for "b@1\.0\.1"$/u)
+    const local = projectOf({ 'yarn.lock': lockfile('"b@file:./local/b":\n  version "1.5.0"\n'), 'package.json': root({ b: 'file:./local/b' }), 'local/b/package.json': { name: 'b', version: 'v1.5.0' } })
+    assert.equal((await buildYarn1Tree({ project: local, host: HOST })).installed[0].version, '1.5.0')
+  })
+
   // yarn's workspace aggregator asks again for what the root does: for a
   // directory, it takes the one it read; for a tarball URL, it makes the
   // package anew, which is one package with the first.
