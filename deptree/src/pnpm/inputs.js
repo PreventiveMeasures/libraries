@@ -63,8 +63,7 @@ function named(file, error) {
   return error instanceof LockfileError || error instanceof YamlError ? new DeptreeError(error.message, file, { cause: error }) : error
 }
 
-// parsePnpmLockfile returns a Promise in @preventive/lockfile from #535 on,
-// and in 1.5.0, which package.json takes, returns the lockfile or throws.
+// lockfile 1.5.0's parsePnpmLockfile returns or throws; from #535 on it returns a Promise.
 export async function readLockfile(text) {
   const read = await Promise.try(parsePnpmLockfile, text).catch((error) => {
     throw named('pnpm-lock.yaml', error)
