@@ -7,7 +7,6 @@ import { ArchiveError, unpackStream } from '@preventive/archive/tar.js'
 import { isSha1, matches } from './args.js'
 import { withAttributes, writtenWithCrlf } from './attributes.js'
 
-// Room for a repo past 1 GiB checked out, which GitHub serves in a tarball under 100 MiB.
 const MAX_UNPACKED_BYTES = 2 ** 31
 // Past @preventive/archive's checks, only what git writes: anything else (a pax `size`, a mode 0000) would be
 // extracted as it is not hashed. POSIX ustar, as under GNU's magic a reader that knows none takes its bytes for a
