@@ -35,7 +35,36 @@ describe('createHook', () => {
       assert.deepEqual(hook11({ 'root@^1>ms': '1.0.0', 'root>ms@^2': '2.0.0' }, major)({ name: 'root', version: '1.0.0', dependencies: { ms: '^2.0.0' } }, 'x').dependencies, { ms: '1.0.0' })
       assert.deepEqual(hook11({ 'root>ms@^2': '2.0.0', 'root@^1>ms': '1.0.0' }, major)({ name: 'root', version: '1.0.0', dependencies: { ms: '^2.0.0' } }, 'x').dependencies, { ms: '2.0.0' })
       assert.deepEqual(hook11({ 'ms@^2': '2.0.0', 'ms@2': '2.0.0' }, major)({ dependencies: { ms: '^2.0.0' } }, 'x').dependencies, { ms: '2.0.0' })
-      assert.throws(() => hook11({ 'ms@^2': '2.1.0', 'ms@2': '2.0.0' }, major)({ dependencies: { ms: '^2.0.0' } }, 'x'), /^DeptreeError: x: which of the overrides "ms@\^2", "ms@2" pnpm 1[12] takes turns on how their ranges nest, which is not followed here$/u)
+      assert.deepEqual(hook11({ 'ms@^2': '2.1.0', 'ms@2': '2.0.0' }, major)({ dependencies: { ms: '^2.0.0' } }, 'x').dependencies, { ms: '2.1.0' }, 'the same versions, written otherwise')
+    }
+  })
+
+  // As pnpm 11.29.1 and 12.30.1 resolve, either order: by its isSubRange, a
+  // range is narrower than another that holds every release and prerelease
+  // it does, and not the other way; of two neither holds, the first is taken.
+  it('takes, for pnpm 11 and 12, the override whose range another\'s holds', () => {
+    const picked = (pair, spec, major) => ['AB', 'BA'].map((order) => {
+      const name = pair[0][0].slice(0, pair[0][0].indexOf('@', 1))
+      const overrides = Object.fromEntries(order === 'AB' ? pair : pair.toReversed())
+      return createHook({ overrides: listOverrides(overrides, {}, major), ignored: [], major })({ dependencies: { [name]: spec } }, 'x').dependencies[name]
+    })
+    const cases = [
+      [[['semver@<4.3.2', '4.3.2'], ['semver@>=2.0.0-alpha <5.7.2', '5.7.2']], '^4.0.0', ['4.3.2', '5.7.2']],
+      [[['bl@<0.9.5', '0.9.5'], ['bl@<1.2.3', '1.2.3']], '^0.9.0', ['0.9.5', '0.9.5']],
+      [[['vite@>=7.0.0 <7.3.8', '7.3.8'], ['vite@>=6.0.0 <6.4.6', '6.4.6']], '>=6.0.0 <8.0.0', ['7.3.8', '6.4.6']],
+      [[['ms@>=2.0.0-alpha <3', '1.0.0'], ['ms@>=2.0.0 <3', '2.0.0']], '^2.0.0', ['2.0.0', '2.0.0']],
+      [[['ms@>=2.0.0-alpha <3', '1.0.0'], ['ms@>=2.0.0-beta <3', '2.0.0']], '^2.0.0', ['2.0.0', '2.0.0']],
+      [[['ms@>=1.2.3-beta.2 <2', '1.0.0'], ['ms@>=1.2.3-beta.10 <2', '2.0.0']], '^1.0.0', ['2.0.0', '2.0.0']],
+      [[['ms@^1.2.3-beta.1', '1.0.0'], ['ms@>=1.2.3 <2', '2.0.0']], '^1.2.3', ['2.0.0', '2.0.0']],
+      [[['ms@>=1.0.0 <1.5.0 || >=2.0.0 <2.5.0', '1.0.0'], ['ms@>=1.2.0 <1.4.0 || >=2.1.0 <2.2.0', '2.0.0']], '^1.0.0 || ^2.0.0', ['2.0.0', '2.0.0']],
+      [[['ms@>=1.0.0 <1.5.0 || >=2.0.0 <2.5.0', '1.0.0'], ['ms@>=1.2.0 <1.4.0 || >=2.1.0 <3', '2.0.0']], '^1.0.0 || ^2.0.0', ['1.0.0', '2.0.0']],
+      [[['ms@>1.0.0', '1.0.0'], ['ms@>=1.0.1', '2.0.0']], '^1.0.0', ['1.0.0', '2.0.0']],
+      [[['ms@<2.0.0-0', '1.0.0'], ['ms@<2.0.0', '2.0.0']], '^1.0.0', ['1.0.0', '2.0.0']],
+      [[['ms@<=1.0.0-rc.5', '1.0.0'], ['ms@<1.0.0-rc.5', '2.0.0']], '>=1.0.0-0 <1.0.1', ['2.0.0', '2.0.0']],
+      [[['ms@1.x', '1.0.0'], ['ms@latest', '2.0.0']], '^1.0.0', ['1.0.0', '1.0.0']],
+    ]
+    for (const [pair, spec, wanted] of cases) {
+      for (const major of [11, 12]) assert.deepEqual(picked(pair, spec, major), wanted, `${pair.map(([selector]) => selector).join(', ')} for ${spec}`)
     }
   })
 

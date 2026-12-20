@@ -3,10 +3,11 @@
 
 import { intersects, satisfies, validRange } from '@preventive/upstream/semver.js'
 import { relative } from '@preventive/vfs/path.js'
-import { DeptreeError, quote } from '../error.js'
+import { DeptreeError } from '../error.js'
 import { checkNesting, isMapping } from '../manifest.js'
 import { createMatcher } from '../matcher.js'
 import { extend, extensionsOf, inRange } from './extensions.js'
+import { parseRange, rangeCovers } from './subrange.js'
 
 const KINDS = ['dependencies', 'optionalDependencies', 'devDependencies']
 
@@ -17,33 +18,13 @@ const meets = (range, spec) => !range || spec === range || (validRange(spec) !==
 // the order it leaves overrides in is the one pnpm takes the first of.
 const mostSpecific10 = (overrides) => overrides.sort((a, b) => (meets(b.target.range ?? '', a.target.range ?? '') ? -1 : 1))[0]
 
-// pnpm's selectorRangeCovers, undefined where it takes semver's arithmetic:
-// two ranges that are not the same text.
-function covers(broad = '', narrow = '') {
-  const [wide, small] = [broad.trim(), narrow.trim()]
-  if (wide === '' || wide === small) return true
-  if (small === '' || validRange(wide) === null || validRange(small) === null) return false
-  return undefined
-}
-const and = (a, b) => (a === false || b === false ? false : a === undefined || b === undefined ? undefined : true)
-const selectorCovers = (broad, narrow) => and(covers(broad.parent?.range, narrow.parent?.range), covers(broad.target.range, narrow.target.range))
-const narrower = (a, b) => and(selectorCovers(b, a), selectorCovers(a, b) === undefined ? undefined : !selectorCovers(a, b))
-
 // pnpm 11's and 12's, as from 11.28.13 and 12.22: the first that no other is
-// narrower than, whatever their order.
-function mostSpecific(overrides, where, major) {
+// narrower than, whatever their order. `ranges` has each override's parent's
+// and target's range as parseRange reads them.
+function mostSpecific(overrides, ranges, major) {
   if (major < 11) return mostSpecific10(overrides)
-  if (overrides.length <= 1) return overrides[0]
-  for (const candidate of overrides) {
-    const others = new Set(overrides.filter((other) => other !== candidate).map((other) => narrower(other, candidate)))
-    if (others.has(true)) continue
-    if (!others.has(undefined)) return candidate
-    if (new Set(overrides.map(({ spec }) => spec)).size > 1) {
-      throw new DeptreeError(`which of the overrides ${overrides.map(({ selector }) => quote(selector)).join(', ')} pnpm ${major} takes turns on how their ranges nest, which is not followed here`, where)
-    }
-    return candidate
-  }
-  return undefined
+  const covers = (broad, narrow) => ['parent', 'target'].every((side) => rangeCovers(ranges.get(broad)[side], ranges.get(narrow)[side]))
+  return overrides.find((candidate) => !overrides.some((other) => other !== candidate && covers(candidate, other) && !covers(other, candidate)))
 }
 
 const isPeerRange = (spec) => validRange(spec) !== null || spec.includes('workspace:') || spec.includes('catalog:')
@@ -71,13 +52,14 @@ export function createHook({ overrides, extensions = [], ignored, major = 10 }) 
   const generic = byName(overrides.filter(({ parent, converge }) => parent === undefined && !converge))
   const converging = new Map(overrides.filter(({ converge }) => converge).map(({ target, spec }) => [target.name, spec]))
   const isIgnored = createMatcher(ignored)
+  const ranges = new Map(major < 11 ? [] : overrides.map((override) => [override, { parent: parseRange(override.parent?.range), target: parseRange(override.target.range) }]))
   return (manifest, where, { dir } = {}) => {
     checkFields(manifest, where)
     const copy = structuredClone(checkNesting(manifest, where))
     extend(copy, extensionsOf(extensions, copy, where))
     if (overrides.length > 0) {
       const scoped = byName(withParent.filter(({ parent }) => parent.name === copy.name && (!parent.range || inRange(copy.version, parent.range, where, 'an override'))))
-      const pick = (list, spec) => mostSpecific((list ?? []).filter(({ target }) => meets(target.range, spec)), where, major)
+      const pick = (list, spec) => mostSpecific((list ?? []).filter(({ target }) => meets(target.range, spec)), ranges, major)
       const override = (deps, peers) => {
         const given = peers ?? deps
         for (const [name, spec] of Object.entries(given)) {
