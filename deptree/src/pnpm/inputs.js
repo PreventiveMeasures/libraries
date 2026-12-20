@@ -63,8 +63,9 @@ function named(file, error) {
   return error instanceof LockfileError || error instanceof YamlError ? new DeptreeError(error.message, file, { cause: error }) : error
 }
 
+// lockfile 1.5.0's parsePnpmLockfile returns or throws; from #535 on it returns a Promise.
 export async function readLockfile(text) {
-  const read = await parsePnpmLockfile(text).catch((error) => {
+  const read = await Promise.try(parsePnpmLockfile, text).catch((error) => {
     throw named('pnpm-lock.yaml', error)
   })
   if (read.lockfile === undefined) throw new DeptreeError('it holds the env document pnpm 11 writes alone, not the project\'s lockfile, which a frozen install cannot do without', 'pnpm-lock.yaml')
