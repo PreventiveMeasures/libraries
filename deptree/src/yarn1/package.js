@@ -5,6 +5,7 @@
 import { fromBase64 } from '@exodus/bytes/base64.js'
 import { toHex } from '@exodus/bytes/hex.js'
 import { getPublishTimes } from '@preventive/upstream/npm.js'
+import { clean } from '@preventive/upstream/semver.js'
 import { normalize } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { sha1Hex } from '../hash.js'
@@ -15,6 +16,10 @@ import { fixLists } from './manifest.js'
 import { kindOf, splitPattern } from './resolve.js'
 
 const UMASK = 0o022
+
+// As yarn's normalizeManifest reads a package.json's version, loose as yarn's
+// semver is: redlock@5.0.0-beta.2's says `v5.0.0-beta.2`.
+const versionOf = ({ version }) => (typeof version === 'string' && clean(version, { loose: true })) || version
 
 // Paths as tar-fs with `strip: 1` writes them: `.`, `..` and `//` folded.
 function entriesOf(entries, where) {
@@ -104,8 +109,8 @@ export async function fetchYarnPackage({ name, version, integrity, sha1: pinned 
     throw new DeptreeError('package.json is not UTF-8', where)
   }
   const manifest = readManifest(text, `${where}: package.json`)
-  if (manifest.name !== name || manifest.version !== version) throw new DeptreeError(`package.json is for ${quote(`${manifest.name}@${manifest.version}`)}`, where)
-  return { ...withBins({ files, dirs }, fixLists(manifest), where), sha1, integrity: fetched.integrity, about: fetched.about }
+  if (manifest.name !== name || versionOf(manifest) !== version) throw new DeptreeError(`package.json is for ${quote(`${manifest.name}@${manifest.version}`)}`, where)
+  return { ...withBins({ files, dirs }, fixLists({ ...manifest, version }), where), sha1, integrity: fetched.integrity, about: fetched.about }
 }
 
 // Read from the project as yarn reads it at every install, modes as they are; its package.json is held to
@@ -135,8 +140,8 @@ export function readYarnDirectory(project, { name, version, entry, dir }, where)
   if (file === undefined) throw new DeptreeError(`${quote(dir)} has no package.json, where yarn makes one up`, where)
   const manifest = readManifest(decodeUtf8(file.data, 'package.json is not UTF-8', where), `${where}: package.json`)
   const why = 'which yarn reads anew, installing what it says'
-  if (manifest.name !== name || manifest.version !== version) throw new DeptreeError(`package.json is for ${quote(`${manifest.name}@${manifest.version}`)}, not the lockfile's ${quote(`${name}@${version}`)}, ${why}`, where)
-  const fixed = fixLists(manifest)
+  if (manifest.name !== name || versionOf(manifest) !== version) throw new DeptreeError(`package.json is for ${quote(`${manifest.name}@${manifest.version}`)}, not the lockfile's ${quote(`${name}@${version}`)}, ${why}`, where)
+  const fixed = fixLists({ ...manifest, version })
   for (const kind of ['dependencies', 'optionalDependencies']) {
     const listed = Object.entries(fixed[kind] ?? {}).map(([dep, range]) => `${dep}@${range}`).sort()
     const locked = Object.values(entry[kind] ?? {}).sort()
