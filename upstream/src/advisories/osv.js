@@ -9,6 +9,7 @@ import { compareVersions as compareGemVersions, readRange as readGemRange } from
 import { isExactVersion } from '../semver.js'
 import { absorbInto, advisoryUrl, coveredBy, detailsOf, inRange, isCve, isId, isText, metrics, order, worst } from './common.js'
 import { cvssScore, ratingOf } from './cvss.js'
+import { withStatedVector } from './dos-only.js'
 import { bySemver } from './github.js'
 import { outsideGithubRanges, rangeOf } from './osv-ranges.js'
 import { boundGemRange, boundPypiRange } from './patched.js'
@@ -241,7 +242,7 @@ export function toAdvisory(ecosystem, name, versions, record, details) {
   const entries = entriesOf(record, ecosystem, name)
   const informational = entries[0]?.database_specific?.informational
   const categories = categoriesOf(record, entries)
-  return {
+  return withStatedVector({
     name,
     source: 'osv',
     id: record.id,
@@ -256,7 +257,7 @@ export function toAdvisory(ecosystem, name, versions, record, details) {
     ...(INFORMATIONAL.has(informational) && { informational }),
     ...(categories.length > 0 && { categories }),
     versions,
-  }
+  }, record.details)
 }
 
 // A record without a severity of its own, as RustSec's with no CVSS vector, takes the worst the GHSAs it is
@@ -305,10 +306,10 @@ export async function osvRows({ osv }, asked, { details, cache, githubAliases = 
     for (const [name, versions] of hits.get(record.id)) {
       const rest = [...versions].filter((version) => !above.some((other) => hits.get(other.id).get(name)?.has(version)))
       if (rest.length > 0) rows.push(withGhsaSeverity(toAdvisory(osv, name, rest, { ...record, aliases }, details), group))
-      else if (versions.size > 0) absorbed.push({ id: record.id, name, versions: [...versions], ...scoresOf(record) })
+      else if (versions.size > 0) absorbed.push(withStatedVector({ id: record.id, name, versions: [...versions], ...scoresOf(record) }, record.details))
     }
   }
-  // Records whose versions all went to records above them give those rows their severity, CWE ids and CVSS: only
-  // theirs report the same versions and name them, every row naming its group.
+  // Records whose versions all went to records above them give those rows their severity, CWE ids and CVSS, or the
+  // vector their text states: only theirs report the same versions and name them, every row naming its group.
   return absorbInto(rows, absorbed).sort((a, b) => order(a.name, b.name) || order(a.id, b.id))
 }

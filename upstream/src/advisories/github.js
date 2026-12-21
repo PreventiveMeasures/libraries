@@ -7,6 +7,7 @@ import { HttpError, recover } from '../http.js'
 import { pool } from '../pool.js'
 import { compareVersions, readRange } from '../rubygems/version.js'
 import { absorbInto, advisoryUrl, covered, coveredBy, detailsOf, isText, mayBeInRange, metrics, npmRange, order } from './common.js'
+import { withStatedVector } from './dos-only.js'
 import { boundGemRange, boundSemverRange } from './patched.js'
 import { podRepos, soldeerRepos } from './repos.js'
 
@@ -92,7 +93,7 @@ const andLater = (range) => {
 const patchedFrom = (patched) => patched?.split(',').map((part) => part.trim().replace(AND_LATER, '$1')).join(', ')
 
 function fromRepository(repo, name, advisory, range, versions, details) {
-  return {
+  return withStatedVector({
     name,
     source: 'repository',
     id: advisory.ghsa,
@@ -104,7 +105,7 @@ function fromRepository(repo, name, advisory, range, versions, details) {
     ...metrics({ severity: advisory.severity, score: advisory.cvss, vector: advisory.cvssVector, cwe: advisory.cwe }),
     range,
     versions,
-  }
+  }, advisory.description)
 }
 
 export async function repositoryAdvisories(github, asked, { repoOf, takes = () => true, versionsIn = bySemver(), bound = boundSemverRange, details, cache }) {
@@ -140,7 +141,8 @@ export async function withRepositories(rows, asked, { github, repoAdvisories, kn
   const takes = (name, pkg) => pkg.ecosystem === ecosystem && typeof pkg.name === 'string' && nameKey(pkg.name) === nameKey(name)
   const added = await repositoryAdvisories(github, asked, { repoOf, takes, versionsIn, bound, details, cache })
   const fresh = added.map((row) => ({ ...row, versions: row.versions.filter((version) => !reported.has(`${row.name} ${row.id} ${version}`)) }))
-  // Ones whose versions all went to rows reporting their GHSA give those rows their severity, CWE ids and CVSS.
+  // Ones whose versions all went to rows reporting their GHSA give those rows their severity, CWE ids and CVSS, or
+  // the vector their text states.
   return [...absorbInto(rows, added.filter((row, j) => fresh[j].versions.length === 0)), ...fresh]
 }
 

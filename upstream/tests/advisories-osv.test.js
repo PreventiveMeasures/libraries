@@ -335,6 +335,20 @@ describe('cargo', () => {
     ])
     assert.ok(found.every((row) => !Object.hasOwn(row, 'categories') && (row.dosOnly !== undefined || !Object.hasOwn(row, 'dosOnly'))))
   })
+
+  it('tells a record by the vector the text of one it absorbs states, where neither has one of its own', async () => {
+    stubOsv({ 'smallvec@1.6.0': ['RUSTSEC-2026-0004', 'GHSA-ffff-ffff-ffff'] }, {
+      'RUSTSEC-2026-0004': rustsec('RUSTSEC-2026-0004', { summary: 'Denial of service in smallvec', aliases: ['GHSA-ffff-ffff-ffff'], severity: undefined }),
+      'GHSA-ffff-ffff-ffff': ghsa('GHSA-ffff-ffff-ffff', {
+        aliases: ['RUSTSEC-2026-0004'], database_specific: { severity: 'HIGH' }, severity: [], affected: [{ package: { name: 'smallvec', ecosystem: 'crates.io' } }],
+        details: '**CVSS**: 7.5. CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H',
+      }),
+    })
+    const found = await cargo([{ name: 'smallvec', version: '1.6.0' }])
+    assert.deepEqual(found.map(({ id, dosOnly, ...rest }) => [id, dosOnly, ['cvss', 'cvssVector', 'statedVector'].filter((key) => Object.hasOwn(rest, key))]), [
+      ['RUSTSEC-2026-0004', true, []],
+    ])
+  })
 })
 
 describe("OSV's ranges", () => {

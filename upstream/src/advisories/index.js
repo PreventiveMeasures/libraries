@@ -56,7 +56,7 @@ function joinRows(rows, asked) {
   }
   if (joined.related.length === 0) delete joined.related
   if (rest.some((row) => row.informational !== head.informational)) delete joined.informational
-  for (const key of ['title', 'details']) {
+  for (const key of ['title', 'details', 'statedVector']) {
     const from = joined[key] === undefined && rest.find((row) => row[key] !== undefined)
     if (from) joined[key] = from[key]
   }
@@ -78,11 +78,11 @@ const withInfo = (row) => (row.informational === 'unmaintained' && row.severity 
 
 // A row as answered, without what absorbing weighed: malware, or else whether it is a denial of service alone,
 // where that is told.
-function answered(ecosystem, { categories, ...row }) {
+function answered(ecosystem, { categories, statedVector, ...row }) {
   const answer = { ecosystem, ...withInfo(row) }
   delete answer[CVSS_TAKEN]
   if (isMalware(answer)) return { ...answer, malware: true }
-  const told = dosOnly({ ...answer, categories })
+  const told = dosOnly({ ...answer, categories, statedVector })
   return told === undefined ? answer : { ...answer, dosOnly: told }
 }
 
