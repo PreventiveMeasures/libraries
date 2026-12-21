@@ -105,13 +105,14 @@ export interface Advisory {
   title?: string;
   /** With `details`: its full text, in Markdown */
   details?: string;
-  /** `critical`, `high`, `moderate`, `low` or `info` */
+  /** `critical`, `high`, `moderate`, `low` or `info`; `info` for an `informational` one no source gives a severity */
   severity?: string;
   cvss?: number;
   cvssVector?: string;
   cwe: string[];
   /**
-   * The affected range as its source writes it, where it has one; OSV's as GitHub writes one (`>= 1.0.0, < 1.2.6`)
+   * The affected range as its source writes it, where it has one; OSV's as GitHub writes one (`>= 1.0.0, < 1.2.6`),
+   * from the first version (RustSec's `0.0.0-0`) as `< 1.2.6`, or `>= 0` for every version
    *
    * A repository's range with no end of its own ends below each version it names as patched, a range per release
    * line: `>=9.5.0` patched in `15.5.13, 16.1.7` is `>=9.5.0, < 15.5.13` and `>= 16.0.0-0, < 16.1.7`.

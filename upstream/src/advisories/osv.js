@@ -229,6 +229,10 @@ const ORDERS = {
 // A bound as OSV writes one, nothing in it to garble a range.
 const isBound = (text) => typeof text === 'string' && /^[^\s,|]{1,256}$/u.test(text)
 
+// The first version is GitHub's `0`, and in a SEMVER range RustSec's
+// `0.0.0-0`, semver's lowest.
+const lowest = (type, introduced) => (type === 'SEMVER' && introduced === '0.0.0-0' ? '0' : introduced)
+
 // A SEMVER or ECOSYSTEM range's intervals, event by event: from the first
 // `introduced` to the next `fixed` (out) or `last_affected` (in), else on.
 // A GIT range is of commits, not versions.
@@ -238,7 +242,7 @@ function intervalsIn(range) {
   let from
   for (const event of range.events) {
     if (from === undefined) {
-      if (isBound(event?.introduced)) from = event.introduced
+      if (isBound(event?.introduced)) from = lowest(range.type, event.introduced)
       continue
     }
     const end = isBound(event?.fixed) ? ['<', event.fixed] : (isBound(event?.last_affected) ? ['<=', event.last_affected] : undefined)
