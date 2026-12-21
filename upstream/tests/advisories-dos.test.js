@@ -113,6 +113,29 @@ describe('dosOnly', () => {
     assert.equal(dosOnly({ ecosystem: 'pypi', ...placeholder }), true)
   })
 
+  it('is undefined where its text names an impact on data or prototype pollution, and does not deny it', () => {
+    const told = { cvssVector: AVAILABILITY, cwe: ['CWE-400'], title: 'Denial of Service in http-proxy-agent' }
+    assert.equal(dosOnly(told), true)
+    for (const details of [
+      'Versions of `http-proxy-agent` before 2.1.0 are vulnerable to denial of service and uninitialized memory leak when unsanitized options are passed to `Buffer`.',
+      'This issue causes a remote Denial of Service, and can lead to Information Disclosure through uncaught exceptions.',
+      'An attacker who can influence the cookie name (e.g., via prototype pollution of `xsrfCookieName`) can freeze the tab.',
+    ]) {
+      assert.equal(dosOnly({ ...told, details }), undefined, details)
+    }
+    for (const details of [
+      'No code execution, no data exposure.',
+      'There is no confidentiality or integrity impact, and no prototype pollution.',
+      'The real impact is resource burn rather than data exposure.',
+      // A memory leak of the kind that exhausts it.
+      'Calling `fetch(url)` without consuming the body will lead to a memory leak.\n\n```js\nleak(Object.prototype) // pollution?\n```',
+    ]) {
+      assert.equal(dosOnly({ ...told, details }), true, details)
+    }
+    // Never false by its text alone.
+    assert.equal(dosOnly({ cwe: ['CWE-400'], details: 'Prototype pollution.' }), undefined)
+  })
+
   it("takes RustSec's `denial-of-service` alone for one, and any other category for another impact", () => {
     assert.equal(dosOnly({ categories: ['denial-of-service'] }), true)
     assert.equal(dosOnly({ categories: ['denial-of-service'], title: 'Advisory RUSTSEC-2021-0001' }), true)
@@ -136,13 +159,27 @@ describe('advisories', () => {
       ],
     }))
     const found = await advisories([{ ecosystem: 'npm', name: 'pkg', versions: ['1.0.0'] }])
-    assert.deepEqual(found.map(({ id, dos }) => [id, dos]), [
+    assert.deepEqual(found.map(({ id, dosOnly: told }) => [id, told]), [
       ['GHSA-aaaa-aaaa-aaaa', true],
       ['GHSA-bbbb-bbbb-bbbb', true],
       ['GHSA-cccc-cccc-cccc', undefined],
       ['GHSA-dddd-dddd-dddd', false],
     ])
-    assert.ok(!Object.hasOwn(found[2], 'dos'))
+    assert.ok(!Object.hasOwn(found[2], 'dosOnly'))
+  })
+
+  it('with details, leaves unstamped what its text puts in doubt', async () => {
+    const VULN = 'https://api.osv.dev/v1/vulns/'
+    const text = 'Versions of `http-proxy-agent` before 2.1.0 are vulnerable to denial of service and uninitialized memory leak when unsanitized options are passed to `Buffer`.'
+    globalThis.fetch = (url) => (String(url).startsWith(VULN)
+      ? Promise.resolve(Response.json({ id: 'GHSA-8w57-jfpm-945m', summary: 'Denial of Service in http-proxy-agent', details: text }))
+      : Promise.resolve(Response.json({ 'http-proxy-agent': [{ id: 1, url: 'https://github.com/advisories/GHSA-8w57-jfpm-945m', title: 'Denial of Service in http-proxy-agent', severity: 'high',
+        vulnerable_versions: '<2.1.0', cwe: ['CWE-400'], cvss: { score: 0, vectorString: null } }] })))
+    const asked = [{ ecosystem: 'npm', name: 'http-proxy-agent', versions: ['2.0.0'] }]
+    assert.equal((await advisories(asked))[0].dosOnly, true)
+    const [found] = await advisories(asked, { details: true })
+    assert.equal(found.details, text)
+    assert.ok(!Object.hasOwn(found, 'dosOnly'))
   })
 
   it("reads RustSec's categories for it and keeps them no further, and stamps neither malware nor RustSec's notices", async () => {
@@ -160,12 +197,12 @@ describe('advisories', () => {
       return Promise.resolve(Response.json(records[String(url).slice(VULN.length)]))
     }
     const found = await advisories([{ ecosystem: 'cargo', name: 'crate', versions: ['1.0.0'] }])
-    assert.deepEqual(found.map(({ id, dos, malware, informational }) => [id, dos, malware, informational]).toSorted(), [
+    assert.deepEqual(found.map(({ id, dosOnly: told, malware, informational }) => [id, told, malware, informational]).toSorted(), [
       ['MAL-2026-0001', undefined, true, undefined],
       ['RUSTSEC-2026-0001', true, undefined, undefined],
       ['RUSTSEC-2026-0002', undefined, undefined, 'unsound'],
       ['RUSTSEC-2026-0003', false, undefined, undefined],
     ])
-    assert.ok(found.every((row) => !Object.hasOwn(row, 'categories') && (row.dos !== undefined || !Object.hasOwn(row, 'dos'))))
+    assert.ok(found.every((row) => !Object.hasOwn(row, 'categories') && (row.dosOnly !== undefined || !Object.hasOwn(row, 'dosOnly'))))
   })
 })

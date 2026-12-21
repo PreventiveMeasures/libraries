@@ -154,15 +154,16 @@ export interface Advisory {
   malware?: true;
   /**
    * Whether its only impact is a denial of service, by `dosOnly()`: `false` where it is told to have another, none
-   * where neither is told, nor on malware and RustSec's informational advisories
+   * where neither is told, nor on malware and RustSec's informational advisories. With `details`, its text can put it
+   * in doubt too.
    */
-  dos?: boolean;
+  dosOnly?: boolean;
   /** The asked versions it affects, never none */
   versions: string[];
 }
 
 /**
- * Whether an advisory's only impact is a denial of service, as `advisories()` tells it in `dos`, for one it didn't
+ * Whether an advisory's only impact is a denial of service, as `advisories()` tells it in `dosOnly`, for one it didn't
  * return (a Dependabot alert's, say)
  *
  * Of three signals, a CVSS vector of availability alone (3.x, or 4.0's `VA`/`SA`), a CWE of a denial of service
@@ -176,7 +177,8 @@ export interface Advisory {
  *   meeting any of them (React Server Components' CWE-502 denials of service), a memory fault that may be more in
  *   native code (an over-read, a NULL dereference, a segfault), a contract or chain, a Solidity package, or an npm
  *   advisory of CWE-400 alone titled by its name ("Uncontrolled Resource Consumption in ..."), as GitHub filed some
- *   prototype pollution
+ *   prototype pollution; or, given its text, where a sentence of it names an impact on data or prototype pollution
+ *   and doesn't deny it
  *
  * A title says it is a denial of service by naming one (DoS, ReDoS, an infinite loop, a decompression bomb) or how
  * (exhaustion, quadratic or exponential cost, unbounded growth, CPU, the event loop, a deadlock).
@@ -188,6 +190,8 @@ export function dosOnly(advisory: {
   cvssVector?: string | undefined;
   cwe?: readonly string[] | undefined;
   title?: string | undefined;
+  /** As `Advisory.details`, which can only put it in doubt */
+  details?: string | undefined;
   /** RustSec's categories, where it is RustSec's advisory */
   categories?: readonly string[] | undefined;
 }): boolean | undefined;

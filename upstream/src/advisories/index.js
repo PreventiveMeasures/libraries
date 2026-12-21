@@ -81,8 +81,8 @@ function answered(ecosystem, { categories, ...row }) {
   const answer = { ecosystem, ...withInfo(row) }
   delete answer[CVSS_TAKEN]
   if (isMalware(answer)) return { ...answer, malware: true }
-  const dos = answer.informational === undefined ? dosOnly({ ...answer, categories }) : undefined
-  return dos === undefined ? answer : { ...answer, dos }
+  const told = answer.informational === undefined ? dosOnly({ ...answer, categories }) : undefined
+  return told === undefined ? answer : { ...answer, dosOnly: told }
 }
 
 // Records of other ids that name one as an alias stay rows of their own.

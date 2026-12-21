@@ -160,6 +160,14 @@ const DOUBT = new RegExp([
   String.raw`\bcontracts?\b|\bsolidity\b|\berc-?\d{2,5}\b|\bgas\b|\bon[\s-]chain\b|\bconsensus\b|\breentran`,
 ].join('|'), 'iu')
 
+// A sentence of an advisory's text, where it has one, naming an impact on data, unless it denies it ("no data
+// exposure"): http-proxy-agent's "denial of service and uninitialized memory leak", Python-Markdown's "can lead to
+// Information Disclosure", or prototype pollution, even as only the way in. Its text is in doubt, never false.
+const TEXT_DOUBT = /uninitiali[sz]ed memory|memory (?:disclosure|exposure)|(?:information|data) (?:disclosure|exposure|leak)|\bpollut/iu
+const DENIED = /\b(?:no|not|nor|without|never|neither|cannot|can't|doesn't|does not|isn't|is not|unlike|rather than|different|distinct|separate|unrelated)\b/iu
+const sentences = (text) => text.replace(/```[\s\S]*?```/gu, ' ').split(/(?<=[.!?])\s+|\n+/u)
+const doubtedBy = (details) => sentences(details).some((sentence) => TEXT_DOUBT.test(sentence) && !DENIED.test(sentence))
+
 // A title saying it is a denial of service. Not "Uncontrolled Resource Consumption", CWE-400's name, which says no
 // more than that CWE does: prototype pollution filed under it bears it too (@firebase/util, rdf-graph-array). Nor is
 // that title, on an npm advisory of CWE-400 alone, anything to go by at all: GitHub scored prototype pollution so
@@ -172,16 +180,18 @@ const DOS_TITLE = /denial[\s-]+of[\s-]+service|\b(?:re)?dos\b|\bexhaust|out[\s-]
 // False where its vector, a RustSec category or its title names another impact, or where only a CWE does and nothing
 // says otherwise. True where RustSec files it under `denial-of-service` alone, or where two of a vector of
 // availability alone, a CWE of a denial of service and a title saying so agree, as npm's registry has no CVSS 4.0
-// vector to agree with; but not for what is in doubt, nor in Solidity (soldeer), nor for an npm advisory known by
-// CWE-400 and its name alone. Else undefined: where a CWE of another impact meets any of the three (as CWE-502 does
-// on React Server Components' denials of service), or one of them stands alone. A title alone never makes it one.
-export function dosOnly({ ecosystem, cvssVector, cwe = [], title = '', categories = [] }) {
+// vector to agree with; but not for what is in doubt, by its text too where it has one, nor in Solidity (soldeer),
+// nor for an npm advisory known by CWE-400 and its name alone. Else undefined: where a CWE of another impact meets any
+// of the three (as CWE-502 does on React Server Components' denials of service), or one of them stands alone. A title
+// alone never makes it one.
+export function dosOnly({ ecosystem, cvssVector, cwe = [], title = '', details = '', categories = [] }) {
   const impact = impactOf(cvssVector)
   if (impact === 'other' || categories.some((category) => category !== 'denial-of-service') || OTHER_IMPACT.test(title)) return false
   const told = [impact === 'availability', cwe.some((id) => DOS_CWES.has(id)), DOS_TITLE.test(title)].filter(Boolean).length
   if (cwe.some((id) => OTHER_CWES.has(id))) return told > 0 ? undefined : false
   if (ecosystem === 'soldeer' || cwe.some((id) => DOUBT_CWES.has(id)) || DOUBT.test(title)) return undefined
   if (ecosystem === 'npm' && CWE_400_NAME.test(title) && cwe.length === 1 && cwe[0] === 'CWE-400') return undefined
+  if (doubtedBy(details)) return undefined
   return categories.length > 0 || told >= 2 ? true : undefined
 }
 

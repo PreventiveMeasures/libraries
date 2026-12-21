@@ -23,7 +23,7 @@ export const RECORDS_AT_ONCE = 8
 const osvPage = (id) => `https://osv.dev/vulnerability/${id}`
 const INFORMATIONAL = new Set(['unmaintained', 'unsound', 'notice'])
 // RustSec's categories of a record (`denial-of-service`, `memory-corruption`, ...), which index.js reads for
-// `dos` and keeps no further.
+// `dosOnly` and keeps no further.
 const categoriesOf = (record, entries) => (record.id.startsWith('RUSTSEC-')
   ? [...new Set(entries.flatMap((entry) => entry.database_specific?.categories).filter((category) => typeof category === 'string'))]
   : [])
