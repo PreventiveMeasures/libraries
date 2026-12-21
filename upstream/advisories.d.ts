@@ -62,7 +62,11 @@ export interface AdvisoryOptions {
   repoAdvisories?: boolean;
   /** Default: `setCacheDir()`'s cache. A store takes its place; `false` still reads it, but writes nothing. */
   cache?: CacheStore | false;
-  /** Also return each advisory's full text, as `details` */
+  /**
+   * Also return each advisory's full text, as `details`; and for npm, from OSV's record of each GHSA, which this reads
+   * anyway, its other ids (`aliases`, `related`), and, where the registry gives no `cvssVector`, the record's and its
+   * score
+   */
   details?: boolean;
   /**
    * Also ask OSV about npm packages: malware and taken-down releases, which npm's registry has no advisories of
@@ -71,8 +75,8 @@ export interface AdvisoryOptions {
    */
   osv?: boolean;
   /**
-   * Read GitHub's own record of each GHSA OSV reports, to tell apart the advisories OSV joins as aliases (default:
-   * true)
+   * Read GitHub's own record of each GHSA OSV reports, or whose record `details` reads, to tell apart the advisories
+   * OSV joins as aliases (default: true)
    *
    * With `false`, raw.githubusercontent.com is asked nothing, no row has `related`, and GHSAs OSV joins are one row.
    */
@@ -95,7 +99,10 @@ export interface Advisory {
   id: string;
   ghsa?: string;
   url?: string;
-  /** Its other ids */
+  /**
+   * Its other ids. npm's registry gives none: with `details` or `osv`, an npm row takes those of OSV's record of its
+   * GHSA, as `githubAliases` tells them apart.
+   */
   aliases: string[];
   /**
    * Ids of other advisories OSV joins with this GHSA that GitHub's record tells apart, each an advisory of its own,
@@ -113,12 +120,16 @@ export interface Advisory {
   severity?: string;
   /**
    * Its CVSS vector's score: its source's, or, for an OSV record with that one vector alone, as the vector's
-   * specification computes it, CVSS 4.0's from every metric the vector gives. Of several sources, the highest scored,
-   * with its vector; else one of a record of its advisory whose versions it reports, where it has neither or the
-   * same one of the two.
+   * specification computes it, CVSS 4.0's from every metric the vector gives; an npm row's too where it takes that
+   * record's vector (see `cvssVector`). Of several sources, the highest scored, with its vector; else one of a record
+   * of its advisory whose versions it reports, where it has neither or the same one of the two.
    */
   cvss?: number;
-  /** Its CVSS vector, 3.x before 4.0 where a source gives both; `cvss`, where both are given, is its score */
+  /**
+   * Its CVSS vector, 3.x before 4.0 where a source gives both; `cvss`, where both are given, is its score. npm's
+   * registry gives none of an advisory scored in CVSS 4.0 alone: with `details` or `osv`, an npm row takes that of
+   * OSV's record of its GHSA, and the score OSV gives it.
+   */
   cvssVector?: string;
   /** Of every source, and of each record of its advisory whose versions it reports */
   cwe: string[];
