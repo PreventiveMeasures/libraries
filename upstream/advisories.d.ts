@@ -152,9 +152,40 @@ export interface Advisory {
   informational?: string;
   /** Malware, not a vulnerability */
   malware?: true;
+  /**
+   * Whether its only impact is a denial of service, by `dosOnly()`: `false` where it is told to have another, none
+   * where neither is told, nor on malware and RustSec's informational advisories
+   */
+  dos?: boolean;
   /** The asked versions it affects, never none */
   versions: string[];
 }
+
+/**
+ * Whether an advisory's only impact is a denial of service, as `advisories()` tells it in `dos`, for one it didn't
+ * return (a Dependabot alert's, say)
+ *
+ * Of three signals, a CVSS vector of availability alone (3.x, or 4.0's `VA`/`SA`), a CWE of a denial of service
+ * (resource exhaustion, uncontrolled recursion, an uncaught exception) and a title saying so:
+ *
+ * - `true` where two of them agree, or RustSec files it under `denial-of-service` alone
+ * - `false` where its vector, a RustSec category or its title names another impact (a title naming prototype
+ *   pollution, an escape, stolen funds outweighs an availability-only vector, as GitHub often scores one), or where
+ *   a CWE of another impact (XSS, injection, deserialization, memory corruption) meets none of the three
+ * - `undefined` where it isn't told: one signal alone (a title alone never makes it one), a CWE of another impact
+ *   meeting any of them (React Server Components' CWE-502 denials of service), a memory fault that may be more in
+ *   native code (an over-read, a NULL dereference, a segfault), a contract or chain, or a Solidity package
+ */
+export function dosOnly(advisory: {
+  /** Where `soldeer`, never `true` */
+  ecosystem?: Ecosystem | undefined;
+  /** As `Advisory.cvssVector`, CVSS 3.x or 4.0 */
+  cvssVector?: string | undefined;
+  cwe?: readonly string[] | undefined;
+  title?: string | undefined;
+  /** RustSec's categories, where it is RustSec's advisory */
+  categories?: readonly string[] | undefined;
+}): boolean | undefined;
 
 /**
  * The advisories on the asked versions, sorted by ecosystem and name

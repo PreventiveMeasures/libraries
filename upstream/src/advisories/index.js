@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 
 import { assertArgs, assertBoolean, assertOneOf, assertRepo, assertVersions, isIterable, optional, sameName } from '../args.js'
 import { assertCache } from '../cache.js'
-import { CVSS_TAKEN, isMalware, order, worst } from './common.js'
+import { CVSS_TAKEN, dosOnly, isMalware, order, worst } from './common.js'
 import { GITHUB } from './actions.js'
 import { COCOAPODS, SOLDEER, assertClient, withRepositories } from './github.js'
 import { NPM } from './npm.js'
@@ -75,11 +75,14 @@ function joinRows(rows, asked) {
 // no source gives stays unknown, an `unsound` or `notice` one's too.
 const withInfo = (row) => (row.informational === 'unmaintained' && row.severity === undefined ? { ...row, severity: 'info' } : row)
 
-// A row as answered, without what absorbing weighed.
-function answered(ecosystem, row) {
-  const answer = { ecosystem, ...withInfo(row), ...(isMalware(row) && { malware: true }) }
+// A row as answered, without what absorbing weighed: malware, or else whether a vulnerability is a denial of
+// service alone, where that is told; RustSec's notices, no vulnerabilities, are neither.
+function answered(ecosystem, { categories, ...row }) {
+  const answer = { ecosystem, ...withInfo(row) }
   delete answer[CVSS_TAKEN]
-  return answer
+  if (isMalware(answer)) return { ...answer, malware: true }
+  const dos = answer.informational === undefined ? dosOnly({ ...answer, categories }) : undefined
+  return dos === undefined ? answer : { ...answer, dos }
 }
 
 // Records of other ids that name one as an alias stay rows of their own.
