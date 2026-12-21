@@ -480,6 +480,45 @@ describe('npm, with osv', () => {
     assert.deepEqual(calls.filter((url) => url.startsWith(VULN)).toSorted(), [`${VULN}GHSA-35jh-r3h4-6jhm`, `${VULN}GHSA-xvch-5gv4-984h`], 'each record read once')
   })
 
+  // The registry's row of an advisory scored in CVSS 4.0 alone, as axios's
+  // GHSA-c29m-xwm3-cm6r: a score of 0 and no vector. OSV's record gives the
+  // vector, which scores 8.2.
+  const V3 = 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H'
+  const V4 = 'CVSS:4.0/AV:N/AC:L/AT:P/PR:N/UI:N/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N'
+  const scored = (id, title, vector) => ({ ...record(id, 'axios', title), severity: [{ type: 'CVSS_V4', score: vector }] })
+  const axios = () => [
+    row({ id: 1, url: 'https://github.com/advisories/GHSA-c29m-xwm3-cm6r', title: 'Axios: ReDoS in fromDataURI', severity: 'high', vulnerable_versions: '<1.16.0', cwe: ['CWE-1333'], cvss: { score: 0, vectorString: null } }),
+    row({ id: 2, url: 'https://github.com/advisories/GHSA-4hjh-wcwx-xvwj', title: 'Axios is vulnerable to DoS attack', severity: 'high', vulnerable_versions: '<1.12.0', cwe: ['CWE-770'], cvss: { score: 7.5, vectorString: V3 } }),
+  ]
+  const axiosRecords = {
+    'GHSA-c29m-xwm3-cm6r': scored('GHSA-c29m-xwm3-cm6r', 'Axios: ReDoS in fromDataURI', V4),
+    // Its own vector stands, whatever OSV's record says.
+    'GHSA-4hjh-wcwx-xvwj': scored('GHSA-4hjh-wcwx-xvwj', 'Axios is vulnerable to DoS attack', V4.replace('VC:N', 'VC:H')),
+  }
+  const vectors = (found) => found.map(({ source, id, cvss, cvssVector }) => ({ source, id, cvss, cvssVector }))
+
+  it('with details, gives a registry row without a vector that of OSV\'s record it reads, scored, and leaves one with a vector its own', async () => {
+    const calls = stubBoth({ axios: axios() }, {}, axiosRecords)
+    const asked = [{ ecosystem: 'npm', name: 'axios', versions: ['1.11.0'] }]
+    assert.deepEqual(vectors(await advisories(asked, { details: true })), [
+      { source: 'registry', id: 'GHSA-c29m-xwm3-cm6r', cvss: 8.2, cvssVector: V4 },
+      { source: 'registry', id: 'GHSA-4hjh-wcwx-xvwj', cvss: 7.5, cvssVector: V3 },
+    ])
+    assert.equal(calls.filter((url) => url.startsWith(VULN)).length, 2)
+    // Unasked, OSV is asked nothing, and the registry's row stays as it is.
+    stubBoth({ axios: axios() }, {}, {})
+    assert.deepEqual(vectors(await advisories(asked)).map(({ cvssVector }) => cvssVector), [undefined, V3])
+  })
+
+  it('with osv, gives a registry row without a vector that of OSV\'s record of the same advisory, scored', async () => {
+    stubBoth({ axios: axios() }, { 'axios@1.11.0': ['GHSA-c29m-xwm3-cm6r', 'GHSA-4hjh-wcwx-xvwj'] }, axiosRecords)
+    const found = await advisories([{ ecosystem: 'npm', name: 'axios', versions: ['1.11.0'] }], { osv: true })
+    assert.deepEqual(vectors(found), [
+      { source: 'registry', id: 'GHSA-c29m-xwm3-cm6r', cvss: 8.2, cvssVector: V4 },
+      { source: 'registry', id: 'GHSA-4hjh-wcwx-xvwj', cvss: 7.5, cvssVector: V3 },
+    ])
+  })
+
   it('tells OSV of no package whose name the registry serves no one, a private one or another registry\'s; a version it took down, of a name it serves, it does', async () => {
     const queries = []
     const calls = stubBoth({}, { 'flatmap-stream@0.1.1': ['MAL-2025-20690'] }, {

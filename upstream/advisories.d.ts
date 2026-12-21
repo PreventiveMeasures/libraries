@@ -62,7 +62,10 @@ export interface AdvisoryOptions {
   repoAdvisories?: boolean;
   /** Default: `setCacheDir()`'s cache. A store takes its place; `false` still reads it, but writes nothing. */
   cache?: CacheStore | false;
-  /** Also return each advisory's full text, as `details` */
+  /**
+   * Also return each advisory's full text, as `details`; and for npm, where the registry gives no `cvssVector`, that of
+   * OSV's record, which this reads anyway, and its score
+   */
   details?: boolean;
   /**
    * Also ask OSV about npm packages: malware and taken-down releases, which npm's registry has no advisories of
@@ -118,7 +121,11 @@ export interface Advisory {
    * same one of the two.
    */
   cvss?: number;
-  /** Its CVSS vector, 3.x before 4.0 where a source gives both; `cvss`, where both are given, is its score */
+  /**
+   * Its CVSS vector, 3.x before 4.0 where a source gives both; `cvss`, where both are given, is its score. npm's
+   * registry gives none of an advisory scored in CVSS 4.0 alone: with `details` or `osv`, an npm row takes that of
+   * OSV's record of its GHSA, and the score OSV gives it.
+   */
   cvssVector?: string;
   /** Of every source, and of each record of its advisory whose versions it reports */
   cwe: string[];

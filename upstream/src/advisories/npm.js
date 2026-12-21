@@ -5,7 +5,7 @@ import { NPM_REGISTRY, answersHead, buildUrl, isNotFound, recover, request } fro
 import { chunks, pool } from '../pool.js'
 import { compareVersions } from '../semver.js'
 import { advisoryUrl, covered, detailsOf, isText, metrics, publicOnly } from './common.js'
-import { RECORDS_AT_ONCE, getVuln, osvRows } from './osv.js'
+import { RECORDS_AT_ONCE, getVuln, osvRows, scoresOf } from './osv.js'
 import { npmRepos } from './repos.js'
 
 const BULK_URL = buildUrl(NPM_REGISTRY, ['-', 'npm', 'v1', 'security', 'advisories', 'bulk'])
@@ -51,19 +51,30 @@ async function registryAdvisories(asked) {
   return advisories
 }
 
+// The registry gives no vector of an advisory scored in CVSS 4.0 alone (a
+// score of 0, `vectorString: null`): where OSV's record of it is read
+// anyway, a row the registry left without one takes the record's, with the
+// score OSV's row gives it.
+const scoredBy = (row, { cvss, cvssVector } = {}) => (row.cvssVector === undefined && cvssVector !== undefined ? { ...row, cvssVector, ...(cvss !== undefined && { cvss }) } : row)
+
 // The registry's rows carry no text: each GHSA's is OSV's record of it,
 // asked once, unless `osv` already read it.
 async function withDetails(rows) {
   const asks = (row) => row.source === 'registry' && row.details === undefined
   const ghsas = [...new Set(rows.filter((row) => asks(row) && row.ghsa && row.versions.length > 0).map((row) => row.ghsa))]
   const records = await pool(ghsas, RECORDS_AT_ONCE, (ghsa) => getVuln(ghsa).catch(recover(isNotFound, undefined)))
-  const text = new Map(ghsas.map((ghsa, i) => [ghsa, records[i]?.details]))
-  return rows.map((row) => (asks(row) ? { ...row, ...detailsOf(text.get(row.ghsa), row.ghsa) } : row))
+  const read = new Map(ghsas.map((ghsa, i) => [ghsa, records[i]]))
+  return rows.map((row) => {
+    if (!asks(row)) return row
+    const record = read.get(row.ghsa)
+    return scoredBy({ ...row, ...detailsOf(record?.details, row.ghsa) }, record && scoresOf(record))
+  })
 }
 
 // With `osv`, OSV's records too, malware's among them. A version a registry
 // row reports under the same advisory is left to that row, which takes the
-// record's ids as aliases, and those it is related to (osv.js apart).
+// record's ids as aliases, and those it is related to (osv.js apart), and
+// its vector and score where the registry gave none.
 function withOsv(registry, osv) {
   const rows = registry.map((row) => ({ ...row }))
   const added = []
@@ -75,6 +86,7 @@ function withOsv(registry, osv) {
       const related = [...new Set([...row.related ?? [], ...record.related ?? []])].filter((id) => id !== row.id && !row.aliases.includes(id))
       if (related.length > 0) row.related = related
       if (record.id === row.id && record.details !== undefined) row.details = record.details
+      if (record.id === row.id) Object.assign(row, scoredBy(row, record))
     }
     const versions = record.versions.filter((version) => !same.some((row) => row.versions.includes(version)))
     if (versions.length > 0) added.push({ ...record, versions })

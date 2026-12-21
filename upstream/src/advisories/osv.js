@@ -220,7 +220,7 @@ const entriesOf = (record, ecosystem, name) => (Array.isArray(record.affected) ?
 // A record's severity, CVSS score and vector, and CWE ids. Its severity GitHub's word, else the rating of its CVSS 3.x
 // vector, else its 4.0 one: RustSec's only severity. Its score only where it has no other vector, which might score
 // otherwise.
-function scoresOf(record) {
+export function scoresOf(record) {
   const vectors = (Array.isArray(record.severity) ? record.severity : []).filter((entry) => /^CVSS_V\d$/u.test(entry?.type))
   const vector = (vectors.find((entry) => entry.type === 'CVSS_V3') ?? vectors.find((entry) => entry.type === 'CVSS_V4'))?.score
   const score = cvssScore(vector)
