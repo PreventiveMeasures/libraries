@@ -20,6 +20,7 @@ use Composer\DependencyResolver\SolverProblemsException;
 use Composer\Filter\PlatformRequirementFilter\PlatformRequirementFilterFactory;
 use Composer\IO\NullIO;
 use Composer\Json\JsonFile;
+use Composer\Json\JsonValidationException;
 use Composer\Package\AliasPackage;
 use Composer\Package\CompleteAliasPackage;
 use Composer\Package\Dumper\ArrayDumper;
@@ -107,6 +108,25 @@ function dumped(array $entry): string
     return JsonFile::encode($spec);
 }
 
+// JsonFile::validateJsonSchema of the lax schema, as Factory holds
+// composer.json to it, with one validator for every case: the validator
+// keeps the schema it loads, which Composer loads anew for each, and that
+// was most of the time of the cases of the schema.
+function validated(object $data): void
+{
+    static $validator = new JsonSchema\Validator();
+    $schemaFile = JsonFile::COMPOSER_SCHEMA_PATH;
+    if (false === strpos($schemaFile, '://')) {
+        $schemaFile = 'file://'.$schemaFile;
+    }
+    $data = json_decode((string) json_encode($data));
+    $validator->validate($data, (object) ['$ref' => $schemaFile, '$schema' => 'https://json-schema.org/draft-04/schema#']);
+    if (!$validator->isValid()) {
+        $errors = array_map(fn ($error) => ($error['property'] ? $error['property'].' : ' : '').$error['message'], $validator->getErrors());
+        throw new JsonValidationException('"composer.json" does not match the expected JSON schema', $errors);
+    }
+}
+
 $kinds = [
     'version' => fn () => Composer\Composer::VERSION,
     'php' => fn () => PHP_VERSION_ID,
@@ -161,7 +181,7 @@ $kinds = [
         (new ReflectionProperty(ArrayLoader::class, 'versionParser'))->setValue($loader, $parser);
         $extractAliases = new ReflectionMethod(RootPackageLoader::class, 'extractAliases');
         $data = json_decode($text, false, 512, JSON_THROW_ON_ERROR);
-        JsonFile::validateJsonSchema('composer.json', $data, JsonFile::LAX_SCHEMA);
+        validated($data);
         $config = json_decode($text, true);
         if (isset($config['name']) && ValidatingArrayLoader::hasPackageNamingError($config['name']) !== null) {
             throw new RuntimeException('name');

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import { after, describe, it } from 'node:test'
 import { compareTrees, formatPatch } from '../compare.js'
 import { CASES } from './cases.js'
-import { diffFlags, entriesOf, liveSkip, numstatOf, rawOf, readNumstat, readRaw, repository, withoutIndex } from './git.js'
+import { diffFlags, entriesOf, liveSkip, numstatOf, rawOf, readNumstat, readRaw, repositories, withoutIndex } from './git.js'
 import { treePair } from './random.js'
 
 // The recordings say what git said once, of pairs made to say one thing
@@ -25,22 +25,24 @@ const headers = (patch) => patch.split('\n').filter((line) => HEADER.test(line))
 const appliable = (patch) => !patch.includes('\nBinary files ')
 
 describe('git agrees', { skip: liveSkip() }, () => {
-  for (const { name, options, old, new: fresh } of CASES) {
-    it(`applies the patch for: ${name}`, (t) => {
-      const repo = repository(old, fresh)
-      t.after(repo.close)
+  // Every pair here in one repository, the cases' first, then each seed's, made as the first test asks for one.
+  const random = Array.from({ length: SEEDS }, (_, i) => treePair(i + 1))
+  let made = null
+  const repository = (i) => (made ??= repositories([...CASES, ...random].map((pair) => [pair.old, pair.new]))).pairs[i]
+  after(() => made?.close())
+
+  for (const [i, { name, options, old, new: fresh }] of CASES.entries()) {
+    it(`applies the patch for: ${name}`, () => {
       const patch = formatPatch(compareTrees(entriesOf(old), entriesOf(fresh), { renamesByPath: false, ...options }))
-      if (appliable(patch)) assert.ok(repo.applies(patch))
+      if (appliable(patch)) assert.ok(repository(i).applies(patch))
     })
   }
 
   for (let seed = 1; seed <= SEEDS; seed++) {
     // Some under a stricter threshold, some under a limit that skips the scores.
     const options = seed % 5 === 0 ? { renames: 90 } : seed % 7 === 0 ? { renameLimit: 1 } : {}
-    it(`on random trees, seed ${seed}${options.renames ? ' at 90%' : options.renameLimit ? ' with a rename limit of 1' : ''}`, (t) => {
-      const pair = treePair(seed)
-      const repo = repository(pair.old, pair.new)
-      t.after(repo.close)
+    it(`on random trees, seed ${seed}${options.renames ? ' at 90%' : options.renameLimit ? ' with a rename limit of 1' : ''}`, () => {
+      const pair = random[seed - 1], repo = repository(CASES.length + seed - 1)
       const flags = diffFlags(options)
       const changes = compareTrees(entriesOf(pair.old), entriesOf(pair.new), { renamesByPath: false, ...options })
       assert.deepEqual(rawOf(changes), readRaw(repo.diff([...flags, '--raw', '-z'])))

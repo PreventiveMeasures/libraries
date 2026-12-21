@@ -35,6 +35,10 @@ const shown = (before, after) => changeSet(before, after, { horizon: 0 }).reduce
 const median = (list) => list.toSorted((x, y) => x - y)[Math.floor(list.length / 2)]
 const lines = (list) => list.map((line) => `${line}\n`).join('')
 const cjs = { extension: 'cjs' }
+// Each seed's program, and what it logs as it was, made and run once: the tests below each take seeds from 1.
+const programs = new Map(), runs = new Map()
+const programOf = (seed) => programs.get(seed) ?? programs.set(seed, program(seed)).get(seed)
+const logOf = (code) => runs.get(code) ?? runs.set(code, run(code)).get(code)
 
 describe('bindsAlike', () => {
   it('tells a rename that binds otherwise from one that does not, by oxc\'s minifier', () => {
@@ -229,7 +233,7 @@ describe('renameMap', () => {
   it('gives programs made at random the names oxc\'s minifier gave them, mostly whole, and they run as they did', () => {
     let compiled = 0, total = 0, whole = 0
     for (let seed = 1; seed <= 200; seed++) {
-      const source = program(seed)
+      const source = programOf(seed)
       if (!compiles(source)) continue
       compiled++
       const after = minified(source, 'cjs'), before = pretty(source, 'cjs')
@@ -244,7 +248,7 @@ describe('renameMap', () => {
         continue
       }
       assert.ok(compiles(mapped.text), `seed ${seed} compiles`)
-      assert.deepEqual(run(mapped.text), run(before), `seed ${seed} runs as it did`)
+      assert.deepEqual(run(mapped.text), logOf(before), `seed ${seed} runs as it did`)
       if (mapped.text === after) whole++
     }
     assert.ok(compiled >= 195, `${compiled} of 200 programs compile`)
@@ -269,7 +273,7 @@ describe('renameMap', () => {
     it(`shows a program's edit (${kind}), mostly alone, however its names moved`, () => {
       const hidden = [], raw = []
       for (let seed = 1; seed <= 120; seed++) {
-        const source = program(seed)
+        const source = programOf(seed)
         const edited = compiles(source) ? edit(source.split('\n'), random(seed * 7).next)?.join('\n') : null
         if (!edited || !compiles(edited)) continue
         const after = minified(edited, 'cjs'), before = pretty(source, 'cjs')
@@ -278,7 +282,7 @@ describe('renameMap', () => {
         assert.equal(mapped.invariant, undefined, `${kind} seed ${seed}: no check that should never fail does`)
         if (mapped.reason) continue
         assert.ok(compiles(mapped.text), `${kind} seed ${seed} compiles`)
-        assert.deepEqual(run(mapped.text), run(before), `${kind} seed ${seed} runs as it did`)
+        assert.deepEqual(run(mapped.text), logOf(before), `${kind} seed ${seed} runs as it did`)
         if (kind === 'number') assert.ok(shown(mapped.text, after) > 0, `${kind} seed ${seed}: the edit shown`)
         hidden.push(shown(mapped.text, after))
         raw.push(shown(before, after))

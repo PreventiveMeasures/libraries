@@ -3,7 +3,6 @@
 // isn't ours. Nothing runs a command or opens a file a request names.
 
 import { Buffer } from 'node:buffer'
-import { createServer } from 'node:http'
 import { extname, join, posix, resolve, sep } from 'node:path'
 
 import { assetRecord, parseAssetPath } from '@preventive/rn/src/assets.js'
@@ -18,6 +17,10 @@ import { servedSourceMap, sourceOfRequest, sourceRoutes } from './source-map.js'
 import { bundleUrls, stackOf, symbolicate } from './symbolicate.js'
 import { createClientLog, printable } from './terminal.js'
 import { acceptWebSocket, serverConnections } from './websocket.js'
+
+// Not an import: Node 24 links an import of node:http with its WebSocket getter, which loads undici, ~30 ms of
+// each start.
+const { createServer } = process.getBuiltinModule('node:http')
 
 const MAX_BODY = 1024 * 1024
 const JS = { 'Content-Type': 'application/javascript; charset=UTF-8' }

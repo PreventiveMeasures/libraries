@@ -5,7 +5,7 @@ import { after, describe, it } from 'node:test'
 
 import { createMetroResolver, defaults } from '../metro-resolver.js'
 import { TREE, requestsIn } from './metro-tree.js'
-import { png, shown, vfsOf, writeTree } from './fixtures.js'
+import { memoized, png, shown, vfsOf, writeTree } from './fixtures.js'
 
 const metroResolver = createRequire(import.meta.url)('metro-resolver')
 
@@ -13,13 +13,14 @@ describe('createMetroResolver over a Vfs', () => {
   const { root, cleanup } = writeTree(TREE)
   after(cleanup)
 
-  // Every case as the built-in resolver answers it on disk.
-  const differences = (memory) => {
+  // Every case, and the built-in resolver's answer of it on disk, which the tests share.
+  const onDisk = memoized(() => {
     const disk = createMetroResolver()
-    return requestsIn(root)
-      .map(([origin, specifier, options]) => [specifier, options, shown(root, disk(origin, specifier, options)), shown('/', memory(`/${relative(root, origin)}`, specifier, options))])
-      .filter(([, , a, b]) => a !== b)
-  }
+    return requestsIn(root).map(([origin, specifier, options]) => [origin, specifier, options, shown(root, disk(origin, specifier, options))])
+  })
+  const differences = (memory) => onDisk()
+    .map(([origin, specifier, options, answer]) => [specifier, options, answer, shown('/', memory(`/${relative(root, origin)}`, specifier, options))])
+    .filter(([, , a, b]) => a !== b)
 
   it('resolves every case as it does on disk', () => assert.deepEqual(differences(createMetroResolver({ host: vfsOf(TREE) })), []))
   it('resolves every case through metro-resolver too', () => assert.deepEqual(differences(createMetroResolver({ host: vfsOf(TREE), metroResolver })), []))

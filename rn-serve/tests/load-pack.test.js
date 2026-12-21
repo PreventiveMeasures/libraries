@@ -59,9 +59,11 @@ describe('createPack', () => {
 
   it('writes the segments as one, of as many records as a build asks for', async () => {
     const dir = join(root, 'e')
-    // 136k, more than a call takes arguments.
+    // 136k, more than a call takes arguments, of 8 runs at once: none reads
+    // another's 17k.
     const each = 17_000
-    for (let n = 0; n < 8; n++) await build(dir, { set: Array.from({ length: each }, (_, i) => [n * each + i, i]) })
+    const records = (n) => Array.from({ length: each }, (_, i) => [n * each + i, i])
+    await Promise.all([0, 1, 2, 3, 4, 5, 6, 7].map((n) => build(dir, { set: records(n) })))
     await build(dir, { ask: Array.from({ length: 8 * each }, (_, i) => i) })
     const [name] = segments(dir)
     assert.deepEqual([segments(dir).length, packedRecords(readFileSync(join(dir, name))).length], [1, 8 * each])

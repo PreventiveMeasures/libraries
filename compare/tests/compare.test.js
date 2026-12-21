@@ -109,20 +109,23 @@ const early = [{ name: 'a', data: numbers() }]
 const late = [{ name: 'a', data: numbers() }]
 
 describe('`shortest` finds the shortest change set where its cost allows, as lineBlocks does', () => {
-  const counts = (options) => compareTrees(early, late, options).map(({ insertions, deletions }) => [insertions, deletions])
+  // Each search takes a while, so the tests share one of each: git's, and the shortest.
+  const searched = new Map()
+  const changes = (options = {}) => searched.get(options.shortest) ?? searched.set(options.shortest, compareTrees(early, late, options)).get(options.shortest)
+  const counts = (options) => changes(options).map(({ insertions, deletions }) => [insertions, deletions])
   it('changes fewer lines than git\'s search, which stays the default', () => {
     assert.deepEqual(counts(), [[4216, 4216]])
     assert.deepEqual(counts({ shortest: true }), [[4215, 4215]])
   })
   it('carries the old text to the new, as its patch does', () => {
-    const [change] = compareTrees(early, late, { shortest: true })
+    const [change] = changes({ shortest: true })
     assert.equal(applyChangeSet(early[0].data, change.blocks), late[0].data)
     assert.deepEqual(parseDiff(formatPatch([change], { shortest: true })).flatMap((file) => file.blocks), change.blocks)
   })
   it('is what lineBlocks gives, unless told false', () => {
     const ranges = (blocks) => blocks.map(({ a0, a1, b0, b1 }) => ({ a0, a1, b0, b1 }))
-    assert.deepEqual(lineBlocks(early[0].data, late[0].data, { horizon: Infinity }), ranges(compareTrees(early, late, { shortest: true })[0].blocks))
-    assert.deepEqual(lineBlocks(early[0].data, late[0].data, { shortest: false }), ranges(compareTrees(early, late)[0].blocks))
+    assert.deepEqual(lineBlocks(early[0].data, late[0].data, { horizon: Infinity }), ranges(changes({ shortest: true })[0].blocks))
+    assert.deepEqual(lineBlocks(early[0].data, late[0].data, { shortest: false }), ranges(changes()[0].blocks))
   })
   it('is a boolean', () => {
     assert.throws(() => compareTrees(early, late, { shortest: 1 }), TypeError)

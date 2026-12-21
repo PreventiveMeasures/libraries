@@ -2,10 +2,12 @@
 // Network.enable with an error, rn-serve answers it and relays, as CDP Network events, the requests that
 // app/network.js (in each dev bundle) reports. Runtimes that answer Network.enable are left alone.
 
-import { STATUS_CODES } from 'node:http'
 import { fileURLToPath } from 'node:url'
 
 import { attempt } from './fingerprint.js'
+
+// Not an import, for the reason serve.js gives.
+const { STATUS_CODES } = process.getBuiltinModule('node:http')
 
 // Injected into each dev bundle when DevTools are available.
 export const REPORTER = fileURLToPath(new URL('app/network.js', import.meta.url))
