@@ -1,16 +1,15 @@
 import assert from 'node:assert/strict'
 
-import { allows, normalize } from '@preventive/lockfile/composer-semver.js'
-
 import { assertCrateName, assertCrateVersion, assertGemName, assertGemVersion, assertion, isGhsa, isRepo, isStrings, matches, show } from '../args.js'
 import { readJSON, writeJSON } from '../cache.js'
 import { GITHUB_RAW, OSV_API, OSV_EXPORTS, buildUrl, isNotFound, recover, request } from '../http.js'
 import { chunks, pool } from '../pool.js'
-import { assertPypiName, assertPypiVersion, compareVersions as comparePypiVersions, isVersion as isPypiVersion, normalName, readRange as readPypiRange } from '../pypi/version.js'
-import { compareVersions as compareGemVersions, isVersion as isGemVersion, readRange as readGemRange } from '../rubygems/version.js'
-import { compareVersions as compareSemver, isExactVersion } from '../semver.js'
+import { assertPypiName, assertPypiVersion, compareVersions as comparePypiVersions, normalName, readRange as readPypiRange } from '../pypi/version.js'
+import { compareVersions as compareGemVersions, readRange as readGemRange } from '../rubygems/version.js'
+import { isExactVersion } from '../semver.js'
 import { SEVERITIES, advisoryUrl, coveredBy, cvss3Score, detailsOf, inRange, isCve, isId, isText, metrics, order, ratingOf } from './common.js'
 import { bySemver } from './github.js'
+import { outsideGithubRanges, rangeOf } from './osv-ranges.js'
 import { boundGemRange, boundPypiRange } from './patched.js'
 import { packagistRows } from './packagist.js'
 import { composerRepos, crateRepos, gemRepos, pypiRepos } from './repos.js'
@@ -207,72 +206,6 @@ async function apart(record, cache) {
   return related.length > 0 ? { ...record, aliases: record.aliases.filter((id) => !isRelated(id)), related } : record
 }
 
-const MEETS = { '>=': (cmp) => cmp >= 0, '<': (cmp) => cmp < 0, '<=': (cmp) => cmp <= 0 }
-const meetsBy = (isVersion, compare) => (version, operator, bound) => (isVersion(version) && isVersion(bound) ? MEETS[operator](compare(version, bound)) : undefined)
-const semverMeets = meetsBy(isExactVersion, compareSemver)
-// Composer's own order, as `version_compare` has it, of what it normalizes.
-function composerMeets(version, operator, bound) {
-  const [normal, against] = [normalize(version), normalize(bound)]
-  return normal === undefined || against === undefined ? undefined : allows({ operator, version: against }, normal)
-}
-// OSV's ECOSYSTEM ranges, by ecosystem; its SEMVER ones are semver's.
-const ORDERS = {
-  __proto__: null,
-  npm: semverMeets,
-  'crates.io': semverMeets,
-  SwiftURL: semverMeets,
-  PyPI: meetsBy(isPypiVersion, comparePypiVersions),
-  RubyGems: meetsBy(isGemVersion, compareGemVersions),
-  Packagist: composerMeets,
-}
-
-// A bound as OSV writes one, nothing in it to garble a range.
-const isBound = (text) => typeof text === 'string' && /^[^\s,|]{1,256}$/u.test(text)
-
-// The first version is GitHub's `0`, and in a SEMVER range RustSec's
-// `0.0.0-0`, semver's lowest.
-const lowest = (type, introduced) => (type === 'SEMVER' && introduced === '0.0.0-0' ? '0' : introduced)
-
-// A SEMVER or ECOSYSTEM range's intervals, event by event: from the first
-// `introduced` to the next `fixed` (out) or `last_affected` (in), else on.
-// A GIT range is of commits, not versions.
-function intervalsIn(range) {
-  if (!['SEMVER', 'ECOSYSTEM'].includes(range?.type) || !Array.isArray(range.events)) return []
-  const intervals = []
-  let from
-  for (const event of range.events) {
-    if (from === undefined) {
-      if (isBound(event?.introduced)) from = lowest(range.type, event.introduced)
-      continue
-    }
-    const end = isBound(event?.fixed) ? ['<', event.fixed] : (isBound(event?.last_affected) ? ['<=', event.last_affected] : undefined)
-    if (end === undefined) continue
-    intervals.push({ type: range.type, from, end })
-    from = undefined
-  }
-  if (from !== undefined) intervals.push({ type: range.type, from })
-  return intervals
-}
-
-const intervalsOf = (entries) => entries.flatMap((entry) => (Array.isArray(entry.ranges) ? entry.ranges.flatMap(intervalsIn) : []))
-
-// As GitHub writes a range, `>= 1.0.0, < 1.2.6`; `0` is the first version.
-const written = ({ from, end }) => (end === undefined ? `>= ${from}` : [...(from === '0' ? [] : [`>= ${from}`]), end.join(' ')].join(', '))
-
-// Where the order can't tell, it may.
-function mayHold(ecosystem, version, { type, from, end }) {
-  const meets = type === 'SEMVER' ? semverMeets : ORDERS[ecosystem]
-  if (meets === undefined) return true
-  return (from === '0' || meets(version, '>=', from) !== false) && (end === undefined || meets(version, ...end) !== false)
-}
-
-function rangeOf(ecosystem, entries, versions) {
-  const intervals = intervalsOf(entries)
-  const holding = intervals.filter((interval) => versions.some((version) => mayHold(ecosystem, version, interval)))
-  const ranges = [...new Set((holding.length > 0 ? holding : intervals).map(written))]
-  return ranges.length > 0 ? { range: ranges.join(' || ') } : {}
-}
-
 // An entry names a package as OSV spells it; a Python one in any spelling
 // PEP 503 normalizes alike, as it was asked.
 const NAME_KEYS = { __proto__: null, PyPI: normalName }
@@ -334,6 +267,12 @@ export async function osvRows({ osv }, asked, { details, cache, githubAliases = 
   }
   const fetched = (await pool([...hits.keys()], RECORDS_AT_ONCE, getVuln)).filter((record) => !record.withdrawn)
   const records = githubAliases ? await pool(fetched, RECORDS_AT_ONCE, (record) => apart(record, cache)) : fetched
+  for (const record of records) {
+    for (const [name, versions] of hits.get(record.id)) {
+      const entries = Array.isArray(record.affected) ? record.affected.filter(isEntryOf(osv, name)) : []
+      for (const version of versions) if (outsideGithubRanges(osv, entries, version)) versions.delete(version)
+    }
+  }
   const groups = new Map()
   for (const record of records) {
     if (groups.has(record)) continue

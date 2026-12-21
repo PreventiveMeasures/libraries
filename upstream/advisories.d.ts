@@ -112,7 +112,9 @@ export interface Advisory {
   cwe: string[];
   /**
    * The affected range as its source writes it, where it has one; OSV's as GitHub writes one (`>= 1.0.0, < 1.2.6`),
-   * from the first version (RustSec's `0.0.0-0`) as `< 1.2.6`, or `>= 0` for every version
+   * from the first version (RustSec's `0.0.0-0`) as `< 1.2.6`, or `>= 0` for every version. A GHSA's ends where
+   * GitHub's own range does, as `last_known_affected_version_range` gives it, where that is below the next patched
+   * version: borsh's GHSA-fjx5-qpf4-xjf2 is `<= 0.10.3`, not `< 1.0.0-alpha.1`, and leaves out 0.10.4, a backport.
    *
    * A repository's range with no end of its own ends below each version it names as patched, a range per release
    * line: `>=9.5.0` patched in `15.5.13, 16.1.7` is `>=9.5.0, < 15.5.13` and `>= 16.0.0-0, < 16.1.7`. Its

@@ -382,6 +382,30 @@ describe("OSV's ranges", () => {
     ])
   })
 
+  it("ends a GHSA's range where GitHub's own range does, and leaves out what OSV matched beyond it", async () => {
+    const github = (last, ...ranges) => ({ ...entry('borsh', 'crates.io', ...ranges), database_specific: { last_known_affected_version_range: last } })
+    const record = (id, ...affected) => ghsa(id, { aliases: [], affected })
+    const ids = ['GHSA-aaaa-aaaa-aaaa', 'GHSA-bbbb-bbbb-bbbb', 'GHSA-cccc-cccc-cccc', 'GHSA-dddd-dddd-dddd', 'GHSA-eeee-eeee-eeee']
+    stubOsv({ 'borsh@0.10.3': ids, 'borsh@0.10.4': ids }, {
+      // As OSV has GHSA-fjx5-qpf4-xjf2: patched in 1.0.0-alpha.1, GitHub's range `<= 0.10.3`, 0.10.4 a backport.
+      'GHSA-aaaa-aaaa-aaaa': record('GHSA-aaaa-aaaa-aaaa', github('<= 0.10.3', semver({ introduced: '0' }, { fixed: '1.0.0-alpha.1' }))),
+      // A lower bound beside it, and `=`.
+      'GHSA-bbbb-bbbb-bbbb': record('GHSA-bbbb-bbbb-bbbb', github('>= 0.10.0, = 0.10.3', semver({ introduced: '0.10.0' }, { fixed: '1.0.0-alpha.1' }))),
+      // OSV's events stand where GitHub's range ends no lower, can't be read, or one entry has none.
+      'GHSA-cccc-cccc-cccc': record('GHSA-cccc-cccc-cccc', github('<= 9.0.0', semver({ introduced: '0' }, { fixed: '0.10.5' }))),
+      'GHSA-dddd-dddd-dddd': record('GHSA-dddd-dddd-dddd', github('before 0.10.4', semver({ introduced: '0' }, { fixed: '0.10.5' }))),
+      'GHSA-eeee-eeee-eeee': record('GHSA-eeee-eeee-eeee', entry('borsh', 'crates.io', semver({ introduced: '0' }, { fixed: '0.10.5' })), github('<= 0.10.3', semver({ introduced: '0' }, { fixed: '1.0.0-alpha.1' }))),
+    })
+    const found = await cargo([{ name: 'borsh', version: '0.10.3' }, { name: 'borsh', version: '0.10.4' }])
+    assert.deepEqual(found.map(({ id, range, versions }) => [id, range, versions]), [
+      ['GHSA-aaaa-aaaa-aaaa', '<= 0.10.3', ['0.10.3']],
+      ['GHSA-bbbb-bbbb-bbbb', '>= 0.10.0, <= 0.10.3', ['0.10.3']],
+      ['GHSA-cccc-cccc-cccc', '< 0.10.5', ['0.10.3', '0.10.4']],
+      ['GHSA-dddd-dddd-dddd', '< 0.10.5', ['0.10.3', '0.10.4']],
+      ['GHSA-eeee-eeee-eeee', '< 0.10.5 || <= 0.10.3', ['0.10.3', '0.10.4']],
+    ])
+  })
+
   it("orders a Composer package's as Composer does, past a `v`", async () => {
     const ecosystem = (...events) => ({ type: 'ECOSYSTEM', events })
     stubOsv({ 'drupal/core@v10.4.2': ['GHSA-aaaa-aaaa-aaaa'] }, {
