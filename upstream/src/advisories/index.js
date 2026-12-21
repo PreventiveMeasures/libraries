@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 
 import { assertArgs, assertBoolean, assertOneOf, assertRepo, assertVersions, isIterable, optional, sameName } from '../args.js'
 import { assertCache } from '../cache.js'
-import { isMalware, order, worst } from './common.js'
+import { CVSS_TAKEN, isMalware, order, worst } from './common.js'
 import { GITHUB } from './actions.js'
 import { COCOAPODS, SOLDEER, assertClient, withRepositories } from './github.js'
 import { NPM } from './npm.js'
@@ -75,6 +75,13 @@ function joinRows(rows, asked) {
 // no source gives stays unknown, an `unsound` or `notice` one's too.
 const withInfo = (row) => (row.informational === 'unmaintained' && row.severity === undefined ? { ...row, severity: 'info' } : row)
 
+// A row as answered, without what absorbing weighed.
+function answered(ecosystem, row) {
+  const answer = { ecosystem, ...withInfo(row), ...(isMalware(row) && { malware: true }) }
+  delete answer[CVSS_TAKEN]
+  return answer
+}
+
 // Records of other ids that name one as an alias stay rows of their own.
 function oneRowPerAdvisory(rows, asked) {
   const byId = Map.groupBy(rows, (row) => `${row.name}\0${row.id}`)
@@ -94,7 +101,7 @@ export async function advisories(packages, options = {}) {
     const internal = new Set(names.filter((name) => named.get(name).internal))
     const context = { github: options.github, repoAdvisories: options.repoAdvisories === true, details: options.details === true, osv: options.osv === true, githubAliases: options.githubAliases !== false, known, internal, cache: options.cache }
     const rows = await withRepositories(await find(asked, context), asked, context, ECOSYSTEMS[ecosystem])
-    return oneRowPerAdvisory(rows.filter((row) => row.versions.length > 0), asked).map((row) => ({ ecosystem, ...withInfo(row), ...(isMalware(row) && { malware: true }) }))
+    return oneRowPerAdvisory(rows.filter((row) => row.versions.length > 0), asked).map((row) => answered(ecosystem, row))
   }))
   return found.flat().toSorted((a, b) => order(a.ecosystem, b.ecosystem) || order(a.name, b.name))
 }
