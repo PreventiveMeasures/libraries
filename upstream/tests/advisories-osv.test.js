@@ -141,7 +141,7 @@ describe('cargo', () => {
       'RUSTSEC-2021-0003': rustsec('RUSTSEC-2021-0003', { aliases: ['GHSA-dddd-dddd-dddd'], severity: undefined, affected: crate('unsound') }),
       'RUSTSEC-2021-0004': rustsec('RUSTSEC-2021-0004', { aliases: [], severity: undefined, affected: crate('notice') }),
       'RUSTSEC-2021-0005': rustsec('RUSTSEC-2021-0005', { aliases: [], severity: undefined, affected: crate('unmaintained') }),
-      // Its own vector before its GHSA's word: time's RUSTSEC-2020-0071, 6.2.
+      // Its own vector, time's RUSTSEC-2020-0071's 6.2, and its GHSA's word, of the same versions: the worse.
       'RUSTSEC-2021-0006': rustsec('RUSTSEC-2021-0006', { aliases: ['GHSA-eeee-eeee-eeee'], severity: vector('CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H'), affected: crate() }),
       'GHSA-eeee-eeee-eeee': own('GHSA-eeee-eeee-eeee', 'CRITICAL', ['RUSTSEC-2021-0006']),
       // A changed scope, 7.3; CVSS 3.0's own; impact none, 0.0, rated none.
@@ -156,7 +156,7 @@ describe('cargo', () => {
       ['RUSTSEC-2021-0003', undefined, 'unsound'],
       ['RUSTSEC-2021-0004', undefined, 'notice'],
       ['RUSTSEC-2021-0005', 'info', 'unmaintained'],
-      ['RUSTSEC-2021-0006', 'moderate', undefined],
+      ['RUSTSEC-2021-0006', 'critical', undefined],
       ['RUSTSEC-2021-0007', 'high', undefined],
       ['RUSTSEC-2021-0008', 'low', undefined],
       ['RUSTSEC-2021-0009', undefined, undefined],
@@ -619,6 +619,30 @@ describe('cargo and composer, with a GitHub client', () => {
     stubAll({ hits: { 'smallvec@1.6.0': ['GHSA-bbbb-bbbb-bbbb'] }, records })
     const [alone] = await cargo([{ name: 'smallvec', version: '1.6.0' }])
     assert.deepEqual([alone.severity, alone.informational], ['info', 'unmaintained'], 'as OSV gives it, where it alone answers')
+  })
+
+  it("gives a row the severity and CWE ids of another of its advisory whose versions it took, and a split one its own", async () => {
+    const rustsecOf = (id, aliases) => rustsec(id, { aliases, severity: [{ type: 'CVSS_V3', score: 'CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H' }] })
+    const reviewed = (id, aliases) => ghsa(id, { aliases, database_specific: { severity: 'HIGH', cwe_ids: ['CWE-787'] }, severity: [], affected: [{ package: { name: 'smallvec', ecosystem: 'crates.io' } }] })
+    stubAll({
+      hits: { 'smallvec@1.0.0': ['RUSTSEC-2026-0001', 'GHSA-aaaa-aaaa-aaaa', 'RUSTSEC-2026-0002', 'GHSA-bbbb-bbbb-bbbb'], 'smallvec@1.1.0': ['GHSA-bbbb-bbbb-bbbb'] },
+      records: {
+        // RustSec's, GitHub's and the repository's of the same versions: one row, the worst severity, every CWE id.
+        'RUSTSEC-2026-0001': rustsecOf('RUSTSEC-2026-0001', ['GHSA-aaaa-aaaa-aaaa']),
+        'GHSA-aaaa-aaaa-aaaa': reviewed('GHSA-aaaa-aaaa-aaaa', ['RUSTSEC-2026-0001']),
+        // GitHub's of a version RustSec's is not: a row each, each its own.
+        'RUSTSEC-2026-0002': rustsecOf('RUSTSEC-2026-0002', ['GHSA-bbbb-bbbb-bbbb']),
+        'GHSA-bbbb-bbbb-bbbb': reviewed('GHSA-bbbb-bbbb-bbbb', ['RUSTSEC-2026-0002']),
+      },
+      crates: { smallvec: 'https://github.com/servo/rust-smallvec' },
+      listings: { 'servo/rust-smallvec': [repoAdvisory('GHSA-aaaa-aaaa-aaaa', [vuln('rust', 'smallvec', '< 1.1.0')], { severity: 'critical', cwe_ids: ['CWE-416'] })] },
+    })
+    const found = await cargo([{ name: 'smallvec', version: '1.0.0' }, { name: 'smallvec', version: '1.1.0' }], { github, repoAdvisories: true })
+    assert.deepEqual(found.map(({ id, severity, cwe, versions }) => [id, severity, cwe, versions]), [
+      ['GHSA-bbbb-bbbb-bbbb', 'high', ['CWE-787'], ['1.1.0']],
+      ['RUSTSEC-2026-0001', 'critical', ['CWE-787', 'CWE-416'], ['1.0.0']],
+      ['RUSTSEC-2026-0002', 'moderate', [], ['1.0.0']],
+    ])
   })
 
   it('asks a repository given without looking it up, and none without repoAdvisories', async () => {

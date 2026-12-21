@@ -106,6 +106,15 @@ export const ratingOf = (score) => {
   return score < 4 ? 'low' : (score < 7 ? 'moderate' : (score < 9 ? 'high' : 'critical'))
 }
 
+// The worst of some severities, undefined for none.
+export const worst = (severities) => severities.filter((word) => word !== undefined).toSorted((a, b) => SEVERITIES.indexOf(a) - SEVERITIES.indexOf(b))[0]
+
+// A row that took every version another row of its advisory reports takes the worse severity and its CWE ids.
+export function absorb(row, other) {
+  const severity = worst([row.severity, other.severity])
+  return { ...row, ...(severity && { severity }), cwe: [...new Set([...row.cwe, ...other.cwe])] }
+}
+
 // Each field only in its documented shape: GitHub's `medium` is `moderate`,
 // and npm's unscored 0 no score.
 export function metrics({ severity, score, vector, cwe }) {

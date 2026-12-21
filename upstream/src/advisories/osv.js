@@ -7,7 +7,7 @@ import { chunks, pool } from '../pool.js'
 import { assertPypiName, assertPypiVersion, compareVersions as comparePypiVersions, normalName, readRange as readPypiRange } from '../pypi/version.js'
 import { compareVersions as compareGemVersions, readRange as readGemRange } from '../rubygems/version.js'
 import { isExactVersion } from '../semver.js'
-import { SEVERITIES, advisoryUrl, coveredBy, cvss3Score, detailsOf, inRange, isCve, isId, isText, metrics, order, ratingOf } from './common.js'
+import { absorb, advisoryUrl, coveredBy, cvss3Score, detailsOf, inRange, isCve, isId, isText, metrics, order, ratingOf, worst } from './common.js'
 import { bySemver } from './github.js'
 import { outsideGithubRanges, rangeOf } from './osv-ranges.js'
 import { boundGemRange, boundPypiRange } from './patched.js'
@@ -246,9 +246,8 @@ export function toAdvisory(ecosystem, name, versions, record, details) {
 // one advisory with give, of those OSV answered with: atty's RUSTSEC-2021-0145 is GHSA-g98v-hv3f-hcfr's `LOW`.
 function withGhsaSeverity(row, group) {
   if (row.severity !== undefined) return row
-  const [worst] = group.filter((other) => isGhsa(other.id)).map((other) => metrics({ severity: other.database_specific?.severity }).severity)
-    .filter((word) => word !== undefined).toSorted((a, b) => SEVERITIES.indexOf(a) - SEVERITIES.indexOf(b))
-  return worst === undefined ? row : { ...row, severity: worst }
+  const severity = worst(group.filter((other) => isGhsa(other.id)).map((other) => metrics({ severity: other.database_specific?.severity }).severity))
+  return severity === undefined ? row : { ...row, severity }
 }
 
 // OSV's batch query answers ids only, each record fetched after and told apart unless `githubAliases` is false.
@@ -280,16 +279,23 @@ export async function osvRows({ osv }, asked, { details, cache, githubAliases = 
     for (const member of group) group.push(...records.filter((other) => !group.includes(other) && named(member, other)))
     for (const member of group) groups.set(member, group)
   }
-  const rows = []
+  const rows = new Map() // `${id} ${name}` -> row
+  const absorbed = []
   for (const record of records) {
     const group = groups.get(record)
     const above = group.filter((other) => first(other, record) < 0)
     const aliases = [...new Set([...record.aliases, ...group.map((other) => other.id)])].filter((id) => id !== record.id)
     for (const [name, versions] of hits.get(record.id)) {
       const rest = [...versions].filter((version) => !above.some((other) => hits.get(other.id).get(name)?.has(version)))
-      if (rest.length > 0) rows.push(withGhsaSeverity(toAdvisory(osv, name, rest, { ...record, aliases }, details), group))
+      if (rest.length > 0) rows.set(`${record.id} ${name}`, withGhsaSeverity(toAdvisory(osv, name, rest, { ...record, aliases }, details), group))
+      else if (versions.size > 0) absorbed.push({ row: toAdvisory(osv, name, [...versions], { ...record, aliases }, false), above })
     }
   }
-  rows.sort((a, b) => order(a.name, b.name) || order(a.id, b.id))
-  return rows
+  // A record whose versions all went to records above it gives their rows its severity and CWE ids.
+  for (const { row, above } of absorbed) {
+    for (const key of above.map((other) => `${other.id} ${row.name}`)) {
+      if (rows.get(key)?.versions.some((version) => row.versions.includes(version))) rows.set(key, absorb(rows.get(key), row))
+    }
+  }
+  return [...rows.values()].sort((a, b) => order(a.name, b.name) || order(a.id, b.id))
 }
