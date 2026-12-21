@@ -116,9 +116,9 @@ export interface Advisory {
   severity?: string;
   /**
    * Its CVSS vector's score: its source's, or, for an OSV record with that one vector alone, as the vector's
-   * specification computes it, CVSS 4.0's from every metric the vector gives. Of several sources, the highest scored,
-   * with its vector; else one of a record of its advisory whose versions it reports, where it has neither or the
-   * same one of the two.
+   * specification computes it, CVSS 4.0's from every metric the vector gives; an npm row's too where it takes that
+   * record's vector (see `cvssVector`). Of several sources, the highest scored, with its vector; else one of a record
+   * of its advisory whose versions it reports, where it has neither or the same one of the two.
    */
   cvss?: number;
   /**
