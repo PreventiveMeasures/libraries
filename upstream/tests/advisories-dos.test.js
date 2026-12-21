@@ -109,6 +109,18 @@ describe('dosOnly', () => {
     ])
   })
 
+  it('takes a NULL dereference on npm for a TypeError, unless its title or text tells native code', () => {
+    const qs = { cvssVector: V3('C:N/I:N/A:L'), cwe: ['CWE-476'], title: 'qs has a remotely triggerable DoS: qs.stringify crashes with TypeError on null/undefined entries' }
+    tells(true, [{ ecosystem: 'npm', ...qs }, { ecosystem: 'npm', ...qs, details: 'The process throws a TypeError and exits.' }])
+    tells(undefined, [
+      qs,
+      { ecosystem: 'PyPI', ...qs },
+      { ecosystem: 'npm', ...qs, details: 'The native addon dereferences a NULL pointer, which ends in a segfault.' },
+      { ecosystem: 'npm', cvssVector: AVAILABILITY, cwe: ['CWE-476'], title: 'Muhammara has a NULL pointer dereference in LZWDecode filter, a DoS' },
+      { ecosystem: 'npm', cvssVector: AVAILABILITY, cwe: ['CWE-476', 'CWE-690'], title: 'Denial of Service in PDFDocumentHandler.cpp' },
+    ])
+  })
+
   it("is undefined for an npm advisory known by CWE-400 and that CWE's name alone, as GitHub filed prototype pollution", () => {
     const placeholder = { ecosystem: 'npm', cvssVector: AVAILABILITY, cwe: ['CWE-400'], title: 'Uncontrolled Resource Consumption in json-bigint' }
     tells(undefined, [placeholder])

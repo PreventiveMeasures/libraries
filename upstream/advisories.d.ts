@@ -156,9 +156,9 @@ export interface Advisory {
    * Whether its only impact is a denial of service: `true` where two of an availability-only vector (or, without one,
    * the one its text states), a DoS CWE and a DoS title agree (or RustSec files it under `denial-of-service` alone),
    * `false` where its vector, a RustSec category, its title or a CWE alone names another impact. None where it isn't
-   * told, or is in doubt: a memory fault, a contract or chain, an authentication limit, regex injection, wrong values,
-   * an npm CWE-400 placeholder title, or, with `details`, a sentence naming another impact that doesn't deny it. None
-   * on malware or RustSec's notices.
+   * told, or is in doubt: a memory fault (on npm, not a NULL dereference alone), a contract or chain, an authentication
+   * limit, regex injection, wrong values, an npm CWE-400 placeholder title, or, with `details`, a sentence naming
+   * another impact that doesn't deny it. None on malware or RustSec's notices.
    */
   dosOnly?: boolean;
   /** The asked versions it affects, never none */

@@ -51,6 +51,9 @@ const OTHER_IMPACT = new RegExp([
 // What may make a crash more than one, never true nor false: a memory fault (exploitable in native code), a contract
 // or chain (funds), a limit on authentication attempts (brute force), regex injection (what it matches), wrong values.
 const DOUBT_CWES = cwes(125, 126, 127, 129, 131, 190, 191, 193, 476, 690, 307)
+// On npm a NULL dereference (CWE-476) is mostly a TypeError: native code only as its title (a NULL pointer) or text
+// (a segfault) tells.
+const doubts = (ecosystem, id) => DOUBT_CWES.has(id) && !(ecosystem === 'npm' && id === 'CWE-476')
 const BRUTE_FORCE = /brute[\s-]?forc/giu
 const DOUBT = new RegExp([
   String.raw`segfault|segmentation fault|\bsig(?:segv|bus)\b|access violation|out[\s-]of[\s-]bounds|\b(?:over|under)[\s-]?read`,
@@ -121,7 +124,7 @@ export function dosOnly({ ecosystem, cvssVector, statedVector, cwe = [], title =
   const told = [impact === 'availability', cwe.some((id) => DOS_CWES.has(id)), DOS_TITLE.test(title)].filter(Boolean).length
   if (cwe.some((id) => OTHER_CWES.has(id))) return told > 0 ? undefined : false
   if (categories.length === 0 && told < 2) return undefined
-  const doubted = ecosystem === 'soldeer' || cwe.some((id) => DOUBT_CWES.has(id)) || DOUBT.test(title)
+  const doubted = ecosystem === 'soldeer' || cwe.some((id) => doubts(ecosystem, id)) || DOUBT.test(title)
     || (ecosystem === 'npm' && CWE_400_NAME.test(title) && String(cwe) === 'CWE-400') || doubtedBy(details)
   return doubted ? undefined : true
 }
