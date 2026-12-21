@@ -317,6 +317,24 @@ describe('cargo', () => {
     stubOsv({ 'smallvec@1.6.0': ['RUSTSEC-2021-0003'] }, {})
     await assert.rejects(cargo(one), (err) => err instanceof HttpError && err.status === 404)
   })
+
+  it("reads RustSec's categories for `dosOnly` and keeps them no further, and stamps neither malware nor a notice", async () => {
+    const filed = (informational, categories) => ({ aliases: [], severity: undefined, affected: [{ package: { name: 'smallvec', ecosystem: 'crates.io' }, database_specific: { informational, categories } }] })
+    stubOsv({ 'smallvec@1.6.0': ['RUSTSEC-2026-0001', 'RUSTSEC-2026-0002', 'RUSTSEC-2026-0003', 'MAL-2026-0001'] }, {
+      'RUSTSEC-2026-0001': rustsec('RUSTSEC-2026-0001', filed(null, ['denial-of-service'])),
+      'RUSTSEC-2026-0002': rustsec('RUSTSEC-2026-0002', filed('unsound', ['memory-corruption', 'thread-safety'])),
+      'RUSTSEC-2026-0003': rustsec('RUSTSEC-2026-0003', filed(null, ['memory-corruption'])),
+      'MAL-2026-0001': { id: 'MAL-2026-0001', summary: 'Malicious code in smallvec (crates.io)', affected: [{ package: { name: 'smallvec', ecosystem: 'crates.io' } }] },
+    })
+    const found = await cargo([{ name: 'smallvec', version: '1.6.0' }])
+    assert.deepEqual(found.map(({ id, dosOnly, malware, informational }) => [id, dosOnly, malware, informational]).toSorted(), [
+      ['MAL-2026-0001', undefined, true, undefined],
+      ['RUSTSEC-2026-0001', true, undefined, undefined],
+      ['RUSTSEC-2026-0002', undefined, undefined, 'unsound'],
+      ['RUSTSEC-2026-0003', false, undefined, undefined],
+    ])
+    assert.ok(found.every((row) => !Object.hasOwn(row, 'categories') && (row.dosOnly !== undefined || !Object.hasOwn(row, 'dosOnly'))))
+  })
 })
 
 describe("OSV's ranges", () => {

@@ -13,9 +13,14 @@ const V3 = (impact) => `CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/${impact}`
 const AVAILABILITY = V3('C:N/I:N/A:H')
 const V4 = (impact) => `CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/${impact}`
 
+// That `dosOnly` tells each the same, naming the one it doesn't.
+function tells(expected, cases) {
+  for (const advisory of cases) assert.equal(dosOnly(advisory), expected, JSON.stringify(advisory))
+}
+
 describe('dosOnly', () => {
   it('is true where two of an availability-only vector, a CWE of a denial of service and a title saying so agree', () => {
-    for (const advisory of [
+    tells(true, [
       { cvssVector: AVAILABILITY, cwe: ['CWE-400'] },
       { cvssVector: V3('C:N/I:N/A:L'), title: 'Regular Expression Denial of Service in path-to-regexp' },
       // Scope changed, as GitHub scores a ReDoS in a browser library.
@@ -34,13 +39,11 @@ describe('dosOnly', () => {
       // A CWE that tells no impact either way does not stand in the way.
       { cvssVector: AVAILABILITY, cwe: ['CWE-20'], title: 'Axios is vulnerable to DoS attack through lack of data size check' },
       { cwe: ['CWE-185', 'CWE-400'], title: 'Regular expression denial of service in bson' },
-    ]) {
-      assert.equal(dosOnly(advisory), true, JSON.stringify(advisory))
-    }
+    ])
   })
 
   it('is undefined where only one of them tells, a title least of all', () => {
-    for (const advisory of [
+    tells(undefined, [
       {},
       { cvssVector: AVAILABILITY, title: 'Advisory GHSA-aaaa-aaaa-aaaa' },
       { cwe: ['CWE-400'] },
@@ -53,13 +56,11 @@ describe('dosOnly', () => {
       // Malformed: a metric missing or twice is no vector, rather than one of no impact or of another.
       { cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/A:H', cwe: ['CWE-400'] },
       { cvssVector: `${V3('C:H/I:N/A:H')}/C:N`, cwe: ['CWE-400'] },
-    ]) {
-      assert.equal(dosOnly(advisory), undefined, JSON.stringify(advisory))
-    }
+    ])
   })
 
   it('is false where its vector or its title names another impact, whatever else says otherwise', () => {
-    for (const advisory of [
+    tells(false, [
       { cvssVector: V3('C:H/I:N/A:H'), cwe: ['CWE-400'], title: 'Denial of Service in memjs' },
       { cvssVector: V3('C:N/I:L/A:N'), cwe: ['CWE-400'] },
       { cvssVector: V4('VC:N/VI:N/VA:H/SC:L/SI:N/SA:N'), cwe: ['CWE-400'] },
@@ -71,27 +72,22 @@ describe('dosOnly', () => {
       { cwe: ['CWE-400'], title: 'Websocket-driver: Message corruption and denial of service' },
       { cvssVector: AVAILABILITY, cwe: ['CWE-400'], title: 'Unbounded loop lets an attacker drain the vault' },
       { cvssVector: AVAILABILITY, cwe: ['CWE-674'], title: 'vm2 sandbox escape via a stack overflow' },
-    ]) {
-      assert.equal(dosOnly(advisory), false, JSON.stringify(advisory))
-    }
+    ])
   })
 
   it('takes a CWE of another impact for one where nothing says it is a denial of service, and is undefined where something does', () => {
-    assert.equal(dosOnly({ cwe: ['CWE-79', 'CWE-20'], title: 'No charset' }), false)
-    assert.equal(dosOnly({ cwe: ['CWE-1321'], title: 'Advisory GHSA-aaaa-aaaa-aaaa' }), false)
-    for (const advisory of [
+    tells(false, [{ cwe: ['CWE-79', 'CWE-20'], title: 'No charset' }, { cwe: ['CWE-1321'], title: 'Advisory GHSA-aaaa-aaaa-aaaa' }])
+    tells(undefined, [
       // The CWE names the means, the vector and title the impact.
       { cvssVector: AVAILABILITY, cwe: ['CWE-400', 'CWE-502'], title: 'Denial of Service Vulnerability in React Server Components' },
       { cvssVector: AVAILABILITY, cwe: ['CWE-1321', 'CWE-754'], title: 'Axios is Vulnerable to Denial of Service via __proto__ Key in mergeConfig' },
       { cvssVector: AVAILABILITY, cwe: ['CWE-306', 'CWE-400'] },
       { cwe: ['CWE-787'], title: 'Denial of Service in a parser' },
-    ]) {
-      assert.equal(dosOnly(advisory), undefined, JSON.stringify(advisory))
-    }
+    ])
   })
 
   it('is undefined where a crash may be more: a memory fault, a contract or chain, a limit on guesses, a Solidity package', () => {
-    for (const advisory of [
+    tells(undefined, [
       { cvssVector: AVAILABILITY, cwe: ['CWE-476'], title: 'Denial of Service in muhammara' },
       { cvssVector: AVAILABILITY, cwe: ['CWE-125'], title: 'Denial of Service via Out-of-bounds Read' },
       { cvssVector: AVAILABILITY, cwe: ['CWE-400'], title: 'libxmljs has segmentation fault, potentially leading to a denial-of-service (DoS)' },
@@ -104,26 +100,28 @@ describe('dosOnly', () => {
       { cvssVector: V4('VC:N/VI:N/VA:L/SC:N/SI:N/SA:N'), cwe: ['CWE-1333'], title: 'OpenClaw has ReDoS and regex injection via unescaped Feishu mention metadata in RegExp construction' },
       { cvssVector: V4('VC:N/VI:N/VA:H/SC:N/SI:N/SA:N'), cwe: ['CWE-835', 'CWE-1335'], title: 'ts-asn1-der has Incorrect DER Encoding of Numbers Leading to Denial of Service and Incorrect Value Representation' },
       { ecosystem: 'soldeer', cvssVector: AVAILABILITY, cwe: ['CWE-400'] },
-    ]) {
-      assert.equal(dosOnly(advisory), undefined, JSON.stringify(advisory))
-    }
-    assert.equal(dosOnly({ ecosystem: 'npm', cvssVector: AVAILABILITY, cwe: ['CWE-400'] }), true)
-    // A rate limit that is not of authentication.
-    assert.equal(dosOnly({ cvssVector: AVAILABILITY, cwe: ['CWE-770'], title: 'express-rate-limit: IPv4-mapped IPv6 addresses bypass per-client rate limiting' }), true)
+    ])
+    tells(true, [
+      { ecosystem: 'npm', cvssVector: AVAILABILITY, cwe: ['CWE-400'] },
+      // A rate limit that is not of authentication.
+      { cvssVector: AVAILABILITY, cwe: ['CWE-770'], title: 'express-rate-limit: IPv4-mapped IPv6 addresses bypass per-client rate limiting' },
+    ])
   })
 
   it("is undefined for an npm advisory known by CWE-400 and that CWE's name alone, as GitHub filed prototype pollution", () => {
-    const placeholder = { cvssVector: AVAILABILITY, cwe: ['CWE-400'], title: 'Uncontrolled Resource Consumption in json-bigint' }
-    assert.equal(dosOnly({ ecosystem: 'npm', ...placeholder }), undefined)
-    assert.equal(dosOnly({ ecosystem: 'npm', ...placeholder, cwe: ['CWE-400', 'CWE-1333'] }), true)
-    assert.equal(dosOnly({ ecosystem: 'npm', ...placeholder, title: 'Denial of Service in json-bigint' }), true)
-    assert.equal(dosOnly({ ecosystem: 'pypi', ...placeholder }), true)
+    const placeholder = { ecosystem: 'npm', cvssVector: AVAILABILITY, cwe: ['CWE-400'], title: 'Uncontrolled Resource Consumption in json-bigint' }
+    tells(undefined, [placeholder])
+    tells(true, [
+      { ...placeholder, cwe: ['CWE-400', 'CWE-1333'] },
+      { ...placeholder, title: 'Denial of Service in json-bigint' },
+      { ...placeholder, ecosystem: 'pypi' },
+    ])
   })
 
   it('is undefined where its text names an impact on data, prototype pollution, a 51% attack, a memory fault, a CWE of another impact or brute force, and does not deny it', () => {
     const told = { cvssVector: AVAILABILITY, cwe: ['CWE-400'], title: 'Denial of Service in http-proxy-agent' }
-    assert.equal(dosOnly(told), true)
-    for (const details of [
+    tells(true, [told])
+    tells(undefined, [
       'Versions of `http-proxy-agent` before 2.1.0 are vulnerable to denial of service and uninitialized memory leak when unsanitized options are passed to `Buffer`.',
       'This issue causes a remote Denial of Service, and can lead to Information Disclosure through uncaught exceptions.',
       'An attacker who can influence the cookie name (e.g., via prototype pollution of `xsrfCookieName`) can freeze the tab.',
@@ -132,13 +130,23 @@ describe('dosOnly', () => {
       'An attacker could split failed hook-auth attempts across both address forms and effectively double the brute-force budget.',
       'By providing some specific integer values (like 0) to the size function, it is possible to obtain a Segmentation fault error, leading to the process crash.',
       'A secondary parser-differential (CWE-436) exists because `tar(1)` truncates the path at the first `NUL`.',
-    ]) {
-      assert.equal(dosOnly({ ...told, details }), undefined, details)
-    }
-    for (const details of [
+      // A denial of something else.
+      'An unauthenticated attacker can trigger memory corruption without user interaction.',
+      'Not only denial of service but also information disclosure is possible.',
+      'There is no authentication, and the parser leaks uninitialized memory.',
+      'An attacker with no privileges can read uninitialized memory.',
+      'Memory corruption that does not need authentication follows.',
+    ].map((details) => ({ ...told, details })))
+    tells(true, [
       'No code execution, no data exposure.',
       'There is no confidentiality or integrity impact, and no prototype pollution.',
       'The real impact is resource burn rather than data exposure.',
+      'Memory corruption is not possible, as the crate forbids `unsafe` code.',
+      'Memory corruption and code execution were not demonstrated.',
+      'This is limited to a denial-of-service and cannot lead to memory corruption.',
+      'This is distinct from `GHSA-45rm-2893-5f49` (prototype property leak, CWE-200).',
+      '- NOT claimed: exponential blowup, memory corruption, or code execution.',
+      'This is not the same issue as the JSONC comment re-scan advisory (GHSA-hqr4-qq8f-hg3x) or the Assembler prototype pollution advisory (GHSA-mjw6-4jj6-33hc).',
       // Brute force as what a protection keeps out.
       'The purpose of this parameter is to intentionally slow down the key derivation function in order to make password brute-force and dictionary attacks more expensive.',
       'Because Kirby comes with a built-in brute force protection, the impact is limited to 10 failed logins from each IP address.',
@@ -148,20 +156,37 @@ describe('dosOnly', () => {
       '**CWE-400 — Uncontrolled Resource Consumption**',
       // A memory leak of the kind that exhausts it.
       'Calling `fetch(url)` without consuming the body will lead to a memory leak.\n\n```js\nleak(Object.prototype) // pollution?\n```',
-    ]) {
-      assert.equal(dosOnly({ ...told, details }), true, details)
-    }
+    ].map((details) => ({ ...told, details })))
     // Never false by its text alone.
-    assert.equal(dosOnly({ cwe: ['CWE-400'], details: 'Prototype pollution.' }), undefined)
+    tells(undefined, [{ cwe: ['CWE-400'], details: 'Prototype pollution.' }])
+  })
+
+  it('reads a long text in time of its length, whatever its author wrote', () => {
+    const told = { cvssVector: AVAILABILITY, cwe: ['CWE-400'], title: 'Denial of Service in pkg' }
+    const start = performance.now()
+    tells(true, ['no pollution ', 'no CWE-79 ', 'memory corruption was not '].map((denied) => ({ ...told, details: denied.repeat(800) })))
+    // A denial sought in all the text before each match took seconds.
+    assert.ok(performance.now() - start < 1000)
   })
 
   it("takes RustSec's `denial-of-service` alone for one, and any other category for another impact", () => {
-    assert.equal(dosOnly({ categories: ['denial-of-service'] }), true)
-    assert.equal(dosOnly({ categories: ['denial-of-service'], title: 'Advisory RUSTSEC-2021-0001' }), true)
-    assert.equal(dosOnly({ categories: ['denial-of-service', 'memory-corruption'], cvssVector: AVAILABILITY, cwe: ['CWE-400'] }), false)
-    assert.equal(dosOnly({ categories: ['thread-safety'], cvssVector: AVAILABILITY }), false)
-    // Its vector, where it disagrees, outweighs it.
-    assert.equal(dosOnly({ categories: ['denial-of-service'], cvssVector: V3('C:H/I:H/A:H') }), false)
+    tells(true, [{ categories: ['denial-of-service'] }, { categories: ['denial-of-service'], title: 'Advisory RUSTSEC-2021-0001' }])
+    tells(false, [
+      { categories: ['denial-of-service', 'memory-corruption'], cvssVector: AVAILABILITY, cwe: ['CWE-400'] },
+      { categories: ['thread-safety'], cvssVector: AVAILABILITY },
+      // Its vector, where it disagrees, outweighs it.
+      { categories: ['denial-of-service'], cvssVector: V3('C:H/I:H/A:H') },
+    ])
+  })
+
+  it('is undefined for malware and for a RustSec notice, no vulnerability, as `advisories()` stamps neither', () => {
+    tells(undefined, [
+      { id: 'MAL-2026-1', cvssVector: AVAILABILITY, cwe: ['CWE-400'] },
+      { aliases: ['MAL-2026-1'], cvssVector: V3('C:H/I:H/A:H') },
+      { cwe: ['CWE-506'], cvssVector: V3('C:H/I:H/A:H'), title: 'Malware in foo' },
+      { informational: 'unsound', categories: ['memory-corruption'] },
+      { informational: 'unmaintained', cvssVector: AVAILABILITY, cwe: ['CWE-400'] },
+    ])
   })
 })
 
@@ -199,29 +224,5 @@ describe('advisories', () => {
     const [found] = await advisories(asked, { details: true })
     assert.equal(found.details, text)
     assert.ok(!Object.hasOwn(found, 'dosOnly'))
-  })
-
-  it("reads RustSec's categories for it and keeps them no further, and stamps neither malware nor RustSec's notices", async () => {
-    const BATCH = 'https://api.osv.dev/v1/querybatch'
-    const VULN = 'https://api.osv.dev/v1/vulns/'
-    const entry = (informational, categories) => [{ package: { name: 'crate', ecosystem: 'crates.io' }, database_specific: { informational, categories } }]
-    const records = {
-      'RUSTSEC-2026-0001': { id: 'RUSTSEC-2026-0001', summary: 'Parsing a crafted header panics', affected: entry(null, ['denial-of-service']) },
-      'RUSTSEC-2026-0002': { id: 'RUSTSEC-2026-0002', summary: 'Data race in a Send impl', affected: entry('unsound', ['memory-corruption', 'thread-safety']) },
-      'RUSTSEC-2026-0003': { id: 'RUSTSEC-2026-0003', summary: 'Use-after-free in an iterator', affected: entry(null, ['memory-corruption']) },
-      'MAL-2026-0001': { id: 'MAL-2026-0001', summary: 'Malicious code in crate (crates.io)', affected: [{ package: { name: 'crate', ecosystem: 'crates.io' } }] },
-    }
-    globalThis.fetch = (url, init = {}) => {
-      if (String(url) === BATCH) return Promise.resolve(Response.json({ results: JSON.parse(init.body).queries.map(() => ({ vulns: Object.keys(records).map((id) => ({ id, modified: '2026-01-01T00:00:00Z' })) })) }))
-      return Promise.resolve(Response.json(records[String(url).slice(VULN.length)]))
-    }
-    const found = await advisories([{ ecosystem: 'cargo', name: 'crate', versions: ['1.0.0'] }])
-    assert.deepEqual(found.map(({ id, dosOnly: told, malware, informational }) => [id, told, malware, informational]).toSorted(), [
-      ['MAL-2026-0001', undefined, true, undefined],
-      ['RUSTSEC-2026-0001', true, undefined, undefined],
-      ['RUSTSEC-2026-0002', undefined, undefined, 'unsound'],
-      ['RUSTSEC-2026-0003', false, undefined, undefined],
-    ])
-    assert.ok(found.every((row) => !Object.hasOwn(row, 'categories') && (row.dosOnly !== undefined || !Object.hasOwn(row, 'dosOnly'))))
   })
 })

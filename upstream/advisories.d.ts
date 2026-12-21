@@ -178,7 +178,7 @@ export interface Advisory {
  *   native code (an over-read, a NULL dereference, a segfault), a contract or chain, a Solidity package, a limit on
  *   authentication attempts (CWE-307, brute force, an auth rate limit), regex injection, incorrect values, or an npm
  *   advisory of CWE-400 alone titled by its name ("Uncontrolled Resource Consumption in ..."), as GitHub filed some
- *   prototype pollution; or, given its text, where a sentence of it names an impact on data, prototype pollution, a
+ *   prototype pollution, malware or a RustSec notice (`informational`); or, given its text, where a sentence of it names an impact on data, prototype pollution, a
  *   51% attack, a segfault or memory corruption, a CWE of another impact, or brute force (but not a protection against
  *   it), and doesn't deny it
  *
@@ -188,6 +188,9 @@ export interface Advisory {
 export function dosOnly(advisory: {
   /** Where `soldeer`, never `true`; where `npm`, not by CWE-400 and that CWE's name for a title alone */
   ecosystem?: Ecosystem | undefined;
+  /** With `aliases`, `cwe` and `title`, what tells malware */
+  id?: string | undefined;
+  aliases?: readonly string[] | undefined;
   /** As `Advisory.cvssVector`, CVSS 3.x or 4.0 */
   cvssVector?: string | undefined;
   cwe?: readonly string[] | undefined;
@@ -196,6 +199,8 @@ export function dosOnly(advisory: {
   details?: string | undefined;
   /** RustSec's categories, where it is RustSec's advisory */
   categories?: readonly string[] | undefined;
+  /** As `Advisory.informational`, a RustSec notice */
+  informational?: string | undefined;
 }): boolean | undefined;
 
 /**

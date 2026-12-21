@@ -25,7 +25,7 @@ const INFORMATIONAL = new Set(['unmaintained', 'unsound', 'notice'])
 // RustSec's categories of a record (`denial-of-service`, `memory-corruption`, ...), which index.js reads for
 // `dosOnly` and keeps no further.
 const categoriesOf = (record, entries) => (record.id.startsWith('RUSTSEC-')
-  ? [...new Set(entries.flatMap((entry) => entry.database_specific?.categories).filter((category) => typeof category === 'string'))]
+  ? entries.flatMap((entry) => entry.database_specific?.categories).filter((category) => typeof category === 'string')
   : [])
 // Of one advisory's records, which a version is reported under: RustSec's
 // (what `cargo audit` reads), then the GHSA, then by id.
