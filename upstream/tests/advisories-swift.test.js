@@ -86,6 +86,7 @@ describe('swift', () => {
       aliases: ['CVE-2021-21328'],
       title: 'Advisory GHSA-gcj9-jj38-hwmc',
       severity: 'moderate',
+      cvss: 5.3,
       cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L',
       cwe: ['CWE-400'],
       // Introduced at `0`: from the first version.

@@ -105,16 +105,32 @@ export interface Advisory {
   title?: string;
   /** With `details`: its full text, in Markdown */
   details?: string;
-  /** `critical`, `high`, `moderate`, `low` or `info` */
+  /**
+   * `critical`, `high`, `moderate`, `low` or `info`: the worst its sources give, with the records of its advisory
+   * whose versions it reports. An OSV record without GitHub's word gives its CVSS vector's rating, else the worst its
+   * GHSAs give; `info` for an `unmaintained` one none gives another; none where none gives one.
+   */
   severity?: string;
+  /**
+   * Its CVSS vector's score: its source's, or, for an OSV record with that one vector alone, as the vector's
+   * specification computes it, CVSS 4.0's from every metric the vector gives. Of several sources, the highest scored,
+   * with its vector; else one of a record of its advisory whose versions it reports, where it has neither or the
+   * same one of the two.
+   */
   cvss?: number;
+  /** Its CVSS vector, 3.x before 4.0 where a source gives both; `cvss`, where both are given, is its score */
   cvssVector?: string;
+  /** Of every source, and of each record of its advisory whose versions it reports */
   cwe: string[];
   /**
-   * The affected range as its source writes it, where it has one; OSV's as GitHub writes one (`>= 1.0.0, < 1.2.6`)
+   * The affected range as its source writes it, where it has one; OSV's as GitHub writes one (`>= 1.0.0, < 1.2.6`),
+   * from the first version (RustSec's `0.0.0-0`) as `< 1.2.6`, or `>= 0` for every version. A GHSA's ends where
+   * GitHub's own range does, as `last_known_affected_version_range` gives it, where that is below the next patched
+   * version: borsh's GHSA-fjx5-qpf4-xjf2 is `<= 0.10.3`, not `< 1.0.0-alpha.1`, and leaves out 0.10.4, a backport.
    *
    * A repository's range with no end of its own ends below each version it names as patched, a range per release
-   * line: `>=9.5.0` patched in `15.5.13, 16.1.7` is `>=9.5.0, < 15.5.13` and `>= 16.0.0-0, < 16.1.7`.
+   * line: `>=9.5.0` patched in `15.5.13, 16.1.7` is `>=9.5.0, < 15.5.13` and `>= 16.0.0-0, < 16.1.7`. Its
+   * `2.0.0-beta.1+`, that version and later, is `>= 2.0.0-beta.1`, and a patched `2.0.0-rc.2+` is `2.0.0-rc.2`.
    */
   range?: string;
   /**

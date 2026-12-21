@@ -97,8 +97,8 @@ describe('pypi', () => {
     assert.deepEqual(found.map(({ ecosystem, name, source, id, url, aliases, severity, versions }) => [ecosystem, name, source, id, url, aliases, severity, versions]), [
       // The GHSA stands for PyPA's record where both report a version.
       ['pypi', 'Django', 'osv', 'GHSA-qrw5-5h28-6cmg', 'https://github.com/advisories/GHSA-qrw5-5h28-6cmg', ['CVE-2024-27351', 'PYSEC-2024-47'], 'moderate', ['4.2', '4.2.0']],
-      // PyPA's beyond it, linked to its one GHSA's page.
-      ['pypi', 'Django', 'osv', 'PYSEC-2024-47', 'https://github.com/advisories/GHSA-qrw5-5h28-6cmg', ['CVE-2024-27351', 'GHSA-qrw5-5h28-6cmg'], undefined, ['4.2rc1']],
+      // PyPA's beyond it, linked to its one GHSA's page, of its severity.
+      ['pypi', 'Django', 'osv', 'PYSEC-2024-47', 'https://github.com/advisories/GHSA-qrw5-5h28-6cmg', ['CVE-2024-27351', 'GHSA-qrw5-5h28-6cmg'], 'moderate', ['4.2rc1']],
     ])
   })
 

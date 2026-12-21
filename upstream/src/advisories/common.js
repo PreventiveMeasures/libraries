@@ -57,8 +57,43 @@ export function detailsOf(text, id) {
 export const isMalware = ({ id, aliases, cwe, title }) => [id, ...aliases].some((each) => each.startsWith('MAL-')) || cwe.includes('CWE-506') || /\bmalware\b/iu.test(title ?? '')
 
 export const SEVERITIES = ['critical', 'high', 'moderate', 'low', 'info']
-const isCvssVector = matches(/^CVSS:[34]\.\d(?:\/[A-Z]{1,4}:[A-Z]{1,2})+$/u)
+// CVSS 4.0's `U` is a word: `U:Amber`.
+export const isCvssVector = matches(/^CVSS:[34]\.\d(?:\/[A-Z]{1,4}:(?:[A-Z]{1,2}|[A-Z][a-z]{2,4}))+$/u)
 const isCwe = matches(/^CWE-\d{1,6}$/u)
+
+// The worst of some severities, undefined for none.
+export const worst = (severities) => SEVERITIES.find((word) => severities.includes(word))
+
+// The CVSS score and vector of each row a row has absorbed, its own first, kept on it until advisories() answers:
+// a row absorbed in a later pass, a repository's after OSV's, is weighed against them all.
+export const CVSS_TAKEN = Symbol('CVSS taken')
+const cvssPair = ({ cvss, cvssVector }) => ({ cvss, cvssVector })
+
+// Of the CVSS scores and vectors of a row and those it absorbed, its own first, the pair one of them gives, else the
+// one of the two one gives. A score beside a vector no source gave it with may be of another vector, so where any
+// two give different ones, the row's own stand.
+function cvssOf(pairs) {
+  if (['cvss', 'cvssVector'].some((key) => new Set(pairs.map((each) => each[key]).filter((value) => value !== undefined)).size > 1)) return pairs[0]
+  return pairs.find((each) => each.cvss !== undefined && each.cvssVector !== undefined) ?? pairs.find((each) => each.cvss !== undefined || each.cvssVector !== undefined) ?? pairs[0]
+}
+
+// A row that took every version other rows of its advisory report takes the worst severity, every CWE id, and a
+// CVSS score and vector as cvssOf does.
+function absorb(row, others) {
+  const severity = worst([row.severity, ...others.map((other) => other.severity)])
+  const taken = [...(row[CVSS_TAKEN] ?? [cvssPair(row)]), ...others.map(cvssPair)]
+  const { cvss, cvssVector } = cvssOf(taken)
+  const joined = { ...row, ...(severity && { severity }), cwe: [...new Set([row, ...others].flatMap((each) => each.cwe))], [CVSS_TAKEN]: taken }
+  delete joined.cvss
+  delete joined.cvssVector
+  return { ...joined, ...(cvss !== undefined && { cvss }), ...(cvssVector !== undefined && { cvssVector }) }
+}
+
+// Each row with those of `absorbed` that report its id, GHSA or an alias for a version it reports.
+export const absorbInto = (rows, absorbed) => rows.map((row) => {
+  const others = absorbed.filter((other) => other.name === row.name && [row.id, row.ghsa, ...row.aliases].includes(other.id) && other.versions.some((version) => row.versions.includes(version)))
+  return others.length > 0 ? absorb(row, others) : row
+})
 
 // Each field only in its documented shape: GitHub's `medium` is `moderate`,
 // and npm's unscored 0 no score.

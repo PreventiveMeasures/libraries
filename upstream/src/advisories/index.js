@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 
 import { assertArgs, assertBoolean, assertOneOf, assertRepo, assertVersions, isIterable, optional, sameName } from '../args.js'
 import { assertCache } from '../cache.js'
-import { SEVERITIES, isMalware, order } from './common.js'
+import { CVSS_TAKEN, isMalware, order, worst } from './common.js'
 import { GITHUB } from './actions.js'
 import { COCOAPODS, SOLDEER, assertClient, withRepositories } from './github.js'
 import { NPM } from './npm.js'
@@ -40,7 +40,6 @@ function collect(packages) {
 
 // Which of an advisory's rows stands for it, first to last.
 const SOURCES = ['registry', 'osv', 'packagist', 'rubysec', 'repository']
-const worse = (a, b) => (b === undefined || (a !== undefined && SEVERITIES.indexOf(a) < SEVERITIES.indexOf(b)) ? a : b)
 
 function joinRows(rows, asked) {
   const all = rows.toSorted((a, b) => SOURCES.indexOf(a.source) - SOURCES.indexOf(b.source))
@@ -60,7 +59,7 @@ function joinRows(rows, asked) {
     const from = joined[key] === undefined && rest.find((row) => row[key] !== undefined)
     if (from) joined[key] = from[key]
   }
-  const severity = all.map((row) => row.severity).reduce(worse)
+  const severity = worst(all.map((row) => row.severity))
   if (severity !== undefined) joined.severity = severity
   const scored = all.filter((row) => row.cvss !== undefined).toSorted((a, b) => b.cvss - a.cvss)[0] ?? all.find((row) => row.cvssVector !== undefined)
   delete joined.cvss
@@ -70,6 +69,17 @@ function joinRows(rows, asked) {
   // A range of none ('') covers every version.
   if (ranges.length > 0) joined.range = ranges.includes('') ? '' : ranges.join(' || ')
   return joined
+}
+
+// RustSec's `unmaintained` is `info`, if still that once joined, where no source gives a severity. A severity
+// no source gives stays unknown, an `unsound` or `notice` one's too.
+const withInfo = (row) => (row.informational === 'unmaintained' && row.severity === undefined ? { ...row, severity: 'info' } : row)
+
+// A row as answered, without what absorbing weighed.
+function answered(ecosystem, row) {
+  const answer = { ecosystem, ...withInfo(row), ...(isMalware(row) && { malware: true }) }
+  delete answer[CVSS_TAKEN]
+  return answer
 }
 
 // Records of other ids that name one as an alias stay rows of their own.
@@ -91,7 +101,7 @@ export async function advisories(packages, options = {}) {
     const internal = new Set(names.filter((name) => named.get(name).internal))
     const context = { github: options.github, repoAdvisories: options.repoAdvisories === true, details: options.details === true, osv: options.osv === true, githubAliases: options.githubAliases !== false, known, internal, cache: options.cache }
     const rows = await withRepositories(await find(asked, context), asked, context, ECOSYSTEMS[ecosystem])
-    return oneRowPerAdvisory(rows.filter((row) => row.versions.length > 0), asked).map((row) => ({ ecosystem, ...row, ...(isMalware(row) && { malware: true }) }))
+    return oneRowPerAdvisory(rows.filter((row) => row.versions.length > 0), asked).map((row) => answered(ecosystem, row))
   }))
   return found.flat().toSorted((a, b) => order(a.ecosystem, b.ecosystem) || order(a.name, b.name))
 }

@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict'
 
-import { allows, normalize } from '@preventive/lockfile/composer-semver.js'
-
 import { assertCrateName, assertCrateVersion, assertGemName, assertGemVersion, assertion, isGhsa, isRepo, isStrings, matches, show } from '../args.js'
 import { readJSON, writeJSON } from '../cache.js'
 import { GITHUB_RAW, OSV_API, OSV_EXPORTS, buildUrl, isNotFound, recover, request } from '../http.js'
 import { chunks, pool } from '../pool.js'
-import { assertPypiName, assertPypiVersion, compareVersions as comparePypiVersions, isVersion as isPypiVersion, normalName, readRange as readPypiRange } from '../pypi/version.js'
-import { compareVersions as compareGemVersions, isVersion as isGemVersion, readRange as readGemRange } from '../rubygems/version.js'
-import { compareVersions as compareSemver, isExactVersion } from '../semver.js'
-import { advisoryUrl, coveredBy, detailsOf, inRange, isCve, isId, isText, metrics, order } from './common.js'
+import { assertPypiName, assertPypiVersion, compareVersions as comparePypiVersions, normalName, readRange as readPypiRange } from '../pypi/version.js'
+import { compareVersions as compareGemVersions, readRange as readGemRange } from '../rubygems/version.js'
+import { isExactVersion } from '../semver.js'
+import { absorbInto, advisoryUrl, coveredBy, detailsOf, inRange, isCve, isId, isText, metrics, order, worst } from './common.js'
+import { cvssScore, ratingOf } from './cvss.js'
 import { bySemver } from './github.js'
+import { outsideGithubRanges, rangeOf } from './osv-ranges.js'
 import { boundGemRange, boundPypiRange } from './patched.js'
 import { packagistRows } from './packagist.js'
 import { composerRepos, crateRepos, gemRepos, pypiRepos } from './repos.js'
@@ -207,68 +207,6 @@ async function apart(record, cache) {
   return related.length > 0 ? { ...record, aliases: record.aliases.filter((id) => !isRelated(id)), related } : record
 }
 
-const MEETS = { '>=': (cmp) => cmp >= 0, '<': (cmp) => cmp < 0, '<=': (cmp) => cmp <= 0 }
-const meetsBy = (isVersion, compare) => (version, operator, bound) => (isVersion(version) && isVersion(bound) ? MEETS[operator](compare(version, bound)) : undefined)
-const semverMeets = meetsBy(isExactVersion, compareSemver)
-// Composer's own order, as `version_compare` has it, of what it normalizes.
-function composerMeets(version, operator, bound) {
-  const [normal, against] = [normalize(version), normalize(bound)]
-  return normal === undefined || against === undefined ? undefined : allows({ operator, version: against }, normal)
-}
-// OSV's ECOSYSTEM ranges, by ecosystem; its SEMVER ones are semver's.
-const ORDERS = {
-  __proto__: null,
-  npm: semverMeets,
-  'crates.io': semverMeets,
-  SwiftURL: semverMeets,
-  PyPI: meetsBy(isPypiVersion, comparePypiVersions),
-  RubyGems: meetsBy(isGemVersion, compareGemVersions),
-  Packagist: composerMeets,
-}
-
-// A bound as OSV writes one, nothing in it to garble a range.
-const isBound = (text) => typeof text === 'string' && /^[^\s,|]{1,256}$/u.test(text)
-
-// A SEMVER or ECOSYSTEM range's intervals, event by event: from the first
-// `introduced` to the next `fixed` (out) or `last_affected` (in), else on.
-// A GIT range is of commits, not versions.
-function intervalsIn(range) {
-  if (!['SEMVER', 'ECOSYSTEM'].includes(range?.type) || !Array.isArray(range.events)) return []
-  const intervals = []
-  let from
-  for (const event of range.events) {
-    if (from === undefined) {
-      if (isBound(event?.introduced)) from = event.introduced
-      continue
-    }
-    const end = isBound(event?.fixed) ? ['<', event.fixed] : (isBound(event?.last_affected) ? ['<=', event.last_affected] : undefined)
-    if (end === undefined) continue
-    intervals.push({ type: range.type, from, end })
-    from = undefined
-  }
-  if (from !== undefined) intervals.push({ type: range.type, from })
-  return intervals
-}
-
-const intervalsOf = (entries) => entries.flatMap((entry) => (Array.isArray(entry.ranges) ? entry.ranges.flatMap(intervalsIn) : []))
-
-// As GitHub writes a range, `>= 1.0.0, < 1.2.6`; `0` is the first version.
-const written = ({ from, end }) => (end === undefined ? `>= ${from}` : [...(from === '0' ? [] : [`>= ${from}`]), end.join(' ')].join(', '))
-
-// Where the order can't tell, it may.
-function mayHold(ecosystem, version, { type, from, end }) {
-  const meets = type === 'SEMVER' ? semverMeets : ORDERS[ecosystem]
-  if (meets === undefined) return true
-  return (from === '0' || meets(version, '>=', from) !== false) && (end === undefined || meets(version, ...end) !== false)
-}
-
-function rangeOf(ecosystem, entries, versions) {
-  const intervals = intervalsOf(entries)
-  const holding = intervals.filter((interval) => versions.some((version) => mayHold(ecosystem, version, interval)))
-  const ranges = [...new Set((holding.length > 0 ? holding : intervals).map(written))]
-  return ranges.length > 0 ? { range: ranges.join(' || ') } : {}
-}
-
 // An entry names a package as OSV spells it; a Python one in any spelling
 // PEP 503 normalizes alike, as it was asked.
 const NAME_KEYS = { __proto__: null, PyPI: normalName }
@@ -277,12 +215,25 @@ export const isEntryOf = (ecosystem, name) => {
   return (entry) => entry?.package?.ecosystem === ecosystem && typeof entry.package.name === 'string' && key(entry.package.name) === key(name)
 }
 
+const entriesOf = (record, ecosystem, name) => (Array.isArray(record.affected) ? record.affected.filter(isEntryOf(ecosystem, name)) : [])
+
+// A record's severity, CVSS score and vector, and CWE ids. Its severity GitHub's word, else the rating of its CVSS 3.x
+// vector, else its 4.0 one: RustSec's only severity. Its score only where it has no other vector, which might score
+// otherwise.
+function scoresOf(record) {
+  const vectors = (Array.isArray(record.severity) ? record.severity : []).filter((entry) => /^CVSS_V\d$/u.test(entry?.type))
+  const vector = (vectors.find((entry) => entry.type === 'CVSS_V3') ?? vectors.find((entry) => entry.type === 'CVSS_V4'))?.score
+  const score = cvssScore(vector)
+  const given = metrics({ severity: record.database_specific?.severity, score: vectors.length === 1 ? score : undefined, vector, cwe: record.database_specific?.cwe_ids })
+  const severity = given.severity ?? ratingOf(score)
+  return { ...given, ...(severity && { severity }) }
+}
+
 export function toAdvisory(ecosystem, name, versions, record, details) {
   const { aliases } = record
   const ghsas = aliases.filter(isGhsa)
   const ghsa = isGhsa(record.id) ? record.id : (ghsas.length === 1 ? ghsas[0] : undefined)
-  const vector = record.severity?.find?.((entry) => /^CVSS_V[34]$/u.test(entry?.type))?.score
-  const entries = Array.isArray(record.affected) ? record.affected.filter(isEntryOf(ecosystem, name)) : []
+  const entries = entriesOf(record, ecosystem, name)
   const informational = entries[0]?.database_specific?.informational
   return {
     name,
@@ -294,11 +245,19 @@ export function toAdvisory(ecosystem, name, versions, record, details) {
     ...(record.related && { related: record.related }),
     ...(record.summary && { title: record.summary }),
     ...(details && detailsOf(record.details, record.id)),
-    ...metrics({ severity: record.database_specific?.severity, vector, cwe: record.database_specific?.cwe_ids }),
+    ...scoresOf(record),
     ...rangeOf(ecosystem, entries, versions),
     ...(INFORMATIONAL.has(informational) && { informational }),
     versions,
   }
+}
+
+// A record without a severity of its own, as RustSec's with no CVSS vector, takes the worst the GHSAs it is
+// one advisory with give, of those OSV answered with: atty's RUSTSEC-2021-0145 is GHSA-g98v-hv3f-hcfr's `LOW`.
+function withGhsaSeverity(row, group) {
+  if (row.severity !== undefined) return row
+  const severity = worst(group.filter((other) => isGhsa(other.id)).map((other) => scoresOf(other).severity))
+  return severity === undefined ? row : { ...row, severity }
 }
 
 // OSV's batch query answers ids only, each record fetched after and told apart unless `githubAliases` is false.
@@ -317,6 +276,12 @@ export async function osvRows({ osv }, asked, { details, cache, githubAliases = 
   }
   const fetched = (await pool([...hits.keys()], RECORDS_AT_ONCE, getVuln)).filter((record) => !record.withdrawn)
   const records = githubAliases ? await pool(fetched, RECORDS_AT_ONCE, (record) => apart(record, cache)) : fetched
+  for (const record of records) {
+    for (const [name, versions] of hits.get(record.id)) {
+      const entries = entriesOf(record, osv, name)
+      for (const version of versions) if (outsideGithubRanges(osv, entries, version)) versions.delete(version)
+    }
+  }
   const groups = new Map()
   for (const record of records) {
     if (groups.has(record)) continue
@@ -325,15 +290,18 @@ export async function osvRows({ osv }, asked, { details, cache, githubAliases = 
     for (const member of group) groups.set(member, group)
   }
   const rows = []
+  const absorbed = []
   for (const record of records) {
     const group = groups.get(record)
     const above = group.filter((other) => first(other, record) < 0)
     const aliases = [...new Set([...record.aliases, ...group.map((other) => other.id)])].filter((id) => id !== record.id)
     for (const [name, versions] of hits.get(record.id)) {
       const rest = [...versions].filter((version) => !above.some((other) => hits.get(other.id).get(name)?.has(version)))
-      if (rest.length > 0) rows.push(toAdvisory(osv, name, rest, { ...record, aliases }, details))
+      if (rest.length > 0) rows.push(withGhsaSeverity(toAdvisory(osv, name, rest, { ...record, aliases }, details), group))
+      else if (versions.size > 0) absorbed.push({ id: record.id, name, versions: [...versions], ...scoresOf(record) })
     }
   }
-  rows.sort((a, b) => order(a.name, b.name) || order(a.id, b.id))
-  return rows
+  // Records whose versions all went to records above them give those rows their severity, CWE ids and CVSS: only
+  // theirs report the same versions and name them, every row naming its group.
+  return absorbInto(rows, absorbed).sort((a, b) => order(a.name, b.name) || order(a.id, b.id))
 }
