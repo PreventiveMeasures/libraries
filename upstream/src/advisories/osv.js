@@ -9,6 +9,7 @@ import { compareVersions as compareGemVersions, readRange as readGemRange } from
 import { isExactVersion } from '../semver.js'
 import { absorbInto, advisoryUrl, coveredBy, detailsOf, inRange, isCve, isId, isText, metrics, order, worst } from './common.js'
 import { cvssScore, ratingOf } from './cvss.js'
+import { withStatedVector } from './dos-only.js'
 import { bySemver } from './github.js'
 import { outsideGithubRanges, rangeOf } from './osv-ranges.js'
 import { boundGemRange, boundPypiRange } from './patched.js'
@@ -241,7 +242,7 @@ export function toAdvisory(ecosystem, name, versions, record, details) {
   const entries = entriesOf(record, ecosystem, name)
   const informational = entries[0]?.database_specific?.informational
   const categories = categoriesOf(record, entries)
-  return {
+  return withStatedVector({
     name,
     source: 'osv',
     id: record.id,
@@ -256,7 +257,7 @@ export function toAdvisory(ecosystem, name, versions, record, details) {
     ...(INFORMATIONAL.has(informational) && { informational }),
     ...(categories.length > 0 && { categories }),
     versions,
-  }
+  }, record.details)
 }
 
 // A record without a severity of its own, as RustSec's with no CVSS vector, takes the worst the GHSAs it is

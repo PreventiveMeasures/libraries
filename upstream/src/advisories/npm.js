@@ -5,6 +5,7 @@ import { NPM_REGISTRY, answersHead, buildUrl, isNotFound, recover, request } fro
 import { chunks, pool } from '../pool.js'
 import { compareVersions } from '../semver.js'
 import { advisoryUrl, covered, detailsOf, isText, metrics, publicOnly } from './common.js'
+import { withStatedVector } from './dos-only.js'
 import { RECORDS_AT_ONCE, apart, getVuln, osvRows, scoresOf } from './osv.js'
 import { npmRepos } from './repos.js'
 
@@ -80,7 +81,7 @@ async function withDetails(rows, { cache, githubAliases }) {
     if (!asks(row)) return row
     const record = read.get(row.ghsa)
     const told = { ...row, ...detailsOf(record?.details, row.ghsa) }
-    return record === undefined ? told : scoredBy(idsFrom(told, record), scoresOf(record))
+    return record === undefined ? told : withStatedVector(scoredBy(idsFrom(told, record), scoresOf(record)), record.details)
   })
 }
 

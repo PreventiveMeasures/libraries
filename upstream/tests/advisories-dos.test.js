@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
 
 import { advisories } from '../advisories.js'
-import { dosOnly } from '../src/advisories/dos-only.js'
+import { dosOnly, vectorStatedIn } from '../src/advisories/dos-only.js'
 
 const realFetch = globalThis.fetch
 
@@ -194,6 +194,29 @@ describe('dosOnly', () => {
       // Its vector, where it disagrees, outweighs it.
       { categories: ['denial-of-service'], cvssVector: V3('C:H/I:H/A:H') },
     ])
+  })
+
+  it('takes the vector its text states where it has none of its own', () => {
+    const title = 'Denial of Service via Unbounded Array Index in multipart/form-data Field Names'
+    tells(true, [{ statedVector: AVAILABILITY, title }, { statedVector: V4('VC:N/VI:N/VA:H/SC:N/SI:N/SA:N'), cwe: ['CWE-770'] }])
+    tells(false, [{ statedVector: V3('C:N/I:H/A:H'), cwe: ['CWE-20'] }, { cvssVector: V3('C:H/I:N/A:N'), statedVector: AVAILABILITY, title }])
+    tells(undefined, [{ title }])
+  })
+
+  it('reads one 3.x vector from a text, else one 4.0', () => {
+    const v4 = V4('VC:N/VI:N/VA:H/SC:N/SI:N/SA:N')
+    for (const [text, vector] of [
+      [`**CVSS**: 7.5. ${AVAILABILITY}`, AVAILABILITY],
+      [`Scored \`${AVAILABILITY}\` (and ${AVAILABILITY} again).`, AVAILABILITY],
+      [`CVSS v4: ${v4}\nCVSS v3.1: ${AVAILABILITY}`, AVAILABILITY],
+      [`Was ${V3('C:H/I:H/A:H')}, now ${AVAILABILITY}. In 4.0, ${v4}.`, v4],
+      [`Was ${V3('C:H/I:H/A:H')}, now ${AVAILABILITY}.`, undefined],
+      ['CVSS: 7.5 (High)', undefined],
+      ['CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H/A:H', undefined],
+      [undefined, undefined],
+    ]) {
+      assert.equal(vectorStatedIn(text), vector, text)
+    }
   })
 
   it('is undefined for a RustSec notice, no vulnerability', () => {

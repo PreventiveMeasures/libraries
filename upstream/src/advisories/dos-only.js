@@ -3,8 +3,9 @@ import { metricsOf } from './cvss.js'
 
 // 'availability' where that alone is impacted, 'other' where confidentiality or integrity is; else undefined.
 const IMPACTS = { 3: [['C', 'I'], ['A']], 4: [['VC', 'VI', 'SC', 'SI'], ['VA', 'SA']] }
+const VECTOR = /^CVSS:[34]\./u
 function impactOf(vector) {
-  const given = metricsOf(vector, /^CVSS:[34]\./u)
+  const given = metricsOf(vector, VECTOR)
   if (given === undefined) return undefined
   const [other, availability] = IMPACTS[vector[5]]
   if (![...other, ...availability].every((key) => given.has(key))) return undefined
@@ -95,11 +96,27 @@ const doubtedBy = (details) => sentences(details).some((sentence) => doubtsIn(se
 const CWE_400_NAME = /^uncontrolled resource consumption\b/iu
 const DOS_TITLE = /denial[\s-]+of[\s-]+service|\b(?:re)?dos\b|\bexhaust|out[\s-]of[\s-]memory|\b(?:zip|decompression) bomb|billion laughs|infinite loop|uncontrolled (?:recursion|memory)|(?:regular expression|regexp?) complexity|catastrophic backtracking|quadratic|exponential|\bunbounded\b|\bcpu\b|event[\s-]loop|deadlock/iu
 
+// The vector an advisory's text states, where its fields have none (elysia's GHSA-hrhv-3p8p-5744): one 3.x, else
+// one 4.0. A row takes it as `statedVector`, for `dosOnly` alone, never as its `cvssVector`.
+const STATED = /\bCVSS:[34]\.\d(?:\/[A-Z]{1,4}:(?:[A-Z][a-z]{2,4}|[A-Z]{1,2}))+/gu
+export function vectorStatedIn(text) {
+  const stated = [...new Set(typeof text === 'string' ? text.match(STATED) : [])].filter((vector) => metricsOf(vector, VECTOR))
+  const one = (version) => {
+    const found = stated.filter((vector) => vector.startsWith(version))
+    return found.length === 1 ? found[0] : undefined
+  }
+  return one('CVSS:3.') ?? one('CVSS:4.')
+}
+export function withStatedVector(row, text) {
+  const vector = row.cvssVector === undefined ? vectorStatedIn(text) : undefined
+  return vector === undefined ? row : { ...row, statedVector: vector }
+}
+
 // False where another impact is told; true where two of vector, CWE and title agree, or RustSec's category, and
 // nothing puts it in doubt; else undefined, as for RustSec's notices.
-export function dosOnly({ ecosystem, cvssVector, cwe = [], title = '', details = '', categories = [], informational }) {
+export function dosOnly({ ecosystem, cvssVector, statedVector, cwe = [], title = '', details = '', categories = [], informational }) {
   if (informational !== undefined) return undefined
-  const impact = impactOf(cvssVector)
+  const impact = impactOf(cvssVector ?? statedVector)
   if (impact === 'other' || categories.some((category) => category !== 'denial-of-service') || OTHER_IMPACT.test(title)) return false
   const told = [impact === 'availability', cwe.some((id) => DOS_CWES.has(id)), DOS_TITLE.test(title)].filter(Boolean).length
   if (cwe.some((id) => OTHER_CWES.has(id))) return told > 0 ? undefined : false

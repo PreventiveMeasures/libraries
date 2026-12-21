@@ -727,6 +727,21 @@ describe('npm, with a GitHub client', () => {
     ])
   })
 
+  it('tells a denial of service by the vector its text states, where its fields have none, and gives that vector no further', async () => {
+    const description = '**CWE**: CWE-770. Allocation of Resources Without Limits or Throttling\n**CVSS**: 7.5. CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H'
+    stubAll({
+      repos: { 'mono-a': 'acme/mono' },
+      github: { [REPO_ADVISORIES]: [repoAdvisory('GHSA-aaaa-aaaa-aaaa', [vuln('mono-a', '<= 1.4.30')], {
+        summary: 'Denial of Service via Unbounded Array Index in multipart/form-data Field Names', severity: 'high', cwe_ids: null, cvss_severities: null, description,
+      })] },
+    })
+    const [found] = await npm([{ name: 'mono-a', version: '1.4.30' }], { github, repoAdvisories: true })
+    assert.equal(found.dosOnly, true)
+    assert.deepEqual(['cvss', 'cvssVector', 'statedVector', 'details'].filter((key) => Object.hasOwn(found, key)), [])
+    const [told] = await npm([{ name: 'mono-a', version: '1.4.30' }], { github, repoAdvisories: true, details: true })
+    assert.deepEqual([told.dosOnly, told.details, told.cvssVector], [true, description, undefined])
+  })
+
   it('rates an advisory its repository publishes beyond the registry\'s range as the worse of the two, its highest score with its own vector', async () => {
     stubAll({
       bulk: { 'mono-a': [row({ id: 7, url: 'https://github.com/advisories/GHSA-aaaa-aaaa-aaaa', severity: 'moderate', vulnerable_versions: '<1.0.1', cvss: { score: 5.3, vectorString: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N' } })] },
