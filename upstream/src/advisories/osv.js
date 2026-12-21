@@ -9,7 +9,7 @@ import { chunks, pool } from '../pool.js'
 import { assertPypiName, assertPypiVersion, compareVersions as comparePypiVersions, isVersion as isPypiVersion, normalName, readRange as readPypiRange } from '../pypi/version.js'
 import { compareVersions as compareGemVersions, isVersion as isGemVersion, readRange as readGemRange } from '../rubygems/version.js'
 import { compareVersions as compareSemver, isExactVersion } from '../semver.js'
-import { advisoryUrl, coveredBy, detailsOf, inRange, isCve, isId, isText, metrics, order } from './common.js'
+import { SEVERITIES, advisoryUrl, coveredBy, detailsOf, inRange, isCve, isId, isText, metrics, order } from './common.js'
 import { bySemver } from './github.js'
 import { boundGemRange, boundPypiRange } from './patched.js'
 import { packagistRows } from './packagist.js'
@@ -305,6 +305,15 @@ export function toAdvisory(ecosystem, name, versions, record, details) {
   }
 }
 
+// A record without a severity of its own, as RustSec's are, takes the worst the GHSAs it is one advisory with
+// give, of those OSV answered with: RUSTSEC-2021-0003's is GHSA-43w2-9j62-hq99's `CRITICAL`.
+function withGhsaSeverity(row, group) {
+  if (row.severity !== undefined) return row
+  const [worst] = group.filter((other) => isGhsa(other.id)).map((other) => metrics({ severity: other.database_specific?.severity }).severity)
+    .filter((word) => word !== undefined).toSorted((a, b) => SEVERITIES.indexOf(a) - SEVERITIES.indexOf(b))
+  return worst === undefined ? row : { ...row, severity: worst }
+}
+
 // OSV's batch query answers ids only, each record fetched after and told apart unless `githubAliases` is false.
 // Records of one advisory, naming each other as aliases, are one group: each version is reported under its
 // first, the rest its aliases.
@@ -335,7 +344,7 @@ export async function osvRows({ osv }, asked, { details, cache, githubAliases = 
     const aliases = [...new Set([...record.aliases, ...group.map((other) => other.id)])].filter((id) => id !== record.id)
     for (const [name, versions] of hits.get(record.id)) {
       const rest = [...versions].filter((version) => !above.some((other) => hits.get(other.id).get(name)?.has(version)))
-      if (rest.length > 0) rows.push(toAdvisory(osv, name, rest, { ...record, aliases }, details))
+      if (rest.length > 0) rows.push(withGhsaSeverity(toAdvisory(osv, name, rest, { ...record, aliases }, details), group))
     }
   }
   rows.sort((a, b) => order(a.name, b.name) || order(a.id, b.id))

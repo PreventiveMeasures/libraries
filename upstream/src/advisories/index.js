@@ -72,9 +72,9 @@ function joinRows(rows, asked) {
   return joined
 }
 
-// An informational one, as it stands once joined, is `info` where no source gives a severity: RustSec's
-// `unmaintained`, `unsound` and `notice` have none.
-const withInfo = (row) => (row.informational !== undefined && row.severity === undefined ? { ...row, severity: 'info' } : row)
+// RustSec's `unmaintained` is `info`, if still that once joined, where no source gives a severity. A severity
+// no source gives stays unknown, an `unsound` or `notice` one's too.
+const withInfo = (row) => (row.informational === 'unmaintained' && row.severity === undefined ? { ...row, severity: 'info' } : row)
 
 // Records of other ids that name one as an alias stay rows of their own.
 function oneRowPerAdvisory(rows, asked) {

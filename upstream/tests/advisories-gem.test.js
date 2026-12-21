@@ -156,7 +156,8 @@ describe('gem', () => {
     const found = await advisories([gem('evil', ['1.0.0', '1.0.1'])])
     assert.deepEqual(found.map(({ id, aliases, severity, malware, versions }) => [id, aliases, severity, malware, versions]), [
       ['GHSA-aaaa-aaaa-aaaa', ['MAL-2025-0001'], 'critical', true, ['1.0.0']],
-      ['MAL-2025-0001', ['GHSA-aaaa-aaaa-aaaa'], undefined, true, ['1.0.1']],
+      // Of its GHSA's severity.
+      ['MAL-2025-0001', ['GHSA-aaaa-aaaa-aaaa'], 'critical', true, ['1.0.1']],
     ])
   })
 

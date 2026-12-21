@@ -105,7 +105,7 @@ export interface Advisory {
   title?: string;
   /** With `details`: its full text, in Markdown */
   details?: string;
-  /** `critical`, `high`, `moderate`, `low` or `info`; `info` for an `informational` one no source gives a severity */
+  /** `critical`, `high`, `moderate`, `low` or `info`; `info` for an `unmaintained` one no source gives another; none where no source gives one */
   severity?: string;
   cvss?: number;
   cvssVector?: string;
