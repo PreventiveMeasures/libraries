@@ -7,16 +7,11 @@ import process from 'node:process'
 import { parseArgs, styleText } from 'node:util'
 import { CompareError, formatPatch } from '@preventive/compare'
 import { diffLineStyles } from '@preventive/diff/color.js'
+import { LockfileError, TomlError } from '@preventive/lockfile/soldeer.js'
 import { createClient } from '@preventive/upstream/github.js'
 import { defaultCacheDir, setCacheDir } from '@preventive/upstream/npm.js'
 import { join } from '@preventive/vfs/path.js'
-import { buildCargoTree } from '../cargo.js'
-import { buildCocoaPodsTree } from '../cocoapods.js'
-import { buildNpmTree, findNpmWorkspaces } from '../npm.js'
-import { DeptreeError, LockfileError, buildPnpmTree, findPnpmProjects } from '../pnpm.js'
-import { TomlError, buildSoldeerTree } from '../soldeer.js'
-import { buildYarn1Tree, findYarn1Workspaces } from '../yarn1.js'
-import { escaped } from '../src/error.js'
+import { DeptreeError, escaped } from '../src/error.js'
 import { readText, typeOf } from '../src/project.js'
 import { difference, leftBehind, leftOut, projectView, readSide } from './compare.js'
 import { userToken } from './npmrc.js'
@@ -98,20 +93,44 @@ const github = () => createClient({ token: process.env.GITHUB_TOKEN || process.e
 
 // Each manager by its version flag: its lockfile, the folder it installs into, and the version where the
 // flag is left out: `pinned` takes what the project pins, `unpinned` needs the flag. `development` is a
-// manager that installs every dependency, there being no other kind.
+// manager that installs every dependency, there being no other kind. Its modules are loaded once a run
+// gets to it, as loading every manager's takes longer than a refusal, or most compares, do.
 const MANAGERS = {
-  pnpm: { lockfile: 'pnpm-lock.yaml', folder: 'node_modules', projects: findPnpmProjects, build: buildPnpmTree },
-  yarn: { lockfile: 'yarn.lock', folder: 'node_modules', projects: findYarn1Workspaces, build: buildYarn1Tree },
-  npm: { lockfile: 'package-lock.json', folder: 'node_modules', unpinned: true, projects: findNpmWorkspaces, build: buildNpmTree },
+  pnpm: {
+    lockfile: 'pnpm-lock.yaml',
+    folder: 'node_modules',
+    projects: async (options) => (await import('../pnpm.js')).findPnpmProjects(options),
+    build: async (options) => (await import('../pnpm.js')).buildPnpmTree(options),
+  },
+  yarn: {
+    lockfile: 'yarn.lock',
+    folder: 'node_modules',
+    projects: async (options) => (await import('../yarn1.js')).findYarn1Workspaces(options),
+    build: async (options) => (await import('../yarn1.js')).buildYarn1Tree(options),
+  },
+  npm: {
+    lockfile: 'package-lock.json',
+    folder: 'node_modules',
+    unpinned: true,
+    projects: async (options) => (await import('../npm.js')).findNpmWorkspaces(options),
+    build: async (options) => (await import('../npm.js')).buildNpmTree(options),
+  },
   soldeer: {
     lockfile: 'soldeer.lock',
     folder: 'dependencies',
     version: '0.12.0',
     development: true,
     projects: () => ['.'],
-    build: (options) => buildSoldeerTree({ ...options, github: github() }),
+    build: async (options) => (await import('../soldeer.js')).buildSoldeerTree({ ...options, github: github() }),
   },
-  cargo: { lockfile: 'Cargo.lock', folder: 'vendor', unpinned: true, development: true, projects: () => ['.'], build: buildCargoTree },
+  cargo: {
+    lockfile: 'Cargo.lock',
+    folder: 'vendor',
+    unpinned: true,
+    development: true,
+    projects: () => ['.'],
+    build: async (options) => (await import('../cargo.js')).buildCargoTree(options),
+  },
   // The pods' directories and Manifest.lock, a copy of the lockfile: what
   // else is in Pods, CocoaPods generates.
   cocoapods: {
@@ -120,7 +139,7 @@ const MANAGERS = {
     pinned: (project) => /^COCOAPODS: (\S+)$/mu.exec(readText(project, '/Podfile.lock', 'Podfile.lock') ?? '')?.[1],
     development: true,
     projects: () => ['.'],
-    build: (options) => buildCocoaPodsTree({ ...options, github: github(), manifest: true }),
+    build: async (options) => (await import('../cocoapods.js')).buildCocoaPodsTree({ ...options, github: github(), manifest: true }),
   },
 }
 
@@ -145,7 +164,7 @@ async function main(argv) {
   const libc = libcOf()
   const host = { [name]: values[name] ?? manager.version ?? manager.pinned?.(project), node: values.node ?? process.versions.node, os: process.platform, cpu: process.arch, ...(name === 'npm' && libc === 'unknown' ? {} : { libc }) }
   // The disk first, as it is before anything is fetched.
-  const dirs = manager.projects({ project, host, os: host.os }).map((at) => join(at, manager.folder))
+  const dirs = (await manager.projects({ project, host, os: host.os })).map((at) => join(at, manager.folder))
   const disk = readSide(project, dirs)
   const files = [...disk.values()].filter((entry) => entry.type === 'file')
   note(`${manager.folder} on disk: ${files.length} files, ${size(files.reduce((sum, file) => sum + file.data.length, 0))}`)

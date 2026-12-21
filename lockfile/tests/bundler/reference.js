@@ -77,8 +77,10 @@ export function ruby(cases) {
   return JSON.parse(run.stdout)
 }
 
-// [RubyGems, Bundler], or undefined.
-export const versions = () => ruby([['versions', null]])?.[0]?.value
+// [RubyGems, Bundler], or undefined; asked of Ruby once, as starting it
+// takes a while.
+let known
+export const versions = () => (known ??= { value: ruby([['versions', null]])?.[0]?.value }).value
 
 export function hasBundler() {
   const [major, minor] = versions()?.[1].split('.').map(Number) ?? [0, 0]

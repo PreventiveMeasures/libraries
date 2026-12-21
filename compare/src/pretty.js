@@ -110,14 +110,17 @@ function sameTree(a, b, reads) {
     if (Array.isArray(x)) pairs = [x, y].map((list) => list.filter((node) => node?.type !== 'EmptyStatement'))
     else if (x.type === 'LogicalExpression' && y.type === 'LogicalExpression' && x.operator === y.operator) pairs = [chain(x, x.operator), chain(y, y.operator)]
     else {
-      const others = fields(y)
       keys = fields(x)
-      if (keys.join() !== others.join()) return false
+      if (!sameList(keys, fields(y))) return false
       if (x.type === 'Literal' && x.regex && (x.regex.pattern !== y.regex?.pattern || sorted(x.regex.flags) !== sorted(y.regex.flags))) return false
       pairs = [keys.map((key) => x[key]), keys.map((key) => y[key])]
     }
     if (pairs[0].length !== pairs[1].length) return false
-    pairs[0].forEach((node, i) => work.push([node, pairs[1][i], reads.templates && (holds(x, keys[i]) || holds(y, keys[i]))]))
+    // A value no node is alike as it is: compared here, not pushed.
+    for (let i = 0; i < pairs[0].length; i++) {
+      if (pairs[0][i] !== null && typeof pairs[0][i] === 'object') work.push([pairs[0][i], pairs[1][i], reads.templates && (holds(x, keys[i]) || holds(y, keys[i]))])
+      else if (pairs[0][i] !== pairs[1][i]) return false
+    }
   }
   return true
 }
@@ -130,7 +133,7 @@ export function visit(program, each) {
     if (Array.isArray(node)) for (const item of node) work.push(item)
     else if (node !== null && typeof node === 'object') {
       each(node)
-      for (const key of Object.keys(node)) if (!POSITION.has(key) && typeof node[key] === 'object') work.push(node[key])
+      for (const key in node) if (typeof node[key] === 'object' && Object.hasOwn(node, key) && !POSITION.has(key)) work.push(node[key])
     }
   }
 }

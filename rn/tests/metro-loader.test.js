@@ -6,7 +6,7 @@ import { after, before, describe, it } from 'node:test'
 import { createAliases } from '../babel-aliases.js'
 import { createMetroLoader } from '../metro-loader.js'
 import { ANY } from '../src/bundle.js'
-import { printed, writeTree } from './fixtures.js'
+import { memoized, printed, writeTree } from './fixtures.js'
 import { APP, BABEL_APP, MODERN, OPTIONS, esbuild, linked, runBundle } from './rn-bundle-app.js'
 
 // The loader's onResolve and onLoad, as a test runner's build takes them.
@@ -183,9 +183,11 @@ describe("createMetroLoader, module-resolver's aliases and CommonJS", () => {
     'node_modules/@babel/plugin-transform-modules-commonjs': linked('@babel/plugin-transform-modules-commonjs'),
     'node_modules/babel-plugin-module-resolver': linked('babel-plugin-module-resolver'),
   })
+  // One loader for iOS, which the tests share with its Babel's worker.
+  const ios = memoized(() => loaderOf({}))
 
   it("maps them as rn-bundle does: in Babel where it maps a call's string (jest.mock), else as it resolves", async () => {
-    const loader = loaderOf({})
+    const loader = ios()
     const plain = await loader.load(entryOf(loader, 'plain.js'))
     assert.deepEqual(plain.pluginData.aliases, { alias: { '#lib': './lib' }, cwd: root })
     assert.match(plain.contents, /require\("#lib\/where"\)/u)
@@ -198,7 +200,7 @@ describe("createMetroLoader, module-resolver's aliases and CommonJS", () => {
   })
 
   it('builds as rn-bundle does, a .mjs file that Babel makes CommonJS by a path esbuild takes as a script', async () => {
-    const loader = loaderOf({})
+    const loader = ios()
     const found = loader.resolve({ path: 'esm-only', importer: join(root, 'index.js'), namespace: 'file', kind: 'import-statement' })
     assert.deepEqual(found, { path: join(root, 'node_modules/esm-only/index.mjs.rn.js') })
     assert.equal(loader.realPath(found.path), join(root, 'node_modules/esm-only/index.mjs'))

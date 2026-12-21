@@ -4,8 +4,9 @@ import { join, relative } from 'node:path'
 import { after, describe, it } from 'node:test'
 
 import { createMetroResolver, defaults } from '../metro-resolver.js'
+import { diskHost } from '../src/defaults.js'
 import { TREE, requestsIn } from './metro-tree.js'
-import { shown, writeTree } from './fixtures.js'
+import { memoized, shown, writeTree } from './fixtures.js'
 
 // The built-in resolver against metro-resolver itself, run through the
 // metroResolver option.
@@ -16,11 +17,14 @@ describe('createMetroResolver resolves as metro-resolver does', () => {
   after(cleanup)
 
   const requests = requestsIn(root)
+  // The disk, each of its answers kept: the tree doesn't change, and each resolver, under each set of
+  // options, asks of the same paths.
+  const host = { ...diskHost, isFile: memoized(diskHost.isFile), isDirectory: memoized(diskHost.isDirectory), realpath: memoized(diskHost.realpath) }
 
   // The requests the two resolve apart under `options`.
   const differences = (options) => {
-    const ours = createMetroResolver(options)
-    const theirs = createMetroResolver({ ...options, metroResolver })
+    const ours = createMetroResolver({ host, ...options })
+    const theirs = createMetroResolver({ host, ...options, metroResolver })
     return requests
       .map((request) => [request, shown(root, ours(...request)), shown(root, theirs(...request))])
       .filter(([, a, b]) => a !== b)

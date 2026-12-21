@@ -65,9 +65,12 @@ export function diffFlags({ renames = true, renameLimit } = {}) {
   return flags
 }
 
-// A repository with the two trees as `a` and `b`; `diff` runs git diff from
-// one to the other, and `applies` says whether a patch carries `a` to `b`.
-export function repository(a, b) {
+// A repository with the two trees of each pair, [a, b], the first pair's as
+// `a0` and `b0`, the next's as `a1` and `b1`, and so on: one init and one
+// fast-import for all the pairs a file of tests asks git about, not one of
+// each for every pair. For each pair, `diff` runs git diff from one tree to
+// the other, and `applies` says whether a patch carries the one to the other.
+export function repositories(pairs) {
   const dir = mkdtempSync(join(tmpdir(), 'compare-git-'))
   const config = join(dir, 'gitconfig')
   writeFileSync(config, '')
@@ -77,18 +80,34 @@ export function repository(a, b) {
   }
   const git = (args, input) => execFileSync('git', args, { env, input, maxBuffer: 1 << 28, stdio: ['pipe', 'pipe', 'pipe'] })
   git(['init', '-q'])
-  const stream = [...commitStream('refs/heads/a', a), ...commitStream('refs/heads/b', b)]
+  const stream = pairs.flatMap(([a, b], i) => [...commitStream(`refs/heads/a${i}`, a), ...commitStream(`refs/heads/b${i}`, b)])
   git(['fast-import', '--quiet'], Buffer.concat(stream.map((part) => Buffer.from(part))))
+  // Each pair's new tree, which a patch carrying the old one to it writes: read for all at the first patch.
+  let trees = null
+  const carries = (i, patch) => {
+    trees ??= git(['rev-parse', ...pairs.map((_, k) => `b${k}^{tree}`)]).toString().trim().split('\n')
+    git(['read-tree', `a${i}`])
+    // git apply takes no patch at all for an error.
+    if (patch !== '') git(['apply', '--cached', '-'], patch)
+    return git(['write-tree']).toString().trim() === trees[i]
+  }
   return {
-    diff: (args) => git(['diff', '--no-color', '--no-ext-diff', '--no-textconv', ...args, 'a', 'b']).toString('utf8'),
-    applies(patch) {
-      git(['read-tree', 'a'])
-      // git apply takes no patch at all for an error.
-      if (patch !== '') git(['apply', '--cached', '-'], patch)
-      return git(['write-tree']).toString().trim() === git(['rev-parse', 'b^{tree}']).toString().trim()
-    },
+    pairs: pairs.map((_, i) => {
+      // A patch is applied once: options that find nothing more for a pair give its patch again.
+      const applied = new Map()
+      return {
+        diff: (args) => git(['diff', '--no-color', '--no-ext-diff', '--no-textconv', ...args, `a${i}`, `b${i}`]).toString('utf8'),
+        applies: (patch) => applied.get(patch) ?? applied.set(patch, carries(i, patch)).get(patch),
+      }
+    }),
     close: () => rmSync(dir, { recursive: true, force: true }),
   }
+}
+
+// A repository with one pair of trees.
+export function repository(a, b) {
+  const { pairs: [pair], close } = repositories([[a, b]])
+  return { ...pair, close }
 }
 
 // What git diff --raw -z says of each path: its status with any score, the

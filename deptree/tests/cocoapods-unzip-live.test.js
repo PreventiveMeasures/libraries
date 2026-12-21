@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, lstatSync, mkdtempSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
@@ -29,13 +29,27 @@ function listing(root, prefix = '') {
   })
 }
 
-function unzipExtract({ archive }) {
+// Each archive in a directory of its own, extracted there by an unzip of
+// its own, all run from one shell: a process spawned from Node for each
+// costs more than unzip does.
+const UNZIP_EACH = 'for dir; do cd "$dir" && unzip -q file.zip -d "$dir" >"$dir.out" 2>"$dir.err"; echo $? >"$dir.status"; done'
+
+function unzipExtract(cases) {
   const root = mkdtempSync(join(tmpdir(), 'deptree-unzip-live-'))
   try {
-    writeFileSync(join(root, 'file.zip'), Buffer.from(archive, 'base64'))
-    const r = spawnSync('unzip', ['-q', 'file.zip', '-d', root], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' })
-    const entries = listing(root).filter(([path]) => path !== 'file.zip')
-    return r.status === 0 ? { entries } : { error: `${r.status}: ${r.stdout}${r.stderr}` }
+    const dirs = cases.map(({ archive }, i) => {
+      const dir = join(root, String(i))
+      mkdirSync(dir)
+      writeFileSync(join(dir, 'file.zip'), Buffer.from(archive, 'base64'))
+      return dir
+    })
+    const r = spawnSync('sh', ['-c', UNZIP_EACH, 'sh', ...dirs], { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stderr)
+    return dirs.map((dir) => {
+      const status = Number(readFileSync(`${dir}.status`, 'utf8'))
+      const entries = listing(dir).filter(([path]) => path !== 'file.zip')
+      return status === 0 ? { entries } : { error: `${status}: ${readFileSync(`${dir}.out`, 'utf8')}${readFileSync(`${dir}.err`, 'utf8')}` }
+    })
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -45,11 +59,13 @@ describe('the port, against unzip', { skip: SKIP }, () => {
   for (const [what, seed, caseOf] of [['as zip writes one', 13, zipCaseOf], ['with every field as given', 17, rawZipCaseOf]]) {
     it(`reads each zip ${what} as unzip extracts it, or refuses it, and refuses each unzip fails on`, async () => {
       const r = random(seed)
+      const cases = []
+      for (let i = 0; i < 300; i++) cases.push({ ...await caseOf(r), flatten: false })
+      const unzipped = unzipExtract(cases)
       let compared = 0
       let refused = 0
-      for (let i = 0; i < 300; i++) {
-        const one = { ...await caseOf(r), flatten: false }
-        const expected = unzipExtract(one)
+      for (const [i, one] of cases.entries()) {
+        const expected = unzipped[i]
         let ours
         try {
           ours = await portExtract(one)

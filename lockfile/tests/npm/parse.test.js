@@ -802,7 +802,9 @@ describe('anything else is refused, as a LockfileError', () => {
         parse(write(lock))
         read++
       } catch (error) {
-        assert.ok(error instanceof LockfileError, `${error.stack}\n${write(lock)}`)
+        // Written out only for a failure, as for thousands of refusals it
+        // takes a while.
+        if (!(error instanceof LockfileError)) assert.fail(`${error.stack}\n${write(lock)}`)
       }
     }
     assert.ok(read > 100, `only ${read} lockfiles were read`)

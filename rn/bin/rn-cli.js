@@ -8,8 +8,6 @@ import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { failer } from '../src/cli.js'
-
 const RN_BUNDLE = fileURLToPath(new URL('rn-bundle.js', import.meta.url))
 const USAGE = 'usage: rn-cli bundle --entry-file FILE --bundle-output FILE [--platform ios] [--dev BOOL] [--minify BOOL] [--assets-dest DIR] [--asset-catalog-dest DIR] [--sourcemap-output FILE] [--sourcemap-sources-root DIR] [--sourcemap-use-absolute-path] [--config FILE] [--max-workers N]\n'
 
@@ -39,7 +37,12 @@ const OPTIONS = {
   'resolver-option': 'value',
 }
 
-const fail = failer('rn-cli')
+// As src/cli.js's failer, without that module's imports (Babel's workers, the resolver), which would
+// make up a third of this process's start: it only reads its arguments and runs rn-bundle.
+const fail = (message) => {
+  process.stderr.write(`rn-cli: ${message}\n`)
+  process.exit(1)
+}
 
 // Parses as commander does: each name to its value, or true.
 function parse(argv) {

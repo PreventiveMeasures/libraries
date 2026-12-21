@@ -189,7 +189,9 @@ function compare(texts) {
     try {
       value = plain(parseToml(text))
     } catch (error) {
-      assert.equal(error.name, 'TomlError', `${JSON.stringify(text)}: ${error.stack}`)
+      // The stack written out only for a failure, as for thousands of
+      // refusals it takes a while.
+      if (error.name !== 'TomlError') assert.fail(`${JSON.stringify(text)}: ${error.stack}`)
       if (reference.error === undefined) {
         assert.match(error.message, UNSUPPORTED, `${JSON.stringify(text)} is TOML tomllib reads, refused as ${error.message}`)
         counts.unsupported++
