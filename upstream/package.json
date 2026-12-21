@@ -89,6 +89,7 @@
     "src/advisories/actions.js",
     "src/advisories/common.js",
     "src/advisories/cvss.js",
+    "src/advisories/dos-only.js",
     "src/advisories/github.js",
     "src/advisories/index.js",
     "src/advisories/npm.js",

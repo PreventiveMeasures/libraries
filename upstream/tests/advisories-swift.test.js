@@ -92,6 +92,7 @@ describe('swift', () => {
       // Introduced at `0`: from the first version.
       range: '< 4.40.1',
       versions: ['4.0.0'],
+      dosOnly: true,
     }])
   })
 

@@ -143,6 +143,8 @@ describe('gem', () => {
       // OSV's range, as GitHub writes one.
       range: '>= 0.4, < 2.2.8.1',
       versions: ['2.2', '2.2.0', '2.2.8.rc1'],
+      // CWE-1333 and an availability-only vector.
+      dosOnly: true,
     }])
   })
 

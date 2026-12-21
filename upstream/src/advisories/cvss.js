@@ -2,7 +2,7 @@
 import { isCvssVector } from './common.js'
 
 // A vector's metrics if it is of the version and gives none twice, else undefined.
-function metricsOf(vector, version) {
+export function metricsOf(vector, version) {
   if (!isCvssVector(vector) || !version.test(vector)) return undefined
   const given = new Map()
   for (const [key, value] of vector.split('/').slice(1).map((part) => part.split(':'))) {

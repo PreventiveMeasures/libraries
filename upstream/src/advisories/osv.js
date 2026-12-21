@@ -22,6 +22,11 @@ export const RECORDS_AT_ONCE = 8
 // An id that is only another's alias (PKSA-...) has no page of its own.
 const osvPage = (id) => `https://osv.dev/vulnerability/${id}`
 const INFORMATIONAL = new Set(['unmaintained', 'unsound', 'notice'])
+// RustSec's categories of a record (`denial-of-service`, `memory-corruption`, ...), which index.js reads for
+// `dosOnly` and keeps no further.
+const categoriesOf = (record, entries) => (record.id.startsWith('RUSTSEC-')
+  ? entries.flatMap((entry) => entry.database_specific?.categories).filter((category) => typeof category === 'string')
+  : [])
 // Of one advisory's records, which a version is reported under: RustSec's
 // (what `cargo audit` reads), then the GHSA, then by id.
 const rank = (id) => (id.startsWith('RUSTSEC-') ? 0 : (isGhsa(id) ? 1 : 2))
@@ -235,6 +240,7 @@ export function toAdvisory(ecosystem, name, versions, record, details) {
   const ghsa = isGhsa(record.id) ? record.id : (ghsas.length === 1 ? ghsas[0] : undefined)
   const entries = entriesOf(record, ecosystem, name)
   const informational = entries[0]?.database_specific?.informational
+  const categories = categoriesOf(record, entries)
   return {
     name,
     source: 'osv',
@@ -248,6 +254,7 @@ export function toAdvisory(ecosystem, name, versions, record, details) {
     ...scoresOf(record),
     ...rangeOf(ecosystem, entries, versions),
     ...(INFORMATIONAL.has(informational) && { informational }),
+    ...(categories.length > 0 && { categories }),
     versions,
   }
 }

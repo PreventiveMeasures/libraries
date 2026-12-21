@@ -112,7 +112,7 @@ describe('cargo', () => {
     assert.deepEqual(calls.slice(1).map((call) => call.url).toSorted(), [`${VULN}GHSA-43w2-9j62-hq99`, `${VULN}RUSTSEC-2018-0018`, `${VULN}RUSTSEC-2021-0003`, `${VULN}RUSTSEC-2021-0055`])
     const common = { ecosystem: 'cargo', source: 'osv', cwe: [] }
     assert.deepEqual(found, [
-      { ...common, name: 'openssl-src', id: 'RUSTSEC-2021-0055', url: 'https://osv.dev/vulnerability/RUSTSEC-2021-0055', aliases: [], title: 'Advisory RUSTSEC-2021-0055', severity: 'critical', cvss: 9.8, cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H', versions: ['111.10.0+1.1.1g'] },
+      { ...common, name: 'openssl-src', id: 'RUSTSEC-2021-0055', url: 'https://osv.dev/vulnerability/RUSTSEC-2021-0055', aliases: [], title: 'Advisory RUSTSEC-2021-0055', severity: 'critical', cvss: 9.8, cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H', versions: ['111.10.0+1.1.1g'], dosOnly: false },
       {
         ...common, name: 'smallvec', id: 'RUSTSEC-2018-0018', url: 'https://osv.dev/vulnerability/RUSTSEC-2018-0018', aliases: ['CVE-2018-25023', 'GHSA-55m5-whcv-c49c', 'GHSA-66p5-j55p-32r9'], title: 'Advisory RUSTSEC-2018-0018',
         informational: 'unsound', versions: ['0.6.10'],
@@ -120,7 +120,7 @@ describe('cargo', () => {
       {
         ...common, name: 'smallvec', id: 'RUSTSEC-2021-0003', ghsa: 'GHSA-43w2-9j62-hq99', url: 'https://github.com/advisories/GHSA-43w2-9j62-hq99', aliases: ['CVE-2021-25900', 'GHSA-43w2-9j62-hq99'], title: 'Advisory RUSTSEC-2021-0003',
         // Its CVSS vector's rating, 9.8.
-        severity: 'critical', cvss: 9.8, cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H', versions: ['0.6.10', '1.6.0'],
+        severity: 'critical', cvss: 9.8, cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H', versions: ['0.6.10', '1.6.0'], dosOnly: false,
       },
     ])
   })
@@ -317,6 +317,24 @@ describe('cargo', () => {
     stubOsv({ 'smallvec@1.6.0': ['RUSTSEC-2021-0003'] }, {})
     await assert.rejects(cargo(one), (err) => err instanceof HttpError && err.status === 404)
   })
+
+  it("reads RustSec's categories for `dosOnly` and keeps them no further, and stamps neither malware nor a notice", async () => {
+    const filed = (informational, categories) => ({ aliases: [], severity: undefined, affected: [{ package: { name: 'smallvec', ecosystem: 'crates.io' }, database_specific: { informational, categories } }] })
+    stubOsv({ 'smallvec@1.6.0': ['RUSTSEC-2026-0001', 'RUSTSEC-2026-0002', 'RUSTSEC-2026-0003', 'MAL-2026-0001'] }, {
+      'RUSTSEC-2026-0001': rustsec('RUSTSEC-2026-0001', filed(null, ['denial-of-service'])),
+      'RUSTSEC-2026-0002': rustsec('RUSTSEC-2026-0002', filed('unsound', ['memory-corruption', 'thread-safety'])),
+      'RUSTSEC-2026-0003': rustsec('RUSTSEC-2026-0003', filed(null, ['memory-corruption'])),
+      'MAL-2026-0001': { id: 'MAL-2026-0001', summary: 'Malicious code in smallvec (crates.io)', affected: [{ package: { name: 'smallvec', ecosystem: 'crates.io' } }] },
+    })
+    const found = await cargo([{ name: 'smallvec', version: '1.6.0' }])
+    assert.deepEqual(found.map(({ id, dosOnly, malware, informational }) => [id, dosOnly, malware, informational]).toSorted(), [
+      ['MAL-2026-0001', undefined, true, undefined],
+      ['RUSTSEC-2026-0001', true, undefined, undefined],
+      ['RUSTSEC-2026-0002', undefined, undefined, 'unsound'],
+      ['RUSTSEC-2026-0003', false, undefined, undefined],
+    ])
+    assert.ok(found.every((row) => !Object.hasOwn(row, 'categories') && (row.dosOnly !== undefined || !Object.hasOwn(row, 'dosOnly'))))
+  })
 })
 
 describe("OSV's ranges", () => {
@@ -465,6 +483,7 @@ describe('composer', () => {
       cvssVector: 'CVSS:4.0/AV:N/AC:H/AT:N/PR:H/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N/E:U',
       cwe: ['CWE-913'],
       versions: ['9.5.0'],
+      dosOnly: false,
     })
     assert.equal(found[2].ghsa, 'GHSA-2qph-q8xw-gv7q')
     assert.equal(found[3].severity, 'high')
