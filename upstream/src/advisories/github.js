@@ -78,6 +78,10 @@ async function listAdvisories(github, repo, cache) {
 
 export const bySemver = (covers) => (asked, range) => covered(asked, npmRange(range), covers)
 
+// A maintainer's `none` is no version affected, not one semver can't read:
+// smallvec's GHSA-5h7v-3586-wm8c, of a branch never published.
+const isNone = (range) => range.trim().toLowerCase() === 'none'
+
 function fromRepository(repo, name, advisory, range, versions, details) {
   return {
     name,
@@ -101,6 +105,7 @@ export async function repositoryAdvisories(github, asked, { repoOf, takes = () =
   for (const { repo, names, advisories } of listed) {
     for (const advisory of advisories) {
       for (const { range: given, patched, ...pkg } of advisory.ranges) {
+        if (isNone(given)) continue
         const taken = names.filter((candidate) => takes(candidate, pkg))
         const ranges = taken.length > 0 ? bound(given, patched) : []
         for (const [name, range] of taken.flatMap((each) => ranges.map((one) => [each, one]))) {
