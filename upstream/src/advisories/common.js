@@ -150,23 +150,38 @@ const OTHER_IMPACT = new RegExp([
 ].join('|'), 'iu')
 
 // What may make a crash or an exhaustion more than a denial of service: a memory fault, which in native code may be
-// exploitable, by its CWE or its title, or a contract or chain, where what is exhausted may hold funds for good.
-// Never true, nor false.
-const DOUBT_CWES = cwes(125, 126, 127, 129, 131, 190, 191, 193, 476, 690)
+// exploitable, by its CWE or its title; a contract or chain, where what is exhausted may hold funds for good; a limit
+// on attempts at authentication, which keeps out brute force as much as it keeps up a service (OpenClaw's "hook auth
+// rate limiter bypass" doubled the guesses allowed); an injected pattern, which changes what a regex matches as well as
+// how long it takes (OpenClaw's Feishu mentions removed what they shouldn't); or wrong values ("Incorrect DER
+// Encoding of Numbers Leading to Denial of Service and Incorrect Value Representation"). Never true, nor false.
+const DOUBT_CWES = cwes(125, 126, 127, 129, 131, 190, 191, 193, 476, 690, 307)
 const DOUBT = new RegExp([
   String.raw`segfault|segmentation fault|\bsig(?:segv|bus)\b|access violation|out[\s-]of[\s-]bounds|\b(?:over|under)[\s-]?read`,
   String.raw`\bheap[\s-](?:buffer|overflow|corruption|over|under)|\bheap-based|null[\s-]pointer|nullptr|null[\s-]dereference|uninitiali[sz]ed`,
   String.raw`\binteger (?:overflow|underflow)|type confusion|memory safety`,
   String.raw`\bcontracts?\b|\bsolidity\b|\berc-?\d{2,5}\b|\bgas\b|\bon[\s-]chain\b|\bconsensus\b|\breentran`,
+  String.raw`brute[\s-]?forc|\b(?:auth\w*|log[\s-]?in|sign[\s-]?in|passwords?|credentials?) (?:rate[\s-]?limit|throttl)`,
+  String.raw`\b(?:regexp?|regular expression) injection|\b(?:incorrect|wrong) (?:values?|results?|outputs?)\b`,
 ].join('|'), 'iu')
 
 // A sentence of an advisory's text, where it has one, naming an impact on data, unless it denies it ("no data
 // exposure"): http-proxy-agent's "denial of service and uninitialized memory leak", Python-Markdown's "can lead to
-// Information Disclosure", or prototype pollution, even as only the way in. Its text is in doubt, never false.
-const TEXT_DOUBT = /uninitiali[sz]ed memory|memory (?:disclosure|exposure)|(?:information|data) (?:disclosure|exposure|leak)|\bpollut/iu
+// Information Disclosure", prototype pollution, even as only the way in, a chain's "51% attack" (ckb), a memory fault
+// (images' "Segmentation fault"), or a CWE of another impact (node-tar's "secondary parser-differential (CWE-436)").
+// Or brute force, unless as what a protection keeps out: Password Pusher's rate limiter bypass "also allows attackers
+// to more easily execute brute force attacks", but jose's PBES2 count is there "to make password brute-force ... more
+// expensive". Its text is in doubt, never false.
+const TEXT_DOUBT = /uninitiali[sz]ed memory|memory (?:disclosure|exposure|corruption)|(?:information|data) (?:disclosure|exposure|leak)|\bpollut|\b51% attack|segmentation fault|segfault|\bsigsegv\b|use[\s-]after[\s-]free|double[\s-]free/iu
+const BRUTE_FORCE = /brute[\s-]?forc/iu
+const GUARDED = /protect|defen[cs]e|prevent|mitigat|expensive|harder|slow/iu
 const DENIED = /\b(?:no|not|nor|without|never|neither|cannot|can't|doesn't|does not|isn't|is not|unlike|rather than|different|distinct|separate|unrelated)\b/iu
-const sentences = (text) => text.replace(/```[\s\S]*?```/gu, ' ').split(/(?<=[.!?])\s+|\n+/u)
-const doubtedBy = (details) => sentences(details).some((sentence) => TEXT_DOUBT.test(sentence) && !DENIED.test(sentence))
+// Its sentences, a line wrapped in a paragraph not ending one: "No key material,\nplaintext, or memory corruption
+// occurs." (nostr) denies all three. A paragraph, a list item, a heading or a table row ends one.
+const sentences = (text) => text.replace(/```[\s\S]*?```/gu, ' ').split(/\n\s*\n|\n(?=\s*(?:[-*+]\s|\d+[.)]\s|#|\|))|(?<=[.!?])\s+/u).map((sentence) => sentence.replace(/\s+/gu, ' '))
+const namesOther = (sentence) => (sentence.match(/\bCWE-\d+/gu) ?? []).some((id) => OTHER_CWES.has(id))
+const doubts = (sentence) => TEXT_DOUBT.test(sentence) || namesOther(sentence) || (BRUTE_FORCE.test(sentence) && !GUARDED.test(sentence))
+const doubtedBy = (details) => sentences(details).some((sentence) => doubts(sentence) && !DENIED.test(sentence))
 
 // A title saying it is a denial of service. Not "Uncontrolled Resource Consumption", CWE-400's name, which says no
 // more than that CWE does: prototype pollution filed under it bears it too (@firebase/util, rdf-graph-array). Nor is

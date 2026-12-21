@@ -90,7 +90,7 @@ describe('dosOnly', () => {
     }
   })
 
-  it('is undefined where a crash may be more: a memory fault, a contract or chain, a Solidity package', () => {
+  it('is undefined where a crash may be more: a memory fault, a contract or chain, a limit on guesses, a Solidity package', () => {
     for (const advisory of [
       { cvssVector: AVAILABILITY, cwe: ['CWE-476'], title: 'Denial of Service in muhammara' },
       { cvssVector: AVAILABILITY, cwe: ['CWE-125'], title: 'Denial of Service via Out-of-bounds Read' },
@@ -98,11 +98,18 @@ describe('dosOnly', () => {
       { cvssVector: AVAILABILITY, cwe: ['CWE-400'], title: 'fido2-lib is vulnerable to DoS via cbor-extract heap buffer over-read' },
       { cvssVector: AVAILABILITY, cwe: ['CWE-190'], title: 'Integer overflow leads to denial of service' },
       { cvssVector: AVAILABILITY, cwe: ['CWE-400'], title: 'ERC165Checker unbounded gas consumption' },
+      { cvssVector: V4('VC:N/VI:N/VA:L/SC:N/SI:N/SA:N'), cwe: ['CWE-770'], title: 'OpenClaw has hook auth rate limiter bypass via IPv4-mapped IPv6 client key variants' },
+      { cvssVector: AVAILABILITY, cwe: ['CWE-770'], title: 'Login brute-force protection exhausts memory' },
+      { cvssVector: V4('VC:N/VI:N/VA:L/SC:N/SI:N/SA:N'), cwe: ['CWE-307', 'CWE-645'], title: 'Payload: Unauthenticated account-lockout denial of service' },
+      { cvssVector: V4('VC:N/VI:N/VA:L/SC:N/SI:N/SA:N'), cwe: ['CWE-1333'], title: 'OpenClaw has ReDoS and regex injection via unescaped Feishu mention metadata in RegExp construction' },
+      { cvssVector: V4('VC:N/VI:N/VA:H/SC:N/SI:N/SA:N'), cwe: ['CWE-835', 'CWE-1335'], title: 'ts-asn1-der has Incorrect DER Encoding of Numbers Leading to Denial of Service and Incorrect Value Representation' },
       { ecosystem: 'soldeer', cvssVector: AVAILABILITY, cwe: ['CWE-400'] },
     ]) {
       assert.equal(dosOnly(advisory), undefined, JSON.stringify(advisory))
     }
     assert.equal(dosOnly({ ecosystem: 'npm', cvssVector: AVAILABILITY, cwe: ['CWE-400'] }), true)
+    // A rate limit that is not of authentication.
+    assert.equal(dosOnly({ cvssVector: AVAILABILITY, cwe: ['CWE-770'], title: 'express-rate-limit: IPv4-mapped IPv6 addresses bypass per-client rate limiting' }), true)
   })
 
   it("is undefined for an npm advisory known by CWE-400 and that CWE's name alone, as GitHub filed prototype pollution", () => {
@@ -113,13 +120,18 @@ describe('dosOnly', () => {
     assert.equal(dosOnly({ ecosystem: 'pypi', ...placeholder }), true)
   })
 
-  it('is undefined where its text names an impact on data or prototype pollution, and does not deny it', () => {
+  it('is undefined where its text names an impact on data, prototype pollution, a 51% attack, a memory fault, a CWE of another impact or brute force, and does not deny it', () => {
     const told = { cvssVector: AVAILABILITY, cwe: ['CWE-400'], title: 'Denial of Service in http-proxy-agent' }
     assert.equal(dosOnly(told), true)
     for (const details of [
       'Versions of `http-proxy-agent` before 2.1.0 are vulnerable to denial of service and uninitialized memory leak when unsanitized options are passed to `Buffer`.',
       'This issue causes a remote Denial of Service, and can lead to Information Disclosure through uncaught exceptions.',
       'An attacker who can influence the cookie name (e.g., via prototype pollution of `xsrfCookieName`) can freeze the tab.',
+      'Remote attackers may be able to conduct a 51% attack against the Nervos CKB blockchain by triggering an inability to allocate memory.',
+      'Additionally, with the ability to bypass rate limiting, it also allows attackers to more easily execute brute force attacks.',
+      'An attacker could split failed hook-auth attempts across both address forms and effectively double the brute-force budget.',
+      'By providing some specific integer values (like 0) to the size function, it is possible to obtain a Segmentation fault error, leading to the process crash.',
+      'A secondary parser-differential (CWE-436) exists because `tar(1)` truncates the path at the first `NUL`.',
     ]) {
       assert.equal(dosOnly({ ...told, details }), undefined, details)
     }
@@ -127,6 +139,13 @@ describe('dosOnly', () => {
       'No code execution, no data exposure.',
       'There is no confidentiality or integrity impact, and no prototype pollution.',
       'The real impact is resource burn rather than data exposure.',
+      // Brute force as what a protection keeps out.
+      'The purpose of this parameter is to intentionally slow down the key derivation function in order to make password brute-force and dictionary attacks more expensive.',
+      'Because Kirby comes with a built-in brute force protection, the impact is limited to 10 failed logins from each IP address.',
+      // A sentence wrapped over lines, its denial on the first.
+      'This results in a denial of service. No key material,\nplaintext, or memory corruption occurs.',
+      // A CWE of a denial of service.
+      '**CWE-400 — Uncontrolled Resource Consumption**',
       // A memory leak of the kind that exhausts it.
       'Calling `fetch(url)` without consuming the body will lead to a memory leak.\n\n```js\nleak(Object.prototype) // pollution?\n```',
     ]) {

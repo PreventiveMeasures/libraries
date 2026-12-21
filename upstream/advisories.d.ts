@@ -175,10 +175,12 @@ export interface Advisory {
  *   a CWE of another impact (XSS, injection, deserialization, memory corruption) meets none of the three
  * - `undefined` where it isn't told: one signal alone (a title alone never makes it one), a CWE of another impact
  *   meeting any of them (React Server Components' CWE-502 denials of service), a memory fault that may be more in
- *   native code (an over-read, a NULL dereference, a segfault), a contract or chain, a Solidity package, or an npm
+ *   native code (an over-read, a NULL dereference, a segfault), a contract or chain, a Solidity package, a limit on
+ *   authentication attempts (CWE-307, brute force, an auth rate limit), regex injection, incorrect values, or an npm
  *   advisory of CWE-400 alone titled by its name ("Uncontrolled Resource Consumption in ..."), as GitHub filed some
- *   prototype pollution; or, given its text, where a sentence of it names an impact on data or prototype pollution
- *   and doesn't deny it
+ *   prototype pollution; or, given its text, where a sentence of it names an impact on data, prototype pollution, a
+ *   51% attack, a segfault or memory corruption, a CWE of another impact, or brute force (but not a protection against
+ *   it), and doesn't deny it
  *
  * A title says it is a denial of service by naming one (DoS, ReDoS, an infinite loop, a decompression bomb) or how
  * (exhaustion, quadratic or exponential cost, unbounded growth, CPU, the event loop, a deadlock).
