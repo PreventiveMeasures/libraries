@@ -56,7 +56,7 @@ function joinRows(rows, asked) {
   }
   if (joined.related.length === 0) delete joined.related
   if (rest.some((row) => row.informational !== head.informational)) delete joined.informational
-  for (const key of ['title', 'details']) {
+  for (const key of ['title', 'details', 'statedVector']) {
     const from = joined[key] === undefined && rest.find((row) => row[key] !== undefined)
     if (from) joined[key] = from[key]
   }

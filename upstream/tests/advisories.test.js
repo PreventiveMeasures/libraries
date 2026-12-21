@@ -754,15 +754,20 @@ describe('npm, with a GitHub client', () => {
     assert.deepEqual([told.dosOnly, told.details, told.cvssVector], [true, description, undefined])
   })
 
-  it('gives a registry row without a vector the one its repository\'s text of the same advisory states', async () => {
+  it('gives a registry row without a vector the one its repository\'s text of the same advisory states, there of more versions or not', async () => {
     const description = '**CVSS**: 7.5. CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H'
     stubAll({
       bulk: { 'mono-a': [row({ id: 7, url: 'https://github.com/advisories/GHSA-aaaa-aaaa-aaaa', title: 'Denial of Service in mono-a', severity: 'high', vulnerable_versions: '<1.0.1', cwe: [], cvss: { score: 0, vectorString: null } })] },
       repos: { 'mono-a': 'acme/mono' },
-      github: { [REPO_ADVISORIES]: [repoAdvisory('GHSA-aaaa-aaaa-aaaa', [vuln('mono-a', '< 1.0.1')], { severity: 'high', cwe_ids: null, cvss_severities: null, description })] },
+      github: { [REPO_ADVISORIES]: [repoAdvisory('GHSA-aaaa-aaaa-aaaa', [vuln('mono-a', '< 3.0.0')], { severity: 'high', cwe_ids: null, cvss_severities: null, description })] },
     })
-    const [found] = await npm([{ name: 'mono-a', version: '1.0.0' }], { github, repoAdvisories: true })
-    assert.deepEqual([found.source, found.dosOnly, ['cvss', 'cvssVector', 'statedVector'].filter((key) => Object.hasOwn(found, key))], ['registry', true, []])
+    // 1.0.0 alone, the registry's row takes the repository's; with 2.0.5, beyond the registry's range, the two join.
+    for (const versions of [['1.0.0'], ['1.0.0', '2.0.5']]) {
+      const found = await npm(versions.map((version) => ({ name: 'mono-a', version })), { github, repoAdvisories: true })
+      assert.deepEqual(found.map((each) => [each.source, each.versions, each.dosOnly, ['cvss', 'cvssVector', 'statedVector'].filter((key) => Object.hasOwn(each, key))]), [
+        ['registry', versions, true, []],
+      ], String(versions))
+    }
   })
 
   it('rates an advisory its repository publishes beyond the registry\'s range as the worse of the two, its highest score with its own vector', async () => {
