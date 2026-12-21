@@ -73,7 +73,7 @@ describe('malware', () => {
       'RUSTSEC-2021-0003': rustsec('RUSTSEC-2021-0003'),
     })
     const found = await cargo([{ name: 'evil-crate', version: '1.0.0' }, { name: 'smallvec', version: '1.6.0' }])
-    assert.deepEqual(found.map(({ name, id, severity, malware }) => [name, id, severity, malware]), [['evil-crate', 'MAL-2024-9999', undefined, true], ['smallvec', 'RUSTSEC-2021-0003', undefined, undefined]])
+    assert.deepEqual(found.map(({ name, id, severity, malware }) => [name, id, severity, malware]), [['evil-crate', 'MAL-2024-9999', undefined, true], ['smallvec', 'RUSTSEC-2021-0003', 'critical', undefined]])
   })
 })
 
@@ -112,24 +112,26 @@ describe('cargo', () => {
     assert.deepEqual(calls.slice(1).map((call) => call.url).toSorted(), [`${VULN}GHSA-43w2-9j62-hq99`, `${VULN}RUSTSEC-2018-0018`, `${VULN}RUSTSEC-2021-0003`, `${VULN}RUSTSEC-2021-0055`])
     const common = { ecosystem: 'cargo', source: 'osv', cwe: [] }
     assert.deepEqual(found, [
-      { ...common, name: 'openssl-src', id: 'RUSTSEC-2021-0055', url: 'https://osv.dev/vulnerability/RUSTSEC-2021-0055', aliases: [], title: 'Advisory RUSTSEC-2021-0055', cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H', versions: ['111.10.0+1.1.1g'] },
+      { ...common, name: 'openssl-src', id: 'RUSTSEC-2021-0055', url: 'https://osv.dev/vulnerability/RUSTSEC-2021-0055', aliases: [], title: 'Advisory RUSTSEC-2021-0055', severity: 'critical', cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H', versions: ['111.10.0+1.1.1g'] },
       {
         ...common, name: 'smallvec', id: 'RUSTSEC-2018-0018', url: 'https://osv.dev/vulnerability/RUSTSEC-2018-0018', aliases: ['CVE-2018-25023', 'GHSA-55m5-whcv-c49c', 'GHSA-66p5-j55p-32r9'], title: 'Advisory RUSTSEC-2018-0018',
         informational: 'unsound', versions: ['0.6.10'],
       },
       {
         ...common, name: 'smallvec', id: 'RUSTSEC-2021-0003', ghsa: 'GHSA-43w2-9j62-hq99', url: 'https://github.com/advisories/GHSA-43w2-9j62-hq99', aliases: ['CVE-2021-25900', 'GHSA-43w2-9j62-hq99'], title: 'Advisory RUSTSEC-2021-0003',
-        cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H', versions: ['0.6.10', '1.6.0'],
+        // Its CVSS vector's rating, 9.8.
+        severity: 'critical', cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H', versions: ['0.6.10', '1.6.0'],
       },
     ])
   })
 
-  it("gives a record without a severity the worst its GHSAs give, and RustSec's `unmaintained` alone `info`", async () => {
+  it("rates a record by its CVSS 3.x vector, one without the worst its GHSAs give, and RustSec's `unmaintained` alone `info`", async () => {
     const crate = (informational = null) => [{ package: { name: 'smallvec', ecosystem: 'crates.io' }, database_specific: { informational } }]
     const own = (id, severity, aliases) => ghsa(id, { aliases, database_specific: { severity }, severity: [], affected: crate() })
-    stubOsv({ 'smallvec@1.0.0': ['GHSA-aaaa-aaaa-aaaa', 'GHSA-bbbb-bbbb-bbbb', 'GHSA-cccc-cccc-cccc', 'RUSTSEC-2021-0001', 'RUSTSEC-2021-0002', 'RUSTSEC-2021-0003', 'RUSTSEC-2021-0004', 'RUSTSEC-2021-0005'] }, {
-      // Two GHSAs of one advisory: the worse stands.
-      'RUSTSEC-2021-0001': rustsec('RUSTSEC-2021-0001', { aliases: ['GHSA-aaaa-aaaa-aaaa', 'GHSA-bbbb-bbbb-bbbb'], affected: crate() }),
+    const vector = (score) => [{ type: 'CVSS_V3', score }]
+    stubOsv({ 'smallvec@1.0.0': ['GHSA-aaaa-aaaa-aaaa', 'GHSA-bbbb-bbbb-bbbb', 'GHSA-cccc-cccc-cccc', 'GHSA-eeee-eeee-eeee', 'RUSTSEC-2021-0001', 'RUSTSEC-2021-0002', 'RUSTSEC-2021-0003', 'RUSTSEC-2021-0004', 'RUSTSEC-2021-0005', 'RUSTSEC-2021-0006', 'RUSTSEC-2021-0007', 'RUSTSEC-2021-0008', 'RUSTSEC-2021-0009'] }, {
+      // Two GHSAs of one advisory, and none of its own: the worse stands.
+      'RUSTSEC-2021-0001': rustsec('RUSTSEC-2021-0001', { aliases: ['GHSA-aaaa-aaaa-aaaa', 'GHSA-bbbb-bbbb-bbbb'], severity: undefined, affected: crate() }),
       'GHSA-aaaa-aaaa-aaaa': own('GHSA-aaaa-aaaa-aaaa', 'LOW', ['RUSTSEC-2021-0001']),
       'GHSA-bbbb-bbbb-bbbb': own('GHSA-bbbb-bbbb-bbbb', 'HIGH', ['RUSTSEC-2021-0001']),
       // As atty's RUSTSEC-2021-0145 is GHSA-g98v-hv3f-hcfr's `LOW`.
@@ -139,6 +141,13 @@ describe('cargo', () => {
       'RUSTSEC-2021-0003': rustsec('RUSTSEC-2021-0003', { aliases: ['GHSA-dddd-dddd-dddd'], severity: undefined, affected: crate('unsound') }),
       'RUSTSEC-2021-0004': rustsec('RUSTSEC-2021-0004', { aliases: [], severity: undefined, affected: crate('notice') }),
       'RUSTSEC-2021-0005': rustsec('RUSTSEC-2021-0005', { aliases: [], severity: undefined, affected: crate('unmaintained') }),
+      // Its own vector before its GHSA's word: time's RUSTSEC-2020-0071, 6.2.
+      'RUSTSEC-2021-0006': rustsec('RUSTSEC-2021-0006', { aliases: ['GHSA-eeee-eeee-eeee'], severity: vector('CVSS:3.1/AV:L/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H'), affected: crate() }),
+      'GHSA-eeee-eeee-eeee': own('GHSA-eeee-eeee-eeee', 'CRITICAL', ['RUSTSEC-2021-0006']),
+      // A changed scope, 7.3; CVSS 3.0's own; impact none, 0.0, rated none.
+      'RUSTSEC-2021-0007': rustsec('RUSTSEC-2021-0007', { aliases: [], severity: vector('CVSS:3.1/AV:L/AC:H/PR:N/UI:N/S:C/C:L/I:L/A:H'), affected: crate() }),
+      'RUSTSEC-2021-0008': rustsec('RUSTSEC-2021-0008', { aliases: [], severity: vector('CVSS:3.0/AV:N/AC:L/PR:H/UI:N/S:U/C:L/I:N/A:N'), affected: crate() }),
+      'RUSTSEC-2021-0009': rustsec('RUSTSEC-2021-0009', { aliases: [], severity: vector('CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N'), affected: crate() }),
     })
     const found = await cargo([{ name: 'smallvec', version: '1.0.0' }])
     assert.deepEqual(found.map(({ id, severity, informational }) => [id, severity, informational]), [
@@ -147,6 +156,10 @@ describe('cargo', () => {
       ['RUSTSEC-2021-0003', undefined, 'unsound'],
       ['RUSTSEC-2021-0004', undefined, 'notice'],
       ['RUSTSEC-2021-0005', 'info', 'unmaintained'],
+      ['RUSTSEC-2021-0006', 'moderate', undefined],
+      ['RUSTSEC-2021-0007', 'high', undefined],
+      ['RUSTSEC-2021-0008', 'low', undefined],
+      ['RUSTSEC-2021-0009', undefined, undefined],
     ])
   })
 
@@ -589,10 +602,10 @@ describe('cargo and composer, with a GitHub client', () => {
     })
     const found = await composer([{ name: 'monolog/monolog', version: 'v1.2.3' }, { name: 'monolog/monolog', version: '1.2.3.4' }, { name: 'acme/private', version: '1.0.0' }], { github, repoAdvisories: true })
     // OSV answered for v1.2.3 alone; the repository's range covers 1.2.3.4
-    // too, in the same GHSA's row, with the range and severity OSV's record
-    // lacks.
+    // too, in the same GHSA's row, with the range OSV's record lacks. Of the
+    // severities, the worse: OSV's vector's `critical`, not the listing's.
     assert.deepEqual(found.map(({ source, id, severity, range, versions }) => [source, id, severity, range, versions]), [
-      ['osv', 'GHSA-f57v-q966-7fh6', 'moderate', '< 9.0.0', ['1.2.3.4', 'v1.2.3']],
+      ['osv', 'GHSA-f57v-q966-7fh6', 'critical', '< 9.0.0', ['1.2.3.4', 'v1.2.3']],
       ['repository', 'GHSA-bbbb-bbbb-bbbb', 'moderate', '>= 1.0.0, < 1.3.0', ['1.2.3.4', 'v1.2.3']],
       ['repository', 'GHSA-cccc-cccc-cccc', 'moderate', '>= 2.0.0', ['1.2.3.4']],
     ])

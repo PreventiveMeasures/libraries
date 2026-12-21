@@ -60,6 +60,52 @@ export const SEVERITIES = ['critical', 'high', 'moderate', 'low', 'info']
 const isCvssVector = matches(/^CVSS:[34]\.\d(?:\/[A-Z]{1,4}:[A-Z]{1,2})+$/u)
 const isCwe = matches(/^CWE-\d{1,6}$/u)
 
+// CVSS 3.x's base metrics, each value's weight.
+const IMPACT = { H: 0.56, L: 0.22, N: 0 }
+const WEIGHTS = {
+  AV: { N: 0.85, A: 0.62, L: 0.55, P: 0.2 },
+  AC: { L: 0.77, H: 0.44 },
+  PR: { N: 0.85, L: 0.62, H: 0.27 },
+  UI: { N: 0.85, R: 0.62 },
+  S: { U: 0, C: 1 },
+  C: IMPACT,
+  I: IMPACT,
+  A: IMPACT,
+}
+// A privilege required weighs more where the scope changes.
+const PR_CHANGED = { N: 0.85, L: 0.68, H: 0.5 }
+
+// Up to a tenth, as CVSS 3.1 rounds, past floating point's error.
+function roundUp(value) {
+  const whole = Math.round(value * 100_000)
+  return whole % 10_000 === 0 ? whole / 100_000 : (Math.floor(whole / 10_000) + 1) / 10
+}
+
+// A CVSS 3.0 or 3.1 vector's base score, as its specification computes it, with each base metric once and no
+// metric twice; undefined for any other. Temporal and environmental metrics don't change the base score.
+export function cvss3Score(vector) {
+  if (!isCvssVector(vector) || !/^CVSS:3\.[01]\//u.test(vector)) return undefined
+  const given = new Map()
+  for (const [key, value] of vector.split('/').slice(1).map((part) => part.split(':'))) {
+    if (given.has(key)) return undefined
+    given.set(key, value)
+  }
+  if (!Object.keys(WEIGHTS).every((key) => Object.hasOwn(WEIGHTS[key], given.get(key)))) return undefined
+  const [av, ac, pr, ui, scope, c, i, a] = Object.keys(WEIGHTS).map((key) => WEIGHTS[key][given.get(key)])
+  const changed = scope === 1
+  const iss = 1 - (1 - c) * (1 - i) * (1 - a)
+  const impact = changed ? 7.52 * (iss - 0.029) - 3.25 * (iss - 0.02) ** 15 : 6.42 * iss
+  if (impact <= 0) return 0
+  const exploitability = 8.22 * av * ac * (changed ? PR_CHANGED[given.get('PR')] : pr) * ui
+  return roundUp(Math.min((changed ? 1.08 : 1) * (impact + exploitability), 10))
+}
+
+// A score's rating, as CVSS 3.x and 4.0 name it, CVSS's `medium` being `moderate`; a score of 0, `none`, has none.
+export const ratingOf = (score) => {
+  if (typeof score !== 'number' || !(score > 0 && score <= 10)) return undefined
+  return score < 4 ? 'low' : (score < 7 ? 'moderate' : (score < 9 ? 'high' : 'critical'))
+}
+
 // Each field only in its documented shape: GitHub's `medium` is `moderate`,
 // and npm's unscored 0 no score.
 export function metrics({ severity, score, vector, cwe }) {
