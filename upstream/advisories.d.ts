@@ -174,10 +174,15 @@ export interface Advisory {
  *   a CWE of another impact (XSS, injection, deserialization, memory corruption) meets none of the three
  * - `undefined` where it isn't told: one signal alone (a title alone never makes it one), a CWE of another impact
  *   meeting any of them (React Server Components' CWE-502 denials of service), a memory fault that may be more in
- *   native code (an over-read, a NULL dereference, a segfault), a contract or chain, or a Solidity package
+ *   native code (an over-read, a NULL dereference, a segfault), a contract or chain, a Solidity package, or an npm
+ *   advisory of CWE-400 alone titled by its name ("Uncontrolled Resource Consumption in ..."), as GitHub filed some
+ *   prototype pollution
+ *
+ * A title says it is a denial of service by naming one (DoS, ReDoS, an infinite loop, a decompression bomb) or how
+ * (exhaustion, quadratic or exponential cost, unbounded growth, CPU, the event loop, a deadlock).
  */
 export function dosOnly(advisory: {
-  /** Where `soldeer`, never `true` */
+  /** Where `soldeer`, never `true`; where `npm`, not by CWE-400 and that CWE's name for a title alone */
   ecosystem?: Ecosystem | undefined;
   /** As `Advisory.cvssVector`, CVSS 3.x or 4.0 */
   cvssVector?: string | undefined;

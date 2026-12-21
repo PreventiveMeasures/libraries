@@ -26,6 +26,11 @@ describe('dosOnly', () => {
       // No vector, as npm's registry has none of an advisory scored in 4.0 alone.
       { cwe: ['CWE-407'], title: 'toml-node: Denial of Service via quadratic key parsing' },
       { cwe: ['CWE-674'], title: 'fast-copy: Stack exhaustion when copying deeply-nested values' },
+      // Of how it is one, where the title never says it is.
+      { cwe: ['CWE-407'], title: 'xmldom: Quadratic-time attribute deduplication' },
+      { cwe: ['CWE-674'], title: 'protobufjs: Unbounded recursion in Any.fromObject conversion' },
+      { cwe: ['CWE-667', 'CWE-833'], title: "node-tar async extraction deadlocks permanently when an entry's linkpath is a hierarchical" },
+      { cvssVector: AVAILABILITY, title: 'Event loop blocked by quadratic title extraction' },
       // A CWE that tells no impact either way does not stand in the way.
       { cvssVector: AVAILABILITY, cwe: ['CWE-20'], title: 'Axios is vulnerable to DoS attack through lack of data size check' },
       { cwe: ['CWE-185', 'CWE-400'], title: 'Regular expression denial of service in bson' },
@@ -98,6 +103,14 @@ describe('dosOnly', () => {
       assert.equal(dosOnly(advisory), undefined, JSON.stringify(advisory))
     }
     assert.equal(dosOnly({ ecosystem: 'npm', cvssVector: AVAILABILITY, cwe: ['CWE-400'] }), true)
+  })
+
+  it("is undefined for an npm advisory known by CWE-400 and that CWE's name alone, as GitHub filed prototype pollution", () => {
+    const placeholder = { cvssVector: AVAILABILITY, cwe: ['CWE-400'], title: 'Uncontrolled Resource Consumption in json-bigint' }
+    assert.equal(dosOnly({ ecosystem: 'npm', ...placeholder }), undefined)
+    assert.equal(dosOnly({ ecosystem: 'npm', ...placeholder, cwe: ['CWE-400', 'CWE-1333'] }), true)
+    assert.equal(dosOnly({ ecosystem: 'npm', ...placeholder, title: 'Denial of Service in json-bigint' }), true)
+    assert.equal(dosOnly({ ecosystem: 'pypi', ...placeholder }), true)
   })
 
   it("takes RustSec's `denial-of-service` alone for one, and any other category for another impact", () => {

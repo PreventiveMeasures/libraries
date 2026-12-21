@@ -161,23 +161,27 @@ const DOUBT = new RegExp([
 ].join('|'), 'iu')
 
 // A title saying it is a denial of service. Not "Uncontrolled Resource Consumption", CWE-400's name, which says no
-// more than that CWE does: prototype pollution filed under it bears it too (@firebase/util, rdf-graph-array).
-const DOS_TITLE = /denial[\s-]+of[\s-]+service|\b(?:re)?dos\b|\b(?:resource|memory|cpu|stack) exhaustion|out[\s-]of[\s-]memory|\b(?:zip|decompression) bomb|billion laughs|infinite loop|uncontrolled (?:recursion|memory)|(?:regular expression|regexp?) complexity|catastrophic backtracking/iu
+// more than that CWE does: prototype pollution filed under it bears it too (@firebase/util, rdf-graph-array). Nor is
+// that title, on an npm advisory of CWE-400 alone, anything to go by at all: GitHub scored prototype pollution so
+// filed availability-only too (json-bigint, fastify-multipart), so there it is in doubt.
+const CWE_400_NAME = /^uncontrolled resource consumption\b/iu
+const DOS_TITLE = /denial[\s-]+of[\s-]+service|\b(?:re)?dos\b|\bexhaust|out[\s-]of[\s-]memory|\b(?:zip|decompression) bomb|billion laughs|infinite loop|uncontrolled (?:recursion|memory)|(?:regular expression|regexp?) complexity|catastrophic backtracking|quadratic|exponential|\bunbounded\b|\bcpu\b|event[\s-]loop|deadlock/iu
 
 // Whether an advisory's only impact is a denial of service.
 //
 // False where its vector, a RustSec category or its title names another impact, or where only a CWE does and nothing
 // says otherwise. True where RustSec files it under `denial-of-service` alone, or where two of a vector of
 // availability alone, a CWE of a denial of service and a title saying so agree, as npm's registry has no CVSS 4.0
-// vector to agree with; but not for what is in doubt, nor in Solidity (soldeer). Else undefined: where a CWE of
-// another impact meets any of the three (as CWE-502 does on React Server Components' denials of service), or one of
-// them stands alone. A title alone never makes it one.
+// vector to agree with; but not for what is in doubt, nor in Solidity (soldeer), nor for an npm advisory known by
+// CWE-400 and its name alone. Else undefined: where a CWE of another impact meets any of the three (as CWE-502 does
+// on React Server Components' denials of service), or one of them stands alone. A title alone never makes it one.
 export function dosOnly({ ecosystem, cvssVector, cwe = [], title = '', categories = [] }) {
   const impact = impactOf(cvssVector)
   if (impact === 'other' || categories.some((category) => category !== 'denial-of-service') || OTHER_IMPACT.test(title)) return false
   const told = [impact === 'availability', cwe.some((id) => DOS_CWES.has(id)), DOS_TITLE.test(title)].filter(Boolean).length
   if (cwe.some((id) => OTHER_CWES.has(id))) return told > 0 ? undefined : false
   if (ecosystem === 'soldeer' || cwe.some((id) => DOUBT_CWES.has(id)) || DOUBT.test(title)) return undefined
+  if (ecosystem === 'npm' && CWE_400_NAME.test(title) && cwe.length === 1 && cwe[0] === 'CWE-400') return undefined
   return categories.length > 0 || told >= 2 ? true : undefined
 }
 
