@@ -55,8 +55,12 @@ async function registryAdvisories(asked) {
 // The registry gives no vector of an advisory scored in CVSS 4.0 alone (a
 // score of 0, `vectorString: null`): where OSV's record of it is read
 // anyway, a row the registry left without one takes the record's, with the
-// score OSV's row gives it.
-const scoredBy = (row, { cvss, cvssVector } = {}) => (row.cvssVector === undefined && cvssVector !== undefined ? { ...row, cvssVector, ...(cvss !== undefined && { cvss }) } : row)
+// score OSV's row gives it, or else the one its text states (`dosOnly`'s).
+function scoredBy(row, { cvss, cvssVector, statedVector } = {}) {
+  if (row.cvssVector !== undefined) return row
+  if (cvssVector !== undefined) return { ...row, cvssVector, ...(cvss !== undefined && { cvss }) }
+  return statedVector === undefined ? row : { ...row, statedVector }
+}
 
 // A registry row with the ids of OSV's record of its advisory: the
 // record's own and its aliases, and those it is related to (osv.js apart).
@@ -88,7 +92,7 @@ async function withDetails(rows, { cache, githubAliases }) {
 // With `osv`, OSV's records too, malware's among them. A version a registry
 // row reports under the same advisory is left to that row, which takes the
 // record's ids as aliases, and those it is related to (osv.js apart), and
-// its vector and score where the registry gave none.
+// its vector and score where the registry gave none, as `scoredBy`.
 function withOsv(registry, osv) {
   const rows = registry.map((row) => ({ ...row }))
   const added = []

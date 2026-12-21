@@ -141,7 +141,8 @@ export async function withRepositories(rows, asked, { github, repoAdvisories, kn
   const takes = (name, pkg) => pkg.ecosystem === ecosystem && typeof pkg.name === 'string' && nameKey(pkg.name) === nameKey(name)
   const added = await repositoryAdvisories(github, asked, { repoOf, takes, versionsIn, bound, details, cache })
   const fresh = added.map((row) => ({ ...row, versions: row.versions.filter((version) => !reported.has(`${row.name} ${row.id} ${version}`)) }))
-  // Ones whose versions all went to rows reporting their GHSA give those rows their severity, CWE ids and CVSS.
+  // Ones whose versions all went to rows reporting their GHSA give those rows their severity, CWE ids and CVSS, or
+  // the vector their text states.
   return [...absorbInto(rows, added.filter((row, j) => fresh[j].versions.length === 0)), ...fresh]
 }
 

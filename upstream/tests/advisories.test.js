@@ -528,6 +528,18 @@ describe('npm, with osv', () => {
     assert.deepEqual(vectors(await advisories(asked)).map(({ cvssVector }) => cvssVector), [undefined, V3])
   })
 
+  it('with osv or details, tells a registry row without a vector by the one its OSV record\'s text states, and gives it no further', async () => {
+    const registry = { axios: [row({ id: 1, url: 'https://github.com/advisories/GHSA-c29m-xwm3-cm6r', title: 'Denial of Service in axios', severity: 'high', vulnerable_versions: '<1.16.0', cwe: [], cvss: { score: 0, vectorString: null } })] }
+    const records = { 'GHSA-c29m-xwm3-cm6r': { ...record('GHSA-c29m-xwm3-cm6r', 'axios', 'Denial of Service in axios'), details: `**CVSS**: 7.5. ${V3}` } }
+    for (const options of [{ osv: true }, { osv: true, details: true }, { details: true }]) {
+      stubBoth(registry, { 'axios@1.11.0': ['GHSA-c29m-xwm3-cm6r'] }, records)
+      const found = await advisories([{ ecosystem: 'npm', name: 'axios', versions: ['1.11.0'] }], options)
+      assert.deepEqual(found.map(({ source, id, dosOnly, ...rest }) => [source, id, dosOnly, ['cvss', 'cvssVector', 'statedVector'].filter((key) => Object.hasOwn(rest, key))]), [
+        ['registry', 'GHSA-c29m-xwm3-cm6r', true, []],
+      ], JSON.stringify(options))
+    }
+  })
+
   it('with osv, gives a registry row without a vector that of OSV\'s record of the same advisory, scored', async () => {
     stubBoth({ axios: axios() }, { 'axios@1.11.0': ['GHSA-c29m-xwm3-cm6r', 'GHSA-4hjh-wcwx-xvwj'] }, axiosRecords)
     const found = await advisories([{ ecosystem: 'npm', name: 'axios', versions: ['1.11.0'] }], { osv: true })
@@ -740,6 +752,17 @@ describe('npm, with a GitHub client', () => {
     assert.deepEqual(['cvss', 'cvssVector', 'statedVector', 'details'].filter((key) => Object.hasOwn(found, key)), [])
     const [told] = await npm([{ name: 'mono-a', version: '1.4.30' }], { github, repoAdvisories: true, details: true })
     assert.deepEqual([told.dosOnly, told.details, told.cvssVector], [true, description, undefined])
+  })
+
+  it('gives a registry row without a vector the one its repository\'s text of the same advisory states', async () => {
+    const description = '**CVSS**: 7.5. CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H'
+    stubAll({
+      bulk: { 'mono-a': [row({ id: 7, url: 'https://github.com/advisories/GHSA-aaaa-aaaa-aaaa', title: 'Denial of Service in mono-a', severity: 'high', vulnerable_versions: '<1.0.1', cwe: [], cvss: { score: 0, vectorString: null } })] },
+      repos: { 'mono-a': 'acme/mono' },
+      github: { [REPO_ADVISORIES]: [repoAdvisory('GHSA-aaaa-aaaa-aaaa', [vuln('mono-a', '< 1.0.1')], { severity: 'high', cwe_ids: null, cvss_severities: null, description })] },
+    })
+    const [found] = await npm([{ name: 'mono-a', version: '1.0.0' }], { github, repoAdvisories: true })
+    assert.deepEqual([found.source, found.dosOnly, ['cvss', 'cvssVector', 'statedVector'].filter((key) => Object.hasOwn(found, key))], ['registry', true, []])
   })
 
   it('rates an advisory its repository publishes beyond the registry\'s range as the worse of the two, its highest score with its own vector', async () => {
