@@ -306,10 +306,10 @@ export async function osvRows({ osv }, asked, { details, cache, githubAliases = 
     for (const [name, versions] of hits.get(record.id)) {
       const rest = [...versions].filter((version) => !above.some((other) => hits.get(other.id).get(name)?.has(version)))
       if (rest.length > 0) rows.push(withGhsaSeverity(toAdvisory(osv, name, rest, { ...record, aliases }, details), group))
-      else if (versions.size > 0) absorbed.push({ id: record.id, name, versions: [...versions], ...scoresOf(record) })
+      else if (versions.size > 0) absorbed.push(withStatedVector({ id: record.id, name, versions: [...versions], ...scoresOf(record) }, record.details))
     }
   }
-  // Records whose versions all went to records above them give those rows their severity, CWE ids and CVSS: only
-  // theirs report the same versions and name them, every row naming its group.
+  // Records whose versions all went to records above them give those rows their severity, CWE ids and CVSS, or the
+  // vector their text states: only theirs report the same versions and name them, every row naming its group.
   return absorbInto(rows, absorbed).sort((a, b) => order(a.name, b.name) || order(a.id, b.id))
 }
