@@ -296,11 +296,13 @@ export async function osvRows({ osv }, asked, { details, cache, githubAliases = 
       else if (versions.size > 0) absorbed.push({ row: toAdvisory(osv, name, [...versions], { ...record, aliases }, false), above })
     }
   }
-  // A record whose versions all went to records above it gives their rows its severity and CWE ids.
+  // Records whose versions all went to records above them give those rows their severity, CWE ids and CVSS.
+  const into = new Map() // key -> rows
   for (const { row, above } of absorbed) {
     for (const key of above.map((other) => `${other.id} ${row.name}`)) {
-      if (rows.get(key)?.versions.some((version) => row.versions.includes(version))) rows.set(key, absorb(rows.get(key), row))
+      if (rows.get(key)?.versions.some((version) => row.versions.includes(version))) into.set(key, [...into.get(key) ?? [], row])
     }
   }
+  for (const [key, others] of into) rows.set(key, absorb(rows.get(key), others))
   return [...rows.values()].sort((a, b) => order(a.name, b.name) || order(a.id, b.id))
 }

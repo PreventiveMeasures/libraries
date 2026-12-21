@@ -114,7 +114,8 @@ export interface Advisory {
   /**
    * Its CVSS vector's score: its source's, or, for an OSV record with that one vector alone, as the vector's
    * specification computes it, CVSS 4.0's from every metric the vector gives. Of several sources, the highest scored,
-   * with its vector.
+   * with its vector; else one of a record of its advisory whose versions it reports, where it has neither or the
+   * same one of the two.
    */
   cvss?: number;
   /** Its CVSS vector, 3.x before 4.0 where a source gives both; `cvss`, where both are given, is its score */

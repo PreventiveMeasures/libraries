@@ -64,10 +64,33 @@ const isCwe = matches(/^CWE-\d{1,6}$/u)
 // The worst of some severities, undefined for none.
 export const worst = (severities) => severities.filter((word) => word !== undefined).toSorted((a, b) => SEVERITIES.indexOf(a) - SEVERITIES.indexOf(b))[0]
 
-// A row that took every version another row of its advisory reports takes the worse severity and its CWE ids.
-export function absorb(row, other) {
-  const severity = worst([row.severity, other.severity])
-  return { ...row, ...(severity && { severity }), cwe: [...new Set([...row.cwe, ...other.cwe])] }
+const CVSS = ['cvss', 'cvssVector']
+const disagree = (a, b) => CVSS.some((key) => a[key] !== undefined && b[key] !== undefined && a[key] !== b[key])
+
+// Another row's score and vector where so far there is neither, or one of the two the same.
+const joinCvss = (pair, other) => (CVSS.every((key) => pair[key] === undefined) || CVSS.some((key) => pair[key] !== undefined && pair[key] === other[key])
+  ? { cvss: pair.cvss ?? other.cvss, cvssVector: pair.cvssVector ?? other.cvssVector }
+  : pair)
+
+// A row's CVSS score and vector with those of other rows of its advisory. A score beside a vector no source gave it
+// with may be of another vector, so where any two give different ones, the row's own stand, whichever came first.
+function cvssOf(row, others) {
+  if (others.some((other) => disagree(row, other) || others.some((each) => disagree(each, other)))) return row
+  return others.reduce(joinCvss, { cvss: row.cvss, cvssVector: row.cvssVector })
+}
+
+// A row that took every version other rows of its advisory report takes the worst severity, every CWE id, and a
+// CVSS score and vector as cvssOf does.
+export function absorb(row, others) {
+  const severity = worst([row.severity, ...others.map((other) => other.severity)])
+  const cvss = cvssOf(row, others)
+  return {
+    ...row,
+    ...(severity && { severity }),
+    ...(cvss.cvss !== undefined && { cvss: cvss.cvss }),
+    ...(cvss.cvssVector !== undefined && { cvssVector: cvss.cvssVector }),
+    cwe: [...new Set([row, ...others].flatMap((each) => each.cwe))],
+  }
 }
 
 // Each field only in its documented shape: GitHub's `medium` is `moderate`,

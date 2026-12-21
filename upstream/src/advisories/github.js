@@ -136,14 +136,19 @@ export async function withRepositories(rows, asked, { github, repoAdvisories, kn
   const repoOf = await reposOf(asked, known, lookUp, cache)
   const takes = (name, pkg) => pkg.ecosystem === ecosystem && typeof pkg.name === 'string' && nameKey(pkg.name) === nameKey(name)
   const added = await repositoryAdvisories(github, asked, { repoOf, takes, versionsIn, bound, details, cache })
-  let all = rows
   const kept = []
+  const absorbed = []
   for (const row of added) {
     const versions = row.versions.filter((version) => !reported.has(`${row.name} ${row.id} ${version}`))
     if (versions.length > 0 || row.versions.length === 0) kept.push({ ...row, versions })
-    // One whose versions all went to rows reporting its GHSA gives them its severity and CWE ids.
-    else all = all.map((each) => (each.name === row.name && [each.id, each.ghsa, ...each.aliases].includes(row.id) && each.versions.some((version) => row.versions.includes(version)) ? absorb(each, row) : each))
+    else absorbed.push(row)
   }
+  // Ones whose versions all went to rows reporting their GHSA give those rows their severity, CWE ids and CVSS.
+  const reports = (each, row) => each.name === row.name && [each.id, each.ghsa, ...each.aliases].includes(row.id) && each.versions.some((version) => row.versions.includes(version))
+  const all = rows.map((each) => {
+    const others = absorbed.filter((row) => reports(each, row))
+    return others.length > 0 ? absorb(each, others) : each
+  })
   return [...all, ...kept]
 }
 
