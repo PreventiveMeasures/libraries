@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
 
-import { advisories, dosOnly } from '../advisories.js'
+import { advisories } from '../advisories.js'
+import { dosOnly } from '../src/advisories/dos-only.js'
 
 const realFetch = globalThis.fetch
 
@@ -136,6 +137,12 @@ describe('dosOnly', () => {
       'There is no authentication, and the parser leaks uninitialized memory.',
       'An attacker with no privileges can read uninitialized memory.',
       'Memory corruption that does not need authentication follows.',
+      // Code execution, and brute force past a protection.
+      'The vulnerability allows arbitrary code execution.',
+      'An attacker can execute arbitrary commands, leading to RCE.',
+      'The bypass allows brute force attacks against password-protected accounts.',
+      'Bypassing the brute force protection allows unlimited guesses.',
+      'By abusing insufficient brute-forcing defenses in the token exchange protocol, an attacker could disrupt transactions.',
     ].map((details) => ({ ...told, details })))
     tells(true, [
       'No code execution, no data exposure.',
@@ -146,10 +153,16 @@ describe('dosOnly', () => {
       'This is limited to a denial-of-service and cannot lead to memory corruption.',
       'This is distinct from `GHSA-45rm-2893-5f49` (prototype property leak, CWE-200).',
       '- NOT claimed: exponential blowup, memory corruption, or code execution.',
+      'The issue is not known to allow code execution by itself.',
+      'The issue does not expose stored data, modify existing events, or allow code execution.',
+      'Restrict the ability of untrusted users to execute arbitrary queries.',
+      // GitHub's advisory template, left in.
+      '_Short summary of the problem. For example: An unsafe deserialization vulnerability allows any unauthenticated user to execute arbitrary code on the server._',
       'This is not the same issue as the JSONC comment re-scan advisory (GHSA-hqr4-qq8f-hg3x) or the Assembler prototype pollution advisory (GHSA-mjw6-4jj6-33hc).',
       // Brute force as what a protection keeps out.
       'The purpose of this parameter is to intentionally slow down the key derivation function in order to make password brute-force and dictionary attacks more expensive.',
       'Because Kirby comes with a built-in brute force protection, the impact is limited to 10 failed logins from each IP address.',
+      'Brute-force protection per account is preserved.',
       // A sentence wrapped over lines, its denial on the first.
       'This results in a denial of service. No key material,\nplaintext, or memory corruption occurs.',
       // A CWE of a denial of service.
@@ -179,11 +192,8 @@ describe('dosOnly', () => {
     ])
   })
 
-  it('is undefined for malware and for a RustSec notice, no vulnerability, as `advisories()` stamps neither', () => {
+  it('is undefined for a RustSec notice, no vulnerability', () => {
     tells(undefined, [
-      { id: 'MAL-2026-1', cvssVector: AVAILABILITY, cwe: ['CWE-400'] },
-      { aliases: ['MAL-2026-1'], cvssVector: V3('C:H/I:H/A:H') },
-      { cwe: ['CWE-506'], cvssVector: V3('C:H/I:H/A:H'), title: 'Malware in foo' },
       { informational: 'unsound', categories: ['memory-corruption'] },
       { informational: 'unmaintained', cvssVector: AVAILABILITY, cwe: ['CWE-400'] },
     ])

@@ -78,12 +78,11 @@ const withInfo = (row) => (row.informational === 'unmaintained' && row.severity 
 
 // A row as answered, without what absorbing weighed: malware, or else whether it is a denial of service alone,
 // where that is told.
-function answered(ecosystem, row) {
+function answered(ecosystem, { categories, ...row }) {
   const answer = { ecosystem, ...withInfo(row) }
-  const told = dosOnly(answer)
   delete answer[CVSS_TAKEN]
-  delete answer.categories
   if (isMalware(answer)) return { ...answer, malware: true }
+  const told = dosOnly({ ...answer, categories })
   return told === undefined ? answer : { ...answer, dosOnly: told }
 }
 
