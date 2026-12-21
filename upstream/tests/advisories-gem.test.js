@@ -137,6 +137,7 @@ describe('gem', () => {
       aliases: ['CVE-2024-25126'],
       title: 'Advisory GHSA-22f2-v57c-j9cx',
       severity: 'moderate',
+      cvss: 5.3,
       cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:L',
       cwe: ['CWE-1333'],
       // OSV's range, as GitHub writes one.

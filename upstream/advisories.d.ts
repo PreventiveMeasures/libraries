@@ -105,10 +105,21 @@ export interface Advisory {
   title?: string;
   /** With `details`: its full text, in Markdown */
   details?: string;
-  /** `critical`, `high`, `moderate`, `low` or `info`; `info` for an `unmaintained` one no source gives another; none where no source gives one */
+  /**
+   * `critical`, `high`, `moderate`, `low` or `info`: the worst its sources give, with the records of its advisory
+   * whose versions it reports. An OSV record without GitHub's word gives its CVSS vector's rating, else the worst its
+   * GHSAs give; `info` for an `unmaintained` one none gives another; none where none gives one.
+   */
   severity?: string;
+  /**
+   * Its CVSS vector's score: its source's, or, for an OSV record with that one vector alone, as the vector's
+   * specification computes it, CVSS 4.0's from every metric the vector gives. Of several sources, the highest scored,
+   * with its vector.
+   */
   cvss?: number;
+  /** Its CVSS vector, 3.x before 4.0 where a source gives both; `cvss`, where both are given, is its score */
   cvssVector?: string;
+  /** Of every source, and of each record of its advisory whose versions it reports */
   cwe: string[];
   /**
    * The affected range as its source writes it, where it has one; OSV's as GitHub writes one (`>= 1.0.0, < 1.2.6`),

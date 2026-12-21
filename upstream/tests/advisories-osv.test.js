@@ -112,7 +112,7 @@ describe('cargo', () => {
     assert.deepEqual(calls.slice(1).map((call) => call.url).toSorted(), [`${VULN}GHSA-43w2-9j62-hq99`, `${VULN}RUSTSEC-2018-0018`, `${VULN}RUSTSEC-2021-0003`, `${VULN}RUSTSEC-2021-0055`])
     const common = { ecosystem: 'cargo', source: 'osv', cwe: [] }
     assert.deepEqual(found, [
-      { ...common, name: 'openssl-src', id: 'RUSTSEC-2021-0055', url: 'https://osv.dev/vulnerability/RUSTSEC-2021-0055', aliases: [], title: 'Advisory RUSTSEC-2021-0055', severity: 'critical', cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H', versions: ['111.10.0+1.1.1g'] },
+      { ...common, name: 'openssl-src', id: 'RUSTSEC-2021-0055', url: 'https://osv.dev/vulnerability/RUSTSEC-2021-0055', aliases: [], title: 'Advisory RUSTSEC-2021-0055', severity: 'critical', cvss: 9.8, cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H', versions: ['111.10.0+1.1.1g'] },
       {
         ...common, name: 'smallvec', id: 'RUSTSEC-2018-0018', url: 'https://osv.dev/vulnerability/RUSTSEC-2018-0018', aliases: ['CVE-2018-25023', 'GHSA-55m5-whcv-c49c', 'GHSA-66p5-j55p-32r9'], title: 'Advisory RUSTSEC-2018-0018',
         informational: 'unsound', versions: ['0.6.10'],
@@ -120,16 +120,17 @@ describe('cargo', () => {
       {
         ...common, name: 'smallvec', id: 'RUSTSEC-2021-0003', ghsa: 'GHSA-43w2-9j62-hq99', url: 'https://github.com/advisories/GHSA-43w2-9j62-hq99', aliases: ['CVE-2021-25900', 'GHSA-43w2-9j62-hq99'], title: 'Advisory RUSTSEC-2021-0003',
         // Its CVSS vector's rating, 9.8.
-        severity: 'critical', cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H', versions: ['0.6.10', '1.6.0'],
+        severity: 'critical', cvss: 9.8, cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H', versions: ['0.6.10', '1.6.0'],
       },
     ])
   })
 
-  it("rates a record by its CVSS 3.x vector, one without the worst its GHSAs give, and RustSec's `unmaintained` alone `info`", async () => {
+  it("rates a record by its CVSS vector, scored where it has that one alone, one without the worst its GHSAs give, and RustSec's `unmaintained` alone `info`", async () => {
     const crate = (informational = null) => [{ package: { name: 'smallvec', ecosystem: 'crates.io' }, database_specific: { informational } }]
     const own = (id, severity, aliases) => ghsa(id, { aliases, database_specific: { severity }, severity: [], affected: crate() })
     const vector = (score) => [{ type: 'CVSS_V3', score }]
-    stubOsv({ 'smallvec@1.0.0': ['GHSA-aaaa-aaaa-aaaa', 'GHSA-bbbb-bbbb-bbbb', 'GHSA-cccc-cccc-cccc', 'GHSA-eeee-eeee-eeee', 'RUSTSEC-2021-0001', 'RUSTSEC-2021-0002', 'RUSTSEC-2021-0003', 'RUSTSEC-2021-0004', 'RUSTSEC-2021-0005', 'RUSTSEC-2021-0006', 'RUSTSEC-2021-0007', 'RUSTSEC-2021-0008', 'RUSTSEC-2021-0009'] }, {
+    const V4 = 'CVSS:4.0/AV:N/AC:L/AT:P/PR:L/UI:P/VC:N/VI:N/VA:H/SC:N/SI:N/SA:N'
+    stubOsv({ 'smallvec@1.0.0': ['GHSA-aaaa-aaaa-aaaa', 'GHSA-bbbb-bbbb-bbbb', 'GHSA-cccc-cccc-cccc', 'GHSA-eeee-eeee-eeee', 'RUSTSEC-2021-0001', 'RUSTSEC-2021-0002', 'RUSTSEC-2021-0003', 'RUSTSEC-2021-0004', 'RUSTSEC-2021-0005', 'RUSTSEC-2021-0006', 'RUSTSEC-2021-0007', 'RUSTSEC-2021-0008', 'RUSTSEC-2021-0009', 'RUSTSEC-2021-0010', 'RUSTSEC-2021-0011'] }, {
       // Two GHSAs of one advisory, and none of its own: the worse stands.
       'RUSTSEC-2021-0001': rustsec('RUSTSEC-2021-0001', { aliases: ['GHSA-aaaa-aaaa-aaaa', 'GHSA-bbbb-bbbb-bbbb'], severity: undefined, affected: crate() }),
       'GHSA-aaaa-aaaa-aaaa': own('GHSA-aaaa-aaaa-aaaa', 'LOW', ['RUSTSEC-2021-0001']),
@@ -148,19 +149,26 @@ describe('cargo', () => {
       'RUSTSEC-2021-0007': rustsec('RUSTSEC-2021-0007', { aliases: [], severity: vector('CVSS:3.1/AV:L/AC:H/PR:N/UI:N/S:C/C:L/I:L/A:H'), affected: crate() }),
       'RUSTSEC-2021-0008': rustsec('RUSTSEC-2021-0008', { aliases: [], severity: vector('CVSS:3.0/AV:N/AC:L/PR:H/UI:N/S:U/C:L/I:N/A:N'), affected: crate() }),
       'RUSTSEC-2021-0009': rustsec('RUSTSEC-2021-0009', { aliases: [], severity: vector('CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N'), affected: crate() }),
+      // CVSS 4.0's alone, wasmtime-wasi-http's RUSTSEC-2026-0320's 5.9; and both, rated by 3.1's, which is reported, but
+      // scored by neither.
+      'RUSTSEC-2021-0010': rustsec('RUSTSEC-2021-0010', { aliases: [], severity: [{ type: 'CVSS_V4', score: V4 }], affected: crate() }),
+      'RUSTSEC-2021-0011': rustsec('RUSTSEC-2021-0011', { aliases: [], severity: [{ type: 'CVSS_V4', score: V4 }, ...vector('CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H')], affected: crate() }),
     })
     const found = await cargo([{ name: 'smallvec', version: '1.0.0' }])
-    assert.deepEqual(found.map(({ id, severity, informational }) => [id, severity, informational]), [
-      ['RUSTSEC-2021-0001', 'high', undefined],
-      ['RUSTSEC-2021-0002', 'low', 'unsound'],
-      ['RUSTSEC-2021-0003', undefined, 'unsound'],
-      ['RUSTSEC-2021-0004', undefined, 'notice'],
-      ['RUSTSEC-2021-0005', 'info', 'unmaintained'],
-      ['RUSTSEC-2021-0006', 'critical', undefined],
-      ['RUSTSEC-2021-0007', 'high', undefined],
-      ['RUSTSEC-2021-0008', 'low', undefined],
-      ['RUSTSEC-2021-0009', undefined, undefined],
+    assert.deepEqual(found.map(({ id, severity, informational, cvss }) => [id, severity, informational, cvss]), [
+      ['RUSTSEC-2021-0001', 'high', undefined, undefined],
+      ['RUSTSEC-2021-0002', 'low', 'unsound', undefined],
+      ['RUSTSEC-2021-0003', undefined, 'unsound', undefined],
+      ['RUSTSEC-2021-0004', undefined, 'notice', undefined],
+      ['RUSTSEC-2021-0005', 'info', 'unmaintained', undefined],
+      ['RUSTSEC-2021-0006', 'critical', undefined, 6.2],
+      ['RUSTSEC-2021-0007', 'high', undefined, 7.3],
+      ['RUSTSEC-2021-0008', 'low', undefined, 2.7],
+      ['RUSTSEC-2021-0009', undefined, undefined, undefined],
+      ['RUSTSEC-2021-0010', 'moderate', undefined, 5.9],
+      ['RUSTSEC-2021-0011', 'critical', undefined, undefined],
     ])
+    assert.equal(found.at(-1).cvssVector, 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H')
   })
 
   it('keeps a GHSA or MAL- record RustSec does not publish, or for the versions it was not answered for', async () => {
@@ -453,6 +461,7 @@ describe('composer', () => {
       aliases: ['CVE-2025-31674', 'DRUPAL-CORE-2025-003'],
       title: 'Advisory GHSA-2qph-q8xw-gv7q',
       severity: 'moderate',
+      cvss: 4.5,
       cvssVector: 'CVSS:4.0/AV:N/AC:H/AT:N/PR:H/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N/E:U',
       cwe: ['CWE-913'],
       versions: ['9.5.0'],
@@ -679,9 +688,9 @@ describe('cargo and composer, with a GitHub client', () => {
       ['repository', 'GHSA-bbbb-bbbb-bbbb', 'moderate', '>= 1.0.0, < 1.3.0', ['1.2.3.4', 'v1.2.3']],
       ['repository', 'GHSA-cccc-cccc-cccc', 'moderate', '>= 2.0.0', ['1.2.3.4']],
     ])
-    // OSV's record has a vector alone: the score the listing has comes with
-    // the listing's vector, never beside OSV's.
-    assert.deepEqual([found[0].cvss, found[0].cvssVector], [6.1, 'CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N'])
+    // Each source's score comes with its own vector, the higher kept: OSV's
+    // record's 9.8, which its one vector scores, not the listing's 6.1.
+    assert.deepEqual([found[0].cvss, found[0].cvssVector], [9.8, 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H'])
     assert.deepEqual(calls.filter(({ url }) => url.startsWith('https://repo.packagist.org/')).map(({ url }) => url).toSorted(), [
       'https://repo.packagist.org/p2/acme/private.json',
       'https://repo.packagist.org/p2/monolog/monolog.json',

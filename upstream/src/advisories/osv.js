@@ -7,7 +7,8 @@ import { chunks, pool } from '../pool.js'
 import { assertPypiName, assertPypiVersion, compareVersions as comparePypiVersions, normalName, readRange as readPypiRange } from '../pypi/version.js'
 import { compareVersions as compareGemVersions, readRange as readGemRange } from '../rubygems/version.js'
 import { isExactVersion } from '../semver.js'
-import { absorb, advisoryUrl, coveredBy, cvss3Score, detailsOf, inRange, isCve, isId, isText, metrics, order, ratingOf, worst } from './common.js'
+import { absorb, advisoryUrl, coveredBy, detailsOf, inRange, isCve, isId, isText, metrics, order, worst } from './common.js'
+import { cvssScore, ratingOf } from './cvss.js'
 import { bySemver } from './github.js'
 import { outsideGithubRanges, rangeOf } from './osv-ranges.js'
 import { boundGemRange, boundPypiRange } from './patched.js'
@@ -218,10 +219,14 @@ export function toAdvisory(ecosystem, name, versions, record, details) {
   const { aliases } = record
   const ghsas = aliases.filter(isGhsa)
   const ghsa = isGhsa(record.id) ? record.id : (ghsas.length === 1 ? ghsas[0] : undefined)
-  const vector = record.severity?.find?.((entry) => /^CVSS_V[34]$/u.test(entry?.type))?.score
-  // GitHub's word, else the rating of the record's CVSS 3.x vector, RustSec's only severity.
-  const given = metrics({ severity: record.database_specific?.severity, vector, cwe: record.database_specific?.cwe_ids })
-  const severity = given.severity ?? ratingOf(cvss3Score(record.severity?.find?.((entry) => entry?.type === 'CVSS_V3')?.score))
+  const vectors = (Array.isArray(record.severity) ? record.severity : []).filter((entry) => /^CVSS_V\d$/u.test(entry?.type))
+  // Its CVSS 3.x vector, else its 4.0 one.
+  const vector = (vectors.find((entry) => entry.type === 'CVSS_V3') ?? vectors.find((entry) => entry.type === 'CVSS_V4'))?.score
+  const score = cvssScore(vector)
+  // GitHub's word, else the rating of the record's vector, RustSec's only severity. Its score only where it has no
+  // other vector, which might score otherwise.
+  const given = metrics({ severity: record.database_specific?.severity, score: vectors.length === 1 ? score : undefined, vector, cwe: record.database_specific?.cwe_ids })
+  const severity = given.severity ?? ratingOf(score)
   const entries = Array.isArray(record.affected) ? record.affected.filter(isEntryOf(ecosystem, name)) : []
   const informational = entries[0]?.database_specific?.informational
   return {
@@ -242,7 +247,7 @@ export function toAdvisory(ecosystem, name, versions, record, details) {
   }
 }
 
-// A record without a severity of its own, as RustSec's with no CVSS 3.x vector, takes the worst the GHSAs it is
+// A record without a severity of its own, as RustSec's with no CVSS vector, takes the worst the GHSAs it is
 // one advisory with give, of those OSV answered with: atty's RUSTSEC-2021-0145 is GHSA-g98v-hv3f-hcfr's `LOW`.
 function withGhsaSeverity(row, group) {
   if (row.severity !== undefined) return row
