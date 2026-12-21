@@ -6,7 +6,7 @@ import { isGone } from '../github/client.js'
 import { HttpError, recover } from '../http.js'
 import { pool } from '../pool.js'
 import { compareVersions, readRange } from '../rubygems/version.js'
-import { absorb, advisoryUrl, covered, coveredBy, detailsOf, isText, mayBeInRange, metrics, npmRange, order } from './common.js'
+import { absorbInto, advisoryUrl, covered, coveredBy, detailsOf, isText, mayBeInRange, metrics, npmRange, order } from './common.js'
 import { boundGemRange, boundSemverRange } from './patched.js'
 import { podRepos, soldeerRepos } from './repos.js'
 
@@ -85,7 +85,10 @@ const isNone = (range) => range.trim().toLowerCase() === 'none'
 // A maintainer's `2.0.0-beta.1+` is that version and later, as no ecosystem's version ends in a bare `+`, and a
 // patched `2.0.0-rc.2+` is patched from that version: smallvec's GHSA-3752-7rr2-r6rm.
 const AND_LATER = /^([^\s,|<>=!~^*+]+)\+$/u
-const andLater = (range) => (AND_LATER.test(range.trim()) ? `>= ${AND_LATER.exec(range.trim())[1]}` : range)
+const andLater = (range) => {
+  const found = AND_LATER.exec(range.trim())
+  return found ? `>= ${found[1]}` : range
+}
 const patchedFrom = (patched) => patched?.split(',').map((part) => part.trim().replace(AND_LATER, '$1')).join(', ')
 
 function fromRepository(repo, name, advisory, range, versions, details) {
@@ -136,20 +139,9 @@ export async function withRepositories(rows, asked, { github, repoAdvisories, kn
   const repoOf = await reposOf(asked, known, lookUp, cache)
   const takes = (name, pkg) => pkg.ecosystem === ecosystem && typeof pkg.name === 'string' && nameKey(pkg.name) === nameKey(name)
   const added = await repositoryAdvisories(github, asked, { repoOf, takes, versionsIn, bound, details, cache })
-  const kept = []
-  const absorbed = []
-  for (const row of added) {
-    const versions = row.versions.filter((version) => !reported.has(`${row.name} ${row.id} ${version}`))
-    if (versions.length > 0 || row.versions.length === 0) kept.push({ ...row, versions })
-    else absorbed.push(row)
-  }
+  const fresh = added.map((row) => ({ ...row, versions: row.versions.filter((version) => !reported.has(`${row.name} ${row.id} ${version}`)) }))
   // Ones whose versions all went to rows reporting their GHSA give those rows their severity, CWE ids and CVSS.
-  const reports = (each, row) => each.name === row.name && [each.id, each.ghsa, ...each.aliases].includes(row.id) && each.versions.some((version) => row.versions.includes(version))
-  const all = rows.map((each) => {
-    const others = absorbed.filter((row) => reports(each, row))
-    return others.length > 0 ? absorb(each, others) : each
-  })
-  return [...all, ...kept]
+  return [...absorbInto(rows, added.filter((row, j) => fresh[j].versions.length === 0)), ...fresh]
 }
 
 // stasis versions a repository without versions by its branch, or 0.0.0:

@@ -7,7 +7,7 @@ import { chunks, pool } from '../pool.js'
 import { assertPypiName, assertPypiVersion, compareVersions as comparePypiVersions, normalName, readRange as readPypiRange } from '../pypi/version.js'
 import { compareVersions as compareGemVersions, readRange as readGemRange } from '../rubygems/version.js'
 import { isExactVersion } from '../semver.js'
-import { absorb, advisoryUrl, coveredBy, detailsOf, inRange, isCve, isId, isText, metrics, order, worst } from './common.js'
+import { absorbInto, advisoryUrl, coveredBy, detailsOf, inRange, isCve, isId, isText, metrics, order, worst } from './common.js'
 import { cvssScore, ratingOf } from './cvss.js'
 import { bySemver } from './github.js'
 import { outsideGithubRanges, rangeOf } from './osv-ranges.js'
@@ -215,19 +215,25 @@ export const isEntryOf = (ecosystem, name) => {
   return (entry) => entry?.package?.ecosystem === ecosystem && typeof entry.package.name === 'string' && key(entry.package.name) === key(name)
 }
 
+const entriesOf = (record, ecosystem, name) => (Array.isArray(record.affected) ? record.affected.filter(isEntryOf(ecosystem, name)) : [])
+
+// A record's severity, CVSS score and vector, and CWE ids. Its severity GitHub's word, else the rating of its CVSS 3.x
+// vector, else its 4.0 one: RustSec's only severity. Its score only where it has no other vector, which might score
+// otherwise.
+function scoresOf(record) {
+  const vectors = (Array.isArray(record.severity) ? record.severity : []).filter((entry) => /^CVSS_V\d$/u.test(entry?.type))
+  const vector = (vectors.find((entry) => entry.type === 'CVSS_V3') ?? vectors.find((entry) => entry.type === 'CVSS_V4'))?.score
+  const score = cvssScore(vector)
+  const given = metrics({ severity: record.database_specific?.severity, score: vectors.length === 1 ? score : undefined, vector, cwe: record.database_specific?.cwe_ids })
+  const severity = given.severity ?? ratingOf(score)
+  return { ...given, ...(severity && { severity }) }
+}
+
 export function toAdvisory(ecosystem, name, versions, record, details) {
   const { aliases } = record
   const ghsas = aliases.filter(isGhsa)
   const ghsa = isGhsa(record.id) ? record.id : (ghsas.length === 1 ? ghsas[0] : undefined)
-  const vectors = (Array.isArray(record.severity) ? record.severity : []).filter((entry) => /^CVSS_V\d$/u.test(entry?.type))
-  // Its CVSS 3.x vector, else its 4.0 one.
-  const vector = (vectors.find((entry) => entry.type === 'CVSS_V3') ?? vectors.find((entry) => entry.type === 'CVSS_V4'))?.score
-  const score = cvssScore(vector)
-  // GitHub's word, else the rating of the record's vector, RustSec's only severity. Its score only where it has no
-  // other vector, which might score otherwise.
-  const given = metrics({ severity: record.database_specific?.severity, score: vectors.length === 1 ? score : undefined, vector, cwe: record.database_specific?.cwe_ids })
-  const severity = given.severity ?? ratingOf(score)
-  const entries = Array.isArray(record.affected) ? record.affected.filter(isEntryOf(ecosystem, name)) : []
+  const entries = entriesOf(record, ecosystem, name)
   const informational = entries[0]?.database_specific?.informational
   return {
     name,
@@ -239,8 +245,7 @@ export function toAdvisory(ecosystem, name, versions, record, details) {
     ...(record.related && { related: record.related }),
     ...(record.summary && { title: record.summary }),
     ...(details && detailsOf(record.details, record.id)),
-    ...given,
-    ...(severity && { severity }),
+    ...scoresOf(record),
     ...rangeOf(ecosystem, entries, versions),
     ...(INFORMATIONAL.has(informational) && { informational }),
     versions,
@@ -251,7 +256,7 @@ export function toAdvisory(ecosystem, name, versions, record, details) {
 // one advisory with give, of those OSV answered with: atty's RUSTSEC-2021-0145 is GHSA-g98v-hv3f-hcfr's `LOW`.
 function withGhsaSeverity(row, group) {
   if (row.severity !== undefined) return row
-  const severity = worst(group.filter((other) => isGhsa(other.id)).map((other) => metrics({ severity: other.database_specific?.severity }).severity))
+  const severity = worst(group.filter((other) => isGhsa(other.id)).map((other) => scoresOf(other).severity))
   return severity === undefined ? row : { ...row, severity }
 }
 
@@ -273,7 +278,7 @@ export async function osvRows({ osv }, asked, { details, cache, githubAliases = 
   const records = githubAliases ? await pool(fetched, RECORDS_AT_ONCE, (record) => apart(record, cache)) : fetched
   for (const record of records) {
     for (const [name, versions] of hits.get(record.id)) {
-      const entries = Array.isArray(record.affected) ? record.affected.filter(isEntryOf(osv, name)) : []
+      const entries = entriesOf(record, osv, name)
       for (const version of versions) if (outsideGithubRanges(osv, entries, version)) versions.delete(version)
     }
   }
@@ -284,7 +289,7 @@ export async function osvRows({ osv }, asked, { details, cache, githubAliases = 
     for (const member of group) group.push(...records.filter((other) => !group.includes(other) && named(member, other)))
     for (const member of group) groups.set(member, group)
   }
-  const rows = new Map() // `${id} ${name}` -> row
+  const rows = []
   const absorbed = []
   for (const record of records) {
     const group = groups.get(record)
@@ -292,17 +297,11 @@ export async function osvRows({ osv }, asked, { details, cache, githubAliases = 
     const aliases = [...new Set([...record.aliases, ...group.map((other) => other.id)])].filter((id) => id !== record.id)
     for (const [name, versions] of hits.get(record.id)) {
       const rest = [...versions].filter((version) => !above.some((other) => hits.get(other.id).get(name)?.has(version)))
-      if (rest.length > 0) rows.set(`${record.id} ${name}`, withGhsaSeverity(toAdvisory(osv, name, rest, { ...record, aliases }, details), group))
-      else if (versions.size > 0) absorbed.push({ row: toAdvisory(osv, name, [...versions], { ...record, aliases }, false), above })
+      if (rest.length > 0) rows.push(withGhsaSeverity(toAdvisory(osv, name, rest, { ...record, aliases }, details), group))
+      else if (versions.size > 0) absorbed.push({ id: record.id, name, versions: [...versions], ...scoresOf(record) })
     }
   }
-  // Records whose versions all went to records above them give those rows their severity, CWE ids and CVSS.
-  const into = new Map() // key -> rows
-  for (const { row, above } of absorbed) {
-    for (const key of above.map((other) => `${other.id} ${row.name}`)) {
-      if (rows.get(key)?.versions.some((version) => row.versions.includes(version))) into.set(key, [...into.get(key) ?? [], row])
-    }
-  }
-  for (const [key, others] of into) rows.set(key, absorb(rows.get(key), others))
-  return [...rows.values()].sort((a, b) => order(a.name, b.name) || order(a.id, b.id))
+  // Records whose versions all went to records above them give those rows their severity, CWE ids and CVSS: only
+  // theirs report the same versions and name them, every row naming its group.
+  return absorbInto(rows, absorbed).sort((a, b) => order(a.name, b.name) || order(a.id, b.id))
 }

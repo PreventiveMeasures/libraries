@@ -35,7 +35,7 @@ function roundUp(value) {
 
 // A CVSS 3.0 or 3.1 vector's base score, with each base metric once and no metric twice; undefined for any other.
 // Temporal and environmental metrics don't change the base score.
-export function cvss3Score(vector) {
+function cvss3Score(vector) {
   const given = metricsOf(vector, /^CVSS:3\.[01]\//u)
   if (!given || !Object.keys(WEIGHTS).every((key) => Object.hasOwn(WEIGHTS[key], given.get(key)))) return undefined
   const [av, ac, pr, ui, scope, c, i, a] = Object.keys(WEIGHTS).map((key) => WEIGHTS[key][given.get(key)])
@@ -96,20 +96,19 @@ const MACRO_SCORES = {
   '211221': 0.2, '212001': 5.3, '212011': 2.4, '212021': 1.4, '212101': 2.4, '212111': 1.2, '212121': 0.5, '212201': 1, '212211': 0.3, '212221': 0.1,
 }
 
-// Each EQ's highest severity vectors, by its level, and its depth: how many tenths of severity distance its
-// levels span. EQ3 and EQ6 are taken together, by EQ3's level then EQ6's.
+// Each EQ's highest severity vectors, by its level, and the level's depth: how many tenths of severity distance it
+// spans. EQ3 and EQ6 are taken together, by EQ3's level then EQ6's.
 const EQS = [
-  { highest: [['AV:N/PR:N/UI:N'], ['AV:A/PR:N/UI:N', 'AV:N/PR:L/UI:N', 'AV:N/PR:N/UI:P'], ['AV:P/PR:N/UI:N', 'AV:A/PR:L/UI:P']], depth: [1, 4, 5] },
-  { highest: [['AC:L/AT:N'], ['AC:H/AT:N', 'AC:L/AT:P']], depth: [1, 2] },
+  { 0: [['AV:N/PR:N/UI:N'], 1], 1: [['AV:A/PR:N/UI:N', 'AV:N/PR:L/UI:N', 'AV:N/PR:N/UI:P'], 4], 2: [['AV:P/PR:N/UI:N', 'AV:A/PR:L/UI:P'], 5] },
+  { 0: [['AC:L/AT:N'], 1], 1: [['AC:H/AT:N', 'AC:L/AT:P'], 2] },
   {
-    highest: [
-      [['VC:H/VI:H/VA:H/CR:H/IR:H/AR:H'], ['VC:H/VI:H/VA:L/CR:M/IR:M/AR:H', 'VC:H/VI:H/VA:H/CR:M/IR:M/AR:M']],
-      [['VC:L/VI:H/VA:H/CR:H/IR:H/AR:H', 'VC:H/VI:L/VA:H/CR:H/IR:H/AR:H'], ['VC:L/VI:H/VA:L/CR:H/IR:M/AR:H', 'VC:L/VI:H/VA:H/CR:H/IR:M/AR:M', 'VC:H/VI:L/VA:H/CR:M/IR:H/AR:M', 'VC:H/VI:L/VA:L/CR:M/IR:H/AR:H', 'VC:L/VI:L/VA:H/CR:H/IR:H/AR:M']],
-      [[], ['VC:L/VI:L/VA:L/CR:H/IR:H/AR:H']],
-    ],
-    depth: [[7, 6], [8, 8], [undefined, 10]],
+    '00': [['VC:H/VI:H/VA:H/CR:H/IR:H/AR:H'], 7],
+    '01': [['VC:H/VI:H/VA:L/CR:M/IR:M/AR:H', 'VC:H/VI:H/VA:H/CR:M/IR:M/AR:M'], 6],
+    '10': [['VC:L/VI:H/VA:H/CR:H/IR:H/AR:H', 'VC:H/VI:L/VA:H/CR:H/IR:H/AR:H'], 8],
+    '11': [['VC:L/VI:H/VA:L/CR:H/IR:M/AR:H', 'VC:L/VI:H/VA:H/CR:H/IR:M/AR:M', 'VC:H/VI:L/VA:H/CR:M/IR:H/AR:M', 'VC:H/VI:L/VA:L/CR:M/IR:H/AR:H', 'VC:L/VI:L/VA:H/CR:H/IR:H/AR:M'], 8],
+    '21': [['VC:L/VI:L/VA:L/CR:H/IR:H/AR:H'], 10],
   },
-  { highest: [['SC:H/SI:S/SA:S'], ['SC:H/SI:H/SA:H'], ['SC:L/SI:L/SA:L']], depth: [6, 5, 4] },
+  { 0: [['SC:H/SI:S/SA:S'], 6], 1: [['SC:H/SI:H/SA:H'], 5], 2: [['SC:L/SI:L/SA:L'], 4] },
 ]
 // Each metric's severity, in tenths from the most severe value.
 const H_L_N = { H: 0, L: 1, N: 2 }
@@ -138,11 +137,10 @@ function macroVectorOf({ AV, PR, UI, AC, AT, VC, VI, VA, SC, SI, SA, E, CR, IR, 
 }
 
 const scoreOf = (levels) => MACRO_SCORES[levels.join('')]
-const lower = (levels, ...eqs) => levels.map((level, eq) => (eqs.includes(eq) ? level + 1 : level))
 
 // A CVSS 4.0 vector's score, from every metric it gives (CVSS-B, -BT, -BE or -BTE), as the specification's
 // reference calculator computes it; undefined for one without each base metric or with a metric twice.
-export function cvss4Score(vector) {
+function cvss4Score(vector) {
   const given = metricsOf(vector, /^CVSS:4\.0\//u)
   if (!given || !Object.keys(BASE).every((key) => given.has(key)) || ![...given].every(([key, each]) => VALUES[key]?.includes(each))) return undefined
   const scored = scoredOf(given)
@@ -150,22 +148,15 @@ export function cvss4Score(vector) {
   const levels = macroVectorOf(scored)
   const [eq1, eq2, eq3, eq4, , eq6] = levels
   const score = scoreOf(levels)
-  // Each EQ's next lower MacroVector, EQ3 and EQ6's the higher scored of two from 0 and 0.
-  const next = [
-    scoreOf(lower(levels, 0)),
-    scoreOf(lower(levels, 1)),
-    eq3 === 0 && eq6 === 0 ? Math.max(scoreOf(lower(levels, 5)), scoreOf(lower(levels, 2))) : scoreOf(eq6 === 0 ? lower(levels, 5) : (eq3 === 2 ? lower(levels, 2, 5) : lower(levels, 2))),
-    scoreOf(lower(levels, 3)),
-    scoreOf(lower(levels, 4)),
-  ]
-  const proportions = [
-    distanceIn(scored, EQS[0].highest[eq1]) / EQS[0].depth[eq1],
-    distanceIn(scored, EQS[1].highest[eq2]) / EQS[1].depth[eq2],
-    distanceIn(scored, EQS[2].highest[eq3][eq6]) / EQS[2].depth[eq3][eq6],
-    distanceIn(scored, EQS[3].highest[eq4]) / EQS[3].depth[eq4],
-    // EQ5's one value is its highest severity vector's.
-    0,
-  ]
+  const down = (eq) => scoreOf(levels.with(eq, levels[eq] + 1))
+  // Each EQ's next lower MacroVector, EQ3 and EQ6's the higher scored of two from 0 and 0 (from EQ3's 2, EQ6 is 1).
+  const next = [down(0), down(1), eq3 === 0 && eq6 === 0 ? Math.max(down(5), down(2)) : down(eq6 === 0 ? 5 : 2), down(3), down(4)]
+  const proportions = [eq1, eq2, `${eq3}${eq6}`, eq4].map((level, eq) => {
+    const [highest, depth] = EQS[eq][level]
+    return distanceIn(scored, highest) / depth
+  })
+  // EQ5's one value is its highest severity vector's.
+  proportions.push(0)
   const steps = next.flatMap((lowerScore, eq) => (lowerScore === undefined ? [] : [(score - lowerScore) * proportions[eq]]))
   const value = score - (steps.length === 0 ? 0 : steps.reduce((sum, step) => sum + step) / steps.length)
   // To a tenth, half up, past floating point's error.
@@ -177,6 +168,6 @@ export const cvssScore = (vector) => cvss3Score(vector) ?? cvss4Score(vector)
 
 // A score's rating, as CVSS 3.x and 4.0 name it, CVSS's `medium` being `moderate`; a score of 0, `none`, has none.
 export const ratingOf = (score) => {
-  if (typeof score !== 'number' || !(score > 0 && score <= 10)) return undefined
+  if (!(score > 0 && score <= 10)) return undefined
   return score < 4 ? 'low' : (score < 7 ? 'moderate' : (score < 9 ? 'high' : 'critical'))
 }

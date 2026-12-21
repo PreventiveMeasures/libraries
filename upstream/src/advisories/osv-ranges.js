@@ -68,21 +68,21 @@ function lastKnownEnd(entry) {
   return upper.length === 1 ? [upper[0][1] === '=' ? '<=' : upper[0][1], upper[0][2]] : undefined
 }
 
+const entryIntervals = (entry) => (Array.isArray(entry.ranges) ? entry.ranges.flatMap(intervalsIn) : [])
+
 // An entry of one interval, ended as GitHub's own range ends it, where that is lower and the order tells.
 function githubInterval(ecosystem, entry) {
   const end = lastKnownEnd(entry)
-  const intervals = end && Array.isArray(entry.ranges) ? entry.ranges.flatMap(intervalsIn) : []
+  const intervals = end ? entryIntervals(entry) : []
   if (intervals.length !== 1) return undefined
   const [interval] = intervals
   const meets = meetsOf(ecosystem, interval.type)
-  const lower = interval.end === undefined || meets?.(end[1], interval.end[0] === '<' && end[0] === '<=' ? '<' : '<=', interval.end[1]) === true
-  return meets && lower ? { ...interval, end } : undefined
+  if (meets === undefined) return undefined
+  const lower = interval.end === undefined || meets(end[1], interval.end[0] === '<' && end[0] === '<=' ? '<' : '<=', interval.end[1]) === true
+  return lower ? { ...interval, end } : undefined
 }
 
-const intervalsOf = (ecosystem, entries) => entries.flatMap((entry) => {
-  const github = githubInterval(ecosystem, entry)
-  return github ? [github] : (Array.isArray(entry.ranges) ? entry.ranges.flatMap(intervalsIn) : [])
-})
+const intervalsOf = (ecosystem, entries) => entries.flatMap((entry) => githubInterval(ecosystem, entry) ?? entryIntervals(entry))
 
 // As GitHub writes a range, `>= 1.0.0, < 1.2.6`; `0` is the first version.
 const written = ({ from, end }) => (end === undefined ? `>= ${from}` : [...(from === '0' ? [] : [`>= ${from}`]), end.join(' ')].join(', '))

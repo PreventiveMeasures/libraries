@@ -62,26 +62,20 @@ export const isCvssVector = matches(/^CVSS:[34]\.\d(?:\/[A-Z]{1,4}:(?:[A-Z]{1,2}
 const isCwe = matches(/^CWE-\d{1,6}$/u)
 
 // The worst of some severities, undefined for none.
-export const worst = (severities) => severities.filter((word) => word !== undefined).toSorted((a, b) => SEVERITIES.indexOf(a) - SEVERITIES.indexOf(b))[0]
+export const worst = (severities) => SEVERITIES.find((word) => severities.includes(word))
 
-const CVSS = ['cvss', 'cvssVector']
-const disagree = (a, b) => CVSS.some((key) => a[key] !== undefined && b[key] !== undefined && a[key] !== b[key])
-
-// Another row's score and vector where so far there is neither, or one of the two the same.
-const joinCvss = (pair, other) => (CVSS.every((key) => pair[key] === undefined) || CVSS.some((key) => pair[key] !== undefined && pair[key] === other[key])
-  ? { cvss: pair.cvss ?? other.cvss, cvssVector: pair.cvssVector ?? other.cvssVector }
-  : pair)
-
-// A row's CVSS score and vector with those of other rows of its advisory. A score beside a vector no source gave it
-// with may be of another vector, so where any two give different ones, the row's own stand, whichever came first.
+// A row's CVSS score and vector with those of other rows of its advisory: the pair one of them gives, else the one
+// of the two one gives. A score beside a vector no source gave it with may be of another vector, so where any two
+// give different ones, the row's own stand.
 function cvssOf(row, others) {
-  if (others.some((other) => disagree(row, other) || others.some((each) => disagree(each, other)))) return row
-  return others.reduce(joinCvss, { cvss: row.cvss, cvssVector: row.cvssVector })
+  const all = [row, ...others]
+  if (['cvss', 'cvssVector'].some((key) => new Set(all.map((each) => each[key]).filter((value) => value !== undefined)).size > 1)) return row
+  return all.find((each) => each.cvss !== undefined && each.cvssVector !== undefined) ?? all.find((each) => each.cvss !== undefined || each.cvssVector !== undefined) ?? row
 }
 
 // A row that took every version other rows of its advisory report takes the worst severity, every CWE id, and a
 // CVSS score and vector as cvssOf does.
-export function absorb(row, others) {
+function absorb(row, others) {
   const severity = worst([row.severity, ...others.map((other) => other.severity)])
   const cvss = cvssOf(row, others)
   return {
@@ -92,6 +86,12 @@ export function absorb(row, others) {
     cwe: [...new Set([row, ...others].flatMap((each) => each.cwe))],
   }
 }
+
+// Each row with those of `absorbed` that report its id, GHSA or an alias for a version it reports.
+export const absorbInto = (rows, absorbed) => rows.map((row) => {
+  const others = absorbed.filter((other) => other.name === row.name && [row.id, row.ghsa, ...row.aliases].includes(other.id) && other.versions.some((version) => row.versions.includes(version)))
+  return others.length > 0 ? absorb(row, others) : row
+})
 
 // Each field only in its documented shape: GitHub's `medium` is `moderate`,
 // and npm's unscored 0 no score.

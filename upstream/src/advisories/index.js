@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 
 import { assertArgs, assertBoolean, assertOneOf, assertRepo, assertVersions, isIterable, optional, sameName } from '../args.js'
 import { assertCache } from '../cache.js'
-import { SEVERITIES, isMalware, order } from './common.js'
+import { isMalware, order, worst } from './common.js'
 import { GITHUB } from './actions.js'
 import { COCOAPODS, SOLDEER, assertClient, withRepositories } from './github.js'
 import { NPM } from './npm.js'
@@ -40,7 +40,6 @@ function collect(packages) {
 
 // Which of an advisory's rows stands for it, first to last.
 const SOURCES = ['registry', 'osv', 'packagist', 'rubysec', 'repository']
-const worse = (a, b) => (b === undefined || (a !== undefined && SEVERITIES.indexOf(a) < SEVERITIES.indexOf(b)) ? a : b)
 
 function joinRows(rows, asked) {
   const all = rows.toSorted((a, b) => SOURCES.indexOf(a.source) - SOURCES.indexOf(b.source))
@@ -60,7 +59,7 @@ function joinRows(rows, asked) {
     const from = joined[key] === undefined && rest.find((row) => row[key] !== undefined)
     if (from) joined[key] = from[key]
   }
-  const severity = all.map((row) => row.severity).reduce(worse)
+  const severity = worst(all.map((row) => row.severity))
   if (severity !== undefined) joined.severity = severity
   const scored = all.filter((row) => row.cvss !== undefined).toSorted((a, b) => b.cvss - a.cvss)[0] ?? all.find((row) => row.cvssVector !== undefined)
   delete joined.cvss
