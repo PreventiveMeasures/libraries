@@ -1,6 +1,6 @@
 {
   "name": "@preventive/upstream",
-  "version": "1.13.2",
+  "version": "1.14.0",
   "description": "Minimal npm, crates.io, RubyGems, Soldeer, CocoaPods trunk, GitHub, Electron release and git checkout clients",
   "type": "module",
   "exports": {
