@@ -558,6 +558,28 @@ describe('cargo and composer, with a GitHub client', () => {
     assert.deepEqual(found.map(({ id, range, versions }) => [id, range, versions]), [['GHSA-bbbb-bbbb-bbbb', '< 1.14.0', ['1.13.2']]])
   })
 
+  it("reads a repository's `2.0.0-beta.1+` as that version and later, and a patched `2.0.0-rc.2+` as patched from it", async () => {
+    stubAll({
+      crates: { smallvec: 'https://github.com/smallvec/smallvec' },
+      listings: {
+        'smallvec/smallvec': [
+          // As GHSA-3752-7rr2-r6rm and GHSA-rpjf-r47f-8jh3 are.
+          repoAdvisory('GHSA-3752-7rr2-r6rm', [{ ...vuln('rust', 'smallvec', '2.0.0-beta.1+'), patched_versions: '2.0.0-rc.2+' }]),
+          repoAdvisory('GHSA-rpjf-r47f-8jh3', [{ ...vuln('rust', 'smallvec', ' 2.0.0-beta.4+ '), patched_versions: 'None' }]),
+          // A version with build metadata is that version, and one `+` too many no such range: one semver can't read
+          // covers every version.
+          repoAdvisory('GHSA-cccc-cccc-cccc', [vuln('rust', 'smallvec', '1.0.0+build'), vuln('rust', 'smallvec', '1.0.0+build+')]),
+        ],
+      },
+    })
+    const found = await cargo(['1.16.7', '2.0.0-beta.1', '2.0.0-beta.5', '2.0.0-rc.2'].map((version) => ({ name: 'smallvec', version })), { github, repoAdvisories: true })
+    assert.deepEqual(found.map(({ id, range, versions }) => [id, range, versions]), [
+      ['GHSA-3752-7rr2-r6rm', '>= 2.0.0-beta.1, < 2.0.0-rc.2', ['2.0.0-beta.1', '2.0.0-beta.5']],
+      ['GHSA-rpjf-r47f-8jh3', '>= 2.0.0-beta.4', ['2.0.0-beta.5', '2.0.0-rc.2']],
+      ['GHSA-cccc-cccc-cccc', '1.0.0+build+', ['1.16.7', '2.0.0-beta.1', '2.0.0-beta.5', '2.0.0-rc.2']],
+    ])
+  })
+
   it('reports an advisory its repository has as a vulnerability as one, whatever kind OSV\'s record of it gives', async () => {
     // Neither gives a severity.
     const records = { 'GHSA-bbbb-bbbb-bbbb': ghsa('GHSA-bbbb-bbbb-bbbb', { aliases: [], database_specific: {}, severity: [], affected: [{ package: { name: 'smallvec', ecosystem: 'crates.io' }, database_specific: { informational: 'unmaintained' } }] }) }

@@ -82,6 +82,12 @@ export const bySemver = (covers) => (asked, range) => covered(asked, npmRange(ra
 // smallvec's GHSA-5h7v-3586-wm8c, of a branch never published.
 const isNone = (range) => range.trim().toLowerCase() === 'none'
 
+// A maintainer's `2.0.0-beta.1+` is that version and later, as no ecosystem's version ends in a bare `+`, and a
+// patched `2.0.0-rc.2+` is patched from that version: smallvec's GHSA-3752-7rr2-r6rm.
+const AND_LATER = /^([^\s,|<>=!~^*+]+)\+$/u
+const andLater = (range) => (AND_LATER.test(range.trim()) ? `>= ${AND_LATER.exec(range.trim())[1]}` : range)
+const patchedFrom = (patched) => patched?.split(',').map((part) => part.trim().replace(AND_LATER, '$1')).join(', ')
+
 function fromRepository(repo, name, advisory, range, versions, details) {
   return {
     name,
@@ -104,10 +110,10 @@ export async function repositoryAdvisories(github, asked, { repoOf, takes = () =
   const rows = new Map()
   for (const { repo, names, advisories } of listed) {
     for (const advisory of advisories) {
-      for (const { range: given, patched, ...pkg } of advisory.ranges) {
-        if (isNone(given)) continue
+      for (const { range: written, patched, ...pkg } of advisory.ranges) {
+        if (isNone(written)) continue
         const taken = names.filter((candidate) => takes(candidate, pkg))
-        const ranges = taken.length > 0 ? bound(given, patched) : []
+        const ranges = taken.length > 0 ? bound(andLater(written), patchedFrom(patched)) : []
         for (const [name, range] of taken.flatMap((each) => ranges.map((one) => [each, one]))) {
           rows.set(`${name} ${advisory.ghsa} ${range}`, fromRepository(repo, name, advisory, range, versionsIn(asked.get(name), range), details))
         }
