@@ -464,6 +464,24 @@ describe('npm, with osv', () => {
     await assert.rejects(advisories([{ ecosystem: 'npm', name: 'path-to-regexp', versions: ['0.1.7'] }], { githubAliases: 'no' }), /advisories: githubAliases must be a boolean/u)
   })
 
+  it('with details, gives a registry row the ids of OSV\'s record of its GHSA, told apart as with osv', async () => {
+    const calls = stubBoth({
+      'path-to-regexp': [row({ id: 1, url: 'https://github.com/advisories/GHSA-37ch-88jc-xwx2', title: pathToRegexp['GHSA-37ch-88jc-xwx2'].summary, severity: 'high', vulnerable_versions: '<0.1.13' })],
+      lodash: [row({ id: 3, url: 'https://github.com/advisories/GHSA-35jh-r3h4-6jhm', title: 'Command Injection in lodash', vulnerable_versions: '<4.17.21' })],
+    }, {}, { ...pathToRegexp, 'GHSA-35jh-r3h4-6jhm': record('GHSA-35jh-r3h4-6jhm', 'lodash', 'Command Injection in lodash', ['CVE-2021-23337']) }, [], [], pathToRegexpOnGithub)
+    const asked = [{ ecosystem: 'npm', name: 'path-to-regexp', versions: ['0.1.12'] }, { ecosystem: 'npm', name: 'lodash', versions: ['4.17.15'] }]
+    const ofDatabase = (url) => url.startsWith(GITHUB_ADVISORIES)
+    assert.deepEqual((await advisories(asked, { details: true })).map(ids), [
+      { source: 'registry', id: 'GHSA-35jh-r3h4-6jhm', aliases: ['CVE-2021-23337'], related: undefined, versions: ['4.17.15'] },
+      { source: 'registry', id: 'GHSA-37ch-88jc-xwx2', aliases: ['CVE-2026-4867'], related: ['CVE-2024-45296', 'GHSA-9wv6-86v2-598j'], versions: ['0.1.12'] },
+    ])
+    assert.deepEqual(calls.filter(ofDatabase), [`${GITHUB_ADVISORIES}github-reviewed/2026/03/GHSA-37ch-88jc-xwx2/GHSA-37ch-88jc-xwx2.json`], 'GitHub\'s record read only of one naming another GHSA')
+    assert.deepEqual((await advisories(asked, { details: true, githubAliases: false })).map(({ aliases }) => aliases), [['CVE-2021-23337'], ['CVE-2024-45296', 'CVE-2026-4867', 'GHSA-9wv6-86v2-598j']])
+    assert.equal(calls.filter(ofDatabase).length, 1, 'and none with `githubAliases: false`')
+    // Unasked, the registry's rows have no other id.
+    assert.deepEqual((await advisories(asked)).map(({ aliases, related }) => [aliases, related]), [[[], undefined], [[], undefined]])
+  })
+
   it('with details, gives a registry row the text of OSV\'s record of its GHSA read once, and asks OSV for the rest', async () => {
     const calls = stubBoth({
       minimist: [row()],

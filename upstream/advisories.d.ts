@@ -63,8 +63,9 @@ export interface AdvisoryOptions {
   /** Default: `setCacheDir()`'s cache. A store takes its place; `false` still reads it, but writes nothing. */
   cache?: CacheStore | false;
   /**
-   * Also return each advisory's full text, as `details`; and for npm, where the registry gives no `cvssVector`, that of
-   * OSV's record, which this reads anyway, and its score
+   * Also return each advisory's full text, as `details`; and for npm, from OSV's record of each GHSA, which this reads
+   * anyway, its other ids (`aliases`, `related`), and, where the registry gives no `cvssVector`, the record's and its
+   * score
    */
   details?: boolean;
   /**
@@ -74,8 +75,8 @@ export interface AdvisoryOptions {
    */
   osv?: boolean;
   /**
-   * Read GitHub's own record of each GHSA OSV reports, to tell apart the advisories OSV joins as aliases (default:
-   * true)
+   * Read GitHub's own record of each GHSA OSV reports, or whose record `details` reads, to tell apart the advisories
+   * OSV joins as aliases (default: true)
    *
    * With `false`, raw.githubusercontent.com is asked nothing, no row has `related`, and GHSAs OSV joins are one row.
    */
@@ -98,7 +99,10 @@ export interface Advisory {
   id: string;
   ghsa?: string;
   url?: string;
-  /** Its other ids */
+  /**
+   * Its other ids. npm's registry gives none: with `details` or `osv`, an npm row takes those of OSV's record of its
+   * GHSA, as `githubAliases` tells them apart.
+   */
   aliases: string[];
   /**
    * Ids of other advisories OSV joins with this GHSA that GitHub's record tells apart, each an advisory of its own,

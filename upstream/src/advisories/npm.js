@@ -5,7 +5,7 @@ import { NPM_REGISTRY, answersHead, buildUrl, isNotFound, recover, request } fro
 import { chunks, pool } from '../pool.js'
 import { compareVersions } from '../semver.js'
 import { advisoryUrl, covered, detailsOf, isText, metrics, publicOnly } from './common.js'
-import { RECORDS_AT_ONCE, getVuln, osvRows, scoresOf } from './osv.js'
+import { RECORDS_AT_ONCE, apart, getVuln, osvRows, scoresOf } from './osv.js'
 import { npmRepos } from './repos.js'
 
 const BULK_URL = buildUrl(NPM_REGISTRY, ['-', 'npm', 'v1', 'security', 'advisories', 'bulk'])
@@ -57,17 +57,30 @@ async function registryAdvisories(asked) {
 // score OSV's row gives it.
 const scoredBy = (row, { cvss, cvssVector } = {}) => (row.cvssVector === undefined && cvssVector !== undefined ? { ...row, cvssVector, ...(cvss !== undefined && { cvss }) } : row)
 
-// The registry's rows carry no text: each GHSA's is OSV's record of it,
-// asked once, unless `osv` already read it.
-async function withDetails(rows) {
+// A registry row with the ids of OSV's record of its advisory: the
+// record's own and its aliases, and those it is related to (osv.js apart).
+function idsFrom(row, record) {
+  const aliases = [...new Set([...row.aliases, record.id, ...record.aliases])].filter((id) => id !== row.id)
+  const related = [...new Set([...row.related ?? [], ...record.related ?? []])].filter((id) => id !== row.id && !aliases.includes(id))
+  return { ...row, aliases, ...(related.length > 0 && { related }) }
+}
+
+// The registry's rows carry no text, and no id but their GHSA: each GHSA's
+// are OSV's record of it, asked once, unless `osv` already read it, its ids
+// told apart as there.
+async function withDetails(rows, { cache, githubAliases }) {
   const asks = (row) => row.source === 'registry' && row.details === undefined
   const ghsas = [...new Set(rows.filter((row) => asks(row) && row.ghsa && row.versions.length > 0).map((row) => row.ghsa))]
-  const records = await pool(ghsas, RECORDS_AT_ONCE, (ghsa) => getVuln(ghsa).catch(recover(isNotFound, undefined)))
+  const records = await pool(ghsas, RECORDS_AT_ONCE, async (ghsa) => {
+    const record = await getVuln(ghsa).catch(recover(isNotFound, undefined))
+    return record !== undefined && githubAliases ? await apart(record, cache) : record
+  })
   const read = new Map(ghsas.map((ghsa, i) => [ghsa, records[i]]))
   return rows.map((row) => {
     if (!asks(row)) return row
     const record = read.get(row.ghsa)
-    return scoredBy({ ...row, ...detailsOf(record?.details, row.ghsa) }, record && scoresOf(record))
+    const told = { ...row, ...detailsOf(record?.details, row.ghsa) }
+    return record === undefined ? told : scoredBy(idsFrom(told, record), scoresOf(record))
   })
 }
 
@@ -79,12 +92,10 @@ function withOsv(registry, osv) {
   const rows = registry.map((row) => ({ ...row }))
   const added = []
   for (const record of osv) {
-    const ids = [record.id, ...record.aliases]
-    const same = rows.filter((row) => row.name === record.name && ids.includes(row.id) && row.versions.some((version) => record.versions.includes(version)))
+    const ids = new Set([record.id, ...record.aliases])
+    const same = rows.filter((row) => row.name === record.name && ids.has(row.id) && row.versions.some((version) => record.versions.includes(version)))
     for (const row of same) {
-      row.aliases = [...new Set([...row.aliases, ...ids])].filter((id) => id !== row.id)
-      const related = [...new Set([...row.related ?? [], ...record.related ?? []])].filter((id) => id !== row.id && !row.aliases.includes(id))
-      if (related.length > 0) row.related = related
+      Object.assign(row, idsFrom(row, record))
       if (record.id === row.id && record.details !== undefined) row.details = record.details
       if (record.id === row.id) Object.assign(row, scoredBy(row, record))
     }
@@ -127,6 +138,6 @@ export const NPM = {
   advisories: async (asked, options) => {
     const [registry, osv] = await Promise.all([registryAdvisories(asked), options.osv ? osvOfPublic(asked, options) : []])
     const rows = withOsv(registry, osv)
-    return options.details ? await withDetails(rows) : rows
+    return options.details ? await withDetails(rows, options) : rows
   },
 }

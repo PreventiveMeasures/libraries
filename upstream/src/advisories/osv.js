@@ -198,7 +198,7 @@ async function aliasesOnGithub(record, cache) {
 // OSV gives a GHSA the ids of every record it joins it with. Where it names another GHSA, the GHSAs and CVEs
 // GitHub's own record doesn't name are `related`, not aliases; other ids (MAL-, PYSEC-...) stay. As OSV has it
 // where GitHub has none.
-async function apart(record, cache) {
+export async function apart(record, cache) {
   if (!isGhsa(record.id) || !record.aliases.some((id) => isGhsa(id))) return record
   const own = await aliasesOnGithub(record, cache)
   if (own === undefined) return record
