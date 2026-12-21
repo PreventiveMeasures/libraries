@@ -489,6 +489,21 @@ describe('cargo and composer, with a GitHub client', () => {
     assert.deepEqual(calls.filter(({ url }) => url.startsWith('https://api.github.com/')).map(({ url }) => url), [listing('servo/rust-smallvec')])
   })
 
+  it("takes a repository's range of `none` as no version affected, whatever it names as patched", async () => {
+    stubAll({
+      crates: { smallvec: 'https://github.com/smallvec/smallvec' },
+      listings: {
+        'smallvec/smallvec': [
+          // As GHSA-5h7v-3586-wm8c is: of a branch never published.
+          repoAdvisory('GHSA-5h7v-3586-wm8c', [{ ...vuln('rust', 'smallvec', 'none'), patched_versions: '2.0.0-alpha.12' }], { severity: 'high' }),
+          repoAdvisory('GHSA-bbbb-bbbb-bbbb', [vuln('rust', 'smallvec', ' None '), vuln('rust', 'smallvec', '< 1.14.0')]),
+        ],
+      },
+    })
+    const found = await cargo([{ name: 'smallvec', version: '1.13.2' }, { name: 'smallvec', version: '2.0.0-alpha.12' }], { github, repoAdvisories: true })
+    assert.deepEqual(found.map(({ id, range, versions }) => [id, range, versions]), [['GHSA-bbbb-bbbb-bbbb', '< 1.14.0', ['1.13.2']]])
+  })
+
   it('reports an advisory its repository has as a vulnerability as one, whatever kind OSV\'s record of it gives', async () => {
     stubAll({
       hits: { 'smallvec@1.6.0': ['GHSA-bbbb-bbbb-bbbb'] },
