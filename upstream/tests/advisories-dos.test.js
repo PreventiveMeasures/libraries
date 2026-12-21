@@ -137,7 +137,9 @@ describe('dosOnly', () => {
       'There is no authentication, and the parser leaks uninitialized memory.',
       'An attacker with no privileges can read uninitialized memory.',
       'Memory corruption that does not need authentication follows.',
-      // Code execution, and brute force past a protection.
+      // Memory corruption, code execution, and brute force past a protection.
+      'The problem causes a denial of service and a buffer overflow.',
+      'A crafted length leads to an out-of-bounds write.',
       'The vulnerability allows arbitrary code execution.',
       'An attacker can execute arbitrary commands, leading to RCE.',
       'The bypass allows brute force attacks against password-protected accounts.',
@@ -156,6 +158,8 @@ describe('dosOnly', () => {
       'The issue is not known to allow code execution by itself.',
       'The issue does not expose stored data, modify existing events, or allow code execution.',
       'Restrict the ability of untrusted users to execute arbitrary queries.',
+      'No memory unsafety: safe Rust turns the out-of-bounds read into a bounds-checked panic.',
+      'No buffer overflow occurs.',
       // GitHub's advisory template, left in.
       '_Short summary of the problem. For example: An unsafe deserialization vulnerability allows any unauthenticated user to execute arbitrary code on the server._',
       'This is not the same issue as the JSONC comment re-scan advisory (GHSA-hqr4-qq8f-hg3x) or the Assembler prototype pollution advisory (GHSA-mjw6-4jj6-33hc).',

@@ -60,9 +60,10 @@ const DOUBT = new RegExp([
   String.raw`\b(?:regexp?|regular expression) injection|\b(?:incorrect|wrong) (?:values?|results?|outputs?)\b`,
 ].join('|'), 'iu')
 
-// In an advisory's text, a sentence naming an impact on data, pollution, code execution, a 51% attack, a memory fault,
-// a CWE of another impact, or brute force not kept out by an intact protection: in doubt, never false.
-const TEXT_DOUBT = /uninitiali[sz]ed memory|memory (?:disclosure|exposure|corruption)|(?:information|data) (?:disclosure|exposure|leak)|\bpollut|\b(?:code|command)[\s-]execution|\barbitrary (?:code|commands?)\b|(?<![\w-])rce(?![\w-])|\b51% attack|segmentation fault|segfault|\bsigsegv\b|use[\s-]after[\s-]free|double[\s-]free/giu
+// In an advisory's text, a sentence naming an impact on data, pollution, code execution, a 51% attack, memory
+// corruption or a segfault (not a bounds-checked read), a CWE of another impact, or brute force not kept out by an
+// intact protection: in doubt, never false.
+const TEXT_DOUBT = /uninitiali[sz]ed memory|memory (?:disclosure|exposure|corruption)|(?:information|data) (?:disclosure|exposure|leak)|\bpollut|\b(?:code|command)[\s-]execution|\barbitrary (?:code|commands?)\b|(?<![\w-])rce(?![\w-])|\b51% attack|segmentation fault|segfault|\bsigsegv\b|use[\s-]after[\s-]free|double[\s-]free|\bbuffer (?:overflow|overrun)|\bout[\s-]of[\s-]bounds write|\bheap[\s-](?:overflow|corruption)/giu
 const GUARDED = /(?<![\w-])(?:protect(?:ions?|s against|ed against|ing against)|defen[cs]e|prevent|mitigat|expensive|harder|slow)/iu
 const UNGUARDED = /\b(?:bypass|circumvent|evad|defeat|disabl|insufficient|lack|missing|weak|abus)/iu
 // GitHub's advisory template, left in: its example is of code execution.
