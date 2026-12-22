@@ -78,16 +78,18 @@ function cvssOf(pairs) {
 }
 
 // A row that took every version other rows of its advisory report takes the worst severity, every CWE id, a CVSS
-// score and vector as cvssOf does, and the vector a text of theirs states (`dosOnly`'s).
+// score and vector as cvssOf does, the vector a text of theirs states (`dosOnly`'s), and the date its GHSA's
+// repository published it.
 function absorb(row, others) {
   const severity = worst([row.severity, ...others.map((other) => other.severity)])
   const taken = [...(row[CVSS_TAKEN] ?? [cvssPair(row)]), ...others.map(cvssPair)]
   const { cvss, cvssVector } = cvssOf(taken)
   const statedVector = row.statedVector ?? others.find((other) => other.statedVector !== undefined)?.statedVector
+  const published = row.published ?? others.find((other) => other.id === row.ghsa && other.published !== undefined)?.published
   const joined = { ...row, ...(severity && { severity }), cwe: [...new Set([row, ...others].flatMap((each) => each.cwe))], [CVSS_TAKEN]: taken }
   delete joined.cvss
   delete joined.cvssVector
-  return { ...joined, ...(cvss !== undefined && { cvss }), ...(cvssVector !== undefined && { cvssVector }), ...(statedVector !== undefined && { statedVector }) }
+  return { ...joined, ...(cvss !== undefined && { cvss }), ...(cvssVector !== undefined && { cvssVector }), ...(statedVector !== undefined && { statedVector }), ...(published !== undefined && { published }) }
 }
 
 // Each row with those of `absorbed` that report its id, GHSA or an alias for a version it reports.

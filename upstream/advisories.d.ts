@@ -113,6 +113,13 @@ export interface Advisory {
   /** With `details`: its full text, in Markdown */
   details?: string;
   /**
+   * When the package's repository published its advisory of `ghsa`, as `Date#toISOString` writes it, where its
+   * repository's advisories are read (`source: 'repository'`). A row of another source has it where it took that
+   * advisory's versions. None where GitHub gives none. Not GitHub's database's or OSV's `published` of a reviewed GHSA:
+   * that is when GitHub reviewed it, which can be weeks later.
+   */
+  published?: string;
+  /**
    * `critical`, `high`, `moderate`, `low` or `info`: the worst its sources give, with the records of its advisory
    * whose versions it reports. An OSV record without GitHub's word gives its CVSS vector's rating, else the worst its
    * GHSAs give; `info` for an `unmaintained` one none gives another; none where none gives one.

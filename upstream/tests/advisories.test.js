@@ -770,6 +770,35 @@ describe('npm, with a GitHub client', () => {
     }
   })
 
+  it('gives the time its repository published an advisory, to a registry row of its GHSA too, there of more versions or not', async () => {
+    stubAll({
+      bulk: { 'mono-a': [row({ id: 7, url: 'https://github.com/advisories/GHSA-aaaa-aaaa-aaaa', vulnerable_versions: '<1.0.1' })] },
+      repos: { 'mono-a': 'acme/mono' },
+      github: {
+        [REPO_ADVISORIES]: [
+          repoAdvisory('GHSA-aaaa-aaaa-aaaa', [vuln('mono-a', '< 3.0.0')], { published_at: '2026-03-04T05:06:07Z' }),
+          repoAdvisory('GHSA-bbbb-bbbb-bbbb', [vuln('mono-a', '< 3.0.0')], { published_at: '2026-03-05T06:07:08.5Z' }),
+          // None where GitHub gives no time of its form.
+          repoAdvisory('GHSA-cccc-cccc-cccc', [vuln('mono-a', '< 3.0.0')], { published_at: 'March 6, 2026' }),
+          repoAdvisory('GHSA-dddd-dddd-dddd', [vuln('mono-a', '< 3.0.0')], { published_at: '2026-02-30T00:00:00Z' }),
+        ],
+      },
+    })
+    // 1.0.0 alone, the registry's row takes the repository's; with 2.0.5, beyond the registry's range, the two join.
+    for (const versions of [['1.0.0'], ['1.0.0', '2.0.5']]) {
+      const found = await npm(versions.map((version) => ({ name: 'mono-a', version })), { github, repoAdvisories: true })
+      assert.deepEqual(found.map(({ source, id, published }) => [source, id, published]), [
+        ['registry', 'GHSA-aaaa-aaaa-aaaa', '2026-03-04T05:06:07.000Z'],
+        ['repository', 'GHSA-bbbb-bbbb-bbbb', '2026-03-05T06:07:08.500Z'],
+        ['repository', 'GHSA-cccc-cccc-cccc', undefined],
+        ['repository', 'GHSA-dddd-dddd-dddd', undefined],
+      ], String(versions))
+    }
+    // The registry's alone has none.
+    const [alone] = await npm([{ name: 'mono-a', version: '1.0.0' }], {})
+    assert.equal(Object.hasOwn(alone, 'published'), false)
+  })
+
   it('rates an advisory its repository publishes beyond the registry\'s range as the worse of the two, its highest score with its own vector', async () => {
     stubAll({
       bulk: { 'mono-a': [row({ id: 7, url: 'https://github.com/advisories/GHSA-aaaa-aaaa-aaaa', severity: 'moderate', vulnerable_versions: '<1.0.1', cvss: { score: 5.3, vectorString: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N' } })] },

@@ -50,7 +50,7 @@ const advisory = (ghsa, vulnerabilities, overrides = {}) => ({
   ...overrides,
 })
 const LIST = [
-  advisory('GHSA-aaaa-aaaa-aaaa', [vuln('@openzeppelin/contracts', '>= 4.0.0, < 4.9.3'), { package: null, vulnerable_version_range: null }]),
+  advisory('GHSA-aaaa-aaaa-aaaa', [vuln('@openzeppelin/contracts', '>= 4.0.0, < 4.9.3'), { package: null, vulnerable_version_range: null }], { published_at: '2026-01-02T03:04:05Z' }),
   advisory('GHSA-bbbb-bbbb-bbbb', [vuln('@openzeppelin/contracts', '< 9.0.0')], { withdrawn_at: '2026-01-01T00:00:00Z' }),
 ]
 
@@ -103,7 +103,7 @@ describe("a repository's listing, through the cache", () => {
     assert.deepEqual(await audit(undefined, { details: true }), fresh)
     assert.deepEqual(await audit(), fresh.map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'details'))))
     assert.deepEqual(calls, [])
-    assert.equal(fresh[0].details, 'Details of GHSA-aaaa-aaaa-aaaa.')
+    assert.deepEqual([fresh[0].details, fresh[0].published], ['Details of GHSA-aaaa-aaaa-aaaa.', '2026-01-02T03:04:05.000Z'])
     // Only what rows are made from: no withdrawn advisory, no author.
     assert.deepEqual(await readdir(LISTINGS), ['openzeppelin+openzeppelin-contracts.json.gz'])
     const entry = await readEntry()
@@ -115,9 +115,9 @@ describe("a repository's listing, through the cache", () => {
     assert.deepEqual({ ...entry, at: 0 }, {
       at: 0,
       name: 'openzeppelin/openzeppelin-contracts',
-      v: 3,
+      v: 4,
       advisories: [{
-        ghsa: 'GHSA-aaaa-aaaa-aaaa', title: 'Advisory GHSA-aaaa-aaaa-aaaa', description: 'Details of GHSA-aaaa-aaaa-aaaa.',
+        ghsa: 'GHSA-aaaa-aaaa-aaaa', title: 'Advisory GHSA-aaaa-aaaa-aaaa', published: '2026-01-02T03:04:05.000Z', description: 'Details of GHSA-aaaa-aaaa-aaaa.',
         severity: 'moderate', cvss: 6.1, cvssVector: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N', cwe: ['CWE-79'],
         ranges: [{ range: '>= 4.0.0, < 4.9.3', ecosystem: 'npm', name: '@openzeppelin/contracts' }, { range: '' }],
       }],
@@ -247,7 +247,7 @@ describe("a caller's store", () => {
     assert.equal(store.log.length, 4)
     assert.equal(store.get('github/public', KEY).public, true)
     const entry = store.get(TYPE, KEY)
-    assert.deepEqual([entry.name, entry.v, entry.advisories.map(({ ghsa }) => ghsa)], ['openzeppelin/openzeppelin-contracts', 3, ['GHSA-aaaa-aaaa-aaaa']])
+    assert.deepEqual([entry.name, entry.v, entry.advisories.map(({ ghsa }) => ghsa)], ['openzeppelin/openzeppelin-contracts', 4, ['GHSA-aaaa-aaaa-aaaa']])
     calls = stubUrls({})
     const respelled = (text) => text.replace('OpenZeppelin/openzeppelin-contracts', 'openzeppelin/OpenZeppelin-Contracts')
     assert.deepEqual(await audit('openzeppelin/OpenZeppelin-Contracts', { cache: store, details: true }), fresh.map((row) => ({ ...row, name: respelled(row.name), url: respelled(row.url) })))
@@ -298,8 +298,10 @@ describe("a caller's store", () => {
     it('takes what the store does not have, or has stale or malformed, as a miss', async () => {
     const store = mapStore()
     const kept = { ghsa: 'GHSA-aaaa-aaaa-aaaa', title: 'Advisory', ranges: [] }
-    const entry = (at, list) => ({ at, name: 'openzeppelin/openzeppelin-contracts', v: 3, advisories: list })
-    for (const stored of [null, 'text', entry(Date.now() - 91 * MINUTE, []), entry(Date.now(), [{ ...kept, description: 42 }])]) {
+    const entry = (at, list) => ({ at, name: 'openzeppelin/openzeppelin-contracts', v: 4, advisories: list })
+    // Of the version before, kept without the time each was published, it is a miss too.
+    const before = { ...entry(Date.now(), [kept]), v: 3 }
+    for (const stored of [null, 'text', entry(Date.now() - 91 * MINUTE, []), entry(Date.now(), [{ ...kept, description: 42 }]), entry(Date.now(), [{ ...kept, published: '2026-01-02T03:04:05Z' }]), before]) {
       store.set(TYPE, KEY, stored)
       const calls = stubUrls({ [OZ]: [] })
       assert.deepEqual(await audit(undefined, { cache: store }), [])
