@@ -1033,6 +1033,18 @@ describe('compaction — Messages body and header (anthropic)', () => {
     })
   })
 
+  it('leaves a request whose max_tokens cannot hold a summary to fail at the cap, with no beta header', () => {
+    withProvider('anthropic', 'ANTHROPIC_API_KEY', () => {
+      const small = buildRequestBody('anthropic/claude-opus-5.6', 8000, 'sys', messages, { tools })
+      assert.equal('context_management' in small, false)
+      assert.equal(buildRequestHeaders({ body: small })['anthropic-beta'], undefined)
+      const high = (maxTokens) => buildRequestBody('anthropic/claude-opus-5.6', maxTokens, 'sys', messages, { tools, think: true, effort: 'xhigh' })
+      assert.equal('context_management' in high(32_000), false)
+      assert.deepEqual(high(64_000).context_management, edits(936_000))
+      assert.deepEqual(buildRequestBody('anthropic/claude-opus-5.6', 32_000, 'sys', messages, { tools, think: true, effort: 'high' }).context_management, edits(968_000))
+    })
+  })
+
   it('leaves a request without tools to fail at the cap, and the 4.5 rows, which 400 the edit, alone', () => {
     withProvider('anthropic', 'ANTHROPIC_API_KEY', () => {
       assert.equal('context_management' in buildRequestBody('anthropic/claude-opus-5.6', 128_000, 'sys', messages), false)

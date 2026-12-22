@@ -41,8 +41,9 @@ export function anthropicShape(modelId) {
       // the input reaches the trigger, the API summarises the conversation into a `compaction` block
       // ahead of the reply, which appendToolResults replays with the rest of the content: the API
       // then ignores everything before it. Not paused (`pause_after_compaction`): the reply in the
-      // same response is a turn like any other. The beta header is read off this field.
-      const compactThreshold = tools ? compactThresholdFor(model, maxTokens) : undefined
+      // same response is a turn like any other. The beta header is read off this field. None where
+      // `maxTokens` leaves no room for the summary (see compactThresholdFor).
+      const compactThreshold = tools ? compactThresholdFor(model, maxTokens, effort) : undefined
       if (compactThreshold) {
         body.context_management = { edits: [{ type: 'compact_20260112', trigger: { type: 'input_tokens', value: compactThreshold } }] }
       }

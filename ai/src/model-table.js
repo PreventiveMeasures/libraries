@@ -21,8 +21,11 @@ const OPENAI_COMPACTION_400K = { inputCap: 272_000 }
 
 // Threshold compaction (`compact_20260112`, beta `compact-2026-01-12`), on the rows Anthropic lists
 // it for: every one from 4.6 on, as a 4.5 answers it with a 400. `inputCap` is the whole 1M window,
-// which the prompt alone may fill.
-const ANTHROPIC_COMPACTION = { inputCap: 1_000_000 }
+// which the prompt alone may fill. The request's `max_tokens` caps the summary too, and one too low
+// cuts it off or drops it with no error: `minOutput` is the floor Anthropic names for Opus 5.6, and
+// `minOutputHighEffort` its floor at `xhigh` or `max`. Every row is held to them, as none is
+// documented to write a shorter summary.
+const ANTHROPIC_COMPACTION = { inputCap: 1_000_000, minOutput: 16_000, minOutputHighEffort: 64_000 }
 
 // The `-pro` row OpenRouter serves as reasoning.mode=pro on the model.
 const withPro = (id, row) => [[id, row], [`${id}-pro`, { ...row, noThink: 'unsupported', wireModel: id, reasoningMode: 'pro' }]]

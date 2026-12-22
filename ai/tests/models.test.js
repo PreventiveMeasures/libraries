@@ -2224,6 +2224,21 @@ describe('compactThresholdFor', () => {
     assert.equal(compactThresholdFor('anthropic/claude-sonnet-4.6', 32_000), 968_000)
   })
 
+  it('is undefined on an Anthropic row whose output leaves no room for the summary it also caps', () => {
+    // 16K, and 64K at xhigh or max: what Anthropic names for Opus 5.6, every row held to it.
+    for (const model of ['anthropic/claude-opus-5.6', 'anthropic/claude-sonnet-4.6', 'anthropic/claude-haiku-5.5']) {
+      assert.equal(compactThresholdFor(model, 15_999), undefined, model)
+      assert.equal(compactThresholdFor(model, 16_000), 984_000, model)
+      for (const effort of ['low', 'medium', 'high', 'manual']) assert.equal(compactThresholdFor(model, 16_000, effort), 984_000, `${model} ${effort}`)
+      for (const effort of ['xhigh', 'max']) {
+        assert.equal(compactThresholdFor(model, 63_999, effort), undefined, `${model} ${effort}`)
+        assert.equal(compactThresholdFor(model, 64_000, effort), 936_000, `${model} ${effort}`)
+      }
+    }
+    // The Responses rows have no such floor: their summary is not the request's output.
+    assert.equal(compactThresholdFor('openai/gpt-6-astra', 1024, 'max'), 922_000 - 1024)
+  })
+
   it('takes the row\'s own output cap when the request names none', () => {
     assert.equal(compactThresholdFor('openai/gpt-6-astra'), 922_000 - 128_000)
     assert.equal(compactThresholdFor('openai/gpt-5.3-codex'), 272_000 - 128 * 1024)
