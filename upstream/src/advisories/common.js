@@ -55,6 +55,9 @@ export function isoTime(time) {
   return iso.slice(0, 19) === time.slice(0, 19) ? iso : undefined
 }
 
+// The earliest of times as toISOString writes them, which order as text; undefined for none.
+export const earliest = (times) => times.filter((time) => time !== undefined).toSorted()[0]
+
 // When GitHub published a GHSA, of OSV's record of it (GitHub's own), where no repository published it first: one
 // that names its repository's advisory of it entered GitHub's database once GitHub reviewed it, weeks later at times
 // (next.js's GHSA-7qx7-33qx-rqx2: Nov 3 in vercel/next.js, Nov 19 in the database). Undefined for any other record.
@@ -97,14 +100,14 @@ function cvssOf(pairs) {
 }
 
 // A row that took every version other rows of its advisory report takes the worst severity, every CWE id, a CVSS
-// score and vector as cvssOf does, the vector a text of theirs states (`dosOnly`'s), and the time its GHSA was
-// published, as its repository's advisory gives it before GitHub's record.
+// score and vector as cvssOf does, the vector a text of theirs states (`dosOnly`'s), and the earliest time its GHSA was
+// published.
 function absorb(row, others) {
   const severity = worst([row.severity, ...others.map((other) => other.severity)])
   const taken = [...(row[CVSS_TAKEN] ?? [cvssPair(row)]), ...others.map(cvssPair)]
   const { cvss, cvssVector } = cvssOf(taken)
   const statedVector = row.statedVector ?? others.find((other) => other.statedVector !== undefined)?.statedVector
-  const published = others.find((other) => other.id === row.ghsa && other.published !== undefined)?.published ?? row.published
+  const published = earliest([row.published, ...others.filter((other) => other.id === row.ghsa).map((other) => other.published)])
   const joined = { ...row, ...(severity && { severity }), cwe: [...new Set([row, ...others].flatMap((each) => each.cwe))], [CVSS_TAKEN]: taken }
   delete joined.cvss
   delete joined.cvssVector

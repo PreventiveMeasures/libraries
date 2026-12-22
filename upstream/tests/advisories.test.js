@@ -498,11 +498,12 @@ describe('npm, with osv', () => {
     assert.deepEqual(calls.filter((url) => url.startsWith(VULN)).toSorted(), [`${VULN}GHSA-35jh-r3h4-6jhm`, `${VULN}GHSA-xvch-5gv4-984h`], 'each record read once')
   })
 
-  it("gives a registry row the time GitHub published its GHSA, of OSV's record it reads, unless a repository published it first", async () => {
+  it("gives a registry row the time GitHub published its GHSA, of OSV's record it reads or another package's row does, unless a repository published it first", async () => {
     const lodash = row({ id: 3, url: 'https://github.com/advisories/GHSA-35jh-r3h4-6jhm', title: 'Command Injection in lodash', vulnerable_versions: '<4.17.21' })
     const qs = row({ id: 4, url: 'https://github.com/advisories/GHSA-hrpp-h998-j3pp', title: 'Prototype Pollution in qs', vulnerable_versions: '<6.10.3' })
-    const asked = [{ ecosystem: 'npm', name: 'minimist', versions: ['1.2.5'] }, { ecosystem: 'npm', name: 'lodash', versions: ['4.17.15'] }, { ecosystem: 'npm', name: 'qs', versions: ['6.10.0'] }]
-    const stub = () => stubBoth({ minimist: [row()], lodash: [lodash], qs: [qs] }, { 'minimist@1.2.5': ['GHSA-xvch-5gv4-984h'], 'qs@6.10.0': ['GHSA-hrpp-h998-j3pp'] }, {
+    // minimist-fork's of minimist's GHSA, which OSV does not answer for: its time is the GHSA's all the same.
+    const asked = ['minimist@1.2.5', 'minimist-fork@1.2.5', 'lodash@4.17.15', 'qs@6.10.0'].map((pair) => pair.split('@')).map(([name, version]) => ({ ecosystem: 'npm', name, versions: [version] }))
+    const stub = () => stubBoth({ minimist: [row()], 'minimist-fork': [row()], lodash: [lodash], qs: [qs] }, { 'minimist@1.2.5': ['GHSA-xvch-5gv4-984h'], 'qs@6.10.0': ['GHSA-hrpp-h998-j3pp'] }, {
       'GHSA-xvch-5gv4-984h': { ...record('GHSA-xvch-5gv4-984h', 'minimist', 'Prototype Pollution in minimist'), published: '2022-03-18T00:01:09Z' },
       'GHSA-35jh-r3h4-6jhm': { ...record('GHSA-35jh-r3h4-6jhm', 'lodash', 'Command Injection in lodash'), published: '2021-05-06T16:05:48Z' },
       // Its repository's first, as its page there tells: GitHub's time is when it reviewed it.
@@ -512,10 +513,12 @@ describe('npm, with osv', () => {
     for (const [options, lodashTime] of [[{ osv: true }, undefined], [{ details: true }, '2021-05-06T16:05:48.000Z'], [{}, undefined]]) {
       stub()
       const found = await advisories(asked, options)
-      assert.deepEqual(found.map(({ source, id, published }) => [source, id, published]), [
-        ['registry', 'GHSA-35jh-r3h4-6jhm', lodashTime],
-        ['registry', 'GHSA-xvch-5gv4-984h', Object.keys(options).length > 0 ? '2022-03-18T00:01:09.000Z' : undefined],
-        ['registry', 'GHSA-hrpp-h998-j3pp', undefined],
+      const minimistTime = Object.keys(options).length > 0 ? '2022-03-18T00:01:09.000Z' : undefined
+      assert.deepEqual(found.map(({ name, source, id, published }) => [name, source, id, published]), [
+        ['lodash', 'registry', 'GHSA-35jh-r3h4-6jhm', lodashTime],
+        ['minimist', 'registry', 'GHSA-xvch-5gv4-984h', minimistTime],
+        ['minimist-fork', 'registry', 'GHSA-xvch-5gv4-984h', minimistTime],
+        ['qs', 'registry', 'GHSA-hrpp-h998-j3pp', undefined],
       ], JSON.stringify(options))
     }
   })
@@ -792,7 +795,7 @@ describe('npm, with a GitHub client', () => {
     }
   })
 
-  it("gives the time its repository published an advisory, to a registry row of its GHSA too, there of more versions or not, before GitHub's", async () => {
+  it("gives the time its repository published an advisory, to a registry row of its GHSA too, there of more versions or not, where earlier than GitHub's", async () => {
     stubAll({
       bulk: { 'mono-a': [row({ id: 7, url: 'https://github.com/advisories/GHSA-aaaa-aaaa-aaaa', vulnerable_versions: '<1.0.1' })] },
       repos: { 'mono-a': 'acme/mono' },

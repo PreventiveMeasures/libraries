@@ -687,7 +687,7 @@ describe('cargo and composer, with a GitHub client', () => {
     ])
   })
 
-  it("gives a GHSA the time GitHub published it, unless a repository published it first, and then the repository's", async () => {
+  it("gives a GHSA the earliest of the times GitHub and its repository published it, none of GitHub's that is a review's", async () => {
     const page = (id) => ({ type: 'WEB', url: `https://github.com/servo/rust-smallvec/security/advisories/${id}` })
     const reviewed = (id, published, overrides = {}) => ghsa(id, { aliases: [], published, affected: [{ package: { name: 'smallvec', ecosystem: 'crates.io' } }], ...overrides })
     stubAll({
@@ -698,9 +698,9 @@ describe('cargo and composer, with a GitHub client', () => {
         'GHSA-aaaa-aaaa-aaaa': reviewed('GHSA-aaaa-aaaa-aaaa', '2026-01-05T00:00:00Z', { aliases: ['RUSTSEC-2026-0001'] }),
         // The repository's first, as its page tells: none of GitHub's, which is when it was reviewed.
         'GHSA-bbbb-bbbb-bbbb': reviewed('GHSA-bbbb-bbbb-bbbb', '2026-02-20T00:00:00Z', { references: [{ type: 'ADVISORY', url: 'https://nvd.nist.gov/vuln/detail/CVE-2026-0002' }, page('GHSA-bbbb-bbbb-bbbb')] }),
-        // A repository lists these, without the page: its time stands, taken whole or joined.
+        // A repository lists these, without the page: the earlier time stands, its row taken whole or joined.
         'GHSA-cccc-cccc-cccc': reviewed('GHSA-cccc-cccc-cccc', '2026-03-10T00:00:00Z'),
-        'GHSA-dddd-dddd-dddd': reviewed('GHSA-dddd-dddd-dddd', '2026-04-10T00:00:00Z'),
+        'GHSA-dddd-dddd-dddd': reviewed('GHSA-dddd-dddd-dddd', '2026-03-25T00:00:00Z'),
         // Not a time: none.
         'GHSA-eeee-eeee-eeee': reviewed('GHSA-eeee-eeee-eeee', 'today'),
       },
@@ -716,9 +716,34 @@ describe('cargo and composer, with a GitHub client', () => {
     assert.deepEqual(found.map(({ id, source, published, versions }) => [id, source, published, versions]), [
       ['GHSA-bbbb-bbbb-bbbb', 'osv', undefined, ['1.0.0']],
       ['GHSA-cccc-cccc-cccc', 'osv', '2026-03-01T00:00:00.000Z', ['1.0.0']],
-      ['GHSA-dddd-dddd-dddd', 'osv', '2026-04-01T00:00:00.000Z', ['1.0.0', '1.5.0']],
+      ['GHSA-dddd-dddd-dddd', 'osv', '2026-03-25T00:00:00.000Z', ['1.0.0', '1.5.0']],
       ['GHSA-eeee-eeee-eeee', 'osv', undefined, ['1.0.0']],
       ['RUSTSEC-2026-0001', 'osv', '2026-01-05T00:00:00.000Z', ['1.0.0']],
+    ])
+  })
+
+  it('gives every row of a GHSA the same time, of rows kept apart for versions only one source reports', async () => {
+    const page = { type: 'WEB', url: 'https://github.com/servo/rust-smallvec/security/advisories/GHSA-aaaa-aaaa-aaaa' }
+    const affected = [{ package: { name: 'smallvec', ecosystem: 'crates.io' } }]
+    stubAll({
+      hits: { 'smallvec@1.0.0': ['RUSTSEC-2026-0001', 'GHSA-aaaa-aaaa-aaaa', 'RUSTSEC-2026-0002', 'GHSA-bbbb-bbbb-bbbb'], 'smallvec@1.5.0': ['GHSA-bbbb-bbbb-bbbb'] },
+      records: {
+        // Its repository's of more versions than RustSec's and GitHub's: GitHub's is a review's, the repository's stands.
+        'RUSTSEC-2026-0001': rustsec('RUSTSEC-2026-0001', { aliases: ['GHSA-aaaa-aaaa-aaaa'], published: '2026-01-15T00:00:00Z', affected }),
+        'GHSA-aaaa-aaaa-aaaa': ghsa('GHSA-aaaa-aaaa-aaaa', { aliases: ['RUSTSEC-2026-0001'], published: '2026-02-20T00:00:00Z', references: [page], affected }),
+        // GitHub's of more versions than RustSec's, none listed: GitHub's stands on both.
+        'RUSTSEC-2026-0002': rustsec('RUSTSEC-2026-0002', { aliases: ['GHSA-bbbb-bbbb-bbbb'], published: '2026-03-15T00:00:00Z', affected }),
+        'GHSA-bbbb-bbbb-bbbb': ghsa('GHSA-bbbb-bbbb-bbbb', { aliases: ['RUSTSEC-2026-0002'], published: '2026-03-20T00:00:00Z', affected }),
+      },
+      crates: { smallvec: 'https://github.com/servo/rust-smallvec' },
+      listings: { 'servo/rust-smallvec': [repoAdvisory('GHSA-aaaa-aaaa-aaaa', [vuln('rust', 'smallvec', '< 2.0.0')], { published_at: '2026-02-01T00:00:00Z' })] },
+    })
+    const found = await cargo([{ name: 'smallvec', version: '1.0.0' }, { name: 'smallvec', version: '1.5.0' }], { github, repoAdvisories: true })
+    assert.deepEqual(found.map((row) => [row.source, row.id, row.ghsa, row.published, row.versions]), [
+      ['osv', 'GHSA-bbbb-bbbb-bbbb', 'GHSA-bbbb-bbbb-bbbb', '2026-03-20T00:00:00.000Z', ['1.5.0']],
+      ['osv', 'RUSTSEC-2026-0001', 'GHSA-aaaa-aaaa-aaaa', '2026-02-01T00:00:00.000Z', ['1.0.0']],
+      ['osv', 'RUSTSEC-2026-0002', 'GHSA-bbbb-bbbb-bbbb', '2026-03-20T00:00:00.000Z', ['1.0.0']],
+      ['repository', 'GHSA-aaaa-aaaa-aaaa', 'GHSA-aaaa-aaaa-aaaa', '2026-02-01T00:00:00.000Z', ['1.5.0']],
     ])
   })
 

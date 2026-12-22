@@ -113,11 +113,11 @@ export interface Advisory {
   /** With `details`: its full text, in Markdown */
   details?: string;
   /**
-   * When `ghsa` was published, as `Date#toISOString` writes it. Where the package's repository's advisories are read
-   * (`source: 'repository'`), the time the repository published it, which a row of another source takes with that
-   * advisory's versions. Else the time GitHub published it, of OSV's record of it (GitHub's own) where one is read
-   * (for npm, with `osv` or `details`): none where the record names a repository's advisory of it, as GitHub then
-   * published it once it reviewed it, weeks later at times. None where GitHub gives none.
+   * When `ghsa` was published, as `Date#toISOString` writes it: the earliest time any source gives, the same on every
+   * row of it. The time its repository published it, where the package's repository's advisories are read; and the
+   * time GitHub published it, of OSV's record of it (GitHub's own) where one is read (for npm, with `osv` or
+   * `details`), but for a record that names a repository's advisory of it, as GitHub then published it once it
+   * reviewed it, weeks later at times. None where no source gives one.
    */
   published?: string;
   /**
