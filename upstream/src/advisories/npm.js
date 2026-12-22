@@ -4,7 +4,7 @@ import { assertPackageName, assertPackageVersion, isGhsa, isStrings, show } from
 import { NPM_REGISTRY, answersHead, buildUrl, isNotFound, recover, request } from '../http.js'
 import { chunks, pool } from '../pool.js'
 import { compareVersions } from '../semver.js'
-import { advisoryUrl, covered, detailsOf, isText, metrics, publicOnly } from './common.js'
+import { advisoryUrl, covered, detailsOf, githubPublished, isText, metrics, publicOnly } from './common.js'
 import { withStatedVector } from './dos-only.js'
 import { RECORDS_AT_ONCE, apart, getVuln, osvRows, scoresOf } from './osv.js'
 import { npmRepos } from './repos.js'
@@ -84,7 +84,8 @@ async function withDetails(rows, { cache, githubAliases }) {
   return rows.map((row) => {
     if (!asks(row)) return row
     const record = read.get(row.ghsa)
-    const told = { ...row, ...detailsOf(record?.details, row.ghsa) }
+    const published = record && githubPublished(record)
+    const told = { ...row, ...(published && { published }), ...detailsOf(record?.details, row.ghsa) }
     return record === undefined ? told : withStatedVector(scoredBy(idsFrom(told, record), scoresOf(record)), record.details)
   })
 }
@@ -102,6 +103,7 @@ function withOsv(registry, osv) {
     for (const row of same) {
       Object.assign(row, idsFrom(row, record))
       if (record.id === row.id && record.details !== undefined) row.details = record.details
+      if (record.id === row.id && record.published !== undefined) row.published = record.published
       if (record.id === row.id) Object.assign(row, scoredBy(row, record))
     }
     const versions = record.versions.filter((version) => !same.some((row) => row.versions.includes(version)))

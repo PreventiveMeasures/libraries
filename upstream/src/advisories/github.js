@@ -6,7 +6,7 @@ import { isGone } from '../github/client.js'
 import { HttpError, recover } from '../http.js'
 import { pool } from '../pool.js'
 import { compareVersions, readRange } from '../rubygems/version.js'
-import { absorbInto, advisoryUrl, covered, coveredBy, detailsOf, isText, mayBeInRange, metrics, npmRange, order } from './common.js'
+import { absorbInto, advisoryUrl, covered, coveredBy, detailsOf, isText, isoTime, mayBeInRange, metrics, npmRange, order } from './common.js'
 import { withStatedVector } from './dos-only.js'
 import { boundGemRange, boundSemverRange } from './patched.js'
 import { podRepos, soldeerRepos } from './repos.js'
@@ -17,15 +17,6 @@ const DIR = 'github/advisories'
 const LISTING_TTL_MS = 90 * 60 * 1000
 // Raised when a listing is kept differently.
 const VERSION = 4
-
-// When GitHub says the repository published an advisory, as toISOString writes it; undefined for anything else, a
-// day past its month's end among them, which Date takes for one of the next month.
-const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/u
-function publishedOf(time) {
-  if (typeof time !== 'string' || !ISO_TIME.test(time) || !Number.isFinite(Date.parse(time))) return undefined
-  const iso = new Date(time).toISOString()
-  return iso.slice(0, 19) === time.slice(0, 19) ? iso : undefined
-}
 
 const isRepoAdvisory = (advisory) => advisory && typeof advisory === 'object' && isGhsa(advisory.ghsa_id)
   && advisory.state === 'published' && isText(advisory.summary)
@@ -46,7 +37,7 @@ function digest(repo, list) {
       const patched = vulnerability?.patched_versions
       return { range, ...(typeof patched === 'string' && { patched: patched.trim() }), ...(typeof ecosystem === 'string' && { ecosystem }), ...(typeof name === 'string' && { name }) }
     })
-    const published = publishedOf(advisory.published_at)
+    const published = isoTime(advisory.published_at)
     return [{
       ghsa: advisory.ghsa_id,
       title: advisory.summary,
@@ -60,7 +51,7 @@ function digest(repo, list) {
 
 const isDigest = (advisory) => advisory && typeof advisory === 'object' && isGhsa(advisory.ghsa) && isText(advisory.title)
   && (advisory.description === undefined || isText(advisory.description))
-  && (advisory.published === undefined || publishedOf(advisory.published) === advisory.published)
+  && (advisory.published === undefined || isoTime(advisory.published) === advisory.published)
   && Array.isArray(advisory.ranges) && advisory.ranges.every((entry) => typeof entry?.range === 'string' && (entry.patched === undefined || typeof entry.patched === 'string'))
 
 // A renamed or transferred repository redirects; getRepo follows it.

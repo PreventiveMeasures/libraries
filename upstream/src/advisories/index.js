@@ -56,10 +56,13 @@ function joinRows(rows, asked) {
   }
   if (joined.related.length === 0) delete joined.related
   if (rest.some((row) => row.informational !== head.informational)) delete joined.informational
-  for (const key of ['title', 'details', 'statedVector', 'published']) {
+  for (const key of ['title', 'details', 'statedVector']) {
     const from = joined[key] === undefined && rest.find((row) => row[key] !== undefined)
     if (from) joined[key] = from[key]
   }
+  // A repository's own time first: GitHub's of an advisory a repository published is when GitHub reviewed it.
+  const published = (all.find((row) => row.source === 'repository' && row.published !== undefined) ?? all.find((row) => row.published !== undefined))?.published
+  if (published !== undefined) joined.published = published
   const severity = worst(all.map((row) => row.severity))
   if (severity !== undefined) joined.severity = severity
   const scored = all.filter((row) => row.cvss !== undefined).toSorted((a, b) => b.cvss - a.cvss)[0] ?? all.find((row) => row.cvssVector !== undefined)

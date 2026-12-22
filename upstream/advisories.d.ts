@@ -64,8 +64,8 @@ export interface AdvisoryOptions {
   cache?: CacheStore | false;
   /**
    * Also return each advisory's full text, as `details`; and for npm, from OSV's record of each GHSA, which this reads
-   * anyway, its other ids (`aliases`, `related`), and, where the registry gives no `cvssVector`, the record's and its
-   * score
+   * anyway, its other ids (`aliases`, `related`), the time GitHub published it (`published`), and, where the registry
+   * gives no `cvssVector`, the record's and its score
    */
   details?: boolean;
   /**
@@ -113,10 +113,11 @@ export interface Advisory {
   /** With `details`: its full text, in Markdown */
   details?: string;
   /**
-   * When the package's repository published its advisory of `ghsa`, as `Date#toISOString` writes it, where its
-   * repository's advisories are read (`source: 'repository'`). A row of another source has it where it took that
-   * advisory's versions. None where GitHub gives none. Not GitHub's database's or OSV's `published` of a reviewed GHSA:
-   * that is when GitHub reviewed it, which can be weeks later.
+   * When `ghsa` was published, as `Date#toISOString` writes it. Where the package's repository's advisories are read
+   * (`source: 'repository'`), the time the repository published it, which a row of another source takes with that
+   * advisory's versions. Else the time GitHub published it, of OSV's record of it (GitHub's own) where one is read
+   * (for npm, with `osv` or `details`): none where the record names a repository's advisory of it, as GitHub then
+   * published it once it reviewed it, weeks later at times. None where GitHub gives none.
    */
   published?: string;
   /**
