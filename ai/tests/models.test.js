@@ -546,10 +546,10 @@ describe('no-think wire form', () => {
     ['openai/gpt-6.1-sol-pro', false, false],
     ['openai/gpt-6.1-terra', true, true],
     ['openai/gpt-6.1-terra-pro', false, false],
-    // OpenAI documents no effort levels or off switch for these two cyber models,
-    // so they are never sent `none`.
-    ['openai/gpt-6-cyber', false, false],
-    ['openai/gpt-5.6-cyber', false, false],
+    // OpenAI's pages list no effort levels for the cyber models. `none` is on
+    // Bedrock's list for gpt-6-cyber and OpenRouter's for gpt-5.6-cyber.
+    ['openai/gpt-6-cyber', true, true],
+    ['openai/gpt-5.6-cyber', true, true],
     // Bedrock's card lists low through max for this one, and no `none`.
     ['openai/gpt-6.2-cyber', false, false],
     ['made/up-model', false, true],
@@ -1393,8 +1393,8 @@ describe('gpt cyber', () => {
   // top. OpenRouter serves none (it lists 6.2, with no endpoint behind it),
   // so the rows are vendorOnly. With no `access_programs` sent, OpenAI
   // selects daybreak_red for its Red models. Their pages list no effort
-  // levels and no off switch: the rows take the default ladder and never
-  // send `none`. None is documented for compaction.
+  // levels, but Bedrock's cards and OpenRouter do: low through max, and
+  // `none` on all but 6.2. None is documented for compaction.
   const CYBER62 = 'openai/gpt-6.2-cyber'
   const CYBER6 = 'openai/gpt-6-cyber'
   const CYBER56 = 'openai/gpt-5.6-cyber'
@@ -1440,9 +1440,9 @@ describe('gpt cyber', () => {
     }
   })
 
-  it('thinks with no off switch, on the default ladder', () => {
+  it('takes the default ladder, with an off switch on all but gpt-6.2-cyber', () => {
     for (const model of [CYBER62, CYBER6, CYBER56]) {
-      assert.equal(canDisableThink(model), false, model)
+      assert.equal(canDisableThink(model), model !== CYBER62, model)
       assert.deepEqual(effortsFor(model), ['low', 'medium', 'high', 'xhigh', 'max'], model)
     }
   })

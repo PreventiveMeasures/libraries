@@ -793,10 +793,14 @@ describe('buildRequestBody — provider-specific shapes', () => {
         assert.equal(pro.model, base)
         assert.deepEqual(pro.reasoning, { mode: 'pro' }, base)
       }
-      for (const [model, wire] of [['openai/gpt-6.2-cyber', 'gpt-6.2-cyber'], ['openai/gpt-6-cyber', 'gpt-6-cyber'], ['openai/gpt-5.6-cyber', 'gpt-5.6-cyber']]) {
+      for (const [model, wire, reasoning] of [
+        ['openai/gpt-6.2-cyber', 'gpt-6.2-cyber', undefined],
+        ['openai/gpt-6-cyber', 'gpt-6-cyber', { effort: 'none' }],
+        ['openai/gpt-5.6-cyber', 'gpt-5.6-cyber', { effort: 'none' }],
+      ]) {
         const body = buildRequestBody(model, 1000, 'sys', messages)
         assert.equal(body.model, wire, model)
-        assert.equal(body.reasoning, undefined, model)
+        assert.deepEqual(body.reasoning, reasoning, model)
       }
       assert.deepEqual(buildRequestBody('openai/gpt-6-sol-pro', 1000, 'sys', messages).reasoning, { mode: 'pro' })
       assert.deepEqual(buildRequestBody('openai/gpt-6.1-terra-pro', 1000, 'sys', messages).reasoning, { mode: 'pro' })
