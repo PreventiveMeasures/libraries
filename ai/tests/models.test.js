@@ -261,6 +261,35 @@ describe('DEFAULT_MODEL', () => {
   })
 })
 
+describe('claude opus 5.6', () => {
+  const OPUS56 = 'anthropic/claude-opus-5.6'
+
+  it('prices at the published $4 / $20 per Mtok, the same as opus 5.5', () => {
+    assert.equal(baseRate(OPUS56, 'input'), 4)
+    assert.equal(baseRate(OPUS56, 'output'), 20)
+  })
+
+  it('bills cache reads at the row\'s flat $0.20 per Mtok, 0.05x input, and writes at the usual 1.25x and 2x', () => {
+    assert.equal(baseRate(OPUS56, 'cacheRead'), 0.2)
+    assert.equal(baseRate(OPUS56, 'cacheWrite5m'), 5)
+    assert.equal(baseRate(OPUS56, 'cacheWrite1h'), 8)
+  })
+
+  it('registers a 128,000 max_tokens', () => {
+    assert.equal(getMaxTokens(OPUS56), 128_000)
+  })
+
+  it('is adaptive-thinking capable and takes every effort level except manual', () => {
+    assert.equal(canAdaptive(OPUS56), true)
+    assert.deepEqual(normalizeThinkEffort(OPUS56, true, 'max'), { useThink: true, useEffort: 'max' })
+    assert.deepEqual(effortsFor(OPUS56), ['low', 'medium', 'high', 'xhigh', 'max'])
+  })
+
+  it('accepts the Anthropic task-budgets beta', () => {
+    assert.equal(canTaskBudget(OPUS56), true)
+  })
+})
+
 describe('claude opus 5.5', () => {
   const OPUS55 = 'anthropic/claude-opus-5.5'
   const bill = (field) => calculateCost(OPUS55, { ...emptyUsage(), [field]: 1_000_000 })
@@ -397,6 +426,7 @@ describe('no-think wire form', () => {
     // Opus 5.5 is opus 5 with the opt-out gone: `disabled` and a manual
     // budget both 400, so omitting is the only legal request.
     ['anthropic/claude-opus-5.5', false, false],
+    ['anthropic/claude-opus-5.6', false, false],
     ['anthropic/claude-fable-5', false, false],
     ['anthropic/claude-fable-5.1', false, false],
     ['anthropic/claude-fable-5.2', false, false],
@@ -941,6 +971,7 @@ describe('long-context tier', () => {
     ['anthropic/claude-fable-5.2', 8, 40],
     ['anthropic/claude-fable-5.1', 10, 50],
     ['anthropic/claude-fable-5', 10, 50],
+    ['anthropic/claude-opus-5.6', 4, 20],
     // The row a review asked to price higher past 200k: Anthropic bills
     // it at $4 / $20 across the whole window like the rest.
     ['anthropic/claude-opus-5.5', 4, 20],
@@ -2010,7 +2041,9 @@ describe('supportedModels', () => {
       ['google/gemini-3.8-flash', 'google/gemini-4-argon'],
       ['qwen/qwen3.8-flash', 'qwen/qwen3.8-max'],
       ['nvidia/nemotron-3.5-lightning', 'nvidia/nemotron-3-super-120b-a12b'],
-      ['anthropic/claude-haiku-5.5', 'anthropic/claude-fable-5.1'],
+      ['anthropic/claude-opus-5.6', 'anthropic/claude-fable-5.2'],
+      ['anthropic/claude-haiku-5.5', 'anthropic/claude-opus-5.5'],
+      ['anthropic/claude-opus-5.5', 'anthropic/claude-fable-5.1'],
       ['x-ai/grok-4.7', 'x-ai/grok-4.6'],
       ['x-ai/grok-4.6', 'x-ai/grok-4.5'],
     ]) {

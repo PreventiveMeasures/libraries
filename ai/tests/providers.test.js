@@ -646,6 +646,16 @@ describe('buildRequestBody — provider-specific shapes', () => {
     })
   })
 
+  it('opus 5.6 goes out hyphenated, and carries no thinking field when think is off', () => {
+    withProvider('anthropic', 'ANTHROPIC_API_KEY', () => {
+      const on = buildRequestBody('anthropic/claude-opus-5.6', 1000, 'sys', messages, { think: true, effort: 'xhigh' })
+      assert.equal(on.model, 'claude-opus-5-6')
+      assert.deepEqual(on.thinking, { type: 'adaptive' })
+      assert.deepEqual(on.output_config, { effort: 'xhigh' })
+      assert.equal('thinking' in buildRequestBody('anthropic/claude-opus-5.6', 1000, 'sys', messages), false)
+    })
+  })
+
   it('sonnet 5.5 goes out hyphenated, and turns thinking off with between_tools, since disabled 400s there', () => {
     withProvider('anthropic', 'ANTHROPIC_API_KEY', () => {
       const on = buildRequestBody('anthropic/claude-sonnet-5.5', 1000, 'sys', messages, { think: true, effort: 'max' })
@@ -747,7 +757,7 @@ describe('buildRequestBody — provider-specific shapes', () => {
 
   it('think=false on openrouter sends nothing to a model with no off switch', () => {
     withProvider('openrouter', 'OPENROUTER_API_KEY', () => {
-      for (const model of ['amazon/ergo-1.0', 'x-ai/grok-4.7', 'x-ai/grok-4.6', 'x-ai/grok-4.5', 'z-ai/glm-5.4', 'z-ai/glm-5.3-flash', 'google/gemini-helium', 'qwen/qwen3.8-max', 'moonshotai/kimi-k3', 'anthropic/claude-sonnet-5.5', 'openai/gpt-6.1-sol', 'meta/muse-wonder', 'meta/muse-ember', 'mistralai/mistral-5-nano', 'mistralai/mistral-5-flash', 'mistralai/mistral-large-4-0']) {
+      for (const model of ['amazon/ergo-1.0', 'x-ai/grok-4.7', 'x-ai/grok-4.6', 'x-ai/grok-4.5', 'z-ai/glm-5.4', 'z-ai/glm-5.3-flash', 'google/gemini-helium', 'qwen/qwen3.8-max', 'moonshotai/kimi-k3', 'anthropic/claude-opus-5.6', 'anthropic/claude-sonnet-5.5', 'openai/gpt-6.1-sol', 'meta/muse-wonder', 'meta/muse-ember', 'mistralai/mistral-5-nano', 'mistralai/mistral-5-flash', 'mistralai/mistral-large-4-0']) {
         assert.equal(buildRequestBody(model, 1000, 'sys', messages).reasoning, undefined, model)
       }
     })
