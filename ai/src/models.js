@@ -31,7 +31,7 @@ export function supportedModels({ provider, free = false } = {}) {
 }
 
 // A row of the model table, so the price, the output cap and the thinking rules all resolve for it.
-export const DEFAULT_MODEL = 'anthropic/claude-opus-5.5'
+export const DEFAULT_MODEL = 'anthropic/claude-opus-5.6'
 
 const BLOCKED = new Set([
   'anthropic/claude-opus-4.1',

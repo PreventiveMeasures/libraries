@@ -247,8 +247,8 @@ describe('claude opus 5', () => {
 })
 
 describe('DEFAULT_MODEL', () => {
-  it('is opus 5.5 — what Anthropic points new work at, and the cheaper of the two', () => {
-    assert.equal(DEFAULT_MODEL, 'anthropic/claude-opus-5.5')
+  it('is opus 5.6, which Anthropic points new work at', () => {
+    assert.equal(DEFAULT_MODEL, 'anthropic/claude-opus-5.6')
   })
 
   it('is a row of the table, so a caller that names no model is priced and capped', () => {
