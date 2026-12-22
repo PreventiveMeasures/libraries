@@ -381,6 +381,40 @@ describe('claude haiku 5.5', () => {
   })
 })
 
+describe('claude sonnet 5.6', () => {
+  const SONNET56 = 'anthropic/claude-sonnet-5.6'
+
+  it('prices at the published $2 / $10 per Mtok, the same as sonnet 5.5', () => {
+    assert.equal(baseRate(SONNET56, 'input'), 2)
+    assert.equal(baseRate(SONNET56, 'output'), 10)
+  })
+
+  it('bills cache reads at the row\'s flat $0.10 per Mtok, 0.05x input, and writes at the usual 1.25x and 2x', () => {
+    assert.equal(baseRate(SONNET56, 'cacheRead'), 0.1)
+    assert.equal(baseRate(SONNET56, 'cacheWrite5m'), 2.5)
+    assert.equal(baseRate(SONNET56, 'cacheWrite1h'), 4)
+  })
+
+  it('registers a 128,000 max_tokens', () => {
+    assert.equal(getMaxTokens(SONNET56), 128_000)
+  })
+
+  it('is adaptive-thinking capable and takes every effort level except manual', () => {
+    assert.equal(canAdaptive(SONNET56), true)
+    assert.deepEqual(normalizeThinkEffort(SONNET56, true, 'max'), { useThink: true, useEffort: 'max' })
+    assert.deepEqual(effortsFor(SONNET56), ['low', 'medium', 'high', 'xhigh', 'max'])
+  })
+
+  it('has no off switch: between_tools, sonnet 5.5\'s, 400s here', () => {
+    assert.equal(canDisableThink(SONNET56), false)
+    assert.equal(needsBetweenToolsNoThink(SONNET56), false)
+  })
+
+  it('accepts the Anthropic task-budgets beta', () => {
+    assert.equal(canTaskBudget(SONNET56), true)
+  })
+})
+
 describe('claude sonnet 5.5', () => {
   const SONNET55 = 'anthropic/claude-sonnet-5.5'
 
@@ -436,6 +470,7 @@ describe('no-think wire form', () => {
     // Sonnet 5.5's off switch is between_tools, on the Messages API alone:
     // OpenRouter marks its reasoning mandatory.
     ['anthropic/claude-sonnet-5.5', false, true],
+    ['anthropic/claude-sonnet-5.6', false, false],
     ['anthropic/claude-sonnet-5', true, true],
     ['anthropic/claude-haiku-5.5', true, true],
     ['anthropic/claude-opus-4.8', false, true],
@@ -979,6 +1014,7 @@ describe('long-context tier', () => {
     ['anthropic/claude-opus-4.8', 5, 25],
     ['anthropic/claude-opus-4.7', 5, 25],
     ['anthropic/claude-opus-4.6', 5, 25],
+    ['anthropic/claude-sonnet-5.6', 2, 10],
     ['anthropic/claude-sonnet-5.5', 2, 10],
     ['anthropic/claude-sonnet-5', 2, 10],
     ['anthropic/claude-sonnet-4.6', 3, 15],
@@ -2043,7 +2079,9 @@ describe('supportedModels', () => {
       ['nvidia/nemotron-3.5-lightning', 'nvidia/nemotron-3-super-120b-a12b'],
       ['anthropic/claude-opus-5.6', 'anthropic/claude-fable-5.2'],
       ['anthropic/claude-haiku-5.5', 'anthropic/claude-opus-5.5'],
-      ['anthropic/claude-opus-5.5', 'anthropic/claude-fable-5.1'],
+      ['anthropic/claude-sonnet-5.6', 'anthropic/claude-haiku-5.5'],
+      ['anthropic/claude-opus-5.5', 'anthropic/claude-sonnet-5.5'],
+      ['anthropic/claude-sonnet-5.5', 'anthropic/claude-fable-5.1'],
       ['x-ai/grok-4.7', 'x-ai/grok-4.6'],
       ['x-ai/grok-4.6', 'x-ai/grok-4.5'],
     ]) {

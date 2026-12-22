@@ -31,11 +31,12 @@ export const MAIN_MODELS = [
   ['anthropic/claude-opus-5.6', { input: 4, output: 20, cacheReadPrice: 0.2, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported' }],
   ['anthropic/claude-fable-5.2', { input: 8, output: 40, cacheReadPrice: 0.2, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported' }],
   ['anthropic/claude-mythos-5.2', { input: 8, output: 40, cacheReadPrice: 0.2, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported', vendorOnly: true }],
-  ['anthropic/claude-sonnet-5.5', { input: 2, output: 10, cacheReadPrice: 0.1, maxTokens: 128_000, canThink: 'adaptive', noThink: 'between_tools' }],
+  ['anthropic/claude-sonnet-5.6', { input: 2, output: 10, cacheReadPrice: 0.1, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported' }],
   // The one Anthropic tier: Opus, Sonnet and Fable from 4.6 on bill the full 1M window at standard
   // rates, and the older rows have a 200K window or are retired from the first-party API.
   ['anthropic/claude-haiku-5.5', { input: 0.1, output: 0.5, longContext: { above: 100_000, input: 5, output: 5 }, maxTokens: 128_000, canThink: 'adaptive', noThink: 'explicit' }],
   ['anthropic/claude-opus-5.5', { input: 4, output: 20, cacheReadPrice: 0.2, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported' }],
+  ['anthropic/claude-sonnet-5.5', { input: 2, output: 10, cacheReadPrice: 0.1, maxTokens: 128_000, canThink: 'adaptive', noThink: 'between_tools' }],
   ['anthropic/claude-fable-5.1', { input: 10, output: 50, cacheReadPrice: 0.25, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported' }],
   ['anthropic/claude-mythos-5.1', { input: 10, output: 50, cacheReadPrice: 0.25, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported', vendorOnly: true }],
   ['anthropic/claude-fable-5', { input: 10, output: 50, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported' }],
