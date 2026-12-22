@@ -31,7 +31,7 @@ export function supportedModels({ provider, free = false } = {}) {
 }
 
 // A row of the model table, so the price, the output cap and the thinking rules all resolve for it.
-export const DEFAULT_MODEL = 'anthropic/claude-opus-5.5'
+export const DEFAULT_MODEL = 'anthropic/claude-opus-5.6'
 
 const BLOCKED = new Set([
   'anthropic/claude-opus-4.1',
@@ -115,11 +115,13 @@ export function canDisableThink(model) {
 // The models that take Anthropic's `task-budgets-2026-03-13` beta, its header and
 // `output_config.task_budget`. Exported for a caller's --help to render.
 export const TASK_BUDGET_MODELS = new Set([
-  'anthropic/claude-opus-5.5',
+  'anthropic/claude-opus-5.6',
   'anthropic/claude-fable-5.2',
   'anthropic/claude-mythos-5.2',
-  'anthropic/claude-sonnet-5.5',
+  'anthropic/claude-sonnet-5.6',
   'anthropic/claude-haiku-5.5',
+  'anthropic/claude-opus-5.5',
+  'anthropic/claude-sonnet-5.5',
   'anthropic/claude-fable-5.1',
   'anthropic/claude-mythos-5.1',
   'anthropic/claude-fable-5',

@@ -247,8 +247,8 @@ describe('claude opus 5', () => {
 })
 
 describe('DEFAULT_MODEL', () => {
-  it('is opus 5.5 — what Anthropic points new work at, and the cheaper of the two', () => {
-    assert.equal(DEFAULT_MODEL, 'anthropic/claude-opus-5.5')
+  it('is opus 5.6, which Anthropic points new work at', () => {
+    assert.equal(DEFAULT_MODEL, 'anthropic/claude-opus-5.6')
   })
 
   it('is a row of the table, so a caller that names no model is priced and capped', () => {
@@ -258,6 +258,35 @@ describe('DEFAULT_MODEL', () => {
     assert.equal(isRecognizedModel(DEFAULT_MODEL), true)
     assert.ok(calculateCost(DEFAULT_MODEL, { ...emptyUsage(), input: 1_000_000 }) > 0)
     assert.equal(getMaxTokens(DEFAULT_MODEL), 128_000)
+  })
+})
+
+describe('claude opus 5.6', () => {
+  const OPUS56 = 'anthropic/claude-opus-5.6'
+
+  it('prices at the published $4 / $20 per Mtok, the same as opus 5.5', () => {
+    assert.equal(baseRate(OPUS56, 'input'), 4)
+    assert.equal(baseRate(OPUS56, 'output'), 20)
+  })
+
+  it('bills cache reads at the row\'s flat $0.20 per Mtok, 0.05x input, and writes at the usual 1.25x and 2x', () => {
+    assert.equal(baseRate(OPUS56, 'cacheRead'), 0.2)
+    assert.equal(baseRate(OPUS56, 'cacheWrite5m'), 5)
+    assert.equal(baseRate(OPUS56, 'cacheWrite1h'), 8)
+  })
+
+  it('registers a 128,000 max_tokens', () => {
+    assert.equal(getMaxTokens(OPUS56), 128_000)
+  })
+
+  it('is adaptive-thinking capable and takes every effort level except manual', () => {
+    assert.equal(canAdaptive(OPUS56), true)
+    assert.deepEqual(normalizeThinkEffort(OPUS56, true, 'max'), { useThink: true, useEffort: 'max' })
+    assert.deepEqual(effortsFor(OPUS56), ['low', 'medium', 'high', 'xhigh', 'max'])
+  })
+
+  it('accepts the Anthropic task-budgets beta', () => {
+    assert.equal(canTaskBudget(OPUS56), true)
   })
 })
 
@@ -352,6 +381,40 @@ describe('claude haiku 5.5', () => {
   })
 })
 
+describe('claude sonnet 5.6', () => {
+  const SONNET56 = 'anthropic/claude-sonnet-5.6'
+
+  it('prices at the published $2 / $10 per Mtok, the same as sonnet 5.5', () => {
+    assert.equal(baseRate(SONNET56, 'input'), 2)
+    assert.equal(baseRate(SONNET56, 'output'), 10)
+  })
+
+  it('bills cache reads at the row\'s flat $0.10 per Mtok, 0.05x input, and writes at the usual 1.25x and 2x', () => {
+    assert.equal(baseRate(SONNET56, 'cacheRead'), 0.1)
+    assert.equal(baseRate(SONNET56, 'cacheWrite5m'), 2.5)
+    assert.equal(baseRate(SONNET56, 'cacheWrite1h'), 4)
+  })
+
+  it('registers a 128,000 max_tokens', () => {
+    assert.equal(getMaxTokens(SONNET56), 128_000)
+  })
+
+  it('is adaptive-thinking capable and takes every effort level except manual', () => {
+    assert.equal(canAdaptive(SONNET56), true)
+    assert.deepEqual(normalizeThinkEffort(SONNET56, true, 'max'), { useThink: true, useEffort: 'max' })
+    assert.deepEqual(effortsFor(SONNET56), ['low', 'medium', 'high', 'xhigh', 'max'])
+  })
+
+  it('has no off switch: between_tools, sonnet 5.5\'s, 400s here', () => {
+    assert.equal(canDisableThink(SONNET56), false)
+    assert.equal(needsBetweenToolsNoThink(SONNET56), false)
+  })
+
+  it('accepts the Anthropic task-budgets beta', () => {
+    assert.equal(canTaskBudget(SONNET56), true)
+  })
+})
+
 describe('claude sonnet 5.5', () => {
   const SONNET55 = 'anthropic/claude-sonnet-5.5'
 
@@ -397,6 +460,7 @@ describe('no-think wire form', () => {
     // Opus 5.5 is opus 5 with the opt-out gone: `disabled` and a manual
     // budget both 400, so omitting is the only legal request.
     ['anthropic/claude-opus-5.5', false, false],
+    ['anthropic/claude-opus-5.6', false, false],
     ['anthropic/claude-fable-5', false, false],
     ['anthropic/claude-fable-5.1', false, false],
     ['anthropic/claude-fable-5.2', false, false],
@@ -406,6 +470,7 @@ describe('no-think wire form', () => {
     // Sonnet 5.5's off switch is between_tools, on the Messages API alone:
     // OpenRouter marks its reasoning mandatory.
     ['anthropic/claude-sonnet-5.5', false, true],
+    ['anthropic/claude-sonnet-5.6', false, false],
     ['anthropic/claude-sonnet-5', true, true],
     ['anthropic/claude-haiku-5.5', true, true],
     ['anthropic/claude-opus-4.8', false, true],
@@ -941,6 +1006,7 @@ describe('long-context tier', () => {
     ['anthropic/claude-fable-5.2', 8, 40],
     ['anthropic/claude-fable-5.1', 10, 50],
     ['anthropic/claude-fable-5', 10, 50],
+    ['anthropic/claude-opus-5.6', 4, 20],
     // The row a review asked to price higher past 200k: Anthropic bills
     // it at $4 / $20 across the whole window like the rest.
     ['anthropic/claude-opus-5.5', 4, 20],
@@ -948,6 +1014,7 @@ describe('long-context tier', () => {
     ['anthropic/claude-opus-4.8', 5, 25],
     ['anthropic/claude-opus-4.7', 5, 25],
     ['anthropic/claude-opus-4.6', 5, 25],
+    ['anthropic/claude-sonnet-5.6', 2, 10],
     ['anthropic/claude-sonnet-5.5', 2, 10],
     ['anthropic/claude-sonnet-5', 2, 10],
     ['anthropic/claude-sonnet-4.6', 3, 15],
@@ -2010,7 +2077,11 @@ describe('supportedModels', () => {
       ['google/gemini-3.8-flash', 'google/gemini-4-argon'],
       ['qwen/qwen3.8-flash', 'qwen/qwen3.8-max'],
       ['nvidia/nemotron-3.5-lightning', 'nvidia/nemotron-3-super-120b-a12b'],
-      ['anthropic/claude-haiku-5.5', 'anthropic/claude-fable-5.1'],
+      ['anthropic/claude-opus-5.6', 'anthropic/claude-fable-5.2'],
+      ['anthropic/claude-haiku-5.5', 'anthropic/claude-opus-5.5'],
+      ['anthropic/claude-sonnet-5.6', 'anthropic/claude-haiku-5.5'],
+      ['anthropic/claude-opus-5.5', 'anthropic/claude-sonnet-5.5'],
+      ['anthropic/claude-sonnet-5.5', 'anthropic/claude-fable-5.1'],
       ['x-ai/grok-4.7', 'x-ai/grok-4.6'],
       ['x-ai/grok-4.6', 'x-ai/grok-4.5'],
     ]) {
