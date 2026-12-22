@@ -131,6 +131,45 @@ describe('dosOnly', () => {
     ])
   })
 
+  it('takes an npm CWE-400 placeholder for a DoS where its text names one, and no pollution, contract or chain', () => {
+    const placeholder = { ecosystem: 'npm', cvssVector: AVAILABILITY, cwe: ['CWE-400'], title: 'Uncontrolled Resource Consumption in trim-newlines' }
+    tells(true, [{ ...placeholder, details: 'trim-newlines is vulnerable to Regular Expression Denial of Service (ReDoS) via the end() method.' }])
+    tells(undefined, [
+      { ...placeholder, details: 'Prototype pollution in json-bigint may lead to a denial-of-service (DoS) attack.' },
+      { ...placeholder, details: 'Looping over every holder lets anyone exhaust the gas of a transfer: a denial of service of the contract.' },
+      { ...placeholder, details: 'This is not a denial of service: memory grows only with the input.' },
+      { ...placeholder, details: 'Memory grows with the input.' },
+    ])
+  })
+
+  it('on npm, counts a crash or a mishandled exception, which elsewhere may be a memory fault', () => {
+    const crash = { cvssVector: AVAILABILITY, cwe: ['CWE-20'], title: 'Invalid push request payload crashes Parse Server' }
+    const mishandled = { cvssVector: AVAILABILITY, cwe: ['CWE-755'], title: 'Improper exception handling in Aedes' }
+    const uncaught = { cvssVector: AVAILABILITY, cwe: ['CWE-754'], title: 'Uncaught Exception in mercurius' }
+    const exit = { cwe: ['CWE-703'], title: 'Malformed input terminates the process in http-proxy' }
+    const lost = { cvssVector: AVAILABILITY, title: 'Apache SkyWalking NodeJS Agent can lose availability if header includes illegal SkyWalking header' }
+    tells(true, [crash, mishandled, uncaught, exit, lost].map((advisory) => ({ ecosystem: 'npm', ...advisory })))
+    // Availability alone says nothing: matrix-js-sdk's beacon events also corrupt the data it presents.
+    const issues = { ecosystem: 'npm', cvssVector: V3('C:N/I:N/A:L'), cwe: ['CWE-20'], title: 'Improper beacon events in matrix-js-sdk can result in availability issues' }
+    tells(undefined, [issues, { ...issues, title: 'Beacon events crash matrix-js-sdk', details: 'It can appear to operate normally but be excluding or corrupting runtime data presented to the consumer.' }])
+    tells(undefined, [crash, mishandled, uncaught, exit].flatMap((advisory) => [advisory, { ecosystem: 'PyPI', ...advisory }, { ecosystem: 'crates.io', ...advisory }]))
+    // Still in doubt where its title or text tells a memory fault.
+    tells(undefined, [
+      { ecosystem: 'npm', ...crash, title: 'Heap overflow crashes Parse Server' },
+      { ecosystem: 'npm', ...crash, details: 'The native addon then ends in a segfault.' },
+    ])
+  })
+
+  it('counts a hang, stall, freeze or soft lock in any ecosystem, not `Object.freeze`', () => {
+    tells(true, [
+      { ecosystem: 'PyPI', cvssVector: AVAILABILITY, title: 'Open WebUI: Any authenticated user can hang the server via a cyclic chat message history' },
+      { ecosystem: 'crates.io', cvssVector: V4('VC:N/VI:N/VA:L/SC:N/SI:N/SA:N'), title: 'Lists of zero-sized types consume no hostcall fuel; guest can stall host' },
+      { ecosystem: 'npm', cvssVector: AVAILABILITY, title: 'matrix-js-sdk will freeze when a user sets a room with itself as its predecessor' },
+      { ecosystem: 'npm', cvssVector: AVAILABILITY, title: 'Directus is soft-locked by providing a string value to random string util' },
+    ])
+    tells(undefined, [{ ecosystem: 'npm', cvssVector: AVAILABILITY, title: 'vm2: vm.freeze()/vm.readonly() bypass via accessor descriptor' }])
+  })
+
   it('is undefined where its text names an impact on data, prototype pollution, a 51% attack, a memory fault, a CWE of another impact or brute force, and does not deny it', () => {
     const told = { cvssVector: AVAILABILITY, cwe: ['CWE-400'], title: 'Denial of Service in http-proxy-agent' }
     tells(true, [told])

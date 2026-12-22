@@ -16,6 +16,8 @@ function impactOf(vector) {
 const cwes = (...numbers) => new Set(numbers.map((number) => `CWE-${number}`))
 // Exhaustion or a clean abort. Not a NULL dereference (CWE-476), a segfault in native code.
 const DOS_CWES = cwes(400, 1333, 770, 674, 835, 834, 407, 405, 406, 409, 776, 789, 1050, 730, 410, 401, 772, 775, 920, 1325, 606, 833, 1088, 248, 617, 369)
+// On npm a mishandled exceptional condition is mostly a thrown error; elsewhere it may be a memory fault.
+const NPM_DOS_CWES = cwes(755, 703)
 // Scored as confidentiality or integrity in 95%+ of GitHub's reviewed advisories (of 20+), then prototype pollution
 // and memory corruption.
 const OTHER_CWES = cwes(
@@ -55,11 +57,12 @@ const DOUBT_CWES = cwes(125, 126, 127, 129, 131, 190, 191, 193, 476, 690, 307)
 // (a segfault) tells.
 const doubts = (ecosystem, id) => DOUBT_CWES.has(id) && !(ecosystem === 'npm' && id === 'CWE-476')
 const BRUTE_FORCE = /brute[\s-]?forc/giu
+const CHAIN = String.raw`\bcontracts?\b|\bsolidity\b|\berc-?\d{2,5}\b|\bgas\b|\bon[\s-]chain\b|\bconsensus\b|\breentran`
 const DOUBT = new RegExp([
   String.raw`segfault|segmentation fault|\bsig(?:segv|bus)\b|access violation|out[\s-]of[\s-]bounds|\b(?:over|under)[\s-]?read`,
   String.raw`\bheap[\s-](?:buffer|corruption|over|under)|\bheap-based|null[\s-]pointer|nullptr|null[\s-]dereference|uninitiali[sz]ed`,
   String.raw`\binteger (?:overflow|underflow)|type confusion|memory safety`,
-  String.raw`\bcontracts?\b|\bsolidity\b|\berc-?\d{2,5}\b|\bgas\b|\bon[\s-]chain\b|\bconsensus\b|\breentran`,
+  CHAIN,
   String.raw`${BRUTE_FORCE.source}|\b(?:auth\w*|log[\s-]?in|sign[\s-]?in|passwords?|credentials?) (?:rate[\s-]?limit|throttl)`,
   String.raw`\b(?:regexp?|regular expression) injection|\b(?:incorrect|wrong) (?:values?|results?|outputs?)\b`,
 ].join('|'), 'iu')
@@ -67,7 +70,7 @@ const DOUBT = new RegExp([
 // In an advisory's text, a sentence naming an impact on data, pollution, code execution, a 51% attack, memory
 // corruption or a segfault (not a bounds-checked read), a CWE of another impact, or brute force not kept out by an
 // intact protection: in doubt, never false.
-const TEXT_DOUBT = /uninitiali[sz]ed memory|memory (?:disclosure|exposure|corruption)|(?:information|data) (?:disclosure|exposure|leak)|\bpollut|\b(?:code|command)[\s-]execution|\barbitrary (?:code|commands?)\b|(?<![\w-])rce(?![\w-])|\b51% attack|segmentation fault|segfault|\bsigsegv\b|use[\s-]after[\s-]free|double[\s-]free|\bbuffer (?:overflow|overrun)|\bout[\s-]of[\s-]bounds write|\bheap[\s-](?:overflow|corruption)/giu
+const TEXT_DOUBT = /uninitiali[sz]ed memory|\bcorrupt(?:s|ing) (?:\w+ ){0,2}data\b|\bdata corruption\b|memory (?:disclosure|exposure|corruption)|(?:information|data) (?:disclosure|exposure|leak)|\bpollut|\b(?:code|command)[\s-]execution|\barbitrary (?:code|commands?)\b|(?<![\w-])rce(?![\w-])|\b51% attack|segmentation fault|segfault|\bsigsegv\b|use[\s-]after[\s-]free|double[\s-]free|\bbuffer (?:overflow|overrun)|\bout[\s-]of[\s-]bounds write|\bheap[\s-](?:overflow|corruption)/giu
 const GUARDED = /(?<![\w-])(?:protect(?:ions?|s against|ed against|ing against)|defen[cs]e|prevent|mitigat|expensive|harder|slow)/iu
 const UNGUARDED = /\b(?:bypass|circumvent|evad|defeat|disabl|insufficient|lack|missing|weak|abus)/iu
 // GitHub's advisory template, left in: its example is of code execution.
@@ -95,9 +98,15 @@ const doubtsIn = (sentence) => [
 const doubtedBy = (details) => sentences(details).some((sentence) => doubtsIn(sentence).some((match) => !denied(sentence, match)))
 
 // A title saying it is a denial of service. Not CWE-400's name, which GitHub gave prototype pollution filed under it
-// (and scored availability-only on npm: json-bigint), so in doubt there.
+// (and scored availability-only on npm: json-bigint), so in doubt there unless its text names one, and no contract
+// or chain.
 const CWE_400_NAME = /^uncontrolled resource consumption\b/iu
-const DOS_TITLE = /denial[\s-]+of[\s-]+service|\b(?:re)?dos\b|\bexhaust|out[\s-]of[\s-]memory|\b(?:zip|decompression) bomb|billion laughs|infinite loop|uncontrolled (?:recursion|memory)|(?:regular expression|regexp?) complexity|catastrophic backtracking|quadratic|exponential|\bunbounded\b|\bcpu\b|event[\s-]loop|deadlock/iu
+const DOS_TITLE = /denial[\s-]+of[\s-]+service|\b(?:re)?dos\b|\bexhaust|out[\s-]of[\s-]memory|\b(?:zip|decompression) bomb|billion laughs|infinite loop|uncontrolled (?:recursion|memory)|(?:regular expression|regexp?) complexity|catastrophic backtracking|quadratic|exponential|\bunbounded\b|\bcpu\b|event[\s-]loop|deadlock|\bhang(?:s|ing)?\b|\bstall(?:s|ed|ing)?\b|(?<![.\w])freez(?:e|es|ing)\b|soft[\s-]?locked/iu
+// On npm a crash or an uncaught exception is a thrown error; elsewhere it may be a memory fault.
+const NPM_DOS_TITLE = /\bcrash|\buncaught\b|\bunhandled (?:exception|rejection|error|promise)|\bprocess (?:termination|exit)|\bterminat\w* (?:the |a )?(?:\w+ )?process|\blos(?:e|es|ing|s) (?:of )?availability\b/iu
+const TEXT_DOS = /denial[\s-]+of[\s-]+service|\b(?:re)?dos\b|\binfinite loop|catastrophic backtracking/giu
+const CHAIN_TEXT = new RegExp(CHAIN, 'iu')
+const namesDos = (details) => !CHAIN_TEXT.test(details) && sentences(details).some((sentence) => [...sentence.matchAll(TEXT_DOS)].some((match) => !denied(sentence, match)))
 
 // The vector an advisory's text states, where its fields have none (elysia's GHSA-hrhv-3p8p-5744): one 3.x, else
 // one 4.0. A row takes it as `statedVector`, for `dosOnly` alone, never as its `cvssVector`.
@@ -121,10 +130,15 @@ export function dosOnly({ ecosystem, cvssVector, statedVector, cwe = [], title =
   if (informational !== undefined) return undefined
   const impact = impactOf(cvssVector ?? statedVector)
   if (impact === 'other' || categories.some((category) => category !== 'denial-of-service') || OTHER_IMPACT.test(title)) return false
-  const told = [impact === 'availability', cwe.some((id) => DOS_CWES.has(id)), DOS_TITLE.test(title)].filter(Boolean).length
+  const npm = ecosystem === 'npm'
+  const told = [
+    impact === 'availability',
+    cwe.some((id) => DOS_CWES.has(id) || (npm && NPM_DOS_CWES.has(id))),
+    DOS_TITLE.test(title) || (npm && NPM_DOS_TITLE.test(title)),
+  ].filter(Boolean).length
   if (cwe.some((id) => OTHER_CWES.has(id))) return told > 0 ? undefined : false
   if (categories.length === 0 && told < 2) return undefined
   const doubted = ecosystem === 'soldeer' || cwe.some((id) => doubts(ecosystem, id)) || DOUBT.test(title)
-    || (ecosystem === 'npm' && CWE_400_NAME.test(title) && String(cwe) === 'CWE-400') || doubtedBy(details)
+    || (npm && CWE_400_NAME.test(title) && String(cwe) === 'CWE-400' && !namesDos(details)) || doubtedBy(details)
   return doubted ? undefined : true
 }
