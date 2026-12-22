@@ -546,10 +546,12 @@ describe('no-think wire form', () => {
     ['openai/gpt-6.1-sol-pro', false, false],
     ['openai/gpt-6.1-terra', true, true],
     ['openai/gpt-6.1-terra-pro', false, false],
-    // OpenAI documents no effort levels or off switch for the cyber models,
+    // OpenAI documents no effort levels or off switch for these two cyber models,
     // so they are never sent `none`.
     ['openai/gpt-6-cyber', false, false],
     ['openai/gpt-5.6-cyber', false, false],
+    // Bedrock's card lists low through max for this one, and no `none`.
+    ['openai/gpt-6.2-cyber', false, false],
     ['made/up-model', false, true],
   ]) {
     it(model, () => {
@@ -1387,11 +1389,13 @@ describe('newer OpenAI models (gpt-5.6 Sol / Terra / Luna)', () => {
 })
 
 describe('gpt cyber', () => {
-  // Both need OpenAI's Daybreak Red access, and OpenRouter serves neither,
-  // so both rows are vendorOnly. With no `access_programs` sent, OpenAI
+  // All need OpenAI's Daybreak Red access, and 6.2 a separate approval on
+  // top. OpenRouter serves none (it lists 6.2, with no endpoint behind it),
+  // so the rows are vendorOnly. With no `access_programs` sent, OpenAI
   // selects daybreak_red for its Red models. Their pages list no effort
   // levels and no off switch: the rows take the default ladder and never
-  // send `none`. Neither is documented for compaction.
+  // send `none`. None is documented for compaction.
+  const CYBER62 = 'openai/gpt-6.2-cyber'
   const CYBER6 = 'openai/gpt-6-cyber'
   const CYBER56 = 'openai/gpt-5.6-cyber'
   const bill = (model, fields) => calculateCost(model, { ...emptyUsage(), ...fields })
@@ -1405,6 +1409,20 @@ describe('gpt cyber', () => {
     assert.equal(bill(CYBER56, { cacheWrite5m: 100_000 }), 1.5625)
   })
 
+  it('prices gpt-6.2-cyber at $40 / $200 per Mtok, reads at $2, 0.05x input, and 30-minute writes at $50', () => {
+    assert.equal(baseRate(CYBER62, 'input'), 40)
+    assert.equal(baseRate(CYBER62, 'output'), 200)
+    assert.equal(baseRate(CYBER62, 'cacheRead'), 2)
+    assert.equal(baseRate(CYBER62, 'cacheWrite5m'), 50)
+  })
+
+  it('bills gpt-6.2-cyber past 272K at $80 input, $300 output, $4 cached and $100 writes', () => {
+    assert.equal(bill(CYBER62, { input: 1_000_000 }), 80)
+    assert.equal(bill(CYBER62, { input: 1_000_000, output: 1_000_000 }), 80 + 300)
+    assert.equal(bill(CYBER62, { cacheRead: 1_000_000 }), 4)
+    assert.equal(bill(CYBER62, { cacheWrite5m: 1_000_000 }), 100)
+  })
+
   it('bills gpt-6-cyber past 272K at 2x input and cache and 1.5x output, on the whole request', () => {
     assert.equal(bill(CYBER6, { input: 300_000, output: 100_000 }), 12 + 15)
     assert.equal(bill(CYBER6, { input: 200_000, cacheRead: 125_000 }), 8 + 0.5)
@@ -1415,7 +1433,7 @@ describe('gpt cyber', () => {
   })
 
   it('takes 128K of output and explicit cache breakpoints, and no compaction', () => {
-    for (const model of [CYBER6, CYBER56]) {
+    for (const model of [CYBER62, CYBER6, CYBER56]) {
       assert.equal(getMaxTokens(model), 128_000, model)
       assert.equal(readsCacheBreakpoint(model), true, model)
       assert.equal(compactThresholdFor(model), undefined, model)
@@ -1423,7 +1441,7 @@ describe('gpt cyber', () => {
   })
 
   it('thinks with no off switch, on the default ladder', () => {
-    for (const model of [CYBER6, CYBER56]) {
+    for (const model of [CYBER62, CYBER6, CYBER56]) {
       assert.equal(canDisableThink(model), false, model)
       assert.deepEqual(effortsFor(model), ['low', 'medium', 'high', 'xhigh', 'max'], model)
     }
@@ -2049,9 +2067,9 @@ describe('supportedModels', () => {
   const ids = (provider, free) => supportedModels({ provider, free }).map((m) => m.id)
   const entry = (id, provider) => supportedModels({ provider }).find((m) => m.id === id)
   // The rows only their vendor serves: Mythos needs Anthropic's verification
-  // and the cyber models OpenAI's Daybreak Red access, and OpenRouter carries
+  // and the cyber models OpenAI's Daybreak Red access, and OpenRouter serves
   // none of them.
-  const VENDOR_ONLY = ['anthropic/claude-mythos-5.2', 'anthropic/claude-mythos-5.1', 'anthropic/claude-mythos-5', 'openai/gpt-6-cyber', 'openai/gpt-5.6-cyber']
+  const VENDOR_ONLY = ['anthropic/claude-mythos-5.2', 'anthropic/claude-mythos-5.1', 'anthropic/claude-mythos-5', 'openai/gpt-6.2-cyber', 'openai/gpt-6-cyber', 'openai/gpt-5.6-cyber']
 
   it('is re-exported from index.js', () => {
     assert.equal(ai.supportedModels, supportedModels)
@@ -2066,8 +2084,10 @@ describe('supportedModels', () => {
     for (const [current, outdated] of [
       ['openai/gpt-6-luna', 'openai/gpt-6-astra'],
       ['openai/gpt-6.1-terra', 'openai/gpt-6.1-sol'],
-      ['openai/gpt-6-cyber', 'openai/gpt-6-sol'],
-      ['openai/gpt-6-cyber', 'openai/gpt-6.2-astra'],
+      ['openai/gpt-6-luna', 'openai/gpt-6.2-cyber'],
+      ['openai/gpt-6.2-cyber', 'openai/gpt-6.2-astra'],
+      ['openai/gpt-6-sol', 'openai/gpt-6-cyber'],
+      ['openai/gpt-6-cyber', 'openai/gpt-5.6-sol'],
       ['openai/gpt-6.2-sol', 'openai/gpt-6.2-astra'],
       ['openai/gpt-6.2-astra', 'openai/gpt-6-astra'],
       ['google/gemini-3.5-flash-lite', 'google/gemini-3.1-pro-preview'],
@@ -2236,7 +2256,7 @@ describe('compactThresholdFor', () => {
 
 describe('readsCacheBreakpoint', () => {
   it('is set for the gpt-5.6 family and gpt-6, aliases included', () => {
-    for (const model of ['openai/gpt-6-astra', 'openai/gpt-6-astra-pro', 'openai/gpt-5.6-sol', 'openai/gpt-5.6-terra', 'openai/gpt-5.6-luna', 'openai/gpt-5.6', 'openai/gpt-6-cyber', 'openai/gpt-5.6-cyber']) {
+    for (const model of ['openai/gpt-6-astra', 'openai/gpt-6-astra-pro', 'openai/gpt-5.6-sol', 'openai/gpt-5.6-terra', 'openai/gpt-5.6-luna', 'openai/gpt-5.6', 'openai/gpt-6.2-cyber', 'openai/gpt-6-cyber', 'openai/gpt-5.6-cyber']) {
       assert.equal(readsCacheBreakpoint(model), true, model)
     }
   })
