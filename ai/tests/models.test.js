@@ -2216,6 +2216,14 @@ describe('compactThresholdFor', () => {
     assert.equal(compactThresholdFor('openai/gpt-5.3-codex', 32_000), 240_000)
   })
 
+  it('is the whole 1M window less the request\'s output, on every Anthropic row from 4.6 up', () => {
+    const rows = KNOWN_MODELS.filter((model) => model.startsWith('anthropic/') && !model.endsWith('-4.5'))
+    assert.ok(rows.length >= 17, rows.join(', '))
+    for (const model of rows) assert.equal(compactThresholdFor(model, 128_000), 872_000, model)
+    assert.equal(compactThresholdFor('anthropic/claude-opus-5.6'), 1_000_000 - 128_000)
+    assert.equal(compactThresholdFor('anthropic/claude-sonnet-4.6', 32_000), 968_000)
+  })
+
   it('takes the row\'s own output cap when the request names none', () => {
     assert.equal(compactThresholdFor('openai/gpt-6-astra'), 922_000 - 128_000)
     assert.equal(compactThresholdFor('openai/gpt-5.3-codex'), 272_000 - 128 * 1024)
@@ -2228,7 +2236,7 @@ describe('compactThresholdFor', () => {
   })
 
   it('is undefined wherever compaction is undocumented', () => {
-    for (const model of ['openai/gpt-5.5', 'openai/gpt-5.5-pro', 'openai/gpt-5.4', 'openai/gpt-5.4-mini', 'openai/gpt-4o-mini', 'anthropic/claude-opus-5', 'nobody/nothing']) {
+    for (const model of ['openai/gpt-5.5', 'openai/gpt-5.5-pro', 'openai/gpt-5.4', 'openai/gpt-5.4-mini', 'openai/gpt-4o-mini', 'anthropic/claude-opus-4.5', 'anthropic/claude-sonnet-4.5', 'anthropic/claude-haiku-4.5', 'nobody/nothing']) {
       assert.equal(compactThresholdFor(model), undefined, model)
     }
   })

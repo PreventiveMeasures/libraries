@@ -33,12 +33,15 @@ const ANSWER = {
 const DOWN = Symbol('503')
 
 const requests = []
+// Each request's headers, at the same index.
+const requestHeaders = []
 let queued = []
 const server = createServer((req, res) => {
   let body = ''
   req.on('data', (chunk) => { body += chunk })
   req.on('end', () => {
     requests.push(JSON.parse(body))
+    requestHeaders.push(req.headers)
     const next = queued.shift() ?? ANSWER
     if (next === DOWN) { res.writeHead(503); res.end('down'); return }
     res.writeHead(200, { 'Content-Type': 'application/json' })
@@ -186,6 +189,48 @@ describe('chat: compaction', () => {
     // Growing, then cut to a fraction, then growing again from there.
     await session('compact-C', [toolTurn(1, 800_000), toolTurn(2, 830_000), toolTurn(3, 30_000), done])
     assert.deepEqual(warns, ['[chat] test (turn 2): the prompt went from 830000 to 30000 tokens with no compaction item in the response: the provider compacted or truncated it'])
+  })
+
+  // The gateway's Messages route: Anthropic's form of the same thing. The
+  // documented usage, whose top-level counts leave the summary out.
+  it('compacts an Anthropic session, and bills the summary as a request of its own', async (t) => {
+    const warns = []
+    t.mock.method(console, 'warn', (...args) => warns.push(args.join(' ')))
+    const HAIKU = 'anthropic/claude-haiku-5.5'
+    const summary = { type: 'compaction', content: 'Summary of the conversation so far' }
+    const use = { type: 'tool_use', id: 'tu_1', name: 'probe', input: { path: '/' } }
+    const usage = (steps) => ({ ...steps.at(-1), cache_read_input_tokens: 0, cache_creation_input_tokens: 0, iterations: steps })
+    const compacted = {
+      type: 'message', role: 'assistant', stop_reason: 'tool_use', content: [summary, use],
+      usage: usage([{ type: 'compaction', input_tokens: 880_000, output_tokens: 3000 }, { type: 'message', input_tokens: 20_000, output_tokens: 10 }]),
+    }
+    const answer = {
+      type: 'message', role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'done' }],
+      usage: usage([{ type: 'message', input_tokens: 21_000, output_tokens: 5 }]),
+    }
+    const sentBefore = requests.length
+    queued = [compacted, answer]
+    const result = await ask({
+      model: HAIKU, maxTokens: 128_000, systemPrompt: 'sys', userContent: 'compact-E',
+      tools: [{ name: 'probe', description: 'probe', input_schema: { type: 'object' } }],
+      handleToolCall: (tc) => `probed ${tc.args.path}`,
+      label: 'test',
+    })
+    assert.equal(result.text, 'done')
+    const [first, second] = requests.slice(sentBefore)
+    assert.deepEqual(first.context_management, { edits: [{ type: 'compact_20260112', trigger: { type: 'input_tokens', value: 872_000 } }] })
+    assert.deepEqual(second.context_management, first.context_management)
+    for (const headers of requestHeaders.slice(sentBefore)) assert.equal(headers['anthropic-beta'], 'compact-2026-01-12')
+    // The summary goes back with the rest of the turn, for the API to continue from.
+    assert.deepEqual(second.messages.at(-2), { role: 'assistant', content: [summary, use] })
+    // The prompt the reply was written from, not the one the summary read.
+    assert.deepEqual(warns, ['[chat] test (turn 0): the provider compacted the conversation (this turn\'s prompt: 20000 tokens)'])
+    assert.equal(result.usage.input, 880_000 + 20_000 + 21_000)
+    assert.equal(result.usage.output, 3000 + 10 + 5)
+    // Each step priced on its own prompt: the summary past Haiku's 100K tier, the replies under it.
+    const bill = (input, output) => calculateCost(HAIKU, { input, output, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0 })
+    assert.equal(result.usage.cost, bill(880_000, 3000) + bill(20_000, 10) + bill(21_000, 5))
+    assert.ok(result.usage.cost < bill(900_000, 3010) + bill(21_000, 5))
   })
 
   it('names output items of a type nothing here reads', async (t) => {

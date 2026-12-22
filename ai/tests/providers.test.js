@@ -17,6 +17,7 @@ import {
   setProvider,
   turnCost,
   unhandledOutputTypes,
+  usageSteps,
 } from '../src/providers.js'
 
 // `setProvider` reads `process.env.<PROVIDER>_API_KEY` and asserts it is
@@ -141,6 +142,16 @@ describe('countCompactions', () => {
       assert.equal(countCompactions({ error: { message: 'boom' } }), 0)
       // The name OpenAI's own Codex client also reads the item under.
       assert.equal(countCompactions({ status: 'completed', output: [{ ...compaction, type: 'compaction_summary' }, call] }), 1)
+    })
+  })
+
+  it('anthropic (Messages): counts the compaction blocks in the content', () => {
+    withProvider('anthropic', 'ANTHROPIC_API_KEY', () => {
+      const compaction = { type: 'compaction', content: 'Summary of the conversation so far' }
+      const call = { type: 'tool_use', id: 'tu_1', name: 'fn', input: {} }
+      assert.equal(countCompactions({ type: 'message', content: [compaction, { type: 'text', text: 'next' }, call] }), 1)
+      assert.equal(countCompactions({ type: 'message', content: [call] }), 0)
+      assert.equal(countCompactions({ type: 'error', error: { message: 'boom' } }), 0)
     })
   })
 
@@ -1007,6 +1018,53 @@ describe('conversation caching — one rule, both ways to reach the model', () =
   })
 })
 
+describe('compaction — Messages body and header (anthropic)', () => {
+  const messages = [{ role: 'user', content: 'hi' }]
+  const tools = [{ name: 'fn', description: 'd', input_schema: { type: 'object' } }]
+  const edits = (value) => ({ edits: [{ type: 'compact_20260112', trigger: { type: 'input_tokens', value } }] })
+
+  it('asks a session with tools to compact at the 1M window less its output, from the first turn', () => {
+    withProvider('anthropic', 'ANTHROPIC_API_KEY', () => {
+      for (const turn of [0, 1, 7]) {
+        const body = buildRequestBody('anthropic/claude-opus-5.6', 128_000, 'sys', messages, { tools, turn })
+        assert.deepEqual(body.context_management, edits(872_000), `turn ${turn}`)
+      }
+      assert.deepEqual(buildRequestBody('anthropic/claude-sonnet-4.6', 32_000, 'sys', messages, { tools }).context_management, edits(968_000))
+    })
+  })
+
+  it('leaves a request without tools to fail at the cap, and the 4.5 rows, which 400 the edit, alone', () => {
+    withProvider('anthropic', 'ANTHROPIC_API_KEY', () => {
+      assert.equal('context_management' in buildRequestBody('anthropic/claude-opus-5.6', 128_000, 'sys', messages), false)
+      for (const model of ['anthropic/claude-opus-4.5', 'anthropic/claude-sonnet-4.5', 'anthropic/claude-haiku-4.5']) {
+        assert.equal('context_management' in buildRequestBody(model, 32_000, 'sys', messages, { tools }), false, model)
+      }
+    })
+  })
+
+  it('sends the beta header with the body that asks for compaction, comma-joined with the task budget\'s', () => {
+    withProvider('anthropic', 'ANTHROPIC_API_KEY', () => {
+      const body = buildRequestBody('anthropic/claude-opus-4.7', 128_000, 'sys', messages, { tools, taskBudget: true })
+      assert.equal(buildRequestHeaders({ body })['anthropic-beta'], 'compact-2026-01-12')
+      assert.equal(buildRequestHeaders({ body, taskBudget: true })['anthropic-beta'], 'task-budgets-2026-03-13,compact-2026-01-12')
+      const plain = buildRequestBody('anthropic/claude-opus-4.7', 128_000, 'sys', messages)
+      assert.equal(buildRequestHeaders({ body: plain })['anthropic-beta'], undefined)
+    })
+  })
+
+  it('replays a compaction block with the rest of the assistant content', () => {
+    withProvider('anthropic', 'ANTHROPIC_API_KEY', () => {
+      const content = [
+        { type: 'compaction', content: 'Summary of the conversation so far' },
+        { type: 'tool_use', id: 'tu_1', name: 'fn', input: { path: '/' } },
+      ]
+      const thread = [{ role: 'user', content: 'hi' }]
+      appendToolResults(thread, { type: 'message', content }, extractToolCalls({ content }), ['ok'])
+      assert.deepEqual(thread.at(-2), { role: 'assistant', content })
+    })
+  })
+})
+
 describe('task_budget — body shape and headers (anthropic only)', () => {
   const messages = [{ role: 'user', content: 'hi' }]
 
@@ -1230,6 +1288,43 @@ describe('moonshot adapter — Kimi K3 on Moonshot direct', () => {
   })
 })
 
+describe('usage of a request that compacted (anthropic)', () => {
+  // The documented shape: the top-level counts are the reply's alone.
+  const compacted = {
+    type: 'message',
+    content: [{ type: 'compaction', content: 'Summary' }, { type: 'text', text: 'next' }],
+    usage: {
+      input_tokens: 23_000, output_tokens: 1000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0,
+      iterations: [
+        { type: 'compaction', input_tokens: 180_000, output_tokens: 3500 },
+        { type: 'message', input_tokens: 23_000, output_tokens: 1000 },
+      ],
+    },
+  }
+
+  it('lists the compaction step ahead of the reply, the reply from the top-level counts', () => {
+    assert.deepEqual(usageSteps(compacted), [
+      { input: 180_000, output: 3500, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, cost: 0 },
+      { input: 23_000, output: 1000, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, cost: 0 },
+    ])
+  })
+
+  it('bills both steps', () => {
+    assert.deepEqual(normalizeOneUsage(compacted), { input: 203_000, output: 4500, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, cost: 0 })
+  })
+
+  it('counts the reply alone when the beta lists only its own step, as on every other request', () => {
+    const plain = { ...compacted, usage: { ...compacted.usage, iterations: [compacted.usage.iterations[1]] } }
+    assert.deepEqual(usageSteps(plain), [usageSteps(compacted)[1]])
+    assert.deepEqual(normalizeOneUsage(plain), usageSteps(compacted)[1])
+  })
+
+  it('lists nothing for a response without usage', () => {
+    assert.deepEqual(usageSteps({ type: 'error', error: { message: 'boom' } }), [])
+    assert.equal(normalizeOneUsage({ type: 'error', error: { message: 'boom' } }), null)
+  })
+})
+
 describe('normalizeOneUsage — chat-completions cached tokens', () => {
   it('splits Moonshot cache hits out of prompt_tokens so they price at 0.1x', () => {
     // Moonshot reports no cost, so these tokens get priced from the local
@@ -1435,6 +1530,20 @@ describe('gateway — Anthropic and OpenAI natively, everything else like openro
     })
   })
 
+  it('carries compaction and its beta header on the Messages route, beside the task budget\'s', async () => {
+    await withGateway((mod) => {
+      mod.setProvider('gateway')
+      const tools = [{ name: 'fn', description: 'd', input_schema: { type: 'object' } }]
+      const body = mod.buildRequestBody(CLAUDE, 128_000, 'sys', messages, { tools })
+      assert.deepEqual(body.context_management, { edits: [{ type: 'compact_20260112', trigger: { type: 'input_tokens', value: 872_000 } }] })
+      assert.equal(mod.buildRequestHeaders({ model: CLAUDE, body })['anthropic-beta'], 'compact-2026-01-12')
+      assert.equal(mod.buildRequestHeaders({ model: CLAUDE, body, taskBudget: true })['anthropic-beta'], 'task-budgets-2026-03-13,compact-2026-01-12')
+      // A Responses body has its own `context_management`, and no beta header goes with it.
+      const responses = mod.buildRequestBody('openai/gpt-6-astra', 128_000, 'sys', messages, { tools })
+      assert.equal(mod.buildRequestHeaders({ model: 'openai/gpt-6-astra', body: responses })['anthropic-beta'], undefined)
+    })
+  })
+
   it('never throws when a caller builds headers or a url without a model', async () => {
     // buildRequestHeaders is public and its model is optional; a caller that
     // omits it should fall to the chat route, not crash the run.
@@ -1526,7 +1635,9 @@ describe('gateway — Anthropic and OpenAI natively, everything else like openro
       // Compaction on a session with tools, as on the direct route.
       const tools = [{ name: 'fn', description: 'd', input_schema: { type: 'object' } }]
       assert.deepEqual(mod.buildRequestBody(ASTRA, 128_000, 'sys', messages, { tools }).context_management, [{ type: 'compaction', compact_threshold: 794_000 }])
-      for (const model of [CLAUDE, ...CHAT_ROUTES]) {
+      // The Messages route takes Anthropic's own form (see the next case), and the chat routes none.
+      assert.deepEqual(mod.buildRequestBody(CLAUDE, 128_000, 'sys', messages, { tools }).context_management.edits.map((edit) => edit.type), ['compact_20260112'])
+      for (const model of CHAT_ROUTES) {
         assert.equal('context_management' in mod.buildRequestBody(model, 1000, 'sys', messages, { tools }), false, model)
       }
     })

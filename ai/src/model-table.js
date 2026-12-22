@@ -19,6 +19,11 @@ const XAI_LONG_CONTEXT = { above: 199_999, input: 2, output: 2 }
 const OPENAI_COMPACTION = { inputCap: 922_000 }
 const OPENAI_COMPACTION_400K = { inputCap: 272_000 }
 
+// Threshold compaction (`compact_20260112`, beta `compact-2026-01-12`), on the rows Anthropic lists
+// it for: every one from 4.6 on, as a 4.5 answers it with a 400. `inputCap` is the whole 1M window,
+// which the prompt alone may fill.
+const ANTHROPIC_COMPACTION = { inputCap: 1_000_000 }
+
 // The `-pro` row OpenRouter serves as reasoning.mode=pro on the model.
 const withPro = (id, row) => [[id, row], [`${id}-pro`, { ...row, noThink: 'unsupported', wireModel: id, reasoningMode: 'pro' }]]
 
@@ -28,25 +33,25 @@ const withPro = (id, row) => [[id, row], [`${id}-pro`, { ...row, noThink: 'unsup
 export const MAIN_MODELS = [
   // Thinking is always on: `disabled` and a manual `budget_tokens` both 400. Cache reads are 0.05x
   // input rather than the usual 0.10x, so the row names them.
-  ['anthropic/claude-opus-5.6', { input: 4, output: 20, cacheReadPrice: 0.2, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported' }],
-  ['anthropic/claude-fable-5.2', { input: 8, output: 40, cacheReadPrice: 0.2, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported' }],
-  ['anthropic/claude-mythos-5.2', { input: 8, output: 40, cacheReadPrice: 0.2, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported', vendorOnly: true }],
-  ['anthropic/claude-sonnet-5.6', { input: 2, output: 10, cacheReadPrice: 0.1, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported' }],
+  ['anthropic/claude-opus-5.6', { input: 4, output: 20, cacheReadPrice: 0.2, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported', compaction: ANTHROPIC_COMPACTION }],
+  ['anthropic/claude-fable-5.2', { input: 8, output: 40, cacheReadPrice: 0.2, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported', compaction: ANTHROPIC_COMPACTION }],
+  ['anthropic/claude-mythos-5.2', { input: 8, output: 40, cacheReadPrice: 0.2, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported', vendorOnly: true, compaction: ANTHROPIC_COMPACTION }],
+  ['anthropic/claude-sonnet-5.6', { input: 2, output: 10, cacheReadPrice: 0.1, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported', compaction: ANTHROPIC_COMPACTION }],
   // The one Anthropic tier: Opus, Sonnet and Fable from 4.6 on bill the full 1M window at standard
   // rates, and the older rows have a 200K window or are retired from the first-party API.
-  ['anthropic/claude-haiku-5.5', { input: 0.1, output: 0.5, longContext: { above: 100_000, input: 5, output: 5 }, maxTokens: 128_000, canThink: 'adaptive', noThink: 'explicit' }],
-  ['anthropic/claude-opus-5.5', { input: 4, output: 20, cacheReadPrice: 0.2, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported' }],
-  ['anthropic/claude-sonnet-5.5', { input: 2, output: 10, cacheReadPrice: 0.1, maxTokens: 128_000, canThink: 'adaptive', noThink: 'between_tools' }],
-  ['anthropic/claude-fable-5.1', { input: 10, output: 50, cacheReadPrice: 0.25, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported' }],
-  ['anthropic/claude-mythos-5.1', { input: 10, output: 50, cacheReadPrice: 0.25, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported', vendorOnly: true }],
-  ['anthropic/claude-fable-5', { input: 10, output: 50, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported' }],
-  ['anthropic/claude-mythos-5', { input: 10, output: 50, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported', vendorOnly: true }],
-  ['anthropic/claude-opus-5', { input: 5, output: 25, maxTokens: 128_000, canThink: 'adaptive', noThink: 'explicit' }],
-  ['anthropic/claude-sonnet-5', { input: 2, output: 10, maxTokens: 128_000, canThink: 'adaptive', noThink: 'explicit' }],
-  ['anthropic/claude-opus-4.8', { input: 5, output: 25, maxTokens: 128_000, canThink: 'adaptive' }],
-  ['anthropic/claude-opus-4.7', { input: 5, output: 25, maxTokens: 128_000, canThink: 'adaptive' }],
-  ['anthropic/claude-opus-4.6', { input: 5, output: 25, maxTokens: 128_000, canThink: 'adaptive', efforts: ['low', 'medium', 'high', 'max', 'manual'] }],
-  ['anthropic/claude-sonnet-4.6', { input: 3, output: 15, maxTokens: 128_000, canThink: 'adaptive', efforts: ['low', 'medium', 'high', 'max', 'manual'] }],
+  ['anthropic/claude-haiku-5.5', { input: 0.1, output: 0.5, longContext: { above: 100_000, input: 5, output: 5 }, maxTokens: 128_000, canThink: 'adaptive', noThink: 'explicit', compaction: ANTHROPIC_COMPACTION }],
+  ['anthropic/claude-opus-5.5', { input: 4, output: 20, cacheReadPrice: 0.2, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported', compaction: ANTHROPIC_COMPACTION }],
+  ['anthropic/claude-sonnet-5.5', { input: 2, output: 10, cacheReadPrice: 0.1, maxTokens: 128_000, canThink: 'adaptive', noThink: 'between_tools', compaction: ANTHROPIC_COMPACTION }],
+  ['anthropic/claude-fable-5.1', { input: 10, output: 50, cacheReadPrice: 0.25, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported', compaction: ANTHROPIC_COMPACTION }],
+  ['anthropic/claude-mythos-5.1', { input: 10, output: 50, cacheReadPrice: 0.25, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported', vendorOnly: true, compaction: ANTHROPIC_COMPACTION }],
+  ['anthropic/claude-fable-5', { input: 10, output: 50, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported', compaction: ANTHROPIC_COMPACTION }],
+  ['anthropic/claude-mythos-5', { input: 10, output: 50, maxTokens: 128_000, canThink: 'adaptive', noThink: 'unsupported', vendorOnly: true, compaction: ANTHROPIC_COMPACTION }],
+  ['anthropic/claude-opus-5', { input: 5, output: 25, maxTokens: 128_000, canThink: 'adaptive', noThink: 'explicit', compaction: ANTHROPIC_COMPACTION }],
+  ['anthropic/claude-sonnet-5', { input: 2, output: 10, maxTokens: 128_000, canThink: 'adaptive', noThink: 'explicit', compaction: ANTHROPIC_COMPACTION }],
+  ['anthropic/claude-opus-4.8', { input: 5, output: 25, maxTokens: 128_000, canThink: 'adaptive', compaction: ANTHROPIC_COMPACTION }],
+  ['anthropic/claude-opus-4.7', { input: 5, output: 25, maxTokens: 128_000, canThink: 'adaptive', compaction: ANTHROPIC_COMPACTION }],
+  ['anthropic/claude-opus-4.6', { input: 5, output: 25, maxTokens: 128_000, canThink: 'adaptive', efforts: ['low', 'medium', 'high', 'max', 'manual'], compaction: ANTHROPIC_COMPACTION }],
+  ['anthropic/claude-sonnet-4.6', { input: 3, output: 15, maxTokens: 128_000, canThink: 'adaptive', efforts: ['low', 'medium', 'high', 'max', 'manual'], compaction: ANTHROPIC_COMPACTION }],
   ['anthropic/claude-opus-4.5', { input: 5, output: 25, maxTokens: 64 * 1024 }],
   ['anthropic/claude-sonnet-4.5', { input: 3, output: 15, maxTokens: 64 * 1024 }],
   ['anthropic/claude-haiku-4.5', { input: 1, output: 5, maxTokens: 64_000 }],

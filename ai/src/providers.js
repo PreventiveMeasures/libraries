@@ -3,7 +3,7 @@ import { env } from '#env'
 import { assert } from '#assert'
 import { fetchJSON } from './fetch-json.js'
 import { ollamaOrigin, resolveOllamaTag } from './ollama.js'
-import { calculateCost, canThink, compactThresholdFor, effortsFor, needsExplicitNoThink, ollamaModels, ollamaTagFor, reasoningModeFor, resolveModel, wireModelFor } from './models.js'
+import { addUsage, calculateCost, canThink, compactThresholdFor, effortsFor, emptyUsage, needsExplicitNoThink, ollamaModels, ollamaTagFor, reasoningModeFor, resolveModel, wireModelFor } from './models.js'
 import { anthropicAuthHeader, anthropicShape, chatCompletionsBase, parseArgs, stripNamespace, toAnthropicModel, truncationError } from './wire-formats.js'
 
 export { isMaxTokensTruncation } from './wire-formats.js'
@@ -187,7 +187,7 @@ function gatewayAdapter({ origin, apiUrlEnv, apiKeyEnv }) {
 
     buildRequestBody: (model, ...rest) => shapes[routeOf(model)].buildRequestBody(model, ...rest),
     buildInitialUserMessage: (model, ...rest) => shapes[routeOf(model)].buildInitialUserMessage(model, ...rest),
-    // The task-budget beta header belongs to the Messages route only.
+    // The beta headers (task budget, compaction) belong to the Messages route only.
     extraHeaders: (opts = {}) => (routesMessages(opts.model) ? messages.extraHeaders(opts) : null),
 
     checkResponse: (json) => parse(json).checkResponse(json),
@@ -368,8 +368,8 @@ export function buildRequestUrl(model) {
 
 export async function sendRequest(model, body, { taskBudget = false, debug, label, retries } = {}) {
   if (provider.send) return await provider.send(model, body, { debug, label })
-  const headers = buildRequestHeaders({ taskBudget, model })
   const sent = provider.finalizeBody ? await provider.finalizeBody(body) : body
+  const headers = buildRequestHeaders({ taskBudget, model, body: sent })
   return await fetchJSON(buildRequestUrl(model), { method: 'POST', headers, body: JSON.stringify(sent) }, { debug, label, retries })
 }
 
@@ -380,14 +380,48 @@ export const extractResponseText = delegate('extractResponseText')
 export const extractToolCalls = delegate('extractToolCalls')
 export const appendToolResults = delegate('appendToolResults')
 
-// Only OpenAI's Responses API compacts.
+// OpenAI's Responses API and Anthropic's Messages API compact; nothing else here does.
 export const countCompactions = (json) => provider.countCompactions?.(json) ?? 0
 
 export const unhandledOutputTypes = (json) => provider.unhandledOutputTypes?.(json) ?? []
 
 export const buildInitialUserMessage = delegate('buildInitialUserMessage')
 
+// The tokens a response was billed for, every step summed.
 export function normalizeOneUsage(data) {
+  const steps = usageSteps(data)
+  if (steps.length <= 1) return steps[0] ?? null
+  const total = emptyUsage()
+  for (const step of steps) addUsage(total, step)
+  return total
+}
+
+// Each sampling step a response was billed for, the reply's last: one, unless Anthropic compacted
+// the conversation within the request. The top-level counts are then the reply's alone, and the
+// summary written ahead of it is a `compaction` entry of `usage.iterations`. The steps are priced
+// one by one, as a long-context tier goes by each one's own prompt.
+export function usageSteps(data) {
+  const reply = replyUsage(data)
+  return reply ? [...compactionSteps(data), reply] : []
+}
+
+// With the compaction beta, every response lists its steps there, and an entry of that type appears
+// only when the request summarised. A re-applied summary costs nothing, and lists none.
+function compactionSteps(data) {
+  const iterations = data?.usage?.iterations
+  if (!Array.isArray(iterations)) return []
+  return iterations.filter((step) => step?.type === 'compaction').map((step) => ({
+    input: step.input_tokens ?? 0,
+    output: step.output_tokens ?? 0,
+    // Documented without cache fields, read in case a step ever carries them.
+    cacheRead: step.cache_read_input_tokens ?? 0,
+    cacheWrite5m: step.cache_creation_input_tokens ?? 0,
+    cacheWrite1h: 0,
+    cost: 0,
+  }))
+}
+
+function replyUsage(data) {
   if (!data?.usage) return null
   const u = data.usage
   // Anthropic and Responses both name `input_tokens` / `output_tokens`; their cache fields tell

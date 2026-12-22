@@ -5,7 +5,7 @@ import { claimPrefix, prefixKey } from './prefix-gate.js'
 import { flattenUserContent } from './prompt-cache.js'
 import {
   appendToolResults, buildInitialUserMessage, countCompactions, extractResponseText, extractToolCalls,
-  normalizeOneUsage, providerStamp, turnCost, unhandledOutputTypes,
+  providerStamp, turnCost, unhandledOutputTypes, usageSteps,
 } from './providers.js'
 import { issueTurn, resolveTaskBudget } from './task-budget.js'
 
@@ -15,13 +15,22 @@ export function normalizeUsage(data, model) {
   if (Array.isArray(data)) {
     let total = null
     for (const turn of data) {
-      const usage = normalizeOneUsage(turn.response)
-      if (usage) addUsage(total ??= emptyUsage(), price(usage, model))
+      const usage = priceResponse(turn.response, model)
+      if (usage) addUsage(total ??= emptyUsage(), usage)
     }
     return total
   }
-  const usage = normalizeOneUsage(data)
-  return usage && price(usage, model)
+  return priceResponse(data, model)
+}
+
+// A response's steps priced one by one and summed: a compaction ahead of the reply is a request of
+// its own, with its own prompt (see usageSteps).
+function priceResponse(response, model) {
+  const steps = usageSteps(response).map((step) => price(step, model))
+  if (steps.length <= 1) return steps[0] ?? null
+  const total = emptyUsage()
+  for (const step of steps) addUsage(total, step)
+  return total
 }
 
 // Unpriced stays at zero, so a sum of them still falls through to the caller's own lookup.
@@ -103,7 +112,9 @@ export async function ask({ model, maxTokens, systemPrompt, userContent, think =
     // Always, not only under debug: the session goes on from the provider's summary, which a reader
     // of its result should know. Told by a compaction item, or else by a prompt halved since the
     // last turn.
-    const prompt = usage ? usage.input + usage.cacheRead + usage.cacheWrite5m + usage.cacheWrite1h : undefined
+    // The reply's own prompt: a compaction step ahead of it read the conversation it summarised.
+    const reply = usageSteps(response).at(-1)
+    const prompt = reply ? reply.input + reply.cacheRead + reply.cacheWrite5m + reply.cacheWrite1h : undefined
     const promptNote = prompt === undefined ? '' : ` (this turn's prompt: ${prompt} tokens)`
     if (countCompactions(response) > 0) {
       console.warn(`[chat] ${label} (turn ${turn}): the provider compacted the conversation${promptNote}`)
