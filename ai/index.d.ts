@@ -268,7 +268,8 @@ export declare function logTurnCost(label: string, model: string, usage: Usage, 
 /**
  * The usage of a stored response, or the sum over a stored history; null where none carries any
  *
- * Given `model`, each response is priced as it is read, the one way to price a sum.
+ * Given `model`, each response is priced as it is read, the one way to price a sum. A response in which
+ * Anthropic compacted the conversation is priced per step: the summary, then the reply.
  */
 export declare function normalizeUsage(data: unknown, model?: string | undefined): Usage | null;
 

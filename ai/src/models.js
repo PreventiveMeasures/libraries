@@ -250,12 +250,18 @@ export function reasoningModeFor(model) {
   return rowFor(model)?.reasoningMode
 }
 
-// The `compact_threshold` a tool session on this row sends, undefined for a row without compaction:
+// The input size a tool session on this row compacts at (Responses' `compact_threshold`, Messages'
+// `trigger`), undefined for a row without compaction:
 // the input cap less this request's output, so a turn under it can write all its output and still
 // send the next, as the cap is checked whether or not compaction ran. Never under half the cap.
-export function compactThresholdFor(model, maxOutput = getMaxTokens(resolveModel(model))) {
+// Undefined too for an output under the row's floor for a summary at this `effort`: such a
+// session fails at the cap where it can be seen, rather than going on from a summary cut short.
+export function compactThresholdFor(model, maxOutput = getMaxTokens(resolveModel(model)), effort) {
   const compaction = rowFor(model)?.compaction
   if (!compaction) return undefined
+  const highEffort = effort === 'xhigh' || effort === 'max'
+  const floor = (highEffort ? compaction.minOutputHighEffort : undefined) ?? compaction.minOutput ?? 0
+  if (maxOutput < floor) return undefined
   return Math.max(Math.floor(compaction.inputCap / 2), compaction.inputCap - maxOutput)
 }
 

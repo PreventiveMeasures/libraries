@@ -1,4 +1,4 @@
-import { canAdaptive, canTaskBudget, needsBetweenToolsNoThink, needsExplicitNoThink } from './models.js'
+import { canAdaptive, canTaskBudget, compactThresholdFor, needsBetweenToolsNoThink, needsExplicitNoThink } from './models.js'
 import { ANTHROPIC_SYSTEM_CACHE, cachesConversation, chatCompletionsInitialUserMessage, flattenUserContent } from './prompt-cache.js'
 
 // task-budget.js gates its error-mode retry on this prefix rather than one exact wording, so
@@ -26,6 +26,9 @@ export function toAnthropicModel(model) {
 // so nothing here may assume api.anthropic.com.
 export const anthropicAuthHeader = (key) => ({ 'x-api-key': key, 'anthropic-version': '2023-06-01' })
 
+const TASK_BUDGET_BETA = 'task-budgets-2026-03-13'
+const COMPACTION_BETA = 'compact-2026-01-12'
+
 // `modelId`: api.anthropic.com takes the bare hyphenated name; a gateway matches on the namespaced
 // id the operator configured, so it passes the id through.
 export function anthropicShape(modelId) {
@@ -34,6 +37,16 @@ export function anthropicShape(modelId) {
       const systemContent = [{ type: 'text', text: systemPrompt, cache_control: ANTHROPIC_SYSTEM_CACHE }]
       const body = { model: modelId(model), max_tokens: maxTokens, system: systemContent, messages: [...messages] }
       if (tools) body.tools = tools
+      // Compaction for a session with tools, from its first turn on, as on the Responses route. Once
+      // the input reaches the trigger, the API summarises the conversation into a `compaction` block
+      // ahead of the reply, which appendToolResults replays with the rest of the content: the API
+      // then ignores everything before it. Not paused (`pause_after_compaction`): the reply in the
+      // same response is a turn like any other. The beta header is read off this field. None where
+      // `maxTokens` leaves no room for the summary (see compactThresholdFor).
+      const compactThreshold = tools ? compactThresholdFor(model, maxTokens, effort) : undefined
+      if (compactThreshold) {
+        body.context_management = { edits: [{ type: 'compact_20260112', trigger: { type: 'input_tokens', value: compactThreshold } }] }
+      }
       // The conversation tail, at the default 5-minute TTL.
       if (cachesConversation({ turn })) body.cache_control = { type: 'ephemeral' }
       if (think) {
@@ -62,9 +75,13 @@ export function anthropicShape(modelId) {
       return body
     },
 
-    extraHeaders({ taskBudget = false } = {}) {
-      if (!taskBudget) return null
-      return { 'anthropic-beta': 'task-budgets-2026-03-13' }
+    // Comma-separated, as the API reads several betas from one header. Compaction's goes with the
+    // body that asks for it, so a caller passing no `body` gets the task budget's alone.
+    extraHeaders({ taskBudget = false, body } = {}) {
+      const betas = []
+      if (taskBudget) betas.push(TASK_BUDGET_BETA)
+      if (body?.context_management) betas.push(COMPACTION_BETA)
+      return betas.length > 0 ? { 'anthropic-beta': betas.join(',') } : null
     },
 
     checkResponse(json) {
@@ -83,6 +100,11 @@ export function anthropicShape(modelId) {
         .map((b) => ({ id: b.id, name: b.name, args: b.input }))
     },
 
+    countCompactions(json) {
+      return (json.content ?? []).filter((b) => b.type === 'compaction').length
+    },
+
+    // `content` goes back whole: a `compaction` block in it is what the next request continues from.
     appendToolResults(messages, json, toolCalls, results) {
       messages.push({ role: 'assistant', content: json.content })
       messages.push({
