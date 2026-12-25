@@ -21,9 +21,11 @@ function booleanOrDeep(value, where) {
 }
 
 // pnpm 12.10 and later write autoDedupe, dedupeInjectedDeps, dedupePeerDependents and linkWorkspacePackages where
-// lockfile.includeResolutionSettings is set, at their defaults too. They say how the graph was resolved, not how to read it.
+// lockfile.includeResolutionSettings is set, at their defaults too, and addMissingPeerTypes (12.12) and
+// projectScopedOptionalPeers (12.19) where they are on. They say how the graph was resolved, not how to read it.
 const SETTINGS = {
   __proto__: null,
+  addMissingPeerTypes: boolean,
   autoDedupe: boolean,
   autoInstallPeers: boolean,
   dedupeInjectedDeps: boolean,
@@ -33,6 +35,7 @@ const SETTINGS = {
   injectWorkspacePackages: boolean,
   linkWorkspacePackages: booleanOrDeep,
   peersSuffixMaxLength: count,
+  projectScopedOptionalPeers: boolean,
 }
 
 const readSettings = (value, where) => mapping(record(orEmpty(value), where, Object.keys(SETTINGS)), where, (item, here, key) => SETTINGS[key](item, here))

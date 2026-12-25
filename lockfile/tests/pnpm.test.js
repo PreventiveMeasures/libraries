@@ -170,6 +170,11 @@ describe('what else pnpm writes is read', () => {
     }
   })
 
+  it('how it resolved peers, which pnpm 12.12 and 12.19 and later write where set', async () => {
+    const settings = '  addMissingPeerTypes: true\n  autoInstallPeers: true\n  projectScopedOptionalPeers: true\n'
+    assert.deepEqual(plain((await read(['  autoInstallPeers: true\n', settings])).settings), { addMissingPeerTypes: true, autoInstallPeers: true, projectScopedOptionalPeers: true })
+  })
+
   it('a peer suffix limit of 0, which hashes every one', async () => {
     assert.equal((await read(['  autoInstallPeers: true\n', '  peersSuffixMaxLength: 0\n'])).settings.peersSuffixMaxLength, 0)
   })
