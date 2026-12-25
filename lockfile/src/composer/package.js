@@ -80,7 +80,9 @@ export function readConstraint(value, where, version) {
 // A vendor and a package as Composer 2.10's hasPackageNamingError takes them,
 // capitals let be: its caseless regex, PCRE's without /u, of ASCII alone, here of
 // the name strtolower lowers, as `iu` would take the long s and the Kelvin sign.
-const NAME = /^[a-z0-9](?:[_.-]?[a-z0-9]+)*\/[a-z0-9](?:(?:[_.]|-{1,2})?[a-z0-9]+)*$/u
+// Each repeat starts with a separator, optional in Composer's, as backtracking
+// would otherwise be exponential in a run of letters.
+const NAME = /^[a-z0-9]+(?:[_.-][a-z0-9]+)*\/[a-z0-9]+(?:(?:[_.]|-{1,2})[a-z0-9]+)*$/u
 const RESERVED = new Set(['nul', 'con', 'prn', 'aux', ...['com', 'lpt'].flatMap((device) => Array.from({ length: 9 }, (_, i) => `${device}${i + 1}`))])
 
 export function checkName(value, where) {
@@ -95,7 +97,8 @@ export function checkName(value, where) {
 // ValidatingArrayLoader takes in one.
 const TARGET = /^[a-z0-9_./-]+$/u
 
-const PLATFORM = /^(?:php(?:-64bit|-ipv6|-zts|-debug)?|hhvm|(?:ext|lib)-[a-z0-9](?:[_.-]?[a-z0-9]+)*|composer(?:-(?:plugin|runtime)-api)?)$/u
+// Composer's regex but for the separator, as in NAME.
+const PLATFORM = /^(?:php(?:-64bit|-ipv6|-zts|-debug)?|hhvm|(?:ext|lib)-[a-z0-9]+(?:[_.-][a-z0-9]+)*|composer(?:-(?:plugin|runtime)-api)?)$/u
 
 export const isPlatform = (name) => PLATFORM.test(lower(name))
 

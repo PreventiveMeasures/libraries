@@ -4,7 +4,9 @@
 
 import { LONG_MAX, compareVersions, empty, lower, trim, versionCompare } from './php.js'
 
-const MODIFIER = '[._-]?(?:(stable|beta|b|RC|alpha|a|patch|pl|p)((?:[.-]?\\d+)*)?)?([.-]?dev)?'
+// composer/semver has its numbers as `(?:[.-]?\d+)*`, which takes the same, but
+// backtracks exponentially in a run of digits.
+const MODIFIER = '[._-]?(?:(stable|beta|b|RC|alpha|a|patch|pl|p)(\\d*(?:[.-]\\d+)*)?)?([.-]?dev)?'
 const STABILITIES = 'stable|RC|beta|alpha|dev'
 const S = '[\\t\\n\\v\\f\\r ]'
 const NOT_S = '[^\\t\\n\\v\\f\\r ]'
