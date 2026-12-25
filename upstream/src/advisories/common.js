@@ -56,7 +56,7 @@ export function detailsOf(text, id) {
 // title (@solana/web3.js's GHSA-jcxm-7wvp-g6p5 has only CWE-200).
 export const isMalware = ({ id, aliases, cwe, title }) => [id, ...aliases].some((each) => each.startsWith('MAL-')) || cwe.includes('CWE-506') || /\bmalware\b/iu.test(title ?? '')
 
-export const SEVERITIES = ['critical', 'high', 'moderate', 'low', 'info']
+const SEVERITIES = ['critical', 'high', 'moderate', 'low', 'info']
 // CVSS 4.0's `U` is a word: `U:Amber`.
 export const isCvssVector = matches(/^CVSS:[34]\.\d(?:\/[A-Z]{1,4}:(?:[A-Z]{1,2}|[A-Z][a-z]{2,4}))+$/u)
 const isCwe = matches(/^CWE-\d{1,6}$/u)

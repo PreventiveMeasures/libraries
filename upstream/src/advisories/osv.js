@@ -103,8 +103,8 @@ const isKept = (value) => value && typeof value === 'object' && typeof value.at 
 // From OSV's list of records, each record read again only once it is modified.
 async function osvNames(ecosystem, cache) {
   const kept = await readJSON('osv/names', ecosystem, cache)
-  const records = isKept(kept) ? kept.records : {}
-  const age = isKept(kept) ? Date.now() - kept.at : Number.NaN
+  const { at, records } = isKept(kept) ? kept : { at: Number.NaN, records: {} }
+  const age = Date.now() - at
   if (!(age >= 0 && age <= NAMES_TTL_MS)) {
     const list = (await request(buildUrl(OSV_EXPORTS, [ecosystem, 'modified_id.csv']), { as: 'text' })).split('\n').filter(Boolean).map((line) => LISTED.exec(line)?.groups)
     assert.ok(list.every((entry) => entry && isId(entry.id)), `advisories: malformed list of OSV's ${ecosystem} records`)
@@ -271,7 +271,7 @@ function withGhsaSeverity(row, group) {
 // OSV's batch query answers ids only, each record fetched after and told apart unless `githubAliases` is false.
 // Records of one advisory, naming each other as aliases, are one group: each version is reported under its
 // first, the rest its aliases.
-export async function osvRows({ osv }, asked, { details, cache, githubAliases = true }) {
+export async function osvRows({ osv }, asked, { details, cache, githubAliases }) {
   const list = [...asked].flatMap(([name, versions]) => versions.map((version) => ({ name, version })))
   const hits = new Map() // id -> name -> versions, in `list` order
   const found = await idsOf(list.map(({ name, version }) => ({ package: { name, ecosystem: osv }, version })), (j) => `${list[j].name}@${list[j].version}`)
