@@ -465,14 +465,22 @@ describe('configKeyOf', () => {
       const key = configKeyOf(createRequire(join(root, 'index.js'))('@babel/core'), { cwd: root, root }, modules)
       const [file, babelrc, ignored] = ['sub/a.js', 'sub/.babelrc', 'sub/.babelignore'].map((path) => join(root, path))
       const started = () => (key.start(), key(file))
+      // Each write of an mtime of its own, by which Babel keeps what it read of these files: two in one tick of
+      // the kernel's coarse clock have the same.
+      let seconds = 0
+      const write = (path, text) => {
+        writeFileSync(path, text)
+        seconds++
+        utimesSync(path, seconds, seconds)
+      }
       const none = started()
-      writeFileSync(babelrc, '{ "comments": false }')
+      write(babelrc, '{ "comments": false }')
       assert.equal(key(file), none)
       const made = started()
-      writeFileSync(babelrc, '{ "comments": false, "minified": true }')
+      write(babelrc, '{ "comments": false, "minified": true }')
       const edited = started()
       assert.equal(new Set([none, made, edited]).size, 3)
-      writeFileSync(ignored, 'a.js\n')
+      write(ignored, 'a.js\n')
       assert.equal(started(), null)
       unlinkSync(babelrc)
       unlinkSync(ignored)
