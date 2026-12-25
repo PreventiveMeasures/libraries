@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 
+import { memoizeHelpers, quietPaths, resolvedTransform } from './babel-shortcuts.js'
 import { switchesOf } from './babel-switches.js'
 import { esModuleOf } from './es-module.js'
 import { babelrcFinder } from './babelrc.js'
@@ -14,6 +15,8 @@ export function transformerOf({ corePath, options, profile, fingerprintOf = null
   const { ownPlugins = [], keepPlugins = false, inlineRequires = null, fingerprinter: _fingerprinter, oneBuild = false, switches = [], processEnv: _processEnv, ...given } = options
   const core = createRequire(corePath)(corePath)
   memoizeHelpers(core)
+  quietPaths(corePath)
+  const transformSync = resolvedTransform(corePath) ?? core.transformSync
   const cwd = given.cwd ?? process.cwd()
   const loadPlugin = (plugin) => core.loadOptionsSync({ babelrc: false, configFile: false, cwd: given.cwd, plugins: [plugin] }).plugins[0]
   // Metro's inline-requires, run after all of the config's plugins, its presets' included.
@@ -58,7 +61,7 @@ export function transformerOf({ corePath, options, profile, fingerprintOf = null
     plugins.forEach(gate)
     // The AST kept for lowered().
     const babelOptions = { ...config, plugins: listOf(plugins), ast: true }
-    const result = core.transformSync(source, profiler?.timing(babelOptions) ?? babelOptions)
+    const result = transformSync(source, profiler?.timing(babelOptions) ?? babelOptions)
     // No metadata where a plugin before IMPORTS stops the traversal.
     const { imports, namesCommonJs, module = null } = result.metadata.rnBundle ?? { imports: [], namesCommonJs: false }
     // An ES module built without CommonJS (--esm) that uses `module` or `exports` unbound is rebuilt with it.
@@ -89,23 +92,6 @@ export function transformerOf({ corePath, options, profile, fingerprintOf = null
   return { transform, fingerprint: null }
 }
 
-// Memoizes File#availableHelper(name, versionRange), which transform-runtime calls for each helper a
-// file uses, parsing both semver ranges anew each time (~1% of Babel's work).
-export function memoizeHelpers(core) {
-  const proto = core.File?.prototype
-  const available = proto?.availableHelper
-  if (typeof available !== 'function' || MEMOIZED.has(proto)) return
-  MEMOIZED.add(proto)
-  const known = new Map()
-  proto.availableHelper = function (name, versionRange) {
-    if (versionRange !== undefined && typeof versionRange !== 'string') return available.call(this, name, versionRange)
-    const key = `${name}\0${versionRange}`
-    if (!known.has(key)) known.set(key, available.call(this, name, versionRange))
-    return known.get(key)
-  }
-}
-const MEMOIZED = new WeakSet()
-
 // As Metro's importLocationsPlugin, for bundle.js to resolve as ESM imports; and whether an ES module uses
 // `module` or `exports` unbound, which esbuild won't bind.
 const IMPORTS = {
@@ -128,7 +114,9 @@ const IMPORTS = {
 }
 
 // Metro's inline-requires plugin, its Program exit run only where a top-level var is initialized by an
-// inlinable require (or a member of one): elsewhere it would crawl the program's scopes for no change.
+// inlinable require (or a member of one): elsewhere it would crawl the program's scopes for no change. Nor does it
+// then visit what is not such an initializer: it acts on no other call.
+const LEADS_TO_INITIALIZERS = new Set(['VariableDeclaration', 'VariableDeclarator', 'MemberExpression', 'CallExpression'])
 export function gatedInlining(plugin) {
   return (api, options) => {
     const instance = plugin(api, options)
@@ -150,7 +138,13 @@ export function gatedInlining(plugin) {
     const program = instance.visitor.Program
     const { exit } = program
     program.exit = function (path, state) {
-      return path.node.body.some((statement) => statement.type === 'VariableDeclaration' && statement.declarations.some(inlinable)) ? exit.call(this, path, state) : undefined
+      if (!path.node.body.some((statement) => statement.type === 'VariableDeclaration' && statement.declarations.some(inlinable))) return
+      const enter = (at) => {
+        if (!LEADS_TO_INITIALIZERS.has(at.node.type)) at.skip()
+      }
+      const traverse = (visitor, visited) => path.traverse({ ...visitor, enter }, visited)
+      // A proxy: a property set on the path, or an object made of it, would give it a shape of its own, slowing Babel.
+      exit.call(this, new Proxy(path, { get: (target, key) => (key === 'traverse' ? traverse : target[key]) }), state)
     }
     return instance
   }

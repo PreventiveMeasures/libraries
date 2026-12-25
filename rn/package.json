@@ -41,6 +41,9 @@
     "./src/babel-worker.js": {
       "default": "./src/babel-worker.js"
     },
+    "./src/babelrc.js": {
+      "default": "./src/babelrc.js"
+    },
     "./src/build-host.js": {
       "default": "./src/build-host.js"
     },
@@ -99,6 +102,7 @@
     "src/assets-dest.js",
     "src/assets.js",
     "src/babel-aliases.js",
+    "src/babel-shortcuts.js",
     "src/babel-switches.js",
     "src/babel-transformer.js",
     "src/babel-worker.js",
