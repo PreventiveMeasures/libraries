@@ -234,8 +234,9 @@ function checkBin(value, where) {
 }
 
 // Package::getTargetDir: each `.` and `..` segment dropped, and a leading
-// `/`, so that the directory is under the package's.
-const targetDirOf = (dir) => dir.replace(/(?:^|[\\/]+)\.\.?(?:[\\/]+|$)(?:\.\.?(?:[\\/]+|$))*/gu, '/').replace(/^\/+/u, '')
+// `/`, so that the directory is under the package's. Separators are read from
+// the first of a run, as from each would be quadratic.
+const targetDirOf = (dir) => dir.replace(/(?:^|(?<![\\/])[\\/]+)\.\.?(?:[\\/]+|$)(?:\.\.?(?:[\\/]+|$))*/gu, '/').replace(/^\/+/u, '')
 
 // target-dir as getTargetDir makes it, empty for the package's own, `.`, which
 // Composer 2.7 and later write. A `\` is a separator to it, as to Windows, where

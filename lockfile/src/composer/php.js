@@ -3,8 +3,9 @@
 
 import { compareCodePoints } from '../order.js'
 
-// trim(): of " \t\n\r\0\v", and not "\f".
-export const trim = (text) => text.replace(/^[ \t\n\r\0\v]+|[ \t\n\r\0\v]+$/gu, '')
+// trim(): of " \t\n\r\0\v", and not "\f"; a run of them tried from its start
+// alone, as from each in it would be quadratic.
+export const trim = (text) => text.replace(/^[ \t\n\r\0\v]+|(?<![ \t\n\r\0\v])[ \t\n\r\0\v]+$/gu, '')
 
 // strtolower(), which lowers ASCII alone.
 export const lower = (text) => text.replace(/[A-Z]+/gu, (letters) => letters.toLowerCase())

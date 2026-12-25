@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { LockfileError, parseComposerLock } from '../../composer.js'
+import { parseConstraints } from '../../composer-semver.js'
 
 const C = 'c'.repeat(40)
 const README = [
@@ -537,8 +538,9 @@ describe('the work, bound by the file', () => {
   const cpuMs = (start) => { const { user, system } = cpuUsage(start); return (user + system) / 1000 }
 
   // Of a run a regex may split in many ways: by a character more at first, for
-  // one that backtracks exponentially to fail there, and not hang at the last.
-  const LENGTHS = [...Array.from({ length: 25 }, (_, i) => 16 + i), 100_000]
+  // one that backtracks exponentially to fail there, and not hang at the last;
+  // then for one quadratic to fail in seconds, and not in a minute.
+  const LENGTHS = [...Array.from({ length: 25 }, (_, i) => 16 + i), 40_000, 100_000]
   const quickly = (char, run) => {
     for (const length of LENGTHS) {
       const start = cpuUsage()
@@ -575,6 +577,38 @@ describe('the work, bound by the file', () => {
       refuses(edit((doc) => (doc.platform.php = `^${bad}`)), `${quoted(`^${bad}`)} is not a version constraint Composer reads`, 'platform.php')
       refuses(encode(BASE), `${quoted(bad)} is not as Composer's schema has it`, 'composerJson.version', { composerJson: JSON.stringify({ version: bad }) })
       assert.equal(parseComposerLock(edit((doc) => (doc['packages-dev'][0].version = version))).packages['d/tool'].normalized, `1.0.0.0-beta${run}`)
+    })
+  })
+
+  it('a long run of spaces, in a constraint and in a suggestion', () => {
+    quickly(' ', (run) => {
+      const constraint = `>=8${run}<9${run}||${run}9`
+      const lock = parseComposerLock(edit((doc) => {
+        doc.platform.php = constraint
+        put(doc.packages[0], 'suggest', { 'x/y': `for${run}it` })
+      }))
+      assert.equal(lock.platform.php, constraint)
+      assert.deepEqual(parseConstraints(constraint), parseConstraints('>=8 <9 || 9'))
+    })
+  })
+
+  it('a long run of separators in a target-dir', () => {
+    quickly('/', (run) => {
+      const dir = `a${run}b`
+      refuses(edit((doc) => put(doc.packages[0], 'target-dir', dir)), `${quoted(dir)} is not a relative path in normal form`, 'packages[0]["target-dir"]')
+    })
+  })
+
+  it('many a `#`, in an alias of the root\'s, a branch alias, and a constraint of two lines', () => {
+    quickly('#', (run) => {
+      const refs = `*${',dev-a#'.repeat(run.length / 4)}`
+      const composerJson = (constraint) => ({ composerJson: JSON.stringify({ require: { php: constraint } }) })
+      assert.equal(parseComposerLock(encode(BASE), composerJson(refs)).fresh, false)
+      const alias = `${refs} as foo`
+      refuses(encode(BASE), `${quoted(alias)} is not an alias of one version as another, which Composer refuses`, 'composerJson.require.php', composerJson(alias))
+      const branch = parseComposerLock(edit((doc) => (doc.packages[1].extra['branch-alias']['dev-main'] = `${run}\nx-dev-dev`)))
+      assert.equal(branch.packages['b/lib'].aliases[0].version, `dev-${run}\nx-dev`)
+      assert.equal(parseConstraints(`${'.x-dev#'.repeat(run.length / 2)}\nx`), undefined)
     })
   })
 })
