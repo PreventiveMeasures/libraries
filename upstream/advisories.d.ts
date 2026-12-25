@@ -64,8 +64,8 @@ export interface AdvisoryOptions {
   cache?: CacheStore | false;
   /**
    * Also return each advisory's full text, as `details`; and for npm, from OSV's record of each GHSA, which this reads
-   * anyway, its other ids (`aliases`, `related`), and, where the registry gives no `cvssVector`, the record's and its
-   * score
+   * anyway, its other ids (`aliases`, `related`), the time GitHub published it (`published`), and, where the registry
+   * gives no `cvssVector`, the record's and its score
    */
   details?: boolean;
   /**
@@ -112,6 +112,14 @@ export interface Advisory {
   title?: string;
   /** With `details`: its full text, in Markdown */
   details?: string;
+  /**
+   * When `ghsa` was published, as `Date#toISOString` writes it: the earliest time any source gives, the same on every
+   * row of it. The time its repository published it, where the package's repository's advisories are read; and the
+   * time GitHub published it, of OSV's record of it (GitHub's own) where one is read (for npm, with `osv` or
+   * `details`), but for a record that names a repository's advisory of it, as GitHub then published it once it
+   * reviewed it, weeks later at times. None where no source gives one.
+   */
+  published?: string;
   /**
    * `critical`, `high`, `moderate`, `low` or `info`: the worst its sources give, with the records of its advisory
    * whose versions it reports. An OSV record without GitHub's word gives its CVSS vector's rating, else the worst its

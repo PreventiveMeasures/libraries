@@ -7,7 +7,7 @@ import { chunks, pool } from '../pool.js'
 import { assertPypiName, assertPypiVersion, compareVersions as comparePypiVersions, normalName, readRange as readPypiRange } from '../pypi/version.js'
 import { compareVersions as compareGemVersions, readRange as readGemRange } from '../rubygems/version.js'
 import { isExactVersion } from '../semver.js'
-import { absorbInto, advisoryUrl, coveredBy, detailsOf, inRange, isCve, isId, isText, metrics, order, worst } from './common.js'
+import { absorbInto, advisoryUrl, coveredBy, detailsOf, githubPublished, inRange, isCve, isId, isText, metrics, order, worst } from './common.js'
 import { cvssScore, ratingOf } from './cvss.js'
 import { withStatedVector } from './dos-only.js'
 import { bySemver } from './github.js'
@@ -242,6 +242,7 @@ export function toAdvisory(ecosystem, name, versions, record, details) {
   const entries = entriesOf(record, ecosystem, name)
   const informational = entries[0]?.database_specific?.informational
   const categories = categoriesOf(record, entries)
+  const published = githubPublished(record)
   return withStatedVector({
     name,
     source: 'osv',
@@ -251,6 +252,7 @@ export function toAdvisory(ecosystem, name, versions, record, details) {
     aliases,
     ...(record.related && { related: record.related }),
     ...(record.summary && { title: record.summary }),
+    ...(published && { published }),
     ...(details && detailsOf(record.details, record.id)),
     ...scoresOf(record),
     ...rangeOf(ecosystem, entries, versions),
@@ -303,13 +305,15 @@ export async function osvRows({ osv }, asked, { details, cache, githubAliases = 
     const group = groups.get(record)
     const above = group.filter((other) => first(other, record) < 0)
     const aliases = [...new Set([...record.aliases, ...group.map((other) => other.id)])].filter((id) => id !== record.id)
+    const published = githubPublished(record)
     for (const [name, versions] of hits.get(record.id)) {
       const rest = [...versions].filter((version) => !above.some((other) => hits.get(other.id).get(name)?.has(version)))
       if (rest.length > 0) rows.push(withGhsaSeverity(toAdvisory(osv, name, rest, { ...record, aliases }, details), group))
-      else if (versions.size > 0) absorbed.push(withStatedVector({ id: record.id, name, versions: [...versions], ...scoresOf(record) }, record.details))
+      else if (versions.size > 0) absorbed.push(withStatedVector({ id: record.id, name, versions: [...versions], ...scoresOf(record), ...(published && { published }) }, record.details))
     }
   }
   // Records whose versions all went to records above them give those rows their severity, CWE ids and CVSS, or the
-  // vector their text states: only theirs report the same versions and name them, every row naming its group.
+  // vector their text states, and a GHSA's the time GitHub published it: only theirs report the same versions and
+  // name them, every row naming its group.
   return absorbInto(rows, absorbed).sort((a, b) => order(a.name, b.name) || order(a.id, b.id))
 }

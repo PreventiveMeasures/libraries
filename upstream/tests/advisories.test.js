@@ -498,6 +498,31 @@ describe('npm, with osv', () => {
     assert.deepEqual(calls.filter((url) => url.startsWith(VULN)).toSorted(), [`${VULN}GHSA-35jh-r3h4-6jhm`, `${VULN}GHSA-xvch-5gv4-984h`], 'each record read once')
   })
 
+  it("gives a registry row the time GitHub published its GHSA, of OSV's record it reads or another package's row does, unless a repository published it first", async () => {
+    const lodash = row({ id: 3, url: 'https://github.com/advisories/GHSA-35jh-r3h4-6jhm', title: 'Command Injection in lodash', vulnerable_versions: '<4.17.21' })
+    const qs = row({ id: 4, url: 'https://github.com/advisories/GHSA-hrpp-h998-j3pp', title: 'Prototype Pollution in qs', vulnerable_versions: '<6.10.3' })
+    // minimist-fork's of minimist's GHSA, which OSV does not answer for: its time is the GHSA's all the same.
+    const asked = ['minimist@1.2.5', 'minimist-fork@1.2.5', 'lodash@4.17.15', 'qs@6.10.0'].map((pair) => pair.split('@')).map(([name, version]) => ({ ecosystem: 'npm', name, versions: [version] }))
+    const stub = () => stubBoth({ minimist: [row()], 'minimist-fork': [row()], lodash: [lodash], qs: [qs] }, { 'minimist@1.2.5': ['GHSA-xvch-5gv4-984h'], 'qs@6.10.0': ['GHSA-hrpp-h998-j3pp'] }, {
+      'GHSA-xvch-5gv4-984h': { ...record('GHSA-xvch-5gv4-984h', 'minimist', 'Prototype Pollution in minimist'), published: '2022-03-18T00:01:09Z' },
+      'GHSA-35jh-r3h4-6jhm': { ...record('GHSA-35jh-r3h4-6jhm', 'lodash', 'Command Injection in lodash'), published: '2021-05-06T16:05:48Z' },
+      // Its repository's first, as its page there tells: GitHub's time is when it reviewed it.
+      'GHSA-hrpp-h998-j3pp': { ...record('GHSA-hrpp-h998-j3pp', 'qs', 'Prototype Pollution in qs'), published: '2022-12-06T00:00:00Z', references: [{ type: 'WEB', url: 'https://github.com/ljharb/qs/security/advisories/GHSA-hrpp-h998-j3pp' }] },
+    })
+    // `osv` reads the records of what OSV answers for, `details` of every GHSA.
+    for (const [options, lodashTime] of [[{ osv: true }, undefined], [{ details: true }, '2021-05-06T16:05:48.000Z'], [{}, undefined]]) {
+      stub()
+      const found = await advisories(asked, options)
+      const minimistTime = Object.keys(options).length > 0 ? '2022-03-18T00:01:09.000Z' : undefined
+      assert.deepEqual(found.map(({ name, source, id, published }) => [name, source, id, published]), [
+        ['lodash', 'registry', 'GHSA-35jh-r3h4-6jhm', lodashTime],
+        ['minimist', 'registry', 'GHSA-xvch-5gv4-984h', minimistTime],
+        ['minimist-fork', 'registry', 'GHSA-xvch-5gv4-984h', minimistTime],
+        ['qs', 'registry', 'GHSA-hrpp-h998-j3pp', undefined],
+      ], JSON.stringify(options))
+    }
+  })
+
   // The registry's row of an advisory scored in CVSS 4.0 alone, as axios's
   // GHSA-c29m-xwm3-cm6r: a score of 0 and no vector. OSV's record gives the
   // vector, which scores 8.2.
@@ -768,6 +793,37 @@ describe('npm, with a GitHub client', () => {
         ['registry', versions, true, []],
       ], String(versions))
     }
+  })
+
+  it("gives the time its repository published an advisory, to a registry row of its GHSA too, there of more versions or not, where earlier than GitHub's", async () => {
+    stubAll({
+      bulk: { 'mono-a': [row({ id: 7, url: 'https://github.com/advisories/GHSA-aaaa-aaaa-aaaa', vulnerable_versions: '<1.0.1' })] },
+      repos: { 'mono-a': 'acme/mono' },
+      github: {
+        [REPO_ADVISORIES]: [
+          repoAdvisory('GHSA-aaaa-aaaa-aaaa', [vuln('mono-a', '< 3.0.0')], { published_at: '2026-03-04T05:06:07Z' }),
+          repoAdvisory('GHSA-bbbb-bbbb-bbbb', [vuln('mono-a', '< 3.0.0')], { published_at: '2026-03-05T06:07:08.5Z' }),
+          // None where GitHub gives no time of its form.
+          repoAdvisory('GHSA-cccc-cccc-cccc', [vuln('mono-a', '< 3.0.0')], { published_at: 'March 6, 2026' }),
+          repoAdvisory('GHSA-dddd-dddd-dddd', [vuln('mono-a', '< 3.0.0')], { published_at: '2026-02-30T00:00:00Z' }),
+        ],
+        // GitHub's time, of a record that does not name the repository's advisory, is not the repository's.
+        'https://api.osv.dev/v1/vulns/GHSA-aaaa-aaaa-aaaa': { id: 'GHSA-aaaa-aaaa-aaaa', aliases: [], published: '2026-03-20T00:00:00Z' },
+      },
+    })
+    // 1.0.0 alone, the registry's row takes the repository's; with 2.0.5, beyond the registry's range, the two join.
+    for (const [versions, details] of [[['1.0.0'], false], [['1.0.0', '2.0.5'], false], [['1.0.0'], true], [['1.0.0', '2.0.5'], true]]) {
+      const found = await npm(versions.map((version) => ({ name: 'mono-a', version })), { github, repoAdvisories: true, details })
+      assert.deepEqual(found.map(({ source, id, published }) => [source, id, published]), [
+        ['registry', 'GHSA-aaaa-aaaa-aaaa', '2026-03-04T05:06:07.000Z'],
+        ['repository', 'GHSA-bbbb-bbbb-bbbb', '2026-03-05T06:07:08.500Z'],
+        ['repository', 'GHSA-cccc-cccc-cccc', undefined],
+        ['repository', 'GHSA-dddd-dddd-dddd', undefined],
+      ], `${versions} ${details}`)
+    }
+    // The registry's alone has none.
+    const [alone] = await npm([{ name: 'mono-a', version: '1.0.0' }], {})
+    assert.equal(Object.hasOwn(alone, 'published'), false)
   })
 
   it('rates an advisory its repository publishes beyond the registry\'s range as the worse of the two, its highest score with its own vector', async () => {

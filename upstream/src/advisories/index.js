@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 
 import { assertArgs, assertBoolean, assertOneOf, assertRepo, assertVersions, isIterable, optional, sameName } from '../args.js'
 import { assertCache } from '../cache.js'
-import { CVSS_TAKEN, isMalware, order, worst } from './common.js'
+import { CVSS_TAKEN, earliest, isMalware, order, worst } from './common.js'
 import { dosOnly } from './dos-only.js'
 import { GITHUB } from './actions.js'
 import { COCOAPODS, SOLDEER, assertClient, withRepositories } from './github.js'
@@ -60,6 +60,8 @@ function joinRows(rows, asked) {
     const from = joined[key] === undefined && rest.find((row) => row[key] !== undefined)
     if (from) joined[key] = from[key]
   }
+  const published = earliest(all.map((row) => row.published))
+  if (published !== undefined) joined.published = published
   const severity = worst(all.map((row) => row.severity))
   if (severity !== undefined) joined.severity = severity
   const scored = all.filter((row) => row.cvss !== undefined).toSorted((a, b) => b.cvss - a.cvss)[0] ?? all.find((row) => row.cvssVector !== undefined)
@@ -107,5 +109,13 @@ export async function advisories(packages, options = {}) {
     const rows = await withRepositories(await find(asked, context), asked, context, ECOSYSTEMS[ecosystem])
     return oneRowPerAdvisory(rows.filter((row) => row.versions.length > 0), asked).map((row) => answered(ecosystem, row))
   }))
-  return found.flat().toSorted((a, b) => order(a.ecosystem, b.ecosystem) || order(a.name, b.name))
+  return withEarliestTimes(found.flat()).toSorted((a, b) => order(a.ecosystem, b.ecosystem) || order(a.name, b.name))
+}
+
+// A GHSA was published once: each row of it takes the earliest time any gives, of a row kept apart, another package or
+// another ecosystem too.
+function withEarliestTimes(rows) {
+  const times = new Map()
+  for (const { ghsa, published } of rows) if (ghsa !== undefined && published !== undefined && !(times.get(ghsa) <= published)) times.set(ghsa, published)
+  return rows.map((row) => (times.has(row.ghsa) ? { ...row, published: times.get(row.ghsa) } : row))
 }

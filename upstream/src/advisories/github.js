@@ -6,7 +6,7 @@ import { isGone } from '../github/client.js'
 import { HttpError, recover } from '../http.js'
 import { pool } from '../pool.js'
 import { compareVersions, readRange } from '../rubygems/version.js'
-import { absorbInto, advisoryUrl, covered, coveredBy, detailsOf, isText, mayBeInRange, metrics, npmRange, order } from './common.js'
+import { absorbInto, advisoryUrl, covered, coveredBy, detailsOf, isText, isoTime, mayBeInRange, metrics, npmRange, order } from './common.js'
 import { withStatedVector } from './dos-only.js'
 import { boundGemRange, boundSemverRange } from './patched.js'
 import { podRepos, soldeerRepos } from './repos.js'
@@ -16,7 +16,7 @@ const DIR = 'github/advisories'
 // Not a month: a maintainer's advisory is wanted before GitHub reviews it.
 const LISTING_TTL_MS = 90 * 60 * 1000
 // Raised when a listing is kept differently.
-const VERSION = 3
+const VERSION = 4
 
 const isRepoAdvisory = (advisory) => advisory && typeof advisory === 'object' && isGhsa(advisory.ghsa_id)
   && advisory.state === 'published' && isText(advisory.summary)
@@ -37,9 +37,11 @@ function digest(repo, list) {
       const patched = vulnerability?.patched_versions
       return { range, ...(typeof patched === 'string' && { patched: patched.trim() }), ...(typeof ecosystem === 'string' && { ecosystem }), ...(typeof name === 'string' && { name }) }
     })
+    const published = isoTime(advisory.published_at)
     return [{
       ghsa: advisory.ghsa_id,
       title: advisory.summary,
+      ...(published && { published }),
       ...(advisory.description != null && advisory.description !== '' && { description: advisory.description }),
       ...metrics({ severity: advisory.severity, score: cvss?.score, vector: cvss?.vector_string, cwe: advisory.cwe_ids }),
       ranges,
@@ -49,6 +51,7 @@ function digest(repo, list) {
 
 const isDigest = (advisory) => advisory && typeof advisory === 'object' && isGhsa(advisory.ghsa) && isText(advisory.title)
   && (advisory.description === undefined || isText(advisory.description))
+  && (advisory.published === undefined || isoTime(advisory.published) === advisory.published)
   && Array.isArray(advisory.ranges) && advisory.ranges.every((entry) => typeof entry?.range === 'string' && (entry.patched === undefined || typeof entry.patched === 'string'))
 
 // A renamed or transferred repository redirects; getRepo follows it.
@@ -101,6 +104,7 @@ function fromRepository(repo, name, advisory, range, versions, details) {
     url: advisoryUrl(advisory.ghsa, repo),
     aliases: [],
     title: advisory.title,
+    ...(advisory.published && { published: advisory.published }),
     ...(details && detailsOf(advisory.description, advisory.ghsa)),
     ...metrics({ severity: advisory.severity, score: advisory.cvss, vector: advisory.cvssVector, cwe: advisory.cwe }),
     range,

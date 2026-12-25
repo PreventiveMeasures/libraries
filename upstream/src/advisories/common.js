@@ -46,6 +46,28 @@ export const npmRange = (range) => range.replaceAll(',', ' ')
 
 export const isText = (value) => typeof value === 'string' && value.isWellFormed()
 
+// A time GitHub writes, as toISOString writes it; undefined for anything else, a day past its month's end among them,
+// which Date takes for one of the next month.
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/u
+export function isoTime(time) {
+  if (typeof time !== 'string' || !ISO_TIME.test(time) || !Number.isFinite(Date.parse(time))) return undefined
+  const iso = new Date(time).toISOString()
+  return iso.slice(0, 19) === time.slice(0, 19) ? iso : undefined
+}
+
+// The earliest of times as toISOString writes them, which order as text; undefined for none.
+export const earliest = (times) => times.filter((time) => time !== undefined).toSorted()[0]
+
+// When GitHub published a GHSA, of OSV's record of it (GitHub's own), where no repository published it first: one
+// that names its repository's advisory of it entered GitHub's database once GitHub reviewed it, weeks later at times
+// (next.js's GHSA-7qx7-33qx-rqx2: Nov 3 in vercel/next.js, Nov 19 in the database). Undefined for any other record.
+export function githubPublished(record) {
+  if (!isGhsa(record.id)) return undefined
+  const page = new RegExp(`^https://github\\.com/[^/]+/[^/]+/security/advisories/${record.id}$`, 'iu')
+  const repository = Array.isArray(record.references) && record.references.some((reference) => typeof reference?.url === 'string' && page.test(reference.url))
+  return repository ? undefined : isoTime(record.published)
+}
+
 export function detailsOf(text, id) {
   if (text == null || text === '') return {}
   assert.ok(isText(text), `advisories: malformed details in ${id}`)
@@ -78,16 +100,18 @@ function cvssOf(pairs) {
 }
 
 // A row that took every version other rows of its advisory report takes the worst severity, every CWE id, a CVSS
-// score and vector as cvssOf does, and the vector a text of theirs states (`dosOnly`'s).
+// score and vector as cvssOf does, the vector a text of theirs states (`dosOnly`'s), and the earliest time its GHSA was
+// published.
 function absorb(row, others) {
   const severity = worst([row.severity, ...others.map((other) => other.severity)])
   const taken = [...(row[CVSS_TAKEN] ?? [cvssPair(row)]), ...others.map(cvssPair)]
   const { cvss, cvssVector } = cvssOf(taken)
   const statedVector = row.statedVector ?? others.find((other) => other.statedVector !== undefined)?.statedVector
+  const published = earliest([row.published, ...others.filter((other) => other.id === row.ghsa).map((other) => other.published)])
   const joined = { ...row, ...(severity && { severity }), cwe: [...new Set([row, ...others].flatMap((each) => each.cwe))], [CVSS_TAKEN]: taken }
   delete joined.cvss
   delete joined.cvssVector
-  return { ...joined, ...(cvss !== undefined && { cvss }), ...(cvssVector !== undefined && { cvssVector }), ...(statedVector !== undefined && { statedVector }) }
+  return { ...joined, ...(cvss !== undefined && { cvss }), ...(cvssVector !== undefined && { cvssVector }), ...(statedVector !== undefined && { statedVector }), ...(published !== undefined && { published }) }
 }
 
 // Each row with those of `absorbed` that report its id, GHSA or an alias for a version it reports.
