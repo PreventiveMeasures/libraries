@@ -105,6 +105,7 @@
     "src/babel-shortcuts.js",
     "src/babel-switches.js",
     "src/babel-transformer.js",
+    "src/babel-traverse.js",
     "src/babel-worker.js",
     "src/babelrc.js",
     "src/build-host.js",
