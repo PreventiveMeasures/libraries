@@ -65,7 +65,7 @@ function templateString(node) {
 }
 // What a tagged template's text, which its tag reads as written, or a statement, which as a string may be a
 // directive (`"use strict"`), is held as: no template there is read as a string.
-const holds = (node, key) => (node.type === 'TaggedTemplateExpression' && key === 'quasi') || (node.type === 'ExpressionStatement' && key === 'expression')
+const heldIn = (node) => (node.type === 'TaggedTemplateExpression' ? node.quasi : node.type === 'ExpressionStatement' ? node.expression : null)
 function literal(node, reads, held) {
   const raw = reads.booleans ? booleanRaw(node) : null
   if (raw !== null) return BOOLEAN_LITERALS.get(raw)
@@ -106,11 +106,11 @@ function sameTree(a, b, reads) {
     }
     if (x === y) continue
     if (typeof x !== 'object' || typeof y !== 'object' || x === null || y === null || Array.isArray(x) !== Array.isArray(y)) return false
-    let keys = [], pairs
+    let pairs
     if (Array.isArray(x)) pairs = [x, y].map((list) => list.filter((node) => node?.type !== 'EmptyStatement'))
     else if (x.type === 'LogicalExpression' && y.type === 'LogicalExpression' && x.operator === y.operator) pairs = [chain(x, x.operator), chain(y, y.operator)]
     else {
-      keys = fields(x)
+      const keys = fields(x)
       if (!sameList(keys, fields(y))) return false
       if (x.type === 'Literal' && x.regex && (x.regex.pattern !== y.regex?.pattern || sorted(x.regex.flags) !== sorted(y.regex.flags))) return false
       pairs = [keys.map((key) => x[key]), keys.map((key) => y[key])]
@@ -118,7 +118,7 @@ function sameTree(a, b, reads) {
     if (pairs[0].length !== pairs[1].length) return false
     // A value no node is alike as it is: compared here, not pushed.
     for (let i = 0; i < pairs[0].length; i++) {
-      if (pairs[0][i] !== null && typeof pairs[0][i] === 'object') work.push([pairs[0][i], pairs[1][i], reads.templates && (holds(x, keys[i]) || holds(y, keys[i]))])
+      if (pairs[0][i] !== null && typeof pairs[0][i] === 'object') work.push([pairs[0][i], pairs[1][i], reads.templates && (pairs[0][i] === heldIn(x) || pairs[1][i] === heldIn(y))])
       else if (pairs[0][i] !== pairs[1][i]) return false
     }
   }
@@ -165,8 +165,7 @@ function readings(program, reads, also = () => {}) {
   const found = [], held = new Set()
   visit(program, (node) => {
     also(node)
-    if (node.type === 'TaggedTemplateExpression') held.add(node.quasi)
-    else if (node.type === 'ExpressionStatement') held.add(node.expression)
+    held.add(heldIn(node))
     const raw = reads.booleans ? booleanRaw(node) : null
     const string = raw === null && reads.templates && !held.has(node) ? templateString(node) : null
     if (raw !== null) found.push([node, String(BOOLEANS.get(raw))])
