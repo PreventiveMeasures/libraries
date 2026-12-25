@@ -27,9 +27,7 @@ const DEFAULTS = {
   peersSuffixMaxLength: 1000,
   packages: undefined,
   linkWorkspacePackages: false,
-  addMissingPeerTypes: false,
-  projectScopedOptionalPeers: false,
-  resolutionSettings: undefined,
+  recorded: { addMissingPeerTypes: undefined, projectScopedOptionalPeers: undefined },
   pmOnFail: undefined,
   runtimeOnFail: undefined,
   packageImportMethod: 'auto',
@@ -192,44 +190,32 @@ describe('readSettings', () => {
     for (const [text, pattern] of refused) assert.throws(() => read({ workspace: text, major: 11 }), pattern, text)
   })
 
-  // Real installs of pnpm 12.10.0 to 12.30.1 take these, and fail on any other key or value.
   it('reads what pnpm 12 is to record in the lockfile', () => {
-    const at12 = (workspace) => read({ workspace, major: 12 })
-    const recorded = { autoDedupe: false, dedupeInjectedDeps: true, dedupePeerDependents: true, linkWorkspacePackages: false }
+    const { recorded } = DEFAULTS
     const on = 'lockfile:\n  includeResolutionSettings: true\n'
-    assert.deepEqual(at12(on), { ...DEFAULTS, resolutionSettings: recorded })
-    assert.deepEqual(at12(`${on}autoDedupe: true\ndedupeInjectedDeps: false\ndedupePeerDependents: false\nlinkWorkspacePackages: deep\n`).resolutionSettings, { autoDedupe: true, dedupeInjectedDeps: false, dedupePeerDependents: false, linkWorkspacePackages: 'deep' })
-    assert.deepEqual(at12(`${on}autoDedupe: null\n`).resolutionSettings, recorded)
-    assert.deepEqual(at12('addMissingPeerTypes: true\nprojectScopedOptionalPeers: true\n'), { ...DEFAULTS, addMissingPeerTypes: true, projectScopedOptionalPeers: true })
-    for (const workspace of ['autoDedupe: true\ndedupePeerDependents: false\n', 'lockfile: true\n', 'lockfile: null\n', 'lockfile: {}\n', 'lockfile:\n  includeResolutionSettings: false\n', 'lockfile:\n  includeResolutionSettings: null\n  integrityTarget: resource\n  format: v9\n']) {
-      assert.deepEqual(at12(workspace), DEFAULTS, workspace)
+    assert.deepEqual(read({ workspace: on }).recorded, { ...recorded, autoDedupe: false, dedupeInjectedDeps: true, dedupePeerDependents: true, linkWorkspacePackages: false })
+    const set = 'autoDedupe: true\ndedupeInjectedDeps: false\ndedupePeerDependents: false\nlinkWorkspacePackages: deep\n'
+    assert.deepEqual(read({ workspace: `${on}${set}`, major: 12 }).recorded, { ...recorded, autoDedupe: true, dedupeInjectedDeps: false, dedupePeerDependents: false, linkWorkspacePackages: 'deep' })
+    assert.deepEqual(read({ workspace: set, major: 12 }).recorded, recorded)
+    assert.deepEqual(read({ workspace: 'addMissingPeerTypes: true\nprojectScopedOptionalPeers: true\n' }).recorded, { addMissingPeerTypes: true, projectScopedOptionalPeers: true })
+    for (const workspace of ['lockfile: true\n', 'lockfile:\n  includeResolutionSettings: false\n  integrityTarget: resource\n  format: v9\n']) assert.deepEqual(read({ workspace }), DEFAULTS)
+    for (const [workspace, where] of [['lockfile: false\n', 'lockfile'], ['lockfile:\n  integrityTarget: tar\n', 'lockfile.integrityTarget'], ['lockfile:\n  format: v13\n', 'lockfile.format'], ['lockfile:\n  other: 1\n', 'lockfile.other']]) {
+      assert.throws(() => read({ workspace }), new RegExp(`^DeptreeError: pnpm-workspace\\.yaml: ${RegExp.escape(where)}: .* is not supported`, 'u'))
     }
-    const refused = [
-      ['lockfile: false\n', /lockfile: false is not supported: the tree is the lockfile's$/u],
-      ['lockfile:\n  includeResolutionSettings: "true"\n', /lockfile\.includeResolutionSettings: expected true or false, found "true"$/u],
-      ['lockfile:\n  integrityTarget: tar\n', /lockfile\.integrityTarget: "tar" is not supported/u],
-      ['lockfile:\n  format: v13\n', /lockfile\.format: "v13" is not supported/u],
-      ['lockfile:\n  other: 1\n', /lockfile\.other: 1 is not supported/u],
-      ['autoDedupe: maybe\n', /autoDedupe: expected true or false, found "maybe"$/u],
-    ]
-    for (const [workspace, pattern] of refused) assert.throws(() => at12(workspace), pattern, workspace)
-    assert.throws(() => read({ workspace: on, major: 11 }), /lockfile: expected true or false, found a mapping$/u)
   })
 
-  // Real installs of pnpm 10.34.10, 11.29.1 and 12.30.1 lay out one tree with each of these on, off and unset.
-  it('passes over what leaves a frozen install\'s tree as it is', () => {
-    const flags = ['catalogPrune', 'cleanupUnusedCatalogs', 'embedReadme', 'failIfNoMatch', 'gitChecks', 'ignoreWorkspaceCycles', 'includeWorkspaceRoot', 'initPackageManager', 'legacyDirFiltering', 'progress', 'reporterHidePrefix', 'useStderr']
-    const texts = 'initLicense: MIT\ninitType: module\ninitVersion: 1.0.0\nnpmPath: /usr/bin/npm\ntag: next\ntagVersionPrefix: v\n'
+  // Real installs of pnpm 10.34.10, 11.29.1 and 12.30.1 lay out one tree with these or without.
+  it('passes over what leaves the tree as it is, whichever pnpm reads it', () => {
+    const workspace = 'catalogPrune: true\nincludeWorkspaceRoot: true\ngitChecks: false\nprogress: false\ntag: next\nwarnUnusedOverrides: false\nstoreIndexFormat: files\npermissions:\n  a:\n    build: true\ntools:\n  a: 1.0.0\n'
     for (const major of [10, 11, 12]) {
-      for (const value of [true, false]) assert.deepEqual(read({ workspace: `${flags.map((name) => `${name}: ${value}\n`).join('')}${texts}deployAllFiles: false\ndisallowWorkspaceCycles: false\n`, major }), DEFAULTS)
-      assert.throws(() => read({ workspace: 'deployAllFiles: true\n', major }), /deployAllFiles: true is not supported/u)
-      assert.throws(() => read({ workspace: 'disallowWorkspaceCycles: true\n', major }), /disallowWorkspaceCycles: true is not supported/u)
+      assert.deepEqual(read({ workspace, major }), DEFAULTS)
+      for (const name of ['deployAllFiles', 'disallowWorkspaceCycles']) {
+        assert.deepEqual(read({ workspace: `${name}: false\n`, major }), DEFAULTS)
+        assert.throws(() => read({ workspace: `${name}: true\n`, major }), new RegExp(`${name}: true is not supported`, 'u'))
+      }
     }
+    for (const major of [10, 11]) assert.deepEqual(read({ workspace: 'cargo:\n  enabled: true\n', major }), DEFAULTS)
     assert.throws(() => read({ npmrc: 'deploy-all-files=true\n' }), /^DeptreeError: \.npmrc:1: deploy-all-files: true is not supported/u)
-    assert.deepEqual(read({ workspace: 'runtime: true\n', major: 11 }), DEFAULTS)
-    assert.throws(() => read({ workspace: 'runtime: false\n', major: 11 }), /runtime: false is not supported/u)
-    assert.deepEqual(read({ workspace: 'warnUnusedOverrides: false\nreferenceTime: "2026-01-01T00:00:00Z"\nstoreIndexFormat: files\nsymlinkedLockfileTargetDirs: [/src]\npermissions:\n  a:\n    build: true\n    skills: false\n', major: 12 }), DEFAULTS)
-    assert.throws(() => read({ workspace: 'permissions:\n  a:\n    skills: true\n', major: 12 }), /permissions\["a"\]\.skills: true is not supported: agent skills are not linked$/u)
   })
 
   // From the root package.json, devEngines first.

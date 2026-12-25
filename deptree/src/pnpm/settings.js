@@ -108,7 +108,6 @@ function fromWorkspace(workspace, major, pinned) {
 // which checkHost refuses, is virtualStoreDirMaxLength 60 by default.
 function derive(get) {
   const shamefullyHoist = get('shamefullyHoist')
-  const linkWorkspacePackages = get('linkWorkspacePackages') ?? false
   let publicHoistPattern = get('publicHoistPattern') ?? []
   if (shamefullyHoist === true) publicHoistPattern = ['*']
   else if (shamefullyHoist === false || (publicHoistPattern.length === 1 && publicHoistPattern[0] === '')) publicHoistPattern = undefined
@@ -131,16 +130,18 @@ function derive(get) {
     dedupePeers: get('dedupePeers') ?? false,
     peersSuffixMaxLength: get('peersSuffixMaxLength') ?? 1000,
     packages: get('packages'),
-    linkWorkspacePackages,
-    addMissingPeerTypes: get('addMissingPeerTypes') ?? false,
-    projectScopedOptionalPeers: get('projectScopedOptionalPeers') ?? false,
-    // Those the lockfile is to record, where it is to.
-    resolutionSettings: get('lockfile')?.includeResolutionSettings === true ? {
-      autoDedupe: get('autoDedupe') ?? false,
-      dedupeInjectedDeps: get('dedupeInjectedDeps') ?? true,
-      dedupePeerDependents: get('dedupePeerDependents') ?? true,
-      linkWorkspacePackages,
-    } : undefined,
+    linkWorkspacePackages: get('linkWorkspacePackages') ?? false,
+    // What pnpm 12 records in the lockfile: the first two where on, the rest where it is to.
+    recorded: {
+      addMissingPeerTypes: get('addMissingPeerTypes') || undefined,
+      projectScopedOptionalPeers: get('projectScopedOptionalPeers') || undefined,
+      ...(get('lockfile')?.includeResolutionSettings && {
+        autoDedupe: get('autoDedupe') ?? false,
+        dedupeInjectedDeps: get('dedupeInjectedDeps') ?? true,
+        dedupePeerDependents: get('dedupePeerDependents') ?? true,
+        linkWorkspacePackages: get('linkWorkspacePackages') ?? false,
+      }),
+    },
     pmOnFail: get('pmOnFail'),
     runtimeOnFail: get('runtimeOnFail'),
     packageImportMethod: get('packageImportMethod') ?? 'auto',
