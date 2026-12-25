@@ -2,7 +2,7 @@
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkName, checkRegistryTarball, checkRelative, checkRepo, checkVersion, isCommit, isHttpUrl, isSegment, isWithin, readIntegrities } from '../names.js'
-import { boolean, field, flag, mapping, record, refuse, text, textMap, texts } from '../shape.js'
+import { arrayOf, boolean, field, flag, mapping, record, refuse, text, textMap, texts } from '../shape.js'
 import { fromHostedUrl } from './hosted.js'
 import { GIT_PROTOCOL, isTarball } from './spec.js'
 
@@ -38,8 +38,11 @@ const readName = (value, where) => checkName(text(value, where), where)
 const names = (value, where) => texts(filled(value, where), where, checkName)
 const strings = (value, where) => texts(filled(value, where), where)
 
+// A sequence of what `item` reads, or else what `read` does.
+const listOr = (item, read) => (value, where) => (Array.isArray(value) ? arrayOf(item)(filled(value, where), where) : read(value, where))
+
 // Old manifests have a sequence of strings.
-const stringsOr = (read) => (value, where) => (Array.isArray(value) ? strings(value, where) : read(value, where))
+const stringsOr = (read) => listOr(text, read)
 
 // What else the package.json says of a peer, npm writes as it is and passes over.
 const peersMeta = filledMapping((item, where, name) => {
@@ -53,11 +56,11 @@ function funding(value, where) {
   record(filled(value, where), where)
   return { type: field(value, 'type', where, text), url: field(value, 'url', where, text) }
 }
-const readFunding = (value, where) => (Array.isArray(value) ? filled(value, where).map((item, index) => funding(item, `${where}[${index}]`)) : funding(value, where))
+const readFunding = listOr(funding, funding)
 
 // Old packages list licenses in a sequence, of names or of a type and a URL each, which npm writes as the package
 // has it (tv4 1.3.0); one of a type alone, it writes as that type.
-const readLicense = (value, where) => (Array.isArray(value) ? filled(value, where).map((item, index) => funding(item, `${where}[${index}]`)) : text(value, where))
+const readLicense = listOr(funding, text)
 
 // A bin as npm-normalize-package-bin leaves it, as npm writes one: its name a segment with no `:`, its target a
 // path within the package, on Windows too, which a `/` may end. bin-links reads any other otherwise than as

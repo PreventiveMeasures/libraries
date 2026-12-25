@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 import { COMPILED } from './project-resources.js'
 import { addDependency, addFile, addSystemFramework, configurationsOf, newFile, newGroup, newTarget, setAll, targetDefaults } from './project.js'
-import { BUILD_DIR, XCFRAMEWORKS_DIR } from './settings.js'
+import { BUILD_DIR, intermediate } from './settings.js'
 import * as support from './support.js'
 
 const extensionOf = (path) => /\.[^./]+$/u.exec(path)?.[0] ?? ''
@@ -13,7 +13,7 @@ const fileName = (path) => path.split('/').at(-1)
 // PodTarget#resource_paths, as AggregateTarget#resource_paths_by_config takes them. Of a static framework, a
 // compiled resource is where its build leaves it: CocoaPods asks how the pod is built, not whether it is.
 function resourcePaths(pod) {
-  if (pod.shouldBuild && pod.framework && !pod.static) return []
+  if (pod.builtDynamic) return []
   const paths = pod.accessors.flatMap((accessor) => [
     ...accessor.resources.map((path) => `\${PODS_ROOT}/${join(pod.sandboxPath, path)}`),
     ...Object.keys(accessor.resourceBundles).map((name) => `${BUILD_DIR}/${pod.label}/${name}.bundle`),
@@ -30,7 +30,7 @@ function resourcePaths(pod) {
 // PodTarget#framework_paths: of each spec, its vended dynamic libraries and frameworks, then the pod's own
 // framework where it is built as a dynamic one.
 function frameworkPaths(pod) {
-  const built = pod.shouldBuild && pod.framework && !pod.static ? [`\${BUILT_PRODUCTS_DIR}/${pod.label}/${pod.productName}`] : []
+  const built = pod.builtDynamic ? [`\${BUILT_PRODUCTS_DIR}/${pod.label}/${pod.productName}`] : []
   return [...new Set(pod.settings.vendored.artifacts.flatMap((paths) => [...paths.map((path) => `\${PODS_ROOT}/${join(pod.sandboxPath, path)}`), ...built]))]
 }
 const dynamicXcframeworks = (pod) => pod.settings.xcframeworks.filter((one) => one.framework && one.dynamic)
@@ -87,10 +87,10 @@ export function addAggregateTarget(project, aggregate, write) {
   const frameworks = [...new Set(aggregate.podTargets.flatMap(frameworkPaths))]
   const xcframeworks = aggregate.podTargets.flatMap(dynamicXcframeworks)
   if (frameworks.length + xcframeworks.length > 0 && !aggregate.requiresHostTarget) {
-    const embedded = xcframeworks.map((one) => `${XCFRAMEWORKS_DIR}/${one.targetName}/${one.name}.framework`)
+    const embedded = xcframeworks.map((one) => `${intermediate(one)}/${one.name}.framework`)
     addSupport(`${aggregate.label}-frameworks.sh`, support.frameworksScript(configurations, [...frameworks, ...embedded]))
     const outputs = [...new Set(frameworks.map((path) => `\${TARGET_BUILD_DIR}/\${FRAMEWORKS_FOLDER_PATH}/${fileName(path)}`)), ...xcframeworks.map((one) => `\${TARGET_BUILD_DIR}/\${FRAMEWORKS_FOLDER_PATH}/${one.name}.framework`)]
-    lists('frameworks', [...frameworks, ...xcframeworks.map((one) => `${XCFRAMEWORKS_DIR}/${one.targetName}/${one.name}.framework/${one.name}`)], outputs)
+    lists('frameworks', [...frameworks, ...xcframeworks.map((one) => `${intermediate(one)}/${one.name}.framework/${one.name}`)], outputs)
   }
   const resources = [...new Set(aggregate.podTargets.flatMap(resourcePaths))]
   if (resources.length > 0) {
@@ -109,11 +109,10 @@ export function addAggregateTarget(project, aggregate, write) {
 // bundles' and on the pods it depends on; an app's Pods target on every pod it takes.
 export function wireDependencies(project, pods, aggregates) {
   for (const pod of pods) {
-    // A dynamic framework carries its bundles as resources of its own.
-    const dynamic = pod.shouldBuild && pod.framework && !pod.static
     for (const bundle of pod.bundles) {
       addDependency(project, pod.native, bundle)
-      if (dynamic) addFile(pod.native, 'Resources', bundle.productReference)
+      // A dynamic framework carries its bundles as resources of its own.
+      if (pod.builtDynamic) addFile(pod.native, 'Resources', bundle.productReference)
     }
     for (const other of pod.dependencies) addDependency(project, pod.native, other.native)
   }

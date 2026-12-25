@@ -17,7 +17,7 @@ function projectOf(dir, config) {
   const text = read(join(path, 'project.pbxproj'))
   if (text === undefined) throw new PodError('has no project.pbxproj', names[0])
   // Its directory is its targets' SRCROOT, which need not be the Podfile's.
-  return { name: names[0], dir: dirname(path), ...readUserProject(text.toString('utf8'), names[0]) }
+  return { dir: dirname(path), ...readUserProject(text.toString('utf8'), names[0]) }
 }
 
 // `dir` is the directory of the Podfile.lock. A local pod is built where it is.

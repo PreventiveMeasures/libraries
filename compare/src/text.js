@@ -87,8 +87,9 @@ export function shortestChangeSet(a, b, options, lines = lineCount(a) + lineCoun
   return shortestWithin(a, b, options, lines, () => (ignoring(options) ? changes(changeSet(a, b, minding(options))) : Infinity))
 }
 // For lines shown: ignoring blanks or case, never more than minding them.
-export function shownChangeSet(a, b, options, lines = lineCount(a) + lineCount(b)) {
-  if (!ignoring(options)) return shortestChangeSet(a, b, options, lines)
+export function shownChangeSet(a, b, options) {
+  if (!ignoring(options)) return shortestChangeSet(a, b, options)
+  const lines = lineCount(a) + lineCount(b)
   const minded = shortestChangeSet(a, b, minding(options), lines)
   return noLonger(a, b, options, shortestWithin(a, b, options, lines, () => changes(minded)), minded)
 }

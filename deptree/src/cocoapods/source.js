@@ -28,7 +28,7 @@ const MAVEN_FACEBOOK = 'https://repo1.maven.org/maven2/com/facebook/'
 export class SourceRefusal extends DeptreeError {}
 
 // `prepares` where the caller runs the prepare_command
-export function sourceOf(podspec, where, prepares = false) {
+export function sourceOf(podspec, where, prepares) {
   if (given(podspec.attributes.prepare_command) && !prepares) throw new SourceRefusal('a prepare_command, a script CocoaPods runs in the download, is not supported', where)
   const source = podspec.attributes.source
   if (!isMapping(source)) throw new SourceRefusal('its podspec has no source to download it from', where)

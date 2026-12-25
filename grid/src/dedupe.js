@@ -156,13 +156,6 @@ export function groupDuplicates(entries, { threshold = 0.8, shingle = 5, hashes 
   const sets = exactPass(entries, shingle, unite)
   nearPass({ sets, threshold, hashes, bands, find, unite })
 
-  const groups = new Map()
-  for (const [i, entry] of entries.entries()) {
-    const root = find(i)
-    if (root === i) continue
-    const ids = groups.get(entries[root].id) ?? []
-    ids.push(entry.id)
-    groups.set(entries[root].id, ids)
-  }
-  return groups
+  const groups = Map.groupBy(entries.keys().filter((i) => find(i) !== i), (i) => find(i))
+  return new Map(groups.entries().map(([root, others]) => [entries[root].id, others.map((i) => entries[i].id)]))
 }

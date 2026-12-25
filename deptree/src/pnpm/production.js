@@ -75,13 +75,12 @@ function satisfactionEdges(lockfile, rule, fromRoot) {
   const entries = optionalPeerEdges(lockfile.packages, rule.bound)
   const edges = new Map()
   if (entries.length === 0) return edges
-  const importers = Object.values(lockfile.importers)
-  const direct = importers.map((importer) => new Set(directOf(importer)))
+  const direct = Object.values(lockfile.importers).map((importer) => new Set(directOf(importer)))
   const rootDev = fromRoot && lockfile.importers['.'] !== undefined ? new Set(edgesOf(lockfile.importers['.'].devDependencies)) : new Set()
   const next = (key) => (key in lockfile.packages ? prodEdgesOf(lockfile.packages[key]) : [])
   const groups = Map.groupBy(entries, ({ target }) => (rootDev.has(target) ? '' : direct.flatMap((keys, i) => (keys.has(target) ? [] : [i])).join(',')))
   for (const [listing, group] of groups) {
-    const seeds = listing === '' ? [] : listing.split(',').flatMap((i) => directOf(importers[Number(i)]))
+    const seeds = listing === '' ? [] : listing.split(',').flatMap((i) => [...direct[Number(i)]])
     const reached = reachable(seeds, next)
     for (const { parent, alias } of group) {
       if (reached.has(parent)) continue

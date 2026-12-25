@@ -119,7 +119,7 @@ const scriptPhases = (phases) => phases.filter(isObject).map((phase) => ({ ...ph
 // A spec's Consumer on `platform`: every attribute, a list or hash empty where none is given; both xcconfigs with
 // the legacy `xcconfig` under them; and the names it depends on.
 export function consumerOf(spec, platform) {
-  const values = { spec, name: spec.name }
+  const values = { spec }
   for (const [name, attribute] of Object.entries(ATTRIBUTES)) {
     const value = inherited(spec, name, attribute, platform)
     values[name] = value ?? attribute.default ?? (attribute.container === 'array' ? [] : attribute.container === 'hash' ? {} : undefined)

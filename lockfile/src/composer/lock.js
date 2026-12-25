@@ -1,7 +1,7 @@
 import { LockfileError, at, quote } from '../error.js'
 import { boolean, checkOptions, isMapping, kind, mapping, record, refuse, sequence, string } from '../shape.js'
 import { readJson } from './json.js'
-import { isPlatform, ordered, plain, readConstraint, readPackage, readVersion, sortedKeys } from './package.js'
+import { checkKeysSorted, isPlatform, ordered, plain, readConstraint, readPackage, readVersion } from './package.js'
 import { compareBytes, lower } from './php.js'
 import { STABILITIES, resolve } from './pool.js'
 import { readComposerJson } from './root.js'
@@ -70,7 +70,7 @@ const map = (value, where) => (Array.isArray(value) && value.length === 0 ? Obje
 function readStabilityFlags(value, sorted) {
   const where = 'stability-flags'
   const given = map(value, where)
-  if (sorted) sortedKeys(given, where, 'Composer 2.8 and later sort it in')
+  if (sorted) checkKeysSorted(given, where, 'Composer 2.8 and later sort it in')
   const names = Object.entries(STABILITIES)
   return mapping(given, where, (number, here, name) => {
     if (lower(name) !== name) throw new LockfileError(`${quote(name)}, which Composer writes in lowercase`, here)

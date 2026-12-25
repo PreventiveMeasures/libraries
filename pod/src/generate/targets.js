@@ -47,8 +47,10 @@ function podTarget(pod, platformName, options) {
   const usesSwift = (!shouldBuild && root.swiftVersions.length > 0) || accessors.some((accessor) => accessor.sourceFiles.some((path) => extname(path) === '.swift'))
   const definesModule = usesSwift || framework || options.modularHeaders || consumers.some((consumer) => consumer.pod_target_xcconfig.DEFINES_MODULE === 'YES')
   return {
-    name: pod.name, label: pod.name, where, root, specs, consumers, accessors, list, framework, shouldBuild, usesSwift, definesModule,
+    name: pod.name, label: pod.name, where, root, consumers, accessors, list, framework, shouldBuild, usesSwift, definesModule,
     static: isStatic,
+    // Built as a dynamic framework: a target that is no framework is static.
+    builtDynamic: shouldBuild && !isStatic,
     platform: platformOf(specs, platformName, framework),
     version: shortVersion(root.version),
     swiftVersion: root.swiftVersions.length === 0 ? options.swiftVersions[0] : maxVersion(root.swiftVersions),

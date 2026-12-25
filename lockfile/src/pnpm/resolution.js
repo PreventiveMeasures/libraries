@@ -2,7 +2,7 @@
 // `variations`, a `custom:` resolver's, is refused, since what it would fetch is not read here.
 
 import { LockfileError, at, quote } from '../error.js'
-import { checkIntegrity, checkRelative, checkRepo, checkWithin, isCommit, isHttpUrl } from '../names.js'
+import { checkIntegrity, checkRelative, checkRepo, checkWithin, checker, isCommit, isHttpUrl } from '../names.js'
 import { field, flag, kind, record, text } from '../shape.js'
 
 // pnpm writes a local file as `file:` and a path from the lockfile's directory. A URL relative to the registry
@@ -37,10 +37,11 @@ function readTarball(resolution, where) {
   }
 }
 
+const checkCommit = checker(isCommit, 'a full commit hash')
+
 function readGit(resolution, where) {
   record(resolution, where, ['type', 'repo', 'commit', 'path'])
-  const commit = text(resolution.commit, at(where, 'commit'))
-  if (!isCommit(commit)) throw new LockfileError(`${quote(commit)} is not a full commit hash`, at(where, 'commit'))
+  const commit = checkCommit(resolution.commit, at(where, 'commit'))
   const repo = checkRepo(resolution.repo, at(where, 'repo'))
   return { type: 'git', repo, commit, path: readPath(resolution, where) }
 }

@@ -189,7 +189,7 @@ function formOf(file) {
 const SMALL_FORM = 2048
 
 // The score a pair by text form needs: a tenth of the way from git's to 100%, or, small, git's stricter one.
-export const formMinimum = (minimum, size) => (size < SMALL_FORM ? stricter(minimum) : minimum + Math.trunc((MAX_SCORE - minimum) / 10))
+const formMinimum = (minimum, size) => (size < SMALL_FORM ? stricter(minimum) : minimum + Math.trunc((MAX_SCORE - minimum) / 10))
 
 // A file a build reformatted shares few of git's line spans: pairs left scored by text form, its spans cut at
 // punctuation as a form has no lines.

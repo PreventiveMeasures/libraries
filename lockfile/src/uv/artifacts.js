@@ -69,7 +69,7 @@ export function readWheels(value, where, pkg) {
     if (seen.has(name)) throw new LockfileError(`${quote(name)} is listed twice`, here)
     seen.add(name)
     if (parsed.name !== pkg.name) throw new LockfileError(`${quote(name)} is a wheel of ${quote(parsed.name)}, not of ${quote(pkg.name)}`, here)
-    if (pkg.versionKey !== undefined && pkg.versionKey !== versionKey(parsed.version) && pkg.versionKey !== versionKey({ ...parsed.version, local: undefined })) {
+    if (pkg.versionKey !== versionKey(parsed.version) && pkg.versionKey !== versionKey({ ...parsed.version, local: undefined })) {
       throw new LockfileError(`${quote(name)} is a wheel of another version than ${quote(pkg.version)}`, here)
     }
     if (source.type === 'url' && file.url !== source.url) throw new LockfileError(`${quote(file.url)} is not the URL the source names`, at(here, 'url'))

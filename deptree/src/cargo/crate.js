@@ -4,9 +4,9 @@
 import { crc32 } from '@exodus/bytes/crc.js'
 import { utf8fromString, utf8toString } from '@exodus/bytes/utf8.js'
 import { CompressionError, decompress } from '@preventive/archive/compression.js'
-import { ArchiveError, unpack } from '@preventive/archive/tar.js'
+import { unpack } from '@preventive/archive/tar.js'
 import { compareNames } from '@preventive/vfs/path.js'
-import { DeptreeError, quote } from '../error.js'
+import { DeptreeError, quote, readable } from '../error.js'
 import { bytesSha256Hex } from '../hash.js'
 import { own } from '../manifest.js'
 
@@ -42,15 +42,6 @@ async function gunzip(bytes, where) {
   const trailer = new DataView(bytes.buffer, bytes.byteOffset + bytes.length - 8, 8)
   if (trailer.getUint32(0, true) !== crc32(tar) || trailer.getUint32(4, true) !== tar.length >>> 0) throw new DeptreeError('the .crate\'s gzip trailer does not match its data', where)
   return tar
-}
-
-function entriesOf(tar, where) {
-  try {
-    return unpack(tar)
-  } catch (error) {
-    if (error instanceof ArchiveError) throw new DeptreeError(`the .crate cannot be read: ${error.message}`, where, { cause: error })
-    throw error
-  }
 }
 
 // vendor_this passes over a `.git` anywhere on the way, a .gitattributes or .gitignore, and .cargo-ok at
@@ -148,7 +139,8 @@ function vcsCommitOf(file) {
 // getCrate has held the .crate to its checksum; it is held to it again where it is unpacked.
 export async function vendorCrate(bytes, { name, version, checksum }, comment, where) {
   if (await bytesSha256Hex(bytes) !== checksum) throw new DeptreeError(`its .crate's sha256 is not ${checksum}`, where)
-  const { root, dirs, files } = vendorEntries(entriesOf(await gunzip(bytes, where), where), `${name}-${version}`, where)
+  const tar = await gunzip(bytes, where)
+  const { root, dirs, files } = vendorEntries(await readable('the .crate', where, () => unpack(tar)), `${name}-${version}`, where)
   const commit = vcsCommitOf(files.get('.cargo_vcs_info.json'))
   const text = await checksumFile(files, checksum, comment)
   files.set('.cargo-checksum.json', { data: utf8fromString(text), mode: 0o644 })

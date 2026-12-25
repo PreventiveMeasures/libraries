@@ -2,6 +2,7 @@
 // and platform, then lock_files!, which takes the owner's write off each source file; as CocoaPods 1.13 to
 // 1.17 have them, in Ruby 2.6 to 3.4
 
+import { compareNames } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { anyMatcher, expandBraces } from './fnmatch.js'
 
@@ -18,13 +19,9 @@ const MAX_MATCHES = 200_000_000
 
 // Ruby's String#downcase: Unicode's mapping without the final sigma, which Ruby does not take into account
 const downcase = (text) => text.replaceAll('\u03A3', '\u03C3').toLowerCase()
-const encoder = new TextEncoder()
-function compareBytes(a, b) {
-  for (let i = 0; i < a.length && i < b.length; i++) if (a[i] !== b[i]) return a[i] - b[i]
-  return a.length - b.length
-}
-// Ruby's sort_by(&:upcase), which compares bytes.
-const byUpcase = (paths) => paths.map((path) => [path, encoder.encode(path.toUpperCase())]).sort(([, a], [, b]) => compareBytes(a, b)).map(([path]) => path)
+// Ruby's sort_by(&:upcase), which compares bytes: in UTF-8 those order as the code points do, a lone surrogate
+// written as U+FFFD
+const byUpcase = (paths) => paths.map((path) => [path, path.toUpperCase().toWellFormed()]).sort(([, a], [, b]) => compareNames(a, b)).map(([path]) => path)
 
 // Sandbox::PathList: `**/*` with FNM_DOTMATCH, entering no link, a directory where File.directory? says so
 // (but where its path ends in `.`) and a file elsewhere, each list by sort_by(&:upcase)

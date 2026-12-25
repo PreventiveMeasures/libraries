@@ -2,8 +2,7 @@ import { LockfileError, at, attempt, quote } from '../error.js'
 import { readLists } from '../graph.js'
 import { checkName, checkRegistryTarball, checkVersion, isVersion, joinRelative } from '../names.js'
 import { entries, field, flag, mapping, orEmpty, record, text, textMap, texts } from '../shape.js'
-import { fromHex } from '@exodus/bytes/hex.js'
-import { fromBase32Bare, isHash, packageKeyOf, refToKey, splitPackageKey, splitSnapshotKey } from './key.js'
+import { isBareHash, packageKeyOf, refToKey, splitPackageKey, splitSnapshotKey } from './key.js'
 import { readRelative, readResolution } from './resolution.js'
 
 const INFO = ['resolution', 'version', 'name', 'engines', 'cpu', 'os', 'libc', 'deprecated', 'hasBin', 'bundledDependencies', 'peerDependencies', 'peerDependenciesMeta']
@@ -108,7 +107,7 @@ function readSnapshot(entry, where, snapshots) {
 
 // pnpm's createPeerDepGraphHash past peersSuffixMaxLength: an md5 in base32
 // from pnpm 9, a sha256 in hex cut to 16 bytes from pnpm 10.
-const isPeersHash = (group) => isHash(group, 16, fromBase32Bare) || isHash(group, 16, fromHex)
+const isPeersHash = isBareHash
 
 function nameOf(group) {
   const sep = group.indexOf('@', 1)

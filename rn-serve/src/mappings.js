@@ -17,13 +17,13 @@ function readSegment(mappings, from, fields) {
     const code = mappings.codePointAt(at)
     if (code === COMMA || code === SEMICOLON) break
     let value = 0
-    let shift = 0
+    let unit = 1
     let digit
     do {
       digit = DIGITS[mappings.codePointAt(at)] ?? -1
       if (digit === -1) throw new SyntaxError(`mappings: bad VLQ at ${at}`)
-      value += (digit & 31) * 2 ** shift
-      shift += 5
+      value += (digit & 31) * unit
+      unit *= 32
       at++
     } while (digit & 32)
     if (count < fields.length) fields[count] = value % 2 === 1 ? -(value - 1) / 2 : value / 2

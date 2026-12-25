@@ -84,7 +84,7 @@ function assetFilesOf(path, platform, host) {
 }
 
 // The path itself where it has no real path, for its load to fail on.
-function realOf(host, path) {
+export function realOf(host, path) {
   try {
     return host.realpath(path)
   } catch {

@@ -118,10 +118,11 @@ export function matched(globs, path, isDir) {
   return found === undefined ? undefined : found.whitelist ? 'whitelist' : 'ignore'
 }
 
-export function matchedOrParents(globs, path, isDir) {
+// `path` is a file's.
+export function matchedOrParents(globs, path) {
   const parts = path.split('/')
   for (let i = parts.length; i >= 0; i--) {
-    const found = matched(globs, parts.slice(0, i).join('/'), i === parts.length ? isDir : true)
+    const found = matched(globs, parts.slice(0, i).join('/'), i < parts.length)
     if (found !== undefined) return found
   }
   return undefined

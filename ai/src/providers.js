@@ -3,7 +3,7 @@ import { env } from '#env'
 import { assert } from '#assert'
 import { fetchJSON } from './fetch-json.js'
 import { ollamaOrigin, resolveOllamaTag } from './ollama.js'
-import { addUsage, calculateCost, canThink, compactThresholdFor, effortsFor, emptyUsage, needsExplicitNoThink, ollamaModels, ollamaTagFor, reasoningModeFor, resolveModel, wireModelFor } from './models.js'
+import { calculateCost, canThink, compactThresholdFor, effortsFor, needsExplicitNoThink, ollamaModels, ollamaTagFor, reasoningModeFor, resolveModel, sumUsage, wireModelFor } from './models.js'
 import { anthropicAuthHeader, anthropicShape, chatCompletionsBase, parseArgs, stripNamespace, toAnthropicModel, truncationError } from './wire-formats.js'
 
 export { isMaxTokensTruncation } from './wire-formats.js'
@@ -98,7 +98,7 @@ function openaiResponsesShape(modelId) {
 
     checkResponse(json) {
       if (json.error) return `API error: ${json.error.message ?? 'unknown'}`
-      if (json.status === 'failed') return `API error: ${json.error?.message ?? 'failed'}`
+      if (json.status === 'failed') return 'API error: failed'
       if (json.status === 'incomplete' && json.incomplete_details?.reason === 'max_output_tokens') {
         return truncationError('max_output_tokens')
       }
@@ -389,11 +389,7 @@ export const buildInitialUserMessage = delegate('buildInitialUserMessage')
 
 // The tokens a response was billed for, every step summed.
 export function normalizeOneUsage(data) {
-  const steps = usageSteps(data)
-  if (steps.length <= 1) return steps[0] ?? null
-  const total = emptyUsage()
-  for (const step of steps) addUsage(total, step)
-  return total
+  return sumUsage(usageSteps(data))
 }
 
 // Each sampling step a response was billed for, the reply's last: one, unless Anthropic compacted

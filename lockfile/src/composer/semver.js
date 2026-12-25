@@ -17,7 +17,7 @@ export const DEFAULT_BRANCH_ALIAS = '9999999-dev'
 // Caseless as PCRE is without /u, of ASCII alone: `iu` takes the long s for s
 // and the Kelvin sign for k, as `i` alone does not. A literal below of `iu` has
 // no s, k or class of letters, which alone those two fold into.
-const regex = (source, flags = '') => new RegExp(source, flags || 'u')
+const regex = (source, flags = 'u') => new RegExp(source, flags)
 
 const AS = regex(`^(${WORD}+) +as +(${WORD}+)$`)
 const FLAG = regex(`@(?:${STABILITIES})$`, 'i')

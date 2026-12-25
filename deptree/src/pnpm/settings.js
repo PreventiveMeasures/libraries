@@ -40,7 +40,7 @@ function checkNpmrcRegistries(text) {
 // be set, as @preventive/upstream reads it too: pnpm reads the file then.
 const isNpmToken = (key, value) => key === '//registry.npmjs.org/:_authToken' && value === '${NPM_TOKEN}'
 
-function fromNpmrc(text, major) {
+function fromNpmrc(text) {
   const settings = new Map()
   let environment = false
   for (const { key, value, list, line } of parseNpmrc(text)) {
@@ -50,7 +50,7 @@ function fromNpmrc(text, major) {
       continue
     }
     const name = KEBAB.test(key) ? camelCase(key) : undefined
-    const read = name === undefined ? undefined : npmrcReader(name, major)
+    const read = name === undefined ? undefined : npmrcReader(name)
     if (read === undefined) {
       if (!isNpmToken(key, value)) environment ||= fromEnvironment(key) || fromEnvironment(value)
       continue
@@ -66,14 +66,14 @@ function fromNpmrc(text, major) {
 }
 
 // pnpm 10 takes Yarn's `resolutions` as overrides, under `pnpm.overrides`.
-function fromManifest(manifest, major) {
+function fromManifest(manifest) {
   const pnpm = manifest.pnpm === undefined ? {} : readers.mapping(manifest.pnpm, 'package.json: pnpm')
   const settings = new Map()
   for (const name of MANIFEST_KEYS) {
     if (!Object.hasOwn(pnpm, name) || name === 'overrides') continue
     const where = `package.json: pnpm.${name}`
     noEnvironment(pnpm[name], where)
-    const read = readerOf(name, where, major)
+    const read = readerOf(name, where, 10)
     if (read !== undefined) settings.set(name, { value: pnpm[name], where, read })
   }
   const { resolutions } = manifest
@@ -170,8 +170,8 @@ export function readSettings({ workspace, npmrc, manifest, major = 10, pinned = 
     settings.runtimeNodeVersion = runtimeNode(manifest, settings.runtimeOnFail)
     return settings
   }
-  const rc = npmrc === undefined ? { settings: new Map(), environment: false } : fromNpmrc(npmrc, major)
-  const rest = [fromYaml(), fromManifest(manifest, major)]
+  const rc = npmrc === undefined ? { settings: new Map(), environment: false } : fromNpmrc(npmrc)
+  const rest = [fromYaml(), fromManifest(manifest)]
   const settings = settle([rc.settings, ...rest], manifest)
   if (rc.environment && JSON.stringify(settings) !== JSON.stringify(settle(rest, manifest))) {
     throw new DeptreeError('a line takes a value from the environment, which pnpm drops the whole file for where it is unset, and the file sets what would change the tree', '.npmrc')

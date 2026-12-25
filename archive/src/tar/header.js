@@ -39,8 +39,17 @@ const OLD_SPARSE_END = 495
 const USTAR_MAGIC = 'ustar\u000000' // ustar and pax
 const GNU_MAGIC = 'ustar  \0'
 
-const latin1 = (text) => Uint8Array.from(text, (c) => c.codePointAt(0))
-const ascii = (raw) => String.fromCodePoint(...raw)
+// By index, as each header has a dozen fields: Uint8Array.from and a spread go through an iterator
+function latin1(text) {
+  const raw = new Uint8Array(text.length)
+  for (let i = 0; i < raw.length; i++) raw[i] = text.codePointAt(i)
+  return raw
+}
+function ascii(raw) {
+  let text = ''
+  for (let i = 0; i < raw.length; i++) text += String.fromCodePoint(raw[i])
+  return text
+}
 const put = (block, offset, size, bytes) => block.subarray(offset, offset + size).set(bytes) // throws rather than overflow
 const field = (block, offset, size) => untilNul(block.subarray(offset, offset + size))
 
@@ -92,7 +101,10 @@ function checksum(block) {
   return sum
 }
 
-export const isZeroBlock = (block) => block.every((byte) => byte === 0)
+export function isZeroBlock(block) {
+  for (let i = 0; i < block.length; i++) if (block[i] !== 0) return false
+  return true
+}
 
 // Strings are bytes already cut to size, numbers already fit; device numbers are null but for a device
 export function encodeHeader(f) {

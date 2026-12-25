@@ -11,7 +11,8 @@ const PLURAL = new Set([
 ])
 
 export const BUILD_DIR = '${PODS_CONFIGURATION_BUILD_DIR}'
-export const XCFRAMEWORKS_DIR = '${PODS_XCFRAMEWORKS_BUILD_DIR}'
+// Where the build copies the slice it takes of an .xcframework.
+export const intermediate = (xcframework) => `\${PODS_XCFRAMEWORKS_BUILD_DIR}/${xcframework.targetName}`
 
 // What every target's .xcconfig sets.
 export const COMMON = {

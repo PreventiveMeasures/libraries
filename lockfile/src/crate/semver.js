@@ -112,7 +112,7 @@ const MATCH = new Map([
 function versionOf(value) {
   const { major, minor, patch, pre, build } = value ?? {}
   const valid = isU64(major) && isU64(minor) && isU64(patch) && typeof pre === 'string' && PRERELEASE.test(pre) && typeof build === 'string' && METADATA.test(build)
-  return valid ? { major, minor, patch, pre, build } : undefined
+  return valid ? { major, minor, patch, pre } : undefined
 }
 
 function comparatorOf(value) {

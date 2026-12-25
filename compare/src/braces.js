@@ -24,7 +24,7 @@ export function conciseArrow(text, node) {
 const SIMPLE = new Set(['ExpressionStatement', 'ReturnStatement', 'ThrowStatement', 'BreakStatement', 'ContinueStatement'])
 
 // The one such statement an `if` holds in braces, else null.
-export const braced = (node) => (node.type === 'IfStatement' && node.alternate === null && node.consequent.type === 'BlockStatement'
+const braced = (node) => (node.type === 'IfStatement' && node.alternate === null && node.consequent.type === 'BlockStatement'
   && node.consequent.body.length === 1 && SIMPLE.has(node.consequent.body[0].type) ? node.consequent.body[0] : null)
 
 // Either as it reads without its braces, for the check's tree.

@@ -187,7 +187,7 @@ function recordOf(run, key, built, deps, indices) {
   const at = JSON.stringify(indices)
   const kept = RECORDS.get(built)
   if (kept !== undefined && kept.at === at && kept.record.id === id && kept.record.deps.length === deps.length && kept.record.deps.every((each, i) => each === deps[i])) return kept.record
-  const record = { id, key, name: nameOf(run.projectRoot, key), deps, factory: factoryOf(built.code, indices), lines: built.lines, piece: built.piece }
+  const record = { id, name: nameOf(run.projectRoot, key), deps, factory: factoryOf(built.code, indices), lines: built.lines, piece: built.piece }
   RECORDS.set(built, { at, record })
   return record
 }

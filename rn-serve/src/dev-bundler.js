@@ -7,7 +7,7 @@ import { nodeEnvOf } from '@preventive/rn/src/cli.js'
 import { defaults, diskHost } from '@preventive/rn/src/defaults.js'
 import { prelude } from '@preventive/rn/src/serializer.js'
 import { createBundler } from './bundler.js'
-import { memo } from './fingerprint.js'
+import { attempt, memo } from './fingerprint.js'
 import { moduleName } from './hot.js'
 import { indexMappings } from './mappings.js'
 import { createModuleBundler, moduleBundled, withBundled } from './modules.js'
@@ -117,8 +117,8 @@ export function createDevBundler({ projectRoot, esbuild, targetOptions, host = d
     // Of its last good build too, as its app runs that while a rebuild fails.
     asset: (httpServerLocation, name, type) => builds.values().flatMap(({ last, good }) => [...(last?.ok ? last.assets : []), ...(good?.assets ?? [])]).find((data) => data.httpServerLocation === httpServerLocation && data.name === name && data.type === type) ?? null,
     // Null of one removed since, as of one no build read.
-    sourceFile: (path) => (hasFile(path) ? readOrNull(host, path) : null),
-    readSource: (path) => (hasFile(path) ? readOrNull(host, path, utf8) : null),
+    sourceFile: (path) => (hasFile(path) ? attempt(() => host.readFile(path)) : null),
+    readSource: (path) => (hasFile(path) ? attempt(() => utf8(host.readFile(path))) : null),
     dispose: () => evict(0),
   }
 }
@@ -129,14 +129,6 @@ function unwatched(caches, watched) {
   for (const { files: kept, assets } of caches.values()) {
     for (const path of kept.keys()) if (!watched(path)) kept.delete(path)
     for (const [path, { data }] of assets) if (!data.files.every(watched)) assets.delete(path)
-  }
-}
-
-function readOrNull(host, path, decode = (bytes) => bytes) {
-  try {
-    return decode(host.readFile(path))
-  } catch {
-    return null
   }
 }
 

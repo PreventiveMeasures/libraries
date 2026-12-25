@@ -100,7 +100,7 @@ export async function fetchTarball(name, version, given, where, { metadata, cach
   if (!await matchesIntegrity(bytes, integrity)) throw new DeptreeError(`the tarball is not ${integrity}`, where)
   if (bytes[0] !== 0x1f || bytes[1] !== 0x8b || bytes[2] !== 0x08) throw new DeptreeError('the tarball is not gzipped', where)
   const tar = await decompress(bytes, 'gzip', { limit: MAX_BYTES })
-  return { bytes, tar, entries: unpack(tar, { emptySegments: true }), inflated: tar.length, integrity, about: said }
+  return { bytes, entries: unpack(tar, { emptySegments: true }), inflated: tar.length, integrity, about: said }
 }
 
 // unpackedSize is the bytes of the files as the registry counted them, or undefined

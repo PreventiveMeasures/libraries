@@ -277,9 +277,9 @@ function lookup(name, major) {
   return { read: major >= 12 && READ[name].kind === 'texts' ? { ...READ[name], kind: 'list' } : READ[name] }
 }
 
-// An .npmrc setting pnpm passes over is undefined.
-export function npmrcReader(name, major) {
-  const read = lookup(name, major)?.read
+// An .npmrc setting pnpm 10, which alone reads them, passes over is undefined.
+export function npmrcReader(name) {
+  const read = lookup(name, 10)?.read
   return read?.rc === false ? undefined : read
 }
 
