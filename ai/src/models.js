@@ -317,6 +317,14 @@ export function addUsage(total, usage) {
   for (const field of USAGE_FIELDS) total[field] += usage[field]
 }
 
+// A response's steps as one usage: null for none, and one alone as it stands.
+export function sumUsage(steps) {
+  if (steps.length <= 1) return steps[0] ?? null
+  const total = emptyUsage()
+  for (const step of steps) addUsage(total, step)
+  return total
+}
+
 // Anthropic's cache multipliers on base input: read 0.10x, 5m write 1.25x, 1h write 2.00x. A row's
 // flat `cacheReadPrice` / `cacheWritePrice` (per Mtok) replaces the read / 5m rate.
 export function calculateCost(model, usage) {

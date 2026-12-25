@@ -1,6 +1,6 @@
 import { assert } from '#assert'
 import { invalidateCacheEntry, setPartial, takePartial } from './cache.js'
-import { addUsage, emptyUsage } from './models.js'
+import { addUsage, emptyUsage, sumUsage } from './models.js'
 import { claimPrefix, prefixKey } from './prefix-gate.js'
 import { flattenUserContent } from './prompt-cache.js'
 import {
@@ -26,11 +26,7 @@ export function normalizeUsage(data, model) {
 // A response's steps priced one by one and summed: a compaction ahead of the reply is a request of
 // its own, with its own prompt (see usageSteps).
 function priceResponse(response, model) {
-  const steps = usageSteps(response).map((step) => price(step, model))
-  if (steps.length <= 1) return steps[0] ?? null
-  const total = emptyUsage()
-  for (const step of steps) addUsage(total, step)
-  return total
+  return sumUsage(usageSteps(response).map((step) => price(step, model)))
 }
 
 // Unpriced stays at zero, so a sum of them still falls through to the caller's own lookup.

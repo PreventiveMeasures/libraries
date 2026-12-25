@@ -9,7 +9,7 @@ export const isAnthropicRoute = (model) => model.startsWith('anthropic/')
 // The routes whose provider reads Anthropic's `cache_control`, each sent the marker its own
 // provider documents rather than one OpenRouter would translate, as any gateway may stand in. A
 // model-gated marker, like gpt-5.6's, is a registry row.
-export const readsExplicitBreakpoint = (model) => isAnthropicRoute(model) || model.startsWith('qwen/')
+const readsExplicitBreakpoint = (model) => isAnthropicRoute(model) || model.startsWith('qwen/')
 
 // 1h, worth its 2.0x write premium on the system prompt, the one thing stable for a whole run.
 export const ANTHROPIC_SYSTEM_CACHE = { type: 'ephemeral', ttl: '1h' }
