@@ -27,6 +27,7 @@ const DEFAULTS = {
   peersSuffixMaxLength: 1000,
   packages: undefined,
   linkWorkspacePackages: false,
+  recorded: { addMissingPeerTypes: undefined, projectScopedOptionalPeers: undefined },
   pmOnFail: undefined,
   runtimeOnFail: undefined,
   packageImportMethod: 'auto',
@@ -173,7 +174,7 @@ describe('readSettings', () => {
   it('reads pnpm 11\'s own settings', () => {
     const workspace = 'node-linker: hoisted\ntrustLockfile: false\nminimumReleaseAge: 1440\noptimisticRepeatInstall: true\nignorePatchFailures: true\nstoreDir: /s\nvirtualStoreType: project\nregistries:\n  default: https://registry.npmjs.org/\nsideEffectsCache: false\npackageConfigs:\n  root:\n    saveExact: true\n'
     assert.deepEqual(read({ workspace, major: 11 }), DEFAULTS)
-    assert.deepEqual(read({ workspace: 'linkWorkspacePackages: deep\npmOnFail: ignore\nruntimeOnFail: warn\n', major: 11 }), { ...DEFAULTS, linkWorkspacePackages: true, pmOnFail: 'ignore', runtimeOnFail: 'warn' })
+    assert.deepEqual(read({ workspace: 'linkWorkspacePackages: deep\npmOnFail: ignore\nruntimeOnFail: warn\n', major: 11 }), { ...DEFAULTS, linkWorkspacePackages: 'deep', pmOnFail: 'ignore', runtimeOnFail: 'warn' })
     assert.throws(() => read({ workspace: 'node-linker: hoisted\n' }), /^DeptreeError: pnpm-workspace\.yaml: node-linker: unsupported setting$/u, 'pnpm 10 does not pass over it')
     const refused = [
       ['virtualStoreType: global\n', /"global" is not supported/u],
@@ -187,6 +188,34 @@ describe('readSettings', () => {
       ['pmOnFail: sometimes\n', /pmOnFail: expected one of download, error, warn, ignore/u],
     ]
     for (const [text, pattern] of refused) assert.throws(() => read({ workspace: text, major: 11 }), pattern, text)
+  })
+
+  it('reads what pnpm 12 is to record in the lockfile', () => {
+    const { recorded } = DEFAULTS
+    const on = 'lockfile:\n  includeResolutionSettings: true\n'
+    assert.deepEqual(read({ workspace: on }).recorded, { ...recorded, autoDedupe: false, dedupeInjectedDeps: true, dedupePeerDependents: true, linkWorkspacePackages: false })
+    const set = 'autoDedupe: true\ndedupeInjectedDeps: false\ndedupePeerDependents: false\nlinkWorkspacePackages: deep\n'
+    assert.deepEqual(read({ workspace: `${on}${set}`, major: 12 }).recorded, { ...recorded, autoDedupe: true, dedupeInjectedDeps: false, dedupePeerDependents: false, linkWorkspacePackages: 'deep' })
+    assert.deepEqual(read({ workspace: set, major: 12 }).recorded, recorded)
+    assert.deepEqual(read({ workspace: 'addMissingPeerTypes: true\nprojectScopedOptionalPeers: true\n' }).recorded, { addMissingPeerTypes: true, projectScopedOptionalPeers: true })
+    for (const workspace of ['lockfile: true\n', 'lockfile:\n  includeResolutionSettings: false\n  integrityTarget: resource\n  format: v9\n']) assert.deepEqual(read({ workspace }), DEFAULTS)
+    for (const [workspace, where] of [['lockfile: false\n', 'lockfile'], ['lockfile:\n  integrityTarget: tar\n', 'lockfile.integrityTarget'], ['lockfile:\n  format: v13\n', 'lockfile.format'], ['lockfile:\n  other: 1\n', 'lockfile.other']]) {
+      assert.throws(() => read({ workspace }), new RegExp(`^DeptreeError: pnpm-workspace\\.yaml: ${RegExp.escape(where)}: .* is not supported`, 'u'))
+    }
+  })
+
+  // Real installs of pnpm 10.34.10, 11.29.1 and 12.30.1 lay out one tree with these or without.
+  it('passes over what leaves the tree as it is, whichever pnpm reads it', () => {
+    const workspace = 'catalogPrune: true\nincludeWorkspaceRoot: true\ngitChecks: false\nprogress: false\ntag: next\nwarnUnusedOverrides: false\nstoreIndexFormat: files\npermissions:\n  a:\n    build: true\ntools:\n  a: 1.0.0\n'
+    for (const major of [10, 11, 12]) {
+      assert.deepEqual(read({ workspace, major }), DEFAULTS)
+      for (const name of ['deployAllFiles', 'disallowWorkspaceCycles']) {
+        assert.deepEqual(read({ workspace: `${name}: false\n`, major }), DEFAULTS)
+        assert.throws(() => read({ workspace: `${name}: true\n`, major }), new RegExp(`${name}: true is not supported`, 'u'))
+      }
+    }
+    for (const major of [10, 11]) assert.deepEqual(read({ workspace: 'cargo:\n  enabled: true\n', major }), DEFAULTS)
+    assert.throws(() => read({ npmrc: 'deploy-all-files=true\n' }), /^DeptreeError: \.npmrc:1: deploy-all-files: true is not supported/u)
   })
 
   // From the root package.json, devEngines first.

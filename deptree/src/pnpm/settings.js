@@ -131,6 +131,17 @@ function derive(get) {
     peersSuffixMaxLength: get('peersSuffixMaxLength') ?? 1000,
     packages: get('packages'),
     linkWorkspacePackages: get('linkWorkspacePackages') ?? false,
+    // What pnpm 12 records in the lockfile: the first two where on, the rest where it is to.
+    recorded: {
+      addMissingPeerTypes: get('addMissingPeerTypes') || undefined,
+      projectScopedOptionalPeers: get('projectScopedOptionalPeers') || undefined,
+      ...(get('lockfile')?.includeResolutionSettings && {
+        autoDedupe: get('autoDedupe') ?? false,
+        dedupeInjectedDeps: get('dedupeInjectedDeps') ?? true,
+        dedupePeerDependents: get('dedupePeerDependents') ?? true,
+        linkWorkspacePackages: get('linkWorkspacePackages') ?? false,
+      }),
+    },
     pmOnFail: get('pmOnFail'),
     runtimeOnFail: get('runtimeOnFail'),
     packageImportMethod: get('packageImportMethod') ?? 'auto',

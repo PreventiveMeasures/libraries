@@ -1000,6 +1000,32 @@ describe('buildPnpmTree for pnpm 12', () => {
     await assert.rejects(built({ workspace: `${PATCHED_IN_YAML}hoistPattern: '*'\n` }), /^DeptreeError: pnpm-workspace\.yaml: hoistPattern: expected a list of strings, found "\*"$/u)
   })
 
+  // As real frozen installs of pnpm 12.10.0 to 12.30.1 do, and of 11.29.1 do not.
+  it('holds the lockfile to the settings it is to record', async () => {
+    stubRegistry(TARBALLS)
+    const four = { autoDedupe: false, dedupeInjectedDeps: true, dedupePeerDependents: true, linkWorkspacePackages: false }
+    const on = 'lockfile:\n  includeResolutionSettings: true\n'
+    const recording = (settings, workspace = '', host = HOST_12) => built({
+      locked: flatLockfile().replace('  autoInstallPeers: true\n', (line) => `${line}${Object.entries(settings).map(([name, value]) => `  ${name}: ${value}\n`).join('')}`),
+      workspace: `${PATCHED_IN_YAML}${workspace}`,
+      host,
+    })
+    const refuses = (name, found, ...given) => assert.rejects(recording(...given), new RegExp(`^DeptreeError: settings\\.${name}: ${name} is ${found} in the lockfile, which a frozen install refuses$`, 'u'))
+    assert.deepEqual(contents((await recording(four, on)).vfs), contents((await built()).vfs))
+    for (const [name, value] of Object.entries(four)) {
+      await refuses(name, 'not recorded', Object.fromEntries(Object.entries(four).filter(([other]) => other !== name)), on)
+      await refuses(name, !value, { ...four, [name]: !value }, on)
+      await recording({ [name]: !value })
+    }
+    await refuses('linkWorkspacePackages', true, { ...four, linkWorkspacePackages: true }, `${on}linkWorkspacePackages: deep\n`)
+    for (const name of ['addMissingPeerTypes', 'projectScopedOptionalPeers']) {
+      await recording({ [name]: true }, `${name}: true\n`)
+      await refuses(name, 'not recorded', {}, `${name}: true\n`)
+      await refuses(name, true, { [name]: true })
+      await recording({ [name]: true }, '', HOST_11)
+    }
+  })
+
   // pnpm 11 installs the root alone.
   it('takes the root package.json\'s workspaces where there is no pnpm-workspace.yaml', async () => {
     stubRegistry(TARBALLS)
