@@ -23,13 +23,10 @@ export function parse(text, lang) {
 
 // `a` and `b` passed along rather than closed over: no closure per node.
 export function forEachChild(node, visit, a, b) {
-  for (const key in node) {
-    const value = node[key]
-    // Most are names, offsets and flags.
-    if (typeof value !== 'object' || value === null) continue
+  for (const value of Object.values(node)) {
     if (Array.isArray(value)) {
       for (const item of value) if (typeof item?.type === 'string') visit(item, a, b)
-    } else if (typeof value.type === 'string') {
+    } else if (typeof value?.type === 'string') {
       visit(value, a, b)
     }
   }
