@@ -15,12 +15,12 @@ function costLimit(diagonals) {
 
 export function diffLines(a, b, { ignoreCase = false, whitespace = 'none', minimal = false, discard = true, slide = true, horizon = Infinity } = {}) {
   const key = lineComparisonKey({ ignoreCase, whitespace })
-  // Equal files skip interning, but only when comparing is free: under a key, the scan would cost as much
-  if (key === null && sameLines(a, b)) return []
-  const { A, B, classes } = intern(a, b, key)
+  // Files equal as text skip interning: the same text is the same line under any comparison
+  if (sameLines(a, b)) return []
+  const view = inView(a, b, horizon)
+  const { A, B, classes } = intern(a, b, key, view)
   const changedA = new Uint8Array(A.length)
   const changedB = new Uint8Array(B.length)
-  const view = inView(a, b, horizon)
   const [asideA, asideB] = minimal || !discard ? [null, null] : setAside(A, B, classes, view)
   const xs = searched(view.lo, view.hiA, asideA, changedA), ys = searched(view.lo, view.hiB, asideB, changedB)
   compareSequences(xs.map((i) => A[i]), ys.map((i) => B[i]), xs, ys, changedA, changedB, minimal)
@@ -120,7 +120,9 @@ function searched(lo, hi, aside, changed) {
   return Int32Array.from(kept)
 }
 
-const equalUnder = (key) => (key ? (x, y) => key(x) === key(y) : (x, y) => x === y)
+// Lines of the same text need no key worked out. Past a caller's fractional position neither side is a line,
+// which the key refuses.
+const equalUnder = (key) => (key ? (x, y) => (x === y && x !== undefined) || key(x) === key(y) : (x, y) => x === y)
 
 export function sameLines(a, b, key = null) {
   if (a.length !== b.length) return false
@@ -129,15 +131,20 @@ export function sameLines(a, b, key = null) {
   return true
 }
 
-function intern(a, b, key) {
+// The lines in view alone, as no other is searched
+function intern(a, b, key, { lo, hiA, hiB }) {
   const ids = new Map()
-  const assign = (line) => {
-    const k = key ? key(line) : line
-    let id = ids.get(k)
-    if (id === undefined) { id = ids.size; ids.set(k, id) }
-    return id
+  const interned = (lines, end) => {
+    const numbers = new Int32Array(lines.length)
+    for (let i = lo; i < end; i++) {
+      const k = key ? key(lines[i]) : lines[i]
+      let id = ids.get(k)
+      if (id === undefined) { id = ids.size; ids.set(k, id) }
+      numbers[i] = id
+    }
+    return numbers
   }
-  return { A: Int32Array.from(a, assign), B: Int32Array.from(b, assign), classes: ids.size }
+  return { A: interned(a, hiA), B: interned(b, hiB), classes: ids.size }
 }
 
 // `xs` and `ys` map the searched lines back to the files'. A stack rather than recursion, as the cutoff
