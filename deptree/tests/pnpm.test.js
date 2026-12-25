@@ -1000,6 +1000,34 @@ describe('buildPnpmTree for pnpm 12', () => {
     await assert.rejects(built({ workspace: `${PATCHED_IN_YAML}hoistPattern: '*'\n` }), /^DeptreeError: pnpm-workspace\.yaml: hoistPattern: expected a list of strings, found "\*"$/u)
   })
 
+  // As real frozen installs of pnpm 12.10.0 to 12.30.1 do.
+  it('holds the lockfile to the settings it is to record', async () => {
+    stubRegistry(TARBALLS)
+    const DEFAULT = { autoDedupe: false, dedupeInjectedDeps: true, dedupePeerDependents: true, linkWorkspacePackages: false }
+    const recording = (settings) => flatLockfile().replace('  autoInstallPeers: true\n', `  autoInstallPeers: true\n${Object.entries(settings).map(([name, value]) => `  ${name}: ${value}\n`).join('')}`)
+    const on = `${PATCHED_IN_YAML}lockfile:\n  includeResolutionSettings: true\n`
+    const { vfs } = await built({ locked: recording(DEFAULT), workspace: on, host: { ...HOST_12, pnpm: '12.10.0' } })
+    assert.deepEqual(contents(vfs), contents((await built({ host: { ...HOST_12, pnpm: '12.10.0' } })).vfs))
+    const refuses = (settings, workspace, pattern, pnpm = '12.30.1') => assert.rejects(built({ locked: recording(settings), workspace, host: { ...HOST_12, pnpm } }), pattern)
+    for (const [name, value] of Object.entries(DEFAULT)) {
+      const { [name]: _, ...rest } = DEFAULT
+      await refuses(rest, on, new RegExp(`^DeptreeError: settings\\.${name}: ${name} is not recorded in the lockfile, and ${value} in the settings, which a frozen install refuses$`, 'u'))
+      await refuses({ ...DEFAULT, [name]: !value }, on, new RegExp(`^DeptreeError: settings\\.${name}: ${name} is ${!value} in the lockfile, and ${value} in the settings, which a frozen install refuses$`, 'u'))
+    }
+    await refuses({ ...DEFAULT, linkWorkspacePackages: true }, `${on}linkWorkspacePackages: deep\n`, /settings\.linkWorkspacePackages: linkWorkspacePackages is true in the lockfile, and deep in the settings/u)
+    await refuses(DEFAULT, on, /^DeptreeError: pnpm-workspace\.yaml: lockfile: pnpm 12 before 12\.10 fails on a mapping$/u, '12.9.0')
+    // Held to where the workspace asks for them alone, and by pnpm 12 alone.
+    const otherwise = { autoDedupe: true, dedupeInjectedDeps: false, dedupePeerDependents: false, linkWorkspacePackages: 'deep' }
+    for (const pnpm of ['11.29.1', '12.30.1']) await built({ locked: recording(otherwise), host: { ...HOST_12, pnpm } })
+    // Always held to.
+    for (const name of ['addMissingPeerTypes', 'projectScopedOptionalPeers']) {
+      await built({ locked: recording({ [name]: true }), workspace: `${PATCHED_IN_YAML}${name}: true\n`, host: { ...HOST_12, pnpm: '12.30.1' } })
+      await refuses({}, `${PATCHED_IN_YAML}${name}: true\n`, new RegExp(`^DeptreeError: settings\\.${name}: ${name} is false in the lockfile, which a frozen install refuses$`, 'u'))
+      await refuses({ [name]: true }, PATCHED_IN_YAML, new RegExp(`^DeptreeError: settings\\.${name}: ${name} is true in the lockfile, which a frozen install refuses$`, 'u'))
+      await built({ locked: recording({ [name]: true }), host: { ...HOST_12, pnpm: '11.29.1' } })
+    }
+  })
+
   // pnpm 11 installs the root alone.
   it('takes the root package.json\'s workspaces where there is no pnpm-workspace.yaml', async () => {
     stubRegistry(TARBALLS)

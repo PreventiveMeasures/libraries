@@ -71,6 +71,18 @@ function localOverride(value) {
 // pnpm 12.29 and later take two spellings of one local path override alike.
 const sameOverride = (a, b) => a === b || (localOverride(a) !== undefined && localOverride(a) === localOverride(b))
 
+// Real installs of pnpm 12.10.0 to 12.30.1 fail on a setting recorded otherwise or not at all, and 11.29.1 on none.
+function checkRecorded(locked, { resolutionSettings, addMissingPeerTypes, projectScopedOptionalPeers }, pnpm) {
+  for (const [name, value] of Object.entries({ addMissingPeerTypes, projectScopedOptionalPeers })) {
+    if ((locked[name] ?? false) !== value) throw outdated(`settings.${name}`, `${name} is ${locked[name] ?? false} in the lockfile`)
+  }
+  if (resolutionSettings === undefined) return
+  if (compareVersions(pnpm, '12.10.0') < 0) throw new DeptreeError('pnpm 12 before 12.10 fails on a mapping', 'pnpm-workspace.yaml: lockfile')
+  for (const [name, value] of Object.entries(resolutionSettings)) {
+    if (locked[name] !== value) throw outdated(`settings.${name}`, `${name} is ${locked[name] ?? 'not recorded'} in the lockfile, and ${value} in the settings`)
+  }
+}
+
 export async function checkUpToDate(lockfile, settings, { overrides, extensions }, given, host) {
   const { major } = host
   const { hashes, byHash } = await hashPatches(settings.patchedDependencies, given)
@@ -91,6 +103,7 @@ export async function checkUpToDate(lockfile, settings, { overrides, extensions 
   if (locked.autoInstallPeers !== undefined && locked.autoInstallPeers !== settings.autoInstallPeers) throw outdated('settings.autoInstallPeers', `autoInstallPeers is ${locked.autoInstallPeers} in the lockfile`)
   if (Boolean(locked.dedupePeers) !== settings.dedupePeers) throw outdated('settings.dedupePeers', `dedupePeers is ${Boolean(locked.dedupePeers)} in the lockfile`)
   if ((locked.peersSuffixMaxLength ?? 1000) !== settings.peersSuffixMaxLength) throw outdated('settings.peersSuffixMaxLength', `peersSuffixMaxLength is ${locked.peersSuffixMaxLength ?? 'left at 1000'} in the lockfile`)
+  if (major >= 12) checkRecorded(locked, settings, host.pnpm)
   checkPatchUse(lockfile, hashes)
   if (major >= 11) checkPeerPatches(lockfile, hashes)
   return byHash

@@ -36,12 +36,24 @@ export const readers = {
   globs: (value, where) => [...checked(Array.isArray(value) && value.every((item) => typeof item === 'string' && item !== ''), value, 'a list of non-empty strings', where)],
   mapping: (value, where) => checked(isMapping(value), value, 'a mapping', where),
   minutes: (value, where) => checked(typeof value === 'number' && Number.isFinite(value) && value >= 0, value, 'a non-negative number of minutes', where),
+  // One with no value is at its default, as pnpm 12 has it.
+  optionalBoolean: (value, where) => (value === null ? undefined : readers.boolean(value, where)),
   strictBoolean: (value, where) => checked(typeof value === 'boolean', value, 'true or false', where),
   noProxy: (value, where) => checked(value === null || typeof value === 'string' || typeof value === 'boolean', value, 'a string, true or false', where),
   importMethod: oneOf(IMPORT_METHODS),
   onFail: oneOf(ON_FAIL),
   linkWorkspacePackages(value, where) {
-    return value === 'deep' ? true : readers.boolean(value, where)
+    return value === 'deep' ? value : readers.boolean(value, where)
+  },
+  // pnpm 12.10 and later take a mapping too, any other key or value of which they fail on.
+  lockfile(value, where) {
+    if (value === null) return value
+    if (!isMapping(value)) return READ.lockfile.check(readers.boolean(value, where), where)
+    for (const [key, item] of Object.entries(value)) {
+      const check = Object.hasOwn(LOCKFILE, key) ? LOCKFILE[key] : never('of the lockfile\'s settings, only includeResolutionSettings, integrityTarget and format are read')
+      if (item !== null) check(item, `${where}.${key}`)
+    }
+    return value
   },
   // A path, or a list of them, which pnpm 12 takes too.
   pnpmfile(value, where) {
@@ -72,6 +84,12 @@ const never = (why) => (value, where) => {
   throw new DeptreeError(`${show(value)} is not supported: ${why}`, where)
 }
 
+const LOCKFILE = {
+  includeResolutionSettings: (value, where) => readers.strictBoolean(value, where),
+  integrityTarget: only('text', 'resource', 'a tarball is held to its own hash, not its tar\'s').check,
+  format: only('text', 'v9', 'only a v9 lockfile is read').check,
+}
+
 export const READ = {
   __proto__: null,
   // pnpm 10's hoisted layout too (hoisted.js).
@@ -90,6 +108,8 @@ export const READ = {
   optional: only('boolean', true, 'optional dependencies are installed'),
   production: only('boolean', false, 'whether devDependencies are installed is for the production option to say'),
   dev: only('boolean', false, 'dependencies are installed'),
+  deployAllFiles: only('boolean', false, 'of a directory, the files its package.json names are installed'),
+  disallowWorkspaceCycles: only('boolean', false, 'whether the projects depend on each other in a cycle, which pnpm would fail on, is not checked'),
   ignorePatchFailures: { ...only('boolean', false, 'a patch that does not apply is an error'), rc: false },
   force: only('boolean', false, 'optional packages the host cannot run are left out'),
   recursiveInstall: only('boolean', true, 'every project is installed'),
@@ -148,6 +168,7 @@ const READ_11 = {
   packageConfigs: { kind: 'packageConfigs' },
   pmOnFail: { kind: 'onFail' },
   runtimeOnFail: { kind: 'onFail' },
+  runtime: only('boolean', true, 'the Node a runtime pins is always read'),
   linkWorkspacePackages: { kind: 'linkWorkspacePackages' },
   // Leave the tree as it is, but fail pnpm 11 and 12 where invalid, as from 11.29 and 12.23 (a string or
   // a number pnpm may yet take, but not always, is refused).
@@ -177,15 +198,32 @@ const IGNORED_11 = new Set([
 
 // What pnpm 12 adds that leaves an isolated tree as it is.
 const IGNORED_12 = new Set([
-  'autoDedupe', 'autoInstallPeersFromHighestMatch', 'globalShims',
+  'autoInstallPeersFromHighestMatch', 'globalShims', 'referenceTime', 'storeIndexFormat', 'symlinkedLockfileTargetDirs', 'warnUnusedOverrides',
   'concurrencyGroups', 'pipelines', 'pipelineBase', 'publishWaitTimeout', 'saveTypes', 'tools', 'macosBackup',
 ])
 const notEnabled = (value, where) => {
   if (value.enabled != null && value.enabled !== false) never('an install of Cargo or Python packages beside the tree is not supported')(value.enabled, `${where}.enabled`)
 }
-// What pnpm 12's hoisted linker reads, which leaves an isolated tree as it is.
+// Whether a package's scripts may run, which none do, or its agent skills be linked into the project.
+function checkPermissions(value, where) {
+  for (const [name, item] of Object.entries(value)) {
+    const here = `${where}[${quote(name)}]`
+    const { skills } = readers.mapping(item, here)
+    if (skills != null && skills !== false) never('agent skills are not linked')(skills, `${here}.skills`)
+  }
+}
+
 const READ_12 = {
   __proto__: null,
+  // What a frozen install holds the lockfile to (uptodate.js).
+  lockfile: { kind: 'lockfile' },
+  autoDedupe: { kind: 'optionalBoolean' },
+  dedupeInjectedDeps: { kind: 'optionalBoolean' },
+  dedupePeerDependents: { kind: 'optionalBoolean' },
+  addMissingPeerTypes: { kind: 'optionalBoolean' },
+  projectScopedOptionalPeers: { kind: 'optionalBoolean' },
+  permissions: { kind: 'mapping', check: checkPermissions },
+  // What the hoisted linker reads, which leaves an isolated tree as it is.
   hoistingLimits: { kind: 'text', check: oneOf(new Set(['none', 'workspaces', 'dependencies'])) },
   externalDependencies: { kind: 'list' },
   cargo: { kind: 'mapping', check: notEnabled },
@@ -213,6 +251,7 @@ export const MANIFEST_KEYS = [
 const IGNORED = new Set([
   // resolution, already in the lockfile
   'allowNonAppliedPatches', 'allowUnusedPatches', 'allowedDeprecatedVersions', 'blockExoticSubdeps', 'catalogMode',
+  'catalogPrune', 'cleanupUnusedCatalogs',
   'dedupeInjectedDeps', 'dedupePeerDependents', 'ignoreCompatibilityDb', 'linkWorkspacePackages', 'lockfileIncludeTarballUrl',
   'minimumReleaseAge', 'minimumReleaseAgeExclude', 'peerDependencyRules', 'preferWorkspacePackages',
   'registrySupportsTimeField', 'resolutionMode', 'saveExact', 'savePrefix',
@@ -232,6 +271,9 @@ const IGNORED = new Set([
   // how the command runs, and what other commands read
   'auditConfig', 'bail', 'ci', 'color', 'executionEnv', 'ignoreWorkspaceRootCheck', 'loglevel',
   'reporter', 'requiredScripts', 'updateConfig', 'updateNotifier', 'useBetaCli', 'workspaceConcurrency',
+  'embedReadme', 'failIfNoMatch', 'gitChecks', 'ignoreWorkspaceCycles', 'includeWorkspaceRoot', 'initLicense',
+  'initPackageManager', 'initType', 'initVersion', 'legacyDirFiltering', 'npmPath', 'progress', 'reporterHidePrefix',
+  'tag', 'tagVersionPrefix', 'useStderr',
   // an install here is always frozen, whatever these say
   'frozenLockfile', 'preferFrozenLockfile',
   // the root package.json's packageManager is always held to be host.pnpm
