@@ -76,7 +76,7 @@ const ARGUMENTS = new Set(['revision', 'tag', 'branch', 'folder'])
 
 function readOption(strategy, option, node, where) {
   if (BOOLEANS.has(option)) return scalarOf(node, 'boolean', where)
-  if (option === 'headers') return itemsOf(node, where).map((item, index) => textOf(item, `${where}[${index}]`))
+  if (option === 'headers') return itemsOf(node, where).map(([item, here]) => textOf(item, here))
   if (option in FORMS) return FORMS[option](node, where)
   const value = textOf(node, where)
   if (strategy === 'git' && (option === 'branch' || option === 'tag')) checkRefName(value, where)

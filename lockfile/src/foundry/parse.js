@@ -38,16 +38,15 @@ function readDependency(value, where) {
 // A submodule the lockfile does not record is let be, as git and forge pass
 // over one whose gitlink is gone from the index.
 function addUrls(dependencies, gitmodules, directory, checkUrls) {
-  const submodules = readGitmodules(gitmodules, WHERE, checkUrls)
-  const names = new Map(Object.entries(submodules).map(([name, { path }]) => [path, name]))
+  const submodules = new Map(Object.values(readGitmodules(gitmodules, WHERE, checkUrls)).map((submodule) => [submodule.path, submodule]))
   for (const [key, dependency, here] of entries(dependencies, '')) {
     const path = joinRelative(directory, key)
     if (path === '..' || path.startsWith('../')) throw new LockfileError(`outside the repository, from the lockfile's directory ${quote(directory)} in it`, here)
     const written = relativeTo(directory, path)
     if (written !== key) throw new LockfileError(`not as forge writes the path, ${quote(written)}`, here)
-    const name = names.get(path)
-    if (name === undefined) throw new LockfileError(`no submodule in .gitmodules is at ${quote(path)}`, here)
-    dependency.url = submodules[name].url
+    const submodule = submodules.get(path)
+    if (submodule === undefined) throw new LockfileError(`no submodule in .gitmodules is at ${quote(path)}`, here)
+    dependency.url = submodule.url
   }
 }
 

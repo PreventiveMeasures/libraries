@@ -4,7 +4,7 @@
 
 import { LockfileError, at, quote } from '../error.js'
 import { checkRefName, checkRelative, checkRemote, isCommit, isHexSha1, isHttpUrlAnyCase } from '../names.js'
-import { boolean, entries, field, isMapping, mapping, record, refuse, sequence, string, stringChecker } from '../shape.js'
+import { arrayOf, boolean, entries, field, isMapping, mapping, record, refuse, sequence, string, stringChecker } from '../shape.js'
 import { daysIn } from '../toml/datetime.js'
 import { compareKeys, compareStrings, empty, lower, trim } from './php.js'
 import { normalize, parseConstraints, parseStability } from './semver.js'
@@ -46,14 +46,13 @@ const list = (value, where) => {
   return value
 }
 
-const strings = (value, where, check = string) => list(value, where).map((item, index) => check(item, `${where}[${index}]`))
+const strings = (value, where, check = string) => arrayOf(check)(list(value, where), where)
 
-export function sortedKeys(value, where, by = 'Composer sorts the keys in') {
+export function checkKeysSorted(value, where, by = 'Composer sorts the keys in') {
   const keys = Object.keys(value)
   for (let i = 1; i < keys.length; i++) {
     if (compareKeys(keys[i - 1], keys[i]) > 0) throw new LockfileError(`out of the order ${by}, after ${quote(keys[i - 1])}`, at(where, keys[i]))
   }
-  return keys
 }
 
 function checkVersion(value, where) {
@@ -100,7 +99,7 @@ const PLATFORM = /^(?:php(?:-64bit|-ipv6|-zts|-debug)?|hhvm|(?:ext|lib)-[a-z0-9]
 export const isPlatform = (name) => PLATFORM.test(lower(name))
 
 function readLinks(value, where, version) {
-  sortedKeys(record(value, where), where)
+  checkKeysSorted(record(value, where), where)
   return entries(value, where).map(([target, pretty, here]) => {
     if (!TARGET.test(target)) throw new LockfileError(`${quote(target)} is not a package name in lowercase, as Composer writes a link's`, here)
     return { target, pretty, constraint: readConstraint(pretty, here, version) }
@@ -171,12 +170,11 @@ function checkReference(value, where, type) {
 
 // Package::getUrls tries each in the URL's stead, so it is held to what the URL is.
 function readMirrors(value, where, check) {
-  return list(value, where).map((item, index) => {
-    const here = `${where}[${index}]`
+  return arrayOf((item, here) => {
     ordered(item, here, ['url', 'preferred'])
     const preferred = boolean(item.preferred, at(here, 'preferred'))
     return { url: check(item.url, at(here, 'url')), preferred }
-  })
+  })(list(value, where), where)
 }
 
 const SOURCES = ['git', 'hg', 'svn', 'fossil', 'perforce']
@@ -246,7 +244,7 @@ function checkTargetDir(value, where) {
 }
 
 function readSuggest(value, where) {
-  sortedKeys(record(value, where), where)
+  checkKeysSorted(record(value, where), where)
   return mapping(value, where, (reason, here) => {
     if (trim(string(reason, here)) === 'self.version') throw new LockfileError('"self.version", which Composer writes as the package\'s version', here)
     return reason
@@ -255,7 +253,7 @@ function readSuggest(value, where) {
 
 const readScripts = (value, where) => mapping(value, where, (listeners, here) => {
   if (!Array.isArray(listeners)) throw refuse('a sequence, as Composer writes even one listener', listeners, here)
-  return listeners.map((item, index) => string(item, `${here}[${index}]`))
+  return arrayOf(string)(listeners, here)
 })
 
 function readKeywords(value, where) {

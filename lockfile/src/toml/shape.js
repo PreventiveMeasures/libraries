@@ -14,7 +14,7 @@ export function kind(value) {
   return `the ${typeof value === 'boolean' ? 'boolean' : 'integer'} ${String(value)}`
 }
 
-export const { refuse, record: table, entries, sequence: array, string, boolean, count: size } = primitives(kind, isTable, 'a table', 'key', 'an array')
+export const { refuse, record: table, entries, sequence: array, arrayOf, string, boolean, count: size } = primitives(kind, isTable, 'a table', 'key', 'an array')
 
 // As a tool writes one given to it: nothing in it that is not shown, or that reorders what is.
 export function text(value, where) {
@@ -23,8 +23,6 @@ export function text(value, where) {
 }
 
 export const checker = checkerOf(string)
-
-export const arrayOf = (read) => (value, where) => array(value, where).map((item, index) => read(item, `${where}[${index}]`))
 
 export const stringsOf = (check = string) => arrayOf((item, here) => check(string(item, here), here))
 export const strings = (value, where, check) => stringsOf(check)(value, where)

@@ -3,7 +3,7 @@
 // where other readers may take the first, so a file is read only where it is the one npm would write back.
 
 import { LockfileError } from '../error.js'
-import { checkConflict, jsonLayout, parseJson, unwritten } from '../lines.js'
+import { checkConflict, checkWritten, jsonLayout, parseJson } from '../lines.js'
 
 // Deeper than any lockfile npm writes but one whose tree for npm 6 nests
 // packages more than 30 deep, two levels a node_modules; and shallow
@@ -27,6 +27,6 @@ export function readJson(text) {
   const value = parseJson(text)
   const records = toRecords(value, 0)
   const written = `${JSON.stringify(value, null, indent)}\n`.replaceAll('\n', eol)
-  if (written !== text) throw unwritten(text.split('\n'), written.split('\n'), 'npm')
+  checkWritten(text, written, 'npm')
   return records
 }

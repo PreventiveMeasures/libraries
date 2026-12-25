@@ -64,8 +64,9 @@ function isShorthand(arg) {
     && before(arg.indexOf('@')) && before(arg.indexOf(':')) && before(arg.indexOf('/', slash + 1)))
 }
 
-const lastBefore = (text, char, stop) => {
-  const end = text.indexOf(stop)
+// The last `char` ahead of any `#`.
+const lastBefore = (text, char) => {
+  const end = text.indexOf('#')
   return text.lastIndexOf(char, end > -1 ? end : Infinity)
 }
 
@@ -81,9 +82,9 @@ function correctProtocol(arg) {
 
 function correctUrl(url) {
   let corrected = url
-  const colon = lastBefore(corrected, ':', '#')
-  if (colon > lastBefore(corrected, '@', '#')) corrected = `${corrected.slice(0, colon)}/${corrected.slice(colon + 1)}`
-  if (lastBefore(corrected, ':', '#') === -1 && !corrected.includes('//')) corrected = `git+ssh://${corrected}`
+  const colon = lastBefore(corrected, ':')
+  if (colon > lastBefore(corrected, '@')) corrected = `${corrected.slice(0, colon)}/${corrected.slice(colon + 1)}`
+  if (lastBefore(corrected, ':') === -1 && !corrected.includes('//')) corrected = `git+ssh://${corrected}`
   return corrected
 }
 
