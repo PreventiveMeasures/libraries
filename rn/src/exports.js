@@ -41,12 +41,18 @@ function reduce(value, conditions) {
   return NO_MATCH
 }
 
-// An exact key wins even when null; else the pattern with the longest base, then the longest pattern.
-function target(map, subpath, conditions) {
-  if (!map.has(subpath) && !map.keys().some((key) => key.split('*').length === 2 && patternMatch(key, subpath) !== null)) return null
+// A map under `conditions`: each key's target, and its patterns, the longest base first, then the longest pattern.
+// Null where it has a target refused, which misses each subpath.
+function reducedOf(map, conditions) {
   const reduced = new Map(map.entries().map(([key, value]) => [key, reduce(value, conditions)]))
   if (reduced.values().some((to) => to === REFUSED || (typeof to === 'string' && !to.startsWith('./')))) return null
   const patterns = [...reduced.keys()].filter((key) => key.includes('*')).toSorted((a, b) => b.indexOf('*') - a.indexOf('*') || b.length - a.length)
+  return { reduced, patterns }
+}
+
+// An exact key wins even when null; else the first pattern, where one of a single `*` matches.
+function target({ reduced, patterns }, subpath) {
+  if (!reduced.has(subpath) && !patterns.some((key) => key.split('*').length === 2 && patternMatch(key, subpath) !== null)) return null
   const key = reduced.has(subpath) ? subpath : patterns.find((pattern) => patternMatch(pattern, subpath) !== null)
   const to = reduced.get(key)
   if (typeof to !== 'string') return null
@@ -54,11 +60,25 @@ function target(map, subpath, conditions) {
   return { to, path: key === subpath ? to : to.replaceAll('*', patternMatch(key, subpath)) }
 }
 
-// `subpath` is `.` or `./x`.
+// What make() makes of a field (a package.json's, as parsed) and conditions, once for each: a package of many
+// exports is imported from many times.
+const FIELDS = new WeakMap()
+function madeOf(field, conditions, make) {
+  if (typeof field !== 'object') return make()
+  if (!FIELDS.has(field)) FIELDS.set(field, new WeakMap())
+  const made = FIELDS.get(field)
+  if (!made.has(conditions)) made.set(conditions, make())
+  return made.get(conditions)
+}
+
+// `subpath` is `.` or `./x`; `conditions`, a Set not changed after.
 export function exportsTarget(exportsField, subpath, conditions) {
-  const map = exportsMap(exportsField)
-  if (!(map instanceof Map)) return map
-  const found = target(map, subpath, conditions)
+  const made = madeOf(exportsField, conditions, () => {
+    const map = exportsMap(exportsField)
+    return map instanceof Map ? reducedOf(map, conditions) : map
+  })
+  if (made === null || made === FAILED) return made
+  const found = target(made, subpath)
   // Segments are checked as the target spells them, before `*` is replaced.
   if (found === null || found.to.slice(2).split(/[\\/]/u).some((segment) => INVALID_SEGMENTS.has(segment))) return null
   return found.path
@@ -66,7 +86,9 @@ export function exportsTarget(exportsField, subpath, conditions) {
 
 export function importsTarget(importsField, specifier, conditions) {
   if (importsField === null || typeof importsField !== 'object' || Array.isArray(importsField)) return null
-  const keys = Object.keys(importsField)
-  if (keys.length === 0 || keys.some((key) => !key.startsWith('#'))) return null
-  return target(new Map(Object.entries(importsField)), specifier, conditions)?.path ?? null
+  const made = madeOf(importsField, conditions, () => {
+    const map = new Map(Object.entries(importsField))
+    return map.size === 0 || map.keys().some((key) => !key.startsWith('#')) ? null : reducedOf(map, conditions)
+  })
+  return made === null ? null : (target(made, specifier)?.path ?? null)
 }

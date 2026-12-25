@@ -6,9 +6,9 @@ import { EMPTY, newState, posixRelative } from '@preventive/rn/src/build-host.js
 import { ANY, importWarnings, loadCached, loweredOf, notResolved, supportedOf, withDefaults } from '@preventive/rn/src/bundle.js'
 import { jsval } from '@preventive/rn/src/jsval.js'
 import { GLOBAL } from '@preventive/rn/src/serializer.js'
-import { keptOf } from './bundler.js'
+import { assetDataKept, keptOf } from './bundler.js'
 import { memo } from './fingerprint.js'
-import { concatMapsJson, pieceOf } from './mappings.js'
+import { concatMapsJson, indexPieces, pieceOf } from './mappings.js'
 import { resolutionOf } from './resolution.js'
 
 const FACTORY = 'function (global, _$$_REQUIRE, _$$_IMPORT_DEFAULT, _$$_IMPORT_ALL, module, exports, _dependencyMap)'
@@ -16,7 +16,7 @@ const OUTFILE = 'rn-serve.module.js'
 const lineCount = (text) => text.split('\n').length - 1
 const nameOf = (projectRoot, key) => (key === EMPTY ? EMPTY : posixRelative(projectRoot, key))
 // A wrapped script's or module's map pieces: its code between the wrapper's first and last lines.
-export const wrapped = ({ lines, piece }) => [{ lines: 1, piece: null }, { lines, piece }, { lines: 1, piece: null }]
+const wrapped = ({ lines, piece }) => [{ lines: 1, piece: null }, { lines, piece }, { lines: 1, piece: null }]
 
 // `ids` (key => id) persist across builds. `runtime`: metro-runtime's require.js; `injected`: rn's own modules,
 // run after those run first, resolved as the entry's imports.
@@ -24,8 +24,12 @@ export function createModuleBundler(options) {
   const { runtime, injected = [], ids = new Map(), builds = new Map() } = options
   const idOf = (key) => memo(ids, key, () => ids.size)
   // With `esm`, Babel leaves import and export to esbuild, which makes each module CommonJS, but `commonJs`'s.
-  const run = { ...withDefaults(options), injected, builds, idOf, scriptBuilds: new Map() }
-  run.resolution = resolutionOf(run)
+  // `known`: what each module of the last build came to (moduleOf()).
+  const run = { ...withDefaults(options), injected, builds, idOf, scriptBuilds: new Map(), known: new Map(), assetData: assetDataKept }
+  const resolution = resolutionOf(run)
+  // The build's resolver, the same while what it looked up holds.
+  let resolver = null
+  run.resolution = (...args) => (resolver = resolution(...args))
   const supported = loweredOf(run).catch(() => ({})).then((lowered) => ({ ...supportedOf(run.babel, lowered), 'dynamic-import': false }))
   return {
     // `changes`: a watcher's since the build before ({ path, event }), null for a full build. `at`: a dev
@@ -33,8 +37,8 @@ export function createModuleBundler(options) {
     async rebuild(onProgress = null, changes = null, at = null) {
       const read = new Set()
       try {
-        const state = newState({ ...run, changes }, read)
-        return await graphOf({ ...run, onProgress, supported: await supported, changes, at }, state, [runtime, ...run.polyfills])
+        const state = newState({ ...run, changes, at }, read)
+        return await graphOf({ ...run, onProgress, supported: await supported, changes, at, resolver }, state, [runtime, ...run.polyfills])
       } catch (error) {
         throw Object.assign(new Error(error?.message ?? String(error)), { errors: errorsOf(error, null), files: [...read] })
       }
@@ -64,11 +68,25 @@ async function graphOf(run, state, scripts) {
     return null
   }
   // Progress as Metro tells it: those built of those found.
-  const visit = (found) => {
-    if (pending.has(found.key)) return
+  const build = (found) => {
     const building = moduleOf(run, state, found, visit).catch(fail(found.key)).finally(() => run.onProgress?.(++done, pending.size))
     pending.set(found.key, building)
     queued.push(building)
+  }
+  const visit = (first) => {
+    // Grows as it is iterated, by the imports of each module as the last build had it.
+    const reached = [first]
+    for (const found of reached) {
+      if (pending.has(found.key)) continue
+      const known = found.key === entryKey ? null : knownOf(run, state, found)
+      if (known === null) {
+        build(found)
+        continue
+      }
+      done++
+      pending.set(found.key, known.record)
+      for (const each of known.found) reached.push(each)
+    }
   }
   visit({ key: entryKey, kind: 'file' })
   const fromEntry = (specifiers) => specifiers.map((specifier) => state.resolveImport(entryKey, specifier, 'import-statement')).filter((found) => found !== null)
@@ -88,6 +106,7 @@ async function graphOf(run, state, scripts) {
   const built = await scriptsBuilt
   if (errors.length > 0) throw Object.assign(new Error(`Build failed with ${errors.length} error(s)`), { errors })
   const modules = new Map((await Promise.all(pending.values())).map((record) => [record.id, record]))
+  for (const key of run.known.keys()) if (!pending.has(key)) run.known.delete(key)
   const runs = [...before.map(({ key }) => key), entryKey].map(idOf)
   const bundled = serialize(run.prelude, built, modules, runs)
   // `scripts`, which no update can define anew, as they are.
@@ -96,8 +115,32 @@ async function graphOf(run, state, scripts) {
   return withBundled(result, bundled)
 }
 
-// Made when first asked for, not as each build is done: an edit's update has its modules alone.
-export const withBundled = (object, bundled) => Object.defineProperties(object, { js: { get: bundled.js, enumerable: true }, map: { get: bundled.map, enumerable: true } })
+// Made when first asked for, not as each build is done: an edit's update has its modules alone. mapWith(options) is
+// concatMapsJson()'s; index(), indexPieces()'s.
+export const withBundled = (object, bundled) => Object.defineProperties(object, { js: { get: bundled.js, enumerable: true }, map: { get: bundled.map, enumerable: true }, mapWith: { value: bundled.mapWith, enumerable: true } })
+const once = (make) => {
+  let made = null
+  return () => (made ??= make())
+}
+const bundledOf = (js, pieces) => ({ js: once(js), map: once(() => concatMapsJson(pieces())), mapWith: (options) => concatMapsJson(pieces(), options), index: () => indexPieces(pieces()) })
+
+// A module alone, as an update names it.
+export const moduleBundled = (record) => bundledOf(() => defineCall(record), () => wrapped(record))
+
+// A file's module as the last build had it, of a build after a watcher's changes: where they left the file's load
+// (keptOf()) and the resolver as they were, so is all it comes to. Its imports are checked again where there are
+// restrictions, as the package.json files that reads are the build's too.
+function knownOf(run, state, { key, kind, importer = key }) {
+  if (kind !== 'file' || importer !== key) return null
+  const known = run.known.get(key)
+  if (known === undefined || known.resolver !== run.resolver || keptOf(run, key) !== known.source) return null
+  if (run.restrict !== null && known.found.some((found) => state.forbidden(found).length > 0)) return null
+  state.read.add(key)
+  run.store?.note('memory')
+  if (known.graph !== undefined) state.graph.set(key, known.graph)
+  if (known.source.pluginData?.module !== undefined) state.esModules.set(key, known.source.pluginData.module)
+  return known
+}
 
 async function loaded(run, state, path) {
   state.read.add(path)
@@ -129,9 +172,11 @@ async function moduleOf(run, state, { key, kind, importer = key }, visit) {
     if (found === null || indices.has(specifier)) continue
     visit(found)
     indices.set(specifier, deps.length)
-    deps.push(found.key)
+    deps.push(found)
   }
-  return recordOf(run, key, built, deps.map(idOf), Object.fromEntries(indices))
+  const record = recordOf(run, key, built, deps.map((found) => idOf(found.key)), Object.fromEntries(indices))
+  if (kind === 'file' && importer === key) run.known.set(key, { resolver: run.resolver, source, found: deps, graph: state.graph.get(key), record })
+  return record
 }
 
 // The build before's record where its build, id, deps and their indices are the same, so that serialize()
@@ -219,18 +264,14 @@ async function scriptOf(run, state, path) {
 const DEFINED = new WeakMap()
 const definedOf = (record) => memo(DEFINED, record, () => defineCall(record))
 
-// Each made as first asked for, as a client may never ask for the map. Modules by id: the same bundle whatever
-// order they were built in.
+// Modules by id: the same bundle whatever order they were built in.
 function serialize(prelude, scripts, modules, runs) {
-  let sorted = null
-  const ordered = () => (sorted ??= [...modules.values()].toSorted((a, b) => a.id - b.id))
+  const ordered = once(() => [...modules.values()].toSorted((a, b) => a.id - b.id))
   const head = prelude === null ? [] : [`${prelude}\n`]
-  let js = null
-  let map = null
-  return {
-    js: () => (js ??= [...head, ...scripts.map(({ text }) => text), ...ordered().map((record) => definedOf(record)), runs.map((id) => `__r(${id});\n`).join('')].join('')),
-    map: () => (map ??= concatMapsJson([...head.map((text) => ({ lines: lineCount(text), piece: null })), ...scripts.flatMap(wrapped), ...ordered().flatMap(wrapped), { lines: runs.length, piece: null }])),
-  }
+  return bundledOf(
+    () => [...head, ...scripts.map(({ text }) => text), ...ordered().map((record) => definedOf(record)), runs.map((id) => `__r(${id});\n`).join('')].join(''),
+    once(() => [...head.map((text) => ({ lines: lineCount(text), piece: null })), ...scripts.flatMap(wrapped), ...ordered().flatMap(wrapped), { lines: runs.length, piece: null }]),
+  )
 }
 
 const errorsOf = (error, location) => (Array.isArray(error?.errors) ? error.errors.map((each) => ({ ...each, location: each.location ?? location })) : [{ text: error?.message ?? String(error), location }])

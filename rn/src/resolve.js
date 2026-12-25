@@ -57,22 +57,25 @@ export function createMetroResolver({
     manifests: new Map(),
     packages: new Map(),
     roots: new Map(),
+    above: new Map(),
     redirects: new WeakMap(),
   }
+  const contexts = new Map()
+  const contextOf = (platform, esm) =>
+    memo(contexts, `${esm}\0${platform}`, () => ({
+      ...config,
+      platform,
+      isESMImport: esm,
+      conditions: new Set(['default', esm ? 'import' : 'require', ...config.conditionNames, ...(config.byPlatform.get(platform) ?? [])]),
+      suffixes: [...(platform === null ? [] : [`.${platform}`]), ...(preferNativePlatform ? ['.native'] : []), ''],
+    }))
   // Keyed like Metro's DependencyGraph _resolutionCache, so resolveRequest runs once per key too.
   const resolved = new Map()
   return (originModulePath, specifier, { platform = null, isESMImport = false } = {}) => {
     if (!isAbsolute(originModulePath)) throw new TypeError(`resolve: the origin must be an absolute path, not ${JSON.stringify(originModulePath)}`)
     const esm = isESMImport === true
     return memo(resolved, `${dirname(originModulePath)}\0${specifier}\0${esm ? 'esm' : 'cjs'}\0${platform}`, () => {
-      const context = {
-        ...config,
-        origin: originModulePath,
-        platform,
-        isESMImport: esm,
-        conditions: new Set(['default', esm ? 'import' : 'require', ...config.conditionNames, ...(config.byPlatform.get(platform) ?? [])]),
-        suffixes: [...(platform === null ? [] : [`.${platform}`]), ...(preferNativePlatform ? ['.native'] : []), ''],
-      }
+      const context = { ...contextOf(platform, esm), origin: originModulePath }
       if (metroResolver !== null) return viaMetroResolver(metroResolver, context, specifier)
       const resolution = resolveRequest(context, specifier)
       return resolution === FAILED ? null : resolution
@@ -82,7 +85,7 @@ export function createMetroResolver({
 
 function resolveRequest(context, specifier) {
   if (RELATIVE.test(specifier) || isAbsolute(specifier)) return resolveModulePath(context, specifier) ?? FAILED
-  const own = packageOf(context, context.origin)
+  const own = closestOf(context, context.origin)
   if (specifier.startsWith('#')) {
     if (own?.packageJson.imports == null) return FAILED
     const hit = packageTarget(context, own.rootPath, importsTarget(own.packageJson.imports, specifier, context.conditions))
@@ -199,28 +202,44 @@ function read({ host, manifests }, file) {
 // The closest package.json as Metro's hierarchicalLookup finds it: a directory's own, else the
 // nearest above `path` as spelled, stopping at node_modules. A missing path searches from its
 // deepest existing ancestor, finding none if the first missing directory is a node_modules.
-function packageOf(context, path) {
+function closestOf(context, path) {
   return memo(context.packages, path, () => {
     const { host } = context
-    const found = (dir) => ({ rootPath: memo(context.roots, dir, () => host.realpath(dir)), packageJson: read(context, join(dir, 'package.json')), packageRelativePath: toPosix(relative(dir, path)) })
     const isDirectory = host.isDirectory(path)
-    if (isDirectory && host.isFile(join(path, 'package.json'))) return found(path)
+    if (isDirectory && host.isFile(join(path, 'package.json'))) return packageAt(context, path)
     let below = path
     if (!isDirectory && !host.isFile(path)) {
       while (dirname(below) !== below && !host.isDirectory(dirname(below))) below = dirname(below)
       if (basename(below) === 'node_modules') return null
     }
-    for (let dir = dirname(below); basename(dir) !== 'node_modules'; dir = dirname(dir)) {
-      if (host.isFile(join(dir, 'package.json'))) return found(dir)
-      if (dirname(dir) === dir) return null
-    }
-    return null
+    return nearestOf(context, dirname(below))
   })
 }
 
+// Each directory's once, as the files and spellings tried in it share it.
+const nearestOf = (context, dir) =>
+  memo(context.above, dir, () => {
+    if (basename(dir) === 'node_modules') return null
+    if (context.host.isFile(join(dir, 'package.json'))) return packageAt(context, dir)
+    return dirname(dir) === dir ? null : nearestOf(context, dirname(dir))
+  })
+
+const packageAt = (context, dir) => memo(context.roots, dir, () => ({ dir, rootPath: context.host.realpath(dir), packageJson: read(context, join(dir, 'package.json')) }))
+
+function packageOf(context, path) {
+  const pkg = closestOf(context, path)
+  return pkg && { rootPath: pkg.rootPath, packageJson: pkg.packageJson, packageRelativePath: relativeTo(pkg, path) }
+}
+const relativeTo = ({ dir }, path) => toPosix(relative(dir, path))
+
 // The browser-spec redirects of the object-valued mainFields; false is the empty module.
-function match({ mainFields, redirects }, subpaths, pkg) {
-  const map = memo(redirects, pkg, () => {
+function match(context, subpaths, pkg) {
+  const map = redirectsOf(context, pkg)
+  return map.get(subpaths.find((subpath) => map.has(subpath))) ?? null
+}
+
+const redirectsOf = ({ mainFields, redirects }, pkg) =>
+  memo(redirects, pkg, () => {
     const merged = new Map()
     for (const field of mainFields.toReversed()) {
       const value = pkg[field]
@@ -235,18 +254,17 @@ function match({ mainFields, redirects }, subpaths, pkg) {
     }
     return merged
   })
-  return map.get(subpaths.find((subpath) => map.has(subpath))) ?? null
-}
 
 // metro-resolver's redirectModulePath: an absolute path by its package's map; a relative path or
 // a name by the origin package's. A string redirect of a path is relative to the package root,
 // even where it names another package.
 function redirect(context, modulePath) {
   const absolute = isAbsolute(modulePath)
-  const pkg = packageOf(context, absolute ? modulePath : context.origin)
-  if (pkg === null) return modulePath
+  const pkg = closestOf(context, absolute ? modulePath : context.origin)
+  // Most packages have none, and each spelling tried of each import is asked of here.
+  if (pkg === null || redirectsOf(context, pkg.packageJson).size === 0) return modulePath
   if (!absolute && !modulePath.startsWith('.')) return match(context, variants(modulePath), pkg.packageJson) ?? modulePath
-  const subpath = absolute ? pkg.packageRelativePath : toPosix(join(dirname(pkg.packageRelativePath), modulePath))
+  const subpath = absolute ? relativeTo(pkg, modulePath) : toPosix(join(dirname(relativeTo(pkg, context.origin)), modulePath))
   const to = match(context, variants(`./${subpath}`), pkg.packageJson)
   if (typeof to !== 'string') return to ?? modulePath
   return isAbsolute(to) ? normalize(to) : join(pkg.rootPath, to)

@@ -1,16 +1,21 @@
 import assert from 'node:assert/strict'
-import { renameSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { join, relative } from 'node:path'
+import { basename, join, relative } from 'node:path'
 import { after, describe, it } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { createContext, runInContext } from 'node:vm'
 
 import esbuild from 'esbuild'
 
 import { keptLookups, resolutionOf } from '../src/resolution.js'
 import { diskHost } from '@preventive/rn/src/defaults.js'
+import { babelWorkers } from '@preventive/rn/src/babel-worker.js'
+import { restrictionsOf } from '@preventive/rn/src/restrictions.js'
 import { createDevBundler } from '../src/dev-bundler.js'
+import { indexMappings } from '../src/mappings.js'
 import { createDevServer } from '../src/serve.js'
+import { outcomeSourceMap, servedSourceMap, sourceRoutes } from '../src/source-map.js'
 import { png, writeTree } from './fixtures.js'
 
 describe('keptLookups', () => {
@@ -42,6 +47,35 @@ describe('keptLookups', () => {
       assert.equal(kept.keeps([{ path: at('b'), event: 'rename' }]), false)
       rmSync(at('a/x.js'))
       assert.equal(kept.keeps([{ path: at('a/x.js'), event: 'rename' }]), false)
+    } finally {
+      cleanup()
+    }
+  })
+
+  it("keeps them after changes of a path it looked up that isn't there still, but not one removed, whichever change of its directory comes first", () => {
+    const { root, cleanup } = writeTree({ 'a/x.js': '', 'a/y.js': '', 'a/dir/z.js': '' })
+    try {
+      const at = (path) => join(root, path)
+      const lookedUp = () => {
+        const kept = keptLookups(diskHost)
+        kept.attach(new Set())
+        assert.deepEqual(['a/x.js', 'a/y.js', 'a/missing.js'].map((path) => kept.host.isFile(at(path))), [true, true, false])
+        assert.deepEqual(['a/dir', 'a/gone'].map((path) => kept.host.isDirectory(at(path))), [true, false])
+        return kept
+      }
+      const renames = (...paths) => paths.map((path) => ({ path: at(path), event: 'rename' }))
+      assert.equal(lookedUp().keeps(renames('a/missing.js', 'a/gone')), true)
+      // Made, and removed again.
+      const kept = lookedUp()
+      writeFileSync(at('a/missing.js'), '')
+      rmSync(at('a/missing.js'))
+      assert.equal(kept.keeps(renames('a/missing.js')), true)
+      // y.js is listed no more as x.js, saved by rename before it, has the directory listed anew.
+      const [before, dirBefore] = [lookedUp(), lookedUp()]
+      rmSync(at('a/y.js'))
+      assert.equal(before.keeps(renames('a/x.js', 'a/y.js')), false)
+      rmSync(at('a/dir'), { recursive: true })
+      assert.equal(dirBefore.keeps(renames('a/x.js', 'a/dir')), false)
     } finally {
       cleanup()
     }
@@ -156,28 +190,29 @@ describe('a dev bundler, of a change as it builds, and of files no build reads',
     return { root, built, devBundler, cleanup: async () => (await devBundler.dispose(), cleanup()) }
   }
 
-  it('reads again a file the watcher saw change as a build read it, which that build kept as it read it', async () => {
-    let edit = null
-    const project = projectOf({ 'index.js': "import { a } from './a'\nglobalThis.result = a\n", 'a.js': "export const a = 'one'\n" }, (path) => {
-      if (path === 'a.js' && edit !== null) edit = edit()
-    })
-    const { root, built, devBundler } = project
-    try {
-      assert.equal(await built(), 'one')
-      writeFileSync(join(root, 'a.js'), "export const a = 'two'\n")
-      devBundler.changed(join(root, 'a.js'), 'change')
-      // As the build reads 'two', the file changes again, the watcher seeing it.
-      edit = () => {
-        writeFileSync(join(root, 'a.js'), "export const a = 'three'\n")
-        devBundler.changed(join(root, 'a.js'), 'change')
-        return null
+  for (const [told, event] of [['lib/a.js', 'change'], ['lib', 'rename']]) {
+    it(`reads again a file the watcher saw change as a build read it, which that build kept as it read it, told of ${told}`, async () => {
+      let edit = null
+      const project = projectOf({ 'index.js': "import { a } from './lib/a'\nglobalThis.result = a\n", 'lib/a.js': "export const a = 'one'\n" }, (path) => {
+        if (path === join('lib', 'a.js') && edit !== null) edit = edit()
+      })
+      const { root, built, devBundler } = project
+      const change = (text) => {
+        writeFileSync(join(root, 'lib/a.js'), `export const a = '${text}'\n`)
+        devBundler.changed(join(root, told), event)
       }
-      assert.equal(await built(), 'two')
-      assert.equal(await built(), 'three')
-    } finally {
-      await project.cleanup()
-    }
-  })
+      try {
+        assert.equal(await built(), 'one')
+        change('two')
+        // As the build reads 'two', the file changes again, the watcher seeing it.
+        edit = () => (change('three'), null)
+        assert.equal(await built(), 'two')
+        assert.equal(await built(), 'three')
+      } finally {
+        await project.cleanup()
+      }
+    })
+  }
 
   it('reads again a file kept in memory that a build no longer read, which the watcher then watched no more', async () => {
     const project = projectOf({ 'index.js': "import { a } from './a'\nglobalThis.result = a\n", 'a.js': "import { b } from './b'\nexport const a = b\n", 'b.js': "export const b = 'b'\n" })
@@ -201,6 +236,221 @@ describe('a dev bundler, of a change as it builds, and of files no build reads',
     }
   })
 })
+
+describe("a dev bundler, of the modules a watcher's changes left as they were", () => {
+  const runtime = createRequire(import.meta.url).resolve('metro-runtime/src/polyfills/require.js')
+  const request = { kind: 'bundle', entryFile: './index', platform: 'ios', dev: true, minify: false }
+  const TREE = {
+    'package.json': { name: 'app' },
+    'index.js': "import { a } from './a'\nimport { lib } from 'lib'\nglobalThis.result = [a, lib]\n",
+    'a.js': "import { b, nothing } from './b'\nimport { shared } from './shared'\nlet optional = null\ntry {\n  optional = require('./optional').optional\n} catch {}\nexport const a = [b, shared, optional, nothing === undefined]\n",
+    'b.js': "import { shared } from './shared'\nexport const b = 'b ' + shared\n",
+    'c.js': "import { b } from './b'\nexport const c = 'c ' + b\n",
+    'shared.js': "export const shared = 'shared'\n",
+    'node_modules/lib/package.json': { name: 'lib', main: 'main.js' },
+    'node_modules/lib/main.js': "exports.lib = 'main'\n",
+    'node_modules/lib/other.js': "exports.lib = 'other'\n",
+  }
+  const bundlerOf = (root, options = {}) => createDevBundler({ projectRoot: root, esbuild, runtime, targetOptions: () => ({ define: {}, ...options }) })
+  // What a build comes to, whatever ids its modules have.
+  const shownOf = (outcome) => {
+    if (!outcome.ok) return outcome.errors.map(({ text, location }) => [text, location?.file ?? null])
+    const context = createContext({})
+    runInContext(outcome.js, context)
+    const named = (id) => outcome.modules.get(id).name
+    return {
+      result: JSON.stringify(context.result),
+      modules: [...outcome.modules.values()].map(({ name, factory, deps }) => [name, factory, deps.map(named)]).toSorted(([one], [other]) => (one < other ? -1 : 1)),
+      warnings: outcome.warnings,
+      files: [...outcome.files].toSorted(),
+    }
+  }
+
+  it("builds after each change what a new bundler builds: imports added and gone, one not there made, a build that fails, a package's directory replaced, and its main changed", async () => {
+    const { root, cleanup } = writeTree(TREE)
+    const bundler = bundlerOf(root)
+    const edit = (path, text) => {
+      if (text === null) rmSync(join(root, path))
+      else writeFileSync(join(root, path), text)
+      return path
+    }
+    const change = (path, text) => bundler.changed(join(root, edit(path, text)), 'change')
+    const rename = (path, text, told = path) => {
+      edit(path, text)
+      bundler.changed(join(root, told), 'rename')
+    }
+    const results = []
+    const same = async (what) => {
+      const fresh = bundlerOf(root)
+      try {
+        const [kept, anew] = [shownOf(await bundler.get(request)), shownOf(await fresh.get(request))]
+        // The kept resolver's watched paths are of all it looked up, so these are more.
+        assert.ok(kept.files === undefined || new Set(kept.files).isSupersetOf(new Set(anew.files)), what)
+        assert.deepEqual({ ...kept, files: null }, { ...anew, files: null }, what)
+        results.push(kept.result ?? kept.map(([, file]) => file).join())
+      } finally {
+        await fresh.dispose()
+      }
+    }
+    try {
+      await same('first')
+      change('shared.js', "export const shared = 'edited'\n")
+      await same('a leaf edited')
+      change('b.js', "import { c } from './c'\nexport const b = 'b, ' + typeof c\n")
+      await same('an import of a module not built, which imports one kept')
+      change('c.js', 'export const c = (\n')
+      await same('a syntax error')
+      change('shared.js', "export const shared = 'edited as it fails'\n")
+      await same('another change as it fails')
+      change('c.js', "export const c = 'c'\n")
+      await same('fixed')
+      rename('optional.js', "export const optional = 'made'\n")
+      await same('an optional import made')
+      change('b.js', "export const b = 'b alone'\n")
+      await same('imports gone')
+      rename('optional.js', null)
+      await same('the optional import gone')
+      // The watcher tells of the directory alone.
+      renameSync(join(root, 'node_modules/lib'), join(root, 'node_modules/.lib-old'))
+      cpSync(join(root, 'node_modules/.lib-old'), join(root, 'node_modules/lib'), { recursive: true })
+      rename('node_modules/lib/main.js', "exports.lib = 'installed'\n", 'node_modules/lib')
+      await same("a package's directory replaced")
+      change('node_modules/lib/package.json', '{ "name": "lib", "main": "other.js" }')
+      await same("a package's main changed")
+      assert.deepEqual(results, [
+        '[["b shared","shared",null,true],"main"]',
+        '[["b edited","edited",null,true],"main"]',
+        '[["b, string","edited",null,true],"main"]',
+        'c.js',
+        'c.js',
+        '[["b, string","edited as it fails",null,true],"main"]',
+        '[["b, string","edited as it fails","made",true],"main"]',
+        '[["b alone","edited as it fails","made",true],"main"]',
+        '[["b alone","edited as it fails",null,true],"main"]',
+        '[["b alone","edited as it fails",null,true],"installed"]',
+        '[["b alone","edited as it fails",null,true],"other"]',
+      ])
+    } finally {
+      await bundler.dispose()
+      cleanup()
+    }
+  })
+
+  it('warns again of an import a module left as it was has of what another lacks, fails again on one restricted, and watches a linked package by its real path', async () => {
+    const { 'node_modules/lib/package.json': manifest, 'node_modules/lib/main.js': main, 'node_modules/lib/other.js': _other, ...app } = TREE
+    const { root, cleanup } = writeTree({ ...app, 'index.js': "import './a'\nimport './viaLib'\n", 'viaLib.js': "import { lib } from 'lib'\nglobalThis.result = lib\n", 'packages/lib/package.json': manifest, 'packages/lib/main.js': main, 'node_modules/lib': { link: '../packages/lib' } })
+    // An ES module's exports are known of Babel's output alone.
+    const babel = babelWorkers(fileURLToPath(import.meta.resolve('@babel/core')), { babelrc: false, configFile: false, compact: false, plugins: [fileURLToPath(import.meta.resolve('@babel/plugin-transform-modules-commonjs'))] })
+    const restricted = restrictionsOf({ disallowedModules: ['forbidden'] }, root)
+    const bundler = bundlerOf(root, { restrict: restricted, checkImports: true, babel })
+    const change = (path, text) => {
+      writeFileSync(join(root, path), text)
+      bundler.changed(join(root, path), 'change')
+    }
+    try {
+      const first = await bundler.get(request)
+      assert.match(first.warnings.map(({ text }) => text).join(), /No matching export in "b\.js" for import "nothing"/u)
+      const watched = ['packages/lib/main.js', 'packages/lib/package.json'].map((path) => join(root, path))
+      assert.deepEqual(watched.filter((path) => first.files.has(path)), watched)
+      change('shared.js', "export const shared = 'edited'\n")
+      const second = await bundler.get(request)
+      assert.deepEqual([second.warnings, watched.filter((path) => second.files.has(path))], [first.warnings, watched])
+      change('packages/lib/package.json', '{ "name": "forbidden", "main": "main.js" }')
+      assert.match(String(shownOf(await bundler.get(request))), /packages\/lib\/main\.js is of forbidden.*,viaLib\.js/u)
+      change('shared.js', "export const shared = 'again'\n")
+      assert.match(String(shownOf(await bundler.get(request))), /packages\/lib\/main\.js is of forbidden.*,viaLib\.js/u)
+    } finally {
+      await bundler.dispose()
+      cleanup()
+    }
+  })
+
+  it("serves and indexes its map, of its modules' own, as of the whole map", async () => {
+    const { root, cleanup } = writeTree(TREE)
+    const bundler = bundlerOf(root)
+    try {
+      const built = await bundler.get(request)
+      const module = await bundler.get({ ...request, kind: 'map', entryFile: './b.js', shallow: true })
+      assert.ok(module.ok && module.js.startsWith('__d('))
+      for (const outcome of [built, module]) {
+        const options = { projectRoot: root, routes: sourceRoutes(root, []) }
+        for (const given of [{}, { urlServer: true }, { excludeSource: true }, { urlServer: true, excludeSource: true }]) assert.equal(outcomeSourceMap(outcome, { ...options, ...given }), servedSourceMap(outcome.map, { ...options, ...given }))
+        const { mappings, sources } = JSON.parse(outcome.map)
+        const [ofMap, own] = [indexMappings(mappings), outcome.index()]
+        assert.equal(own.sources.length, sources.length)
+        assert.ok(own.sources.includes(join(root, 'b.js')))
+        for (let line = 1; line <= outcome.js.split('\n').length; line++) for (const column of [0, 6, 20]) assert.deepEqual(own.originalPositionFor(line, column), ofMap.originalPositionFor(line, column))
+      }
+    } finally {
+      await bundler.dispose()
+      cleanup()
+    }
+  })
+})
+
+for (const [format, options] of [['module', { runtime: createRequire(import.meta.url).resolve('metro-runtime/src/polyfills/require.js') }], ['bundle', {}]]) {
+  describe(`a dev bundler of the ${format} format, of assets`, () => {
+    it('reads one again after a change of it or of what is beside it, or where it was watched no more, and no other', async () => {
+      const { root, cleanup } = writeTree({
+        'index.js': "import './Logo'\nimport './text'\n",
+        'Logo.js': "require('./img/logo.png')\n",
+        'text.js': '',
+        'img/logo.png': png(20, 10),
+        'node_modules/react-native/package.json': { name: 'react-native' },
+        'node_modules/react-native/Libraries/Image/AssetRegistry.js': 'exports.registerAsset = (asset) => (globalThis.assets = [asset.width, asset.height, asset.scales, asset.hash]).length\n',
+      })
+      const reads = []
+      const host = { ...diskHost, readFile: (path) => (path.endsWith('.png') && reads.push(relative(join(root, 'img'), path)), diskHost.readFile(path)) }
+      const bundler = createDevBundler({ projectRoot: root, esbuild, host, targetOptions: () => ({ define: {} }), ...options })
+      const hashes = new Set()
+      // Whether it read an image, and the asset as registered, its hash apart.
+      const built = async () => {
+        reads.length = 0
+        const outcome = await bundler.get({ kind: 'bundle', entryFile: './index', platform: 'ios', dev: true, minify: false })
+        assert.equal(outcome.ok, true, JSON.stringify(outcome.errors))
+        const context = createContext({})
+        runInContext(outcome.js, context)
+        const [width, height, scales, hash] = JSON.parse(JSON.stringify(context.assets ?? [null, null, null, null]))
+        hashes.add(hash)
+        // Those the watcher is to watch, though it read none.
+        return [reads.length > 0, width, height, scales, [...bundler.files().keys()].filter((path) => path.endsWith('.png') && existsSync(path)).map((path) => basename(path)).toSorted()]
+      }
+      const edit = (path, data, event = 'change') => {
+        if (data === null) rmSync(join(root, path))
+        else writeFileSync(join(root, path), data)
+        bundler.changed(join(root, path), event)
+      }
+      try {
+        assert.deepEqual(await built(), [true, 20, 10, [1], ['logo.png']])
+        edit('text.js', '1\n')
+        assert.deepEqual(await built(), [false, 20, 10, [1], ['logo.png']])
+        assert.equal(hashes.size, 1)
+        edit('img/logo.png', png(30, 15))
+        assert.deepEqual(await built(), [true, 30, 15, [1], ['logo.png']])
+        // Of a scale the resolver looks for none of.
+        edit('img/logo@5x.png', png(150, 75), 'rename')
+        assert.deepEqual(await built(), [true, 30, 15, [1, 5], ['logo.png', 'logo@5x.png']])
+        edit('text.js', '2\n')
+        assert.deepEqual(await built(), [false, 30, 15, [1, 5], ['logo.png', 'logo@5x.png']])
+        edit('img/logo@5x.png', null, 'rename')
+        assert.deepEqual(await built(), [true, 30, 15, [1], ['logo.png']])
+        // Its hash of its scales, as before with logo.png alone.
+        assert.equal(hashes.size, 3)
+        // Imported no more, and after a reload watched no more; changed; imported again.
+        edit('Logo.js', '')
+        await built()
+        bundler.changed()
+        assert.deepEqual(await built(), [false, null, null, null, []])
+        writeFileSync(join(root, 'img/logo.png'), png(40, 20))
+        edit('Logo.js', "require('./img/logo.png')\n")
+        assert.deepEqual(await built(), [true, 40, 20, [1], ['logo.png']])
+      } finally {
+        await bundler.dispose()
+        cleanup()
+      }
+    })
+  })
+}
 
 describe('a dev server, of /reload', () => {
   it('reloads the apps alone, of the bundles as the watcher\'s changes leave them, as `r` does (`b` builds them anew)', async () => {
