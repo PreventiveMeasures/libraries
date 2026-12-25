@@ -21,16 +21,18 @@ const isAlnum = (char) => isDigit(char) || /^[A-Za-z]$/u.test(char ?? '')
 // as it is, a last `.` dropped, as PHP 8.4 does: no version Composer compares has one.
 function canonical(version) {
   let out = version[0]
+  // Whether `out` ends in a `.`, kept, as V8 copies the whole of a string being
+  // added to where one of its characters is read, which would be quadratic.
+  let dotted = out === '.'
   for (let i = 1; i < version.length; i++) {
     const char = version[i]
     const last = version[i - 1]
-    const dot = out.at(-1) === '.' ? '' : '.'
-    if (char === '-' || char === '_' || char === '+') out += dot
-    else if ((!isDigit(last) && last !== '.' && isDigit(char)) || (isDigit(last) && !isDigit(char) && char !== '.')) out += `${dot}${char}`
-    else if (isAlnum(char)) out += char
-    else out += dot
+    const dot = dotted ? '' : '.'
+    const starts = (!isDigit(last) && last !== '.' && isDigit(char)) || (isDigit(last) && !isDigit(char) && char !== '.')
+    dotted = char === '-' || char === '_' || char === '+' || (!starts && !isAlnum(char))
+    out += dotted ? dot : starts ? `${dot}${char}` : char
   }
-  return out.endsWith('.') ? out.slice(0, -1) : out
+  return dotted ? out.slice(0, -1) : out
 }
 
 // The forms version_compare knows a word by, by what it starts with.

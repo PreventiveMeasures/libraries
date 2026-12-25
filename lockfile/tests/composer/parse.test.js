@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { LockfileError, parseComposerLock } from '../../composer.js'
-import { parseConstraints } from '../../composer-semver.js'
+import { allows, normalize, parseConstraints } from '../../composer-semver.js'
 
 const C = 'c'.repeat(40)
 const README = [
@@ -577,6 +577,15 @@ describe('the work, bound by the file', () => {
       refuses(edit((doc) => (doc.platform.php = `^${bad}`)), `${quoted(`^${bad}`)} is not a version constraint Composer reads`, 'platform.php')
       refuses(encode(BASE), `${quoted(bad)} is not as Composer's schema has it`, 'composerJson.version', { composerJson: JSON.stringify({ version: bad }) })
       assert.equal(parseComposerLock(edit((doc) => (doc['packages-dev'][0].version = version))).packages['d/tool'].normalized, `1.0.0.0-beta${run}`)
+    })
+  })
+
+  it('two long versions, compared', () => {
+    quickly('1', (run) => {
+      const version = `1.0-beta${run.replaceAll('1', '.1')}`
+      assert.ok(allows(parseConstraints(`>=${version}`), normalize(version)))
+      assert.ok(!allows(parseConstraints(`>${version}`), normalize(version)))
+      assert.ok(allows(parseConstraints(`>${version}`), normalize(`${version}.1`)))
     })
   })
 
