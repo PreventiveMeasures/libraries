@@ -2,7 +2,7 @@
 // :http archive its podspec names, held to its sha256.
 
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 
 import { buildCocoaPodsTree } from '@preventive/deptree/cocoapods.js'
 import { parsePodfileLock } from '@preventive/lockfile/cocoapods.js'
@@ -21,7 +21,6 @@ function write(vfs, from, to) {
     if (type === 'directory') mkdirSync(target, { recursive: true })
     else if (type === 'symlink') symlinkSync(vfs.readlink(path), target)
     else {
-      mkdirSync(dirname(target), { recursive: true })
       writeFileSync(target, vfs.readFile(path))
       chmodSync(target, vfs.lstat(path).mode & 0o777)
     }

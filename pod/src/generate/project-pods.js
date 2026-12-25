@@ -8,7 +8,7 @@ import { compareVersions } from '../order.js'
 import { SOURCES as SOURCE_EXTENSIONS, developerFiles } from './files.js'
 import { COMPILED, addDataModel, addKnownRegions, addLocalized, allowablePaths, isLproj, mergeDocc, resourceRefs } from './project-resources.js'
 import { addFile, addSystemFramework, configurationsOf, groupNamed, newAggregateTarget, newFile, newGroup, newPhase, newTarget, phaseOf, setAll, targetDefaults } from './project.js'
-import { XCFRAMEWORKS_DIR } from './settings.js'
+import { intermediate } from './settings.js'
 import { deploymentTarget } from './spec.js'
 import * as support from './support.js'
 
@@ -205,7 +205,7 @@ function addScriptPhases(native, target, addSupport, lists) {
     const base = `${target.label}-xcframeworks`
     const fromSandbox = (one) => posix.join(target.sandboxPath, posix.relative(target.dir, one.dir))
     const inputs = [scriptOf(base), ...xcframeworks.map((one) => `\${PODS_ROOT}/${fromSandbox(one)}`)]
-    const outputs = xcframeworks.map((one) => `${XCFRAMEWORKS_DIR}/${one.targetName}/${one.name}.framework`)
+    const outputs = xcframeworks.map((one) => `${intermediate(one)}/${one.name}.framework`)
     move(runs('[CP] Copy XCFrameworks', base, support.xcframeworksScript(xcframeworks, fromSandbox), inputs, outputs), 'Headers', true)
   }
   for (const script of target.consumers.flatMap((consumer) => consumer.script_phases)) {

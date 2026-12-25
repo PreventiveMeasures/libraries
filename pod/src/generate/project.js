@@ -172,6 +172,7 @@ function productsGroup(project) {
 export function newTarget(project, name, productType, productFile, settings, deploymentTarget) {
   const product = { isa: 'PBXFileReference', explicitFileType: productType === 'bundle' ? 'wrapper.cfbundle' : FILE_TYPES[extname(productFile).slice(1)], includeInIndex: '0', name, path: productFile, sourceTree: 'BUILT_PRODUCTS_DIR' }
   productsGroup(project).children.push(product)
+  const stem = posix.basename(productFile, posix.extname(productFile))
   const target = {
     isa: 'PBXNativeTarget',
     buildConfigurationList: configurationList(project, (type) => ({ ...commonSettings(productType === 'bundle' ? undefined : type, productType, deploymentTarget), ...settings })),
@@ -179,7 +180,7 @@ export function newTarget(project, name, productType, productFile, settings, dep
     buildRules: [],
     dependencies: [],
     name,
-    productName: posix.basename(productFile, posix.extname(productFile)).replace(productType === 'static_library' ? /^lib/u : /^$/u, ''),
+    productName: productType === 'static_library' ? stem.replace(/^lib/u, '') : stem,
     productReference: product,
     productType: PRODUCT_TYPES[productType],
   }

@@ -60,9 +60,9 @@ export function mergeSettings(config, settings) {
     const two = given.trim()
     const first = shellsplit(one)
     const second = shellsplit(two)
-    const starts = (longer, shorter) => shorter.every((word, i) => longer[i] === word)
-    if (second.every((word) => first.includes(word)) || (second.length <= first.length && starts(first, second))) config.attributes[key] = one
-    else if (first.length <= second.length && starts(second, first)) config.attributes[key] = two
+    // `two` is taken only where it starts with all of `one`, word for word.
+    if (second.every((word) => first.includes(word))) config.attributes[key] = one
+    else if (first.every((word, i) => second[i] === word)) config.attributes[key] = two
     else config.attributes[key] = `${one} ${two}`
   }
   if (Object.hasOwn(config.attributes, 'OTHER_LDFLAGS')) {

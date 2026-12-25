@@ -261,7 +261,7 @@ importers:
   pod:
     dependencies:
       '@preventive/deptree':
-        specifier: ^1.4.0
+        specifier: ^1.7.1
         version: link:../deptree
       '@preventive/lockfile':
         specifier: ^1.3.0

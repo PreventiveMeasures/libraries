@@ -3,7 +3,7 @@
 
 import { compareVersions } from '../order.js'
 import { publicSearchPaths } from './headers.js'
-import { BUILD_DIR, COMMON, XCFRAMEWORKS_DIR, configOf, linkerFlags, mergedXcconfigs, swiftFlags, uniqueSorted } from './settings.js'
+import { BUILD_DIR, COMMON, configOf, intermediate, linkerFlags, mergedXcconfigs, swiftFlags, uniqueSorted } from './settings.js'
 
 // BuildSettings#_ld_runpath_search_paths, of iOS.
 function runpaths(aggregate, pods) {
@@ -36,7 +36,7 @@ function settingsOf(aggregate, pods, sandbox) {
   // The public headers of every pod, whichever app target takes it; none where this one's are all frameworks.
   const headerPaths = aggregate.framework && pods.every((pod) => pod.shouldBuild) ? [] : publicSearchPaths(sandbox.pods)
   headerPaths.push(...pods.filter((pod) => pod.framework && pod.shouldBuild).map((pod) => pod.settings.frameworkHeaderSearchPath))
-  headerPaths.push(...all('xcframeworks').filter((one) => !one.framework && !one.dynamic).map((one) => `${XCFRAMEWORKS_DIR}/${one.targetName}/Headers`))
+  headerPaths.push(...all('xcframeworks').filter((one) => !one.framework && !one.dynamic).map((one) => `${intermediate(one)}/Headers`))
   const objc = pods.some((pod) => pod.static || pod.settings.vendored.staticLibraries.length + pod.settings.vendored.staticFrameworks.length > 0 || pod.settings.xcframeworks.some((one) => one.framework && !one.dynamic))
   return {
     ...COMMON,

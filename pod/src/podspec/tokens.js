@@ -23,10 +23,11 @@ function closing(source, from) {
   return -1
 }
 
-function interpolated(t, close) {
+// A double-quoted string's body, in parts: its text and the code of each interpolation.
+function interpolated(t) {
   const parts = ['']
   const { source } = t
-  for (; source[t.at] !== close; t.at++) {
+  for (; source[t.at] !== '"'; t.at++) {
     if (t.at >= source.length) fail(t, 'a string that does not end')
     if (source[t.at] === '\n') t.line++
     if (source[t.at] === '\\') {
@@ -100,7 +101,7 @@ function literal(t, rest) {
   } else if ((match = /^%([wWiIqQ]?)([([{<])/u.exec(rest)) !== null) words(t, match)
   else if (rest[0] === '"' || rest[0] === "'") {
     t.at++
-    push(t, 'string', undefined, { parts: rest[0] === '"' ? interpolated(t, '"') : single(t) })
+    push(t, 'string', undefined, { parts: rest[0] === '"' ? interpolated(t) : single(t) })
   } else if (rest[0] === '`') {
     // A command is not read, but known for where it ends, so that a branch that does not hold is passed over.
     const end = t.source.indexOf('`', t.at + 1)
@@ -113,7 +114,7 @@ function literal(t, rest) {
     t.at += match[0].length
   } else if (rest.startsWith(':"')) {
     t.at += 2
-    const parts = interpolated(t, '"')
+    const parts = interpolated(t)
     if (parts.some((part) => typeof part !== 'string')) fail(t, 'a symbol with an interpolation')
     push(t, 'symbol', parts.join(''))
   } else {

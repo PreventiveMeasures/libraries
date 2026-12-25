@@ -5,13 +5,12 @@ import { basename, extname, posix } from 'node:path'
 import { byBytes } from '../order.js'
 import { isDynamic, readXcframework } from './binaries.js'
 import { privateSearchPaths, publicSearchPaths } from './headers.js'
-import { BUILD_DIR, COMMON, XCFRAMEWORKS_DIR, configOf, lazy, linkerFlags, mergedXcconfigs, sorted, swiftFlags, uniqueSorted } from './settings.js'
+import { BUILD_DIR, COMMON, configOf, intermediate, lazy, linkerFlags, mergedXcconfigs, sorted, swiftFlags, uniqueSorted } from './settings.js'
 
 const stem = (path) => basename(path, extname(path))
 const linkerName = (path) => stem(path).replace(/^lib/u, '')
 const DEVELOPER_FRAMEWORKS = '$(PLATFORM_DIR)/Developer/Library/Frameworks'
 const developerPaths = (frameworks) => (frameworks.includes('XCTest') || frameworks.includes('SenTestingKit') ? [DEVELOPER_FRAMEWORKS] : [])
-const intermediate = (xcframework) => `${XCFRAMEWORKS_DIR}/${xcframework.targetName}`
 
 // PodTarget#framework_paths and PodTargetInstaller.dsym_paths, from Pods/: the .dSYM beside each vended dynamic
 // library or framework, those in a <name>.dSYMs beside an .xcframework, and the .bcsymbolmap files beside them.
@@ -59,7 +58,7 @@ const xcframeworkNames = (xcframeworks, framework, dynamic) => [...new Set(xcfra
 const frameworksOf = (target) => target.consumers.flatMap((consumer) => consumer.frameworks)
 
 export function podSettings(target) {
-  const builtDynamic = target.shouldBuild && !target.static
+  const { builtDynamic } = target
   const ownBuildDir = `${BUILD_DIR}/${target.label}`
   return lazy({
     vendored: () => vendored(target),
