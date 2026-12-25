@@ -2,7 +2,7 @@ import { parseYamlStream } from '../yaml/parse.js'
 import { LockfileError, at, quote } from '../error.js'
 import { KINDS, flagsOf, unreached } from '../graph.js'
 import { checkIntegrity, checkName, checkRelative, checker, isHexSha256, isVersion } from '../names.js'
-import { boolean, checkOptions, count, field, kind, mapping, orEmpty, record, string, text, textMap, texts } from '../shape.js'
+import { boolean, checkOptions, count, field, kind, mapping, orEmpty, record, refuse, string, text, textMap, texts } from '../shape.js'
 import { ENV_KINDS, readImporters } from './importers.js'
 import { isBareHash, isBase32Hash, splitPackageKey } from './key.js'
 import { byName, readPackages } from './packages.js'
@@ -15,12 +15,23 @@ const FIELDS = [
 const ENV_FIELDS = ['lockfileVersion', 'importers', 'packages', 'snapshots']
 const OPTIONS = ['current']
 
+function booleanOrDeep(value, where) {
+  if (typeof value !== 'boolean' && value !== 'deep') throw refuse('true, false or "deep"', value, where)
+  return value
+}
+
+// pnpm 12.10 and later write autoDedupe, dedupeInjectedDeps, dedupePeerDependents and linkWorkspacePackages where
+// lockfile.includeResolutionSettings is set, at their defaults too. They say how the graph was resolved, not how to read it.
 const SETTINGS = {
   __proto__: null,
+  autoDedupe: boolean,
   autoInstallPeers: boolean,
+  dedupeInjectedDeps: boolean,
+  dedupePeerDependents: boolean,
   dedupePeers: boolean,
   excludeLinksFromLockfile: boolean,
   injectWorkspacePackages: boolean,
+  linkWorkspacePackages: booleanOrDeep,
   peersSuffixMaxLength: count,
 }
 

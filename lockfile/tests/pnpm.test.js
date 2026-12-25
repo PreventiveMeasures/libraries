@@ -161,6 +161,15 @@ describe('what else pnpm writes is read', () => {
     })
   })
 
+  it('the settings it resolved with, which pnpm 12.10 and later write where lockfile.includeResolutionSettings is set', async () => {
+    for (const linkWorkspacePackages of [false, true, 'deep']) {
+      const settings = `  autoDedupe: true\n  autoInstallPeers: true\n  dedupeInjectedDeps: true\n  dedupePeerDependents: false\n  excludeLinksFromLockfile: false\n  linkWorkspacePackages: ${linkWorkspacePackages}\n`
+      assert.deepEqual(plain((await read(['  autoInstallPeers: true\n', settings])).settings), {
+        autoDedupe: true, autoInstallPeers: true, dedupeInjectedDeps: true, dedupePeerDependents: false, excludeLinksFromLockfile: false, linkWorkspacePackages,
+      })
+    }
+  })
+
   it('a peer suffix limit of 0, which hashes every one', async () => {
     assert.equal((await read(['  autoInstallPeers: true\n', '  peersSuffixMaxLength: 0\n'])).settings.peersSuffixMaxLength, 0)
   })
@@ -548,6 +557,8 @@ describe('the header is held to what pnpm writes', () => {
     await refuses(edit(['autoInstallPeers: true', "autoInstallPeers: 'true'"]), 'settings.autoInstallPeers: expected true or false, found the string "true"')
     await refuses(edit(['autoInstallPeers: true', 'peersSuffixMaxLength: -1']), 'settings.peersSuffixMaxLength: expected a non-negative integer, found the number -1')
     await refuses(edit(['autoInstallPeers: true', 'peersSuffixMaxLength: 1.5']), 'settings.peersSuffixMaxLength: expected a non-negative integer, found the number 1.5')
+    await refuses(edit(['autoInstallPeers: true', "autoDedupe: 'true'"]), 'settings.autoDedupe: expected true or false, found the string "true"')
+    await refuses(edit(['autoInstallPeers: true', 'linkWorkspacePackages: shallow']), 'settings.linkWorkspacePackages: expected true, false or "deep", found the string "shallow"')
     await refuses(edit(['settings:\n  autoInstallPeers: true', 'settings: []']), 'settings: expected a mapping, found a sequence')
   })
 

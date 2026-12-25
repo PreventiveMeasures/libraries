@@ -31,6 +31,11 @@ export interface PnpmSettings {
   excludeLinksFromLockfile?: boolean;
   injectWorkspacePackages?: boolean;
   peersSuffixMaxLength?: number;
+  /** This and those below: from pnpm 12.10, with `lockfile.includeResolutionSettings`, at their defaults too */
+  autoDedupe?: boolean;
+  dedupeInjectedDeps?: boolean;
+  dedupePeerDependents?: boolean;
+  linkWorkspacePackages?: boolean | 'deep';
 }
 
 export interface PnpmCatalogEntry {
