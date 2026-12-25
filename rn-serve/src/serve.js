@@ -13,7 +13,7 @@ import { attempt } from './fingerprint.js'
 import { SAFE_HEADERS } from './gate.js'
 import { hotUpdate } from './hot.js'
 import { createNetworkInspector } from './network.js'
-import { servedSourceMap, sourceOfRequest, sourceRoutes } from './source-map.js'
+import { outcomeSourceMap, sourceOfRequest, sourceRoutes } from './source-map.js'
 import { bundleUrls, stackOf, symbolicate } from './symbolicate.js'
 import { createClientLog, printable } from './terminal.js'
 import { acceptWebSocket, serverConnections } from './websocket.js'
@@ -199,7 +199,7 @@ async function serveBundle(request, response, bundle, { devBundler, esbuild, pro
   if (outcome === null) return send(404, JSON.stringify({ type: 'NotFoundError', message: `rn-serve: the project has no entry ${bundle.entryFile}`, errors: [] }), JSON_TYPE)
   if (!outcome.ok) return send(500, JSON.stringify(await bundlingError(esbuild, outcome.errors, projectRoot)), JSON_TYPE)
   if (bundle.kind === 'map') {
-    const map = servedSourceMap(outcome.map, { projectRoot, routes: sources, urlServer: bundle.sourcePaths === 'url-server', excludeSource: bundle.excludeSource })
+    const map = outcomeSourceMap(outcome, { projectRoot, routes: sources, urlServer: bundle.sourcePaths === 'url-server', excludeSource: bundle.excludeSource })
     return send(200, map, { ...JSON_TYPE, ...DEVTOOLS })
   }
   return send(200, `${outcome.js}//# sourceMappingURL=${bundle.sourceMapUrl}\n//# sourceURL=${bundle.sourceUrl}\n`, JS)

@@ -93,6 +93,43 @@ export function indexMappings(mappings) {
   }
 }
 
+const INDEXED = new WeakMap()
+
+// indexMappings() of concatMaps(pieces), with its sources, without making that map: a lookup decodes a line of its
+// own piece's, of which alone the lines are found (once a piece).
+export function indexPieces(pieces) {
+  const sources = []
+  // The mapped pieces, each with the line it starts at and how many sources those before have.
+  const mapped = []
+  let start = 0
+  for (const { lines, piece } of pieces) {
+    if (lines > 0 && piece !== null && piece.first !== null) {
+      mapped.push({ start, lines, piece, sourceAt: sources.length })
+      for (const source of piece.sources) sources.push(source)
+    }
+    start += lines
+  }
+  return {
+    sources,
+    originalPositionFor(line1, column0) {
+      const index = line1 - 1
+      if (!Number.isInteger(index)) return null
+      // The last that starts at or before the line.
+      let [low, high] = [0, mapped.length]
+      while (low < high) {
+        const middle = (low + high) >> 1
+        if (mapped[middle].start <= index) low = middle + 1
+        else high = middle
+      }
+      if (low === 0) return null
+      const { start: from, lines, piece, sourceAt } = mapped[low - 1]
+      if (index >= from + lines) return null
+      const found = memo(INDEXED, piece, () => indexMappings(piece.mappings)).originalPositionFor(index - from + 1, column0)
+      return found === null ? null : { ...found, source: sourceAt + found.source }
+    },
+  }
+}
+
 const vlq = (value) => {
   let rest = value < 0 ? -value * 2 + 1 : value * 2
   let out = ''
@@ -109,6 +146,13 @@ const vlq = (value) => {
 export function pieceOf({ sources, sourcesContent, names, mappings }) {
   const { starts, end, first, named } = scan(mappings)
   return { sources, sourcesContent: sourcesContent ?? sources.map(() => null), names: names ?? [], mappings, first, named, end: first === null ? null : end, lines: starts.length }
+}
+
+// `mappings` but its last `count` lines.
+function withoutLines(mappings, count) {
+  let end = mappings.length
+  for (let i = 0; i < count; i++) end = mappings.lastIndexOf(';', end - 1)
+  return mappings.slice(0, end)
 }
 
 function rebased(piece, segment, { sourceAt, nameAt, source, line, column, name }) {
@@ -138,7 +182,7 @@ function mappingsOf(pieces, each) {
     if (named === null || named.start === first.start) text += mappings.slice(first.end)
     else text += mappings.slice(first.end, named.start) + rebased(piece, named, from) + mappings.slice(named.end)
     // Exactly its lines: those it maps, and the rest.
-    out.push(piece.lines >= lines ? text.split(';').slice(0, lines).join(';') : text + ';'.repeat(lines - piece.lines))
+    out.push(piece.lines >= lines ? withoutLines(text, piece.lines - lines) : text + ';'.repeat(lines - piece.lines))
     ;[source, line, column] = [sourceAt + piece.end[0], piece.end[1], piece.end[2]]
     if (named !== null) name = nameAt + piece.end[3]
     sourceAt += piece.sources.length
@@ -159,17 +203,19 @@ export function concatMaps(pieces) {
   return { version: 3, sources, sourcesContent, names, mappings }
 }
 
-// Memoized by piece, which a module's build keeps while its source is the same.
-const FRAGMENTS = new WeakMap()
-const fragmentsOf = (piece) => memo(FRAGMENTS, piece, () => [piece.sources, piece.sourcesContent, piece.names].map((each) => JSON.stringify(each).slice(1, -1)))
+// Each made once a piece, which a module's build keeps while its source is the same.
+const FRAGMENTS = { sources: new WeakMap(), sourcesContent: new WeakMap(), names: new WeakMap() }
+const fragmentOf = (piece, of) => memo(FRAGMENTS[of], piece, () => JSON.stringify(piece[of]).slice(1, -1))
 
 // JSON.stringify(concatMaps(pieces)), each piece's sources (their whole content among them) stringified once:
-// a dev bundle's, of the modules a build before had, not anew.
-export function concatMapsJson(pieces) {
-  const lists = [[], [], []]
-  const mappings = mappingsOf(pieces, (piece) => {
-    const fragments = fragmentsOf(piece)
-    for (let i = 0; i < 3; i++) if (fragments[i] !== '') lists[i].push(fragments[i])
-  })
-  return `{"version":3,"sources":[${lists[0].join(',')}],"sourcesContent":[${lists[1].join(',')}],"names":[${lists[2].join(',')}],"mappings":${JSON.stringify(mappings)}}`
+// a dev bundle's, of the modules a build before had, not anew. With `remap`, its sources and ignore list are those
+// remap(sources) gives as { sources, ignored } (rn's source-map.js), and with `excludeSource` it has no sourcesContent.
+export function concatMapsJson(pieces, { remap = null, excludeSource = false } = {}) {
+  const used = []
+  const mappings = mappingsOf(pieces, (piece) => used.push(piece))
+  const listOf = (of) => `[${used.map((piece) => fragmentOf(piece, of)).filter((fragment) => fragment !== '').join(',')}]`
+  const { sources, ignored } = remap === null ? { sources: null, ignored: [] } : remap(used.flatMap((piece) => piece.sources))
+  const content = excludeSource ? '' : `"sourcesContent":${listOf('sourcesContent')},`
+  // `mappings` has no character JSON escapes.
+  return `{"version":3,"sources":${sources === null ? listOf('sources') : JSON.stringify(sources)},${content}"names":${listOf('names')},"mappings":"${mappings}"${ignored.length === 0 ? '' : `,"x_google_ignoreList":${JSON.stringify(ignored)}`}}`
 }

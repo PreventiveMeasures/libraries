@@ -79,10 +79,12 @@ export function withDefaults(options) {
     sourcemap: false,
     prelude: null,
     // cache: Map<path, { contents, result, at }>, reused while a file is unchanged; store: rn-serve's on-disk
-    // load cache; kept(path): a load result to reuse without reading the file, else undefined.
+    // load cache; kept(path): a load result to reuse without reading the file, else undefined;
+    // assetData(run, path, make, read): an asset's data, make()'s or a build before's, its files noted in `read`.
     cache: null,
     store: null,
     kept: null,
+    assetData: null,
     checkImports: false,
     // restrictions.js's restrictionsOf().
     restrict: null,

@@ -458,6 +458,29 @@ describe('configKeyOf', () => {
       cleanup()
     }
   })
+
+  it("is of a file's .babelrc and .babelignore as each build starts: made, edited or gone since the one before", () => {
+    const { root, cleanup } = writeTree({ 'package.json': { name: 'app' }, 'node_modules/@babel/core': linked('@babel/core'), 'babel.config.js': 'module.exports = {}\n', 'sub/a.js': '' })
+    try {
+      const key = configKeyOf(createRequire(join(root, 'index.js'))('@babel/core'), { cwd: root, root }, modules)
+      const [file, babelrc, ignored] = ['sub/a.js', 'sub/.babelrc', 'sub/.babelignore'].map((path) => join(root, path))
+      const started = () => (key.start(), key(file))
+      const none = started()
+      writeFileSync(babelrc, '{ "comments": false }')
+      assert.equal(key(file), none)
+      const made = started()
+      writeFileSync(babelrc, '{ "comments": false, "minified": true }')
+      const edited = started()
+      assert.equal(new Set([none, made, edited]).size, 3)
+      writeFileSync(ignored, 'a.js\n')
+      assert.equal(started(), null)
+      unlinkSync(babelrc)
+      unlinkSync(ignored)
+      assert.equal(started(), none)
+    } finally {
+      cleanup()
+    }
+  })
 })
 
 describe('ownModules', () => {
@@ -465,7 +488,7 @@ describe('ownModules', () => {
     const at = (dir) => (name) => join(dir, name)
     const serve = ['bundler.js', 'fingerprint.js', 'load-cache.js', 'load-pack.js', 'mappings.js', 'modules.js', 'resolution.js'].map(at(fileURLToPath(new URL('../src/', import.meta.url))))
     // rn's, as rn-serve imports it: @preventive/rn's src/.
-    const src = ['assets.js', 'babel-aliases.js', 'babel-switches.js', 'babel-transformer.js', 'babel-worker.js', 'babelrc.js', 'build-host.js', 'bundle.js', 'defaults.js', 'es-module.js', 'esm-imports.js', 'exports.js', 'image-size.js', 'jsval.js', 'load.js', 'module-resolver.js', 'resolve.js', 'restrictions.js', 'serializer.js', 'worklets.js'].map(at(dirname(fileURLToPath(import.meta.resolve('@preventive/rn/src/bundle.js')))))
+    const src = ['assets.js', 'babel-aliases.js', 'babel-shortcuts.js', 'babel-switches.js', 'babel-transformer.js', 'babel-worker.js', 'babelrc.js', 'build-host.js', 'bundle.js', 'defaults.js', 'es-module.js', 'esm-imports.js', 'exports.js', 'image-size.js', 'jsval.js', 'load.js', 'module-resolver.js', 'resolve.js', 'restrictions.js', 'serializer.js', 'worklets.js'].map(at(dirname(fileURLToPath(import.meta.resolve('@preventive/rn/src/bundle.js')))))
     assert.deepEqual(ownModules(), [...serve, ...src])
   })
 })

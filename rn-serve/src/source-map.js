@@ -3,7 +3,7 @@
 
 import { resolve, sep } from 'node:path'
 
-import { remapped } from '@preventive/rn/src/source-map.js'
+import { remapped, remappedSources } from '@preventive/rn/src/source-map.js'
 import { inside } from './dev-bundler.js'
 import { attempt } from './fingerprint.js'
 
@@ -18,10 +18,20 @@ const urlPathOf = (path, routes) => {
   return posix.startsWith('/') ? posix : `/${posix}`
 }
 
-// Server's _getModuleSourceUrl; RN DevTools ask for url-server and excludeSource. `text`'s sources are
-// relative to the project root (esbuild's cwd) or absolute.
-export function servedSourceMap(text, { projectRoot, routes, urlServer = false, excludeSource = false }) {
-  return remapped(text, { outDir: projectRoot, projectRoot, excludeSource }, (path) => (urlServer ? urlPathOf(path, routes) : path))
+// Server's _getModuleSourceUrl; RN DevTools ask for url-server and excludeSource.
+const servedPath = ({ routes, urlServer = false }) => (path) => (urlServer ? urlPathOf(path, routes) : path)
+
+// `text`'s sources are relative to the project root (esbuild's cwd) or absolute.
+export function servedSourceMap(text, { projectRoot, excludeSource = false, ...options }) {
+  return remapped(text, { outDir: projectRoot, projectRoot, excludeSource }, servedPath(options))
+}
+
+// The same of a build's outcome (dev-bundler.js): of the module format, made of its modules' own maps, where the
+// bundle's whole map would be made to be parsed and made again.
+export function outcomeSourceMap(outcome, options) {
+  if (outcome.mapWith === undefined) return servedSourceMap(outcome.map, options)
+  const { projectRoot, excludeSource = false } = options
+  return outcome.mapWith({ excludeSource, remap: (sources) => remappedSources(sources, { outDir: projectRoot, projectRoot }, servedPath(options)) })
 }
 
 export function sourceOfRequest(pathname, routes) {
