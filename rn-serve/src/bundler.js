@@ -34,8 +34,9 @@ export async function createBundler(options) {
 // changes keeps what it read before.
 export function keptOf(options, path) {
   const hit = options.changes ? options.cache?.get(path) : undefined
+  if (hit === undefined) return undefined
   const since = options.changedAt?.(path) ?? null
-  return hit === undefined || (since !== null && !(hit.at >= since)) ? undefined : hit.result
+  return since !== null && !(hit.at >= since) ? undefined : hit.result
 }
 
 // newState()'s assetData: as the build before had it, in one keptOf() keeps files in, where the watcher saw no change
