@@ -2,9 +2,10 @@
 // under a 0o022 umask; what the archive reader takes and the two would read otherwise is refused
 
 import { utf8fromStringLoose } from '@exodus/bytes/utf8.js'
-import { ArchiveError, unzip } from '@preventive/archive/zip.js'
-import { DeptreeError, quote } from '../error.js'
+import { unzip } from '@preventive/archive/zip.js'
+import { DeptreeError, quote, readable } from '../error.js'
 import { bytesSha256Hex } from '../hash.js'
+import { parentsOf } from '../mount.js'
 import { MAX_BYTES } from '../tarball.js'
 
 const UTF8 = 0x0800
@@ -43,10 +44,7 @@ export const isGit = (component) => component.replace(/[. ]+$/u, '').replace(/[A
 // getZip has held the zip to its checksum; it is held to it again where it is unpacked
 export async function extractZip(bytes, checksum, where) {
   if (await bytesSha256Hex(bytes) !== checksum) throw new DeptreeError(`its zip's sha256 is not ${checksum}`, where)
-  const entries = await unzip(bytes, { limit: MAX_BYTES }).catch((error) => {
-    if (error instanceof ArchiveError) throw new DeptreeError(`its zip cannot be read: ${error.message}`, where, { cause: error })
-    throw error
-  })
+  const entries = await readable('its zip', where, () => unzip(bytes, { limit: MAX_BYTES }))
   // The zip crate keys entries by their stored names: of two of one name, the later is extracted where the first was
   const last = new Map()
   for (const entry of entries) {
@@ -63,7 +61,7 @@ export async function extractZip(bytes, checksum, where) {
     const components = entry.name.split('/')
     if (components.some((component) => component.includes(':'))) throw new DeptreeError('a name with a ":" in it, which Soldeer fails on', `${where}: ${quote(entry.storedName)}`)
     if (components.some(isGit)) continue
-    for (let i = 1; i < components.length; i++) dirs.add(components.slice(0, i).join('/'))
+    for (const dir of parentsOf(entry.name)) dirs.add(dir)
     if (entry.type === 'directory') {
       dirs.add(entry.name)
       continue

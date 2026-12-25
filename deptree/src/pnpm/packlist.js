@@ -100,7 +100,7 @@ function includedBy12(globs, rel, named) {
     const parts = rel.split('/')
     for (let i = parts.length - 1; i >= 0; i--) if (matched(globs, parts.slice(0, i).join('/'), true) === 'whitelist') return false
   }
-  return matchedOrParents(globs, rel, false) === 'ignore'
+  return matchedOrParents(globs, rel) === 'ignore'
 }
 
 // The ignore crate's walk: each directory's .npmignore and, unless the top
@@ -141,7 +141,7 @@ function pack12(view, manifest, where) {
   const main = typeof manifest.main === 'string' ? [manifest.main] : []
   const bins = typeof manifest.bin === 'string' ? [manifest.bin] : isMapping(manifest.bin) ? Object.values(manifest.bin).filter((bin) => typeof bin === 'string') : []
   const fields = [...main, ...bins].map(fieldPath)
-  const kept = new Set(walk12(view, files, where).filter((rel) => !alwaysExcluded(rel) && !rel.startsWith('node_modules/')
+  const kept = new Set(walk12(view, files, where).filter((rel) => !alwaysExcluded(rel)
     && (files.globs === undefined || includedBy12(files.globs, rel, files.named) || (!rel.includes('/') && alwaysIncluded(rel)) || fields.includes(rel))))
   for (const name of view.entries('')) {
     if (!alwaysExcluded(name) && (alwaysIncluded(name) || ALTERNATES.has(asciiLower(name))) && view.type(name) === 'file') kept.add(name)

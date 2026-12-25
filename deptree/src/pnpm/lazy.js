@@ -3,6 +3,7 @@ import { Vfs } from '@preventive/vfs'
 import { eachConcurrently, limited } from '../concurrent.js'
 import { quote, refusalOf } from '../error.js'
 import { unpacker, writeInto } from '../lazy.js'
+import { parentsOf } from '../mount.js'
 import { NO_ABOUT } from '../tarball.js'
 import { failsAsDirectory, fixChanges } from './bins.js'
 import { binsOf } from './commands.js'
@@ -35,10 +36,8 @@ function filesIn(vfs, dir, dirs) {
   for (const { path, type } of vfs.walk(`/${dir}`)) {
     if (type !== 'file') continue
     const rel = path.slice(dir.length + 2)
-    const names = rel.split('/')
-    let nested = false
-    for (let i = 1; i < names.length && !nested; i++) nested = dirs.has(`${dir}/${names.slice(0, i).join('/')}`)
-    if (!nested) files.set(rel, { data: vfs.readFile(path), mode: vfs.lstat(path).mode })
+    if (parentsOf(rel).some((at) => dirs.has(`${dir}/${at}`))) continue
+    files.set(rel, { data: vfs.readFile(path), mode: vfs.lstat(path).mode })
   }
   return files
 }

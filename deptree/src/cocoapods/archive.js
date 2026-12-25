@@ -2,9 +2,10 @@
 // under a 0o022 umask, then flattened where that is asked and it holds one directory
 
 import { decompress } from '@preventive/archive/compression.js'
-import { ArchiveError, unpack } from '@preventive/archive/tar.js'
+import { unpack } from '@preventive/archive/tar.js'
 import { unzip } from '@preventive/archive/zip.js'
-import { DeptreeError, quote } from '../error.js'
+import { DeptreeError, quote, readable } from '../error.js'
+import { parentsOf } from '../mount.js'
 import { isGit } from '../soldeer/zip.js'
 import { MAX_BYTES } from '../tarball.js'
 
@@ -71,16 +72,7 @@ function entriesOf(entries, where) {
   return { dirs, files, links }
 }
 
-async function readable(read, where) {
-  try {
-    return await read()
-  } catch (error) {
-    if (error instanceof ArchiveError) throw new DeptreeError(`its archive cannot be read: ${error.message}`, where, { cause: error })
-    throw error
-  }
-}
-
-const untarred = (bytes, where) => readable(async () => entriesOf(unpack(await tarOf(bytes, where), { trailingGlobal: true }), where), where)
+const untarred = (bytes, where) => readable('its archive', where, async () => entriesOf(unpack(await tarOf(bytes, where), { trailingGlobal: true }), where))
 
 // What unzip 6.0 stops to ask about, which fails `pod install` with nothing on stdin
 const PKZIP_VERSION = 45
@@ -137,7 +129,7 @@ function checkName({ storedName, type }, at) {
 // Each entry as unzip writes it out, in the central directory's order: a volume label skipped, a directory
 // entry's mode counted only where unzip makes the directory for it
 async function unzipped(bytes, where) {
-  const entries = await readable(() => unzip(bytes, { limit: MAX_BYTES }), where)
+  const entries = await readable('its archive', where, () => unzip(bytes, { limit: MAX_BYTES }))
   if (entries.length === 0) throw new DeptreeError('an empty archive, which unzip warns of, and CocoaPods fails on the warning', where)
   const dirs = new Set()
   const files = new Map()
@@ -156,7 +148,7 @@ async function unzipped(bytes, where) {
     if (files.has(name) || links.has(name)) throw new DeptreeError('a name again, which unzip asks whether to replace', at)
     if (symlink !== (type === 'symlink')) throw new DeptreeError('a symlink by the attributes of a maker that is not Unix, which unzip makes a link of', at)
     const perms = mode & 0o777
-    for (let i = 1; i < segments.length; i++) made.add(segments.slice(0, i).join('/'))
+    for (const dir of parentsOf(name)) made.add(dir)
     if (type === 'directory') {
       if (!made.has(name)) {
         if ((perms & 0o700) !== 0o700) throw dirRefusal(perms, at)

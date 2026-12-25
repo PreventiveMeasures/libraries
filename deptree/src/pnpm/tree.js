@@ -203,7 +203,7 @@ async function buildHoisted({ lockfile, checks, settings, host, project, install
   const builds = building ? (node) => node.pkg.patchHash !== undefined || requiresBuild(node.manifest, node.files, major) : undefined
   const idOf = since('11.23.0') ? (key) => packageIdOf(key, lockfile.packages[key], directories) : (key) => key
   const changesOf = (node) => parsedPatch(patched, node.pkg.patchHash).parsed
-  const builtOf = (built) => hoistedBuilds(byDir, new Set(projects), built, { hardlinks, keepsModules, idOf, changesOf, pnpm: host.pnpm })
+  const builtOf = (built) => hoistedBuilds(byDir, new Set(projects), built, { hardlinks, keepsModules, dropping, idOf, changesOf, pnpm: host.pnpm })
   const fixes = () => {
     const built = building ? builtOf(builds) : []
     const targets = hoistedBinTargets({ nodes: byDir, projects: linked, modules: hoistedModules(byDir, links, projects, manifests, lockfile), builds: built, hardlinks, keepsModules, idOf, major })
@@ -325,9 +325,10 @@ export async function buildPnpmTree(options) {
     if (fetching.sizeEstimateOnly) stats.bytes += node.size ?? 0
     listed.push(installedOf(node, dev(node), patched, fetching.sizeEstimateOnly))
   }
+  const real = new Set()
   for (const [path, target] of links) {
     try {
-      writeLink(vfs, path, linkTarget(path, target))
+      writeLink(vfs, path, linkTarget(path, target), real)
     } catch (error) {
       throw new DeptreeError(`cannot be linked: ${error.message}`, quote(path), { cause: error })
     }

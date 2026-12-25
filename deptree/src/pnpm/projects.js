@@ -131,7 +131,7 @@ function devEnginesPackageManager(devEngines, where) {
   if (!engine.name) return undefined
   let { onFail } = engine
   if (Array.isArray(engines)) onFail = index === -1 ? list.at(-1).onFail ?? 'error' : onFail ?? (index === list.length - 1 ? 'error' : 'ignore')
-  return { name: engine.name, onFail }
+  return { onFail }
 }
 
 // The exact pnpm version packageManager names, per pnpm's parsePackageManager.

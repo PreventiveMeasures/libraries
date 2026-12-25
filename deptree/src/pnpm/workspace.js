@@ -119,7 +119,7 @@ const MANIFESTS = ['package.json', 'package.json5', 'package.yaml']
 // Every directory tinyglobby walks into is read, and no other. It walks into
 // a node_modules only under a directory with a leading dot, which is
 // refused, as what is installed there is no project buildPnpmTree builds.
-export function findProjects(project, packages, major = 10) {
+export function findProjects(project, packages, major) {
   const globs = compileAll(packages, major)
   const ids = []
   const pending = [{ names: [] }]

@@ -143,7 +143,7 @@ function filesEntries5(view, pkg, where) {
 // `manifest` is undefined where npm-packlist fails to parse package.json,
 // which it then reads no rules of. `minimatch` is the version pnpm bundles.
 export function pack10(view, manifest, where, minimatch) {
-  const pkg = manifest === undefined ? undefined : { ...structuredClone(manifest), bin: normalizeBin(manifest) }
+  const pkg = manifest === undefined ? undefined : { ...manifest, bin: normalizeBin(manifest) }
   const files = Array.isArray(pkg?.files)
   const rules = new Map([[BUILTIN, rulesOf([...DEFAULTS, '/package-lock.json', '/yarn.lock', '/pnpm-lock.yaml', '/archived-packages/**'], minimatch, where)]])
   const root = { rel: '', isProject: true, rules, ignoreFiles: [BUILTIN, 'package.json', '.npmignore', '.gitignore', NECESSARY] }

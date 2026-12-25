@@ -81,9 +81,9 @@ export function checkWrite(vfs, root, path, real) {
   return at
 }
 
-export function writeLink(vfs, path, target) {
+export function writeLink(vfs, path, target, real) {
   if (!isInside(path)) throw new DeptreeError('is not a place within the tree', quote(path))
-  if (path.includes('/')) makeDirs(vfs, dirname(path))
+  if (path.includes('/')) makeDirs(vfs, dirname(path), real)
   try {
     vfs.symlink(target, `/${path}`)
   } catch (error) {

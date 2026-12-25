@@ -23,7 +23,6 @@ function compareIdentifiers(a, b) {
   return p === q ? 0 : p < q ? -1 : 1
 }
 
-const compareTuple = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
 const compareRelease = (a, b) => a[0] - b[0] || a[1] - b[1] || (a[2] === b[2] ? 0 : a[2] < b[2] ? -1 : 1)
 function comparePre(a, b) {
   for (let i = 0; i < Math.min(a.length, b.length); i++) {
@@ -39,22 +38,23 @@ const minHigh = (a, b, compare) => (a === null ? b : compare(a, b) <= 0 ? a : b)
 const compareHigh = (a, b, compare) => (a === b ? 0 : a === null ? 1 : b === null ? -1 : compare(a, b))
 const nonEmpty = (interval, compare) => (interval.high === null || compare(interval.low, interval.high) < 0 ? interval : undefined)
 
+// The interval held to one more comparator: `at` its version, `next` the one just past it.
+function bounded({ low, high }, operator, at, next, compare) {
+  return {
+    low: operator.startsWith('<') ? low : max(low, operator === '>' ? next : at, compare),
+    high: operator.startsWith('>') ? high : minHigh(high, operator === '<' ? at : next, compare),
+  }
+}
+
 // The releases a set takes: a prerelease in a comparator moves no bound by a
 // patch, and one that asks for a prerelease alone takes none.
-const point = ({ tuple: [major, minor, patch] }, step) => [major, minor, BigInt(patch) + step]
 function releasesOf(set) {
   let interval = { low: [0, 0, 0n], high: null }
-  for (const comparator of set) {
-    const { operator, pre } = comparator
+  for (const { operator, tuple: [major, minor, patch], pre } of set) {
     const plain = pre.length === 0
-    if (operator === '') {
-      if (!plain) return undefined
-      interval = { low: max(interval.low, point(comparator, 0n), compareRelease), high: minHigh(interval.high, point(comparator, 1n), compareRelease) }
-    } else if (operator.startsWith('>')) {
-      interval = { ...interval, low: max(interval.low, point(comparator, operator === '>' && plain ? 1n : 0n), compareRelease) }
-    } else {
-      interval = { ...interval, high: minHigh(interval.high, point(comparator, operator === '<=' && plain ? 1n : 0n), compareRelease) }
-    }
+    if (operator === '' && !plain) return undefined
+    const at = [major, minor, BigInt(patch)]
+    interval = bounded(interval, operator, at, plain ? [major, minor, at[2] + 1n] : at, compareRelease)
   }
   return nonEmpty(interval, compareRelease)
 }
@@ -62,8 +62,7 @@ function releasesOf(set) {
 // The prereleases a set takes, of each release one of its comparators names
 // with a prerelease and which the set's bounds, by their releases, let in.
 function prereleasesOf(set) {
-  const raise = (floor, tuple) => (floor === null ? tuple : max(floor, tuple, compareTuple))
-  const lower = (ceiling, tuple) => (ceiling === null || compareTuple(ceiling, tuple) > 0 ? tuple : ceiling)
+  const raise = (floor, tuple) => (floor === null ? tuple : max(floor, tuple, compareRelease))
   let [impossible, above, from, upTo] = [false, null, null, null]
   const named = new Map()
   for (const comparator of set) {
@@ -71,25 +70,20 @@ function prereleasesOf(set) {
     const plain = pre.length === 0
     if (operator === '') {
       if (plain) impossible = true
-      else [from, upTo] = [raise(from, tuple), lower(upTo, tuple)]
+      else [from, upTo] = [raise(from, tuple), minHigh(upTo, tuple, compareRelease)]
     } else if (operator.startsWith('>')) {
       if (plain) above = raise(above, tuple)
       else from = raise(from, tuple)
-    } else upTo = lower(upTo, tuple)
+    } else upTo = minHigh(upTo, tuple, compareRelease)
     if (!plain) named.set(tuple.join('.'), [...named.get(tuple.join('.')) ?? [], comparator])
   }
-  const admits = (tuple) => !impossible && (above === null || compareTuple(tuple, above) > 0) && (from === null || compareTuple(tuple, from) >= 0) && (upTo === null || compareTuple(tuple, upTo) <= 0)
+  const admits = (tuple) => !impossible && (above === null || compareRelease(tuple, above) > 0) && (from === null || compareRelease(tuple, from) >= 0) && (upTo === null || compareRelease(tuple, upTo) <= 0)
   return named.entries().filter(([, bounds]) => admits(bounds[0].tuple)).map(([key, bounds]) => [key, prereleaseInterval(bounds)]).filter(([, interval]) => interval !== undefined)
 }
 
 function prereleaseInterval(bounds) {
   let interval = { low: ['0'], high: null }
-  for (const { operator, pre } of bounds) {
-    const next = [...pre, '0']
-    if (operator === '') interval = { low: max(interval.low, pre, comparePre), high: minHigh(interval.high, next, comparePre) }
-    else if (operator.startsWith('>')) interval = { ...interval, low: max(interval.low, operator === '>' ? next : pre, comparePre) }
-    else interval = { ...interval, high: minHigh(interval.high, operator === '<=' ? next : pre, comparePre) }
-  }
+  for (const { operator, pre } of bounds) interval = bounded(interval, operator, pre, [...pre, '0'], comparePre)
   return nonEmpty(interval, comparePre)
 }
 

@@ -12,18 +12,16 @@ const makeIdent = (name, reference) => {
   const hash = reference.indexOf('#')
   return makeLocator(name, hash >= 0 ? reference.slice(hash + 1) : reference)
 }
-const getIdentName = (locator) => locator.slice(0, locator.indexOf('@', 1))
 
 // Refused past these: on a graph made to defeat it, the hoist walks every path through what it cannot hoist,
 // and the tree holds a copy of a package for each
 const MAX_STEPS = 50_000_000
 const MAX_NODES = 100_000
 
-function counter(limit, what, stats) {
+function counter(limit, what) {
   let steps = 0
   return (count = 1) => {
     steps += count
-    if (stats !== undefined) stats[what] = steps
     if (steps > limit) throw new DeptreeError(`hoisting it ${what}, which is not supported`, 'lockfile')
   }
 }
@@ -92,10 +90,24 @@ function cloneTree(tree, step) {
   })
   const treeCopy = workNodeOf(tree, WORKSPACE)
   const seenNodes = new Map([[tree, treeCopy]])
-  const markNodeCoupled = (start) => walk(start, undefined, function* (node) {
-    node.decoupled = false
-    for (const dep of regularDependencies(node)) yield [dep]
-  }, step)
+  // A finished node has all its dependencies. Where marking from a node reaches only such, marking from it
+  // again would do the same and change nothing: the steps it took are kept, and counted instead.
+  const finished = new Set()
+  const marked = new Map()
+  const markNodeCoupled = (start) => {
+    let steps = marked.get(start)
+    if (steps === undefined) {
+      steps = 0
+      let allFinished = true
+      walk(start, undefined, function* (node) {
+        node.decoupled = false
+        allFinished &&= finished.has(node)
+        for (const dep of regularDependencies(node)) yield [dep]
+      }, () => steps++)
+      if (allFinished) marked.set(start, steps)
+    }
+    step(steps)
+  }
   depthFirst({ workNode: treeCopy, items: tree.dependencies.values() }, (node, { workNode: parentNode }) => {
     step()
     const isSeen = seenNodes.has(node)
@@ -106,20 +118,20 @@ function cloneTree(tree, step) {
     if (!isSeen) return { workNode, items: node.dependencies.values() }
     markNodeCoupled(workNode)
     return undefined
-  })
+  }, ({ workNode }) => finished.add(workNode))
   return treeCopy
 }
 
-// The hoisted tree, unfolded along each path into one of nodes with a name, an identName, references and
-// dependencies, a node's peers left out. A package that depends on itself is its own dependency, but pnpm 12's.
-function shrinkTree(tree, maxNodes, stats, pnpm12) {
-  const step = counter(maxNodes, `makes a tree of more than ${maxNodes} packages`, stats)
-  const treeCopy = { name: tree.name, identName: getIdentName(tree.locator), references: new Set(tree.references), dependencies: new Set() }
+// The hoisted tree, unfolded along each path into one of nodes with a name, references and dependencies, a
+// node's peers left out. A package that depends on itself is its own dependency, but pnpm 12's.
+function shrinkTree(tree, maxNodes, pnpm12) {
+  const step = counter(maxNodes, `makes a tree of more than ${maxNodes} packages`)
+  const treeCopy = { name: tree.name, references: new Set(tree.references), dependencies: new Set() }
   const onPath = new Set([tree])
   depthFirst({ node: tree, result: treeCopy, items: regularDependencies(tree) }, (node, { node: parentWorkNode, result: parentNode }) => {
     if (pnpm12 && parentWorkNode === node) return undefined
     step()
-    const resultNode = parentWorkNode === node ? parentNode : { name: node.name, identName: getIdentName(node.locator), references: node.references, dependencies: new Set() }
+    const resultNode = parentWorkNode === node ? parentNode : { name: node.name, references: node.references, dependencies: new Set() }
     parentNode.dependencies.add(resultNode)
     if (onPath.has(node)) return undefined
     onPath.add(node)
@@ -131,8 +143,8 @@ function shrinkTree(tree, maxNodes, stats, pnpm12) {
 // `tree` is a node of `name`, `identName`, `reference`, `peerNames`, `dependencyKind`, a Set of `dependencies`
 // and maybe an `identity`, as pnpm's real-hoist makes it. `pnpm12` is pnpm 12's port of the hoist from 12.23.0
 // (real-hoist's engine/), as far as it differs where no package has peers.
-export function hoist(tree, { maxSteps = MAX_STEPS, maxNodes = MAX_NODES, stats, pnpm12 = false } = {}) {
-  const step = counter(maxSteps, `takes more than ${maxSteps} steps`, stats)
+export function hoist(tree, { maxSteps = MAX_STEPS, maxNodes = MAX_NODES, pnpm12 = false } = {}) {
+  const step = counter(maxSteps, `takes more than ${maxSteps} steps`)
   const treeCopy = cloneTree(tree, step)
   const options = { fastLookupPossible: true, pnpm12 }
   // Another round follows any that changed the graph. Yarn's asks for one too where a package moves under a name
@@ -143,5 +155,5 @@ export function hoist(tree, { maxSteps = MAX_STEPS, maxNodes = MAX_NODES, stats,
     anotherRoundNeeded = hoistTo(treeCopy, options, step)
     options.fastLookupPossible = false
   } while (anotherRoundNeeded)
-  return shrinkTree(treeCopy, maxNodes, stats, pnpm12)
+  return shrinkTree(treeCopy, maxNodes, pnpm12)
 }

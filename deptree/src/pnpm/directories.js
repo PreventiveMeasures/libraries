@@ -220,11 +220,13 @@ function startsOf(manifest, importer, nested) {
 }
 
 // `fresh` is pnpm 12's own check (local.js), run first for its message.
+// Gives no check where no package is from a directory, as only those are held to one.
 export function createDirectoryCheck(lockfile, { host, hook, project, installed, settings, fresh, drops }) {
   const since = (version) => compareVersions(host.pnpm, version) >= 0
   const { packages } = lockfile
+  if (!Object.values(packages).some((pkg) => pkg.resolution.type === 'directory')) return undefined
   const ctx = { packages, hook, project, installed, drops, pnpm: host.pnpm, autoInstallPeers: settings.autoInstallPeers, catalogs: settings.catalogs ?? {}, reads: new Map(), plain: new Map() }
-  const recorded = Object.values(packages).flatMap((pkg) => keysOf(pkg.peerDependencies))
+  const recorded = [...new Set(Object.values(packages).flatMap((pkg) => keysOf(pkg.peerDependencies)))]
   const directories = Object.entries(packages).filter(([, pkg]) => pkg.resolution.type === 'directory' && installed.has(pkg.resolution.directory))
   let everyPeer, nested
   const everyPeerOf = () => (everyPeer ??= [...recorded, ...directories.flatMap(([key, pkg]) => keysOf(readOf(ctx, key, pkg.resolution.directory).peerDependencies))])

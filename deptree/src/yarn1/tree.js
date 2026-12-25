@@ -143,12 +143,6 @@ function writeTree(placed, fetched) {
   const links = new Map()
   const locations = new Map()
   const copies = new Map()
-  const left = new Map()
-  for (const { info: { ref } } of placed) {
-    if (ref.kind !== 'workspace') left.set(fetched.get(ref), (left.get(fetched.get(ref)) ?? 0) + 1)
-  }
-  const letGo = (pkg) => Object.assign(pkg, { files: undefined, dirs: undefined })
-  for (const pkg of new Set(fetched.values())) if (!left.has(pkg)) letGo(pkg)
   const counted = { files: 0, bytes: 0 }
   for (const { loc, info } of placed) {
     const { ref } = info
@@ -162,13 +156,10 @@ function writeTree(placed, fetched) {
       writeLink(vfs, dest, relative(`/${dirname(dest)}`, `/${ref.workspace.dir}`) || '.')
       continue
     }
-    const pkg = fetched.get(ref)
     const earlier = copies.get(dest)
     if (earlier?.[0].ref === ref) earlier.push(info)
     else copies.set(dest, [info])
-    writeFiles(vfs, dest, pkg, counted, skipped)
-    left.set(pkg, left.get(pkg) - 1)
-    if (left.get(pkg) === 0) letGo(pkg)
+    writeFiles(vfs, dest, fetched.get(ref), counted, skipped)
   }
   return { vfs, links, locations, copies, ...counted }
 }

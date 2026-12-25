@@ -305,5 +305,5 @@ export function fromParts(negate, globParts, minimatch) {
     const { file, base } = splitOf(path)
     return set.some((pattern) => matchOne(pattern.length === 1 ? base : file, pattern, partial))
   }
-  return { negate, globParts, set, test }
+  return { negate, globParts, test }
 }

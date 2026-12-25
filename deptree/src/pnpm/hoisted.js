@@ -161,7 +161,7 @@ function tree12({ importers, packages }) {
 
 // pnpm 10's and 11's tree hoisted, a node by alias and snapshot, each made once, its dependencies before the
 // next, depth first. Importers made for projects pnpm has none for are not in it
-function hoisterTree(lockfile, autoInstallPeers, { directories = false, rootLinks = false } = {}) {
+function hoisterTree(lockfile, autoInstallPeers, { directories, rootLinks }) {
   const nodes = new Map()
   const referenceById = new Map()
   const nodeOf = (alias, ref) => {
@@ -208,9 +208,9 @@ function liftProjects(tree) {
   return tree
 }
 
-// The tree as hoisted, of nodes with a name, an identName, references and
-// dependencies; with `directories` from pnpm 11.24, `rootLinks` from
-// 11.28.1, and `pnpm12` as pnpm 12 from 12.23.0.
+// The tree as hoisted, of nodes with a name, references and dependencies; with
+// `directories` from pnpm 11.24, `rootLinks` from 11.28.1, and `pnpm12` as
+// pnpm 12 from 12.23.0.
 export function hoistedTree(lockfile, autoInstallPeers, bounds, options = {}) {
   checkNoPackageLinks(lockfile)
   const tree = hoist(options.pnpm12 ? tree12(lockfile) : hoisterTree(lockfile, autoInstallPeers, options), { ...bounds, pnpm12: options.pnpm12 })
@@ -284,10 +284,10 @@ export function workspaceHoists(placed, lockfile, { hoistPattern, publicHoistPat
 // pnpm's build pass where any patch is configured, scripts ignored or not: each package patched or with an
 // install script built at the first reached copy (of its snapshot, or from 11.23 its package: `idOf`), its
 // files then linked into the others as the refusals say. Which copy it builds turns on an order not followed.
-export function hoistedBuilds(byDir, projects, builds, { hardlinks, keepsModules = false, idOf = (key) => key, changesOf, pnpm = '10' }) {
+// `dropping` is mayDrop's, needed where `hardlinks` and not `keepsModules`.
+export function hoistedBuilds(byDir, projects, builds, { hardlinks, keepsModules = false, dropping, idOf = (key) => key, changesOf, pnpm = '10' }) {
   const first = new Map()
   for (const node of byDir.values()) if (!first.has(idOf(node.key))) first.set(idOf(node.key), node.dir)
-  const dropping = mayDrop(byDir)
   const childrenOf = (node) => Object.entries({ ...node.pkg.dependencies, ...node.pkg.optionalDependencies }).map(([alias, key]) => [alias, first.get(idOf(key))]).filter(([, dir]) => dir !== undefined)
   const tops = byDir.values().filter((node) => projects.has(node.modules)).map((node) => node.dir)
   const reached = reachable(tops, (dir) => childrenOf(byDir.get(dir)).map(([, child]) => child))

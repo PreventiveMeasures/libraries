@@ -64,7 +64,7 @@ export function inputsOf(options) {
   if (lockfile === undefined) {
     if (project === undefined) throw new TypeError(LOCKFILE)
     checkProject(project)
-    checkLeftOut({ podfile }, 'both')
+    checkLeftOut({ podfile })
     const lock = readText(project, '/Podfile.lock', 'Podfile.lock')
     if (lock === undefined) throw new DeptreeError('the project has no Podfile.lock, without which CocoaPods resolves each pod anew')
     const name = PODFILES.find((candidate) => typeOf(project, `/${candidate}`) === 'file')
