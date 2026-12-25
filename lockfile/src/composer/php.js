@@ -3,8 +3,9 @@
 
 import { compareCodePoints } from '../order.js'
 
-// trim(): of " \t\n\r\0\v", and not "\f".
-export const trim = (text) => text.replace(/^[ \t\n\r\0\v]+|[ \t\n\r\0\v]+$/gu, '')
+// trim(): of " \t\n\r\0\v", and not "\f"; a run of them tried from its start
+// alone, as from each in it would be quadratic.
+export const trim = (text) => text.replace(/^[ \t\n\r\0\v]+|(?<![ \t\n\r\0\v])[ \t\n\r\0\v]+$/gu, '')
 
 // strtolower(), which lowers ASCII alone.
 export const lower = (text) => text.replace(/[A-Z]+/gu, (letters) => letters.toLowerCase())
@@ -20,16 +21,18 @@ const isAlnum = (char) => isDigit(char) || /^[A-Za-z]$/u.test(char ?? '')
 // as it is, a last `.` dropped, as PHP 8.4 does: no version Composer compares has one.
 function canonical(version) {
   let out = version[0]
+  // Whether `out` ends in a `.`, kept, as V8 copies the whole of a string being
+  // added to where one of its characters is read, which would be quadratic.
+  let dotted = out === '.'
   for (let i = 1; i < version.length; i++) {
     const char = version[i]
     const last = version[i - 1]
-    const dot = out.at(-1) === '.' ? '' : '.'
-    if (char === '-' || char === '_' || char === '+') out += dot
-    else if ((!isDigit(last) && last !== '.' && isDigit(char)) || (isDigit(last) && !isDigit(char) && char !== '.')) out += `${dot}${char}`
-    else if (isAlnum(char)) out += char
-    else out += dot
+    const dot = dotted ? '' : '.'
+    const starts = (!isDigit(last) && last !== '.' && isDigit(char)) || (isDigit(last) && !isDigit(char) && char !== '.')
+    dotted = char === '-' || char === '_' || char === '+' || (!starts && !isAlnum(char))
+    out += dotted ? dot : starts ? `${dot}${char}` : char
   }
-  return out.endsWith('.') ? out.slice(0, -1) : out
+  return dotted ? out.slice(0, -1) : out
 }
 
 // The forms version_compare knows a word by, by what it starts with.

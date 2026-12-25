@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
+import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { LockfileError, parseComposerLock } from '../../composer.js'
+import { allows, normalize, parseConstraints } from '../../composer-semver.js'
 
 const C = 'c'.repeat(40)
 const README = [
@@ -261,6 +263,11 @@ describe('a package', () => {
     // Caseless of ASCII alone, as PCRE without /u: not ſ for s, nor the
     // Kelvin sign for k.
     for (const name of ['ſymfony/app', 'a/\u212Aelvin']) {
+      refuses(edit((doc) => (doc.packages[0].name = name)), `${JSON.stringify(name)} is not a package name, a vendor and a package as Composer takes them`, at(0, '.name'))
+    }
+    // One separator between letters or digits, or two hyphens after the slash.
+    for (const name of ['a/b', 'a/0', 'a0.b_c-d/e', 'a/b--c.d_e-f0']) assert.ok(name in parseComposerLock(edit((doc) => (doc.packages[0].name = name))).packages, name)
+    for (const name of ['a--b/c', 'a._b/c', '-a/b', 'a-/b', 'a/-b', 'a/b-', 'a/b--', 'a/b---c', 'a/b__c', 'a/b-_c', 'a/', '/a', 'a/b/c']) {
       refuses(edit((doc) => (doc.packages[0].name = name)), `${JSON.stringify(name)} is not a package name, a vendor and a package as Composer takes them`, at(0, '.name'))
     }
     refuses(edit((doc) => (doc.packages[0].version = '1.0-ſtable')), '"1.0-ſtable" is not a version Composer locks a package at', at(0, '.version'))
@@ -524,5 +531,93 @@ describe('with composer.json', () => {
     assert.equal(lock.fresh, false)
     assert.throws(() => parseComposerLock(encode(BASE), { composerJson: {} }), TypeError)
     assert.throws(() => parseComposerLock(encode(BASE), { composer: '{}' }), TypeError)
+  })
+})
+
+describe('the work, bound by the file', () => {
+  const cpuMs = (start) => { const { user, system } = cpuUsage(start); return (user + system) / 1000 }
+
+  // Of a run a regex may split in many ways: by a character more at first, for
+  // one that backtracks exponentially to fail there, and not hang at the last;
+  // then for one quadratic to fail in seconds, and not in a minute.
+  const LENGTHS = [...Array.from({ length: 25 }, (_, i) => 16 + i), 40_000, 100_000]
+  const quickly = (char, run) => {
+    for (const length of LENGTHS) {
+      const start = cpuUsage()
+      run(char.repeat(length))
+      const took = cpuMs(start)
+      assert.ok(took < 1000, `${Math.round(took)} ms at ${length}`)
+    }
+  }
+  const quoted = (text) => JSON.stringify(text.length > 200 ? `${text.slice(0, 200)}…` : text)
+
+  it('a long name, read or refused', () => {
+    const not = 'is not a package name, a vendor and a package as Composer takes them'
+    quickly('a', (run) => {
+      for (const name of [run, `${run}!`, `${run}!/a`, `a/${run}!`, `a/${run}-`]) refuses(edit((doc) => (doc.packages[0].name = name)), `${quoted(name)} ${not}`, 'packages[0].name')
+      refuses(encode(BASE), `${quoted(run)} ${not}`, 'composerJson.name', { composerJson: JSON.stringify({ name: run }) })
+      const name = `${run}/${run}`
+      assert.ok(name in parseComposerLock(edit((doc) => (doc.packages[0].name = name))).packages)
+    })
+  })
+
+  it('a long name of a platform package, read or refused', () => {
+    quickly('a', (run) => {
+      const name = `ext-${run}`
+      refuses(edit((doc) => (doc.platform = { [`${name}!`]: '*' })), `${quoted(`${name}!`)} is not a platform package's name in lowercase, as Composer writes one`, `platform[${quoted(`${name}!`)}]`)
+      assert.equal(parseComposerLock(edit((doc) => (doc.platform = { [name]: '*' }))).platform[name], '*')
+    })
+  })
+
+  it('a long number of a stability, read or refused', () => {
+    quickly('1', (run) => {
+      const version = `1.0-beta${run}`
+      const bad = `${version}!`
+      refuses(edit((doc) => (doc.packages[0].version = bad)), `${quoted(bad)} is not a version Composer locks a package at`, 'packages[0].version')
+      refuses(edit((doc) => (doc.platform.php = `^${bad}`)), `${quoted(`^${bad}`)} is not a version constraint Composer reads`, 'platform.php')
+      refuses(encode(BASE), `${quoted(bad)} is not as Composer's schema has it`, 'composerJson.version', { composerJson: JSON.stringify({ version: bad }) })
+      assert.equal(parseComposerLock(edit((doc) => (doc['packages-dev'][0].version = version))).packages['d/tool'].normalized, `1.0.0.0-beta${run}`)
+    })
+  })
+
+  it('two long versions, compared', () => {
+    quickly('1', (run) => {
+      const version = `1.0-beta${run.replaceAll('1', '.1')}`
+      assert.ok(allows(parseConstraints(`>=${version}`), normalize(version)))
+      assert.ok(!allows(parseConstraints(`>${version}`), normalize(version)))
+      assert.ok(allows(parseConstraints(`>${version}`), normalize(`${version}.1`)))
+    })
+  })
+
+  it('a long run of spaces, in a constraint and in a suggestion', () => {
+    quickly(' ', (run) => {
+      const constraint = `>=8${run}<9${run}||${run}9`
+      const lock = parseComposerLock(edit((doc) => {
+        doc.platform.php = constraint
+        put(doc.packages[0], 'suggest', { 'x/y': `for${run}it` })
+      }))
+      assert.equal(lock.platform.php, constraint)
+      assert.deepEqual(parseConstraints(constraint), parseConstraints('>=8 <9 || 9'))
+    })
+  })
+
+  it('a long run of separators in a target-dir', () => {
+    quickly('/', (run) => {
+      const dir = `a${run}b`
+      refuses(edit((doc) => put(doc.packages[0], 'target-dir', dir)), `${quoted(dir)} is not a relative path in normal form`, 'packages[0]["target-dir"]')
+    })
+  })
+
+  it('many a `#`, in an alias of the root\'s, a branch alias, and a constraint of two lines', () => {
+    quickly('#', (run) => {
+      const refs = `*${',dev-a#'.repeat(run.length / 4)}`
+      const composerJson = (constraint) => ({ composerJson: JSON.stringify({ require: { php: constraint } }) })
+      assert.equal(parseComposerLock(encode(BASE), composerJson(refs)).fresh, false)
+      const alias = `${refs} as foo`
+      refuses(encode(BASE), `${quoted(alias)} is not an alias of one version as another, which Composer refuses`, 'composerJson.require.php', composerJson(alias))
+      const branch = parseComposerLock(edit((doc) => (doc.packages[1].extra['branch-alias']['dev-main'] = `${run}\nx-dev-dev`)))
+      assert.equal(branch.packages['b/lib'].aliases[0].version, `dev-${run}\nx-dev`)
+      assert.equal(parseConstraints(`${'.x-dev#'.repeat(run.length / 2)}\nx`), undefined)
+    })
   })
 })

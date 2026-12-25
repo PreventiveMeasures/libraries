@@ -32,8 +32,10 @@ function checkRootName(value, where) {
 }
 
 // RootPackageLoader::extractAliases: the first `version as alias` of a
-// requirement, the whole of it or a part of it `|` or `,` sets apart.
-const ALIAS = /(?:^|\| *|, *)([^,\t\n\v\f\r #|]+)(?:#[^ ]+)? +as +([^,\t\n\v\f\r |]+)(?:$| *\|| *,)/u
+// requirement, the whole of it or a part of it `|` or `,` sets apart. Found by
+// its ` as `, and the version read back from there: Composer reads on from each
+// `|` and `,`, and a `#` to the next space, which would be quadratic.
+const ALIAS = /(?<! )(?= +as )(?<=(?:^|[,|] *)([^,\t\n\v\f\r #|]+)(?:#[^ ]+)?) +as +([^,\t\n\v\f\r |]+)(?:$| *\|| *,)/u
 
 // ArrayLoader::parseLinks, with what RootPackageLoader refuses.
 function readLinks(config, key, name, version) {

@@ -4,7 +4,9 @@
 
 import { LONG_MAX, compareVersions, empty, lower, trim, versionCompare } from './php.js'
 
-const MODIFIER = '[._-]?(?:(stable|beta|b|RC|alpha|a|patch|pl|p)((?:[.-]?\\d+)*)?)?([.-]?dev)?'
+// composer/semver has its numbers as `(?:[.-]?\d+)*`, which takes the same, but
+// backtracks exponentially in a run of digits.
+const MODIFIER = '[._-]?(?:(stable|beta|b|RC|alpha|a|patch|pl|p)(\\d*(?:[.-]\\d+)*)?)?([.-]?dev)?'
 const STABILITIES = 'stable|RC|beta|alpha|dev'
 const S = '[\\t\\n\\v\\f\\r ]'
 const NOT_S = '[^\\t\\n\\v\\f\\r ]'
@@ -33,7 +35,8 @@ function expandStability(stability) {
 }
 
 export function parseStability(input) {
-  const version = input.replace(/#[^\n]+$/u, '')
+  // The first `#` of a line alone, as from each to its end would be quadratic.
+  const version = input.replace(/(?<=(?:^|\n)[^\n#]*)#[^\n]+$/u, '')
   if (version.startsWith('dev-') || version.endsWith('-dev')) return 'dev'
   const match = STABILITY.exec(lower(version))
   if (!empty(match[3])) return 'dev'
@@ -120,7 +123,8 @@ function manipulate(groups, position, increment = 0) {
 
 const VERSION = `v?(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?(?:\\.(\\d+))?(?:${MODIFIER}|\\.([xX*][.-]?dev))(?:\\+${NOT_S}+)?`
 const CONSTRAINT_FLAG = regex(`^(${WORD}*?)@(${STABILITIES})$`, 'i')
-const REF = /^(dev-[^,\t\n\v\f\r @]+?|[^,\t\n\v\f\r @]+?\.x-dev)#[^\n]+$/iu
+// Of one line, looked at first, as from each `#` to its end would be quadratic.
+const REF = /^(?=[^\n]*$)(dev-[^,\t\n\v\f\r @]+?|[^,\t\n\v\f\r @]+?\.x-dev)#[^\n]+$/iu
 const WILDCARD = /^(v)?[xX*](\.[xX*])*$/iu
 const TILDE = regex(`^~>?${VERSION}$`, 'i')
 const CARET = regex(`^\\^${VERSION}($)`, 'i')
@@ -200,7 +204,8 @@ function parseOne(input) {
   return [constraint(operator, version)]
 }
 
-const OR = regex(`${S}*\\|\\|?${S}*`)
+// Spaces before a `|` are read from the first of them, as from each would be quadratic.
+const OR = regex(`(?:(?<!${S})${S}+)?\\|\\|?${S}*`)
 const AND = /(?<!^|as|[=>< ,]) *(?<!-)[, ](?!-) *(?!,|as|$)/u
 
 // Contiguous ranges of a disjunction as one.
