@@ -6,10 +6,15 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 
-// The files of @babel/traverse this stands in for or reaches into, and the hash of those it was written against:
-// 7.29.0 to 7.29.20 have them alike. Any other Babel traverses by its own code.
+// The files of @babel/traverse this stands in for or reaches into, and the hashes of those it was checked against.
+// Any other Babel traverses by its own code.
 const FILES = ['cache.js', 'context.js', 'path/context.js', 'path/index.js', 'traverse-node.js']
-const KNOWN = new Set(['245606681e53197766ffd98e719533388b067bf93b8138cb668fa138f25794f6'])
+const KNOWN = new Set([
+  '7d9a9469a3c75d21ec77990ca21f03137d43fc65318c4e3d69f3cd989c44f230', // 7.27.1 to 7.28.4
+  'e3a56ff8bcc16fa451b969d2b02f9a11e1ff129f707935b906c55dc761dc005d', // 7.28.5
+  '4c7bdb5679875d7fddc05fa6ac7fec5bf14098db85d833c3b8398371835bc336', // 7.28.6
+  '245606681e53197766ffd98e719533388b067bf93b8138cb668fa138f25794f6', // 7.29.0 to 7.29.20
+])
 const LEAN = new WeakSet()
 
 // Whether the app's Babel traverses by this code. Not where DEBUG may have it log each visit.
@@ -175,7 +180,9 @@ function visitOf({ contexts, traverseNode }) {
 
 // A traversal by the scopes' own visitor, which moves, adds and stops at nothing: no path needs a queue.
 function scopeWalkOf({ cache, VISITOR_KEYS }, { setContext, childOf }, visitor) {
-  const visits = (node) => visitor[node.type] !== undefined || (VISITOR_KEYS[node.type]?.some((key) => node[key]) ?? false)
+  // Up to Babel 7.28.4, it asks of every node whether it is block-scoped; from then on, of declarations alone.
+  const each = visitor.enter ?? []
+  const visits = (node) => each.length > 0 || visitor[node.type] !== undefined || (VISITOR_KEYS[node.type]?.some((key) => node[key]) ?? false)
   const walk = (parentPath, state, context) => {
     const parent = parentPath.node
     let paths = null
@@ -207,6 +214,7 @@ function scopeWalkOf({ cache, VISITOR_KEYS }, { setContext, childOf }, visitor) 
   const enter = (path, state, context) => {
     if (!path.removed) path.parent = path.parentPath.node
     setContext(path, context)
+    for (const visit of each) visit.call(state, path, state)
     const own = visitor[path.node.type]
     if (own?.enter) for (const visit of own.enter) visit.call(state, path, state)
     if (!path.shouldSkip) {
@@ -243,5 +251,5 @@ function knownLib(corePath) {
 function scopeVisitorOf(Scope) {
   let visitor = null
   Scope.prototype.crawl.call({ path: { type: 'Program', isProgram: () => true, traverse: (given) => (visitor = given) } })
-  return visitor?._exploded && !visitor.enter && !visitor.exit ? visitor : null
+  return visitor?._exploded && !visitor.exit ? visitor : null
 }

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { createRequire } from 'node:module'
+import Module, { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
-import { describe, it } from 'node:test'
+import { before, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { transformerOf } from '../src/babel-transformer.js'
@@ -11,6 +11,13 @@ import { writeTree } from './fixtures.js'
 
 const CORE = fileURLToPath(import.meta.resolve('@babel/core'))
 const require = createRequire(import.meta.url)
+
+// The @babel/traverse that Babel is to load: the one installed, or an older one.
+let older = null
+const { _resolveFilename: resolveFilename } = Module
+Module._resolveFilename = function (request, ...rest) {
+  return request === '@babel/traverse' && older !== null ? older : resolveFilename.call(this, request, ...rest)
+}
 
 // A Babel of its own modules, so that one can be lean and the other as it ships.
 const newBabel = () => {
@@ -23,7 +30,7 @@ const newBabel = () => {
 const babels = () => {
   const its = newBabel()
   const lean = newBabel()
-  assert.equal(leanTraversal(CORE), true, `src/babel-traverse.js does not know @babel/traverse ${createRequire(CORE)('@babel/traverse/package.json').version}: compare the files it lists with those of the last version it knows, then add their hash`)
+  assert.equal(leanTraversal(CORE), true, `src/babel-traverse.js does not know the @babel/traverse installed: compare the files it lists with those of the last version it knows, then add their hash`)
   assert.notEqual(its.traverse, lean.traverse)
   return { its, lean }
 }
@@ -118,8 +125,23 @@ const some = (_core, see) => ({
   StringLiteral: see('string'),
 })
 
-describe('leanTraversal', () => {
-  const both = babels()
+// As it tells of a visitor of no node.
+const versionOf = (core) => {
+  try {
+    core.traverse.explode({ None() {} })
+  } catch ({ message }) {
+    return message.match(/[\d.]+$/u)[0]
+  }
+}
+
+const suite = (given) => () => {
+  const both = {}
+  before(() => {
+    older = given
+    Object.assign(both, babels())
+    const { version } = require(given === null ? join(TRAVERSE, '../package.json') : 'babel-traverse-7.27/package.json')
+    assert.deepEqual([both.its, both.lean].map(versionOf), [version, version])
+  })
 
   it("visits what Babel does, in its order, and leaves its paths and scopes as it does", () => {
     for (const visitorsOf of [[everywhere], [some], []]) {
@@ -338,7 +360,7 @@ describe('leanTraversal', () => {
   const methods = () => ['visit', 'traverse'].map((name) => createRequire(CORE)('@babel/traverse').NodePath.prototype[name])
 
   it('replaces a Babel once, and none where DEBUG may have it log', () => {
-    const before = process.env.DEBUG
+    const { DEBUG } = process.env
     newBabel()
     const its = methods()
     try {
@@ -352,8 +374,8 @@ describe('leanTraversal', () => {
       assert.equal(leanTraversal(CORE), true)
       assert.deepEqual(methods(), lean)
     } finally {
-      if (before === undefined) delete process.env.DEBUG
-      else process.env.DEBUG = before
+      if (DEBUG === undefined) delete process.env.DEBUG
+      else process.env.DEBUG = DEBUG
     }
   })
 
@@ -365,6 +387,14 @@ describe('leanTraversal', () => {
     assert.deepEqual(methods(), its)
     assert.equal(transform({}), code)
     assert.ok(methods().every((method, i) => method !== its[i]))
+  })
+}
+describe('leanTraversal', suite(null))
+describe('leanTraversal, of a Babel before 7.28.5', suite(require.resolve('babel-traverse-7.27')))
+
+describe('leanTraversal, of what it does not know', () => {
+  before(() => {
+    older = null
   })
 
   it('leaves a @babel/traverse of other code as it is, or none', () => {
