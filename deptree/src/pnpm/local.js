@@ -1,3 +1,4 @@
+import { packageKeyOf } from '@preventive/lockfile/pnpm.js'
 import { compareVersions, satisfies, valid, validRange } from '@preventive/upstream/semver.js'
 import { DeptreeError, difference, quote } from '../error.js'
 import { own, readManifest } from '../manifest.js'
@@ -28,43 +29,78 @@ export function checkLocalOverrides(overrides, project) {
   return installed
 }
 
+const isDirectory = (packages, key) => packages[key]?.resolution.type === 'directory'
+const edgesOf = (pkg) => Object.entries({ ...pkg.dependencies, ...pkg.optionalDependencies })
+const isRanged = ({ target }) => target.range !== undefined && target.range !== '' && target.range !== '*'
+
+// The packages an importer reaches, and the directory ones among them that may fill a peer: those it depends on,
+// those an override or a package extension gives a package it reaches, as `gives` has it, and those that these depend on.
+function scopeOf(importer, packages, gives) {
+  const from = (starts, follows) => {
+    const seen = new Set(starts)
+    for (const key of seen) for (const [, target] of edgesOf(packages[key])) if (!target.startsWith('link:') && follows(target)) seen.add(target)
+    return seen
+  }
+  const isLocal = (key) => isDirectory(packages, key)
+  const direct = Object.values({ ...importer.dependencies, ...importer.devDependencies, ...importer.optionalDependencies }).filter((target) => !target.startsWith('link:'))
+  const reached = from(direct, () => true)
+  const given = [...reached].flatMap((key) => (isLocal(key) ? [] : edgesOf(packages[key]).filter(([alias, target]) => isLocal(target) && gives(key, alias, target)).map(([, target]) => target)))
+  return { reached, provided: new Set([...from([...direct.filter(isLocal), ...given], isLocal)].map(packageKeyOf)) }
+}
+
 // The lockfile records no version for a `file:` dependency's directory.
 // pnpm 11's and 12's frozen install refuses, as from 11.29 and 12.23, a package from the registry whose
 // snapshot links into the project, or takes a directory package, unless that is a project, a peer that
-// an importer links to it too, or an override or a package extension names it for the package. One
-// whose override has a range for the dependency, which pnpm holds to what its package.json asks, is refused.
+// an importer links to it too or that each importer of the package has that directory package for, or an override or
+// a package extension names it for the package. One whose override has a range for the dependency, which pnpm holds
+// to what its package.json asks, is refused.
 export function checkLocalChildren(lockfile, { overrides, extensions }) {
+  const { packages } = lockfile
+  const importers = Object.values(lockfile.importers)
   const projects = new Set(Object.keys(lockfile.importers))
   const peerLinks = new Set()
   // A link is read from the lockfile's directory, an importer's as a snapshot's.
-  for (const importer of Object.values(lockfile.importers)) {
+  for (const importer of importers) {
     for (const targets of [importer.dependencies, importer.devDependencies, importer.optionalDependencies]) {
       for (const [alias, target] of Object.entries(targets)) {
         if (target.startsWith('link:')) peerLinks.add(`${alias}\0${target.slice(5)}`)
       }
     }
   }
-  const named = (pkg, alias, dir, where) => {
-    const overridden = overrides.filter(({ local, target, parent }) => local?.dir === dir && selects(target, alias)
-      && (parent === undefined || (selects(parent, pkg.name) && (!parent.range || parent.range === '*' || satisfies(pkg.version, parent.range)))))
-    if (overridden.some(({ target }) => target.range !== undefined && target.range !== '' && target.range !== '*')) {
-      throw new DeptreeError(`an override with a range for ${quote(alias)} names its directory, which pnpm 11 and 12 take only as far as the package asks for it in that range, and that is not supported`, where)
+  const overriding = (pkg, alias, dir) => overrides.filter(({ local, target, parent }) => local?.dir === dir && selects(target, alias)
+    && (parent === undefined || (selects(parent, pkg.name) && (!parent.range || parent.range === '*' || satisfies(pkg.version, parent.range)))))
+  const extended = (pkg, alias, dir, where) => extensionsOf(extensions, pkg, where).some(({ extension }) => ['dependencies', 'optionalDependencies'].some((field) => typeof extension[field]?.[alias] === 'string'
+    && localOf(extension[field][alias], `${where}: packageExtensions`)?.dir === dir))
+  const whereOf = (key) => `snapshots[${quote(key)}]`
+  const check = (key, alias, dir) => {
+    const overridden = overriding(packages[key], alias, dir)
+    if (overridden.some(isRanged)) {
+      throw new DeptreeError(`an override with a range for ${quote(alias)} names its directory, which pnpm 11 and 12 take only as far as the package asks for it in that range, and that is not supported`, whereOf(key))
     }
-    return overridden.length > 0 || extensionsOf(extensions, pkg, where).some(({ extension }) => ['dependencies', 'optionalDependencies'].some((field) => typeof extension[field]?.[alias] === 'string'
-      && localOf(extension[field][alias], `${where}: packageExtensions`)?.dir === dir))
+    if (overridden.length > 0 || extended(packages[key], alias, dir, whereOf(key))) return
+    throw new DeptreeError(`its ${quote(alias)} is the directory ${quote(dir)}, which no project, override or package extension gives it, and which pnpm 11 and 12 refuse`, whereOf(key))
   }
-  for (const [key, pkg] of Object.entries(lockfile.packages)) {
+  const filled = []
+  for (const [key, pkg] of Object.entries(packages)) {
     if (pkg.resolution.type === 'directory') continue
-    for (const [alias, target] of Object.entries({ ...pkg.dependencies, ...pkg.optionalDependencies })) {
+    for (const [alias, target] of edgesOf(pkg)) {
       const link = target.startsWith('link:') ? target.slice(5) : undefined
-      const dir = link ?? (lockfile.packages[target]?.resolution.type === 'directory' ? lockfile.packages[target].resolution.directory : undefined)
+      const dir = link ?? (isDirectory(packages, target) ? packages[target].resolution.directory : undefined)
       if (dir === undefined || (link !== undefined && projects.has(link))) continue
-      const where = `snapshots[${quote(key)}]`
       const peer = Object.hasOwn(pkg.peerDependencies, alias) || Object.hasOwn(pkg.peerDependenciesMeta, alias)
       if (link !== undefined && peer && peerLinks.has(`${alias}\0${link}`)) continue
-      if (named(pkg, alias, dir, where)) continue
-      throw new DeptreeError(`its ${quote(alias)} is the directory ${quote(dir)}, which no project, override or package extension gives it, and which pnpm 11 and 12 refuse`, where)
+      if (link === undefined && peer) filled.push({ key, alias, dir, target: packageKeyOf(target) })
+      else check(key, alias, dir)
     }
+  }
+  if (filled.length === 0) return
+  const gives = (key, alias, target) => {
+    const { directory } = packages[target].resolution
+    return overriding(packages[key], alias, directory).some((override) => !isRanged(override)) || extended(packages[key], alias, directory, whereOf(key))
+  }
+  for (const importer of importers) {
+    const { reached, provided } = scopeOf(importer, packages, gives)
+    for (const { key, alias, dir, target } of filled) if (reached.has(key) && !provided.has(target)) check(key, alias, dir)
   }
 }
 

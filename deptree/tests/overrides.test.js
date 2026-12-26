@@ -135,6 +135,35 @@ ${links ? '' : '\n  t@file:vendor/t: {}\n'}`)).lockfile
     check(await locked({ links: 'link:vendor/t' }), {}, { 'a@1': { dependencies: { t: 'link:vendor/t' } } })
   })
 
+  // As pnpm 11.29.1 and 12.31.0 install and refuse them. `root` and `inner` are the names two projects depend on, of
+  // `react`, a directory, `app` and `host`, a directory too, which depend on it, and `dom`, which has it as a peer.
+  it('takes a directory package for a peer where each project that reaches it has it, or an override gives it one it reaches', async () => {
+    const DIRECTORY = (name) => ({ version: `file:${name}`, entry: `  ${name}@file:${name}:\n    resolution: {directory: ${name}, type: directory}\n` })
+    const PACKAGES = {
+      app: { version: '1.0.0', entry: `  app@1.0.0:\n    resolution: {integrity: ${I}}\n`, needs: ['react'] },
+      dom: { version: '1.0.0(react@file:react)', entry: `  dom@1.0.0:\n    resolution: {integrity: ${I}}\n    peerDependencies:\n      react: '*'\n`, needs: ['react'] },
+      host: { ...DIRECTORY('host'), needs: ['dom', 'react'] },
+      react: { ...DIRECTORY('react'), needs: [] },
+    }
+    const listed = (names, line) => (names.length === 0 ? ' {}\n' : `\n    dependencies:\n${names.map((name) => `      ${name}:${line(PACKAGES[name].version)}\n`).join('')}`)
+    const importer = (names) => listed(names, (version) => `\n        specifier: x\n        version: ${version}`)
+    const peered = async (root, inner = []) => {
+      const reached = new Set([...root, ...inner])
+      for (const name of reached) for (const needed of PACKAGES[name].needs) reached.add(needed)
+      const names = [...reached].sort()
+      return (await parsePnpmLockfile(`lockfileVersion: '9.0'\n\nimporters:\n\n  .:${importer(root)}\n  packages/p:${importer(inner)}\npackages:\n\n${names.map((name) => PACKAGES[name].entry).join('\n')}\nsnapshots:\n\n${names.map((name) => `  ${name}@${PACKAGES[name].version}:${listed(PACKAGES[name].needs, (version) => ` ${version}`)}`).join('\n')}`)).lockfile
+    }
+    const over = { 'app>react': 'file:react' }
+    for (const lists of [[['react', 'dom']], [['host']], [['app', 'dom']], [['host'], ['react', 'dom']]]) check(await peered(...lists), over)
+    check(await peered(['react', 'dom']), { ...over, 'react@^1.0.0': 'file:react' })
+    const refused = new RegExp(`^DeptreeError: snapshots\\[${RegExp.escape('"dom@1.0.0(react@file:react)"')}\\]: its "react" is the directory "react", which no project, override or package extension gives it, and which pnpm 11 and 12 refuse$`, 'u')
+    for (const lists of [[['dom']], [['react'], ['dom']], [['react', 'dom'], ['dom']], [['app'], ['dom']]]) {
+      const lockfile = await peered(...lists)
+      assert.throws(() => check(lockfile, over), refused, JSON.stringify(lists))
+      check(lockfile, { react: 'file:react' })
+    }
+  })
+
   it('refuses any other', async () => {
     const refused = /^DeptreeError: snapshots\["a@1\.0\.0"\]: its "t" is the directory "vendor\/t", which no project, override or package extension gives it, and which pnpm 11 and 12 refuse$/u
     const linked = await locked({ links: 'link:vendor/t' })
