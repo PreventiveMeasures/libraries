@@ -1,7 +1,7 @@
 // Each setting pnpm reads, by its pnpm-workspace.yaml name, is read and checked (READ, READ_11, READ_12)
 // or passed over as leaving the tree as it is (IGNORED, IGNORED_11); any other is refused.
 
-import { valid } from '@preventive/upstream/semver.js'
+import { compareVersions, valid } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
 import { isMapping } from '../manifest.js'
 import { REGISTRY } from '../tarball.js'
@@ -153,6 +153,25 @@ export const READ = {
   ignoredOptionalDependencies: { kind: 'list', rc: false },
   packages: { kind: 'globs', rc: false },
 }
+
+// The pnpm that first reads each from pnpm-workspace.yaml, 10.6.0 for the rest. 10.5.0 drops the overrides it reads, and
+// before 10.8.1 pnpm derives the hoist patterns from these before it reads the file.
+const SINCE_10 = {
+  __proto__: null,
+  packages: '9.0.0',
+  catalog: '9.5.0',
+  catalogs: '9.5.0',
+  ignoredOptionalDependencies: '10.5.0',
+  packageExtensions: '10.5.0',
+  patchedDependencies: '10.5.0',
+  supportedArchitectures: '10.5.0',
+  overrides: '10.5.1',
+  hoist: '10.8.1',
+  shamefullyFlatten: '10.8.1',
+  shamefullyHoist: '10.8.1',
+  dedupePeers: '10.33.0',
+}
+export const readsWorkspace10 = (name, pnpm) => compareVersions(pnpm, SINCE_10[name] ?? '10.6.0') >= 0
 
 // What pnpm 11 reads that pnpm 10 has not, or reads otherwise.
 const READ_11 = {

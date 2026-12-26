@@ -1,12 +1,12 @@
 // The settings an install reads: pnpm 10 the .npmrc, pnpm-workspace.yaml and the package.json's `pnpm`,
 // each over the one before; pnpm 11 and 12 pnpm-workspace.yaml alone. Any others are at their defaults.
 
-import { valid, validRange } from '@preventive/upstream/semver.js'
+import { compareVersions, valid, validRange } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
 import { isMapping } from '../manifest.js'
 import { parseNpmrc } from '../npmrc.js'
 import { replaceReferences } from './overrides.js'
-import { MANIFEST_KEYS, READ, checkRegistry, known12, npmrcReader, readerOf, readers, unrecognized12 } from './readers.js'
+import { MANIFEST_KEYS, READ, checkRegistry, known12, npmrcReader, readerOf, readers, readsWorkspace10, unrecognized12 } from './readers.js'
 
 // An .npmrc value can mean one thing only with no quote, escape, `;` or `#`.
 const PLAIN = /^[^"'`;#\\]*$/u
@@ -86,11 +86,13 @@ function fromManifest(manifest) {
 
 const CAMEL = /^[a-z][\dA-Za-z]*$/u
 
-// pnpm 12 passes over a key with no value.
-function fromWorkspace(workspace, major, pinned) {
+// pnpm 12 passes over a key with no value, and pnpm 10 one that only a later release of it reads.
+function fromWorkspace(workspace, { major, pnpm, pinned }) {
   if (!isMapping(workspace)) throw new DeptreeError('expected a mapping', 'pnpm-workspace.yaml')
+  if (major === 10 && compareVersions(pnpm, '10.5.0') < 0 && Object.keys(workspace).length > 0 && !workspace.packages) throw new DeptreeError('it lists no packages, which pnpm 10 fails on before 10.5.0', 'pnpm-workspace.yaml')
   const settings = new Map()
   for (const [name, value] of Object.entries(workspace)) {
+    if (major === 10 && !readsWorkspace10(name, pnpm)) continue
     const where = `pnpm-workspace.yaml: ${name}`
     noEnvironment(name, where)
     noEnvironment(value, where)
@@ -174,8 +176,8 @@ function settle(layers, manifest) {
 }
 
 // Overrides that name nothing are none, and leave those below them.
-export function readSettings({ workspace, npmrc, manifest, major = 10, pinned = false }) {
-  const fromYaml = () => (workspace === undefined ? new Map() : fromWorkspace(workspace, major, pinned))
+export function readSettings({ workspace, npmrc, manifest, major = 10, pnpm, pinned = false }) {
+  const fromYaml = () => (workspace === undefined ? new Map() : fromWorkspace(workspace, { major, pnpm, pinned }))
   if (major >= 11) {
     if (npmrc !== undefined) checkNpmrcRegistries(npmrc)
     const settings = settle([fromYaml()], manifest)
@@ -183,7 +185,13 @@ export function readSettings({ workspace, npmrc, manifest, major = 10, pinned = 
     return settings
   }
   const rc = npmrc === undefined ? { settings: new Map(), environment: false } : fromNpmrc(npmrc)
-  const rest = [fromYaml(), fromManifest(manifest)]
+  const yaml = fromYaml()
+  // Where the .npmrc alone derives the patterns, those of pnpm-workspace.yaml are put over what it derives.
+  if (!readsWorkspace10('hoist', pnpm)) {
+    if (yaml.has('hoistPattern')) rc.settings.delete('hoist')
+    if (yaml.has('publicHoistPattern')) rc.settings.delete('shamefullyHoist')
+  }
+  const rest = [yaml, fromManifest(manifest)]
   const settings = settle([rc.settings, ...rest], manifest)
   if (rc.environment && JSON.stringify(settings) !== JSON.stringify(settle(rest, manifest))) {
     throw new DeptreeError('a line takes a value from the environment, which pnpm drops the whole file for where it is unset, and the file sets what would change the tree', '.npmrc')

@@ -221,6 +221,8 @@ describe('buildPnpmTree', () => {
     assert.equal(vfs.isDirectory('/node_modules/.pnpm/node_modules'), false)
     const flat = await build({ workspace: 'shamefullyHoist: true\n' })
     assert.deepEqual(flat.readdir('/node_modules').filter((name) => ['b', 'c', 'd'].includes(name)), ['b', 'c', 'd'])
+    const early = await build({ workspace: 'shamefullyHoist: true\n', host: { ...HOST, pnpm: '10.8.0' } })
+    assert.deepEqual(early.readdir('/node_modules').filter((name) => ['b', 'c', 'd'].includes(name)), [])
   })
 
   it('applies the patch', async () => {

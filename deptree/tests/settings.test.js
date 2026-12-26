@@ -5,7 +5,7 @@ import { DeptreeError } from '../pnpm.js'
 import { parseNpmrc } from '../src/npmrc.js'
 import { readSettings } from '../src/pnpm/settings.js'
 
-const read = ({ workspace, npmrc, manifest = {}, major } = {}) => readSettings({ workspace: workspace === undefined ? undefined : parseYaml(workspace), npmrc, manifest, major })
+const read = ({ workspace, npmrc, manifest = {}, major, pnpm = '10.33.4' } = {}) => readSettings({ workspace: workspace === undefined ? undefined : parseYaml(workspace), npmrc, manifest, major, pnpm })
 
 const DEFAULTS = {
   virtualStoreDirMaxLength: 120,
@@ -68,6 +68,41 @@ describe('readSettings', () => {
     assert.deepEqual(read({ workspace: 'shamefullyHoist: true\n' }).publicHoistPattern, ['*'])
     assert.equal(read({ workspace: 'shamefullyHoist: false\n' }).publicHoistPattern, undefined)
     assert.equal(read({ npmrc: 'public-hoist-pattern=\n' }).publicHoistPattern, undefined)
+  })
+
+  // As real installs by each of these took or passed over each.
+  it('reads of pnpm-workspace.yaml what each pnpm 10 does', () => {
+    const picked = { ignoredOptionalDependencies: ['b'], packageExtensions: { b: {} }, patchedDependencies: { b: 'b.patch' }, supportedArchitectures: { os: ['darwin'] } }
+    const overrides = { overrides: { b: '2.0.0' } }
+    const plain = { hoistPattern: ['b'], nodeLinker: 'hoisted', autoInstallPeers: false, engineStrict: true, virtualStoreDirMaxLength: 40 }
+    const all = { ...picked, ...overrides, ...plain, dedupePeers: true }
+    const always = { packages: ['x'], catalogs: { default: { a: '1.0.0' } } }
+    const plainly = (settings) => JSON.parse(JSON.stringify(settings))
+    const taken = [
+      ['10.0.0', {}], ['10.4.1', {}], ['10.5.0', picked], ['10.5.1', { ...picked, ...overrides }], ['10.5.2', { ...picked, ...overrides }],
+      ['10.6.0', { ...picked, ...overrides, ...plain }], ['10.32.1', { ...picked, ...overrides, ...plain }], ['10.33.0', all],
+    ]
+    const workspace = Object.entries({ packages: ['x'], catalog: { a: '1.0.0' }, ...all }).map(([name, value]) => `${name}: ${JSON.stringify(value).replaceAll('":', '": ')}\n`).join('')
+    for (const [pnpm, read10] of taken) assert.deepEqual(plainly(read({ workspace, pnpm })), plainly({ ...DEFAULTS, ...always, ...read10 }), pnpm)
+    const others = (pnpm) => read({ workspace: 'packages: [x]\nmodulesDir: nm\nzork: 1\n', pnpm })
+    assert.deepEqual(others('10.5.2'), { ...DEFAULTS, packages: ['x'] })
+    assert.throws(() => others('10.6.0'), /^DeptreeError: pnpm-workspace\.yaml: zork: unsupported setting$/u)
+    for (const pnpm of ['10.0.0', '10.4.1']) assert.throws(() => read({ workspace: 'nodeLinker: hoisted\n', pnpm }), /^DeptreeError: pnpm-workspace\.yaml: it lists no packages, which pnpm 10 fails on before 10\.5\.0$/u)
+    assert.deepEqual(read({ workspace: 'nodeLinker: hoisted\n', pnpm: '10.5.0' }), DEFAULTS)
+  })
+
+  it('derives the patterns from the .npmrc alone before pnpm 10.8.1', () => {
+    const patterns = (pnpm, options) => { const { hoistPattern, publicHoistPattern } = read({ pnpm, ...options }); return [hoistPattern, publicHoistPattern] }
+    const cases = [
+      [{ workspace: 'hoist: false\nshamefullyHoist: true\n' }, [['*'], []], [undefined, ['*']]],
+      [{ workspace: 'shamefullyHoist: false\npublicHoistPattern: [b]\n' }, [['*'], ['b']], [['*'], undefined]],
+      [{ npmrc: 'hoist=false\nshamefully-hoist=true\n', workspace: 'hoist: true\nshamefullyHoist: false\n' }, [undefined, ['*']], [['*'], undefined]],
+      [{ npmrc: 'hoist=false\nshamefully-hoist=true\n', workspace: 'hoistPattern: [c]\npublicHoistPattern: [b]\n' }, [['c'], ['b']], [undefined, ['*']]],
+    ]
+    for (const [options, before, from] of cases) {
+      for (const pnpm of ['10.6.0', '10.8.0']) assert.deepEqual(patterns(pnpm, options), before, pnpm)
+      assert.deepEqual(patterns('10.8.1', options), from)
+    }
   })
 
   // Whether a package installed from a directory is one copy or many.
