@@ -394,6 +394,21 @@ describe('generate, of dynamic frameworks', () => {
   })
 })
 
+describe('generate, of the phases of a pod with nothing to build', () => {
+  it('has them by name, and its dependencies, as CocoaPods writes them; a built pod\'s are where they go', async () => {
+    // As React Native's hermes-engine, whose script puts another .xcframework in place before it is copied.
+    const input = await load(join(FIXTURES, 'libraries/project'))
+    const attributes = (name) => input.pods.find((pod) => pod.name === name).root.attributes
+    for (const name of ['Binary', 'Core']) attributes(name).script_phases = ['Replace', 'apply'].map((one) => ({ name: one, script: one, execution_position: 'before_compile' }))
+    attributes('HeaderOnly').resource_bundles.apart = ['include/*.h']
+    const { targets } = treeOf(generate(input).files.get('Pods.xcodeproj/project.pbxproj')).root
+    const of = (name, key) => targets.find((target) => target.name === name)[key].map((one) => one.name ?? one.isa)
+    assert.deepEqual(of('Binary', 'buildPhases'), ['[CP-User] apply', '[CP-User] Replace', '[CP] Copy dSYMs', '[CP] Copy XCFrameworks'])
+    assert.deepEqual(of('HeaderOnly', 'dependencies'), ['HeaderOnly-apart', 'HeaderOnly-HeaderOnly_privacy'])
+    assert.deepEqual(of('Core', 'buildPhases').filter((name) => /User|Sources/u.test(name)), ['[CP-User] Replace', '[CP-User] apply', 'PBXSourcesBuildPhase'])
+  })
+})
+
 describe('generate, of resource bundles', () => {
   const targetsOf = (input) => treeOf(generate(input).files.get('Pods.xcodeproj/project.pbxproj')).root.targets.map((target) => target.name)
 

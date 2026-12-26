@@ -125,7 +125,11 @@ export function sortProject(project) {
   project.targets.sort(lower)
   for (const target of project.targets) {
     configurationsOf(target).sort(lower)
-    target.dependencies.sort((a, b) => compare(a.name, b.name))
+    // Xcodeproj sorts all that a PBXAggregateTarget has, and leaves a PBXNativeTarget's phases in their order.
+    if (target.isa === 'PBXAggregateTarget') {
+      target.buildPhases.sort(lower)
+      target.dependencies.sort(lower)
+    } else target.dependencies.sort((a, b) => compare(a.name, b.name))
     for (const phase of target.buildPhases) phase.files?.sort((a, b) => byName(a.fileRef, b.fileRef, (one) => one._real))
   }
 }
