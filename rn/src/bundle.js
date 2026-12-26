@@ -8,6 +8,7 @@ import { defaults, diskHost } from './defaults.js'
 import { unmatchedImports } from './esm-imports.js'
 import { jsval } from './jsval.js'
 import { loadFile } from './load.js'
+import { REQUIRED } from './metro-calls.js'
 import { GLOBAL } from './serializer.js'
 
 // Syntax Babel leaves, for esbuild to lower.
@@ -154,7 +155,12 @@ export async function settled(run, graph, build) {
 // module.exports, not Babel's exports.default), so they're renamed for it and mapped back in messages and maps.
 export const esbuildPath = (path) => path.replace(/\.m([jt])s$/u, '.m$1s.rn.$1s')
 export const realPath = (path) => path.replace(/(\.m[jt]s)\.rn\.[jt]s$/u, '$1')
-const realMessage = (message) => (message.location?.file === undefined ? message : { ...message, location: { ...message.location, file: realPath(message.location.file) } })
+const realText = (text) => text.replaceAll(/(\.m[jt]s)\.rn\.[jt]s\b/gu, '$1').replaceAll(REQUIRED, '')
+const realNote = ({ location, ...note }) => {
+  const own = location?.lineText?.includes(REQUIRED) ? { lineText: location.lineText.replaceAll(REQUIRED, ''), length: location.length - REQUIRED.length } : {}
+  return { ...note, text: realText(note.text), location: location?.file === undefined ? location : { ...location, file: realPath(location.file), ...own } }
+}
+export const realMessage = (message) => ({ ...realNote(message), ...(message.notes && { notes: message.notes.map(realNote) }) })
 const encoder = new TextEncoder()
 const realSources = (file) => {
   if (!file.path.endsWith('.map')) return file

@@ -89,6 +89,15 @@ for (const name of ['esbuild', 'esbuild-0.25']) {
       }
     })
 
+    it("locates an error of flow-parser's or Babel's by bytes, as esbuild's own are", async () => {
+      const source = "/** @jsx h */\rconst s = '日本'; let t = s s\r\n"
+      const located = { file: 'index.js', line: 2, column: 30, lineText: "const s = '日本'; let t = s s" }
+      const failing = () => {
+        throw Object.assign(new Error('Missing semicolon.'), { loc: { line: 2, column: 26 } })
+      }
+      for (const options of [{ babel: null }, { babel: failing }]) assert.deepEqual((await load(source, options)).result.errors.map(({ location }) => location), [located])
+    })
+
     it('leaves executable Flow and its pragma to the Babel config', async () => {
       const source = '// @flow\nenum Status { Ready, Done }\nexport const status: Status = Status.Ready\n'
       const { input } = await load(source)

@@ -312,6 +312,8 @@ describe('rn-bundle --esm, with a Babel config that makes modules CommonJS', () 
     'both.js': "import cond from 'cond'\nconst own = (require) => require('cond')\nconsole.log(JSON.stringify([cond, require('cond'), own((name) => name)]))\n",
     // What isn't installed, as Babel leaves `await import()` in a try block, and in a promise's chain.
     'optional.js': "function* load() {\n  try {\n    yield import('nowhere')\n  } catch {}\n}\nglobalThis.settled = Promise.all([load().next().value.catch(() => 'rejected'), import('elsewhere').then(() => 'there').catch(() => 'handled')])\n",
+    'gone.js': "import gone from 'nowhere'\nimport { absent } from './lib/node.mjs'\nconsole.log(gone, require('nowhere'), absent)\n",
+    'unlinked.js': "import { absent } from './lib/node.mjs'\nconsole.log(absent)\n",
     'unhandled.js': "import('nowhere').then(() => {})\nfunction* load() {\n  try {\n    if (load) while (load) yield import('elsewhere')\n  } catch {}\n}\nload()\n",
     // A name two modules declare, which esbuild renames in one, joining them.
     'names.js': "import { Button as A } from './lib/button-a'\nimport { Button as B } from './lib/button-b'\nimport { Row, Failed } from './lib/shadowing'\nconsole.log(JSON.stringify([A.name, B.name, Row.name, new Failed().constructor.name]))\n",
@@ -393,6 +395,15 @@ describe('rn-bundle --esm, with a Babel config that makes modules CommonJS', () 
     const { code, stderr } = await build('--esm')
     assert.ok(/\brequire_partial\b/u.test(code) && !/\brequire_present\b/u.test(code))
     assert.match(stderr, /▲ \[WARNING\] No matching export in "lib\/present\.js" for import "absent": left CommonJS, as Metro has it, the import undefined\n\n {4}lib\/partial\.js:1:18:/u)
+  })
+
+  it('names in its messages each file and package as the source has it, not as esbuild was given it', async () => {
+    const built = (entry) => runBundle(['--platform=ios', '--esm', '--output=out.js', entry], { cwd: root })
+    assert.match((await built('unlinked.js')).stderr, /No matching export in "lib\/node\.mjs" for import "absent"/u)
+    const { status, stderr } = await built('gone.js')
+    assert.equal(status, 1)
+    assert.deepEqual(stderr.match(/(?<=\[ERROR\] ).*/gu), ['Could not resolve "nowhere"', 'Could not resolve "nowhere"'])
+    assert.match(stderr, /require\("nowhere"\), .*\n *╵ *~{9}\n/u)
   })
 
   it("keeps a function's name where esbuild renames it, but where it minifies", async () => {

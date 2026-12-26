@@ -79,7 +79,11 @@ export async function loadFile(options, path, contents) {
   return { contents: stripped, loader }
 }
 
-const lineOf = (error, contents) => ({ line: error.loc.line, column: error.loc.column, lineText: contents.split('\n')[error.loc.line - 1] })
+// esbuild's columns are in bytes.
+const lineOf = ({ loc: { line, column } }, contents) => {
+  const lineText = contents.split(/\r\n|[\n\r\u2028\u2029]/u)[line - 1]
+  return { line, column: Buffer.byteLength(lineText.slice(0, column)), lineText }
+}
 
 async function forBabel(options, path, contents, loader) {
   // @react-native/babel-preset's codegen reads a native component's props from its types.

@@ -1,6 +1,7 @@
 // Named imports checked as esbuild's linker does, for builds it doesn't link (dev bundles, and CommonJS for
 // inline requires). As in esbuild, modules of unknown exports (CommonJS) and TS files are not checked.
 
+import { Buffer } from 'node:buffer'
 import { extname } from 'node:path'
 
 import { posixRelative } from './build-host.js'
@@ -51,7 +52,7 @@ export function unmatchedImports({ modules, graph, projectRoot, source }) {
   return warnings.toSorted((a, b) => a.location.file.localeCompare(b.location.file) || (a.location.line ?? 0) - (b.location.line ?? 0) || a.text.localeCompare(b.text))
 }
 
-// As esbuild locates it.
+// As esbuild locates it, its columns in bytes.
 function locationOf(projectRoot, path, specifier, name, source) {
   const file = posixRelative(projectRoot, path)
   const text = source(path)
@@ -63,5 +64,5 @@ function locationOf(projectRoot, path, specifier, name, source) {
   const before = text.slice(0, at.index)
   const start = before.lastIndexOf('\n') + 1
   const end = text.indexOf('\n', at.index)
-  return { file, line: before.split('\n').length, column: at.index - start, length: at[0].length, lineText: text.slice(start, end === -1 ? undefined : end) }
+  return { file, line: before.split('\n').length, column: Buffer.byteLength(text.slice(start, at.index)), length: Buffer.byteLength(at[0]), lineText: text.slice(start, end === -1 ? undefined : end) }
 }

@@ -69,6 +69,8 @@ describe('unmatchedImports', () => {
     // In the statement that imports it, not one importing a type alone of the module.
     const typed = "import type { T } from './a'\nimport { there,\n  nope } from './a'\n"
     assert.deepEqual(check(modules, { 'index.js': { './a': 'a.js' } }, { 'index.js': typed })[1][1], { file: 'index.js', line: 3, column: 14, length: 5, lineText: "  nope } from './a'" })
+    // In bytes, as esbuild's locations are.
+    assert.deepEqual(check({ ...modules, 'index.js': esm([], [{ specifier: './é', names: ['nope'] }]) }, { 'index.js': { './é': 'a.js' } }, { 'index.js': "/* 日本 */ import { nope } from './é'\n" })[0][1], { file: 'index.js', line: 1, column: 34, length: 6, lineText: "/* 日本 */ import { nope } from './é'" })
     // Located in the file alone where its text doesn't name it.
     assert.deepEqual(check(modules, { 'index.js': { './a': 'a.js' } })[1], ['No matching export in "a.js" for import "nope"', { file: 'index.js' }])
   })

@@ -3,7 +3,7 @@
 import { dirname, resolve } from 'node:path'
 
 import { EMPTY, TOP_LEVEL_THIS, newState, posixRelative } from '@preventive/rn/src/build-host.js'
-import { ANY, TS_AS_JS, importWarnings, isOptional, loadCached, loweredOf, notResolved, supportedOf, withDefaults } from '@preventive/rn/src/bundle.js'
+import { ANY, TS_AS_JS, importWarnings, isOptional, loadCached, loweredOf, notResolved, realMessage, supportedOf, withDefaults } from '@preventive/rn/src/bundle.js'
 import { jsval } from '@preventive/rn/src/jsval.js'
 import { GLOBAL } from '@preventive/rn/src/serializer.js'
 import { sourcePath, sourceUrl } from '@preventive/rn/src/source-map.js'
@@ -223,6 +223,7 @@ async function buildAnew({ esbuild, projectRoot, define, minify, supported, babe
   const isSourcefile = (file) => resolve(projectRoot, file) === sourcefile
   const result = await esbuild.build({ ...options, stdin, ...(resolvable === null ? { external: ['*'] } : { plugins: [checking(resolvable, projectRoot, source.pluginData)] }) }).catch((error) => {
     for (const { location } of sourcefile === key ? [] : (error.errors ?? [])) if (location !== null && isSourcefile(location.file)) location.file = nameOf(projectRoot, key)
+    if (Array.isArray(error.errors)) error.errors = error.errors.map(realMessage)
     throw error
   })
   const text = (ext) => result.outputFiles.find(({ path }) => path.endsWith(ext)).text
