@@ -86,9 +86,10 @@ function extras(raw, at) {
   const fields = []
   const r = reader(raw)
   for (let pos = 0; pos < raw.length;) {
+    // `r` has no place in the archive to refuse a cut header at
+    if (pos + 4 > raw.length || pos + 4 + r.u16(pos + 2) > raw.length) throw new ArchiveError('an extra field runs past its room', at)
     const id = r.u16(pos)
     const size = r.u16(pos + 2)
-    if (pos + 4 + size > raw.length) throw new ArchiveError('an extra field runs past its room', at)
     if (id === ZIP64_EXTRA) throw new ArchiveError('zip64 is not supported', at)
     if (id === UNICODE_PATH_EXTRA) throw new ArchiveError('an entry carries a second name in a Unicode path extra field', at)
     fields.push({ id, data: raw.slice(pos + 4, pos + 4 + size) })

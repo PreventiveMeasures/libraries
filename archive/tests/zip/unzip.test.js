@@ -291,6 +291,14 @@ describe('what it refuses', () => {
       await assert.rejects(unzip(bytes()), message)
     })
   }
+  it('refuses an extra field cut inside its header at the record that holds it', async () => {
+    for (const length of [1, 2, 3]) {
+      const cut = new Uint8Array(length)
+      // Two local entries of 32 bytes, then the first central record of 47.
+      await assert.rejects(unzip(archive([x(), entry('b', utf8('y'), { centralExtra: cut })])), /^ArchiveError: an extra field runs past its room at byte 111$/u)
+      await assert.rejects(unzip(archive([x(), entry('b', utf8('y'), { extra: cut, centralExtra: new Uint8Array(0) })])), /^ArchiveError: an extra field runs past its room at byte 32$/u)
+    }
+  })
   it('refuses a comment holding a second archive, which unzip and others read instead', async () => {
     const base = archive([x()]).length
     const other = entry('a', utf8('y'), { offset: base })
