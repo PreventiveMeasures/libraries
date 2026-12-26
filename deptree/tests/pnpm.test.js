@@ -415,6 +415,30 @@ ${['c@2.0.0', 'c@2.1.0', 'x@1.0.0', 'y@1.0.0'].map((id) => `  ${id}:\n    resolu
     assert.equal(vfs.readText('/node_modules/.pnpm/u@1.0.0/node_modules/u/u.js'), '#!/usr/bin/env node\r\n')
   })
 
+  // pnpm 11 and 12 link `node` with no fix of its file but where they link it again, for a dependency patched.
+  it('makes the file a dependency\'s `node` runs executable where pnpm 12 links it again, and refuses it for pnpm 11', async () => {
+    const p = TARBALLS.find((t) => t.name === 'p')
+    const [n, u] = await Promise.all([
+      tarball('n', '1.0.0', { 'n.js': '#!/usr/bin/env node\n' }, { manifest: { bin: { node: 'n.js' } } }),
+      tarball('u', '1.0.0', {}, { manifest: { dependencies: { n: '1.0.0', p: '1.0.0' } } }),
+    ])
+    stubRegistry([n, u, p])
+    const mode = async (host, patched) => {
+      const key = patched ? `1.0.0(patch_hash=${H})` : '1.0.0'
+      const locked = small(dep('u'), `${entry(n, '    hasBin: true\n')}\n${entry(p)}\n${entry(u)}\n`, `  n@1.0.0: {}\n\n  p@${key}: {}\n\n  u@1.0.0:\n    dependencies:\n      n: 1.0.0\n      p: ${key}\n`)
+      const { vfs } = await buildPnpmTree({
+        lockfile: patched ? locked.replace('\nimporters:\n', `\npatchedDependencies:\n  p@1.0.0: ${H}\n\nimporters:\n`) : locked,
+        manifests: { '.': '{"name":"root","dependencies":{"u":"1.0.0"}}' },
+        workspace: patched ? PATCHED_IN_YAML : undefined,
+        patches: patched ? { 'patches/p.patch': PATCH } : undefined,
+        host,
+      })
+      return vfs.stat('/node_modules/.pnpm/n@1.0.0/node_modules/n/n.js').mode
+    }
+    assert.deepEqual([await mode(HOST_11, false), await mode(HOST_12, false), await mode(HOST_12, true)], [0o644, 0o644, 0o755])
+    await assert.rejects(mode(HOST_11, true), /^DeptreeError: "n@1\.0\.0": whether pnpm makes "n\.js" executable turns on whether pnpm 11 links it again as it builds$/u)
+  })
+
   // pnpm reads a `bin` list as any object, by its keys: `["bin/foo"]`'s
   // command is `0`, and takes nothing from foo's `foo`, so both are fixed.
   it('takes a bin list\'s commands by their indexes, as pnpm does', async () => {

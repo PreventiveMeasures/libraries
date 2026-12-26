@@ -29,12 +29,12 @@ export const requiresBuild = (manifest, files, major) => Boolean((manifest.scrip
 
 // `contested` holds the files that may be fixed or not, and why; `ordered` is whether pnpm always comes
 // to the commands in this order; `fixNode` whether pnpm 12 links again, fixing a direct `node`, or else
-// why it may or may not
-function linker(major) {
+// why it may or may not, `twice` unless given
+function linker(major, twice = false) {
   const fixed = new Map()
   const contested = new Map()
   const contest = (tied, why) => tied.filter(({ owner }) => owner !== undefined).forEach(({ target, owner }) => contested.set(target, { owner, why }))
-  const link = (commands, { ordered, where, fixNode = false }) => {
+  const link = (commands, { ordered, where, fixNode = twice }) => {
     const unknown = commands.some((command) => command.unknown)
     const best = new Map()
     for (const command of commands) {
@@ -102,7 +102,8 @@ export function binTargets({ nodes, projects, direct, links, publicHoist, buildi
   const commandsOfDir = commandReader(nodes, projects, major)
   const mayHaveBin = mayHaveBinIn(nodes)
 
-  const { fixed, contested, link } = linker(major)
+  const { fixed, contested, link } = linker(major, major < 12 && building && 'whether pnpm 11 links it again as it builds')
+  const isPatched = (dir) => nodes.get(dir)?.pkg.patchHash !== undefined
 
   for (const node of nodes.values()) {
     const where = quote(node.key)
@@ -112,7 +113,7 @@ export function binTargets({ nodes, projects, direct, links, publicHoist, buildi
       const commands = children.filter(mayHaveBin).flatMap((dir) => commandsOfDir(dir))
       if (node.pkg.bundledDependencies !== undefined) commands.push(...bundledCommands(node, where, major))
       if (mayHaveBin(node.dir)) commands.push(...commandsOfDir(node.dir))
-      link(commands, { ordered: false, where })
+      link(commands, { ordered: false, where, fixNode: isPatched(node.dir) || children.some(isPatched) })
       continue
     }
     const withBins = children.filter((dir) => nodes.get(dir)?.pkg.hasBin).flatMap((dir) => commandsOfDir(dir))
@@ -128,7 +129,7 @@ export function binTargets({ nodes, projects, direct, links, publicHoist, buildi
   const hoisted = [...links].filter(([path, dir]) => path.startsWith(PRIVATE) && nodes.get(dir)?.pkg.hasBin)
   link(hoisted.flatMap(([, dir]) => commandsOfDir(dir)), { ordered: true, where: quote(PRIVATE.slice(0, -1)) })
 
-  const patched = nodes.values().some((node) => node.pkg.patchHash !== undefined)
+  const patched = nodes.keys().some(isPatched)
   for (const [id, children] of direct) {
     const where = `importers[${quote(id)}]`
     const peerDirs = major >= 11 && peers ? peersOf(children, nodes) : []
@@ -224,6 +225,8 @@ function linkCopies(builds, phases, fixed, contested, { keepsModules, major }) {
   }
 }
 
+const TWICE = (major) => `whether pnpm ${major} links it into one .bin twice`
+
 // The packages whose files hoistedBinTargets reads, but those the lockfile says have no bins and whose
 // build, where any patch is configured (`building`), links none of their dependencies' (lazy.js)
 export function hoistedBinReads({ nodes, building, packages }) {
@@ -239,11 +242,11 @@ export function hoistedBinReads({ nodes, building, packages }) {
 // pnpm's hoisted linker links each node_modules' bins as it fills it, with those of the packages the copy it is in
 // came with there, listed as bundled or not; then each project's again, its own dependencies first; between, where
 // a patch is configured, each of `builds` links its dependencies' and its own. `modules` are those node_modules pnpm
-// put any in, with their packages by alias and a project's package.json.
+// put any in, with their packages by alias and a project's package.json. `node`'s file is not followed, as in
+// hoistedBinTargets12.
 export function hoistedBinTargets({ nodes, projects, modules, builds, hardlinks, keepsModules, idOf, major }) {
   const commandsOfDir = commandReader(nodes, projects, major)
-  const filling = linker(major)
-  const projectsAgain = linker(major)
+  const [filling, projectsAgain] = [linker(major, TWICE(major)), linker(major, TWICE(major))]
   const bundled = new Map(nodes.values().map((node) => [`${node.dir}/node_modules`, bundledCommands(node, quote(node.key), major)]))
   for (const { dir, entries, manifest } of modules) {
     const where = quote(dir)
@@ -261,7 +264,7 @@ export function hoistedBinTargets({ nodes, projects, modules, builds, hardlinks,
   const building = builds.map((build) => {
     const where = quote(build.key)
     const node = nodes.get(build.candidates[0])
-    const { fixed, contested, link } = linker(major)
+    const { fixed, contested, link } = linker(major, TWICE(major))
     link([...build.children.filter(([, dir]) => nodes.get(dir)?.pkg.hasBin).flatMap(([, dir]) => commandsOfDir(dir)), ...commandsOfDir(node.dir)], { ordered: true, where })
     if (node.pkg.bundledDependencies !== undefined) link(bundledCommands(node, where, major), { ordered: false, where })
     // Not linked to the others, the copy built alone has its own bins fixed.
@@ -286,8 +289,8 @@ export function hoistedBinTargets({ nodes, projects, modules, builds, hardlinks,
 export function hoistedBinTargets12({ nodes, projects, resolved, major }) {
   const commandsOfDir = commandReader(nodes, projects, major)
   const mayHaveBin = mayHaveBinIn(nodes)
-  const { fixed, contested, link } = linker(major)
-  const linking = (dirs, where, more = []) => link([...more, ...dirs.filter((at) => !nodes.has(at) || mayHaveBin(at)).flatMap((at) => commandsOfDir(at))], { ordered: false, where, fixNode: 'whether pnpm 12 links it into one .bin twice' })
+  const { fixed, contested, link } = linker(major, TWICE(major))
+  const linking = (dirs, where, more = []) => link([...more, ...dirs.filter((at) => !nodes.has(at) || mayHaveBin(at)).flatMap((at) => commandsOfDir(at))], { ordered: false, where })
   const filled = Map.groupBy(nodes.values(), (node) => node.modules)
   for (const [modules, copies] of filled) linking(copies.map((node) => node.dir), quote(modules))
   for (const node of nodes.values()) {

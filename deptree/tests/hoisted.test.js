@@ -249,6 +249,18 @@ describe('buildPnpmTree with the hoisted linker', () => {
     }
   })
 
+  // pnpm 11 links `node` with no fix of its file, and with one where it links it into a .bin again, as each project's.
+  it('refuses a `node` whose file is not executable for pnpm 11, and fixes it for pnpm 10', async () => {
+    const node = await tarball('n', '1.0.0', { 'n.js': '#!/usr/bin/env node\n' }, { manifest: { bin: { node: 'n.js' } } })
+    const built = (host, settings) => {
+      stubRegistry([node])
+      const lockfile = `lockfileVersion: '9.0'\n\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\n\nimporters:\n\n  .:\n    dependencies:\n      n:\n        specifier: 1.0.0\n        version: 1.0.0\n\npackages:\n\n  n@1.0.0:\n    resolution: {integrity: ${node.integrity}}\n    hasBin: true\n\nsnapshots:\n\n  n@1.0.0: {}\n`
+      return buildPnpmTree({ lockfile, manifests: { '.': '{"name":"root","dependencies":{"n":"1.0.0"}}' }, host, ...settings })
+    }
+    assert.equal((await built(HOST, { npmrc: NPMRC })).vfs.stat('/node_modules/n/n.js').mode, 0o755)
+    await assert.rejects(built(HOST_11, { workspace: 'nodeLinker: hoisted\npackageImportMethod: copy\n' }), /^DeptreeError: "n@1\.0\.0": whether pnpm makes "n\.js" executable turns on whether pnpm 11 links it into one \.bin twice$/u)
+  })
+
   it('requires an import method that copies', async () => {
     for (const method of ['auto', 'hardlink']) {
       await assert.rejects(build({ npmrc: `node-linker=hoisted\npackage-import-method=${method}\n`, projects: { '.': { dependencies: { ms: 'ms@2.1.3' } } }, snapshots: { 'ms@2.1.3': {} } }), new RegExp(`^DeptreeError: packageImportMethod: "${method}" is not supported with the hoisted layout`, 'u'))
