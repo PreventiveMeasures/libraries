@@ -67,21 +67,26 @@ describe('skippedSnapshots', () => {
   })
 })
 
-// pnpm 11 walks by edges: an optional one to what the host cannot run is
-// not taken, and what a taken package requires is taken whatever the host.
+// pnpm 11 walks by edges from 11.18.0: an optional one to what the host cannot
+// run is not taken, and what a taken package requires is taken whatever the host.
 describe('skippedSnapshots for pnpm 11', () => {
-  const on11 = { host: { ...HOST, major: 11 }, settings: {} }
-  const skipped11 = (lock, on = on11) => [...skippedSnapshots(lock, on).skipped]
+  const on = (pnpm) => ({ host: { ...HOST, pnpm, major: 11 }, settings: {} })
+  const on11 = on(PNPM[11])
+  const skipped11 = (lock, context = on11) => [...skippedSnapshots(lock, context).skipped]
 
   it('keeps what an installed package reaches, whichever way is walked first', async () => {
     const lock = await lockfile({ root: { optionalDependencies: ['m', 'n'] }, ...THROUGH_M })
     assert.deepEqual(skipped11(lock), ['m@1.0.0'])
+    assert.deepEqual(skipped11(lock, on('11.18.0')), ['m@1.0.0'])
+    for (const pnpm of ['11.0.0', '11.17.0']) assert.deepEqual(skipped11(lock, on(pnpm)), ['m@1.0.0', 'k@1.0.0'], pnpm)
   })
 
   it('installs what an installed optional package requires, whatever the host', async () => {
     const lock = await lockfile({ root: { optionalDependencies: ['p'] }, graph: { 'p@1.0.0': { c: '1.0.0' }, 'c@1.0.0': {} }, meta: { 'c@1.0.0': '    os: [darwin]\n' }, snapshotMeta: { 'p@1.0.0': '    optional: true\n', 'c@1.0.0': '    optional: true\n' } })
     assert.deepEqual(skipped11(lock), [])
     assert.deepEqual([...skippedSnapshots(lock, on10).skipped], ['c@1.0.0'], 'pnpm 10 leaves it out')
+    assert.deepEqual(skipped11(lock, on('11.18.0')), [])
+    for (const pnpm of ['11.0.0', '11.17.0']) assert.deepEqual(skipped11(lock, on(pnpm)), ['c@1.0.0'], pnpm)
     assert.deepEqual([...skippedSnapshots(lock, on11).incompatible], ['c@1.0.0'])
   })
 
@@ -98,14 +103,14 @@ describe('skippedSnapshots for pnpm 11', () => {
   it('takes a list of exclusions where the host is taken to be more than one thing', async () => {
     const lock = await lockfile({ root: { optionalDependencies: ['m'] }, graph: { 'm@1.0.0': {} }, meta: { 'm@1.0.0': '    os: [\'!win32\']\n' }, snapshotMeta: { 'm@1.0.0': '    optional: true\n' } })
     const wider = { supportedArchitectures: { os: ['current', 'darwin'] } }
-    assert.deepEqual(skipped11(lock, { host: { ...HOST, major: 11 }, settings: wider }), [])
+    assert.deepEqual(skipped11(lock, { host: { ...HOST, pnpm: PNPM[11], major: 11 }, settings: wider }), [])
     assert.deepEqual([...skippedSnapshots(lock, { host: HOST, settings: wider }).skipped], ['m@1.0.0'], 'pnpm 10 counts the exclusions twice')
   })
 })
 
 describe('skippedSnapshots for pnpm 12', () => {
-  const on12 = (given = {}) => ({ host: { ...HOST, major: 12 }, settings: given })
-  const on11 = (given = {}) => ({ host: { ...HOST, major: 11 }, settings: given })
+  const on12 = (given = {}) => ({ host: { ...HOST, pnpm: PNPM[12], major: 12 }, settings: given })
+  const on11 = (given = {}) => ({ host: { ...HOST, pnpm: PNPM[11], major: 11 }, settings: given })
   const optional = { 'opt@1.0.0': '    optional: true\n', 'bad@1.0.0': '    optional: true\n' }
 
   it('refuses with engineStrict what an installed package requires that the host cannot run', async () => {

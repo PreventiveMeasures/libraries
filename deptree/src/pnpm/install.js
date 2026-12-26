@@ -1,5 +1,6 @@
-// Which snapshots a frozen install leaves out. pnpm 10 walks depth first (@pnpm/lockfile.filtering),
-// the first reach deciding, the projects in inReadOrder; pnpm 11 breadth first by edge kind.
+// Which snapshots a frozen install leaves out. pnpm 10, and 11 before 11.18.0, walk depth first
+// (@pnpm/lockfile.filtering), the first reach deciding, in pnpm 10 the projects in inReadOrder; pnpm since
+// breadth first by edge kind.
 
 import { compareVersions, satisfies, validRange } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
@@ -210,7 +211,7 @@ function checkEach(keys, check, skipped = new Set()) {
   return { skipped, incompatible }
 }
 
-// pnpm 11's filterLockfileByImportersAndEngine, breadth first by edge kind:
+// pnpm 11's filterLockfileByImportersAndEngine from 11.18.0, breadth first by edge kind:
 // an optional edge to a snapshot the host cannot run is not taken, a
 // required one is, with a warning; each reachable one not taken is left out.
 function skippedSnapshots11(lockfile, check) {
@@ -243,7 +244,7 @@ function skippedSnapshots11(lockfile, check) {
 // The snapshots left out, and those installed that the host cannot run.
 export function skippedSnapshots(lockfile, context) {
   const check = createCheck(context)
-  if (context.host.major >= 11) return skippedSnapshots11(lockfile, check)
+  if (compareVersions(context.host.pnpm, '11.18.0') >= 0) return skippedSnapshots11(lockfile, check)
   const ids = Object.keys(lockfile.importers)
   const walked = new Set(ids)
   const picked = new Set()
