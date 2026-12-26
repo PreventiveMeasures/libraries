@@ -96,7 +96,9 @@ function readResolutions(value, where, semver) {
   return rules
 }
 
-// yarn writes no pattern that nothing asks for, a resolution among what asks.
+// Nothing installs a pattern that nothing asks for, a resolution among what
+// asks: yarn leaves one where it reads the dependencies of the root's own
+// before a resolution rewrites it, until it installs with no node_modules.
 function checkReached(importers, packages, rules) {
   const starts = Object.values(importers).flatMap((importer) => KINDS.map((kind) => importer[kind]))
   const stray = unreached([rules.map((rule) => rule.pattern).filter((pattern) => pattern in packages), ...starts], packages)
