@@ -369,11 +369,26 @@ describe('a .crate', () => {
     await refused(crate('modes', '1.0.6', { wo: { data: 'w', mode: 0o200 } }), /: "modes-1\.0\.6\/wo": mode 200, which keeps cargo from reading it back to checksum it as any user but root, is not supported$/u)
   })
 
-  it('passes over what cargo vendor passes over before it looks at its type', async () => {
-    const files = { '.git/link': { type: 'symlink', linkname: '../src/lib.rs' }, '.cargo-ok': { type: 'symlink', linkname: 'src/lib.rs' }, '.gitignore': { type: 'symlink', linkname: 'src/lib.rs' }, 'sub/.cargo-ok/f': 'f' }
+  it('passes over what cargo vendor passes over, once cargo can unpack it', async () => {
+    const files = { '.git/config': '', 'sub/.git/x': '', '.cargo-ok': 'ok', '.gitignore': '', 'sub/.gitattributes': '', 'sub/.cargo-ok/f': 'f', 'sub/.cargo-ok/.cargo-ok': '' }
     const { vfs } = await build([await crate('skips', '1.0.0', files)])
     assert.deepEqual(Object.keys(listing(vfs, '/vendor/skips')).sort(), ['.', '.cargo-checksum.json', 'Cargo.toml', 'src', 'src/lib.rs', 'sub', 'sub/.cargo-ok', 'sub/.cargo-ok/f'])
-    await assert.rejects(build([await crate('skips', '1.0.1', { 'sub/.cargo-ok': { type: 'symlink', linkname: '../src/lib.rs' } })]), /: "skips-1\.0\.1\/sub\/\.cargo-ok": a symlink, which cargo refuses$/u)
+    // Cargo 1.96 to 1.99 exit with 101 on each, as they unpack it into registry/src.
+    for (const path of ['.git/link', '.cargo-ok', '.gitignore', 'sub/.gitattributes', 'sub/.cargo-ok']) {
+      await assert.rejects(build([await crate('skips', '1.0.1', { [path]: { type: 'symlink', linkname: 'x' } })]), new RegExp(`: "skips-1\\.0\\.1/${path.replaceAll('.', '\\.')}": a symlink, which cargo refuses$`, 'u'))
+    }
+    // And every cargo does where a directory keeps it from its own .cargo-ok.
+    for (const path of ['.cargo-ok/f', '.cargo-ok/.gitignore']) {
+      await refused(crate('skips', '1.0.2', { [path]: '' }), /: "skips-1\.0\.2\/\.cargo-ok\/[^"]+": in a \.cargo-ok directory, where cargo fails to write its own \.cargo-ok$/u)
+    }
+  })
+
+  // Every cargo from 1.94 to 1.99 says it "contains a file at "pax_global_header" which isn't under" the directory.
+  it('refuses a global pax header, as git archive starts a tar with', async () => {
+    const header = { name: 'pax_global_header', data: `52 comment=${'a'.repeat(40)}\n`, type: 'g' }
+    const toml = { name: 'global-1.0.0/Cargo.toml', data: published('global', '1.0.0') }
+    await refused(gzipped('global', '1.0.0', await compress(rawTar([header, toml]), 'gzip')), /: "global-1\.0\.0\/Cargo\.toml": a global pax header ahead of it, which cargo refuses$/u)
+    await refused(rawCrate('global', '1.0.0', [header, { name: 'global-1.0.0/a', data: 'a' }]), /: "global-1\.0\.0\/a": a global pax header ahead of it, which cargo refuses$/u)
   })
 
   it('refuses a gzip cargo reads otherwise than the platform: more than one member, a header CRC, a pax size', async () => {
