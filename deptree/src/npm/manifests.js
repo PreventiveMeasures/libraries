@@ -4,6 +4,7 @@
 import { validRange } from '@preventive/upstream/semver.js'
 import { join } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
+import { matchesGlob } from '../glob.js'
 import { isMapping, own } from '../manifest.js'
 import { checkRuns } from './compat.js'
 import { checkDevEngines } from './dev-engines.js'
@@ -104,13 +105,18 @@ function compareEdges(edges, importer, at) {
 
 // npm 10's #checkRootEdges: unless the root's edges are its lockfile lists
 // to the letter (no name in two lists, no peer under legacy-peer-deps, no
-// workspace asked for by name too, nor by a glob that ends in a "/", which
-// finds it on disk alone), npm 10 works every flag out again.
+// workspace asked for by name too, nor by no glob but one that ends in a
+// "/", which finds it on disk alone), npm 10 works every flag out again.
 // It reads the lockfile as written, before the lockfile reader refuses a list that is not a mapping.
 const LISTS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'peerDependenciesMeta']
 export function recalculates(lists, edges) {
-  const globs = lists?.workspaces?.packages ?? lists?.workspaces
-  if (Array.isArray(globs) && globs.some((glob) => typeof glob === 'string' && glob.endsWith('/'))) return true
+  const written = lists?.workspaces?.packages ?? lists?.workspaces
+  const globs = Array.isArray(written) ? written.filter((glob) => typeof glob === 'string') : []
+  if (globs.some((glob) => glob.endsWith('/'))) {
+    const others = globs.filter((glob) => !glob.endsWith('/')).map((glob) => glob.replace(/^\.?\/+/u, ''))
+    const found = (dir) => others.some((glob) => matchesGlob(glob, dir))
+    if (edges.values().some(({ type, spec }) => type === 'workspace' && !found(spec.slice('file:'.length)))) return true
+  }
   const [dependencies, devDependencies, optionalDependencies, peerDependencies, peerDependenciesMeta] = LISTS.map((list) => (isMapping(lists?.[list]) ? lists[list] : {}))
   const byType = { dev: devDependencies, optional: optionalDependencies, peer: { ...peerDependencies }, peerOptional: {}, prod: { ...dependencies } }
   for (const [name, meta] of Object.entries(peerDependenciesMeta)) {

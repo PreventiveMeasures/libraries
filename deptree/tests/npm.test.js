@@ -767,9 +767,11 @@ describe('the root\'s lists', () => {
   })
 
   // As npm 10.9.11's loadVirtual has it, whose map-workspaces matches the lockfile's locations by no such glob.
-  it('to the letter but where a workspace glob ends in a "/"', () => {
+  it('to the letter but where only a glob that ends in a "/" finds a workspace', () => {
     const edges = new Map([['w', { type: 'workspace', spec: 'file:packages/w' }]])
-    assert.deepEqual([['packages/*'], ['packages/*/'], { packages: ['packages/w/'] }, null].map((workspaces) => recalculates({ workspaces }, edges)), [false, true, true, false])
+    const recalculated = (workspaces) => recalculates({ workspaces }, edges)
+    assert.deepEqual([['packages/*'], ['packages/*', 'apps/*/'], ['packages/*/', './packages/w'], null].map(recalculated), [false, false, false, false])
+    assert.deepEqual([['packages/*/'], ['packages/*/', 'apps/*'], { packages: ['packages/w/'] }].map(recalculated), [true, true, true])
   })
 })
 
