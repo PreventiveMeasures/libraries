@@ -28,7 +28,7 @@ function askedOf(packages, patterns, explained, semver) {
       const pattern = known.get(key)
       if (pattern === undefined || !takes(pattern, packages[key].version, semver)) return false
       const mixed = explained.get(packages[key])
-      return mixed === undefined || mixed.sources.includes(key)
+      return mixed === undefined || mixed.sources.has(key)
     },
     // yarn matches a source, an alias or a tag to no package it has resolved,
     // but for a directory, and so reads its dependencies at each request.
@@ -80,7 +80,7 @@ function checkApplied(packages, patterns, { importers, workspaces, rules, aggreg
   const aggregator = consume(initial, AGGREGATOR)
   const own = new Map()
   const linked = []
-  const gives = (rule, entry) => packages[rule.target] === entry || explained.get(entry)?.sources[0] === rule.target
+  const gives = (rule, entry) => packages[rule.target] === entry || explained.get(entry)?.sources.has(rule.target)
   const request = (node, kind, alias, masks) => {
     const target = node[kind][alias]
     const next = consume(masks, alias)
@@ -96,13 +96,13 @@ function checkApplied(packages, patterns, { importers, workspaces, rules, aggreg
       // yarn applies no resolution to the root's own, nor says so where one
       // would apply, and installs the two by the order it resolves them in;
       // the root may ask for what the resolution names itself.
-      if (mixed !== undefined && !mixed.sources.includes(target)) throw refuse(node, kind, alias, `is given what ${by}, which yarn applies to no dependency of the root's own`)
+      if (mixed !== undefined && !mixed.sources.has(target)) throw refuse(node, kind, alias, `is given what ${by}, which yarn applies to no dependency of the root's own`)
       if (rule !== undefined && !gives(rule, entry)) throw refuse(node, kind, alias, `is not given ${quote(rule.pattern)} as the resolution ${quote(rule.path)} says, which yarn ignores for the root's own dependencies`)
       mark(node, kind, alias, undefined)
       return enqueue(target, next)
     }
     if (rule !== undefined && !gives(rule, entry)) throw refuse(node, kind, alias, `is not given ${quote(rule.pattern)}, which the resolution ${quote(rule.path)} resolves it to`)
-    if (mixed !== undefined && !mixed.sources.includes(target) && !mixed.sources.includes(rule?.target)) throw refuse(node, kind, alias, `is given what ${by}, which yarn does not apply to it here`)
+    if (mixed !== undefined && !mixed.sources.has(target) && !mixed.sources.has(rule?.target)) throw refuse(node, kind, alias, `is given what ${by}, which yarn does not apply to it here`)
     mark(node, kind, alias, rule)
     if (node === root && rule !== undefined) own.set(target, rule)
     if (rule === undefined) enqueue(target, next)
@@ -166,13 +166,13 @@ export function checkResolutions({ packages, patterns, mixed }, project, semver)
     if (sources.length === 0) {
       const rule = standsIn(pkg, packages, project, where)
       if (rule === undefined) throw refusal ?? new LockfileError(`${quote(registry)} asks for the registry, and resolves to nothing, ${project === undefined ? 'which only a resolution to a workspace or a link: may, as the manifests would say' : 'as for a directory'}`, where)
-      explained.set(pkg, { sources: [rule.target], rule, apart: true })
+      explained.set(pkg, { sources: new Set([rule.target]), rule, apart: true })
       continue
     }
     if (project === undefined) throw refusal ?? new LockfileError(`${quote(registry)} asks for the registry, and is given what ${quote(sources[0])} names, which only a resolution may, as the manifests would say`, where)
     const rule = project.rules.find((item) => sources.includes(item.pattern))
     if (rule === undefined) throw refusal ?? new LockfileError(`${quote(registry)} asks for the registry, and is given what ${quote(sources[0])} names, which no resolution does`, where)
-    explained.set(pkg, { sources, rule })
+    explained.set(pkg, { sources: new Set(sources), rule })
   }
   const applied = project !== undefined && project.rules.length > 0 ? checkApplied(packages, patterns, project, explained, semver) : undefined
   if (semver !== undefined) checkRanges(packages, patterns, applied, semver, project !== undefined)
