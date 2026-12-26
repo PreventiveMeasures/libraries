@@ -670,7 +670,8 @@ describe('generate, of what a pod has of the app\'s targets that take it', () =>
     set('App', '')
     set('Ext', '4.2')
     assert.equal(settingOf(generate(input).files, 'Beta', 'SWIFT_VERSION')[0], '')
-    for (const none of ['', undefined]) {
+    // `pod install` 1.16.2 takes one of spaces, as `$(UNSET) ` comes to, for none too.
+    for (const none of ['', ' ', undefined]) {
       set('Ext', none)
       assert.throws(() => generate(input), /^PodError: pods\["Beta"\]: its podspec names no Swift version, and no target that takes it sets SWIFT_VERSION: "App", "Ext"$/u)
     }

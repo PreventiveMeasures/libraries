@@ -85,8 +85,8 @@ function takenBy(target, aggregates, objectVersion) {
   target.forDistribution = users.some((user) => user.forDistribution)
   if (target.root.swiftVersions.length > 0) return
   const given = aggregates.filter((aggregate) => aggregate.swiftVersion !== undefined)
-  // TargetValidator#verify_swift_pods_swift_version, which counts no empty one.
-  const versions = Map.groupBy(given.filter((aggregate) => aggregate.swiftVersion !== ''), (aggregate) => aggregate.swiftVersion)
+  // TargetValidator#verify_swift_pods_swift_version, which counts no blank one.
+  const versions = Map.groupBy(given.filter((aggregate) => aggregate.swiftVersion.trim() !== ''), (aggregate) => aggregate.swiftVersion)
   if (target.usesSwift && aggregates.length > 0 && versions.size === 0) fail(`its podspec names no Swift version, and no target that takes it sets SWIFT_VERSION: ${users.map((user) => quote(user.name)).join(', ')}`, target.where)
   if (target.usesSwift && versions.size > 1) fail(`its podspec names no Swift version, and the targets that take it are of more than one: ${[...versions].map(([version, [{ userTarget }]]) => `${quote(userTarget.name)} of ${quote(version)}`).join(', ')}`, target.where)
   target.swiftVersion = given[0]?.swiftVersion
