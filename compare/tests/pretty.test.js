@@ -271,20 +271,25 @@ describe('format', () => {
 
   it('answers rather than throws where its own check gives out', async () => {
     assert.ok('code' in await format(`x = ${Array.from({ length: 10_000 }, () => 'a').join(' || ')}`, 'js'))
+    assert.ok(await format(`["${'x'.repeat(12_000_000)}"]`, 'json'), 'a string longer than a pattern has a stack for')
   })
 
   it('answers rather than ends the process where a file nests past what oxfmt and the parser have a stack for', async () => {
     const nest = (n, open, middle, close = '') => `${open.repeat(n)}${middle}${close.repeat(n)}`
     for (const [text, extension] of [[nest(2000, '(', '1', ')'), 'js'], [nest(2000, '(', '1', ')'), 'ts'], [nest(20_000, 'f(()=>{', '', '})'), 'js'], [nest(5000, '[', '', ']'), 'json'], [nest(400, 'a{', '', '}'), 'css'],
-      [nest(200, '@media a{', '', '}'), 'css'], [`a{b:${nest(800, 'c(', '1', ')')}}`, 'css'],
+      [nest(200, '@media a{', '', '}'), 'css'], [`a{b:${nest(800, 'c(', '1', ')')}}`, 'css'], [`a{b:url(${nest(5000, 'c(', '1', ')')})}`, 'css'], [`a{b:url(${'['.repeat(5000)})}`, 'css'],
       // With no bracket, and with one a string holds closing each.
-      [nest(3000, 'a=>', 'b'), 'js'], [nest(7000, '!', 'a'), 'js'], [nest(7000, 'if(a)', 'b()'), 'js'], [`a${'.b'.repeat(7000)}`, 'js'], [nest(1500, '(")"+', 'a', ')'), 'js']]) {
+      [nest(3000, 'a=>', 'b'), 'js'], [nest(7000, '!', 'a'), 'js'], [nest(7000, 'if(a)', 'b()'), 'js'], [`a${'.b'.repeat(7000)}`, 'js'], [nest(1500, '(")"+', 'a', ')'), 'js'],
+      [nest(20_000, '(")"+', 'a', ')'), 'js'], [nest(20_000, '(/[)"]/,', 'a', ')'), 'js'], [nest(20_000, '`)${', 'a', '}`'), 'js']]) {
       assert.deepEqual(await format(text, extension), { error: 'unformattable' }, text.slice(0, 20))
     }
     assert.deepEqual(await layoutBlankLines(`${nest(20_000, '(', '1', ')')}\n\na()\n`, 'js'), [])
     for (const [text, extension] of [[nest(100, '(', '1', ')'), 'js'], [nest(100, 'f(()=>{', '', '})'), 'js'], [nest(300, 'a=>', 'b'), 'js'], [nest(100, '[', '', ']'), 'json'], [nest(30, '@media a{', '', '}'), 'css'],
-      // What strings and comments hold nests nothing.
-      [`f(${"'(',".repeat(1000)}"${'['.repeat(1000)}") // ${'{'.repeat(1000)}`, 'js'],
+      // Nor does a chain, or an `else if`, take as much.
+      [`x = new Map()${'.set(a, b)'.repeat(2000)}`, 'js'], [nest(1500, 'if (a) b()\nelse ', 'c()'), 'js'],
+      // What strings, comments, regexes and a template's text hold nests nothing, as a shader's `#ifdef` branches that each open a block.
+      [`f(${"'(',".repeat(1000)}"${'['.repeat(1000)}") // ${'{'.repeat(1000)}`, 'js'], [`x = [${'/[(]/, /\\(`/, a / b, '.repeat(500)}]`, 'js'],
+      [`x = \`don't ${'{'.repeat(1000)}\${\`\${y}(\`}${'{'.repeat(1000)}\``, 'js'],
       [`["${'['.repeat(1000)}"]`, 'json'], [`a{b:"${'('.repeat(100)}"}/*${'{'.repeat(100)}*/`, 'css']]) assert.ok('code' in await format(text, extension), text.slice(0, 20))
   })
 

@@ -70,6 +70,8 @@ describe('renameMap', () => {
   it('gives no names to a text nested past what the parser has a stack for, which would end the process', () => {
     const nested = (name) => `module.exports = function (${name}) { return ${'('.repeat(20_000)}${name}${')'.repeat(20_000)} }`
     assert.equal(renameMap(nested('a'), nested('b'), cjs).reason, 'unparsed')
+    const held = (name) => `module.exports = function (${name}) { return ${name} + \`${'{'.repeat(1000)}\` }`
+    assert.equal(renameMap(held('a'), held('b'), cjs).reason, undefined, 'brackets a template holds nest nothing')
   })
 
   it('names a var as no declaration of a block it passes through, nor a body\'s variable as a parameter', () => {

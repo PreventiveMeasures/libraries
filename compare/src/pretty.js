@@ -4,7 +4,7 @@ import { bracesAside, brokenBare, conciseArrow, unbrace, unbraced } from './brac
 import { blanksFrom, comments, empty, emptyComments, unempty } from './comments.js'
 import { indentless, sameCss } from './css.js'
 import { NUMBER, numberSpelling, scriptForm } from './form.js'
-import { cssNestsDeep, nestsDeep, nestsPast, treeNestsDeep } from './nesting.js'
+import { cssNestsDeep, nestsDeep, treeNestsDeep } from './nesting.js'
 import { loadCssTree, loadFormatter } from './peers.js'
 
 // So files alike but for layout print alike: objects by width alone, not kept broken after `{`; lists broken
@@ -319,15 +319,13 @@ export async function format(text, extension) {
   if (!kind) return { error: 'unsupported' }
   const oxfmt = await loadFormatter()
   let tree = null
-  if (SCRIPTS.has(extension)) {
-    // A check that fails in itself, its stack say, refuses the copy as one that finds it changed would.
-    try {
-      tree = parsed(text, extension)
-    } catch {
-      return { error: 'pretty-mismatch' }
-    }
-    if (tree === null || treeNestsDeep(tree.program)) return { error: 'unformattable' }
-  } else if (kind.csstree ? cssNestsDeep(kind.csstree, text) : nestsPast(text.split(LITERAL).filter((_, i) => i % 2 === 0).join(''))) return { error: 'unformattable' }
+  // A check that fails in itself, its stack say, refuses the copy as one that finds it changed would.
+  try {
+    if (SCRIPTS.has(extension)) tree = parsed(text, extension)
+    if (SCRIPTS.has(extension) ? tree === null || treeNestsDeep(tree.program) : kind.csstree ? cssNestsDeep(kind.csstree, text) : nestsDeep(text)) return { error: 'unformattable' }
+  } catch {
+    return { error: 'pretty-mismatch' }
+  }
   const print = async (input) => {
     const result = await oxfmt(`pretty.${extension}`, input, extension === 'css' ? CSS_OPTIONS : PRETTY_OPTIONS).catch(() => null)
     return result === null || result.errors.length > 0 ? null : result.code
