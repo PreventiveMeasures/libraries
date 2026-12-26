@@ -784,6 +784,25 @@ describe('npm, with a GitHub client', () => {
     ])
   })
 
+  it("takes a range in a maintainer's words as every version, one of versions alone as each of them", async () => {
+    const versions = ['1.0.0', '1.4.0', '1.4.1', '1.5.0', '2.0.0']
+    const ask = async (range, patched) => {
+      stubAll({ repos: { 'mono-a': 'acme/mono' }, github: { [REPO_ADVISORIES]: [repoAdvisory('GHSA-aaaa-aaaa-aaaa', [{ ...vuln('mono-a', range), patched_versions: patched }])] } })
+      const found = await advisories([{ ecosystem: 'npm', name: 'mono-a', versions }], { github, repoAdvisories: true })
+      return found.map((each) => [each.range, each.versions])
+    }
+    // Semver's loose mode reads each as the versions in it, its words dropped.
+    for (const range of ['before 1.5.0', 'all versions before 1.5.0', '1.5.0 and earlier', '≤ 1.5.0', '=> 1.4.0', '1.0.0 to 1.5.0', '< 1.5.0.1', '>= 1.0.0 and later', '1.4.0 and 1.4.1']) {
+      // eslint-disable-next-line no-await-in-loop -- one stub at a time
+      assert.deepEqual(await ask(range, '1.5.0'), [[range, versions]], range)
+    }
+    for (const range of ['1.4.0, 1.4.1', '= 1.4.0, =1.4.1', 'v1.4.0,1.4.1', '1.4.x, 0.30.x']) {
+      // eslint-disable-next-line no-await-in-loop -- one stub at a time
+      assert.deepEqual(await ask(range, ''), [[range, ['1.4.0', '1.4.1']]], range)
+    }
+    assert.deepEqual(await ask('>= 1.4.0, < 1.5.0', '1.5.0'), [['>= 1.4.0, < 1.5.0', ['1.4.0', '1.4.1']]], 'one with an operator is every part at once')
+  })
+
   it('ends a range with no end of its own below the version GitHub names as patched', async () => {
     const patched = (name, range, patchedVersions) => ({ ...vuln(name, range), patched_versions: patchedVersions })
     stubAll({

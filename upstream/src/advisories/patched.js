@@ -1,7 +1,7 @@
 import { compareVersions as comparePypiVersions, isVersion as isPypiVersion, lowerBoundsBelow as pypiBoundsBelow, releaseOf as pypiRelease, readRange as readPypiRange } from '../pypi/version.js'
 import { compareVersions as compareGemVersions, exclusionsOf, lowerBoundsBelow as gemBoundsBelow, releaseOf as gemRelease, isVersion as isGemVersion, meetsLowerBounds } from '../rubygems/version.js'
 import { compareVersions as compareSemver, isExactVersion } from '../semver.js'
-import { inRange, isOpenAbove, npmRange, overlap } from './common.js'
+import { inRange, isOpenAbove, isReadable, npmRange, overlap } from './common.js'
 
 function lineAt(a, b) {
   for (const at of [0, 1]) if ((a[at] ?? 0n) !== (b[at] ?? 0n)) return at
@@ -41,7 +41,7 @@ export const boundSemverRange = endBelow({
   compare: compareSemver,
   release: (version) => /^\d+\.\d+\.\d+/u.exec(version)[0].split('.').map(BigInt),
   lowest: (release) => `${[...release, 0n, 0n].slice(0, 3).join('.')}-0`,
-  opensBelow: (range, version) => isOpenAbove(npmRange(range)) && overlap(npmRange(range), `< ${version}`),
+  opensBelow: (range, version) => isReadable(npmRange(range)) && isOpenAbove(npmRange(range)) && overlap(npmRange(range), `< ${version}`),
   above: (range, version) => inRange(version, npmRange(range)),
 })
 

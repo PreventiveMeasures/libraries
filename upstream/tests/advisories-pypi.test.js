@@ -148,6 +148,8 @@ describe('pypi, with a GitHub client', () => {
           // One PEP 440 cannot read covers every version; another package's,
           // or another ecosystem's, none.
           repoAdvisory('GHSA-dddd-dddd-dddd', [vuln('django', '~= 4.2'), vuln('django-filter', '< 99'), vuln('django', '< 99', undefined, 'npm')]),
+          // Two versions, each of them.
+          repoAdvisory('GHSA-eeee-eeee-eeee', [vuln('django', '4.2.0, 4.2.11')]),
         ],
       },
     })
@@ -156,6 +158,7 @@ describe('pypi, with a GitHub client', () => {
       ['repository', 'GHSA-aaaa-aaaa-aaaa', 'https://github.com/django/django/security/advisories/GHSA-aaaa-aaaa-aaaa', '< 4.2', ['4.2rc1']],
       ['repository', 'GHSA-bbbb-bbbb-bbbb', 'https://github.com/django/django/security/advisories/GHSA-bbbb-bbbb-bbbb', '>= 4.2.0, <= 4.2.11.post0', ['4.2', '4.2.11']],
       ['repository', 'GHSA-dddd-dddd-dddd', 'https://github.com/django/django/security/advisories/GHSA-dddd-dddd-dddd', '~= 4.2', ['4.2rc1', '4.2', '4.2.11']],
+      ['repository', 'GHSA-eeee-eeee-eeee', 'https://github.com/django/django/security/advisories/GHSA-eeee-eeee-eeee', '4.2.0, 4.2.11', ['4.2', '4.2.11']],
     ])
     // The newest version asked is looked up, as PyPI has it for that version alone.
     assert.deepEqual(calls.filter(({ url }) => url.startsWith(PYPI)).map(({ url }) => url), [`${PYPI}Django/4.2.11/json`])

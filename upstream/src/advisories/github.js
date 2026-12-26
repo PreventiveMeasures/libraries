@@ -6,7 +6,7 @@ import { isGone } from '../github/client.js'
 import { HttpError, recover } from '../http.js'
 import { pool } from '../pool.js'
 import { compareVersions, readRange } from '../rubygems/version.js'
-import { absorbInto, advisoryUrl, covered, coveredBy, detailsOf, isText, mayBeInRange, metrics, npmRange, order } from './common.js'
+import { absorbInto, advisoryUrl, covered, coveredBy, detailsOf, isReadable, isText, mayBeInRange, metrics, npmRange, order } from './common.js'
 import { withStatedVector } from './dos-only.js'
 import { boundGemRange, boundSemverRange } from './patched.js'
 import { podRepos, soldeerRepos } from './repos.js'
@@ -77,7 +77,9 @@ async function listAdvisories(github, repo, cache) {
   return { repo: found.repo, advisories }
 }
 
-export const bySemver = (covers) => (asked, range) => covered(asked, npmRange(range), covers)
+// A repository's range is its maintainer's own text, where the registry's is as GitHub writes one: one semver can't
+// read all of covers every version.
+export const bySemver = (covers) => (asked, range) => (isReadable(npmRange(range)) ? covered(asked, npmRange(range), covers) : [...asked])
 
 // A maintainer's `none` is no version affected, not one semver can't read:
 // smallvec's GHSA-5h7v-3586-wm8c, of a branch never published.
@@ -91,6 +93,13 @@ const andLater = (range) => {
   return found ? `>= ${found[1]}` : range
 }
 const patchedFrom = (patched) => patched?.split(',').map((part) => part.trim().replace(AND_LATER, '$1')).join(', ')
+
+// A maintainer's `1.4.0, 1.4.1` is either, as no version is both.
+const VERSION_ALONE = /^=?\s*v?\d[^\s|<>=!~^*]*$/iu
+function eachOf(range) {
+  const parts = range.split(',').map((part) => part.trim())
+  return parts.every((part) => VERSION_ALONE.test(part)) ? parts : [range]
+}
 
 function fromRepository(repo, name, advisory, range, versions, details) {
   return withStatedVector({
@@ -119,7 +128,8 @@ export async function repositoryAdvisories(github, asked, { repoOf, takes = () =
         const taken = names.filter((candidate) => takes(candidate, pkg))
         const ranges = taken.length > 0 ? bound(andLater(written), patchedFrom(patched)) : []
         for (const [name, range] of taken.flatMap((each) => ranges.map((one) => [each, one]))) {
-          rows.set(`${name} ${advisory.ghsa} ${range}`, fromRepository(repo, name, advisory, range, versionsIn(asked.get(name), range), details))
+          const held = new Set(eachOf(range).flatMap((one) => versionsIn(asked.get(name), one)))
+          rows.set(`${name} ${advisory.ghsa} ${range}`, fromRepository(repo, name, advisory, range, asked.get(name).filter((version) => held.has(version)), details))
         }
       }
     }
