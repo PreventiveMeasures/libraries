@@ -3,6 +3,7 @@
 
 import { satisfies } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
+import { readRange } from './versions.js'
 
 // npm-install-checks' checkList.
 function takes(value, list) {
@@ -32,8 +33,8 @@ function checkEngine(pkg, host) {
   const { engines } = pkg
   if (!engines) return undefined
   const options = { includePrerelease: true }
-  if (engines.node && host.node !== undefined && !satisfies(`v${host.node}`, engines.node, options)) return `its engines.node, ${quote(String(engines.node))}, does not take Node ${host.node}`
-  if (engines.npm && !satisfies(host.npm, engines.npm, options)) return `its engines.npm, ${quote(String(engines.npm))}, does not take npm ${host.npm}`
+  if (engines.node && host.node !== undefined && !satisfies(`v${host.node}`, readRange(engines.node, host), options)) return `its engines.node, ${quote(String(engines.node))}, does not take Node ${host.node}`
+  if (engines.npm && !satisfies(host.npm, readRange(engines.npm, host), options)) return `its engines.npm, ${quote(String(engines.npm))}, does not take npm ${host.npm}`
   return undefined
 }
 

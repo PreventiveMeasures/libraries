@@ -287,6 +287,30 @@ describe('the host', () => {
     await assert.rejects(buildNpmTree(given({ host: { ...HOST, node: '' } })), { name: 'TypeError', message: 'host.node must be a non-empty string, or left out' })
   })
 
+  // As the npm-install-checks each npm bundles reads them, with semver 7.8.4 and later from npm 11.17 on.
+  it('a number after a wildcard in engines, by the semver of host.npm', async () => {
+    stubRegistry(TARBALLS)
+    const darwin = (npm) => ({ npm, node: '24.15.0', os: 'darwin', cpu: 'x64' })
+    const skipped = async (npm, node) => {
+      const lock = LOCK()
+      lock.packages['node_modules/mac'] = { ...lock.packages['node_modules/mac'], engines: { node } }
+      return (await buildNpmTree(given({ lock, host: darwin(npm) }))).stats.skipped
+    }
+    for (const node of ['>=10.x.0', '<9 || >= 24.X.1', '*.1', 'x.x.3']) {
+      assert.equal(await skipped('10.9.9', node), 0, node)
+      assert.equal(await skipped('11.16.0', node), 0, node)
+      assert.equal(await skipped('11.17.0', node), 2, node)
+    }
+    for (const node of ['^24.x.0', '~> 24.x.0', '10.x.0 - 24.x.0', '>=10.x']) for (const npm of ['11.16.0', '11.17.0']) assert.equal(await skipped(npm, node), 0, `${npm} ${node}`)
+    assert.equal(await skipped('11.16.0', '<=23.x.0'), 2)
+    const strict = (npm) => given({ workspace: { ...WORKSPACE, engines: { npm: '>=11.x.0' } }, npmrc: 'engine-strict=true\n', host: { ...HOST, npm } })
+    await buildNpmTree(strict('11.16.0'))
+    await refuses(strict('11.17.0'), 'its engines.npm, ">=11.x.0", does not take npm 11.17.0, which npm fails on with engine-strict', 'manifests["packages/w"]')
+    const dev = (npm) => given({ root: { ...ROOT, devEngines: { runtime: { name: 'node', version: '>=20.x.0' } } }, host: { ...HOST, npm } })
+    await buildNpmTree(dev('11.16.0'))
+    await refuses(dev('11.17.0'), 'the host\'s runtime is not one it takes, which npm fails on', 'manifests["."].devEngines.runtime')
+  })
+
   it('the root\'s devEngines', async () => {
     const dev = (devEngines, host) => given({ root: { ...ROOT, devEngines }, host })
     stubRegistry(TARBALLS)

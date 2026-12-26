@@ -3,12 +3,13 @@
 import { satisfies, validRange } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
 import { isMapping } from '../manifest.js'
+import { readRange } from './versions.js'
 
 const ENGINES = new Set(['packageManager', 'runtime', 'cpu', 'libc', 'os'])
 const PROPERTIES = new Set(['name', 'version', 'onFail'])
 const ON_FAIL = new Set(['ignore', 'warn', 'error', 'download'])
 
-function matches(wanted, current, at) {
+function matches(wanted, current, host, at) {
   const fail = (detail) => {
     throw new DeptreeError(`${detail}, which npm fails on`, at)
   }
@@ -26,7 +27,8 @@ function matches(wanted, current, at) {
     if (at.endsWith('.os')) throw new DeptreeError('a version of the os, which npm takes from the kernel, is not known here', at)
     fail('the host has no version of it')
   }
-  return validRange(wanted.version) ? satisfies(current.version, wanted.version) : wanted.version === current.version
+  const range = readRange(wanted.version, host)
+  return validRange(range) ? satisfies(current.version, range) : wanted.version === current.version
 }
 
 export function checkDevEngines(devEngines, host, at) {
@@ -43,7 +45,7 @@ export function checkDevEngines(devEngines, host, at) {
     if (!ENGINES.has(engine)) throw new DeptreeError(`${quote(engine)} is not an engine npm knows, which it fails on`, at)
     const dependencies = [wanted].flat()
     const where = `${at}.${engine}`
-    const matched = dependencies.map((dependency) => matches(dependency, current[engine], where)).some(Boolean)
+    const matched = dependencies.map((dependency) => matches(dependency, current[engine], host, where)).some(Boolean)
     if (dependencies.length === 0 || matched) continue
     const onFail = dependencies.at(-1).onFail || 'error'
     if (onFail === 'error' || onFail === 'download') throw new DeptreeError(`the host's ${engine} is not one it takes, which npm fails on`, where)
