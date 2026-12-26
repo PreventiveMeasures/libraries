@@ -656,10 +656,11 @@ describe('a package is held to what pnpm writes', () => {
   })
 
   it('with the registry\'s tarball of the name and version, by any name of it', async () => {
-    for (const tarball of ['https://registry.npmjs.org/b/-/b-1.0.0.tgz', 'https://registry.npmjs.org/c/-/c-1.0.0.tgz', 'https://registry.npmjs.com/b/-/b-2.0.0.tgz', 'https://registry.npmjs.org./b/-/b-2.0.0.tgz', 'https://registry.yarnpkg.com/@s/c/-/c-2.0.0.tgz']) {
+    for (const tarball of ['https://registry.npmjs.org/b/-/b-1.0.0.tgz', 'https://registry.npmjs.org/b/-/c-02.0.0.tgz', 'https://registry.npmjs.org/c/-/c-2.00.10.tgz', 'https://registry.npmjs.org/c/-/c-2.0.0-01.tgz', 'https://registry.npmjs.org/c/-/c-1.0.0.tgz', 'https://registry.npmjs.com/b/-/b-2.0.0.tgz', 'https://registry.npmjs.org./b/-/b-2.0.0.tgz', 'https://registry.yarnpkg.com/@s/c/-/c-2.0.0.tgz']) {
       await refuses(edit(['tarball: https://registry.npmjs.org/c/-/c-2.0.0.tgz', `tarball: ${tarball}`]), `packages["c@2.0.0"].resolution.tarball: "${tarball}" is not the registry's tarball of c@2.0.0`)
     }
-    for (const tarball of ['https://registry.npmjs.com/c/-/c-2.0.0.tgz', 'https://registry.npmjs.org./c/-/c-2.0.0.tgz', 'https://npm.example.com/b/-/b-1.0.0.tgz']) {
+    // With zeros npm drops from the version, as esprima-fb-3001.0001.0000-dev-harmony-fb.tgz has.
+    for (const tarball of ['https://registry.npmjs.com/c/-/c-2.0.0.tgz', 'https://registry.npmjs.org/c/-/c-02.00.0000.tgz', 'https://registry.npmjs.org./c/-/c-2.0.0.tgz', 'https://npm.example.com/b/-/b-1.0.0.tgz']) {
       assert.equal((await parse(edit(['tarball: https://registry.npmjs.org/c/-/c-2.0.0.tgz', `tarball: ${tarball}`]))).packages['c@2.0.0'].resolution.tarball, tarball)
     }
   })
