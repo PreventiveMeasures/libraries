@@ -187,7 +187,7 @@ async function buildHoisted({ lockfile, checks, settings, host, project, install
   const { major } = host
   const since = (version) => compareVersions(host.pnpm, version) >= 0
   const directories = since('11.24.0')
-  const { placed, links, projects } = hoistedLayout(lockfile, { autoInstallPeers: settings.autoInstallPeers, skipped, directories, rootLinks: since('11.28.1') })
+  const { placed, links, projects } = hoistedLayout(lockfile, { autoInstallPeers: settings.autoInstallPeers, skipped, directories, rootLinks: since('11.28.1'), nested: since('11.29.0'), ownPeers: since('11.29.0') })
   if (since('11.28.0')) for (const [path, id] of workspaceHoists(placed, lockfile, settings, names)) links.set(path, id)
   for (const node of placed.values()) checkSource(node, installed)
   // pnpm builds where any patch is configured, though scripts are ignored.

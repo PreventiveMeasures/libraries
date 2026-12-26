@@ -194,8 +194,9 @@ function peersDependOn(rootNode, nodePath, node) {
   return dependsOn
 }
 
-// pnpm 12's hoisted_dependencies_still_resolve (hoist_info.rs): what was hoisted out of each node nested in
-// `top` resolves from the root as it did, but under a name every path from `top` down to the node holds
+// getHoistedDependenciesToCheck of pnpm's patch, and pnpm 12's hoisted_dependencies_still_resolve
+// (hoist_info.rs): what was hoisted out of each node nested in `top` resolves from the root as it did, but under
+// a name every path from `top` down to the node holds
 function nestedStillResolve(top, resolves, step) {
   const carried = new Map()
   const pending = [[top, new Set([top.name])]]
@@ -218,9 +219,9 @@ function nestedStillResolve(top, resolves, step) {
 
 // Whether `node` goes to the root, in the order the checks are made; the ident tried for its name is the first
 // hoistIdentMap has left. One that waits for its peers to go first does so whatever its hoisted dependencies
-// say. pnpm 12 leaves the root's package under another name in place, and holds what a moving node carries to
-// the same check
-function getNodeHoistInfo(rootNode, nodePath, node, usedDependencies, hoistIdentMap, { fastLookupPossible, pnpm12 }, step) {
+// say, but where `nested`, which holds what a moving node carries to the same check too. pnpm 12 leaves the
+// root's package under another name in place
+function getNodeHoistInfo(rootNode, nodePath, node, usedDependencies, hoistIdentMap, { fastLookupPossible, pnpm12, nested }, step) {
   const no = { isHoistable: NO }
   if (node.ident === nodePath.at(-1).ident || node.dependencyKind === WORKSPACE || rootNode.peerNames.has(node.name)) return no
   if (pnpm12 && node.ident === rootNode.ident && node.name !== rootNode.name) return no
@@ -228,12 +229,12 @@ function getNodeHoistInfo(rootNode, nodePath, node, usedDependencies, hoistIdent
   if ((usedDep && usedDep.ident !== node.ident) || isShadowed(nodePath, node) || hoistIdentMap.get(node.name)?.[0] !== node.ident) return no
   const dependsOn = peersDependOn(rootNode, nodePath, node)
   if (dependsOn === null) return no
-  if (dependsOn.size > 0) return { isHoistable: DEPENDS, dependsOn }
+  const hoistable = dependsOn.size > 0 ? { isHoistable: DEPENDS, dependsOn } : { isHoistable: YES }
+  if (fastLookupPossible || (dependsOn.size > 0 && !nested)) return hoistable
   const resolves = (dep) => (usedDependencies.get(dep.name) || rootNode.dependencies.get(dep.name))?.ident === dep.ident
-  if (fastLookupPossible) return { isHoistable: YES }
   if (!node.hoistedDependencies.values().every(resolves)) return no
-  if (pnpm12 && !rootNode.dependencies.has(node.name) && !nestedStillResolve(node, resolves, step)) return no
-  return { isHoistable: YES }
+  if (nested && !rootNode.dependencies.has(node.name) && !nestedStillResolve(node, resolves, step)) return no
+  return hoistable
 }
 
 // hoistGraph's hoistNodeDependencies, of one parent: what of its own it hoists to the root, and the children it
@@ -276,9 +277,9 @@ function hoistNodeDependencies(state, nodePath, parentNode, newNodes) {
   return { unhoistableNodes, children: getSortedRegularDependencies(parentNode, step) }
 }
 
-// pnpm 12 hoists out of a project to the top root alone, not to another
-// project it is nested in.
-const isClosed = ({ options, rootNodePath }, node) => options.pnpm12 && rootNodePath.length > 1 && node.dependencyKind === WORKSPACE
+// Where `nested`, a project's are hoisted to the top root alone, not to
+// another project it is nested in.
+const isClosed = ({ options, rootNodePath }, node) => options.nested && rootNodePath.length > 1 && node.dependencyKind === WORKSPACE
 
 // hoistNodeDependencies from `start` down, through what it cannot hoist,
 // each parent seen while what is below it is.

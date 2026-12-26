@@ -141,12 +141,13 @@ function shrinkTree(tree, maxNodes, pnpm12) {
 }
 
 // `tree` is a node of `name`, `identName`, `reference`, `peerNames`, `dependencyKind`, a Set of `dependencies`
-// and maybe an `identity`, as pnpm's real-hoist makes it. `pnpm12` is pnpm 12's port of the hoist from 12.23.0
-// (real-hoist's engine/), as far as it differs where no package has peers.
-export function hoist(tree, { maxSteps = MAX_STEPS, maxNodes = MAX_NODES, pnpm12 = false } = {}) {
+// and maybe an `identity`, as pnpm's real-hoist makes it. `nested` is pnpm's patch of it from 11.29.0, for a project
+// nested in another; `pnpm12`, given with it, is pnpm 12's port of the hoist from 12.23.0 (real-hoist's engine/),
+// as far as it differs where no package has peers.
+export function hoist(tree, { maxSteps = MAX_STEPS, maxNodes = MAX_NODES, pnpm12 = false, nested = pnpm12 } = {}) {
   const step = counter(maxSteps, `takes more than ${maxSteps} steps`)
   const treeCopy = cloneTree(tree, step)
-  const options = { fastLookupPossible: true, pnpm12 }
+  const options = { fastLookupPossible: true, pnpm12, nested }
   // Another round follows any that changed the graph. Yarn's asks for one too where a package moves under a name
   // that hoisting to the root above found shadowed, which it records for that, but such a move changes the graph
   // as well, so the record is left out.

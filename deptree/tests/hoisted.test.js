@@ -43,6 +43,7 @@ const TARBALLS = await Promise.all([
   tarball('needs-old-mac', '1.0.0', {}, { manifest: { dependencies: { mac: '1.0.0' } } }),
   tarball('uses-ms', '1.0.0', {}, { manifest: { peerDependencies: { ms: '^2.1.0' } } }),
   tarball('wraps', '1.0.0', {}, { manifest: { dependencies: { 'uses-ms': '1.0.0' } } }),
+  tarball('has-ms', '1.0.0', {}, { manifest: { dependencies: { ms: '2.1.3' }, peerDependencies: { ms: '^2.1.0' } } }),
   tarball('needs-tool', '1.0.0', {}, { manifest: { dependencies: { tool: '1.0.0' } } }),
 ])
 const byKey = new Map(TARBALLS.map((t) => [`${t.name}@${t.version}`, t]))
@@ -65,8 +66,8 @@ const relative = (from, to) => {
 // their own, `optional` where only optional dependencies reach them, and their
 // `transitive` peers; a key with a patch hash is patched by `patch`,
 // configured as pnpm `major` reads it.
-function workspace({ projects, snapshots, patched, patch = PATCH, major = 10 }) {
-  const lines = ["lockfileVersion: '9.0'", '', 'settings:', '  autoInstallPeers: true', '  excludeLinksFromLockfile: false', '']
+function workspace({ projects, snapshots, patched, patch = PATCH, major = 10, autoInstallPeers = true }) {
+  const lines = ["lockfileVersion: '9.0'", '', 'settings:', `  autoInstallPeers: ${autoInstallPeers}`, '  excludeLinksFromLockfile: false', '']
   const hash = createHash('sha256').update(patch).digest('hex')
   if (patched && major >= 11) lines.push('patchedDependencies:', `  ${patched}: ${hash}`, '')
   else if (patched) lines.push('patchedDependencies:', `  ${patched}:`, `    hash: ${hash}`, '    path: patches/p.patch', '')
@@ -121,7 +122,7 @@ function workspace({ projects, snapshots, patched, patch = PATCH, major = 10 }) 
 for (const [i, t] of TARBALLS.entries()) {
   if (['tool', 'zzz'].includes(t.name)) t.bin = true
   if (t.name === 'mac' && t.version === '1.0.0') t.os = ['darwin']
-  if (t.name === 'uses-ms') t.peers = { ms: '^2.1.0' }
+  if (['uses-ms', 'has-ms'].includes(t.name)) t.peers = { ms: '^2.1.0' }
   t.dist = { unpackedSize: 1000 * (i + 1) }
 }
 
@@ -134,11 +135,11 @@ const build = async ({ host = HOST, npmrc = NPMRC, sizeEstimateOnly, lazy, ...sp
 
 // pnpm 11 reads its settings, the patches with them, from pnpm-workspace.yaml.
 const HOST_11 = { ...HOST, pnpm: '11.28.4' }
-const build11 = async ({ host = HOST_11, settings = '', sizeEstimateOnly, lazy, ...spec }) => {
+const build11 = async ({ host = HOST_11, packages = WORKSPACE, settings = '', sizeEstimateOnly, lazy, ...spec }) => {
   const calls = stubRegistry(TARBALLS)
   const { lockfile, manifests, patches } = workspace({ ...spec, major: 11 })
   const patching = spec.patched ? `patchedDependencies:\n  ${spec.patched}: patches/p.patch\n` : ''
-  const workspaceYaml = `${WORKSPACE}nodeLinker: hoisted\npackageImportMethod: copy\n${patching}${settings}`
+  const workspaceYaml = `${packages}nodeLinker: hoisted\npackageImportMethod: copy\n${patching}${settings}`
   const { vfs, installed, stats, unpack } = await buildPnpmTree({ lockfile, manifests, patches, workspace: workspaceYaml, host, sizeEstimateOnly, lazy })
   return { vfs, installed, stats, unpack, calls, version: (path) => JSON.parse(vfs.readText(`/${path}/package.json`)).version }
 }
@@ -523,6 +524,27 @@ describe('buildPnpmTree with pnpm 11\'s hoisted linker', () => {
     assert.equal(version('node_modules/debug/node_modules/ms'), '2.0.0')
     assert.deepEqual(vfs.readdir('/packages/a/node_modules'), ['b', 'ms'])
     assert.equal(version('packages/b/node_modules/debug'), '4.3.4')
+  })
+
+  // inner's ms 2.1.3 is the root's too, but outer's ms 2.0.0 is nearer to it;
+  // the debug outer and inner share is hoisted out of inner to neither.
+  it('keeps a project nested in another from what that one shadows, from 11.29', async () => {
+    const projects = { '.': { dependencies: { ms: 'ms@2.1.3', debug: 'debug@4.3.4' } }, 'packages/outer': { dependencies: { ms: 'ms@2.0.0', debug: 'debug@2.6.9' } }, 'packages/outer/inner': { dependencies: { ms: 'ms@2.1.3', debug: 'debug@2.6.9' } } }
+    const spec = { projects, snapshots: { ...DEBUG, 'debug@4.3.4': { dependencies: { ms: 'ms@2.1.3' } } }, packages: `${WORKSPACE}  - packages/*/inner\n` }
+    const { vfs, version } = await build11({ ...spec, host: { ...HOST, pnpm: '11.29.0' } })
+    assert.deepEqual(vfs.readdir('/node_modules'), ['debug', 'inner', 'ms', 'outer'])
+    assert.deepEqual(['ms', 'debug'].map((path) => version(`packages/outer/node_modules/${path}`)), ['2.0.0', '2.6.9'])
+    assert.deepEqual(['ms', 'debug', 'debug/node_modules/ms'].map((path) => version(`packages/outer/inner/node_modules/${path}`)), ['2.1.3', '2.6.9', '2.0.0'])
+    const before = await build11(spec)
+    assert.deepEqual(before.vfs.readdir('/packages/outer/inner/node_modules'), ['debug'])
+  })
+
+  // has-ms depends on the ms it takes as a peer too, and its key binds none.
+  it('hoists a dependency its package declares as a peer too, from 11.29, with autoInstallPeers false', async () => {
+    const spec = { projects: { '.': { dependencies: { 'has-ms': 'has-ms@1.0.0' } } }, snapshots: { 'has-ms@1.0.0': { dependencies: { ms: 'ms@2.1.3' } }, 'ms@2.1.3': {} }, autoInstallPeers: false, settings: 'autoInstallPeers: false\n' }
+    const { version } = await build11({ ...spec, host: { ...HOST, pnpm: '11.29.0' } })
+    assert.equal(version('node_modules/ms'), '2.1.3')
+    assert.deepEqual((await build11(spec)).vfs.readdir('/node_modules'), ['has-ms'])
   })
 
   // From 11.25 pnpm links the built copy's files into each other copy in
