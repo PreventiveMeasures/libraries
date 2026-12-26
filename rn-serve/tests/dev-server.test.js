@@ -229,7 +229,7 @@ describe('source maps, as Metro serves them', () => {
 
   // Expo Router's names, and others a URL has otherwise.
   it('names each file as it is on disk, through esbuild and Babel, which have them as URLs', async () => {
-    const names = ['app/[id].tsx', 'app/(tabs)/index.tsx', 'p%20q.js', 'h#h.mjs', 'ü 1.js', 'poly#fill.js']
+    const names = ['app/[id].tsx', 'app/(tabs)/index.tsx', 'p%20q.js', 'h#h.mjs', 'ü 1.js', 'sub/a:b.js', 'poly#fill.js']
     // Left to Babel alone, for the comment.
     const jsx = (name) => (name.startsWith('app') ? '' : '/** @jsx h */\n')
     const { root, cleanup } = writeTree({
