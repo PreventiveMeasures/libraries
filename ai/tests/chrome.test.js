@@ -931,6 +931,29 @@ describe('chrome turns, over a browser that is not there', async () => {
     })
   }
 
+  it('launches none for the turns after a signal, which would keep the run going', { skip }, async (t) => {
+    // Playwright closes Chrome on SIGTERM and SIGHUP and leaves the process
+    // running. A handler here stands in for its own, which ours defers to.
+    const launched = fakeLaunches(t, () => ({ text: `browser ${launched.length}` }))
+    const handler = () => {}
+    process.on('SIGTERM', handler)
+    t.after(() => process.removeListener('SIGTERM', handler))
+    const others = process.listeners('SIGTERM')
+    await turn()
+    // Called rather than emitted, which would close the real browser of the
+    // cases further down too.
+    process.listeners('SIGTERM').find((listener) => !others.includes(listener))()
+    launched[0].on.close()
+    assert.equal(await turn(), 'browser 1')
+    // Closed for good, the session goes, and an application that lives on can have another.
+    await closeChrome()
+    assert.equal(existsSync(launched[0].profile), false)
+    assert.equal(await turn(), 'browser 2')
+    launched[1].on.close()
+    assert.equal(await turn(), 'browser 3')
+    await closeChrome()
+  })
+
   it('runs no more turns at once than setFetchConcurrency allows', { skip }, async (t) => {
     t.after(() => setFetchConcurrency(Infinity))
     let inFlight = 0

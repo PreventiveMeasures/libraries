@@ -96,10 +96,16 @@ function removeAllProfiles() {
 // A crash, or a bare `node script.js`, never reaches closeProvider.
 const EXIT_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP']
 
+// Whether one has come since the last profile was claimed. It may leave the process running, as
+// playwright's own listener keeps `listenerCount` below from reaching 0.
+let signalled = false
+export const wasSignalled = () => signalled
+
 // A signal with no listener ends the process without 'exit'. Ours suppresses that, so once the
 // profiles are gone the signal is handed back, to an application's listener or the default. Only
 // while a profile of ours exists.
 function onSignal(signal) {
+  signalled = true
   removeAllProfiles()
   // 'exit' is still listened for: playwright closes Chrome on the same signal, and Chrome, alive
   // until then, writes its profile back.
@@ -143,6 +149,7 @@ function ourProfileRoot() {
 
 export function claimProfile(modelDir, baseModel) {
   sweepStaleProfiles()
+  signalled = false
   listenForExit(true)
   listenForSignals(true)
   const profile = mkdtempSync(join(ourProfileRoot(), PROFILE_PREFIX))

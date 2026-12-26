@@ -6,7 +6,7 @@ import { assert } from '#assert'
 import { claimSlot } from '../fetch-json.js'
 import { baseModelFor, modelVersionFor } from '../models.js'
 import { chromePreflight, findModelDir, graftPlan } from './model.js'
-import { claimProfile, dropProfile, pruneProfileRoot } from './profile.js'
+import { claimProfile, dropProfile, pruneProfileRoot, wasSignalled } from './profile.js'
 import { CHROME_SHAPE, explainCreateFailure, toChatCompletions } from './wire.js'
 
 // Chrome's built-in Prompt API (developer.chrome.com/docs/ai/prompt-api) over CDP, via
@@ -235,8 +235,10 @@ function ensureSession(baseModel, debug) {
 async function relaunchOnceLost(baseModel, pending) {
   const live = await pending.catch(() => null)
   const lost = () => {
-    // Not closeChrome's own close, which has taken it out by now.
-    if (sessions.get(baseModel) !== pending) return
+    // Not closeChrome's own close, which has taken it out by now. Nor playwright's on a signal, which
+    // for SIGTERM and SIGHUP does not end the process: the turns still to come fail at once, where a
+    // new browser would have the whole run outlive the signal.
+    if (sessions.get(baseModel) !== pending || wasSignalled()) return
     sessions.delete(baseModel)
     trackTurn(() => shut(live))
   }
