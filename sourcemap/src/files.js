@@ -245,7 +245,13 @@ export function edgeList() {
   const link = (from, to, kind) => {
     if (from && to && to !== from) add(from, to, { from, to, kind })
   }
-  return { edges, add, link }
+  // What the code of `from` names, its target by `resolve`; a computed specifier, null, has none known.
+  const request = (from, { kind, specifier, callee }, resolve) => {
+    const target = specifier === null ? { to: null } : resolve(from, specifier)
+    const key = `${kind}\0${callee ?? ''}\0${JSON.stringify(specifier)}`
+    if (target.to !== from) add(from, key, { from, kind, specifier, ...(callee && { callee }), ...target })
+  }
+  return { edges, add, link, request }
 }
 
 function entryOf(index, root) {

@@ -8,7 +8,8 @@ import { isWebpack, isWebpackOwn, webpackEdges } from './webpack.js'
 export function importEdges(map, { callees = [] } = {}) {
   const index = indexFiles(map.files)
   const named = new Set(callees)
-  const { edges, add } = edgeList()
+  const { edges, request } = edgeList()
+  const resolve = (from, specifier) => resolveSpecifier(index, from, specifier)
   const failed = []
   const unscanned = []
   for (const from of map.files) {
@@ -20,11 +21,7 @@ export function importEdges(map, { callees = [] } = {}) {
     }
     const { program, error } = parse(from.content, lang)
     if (!program) failed.push({ file: from, error })
-    for (const { kind, specifier, callee } of program ? specifiersOf(program, named) : scanSpecifiers(from.content, named)) {
-      const target = specifier === null ? { to: null } : resolveSpecifier(index, from, specifier)
-      const key = `${kind}\0${callee ?? ''}\0${JSON.stringify(specifier)}`
-      if (target.to !== from) add(from, key, { from, kind, specifier, ...(callee && { callee }), ...target })
-    }
+    for (const found of program ? specifiersOf(program, named) : scanSpecifiers(from.content, named)) request(from, found, resolve)
   }
   return { edges, failed, unscanned }
 }
@@ -60,7 +57,7 @@ const TYPES = new Set(['TSTypeAnnotation', 'TSTypeParameterDeclaration', 'TSType
 function scopeFor(node, parent, isFunction, pass) {
   if (!pass.declaring) return pass.scopes.get(node)
   const scope = { parent, names: new Map() }
-  scope.fn = isFunction || parent === null ? scope : parent.fn
+  scope.fn = isFunction ? scope : parent.fn
   pass.scopes.set(node, scope)
   return scope
 }
