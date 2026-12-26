@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -48,12 +49,15 @@ function writeDisk(root, entries) {
 // its modules compiled once for every run, as Node caches them.
 const CLI = join(import.meta.dirname, '..', 'bin', 'deptree.js')
 const COMPILED = temp('deptree-bin-compiled-')
-function cli(home, args, { node = [], env = {} } = {}) {
+function environment(home, env) {
   // Every scope's own token too, as @acme's ACME_NPM_TOKEN or NPM_TOKEN_ACME.
   const outer = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().includes('NPM_TOKEN')))
   const tokens = { GITHUB_TOKEN: undefined, GH_TOKEN: undefined, NPM_CONFIG_CACHE: undefined, CARGO_HOME: undefined, FORCE_COLOR: undefined }
   const caches = { HOME: home, XDG_CACHE_HOME: join(home, 'xdg'), LOCALAPPDATA: join(home, 'local'), npm_config_cache: join(home, 'cache'), NODE_COMPILE_CACHE: COMPILED, NO_COLOR: '1' }
-  const r = spawnSync(process.execPath, [...node, CLI, ...args], { env: { ...outer, ...tokens, ...caches, ...env }, encoding: 'utf8', timeout: 30_000 })
+  return { ...outer, ...tokens, ...caches, ...env }
+}
+function cli(home, args, { node = [], env = {} } = {}) {
+  const r = spawnSync(process.execPath, [...node, CLI, ...args], { env: environment(home, env), encoding: 'utf8', timeout: 30_000 })
   assert.equal(r.error, undefined)
   return r
 }
@@ -331,6 +335,19 @@ describe('deptree compare', async () => {
     assert.equal(r.status, 1)
   })
 
+  it('ends as it would where its reader has read enough', async () => {
+    for (const closed of ['stdout', 'stderr']) {
+      const child = spawn(process.execPath, [CLI, 'compare', '--npm', '11.12.1', project], { env: environment(home, {}), timeout: 30_000 })
+      child[closed].destroy()
+      const read = []
+      child[closed === 'stdout' ? 'stderr' : 'stdout'].on('data', (data) => read.push(data))
+      const [status] = await once(child, 'close')
+      assert.match(Buffer.concat(read).toString(), closed === 'stdout' ? /^0 only in the tree, 1 only on disk, 1 different; 1 left out \(--all lists them\)\n$/mu : /^- node_modules\/extra\/\n$/mu)
+      assert.doesNotMatch(Buffer.concat(read).toString(), /EPIPE/u)
+      assert.equal(status, 1)
+    }
+  })
+
   it('exits 2 on trouble, saying what', () => {
     writeDisk(home, side({ 'unpinned/package.json': file('{"name":"u","version":"1.0.0"}'), 'unpinned/pnpm-lock.yaml': file("lockfileVersion: '9.0'\n") }))
     for (const [args, said] of [
@@ -360,6 +377,40 @@ describe('deptree compare', async () => {
     assert.match(gone.stderr, /^deptree: ENOENT: no such file or directory, scandir '.*\/gone'$/mu)
     assert.doesNotMatch(gone.stderr, /\n\s+at /u)
     assert.equal(gone.status, 2)
+  })
+})
+
+describe('deptree compare --diff', async () => {
+  const home = temp('deptree-bin-diff-')
+  const project = join(home, 'project')
+  const a = await tarball('a', '1.0.0', { 'a.node': 'a\0', 'index.js': 'a\n' })
+  writeDisk(home, side({ 'cache/a/1.0.0/package.tgz': file(a.bytes) }))
+  const manifest = { name: 'project', version: '1.0.0', dependencies: { a: '1.0.0' } }
+  const lock = { name: 'project', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': manifest, 'node_modules/a': { version: '1.0.0', resolved: url('a', '1.0.0'), integrity: a.integrity } } }
+  const json = (value) => `${JSON.stringify(value, null, 2)}\n`
+  writeDisk(project, side({
+    'package.json': file(json(manifest)),
+    'package-lock.json': file(json(lock)),
+    'node_modules/a/package.json': file(JSON.stringify({ name: 'a', version: '1.0.0' })),
+    'node_modules/a/a.node': file('b\0'),
+    'node_modules/a/index.js': file('b\n'),
+  }))
+
+  // git apply takes no patch with a binary file git diff only names.
+  it('gives a binary file no patch', () => {
+    const r = cli(home, ['compare', '--npm', '11.12.1', '--diff', project])
+    assert.equal(r.stdout, [
+      '~ node_modules/a/a.node  (content)',
+      '~ node_modules/a/index.js  (content)',
+      'diff --git a/node_modules/a/index.js b/node_modules/a/index.js',
+      '--- a/node_modules/a/index.js',
+      '+++ b/node_modules/a/index.js',
+      '@@ -1 +1 @@',
+      '-b',
+      '+a',
+      '',
+    ].join('\n'))
+    assert.equal(r.status, 1)
   })
 })
 
