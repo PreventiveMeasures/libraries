@@ -637,6 +637,16 @@ describe('the packages', () => {
     }
   })
 
+  // tar 6.2.1, as npm 10.9.4 has it, extracts `c:index.js`, and tar 7.5.11, as npm 11.12.1 has it, `index.js` with its bytes.
+  it('refused: a drive letter right after the package\'s directory', async () => {
+    for (const name of ['package/c:index.js', 'package/C:/index.js', 'package/c:/']) {
+      const entries = [{ name: 'package/package.json', data: MANIFEST }, { name: 'package/index.js', data: 'b' }, { name, data: '', type: name.endsWith('/') ? '5' : '0' }]
+      await refuses(await rawOne(entries), `${JSON.stringify(name)} has a drive letter after its top directory, which tar's releases read otherwise`, 'packages["node_modules/b"]')
+    }
+    const kept = await rawOne([{ name: 'package/package.json', data: MANIFEST }, { name: 'package/1:x.js', data: '' }, { name: 'package/lib/c:x.js', data: '' }])
+    assert.deepEqual(listing((await buildNpmTree(kept)).vfs).filter((line) => line.includes(':x.js')), ['node_modules/b/1:x.js 644 ""', 'node_modules/b/lib/c:x.js 644 ""'])
+  })
+
   it('refused: bins npm fails on, or does not leave as here', async () => {
     await refuses(await one({ 'b.js': 'x' }, { bin: { b: 'b.js/x' } }), '"b.js/x" runs through a file, which npm fails on', 'packages["node_modules/b"].bin')
     await refuses(await one({ 'lib/x.js': 'x' }, { bin: { b: 'lib' } }), '"lib" is a directory, which is not supported', 'packages["node_modules/b"].bin')
