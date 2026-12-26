@@ -160,13 +160,12 @@ function fromMap(map) {
   const helpers = helperRequests(map)
   const named = [...scanned].map(([from, found]) => [from, found.flatMap(({ specifier }) => (specifier === null ? [] : [specifier]))])
   const resolve = resolverFor([...named, ...helpers], index)
-  const { edges, add, link } = edgeList()
+  const { edges, link, request } = edgeList()
   for (const from of map.files) {
     if (isAsset(from)) link(from, registry, 'dependency')
-    for (const { kind, specifier } of scanned.get(from) ?? []) {
-      const target = specifier === null ? { to: null } : resolve(from, specifier)
-      if (target.to !== from) add(from, `${kind}\0${JSON.stringify(specifier)}`, { from, kind, specifier, ...target })
-      if (kind === 'dynamic-import') link(from, asyncRequire, 'dependency')
+    for (const found of scanned.get(from) ?? []) {
+      request(from, found, resolve)
+      if (found.kind === 'dynamic-import') link(from, asyncRequire, 'dependency')
     }
     for (const specifier of helpers.get(from) ?? []) link(from, resolve(from, specifier).to, 'dependency')
   }
