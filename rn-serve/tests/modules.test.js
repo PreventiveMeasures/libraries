@@ -43,7 +43,8 @@ const APP = {
   'polyfill.js': "globalThis.log = ['polyfill']\nglobalThis.refreshes = 0\nglobalThis.fullRefreshes = []\n",
   'node_modules/react-native/package.json': { name: 'react-native', version: '0.81.0' },
   'node_modules/react-native/Libraries/Core/InitializeCore.js': INITIALIZE_CORE,
-  'node_modules/react-native/Libraries/Image/AssetRegistry.js': 'const assets = []\nexports.registerAsset = (asset) => assets.push(asset)\nexports.getAssetByID = (id) => assets[id - 1]\n',
+  // Its setup in the app's graph, as its renderer has it: Metro runs before the entry only what is there.
+  'node_modules/react-native/Libraries/Image/AssetRegistry.js': 'require("../Core/InitializeCore")\nconst assets = []\nexports.registerAsset = (asset) => assets.push(asset)\nexports.getAssetByID = (id) => assets[id - 1]\n',
   'node_modules/react-refresh': linked('react-refresh'),
 }
 
@@ -233,6 +234,12 @@ describe('the module format', () => {
     assert.equal(value(context, 'typeof app.logo.id'), 'number')
   })
 
+  it("runs nothing before an entry whose graph has none of it, as Metro does: a worker's of no react-native", async () => {
+    const { js, modules } = await createModuleBundler({ entry: 'label.js', platform: 'ios', esbuild, projectRoot: root, runtime: RUNTIME, polyfills: [join(root, 'polyfill.js')], prelude: prelude('true', 'development') }).rebuild()
+    assert.deepEqual([...modules.values()].map(({ name }) => name), ['label.js'])
+    assert.deepEqual(value(run(js).context, 'log'), ['polyfill', 'label'])
+  })
+
   it('keeps each module strict that was, minified too', async () => {
     const { js } = await createModuleBundler({ entry: 'index.js', platform: 'ios', esbuild, projectRoot: root, runtime: RUNTIME, polyfills: [join(root, 'polyfill.js')], prelude: prelude('true', 'development'), define: { __DEV__: 'true' }, minify: true }).rebuild()
     assert.equal(value(run(js).context, 'app.logo.strict'), true)
@@ -362,7 +369,7 @@ describe('the module format, with metro-runtime 0.81 (react-native 0.78)', () =>
     // As Babel's preset makes a module CommonJS: its exports values.
     'Greeting.js': "Object.defineProperty(exports, '__esModule', { value: true })\nlog.push('Greeting')\nexports.Greeting = function Greeting() {\n  return 'Hello'\n}\n",
     'Card.js': "log.push('Card')\nexport function Card() {\n  return 'card'\n}\n",
-    'index.js': "import { Greeting } from './Greeting'\nimport { Card } from './Card'\nlog.push('index')\nglobalThis.app = { Greeting, Card }\n",
+    'index.js': "import 'react-native/Libraries/Image/AssetRegistry'\nimport { Greeting } from './Greeting'\nimport { Card } from './Card'\nlog.push('index')\nglobalThis.app = { Greeting, Card }\n",
   })
   after(cleanup)
   const bundler = () => createModuleBundler({ entry: 'index.js', platform: 'ios', esbuild, projectRoot: root, runtime: require.resolve('metro-runtime-0.81/src/polyfills/require.js'), polyfills: [join(root, 'polyfill.js')], prelude: prelude('true', 'development'), define: { __DEV__: 'true' } })
@@ -477,8 +484,8 @@ describe("the module format, of rn.config.json's restrictions", () => {
 
   it('fails on the entry, a module run before it, and a polyfill', async () => {
     assert.deepEqual(await errorsOf({ disallowedPaths: ['{index,polyfill}.js', '**/InitializeCore.js'] }), [
+      [`node_modules/react-native/Libraries/Core/InitializeCore.js matches "**/InitializeCore.js" of rn.config.json's disallowedPaths`, 'node_modules/react-native/Libraries/Image/AssetRegistry.js'],
       [`index.js matches "{index,polyfill}.js" of rn.config.json's disallowedPaths`, null],
-      [`node_modules/react-native/Libraries/Core/InitializeCore.js matches "**/InitializeCore.js" of rn.config.json's disallowedPaths`, null],
       [`polyfill.js matches "{index,polyfill}.js" of rn.config.json's disallowedPaths`, null],
     ])
   })

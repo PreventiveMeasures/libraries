@@ -139,7 +139,8 @@ export const APP = {
   'secret.yml': 'token: 1\n',
   'linked.js': { link: '/etc/hostname' },
   'node_modules/react-native/package.json': { name: 'react-native', version: '0.88.1', exports: { './asset-registry': './src/asset-registry.js', './setup-env': './src/setup-env.js' } },
-  'node_modules/react-native/src/asset-registry.js': 'const assets = []\nexports.registerAsset = (asset) => assets.push(asset)\nexports.getAssetByID = (id) => assets[id - 1]\n',
+  // Its setup in the app's graph, as its renderer has it: Metro runs before the entry only what is there.
+  'node_modules/react-native/src/asset-registry.js': 'require("./setup-env")\nconst assets = []\nexports.registerAsset = (asset) => assets.push(asset)\nexports.getAssetByID = (id) => assets[id - 1]\n',
   'node_modules/react-native/src/setup-env.js': '(globalThis.order ??= []).push("setup-env")\n',
   // The polyfills, as a dependency of @react-native/metro-config's has them.
   'node_modules/@react-native/metro-config/package.json': { name: '@react-native/metro-config', main: 'index.js' },

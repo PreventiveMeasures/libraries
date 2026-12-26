@@ -101,12 +101,12 @@ export async function bundle(options) {
   // With `esm`, linking() may build again: keep what was loaded.
   if (run.esm !== false) run.cache ??= new Map()
   const lowered = await loweredOf(run)
-  return linking(run, async () => {
+  return linking(run, () => {
     // State first, to know whether anything runs before the entry, which needs a main module.
     const state = newState(run)
     const graph = metroGraph(run, state)
     const main = run.polyfills.length > 0 || state.before.length > 0
-    return graph.result(await run.esbuild.build(buildOptions(run, graph.plugin, main, lowered)))
+    return settled(run, graph, () => run.esbuild.build(buildOptions(run, graph.plugin, main, lowered)))
   })
 }
 
@@ -130,6 +130,21 @@ export async function linking({ esm, cache, projectRoot }, build) {
         warnings.push({ ...message, text: `${message.text}: left CommonJS, as Metro has it, the import undefined` })
       }
     }
+  }
+}
+
+// A build of metroGraph()'s plugin. Metro runs before the entry only what the entry's graph has, known once that is
+// built: a build that ran another (react-native's setup in a worker's bundle, say) or lacked one is made again, and
+// run.before keeps them for the next.
+export async function settled(run, graph, build) {
+  for (;;) {
+    const [made] = await Promise.allSettled([build()])
+    const state = graph.state()
+    const ran = state?.ran ?? null
+    if (ran !== null) run.before = state.reachedBefore(realOf(run.host, resolve(run.projectRoot, run.entry)))
+    if (ran !== null && run.before.join('\0') !== ran.join('\0')) continue
+    if (made.status === 'rejected') throw made.reason
+    return graph.result(made.value)
   }
 }
 
@@ -233,7 +248,7 @@ export function metroGraph(run, first = null) {
         return taken(state, state.fileOf(polyfill), () => named(projectRoot, polyfill, 'metro-polyfill'))
       }
       if (namespace === MAIN && specifier === ENTRY) return file(importer)
-      const found = state.resolveImport(importer, specifier, kind, pluginData)
+      const found = namespace === MAIN ? state.resolveBefore(importer, specifier) : state.resolveImport(importer, specifier, kind, pluginData)
       return taken(state, found, () => resolvedAs(projectRoot, found, file))
     })
     build.onLoad({ filter: ANY, namespace: 'file' }, async ({ path: esbuilt }) => {
@@ -248,7 +263,8 @@ export function metroGraph(run, first = null) {
     build.onLoad({ filter: ANY, namespace: ASSET }, ({ path }) => assetLoaded(projectRoot, path, state.assetSource))
     build.onLoad({ filter: ANY, namespace: EMPTY }, () => ({ contents: '', loader: 'js' }))
     build.onLoad({ filter: ANY, namespace: MAIN }, () => {
-      const specifiers = [...polyfills.map((path) => POLYFILL + path), ...state.before, ENTRY]
+      state.ran = run.before ?? state.before
+      const specifiers = [...polyfills.map((path) => POLYFILL + path), ...state.ran, ENTRY]
       return { contents: specifiers.map((specifier) => `import ${jsval(specifier)}\n`).join(''), loader: 'js', resolveDir: projectRoot }
     })
     build.onLoad({ filter: ANY, namespace: 'metro-polyfill' }, async ({ path }) => {
@@ -266,6 +282,7 @@ export function metroGraph(run, first = null) {
     // unread: rn-bundle's serializer will parse it when writing Metro's source paths.
     result: ({ outputFiles, warnings }) => ({ outputFiles: run.sourcemap && resolved.keys().some((path) => esbuildPath(path) !== path) ? outputFiles.map(realSources) : outputFiles, warnings: [...warnings, ...importWarnings(run, esModules, state.graph, run.esm !== false)], assets: state.assets(), graph: state.graph, files: [...read] }),
     files: () => [...read],
+    state: () => state,
   }
   return graph
 }

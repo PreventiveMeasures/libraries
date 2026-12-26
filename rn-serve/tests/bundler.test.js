@@ -94,6 +94,31 @@ describe('createBundler', () => {
     }
   })
 
+  it("runs before the entry what its graph has, as each edit leaves it, and none other, as Metro does", async () => {
+    const setup = { 'setup.js': "globalThis.order = ['setup']\n", 'other.js': "globalThis.order = ['other']\n", 'order.js': '' }
+    for (const [name, content] of Object.entries(setup)) writeFileSync(join(root, name), content)
+    let builds = 0
+    const counted = { ...esbuild, context: async (given) => {
+      const context = await esbuild.context(given)
+      return { ...context, rebuild: () => (builds++, context.rebuild()) }
+    } }
+    const bundler = await createBundler({ ...options, esbuild: counted, entry: 'order.js', runBeforeMain: [join(root, 'setup.js'), join(root, 'other.js')] })
+    const built = async (code) => {
+      writeFileSync(join(root, 'order.js'), `globalThis.result = globalThis.order ?? []\n${code}`)
+      builds = 0
+      return [run(js(await bundler.rebuild())), builds]
+    }
+    try {
+      assert.deepEqual(await built("require('./setup')\n"), [['setup'], 2])
+      assert.deepEqual(await built("require('./setup')\n// Edited\n"), [['setup'], 1])
+      await assert.rejects(built('const (\n'))
+      assert.deepEqual(await built("require('./other')\n"), [['other'], 2])
+      assert.deepEqual(await built(''), [[], 2])
+    } finally {
+      await bundler.dispose()
+    }
+  })
+
   it('reads the manifests anew for its first build too, whenever that is', async () => {
     const bundler = await createBundler(options)
     try {

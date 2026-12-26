@@ -27,10 +27,22 @@ export function newState(run, read = new Set(), made = () => {}) {
     read,
     graph,
     before: run.runBeforeMain ?? [],
+    // Those of `before` bundle.js's main module ran, null with none made.
+    ran: null,
     resolveImport(importer, specifier, kind, pluginData) {
       const resolved = resolution(importer, specifier, kind, pluginData)
       memo(graph, importer, () => new Map()).set(specifier, resolved)
       return resolvedModule(resolved)
+    },
+    // One of `before`, resolved as the entry's imports, but none of them.
+    resolveBefore: (entryKey, specifier) => resolvedModule(resolution(entryKey, specifier, 'import-statement')),
+    // Those of `before` Metro runs: the ones the entry's graph, once built, has.
+    reachedBefore(entryKey) {
+      const reached = new Set([entryKey])
+      for (const key of reached) {
+        for (const resolved of graph.get(key)?.values() ?? []) if (resolved !== null) reached.add(resolvedModule(resolved).key)
+      }
+      return state.before.filter((specifier) => reached.has(state.resolveBefore(entryKey, specifier)?.key))
     },
     // The files it reads are noted even if that fails (an empty image).
     assetSource(path) {

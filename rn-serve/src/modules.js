@@ -89,21 +89,26 @@ async function graphOf(run, state, scripts) {
       for (const each of known.found) reached.push(each)
     }
   }
-  visit({ key: entryKey, kind: 'file' })
-  const fromEntry = (specifiers) => specifiers.map((specifier) => state.resolveImport(entryKey, specifier, 'import-statement')).filter((found) => found !== null)
-  const runFirst = fromEntry(state.before)
-  const before = [...runFirst, ...fromEntry(run.injected).map((found) => ({ ...found, importer: entryKey }))]
-  for (const found of before) visit(found)
-  // rn.config.json's restrictions, not of rn's own modules (runtime, injected).
-  const taken = [{ kind: 'file', key: entryKey }, ...runFirst, ...run.polyfills.map((path) => state.fileOf(path))]
-  errors.push(...taken.flatMap((found) => state.forbidden(found)).map((text) => ({ text, location: null })))
-  const scriptsBuilt = Promise.all(scripts.map((path) => scriptOf(run, state, path).catch(fail(path))))
   // Await each newly found module once, not the entire graph again at each depth.
-  while (queued.length > 0) {
-    const batch = queued
-    queued = []
-    await Promise.all(batch)
+  const visited = async (found) => {
+    for (const each of found) visit(each)
+    while (queued.length > 0) {
+      const batch = queued
+      queued = []
+      await Promise.all(batch)
+    }
   }
+  const scriptsBuilt = Promise.all(scripts.map((path) => scriptOf(run, state, path).catch(fail(path))))
+  await visited([{ key: entryKey, kind: 'file' }])
+  const fromEntry = (specifiers) => specifiers.map((specifier) => state.resolveBefore(entryKey, specifier)).filter((found) => found !== null)
+  // Those the entry's graph has, as Metro runs no others.
+  const runFirst = fromEntry(state.before).filter(({ key }) => pending.has(key))
+  const injected = fromEntry(run.injected).map((found) => ({ ...found, importer: entryKey }))
+  await visited(injected)
+  const before = [...runFirst, ...injected]
+  // rn.config.json's restrictions, each other module's told where it is imported; not of rn's own (runtime, injected).
+  const taken = [{ kind: 'file', key: entryKey }, ...run.polyfills.map((path) => state.fileOf(path))]
+  errors.push(...taken.flatMap((found) => state.forbidden(found)).map((text) => ({ text, location: null })))
   const built = await scriptsBuilt
   if (errors.length > 0) throw Object.assign(new Error(`Build failed with ${errors.length} error(s)`), { errors })
   const modules = new Map((await Promise.all(pending.values())).map((record) => [record.id, record]))

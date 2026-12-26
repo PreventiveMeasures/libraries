@@ -246,7 +246,7 @@ describe('rn-bundle with a Metro config', () => {
     'anim/spin.riv': 'RIVE',
     'anim/spin@2x.riv': 'RIVE@2x',
     'anim/wave.lottie': 'PK',
-        'serializer.js': "globalThis.order = []\nconsole.log(JSON.stringify(require('./later.mjs')))\n",
+        'serializer.js': "globalThis.order = []\nrequire('./scripts/before')\nconsole.log(JSON.stringify(require('./later.mjs')))\n",
     'later.mjs': "export const later = 'mjs'\n",
     'blocked.js': "console.log(require('./lib/blocked/hidden'))\n",
     'lib/blocked/hidden.js': "module.exports = 'hidden'\n",
@@ -601,6 +601,14 @@ describe('rn-bundle, as @react-native/metro-config configures Metro', () => {
 
   it('before react-native 0.87: InitializeCore, and Libraries/Image/AssetRegistry', async () => {
     assert.deepEqual((await build(older.root)).out, { order: ['console', 'error-guard', 'InitializeCore'], logo: 'logo', prefix: '', started: 'number' })
+  })
+
+  it("runs before the entry only what the entry's graph has, as Metro does: not react-native's setup in a worker's bundle, which has none of it", async () => {
+    writeFileSync(join(modern.root, 'worker.js'), 'console.log(JSON.stringify(globalThis.order))\n')
+    const r = await runBundle(['--platform=ios', '--output=worker.out.js', 'worker.js'], { cwd: modern.root })
+    assert.equal(r.status, 0, r.stderr)
+    assert.deepEqual(JSON.parse(printed(join(modern.root, 'worker.out.js'))), ['console', 'error-guard'])
+    assert.doesNotMatch(readFileSync(join(modern.root, 'worker.out.js'), 'utf8'), /setup-env/u)
   })
 
   it('makes the polyfills as it makes any file: through the Babel config, minified', async () => {
