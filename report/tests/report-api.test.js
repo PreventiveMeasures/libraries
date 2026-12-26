@@ -80,6 +80,21 @@ describe('readReport — dispatch', () => {
     assert.equal(readReport(PIOLIUM).format, 'piolium')
   })
 
+  // DeepSec's parser takes any document with a counted tier, and had this
+  // one: no file, no summary. The ids are golden, from when it did.
+  it('takes a Piolium report with counted tiers as Piolium\'s, its ids as they were', async () => {
+    const md = [
+      '# Security Audit Report: x', '',
+      '## HIGH (2)', '',
+      '### p10-001 — Title', '', '- **Severity:** HIGH', '- **Summary:** Desc.', '- **Key code:** `src/a.js:12`', '',
+      '### Title', '', '- **File:** `src/b.js`',
+    ].join('\n')
+    const { format, findings } = await loadFindings(md)
+    assert.equal(format, 'piolium')
+    assert.deepEqual(findings.map((f) => [f.file, f.line, f.description]), [['src/a.js', '12', 'Title\n\nDesc.'], ['src/b.js', '?', 'Title']])
+    assert.deepEqual(findings.map((f) => f.id), ['1947d5b9-05ca-4767-a88e-904032d53e1b', '2f482ac5-9bf8-4224-9aff-31f90b1e839f'])
+  })
+
   it('names the format the same way the parser marks its output', () => {
     for (const md of [CLAUDE_SECURITY, DEEPSEC, PIOLIUM]) {
       const { data, format } = readReport(md)

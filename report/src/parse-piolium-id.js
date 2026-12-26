@@ -1,6 +1,7 @@
 // Frozen: the id fingerprint of a Piolium finding's location, parseCodeRef (md-structure.js) as it read before a
 // path with brackets (`app/(main)/[id]/page.ts`) was fixed, stamped as `_idBasis`. Every byte is in stored uuids:
-// change nothing, share nothing; tests/finding-id-piolium.test.js pins it. Severity and description come in live.
+// change nothing, share nothing; tests/finding-id-piolium.test.js pins it. Severity and description are read live,
+// but with the frozen parts below, in place of what now reads an escaped pipe, an emphasized id and a fence.
 
 function frozenCodeRef(raw) {
   let text = (raw || '').trim()
@@ -39,4 +40,30 @@ export function frozenIdBasis({ severity, description, ref, lineBullet = '', id 
   return location
     ? { severity, description, location }
     : { severity, description, file, line }
+}
+
+export function frozenCells(row) {
+  return row.replace(/^\|/u, '').replace(/\|$/u, '').split('|').map((c) => c.trim())
+}
+
+export function frozenIdCell(s) {
+  const v = (s || '').trim()
+  const link = /^\[([^\]]+)\]\([^)]*\)$/u.exec(v)
+  const label = (link ? link[1] : v).trim()
+  const bracket = /^\[(.+)\]$/u.exec(label)
+  return (bracket ? bracket[1].trim() : label).toUpperCase()
+}
+
+export function frozenFencedLines(text) {
+  let fence = ''
+  return text.split('\n').map((line) => {
+    const m = /^ {0,3}(```|~~~)/u.exec(line)
+    const delimiter = m !== null && (!fence || m[1] === fence)
+    if (delimiter) fence = fence ? '' : m[1]
+    return delimiter || fence !== ''
+  })
+}
+
+export function frozenParagraph(label, body) {
+  return `**${label}:** ${body}`
 }

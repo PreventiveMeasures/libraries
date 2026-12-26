@@ -466,6 +466,33 @@ describe('parsePioliumFindings — summary-of-findings index', () => {
     assert.equal(parsed.findings[0].description, 'Command injection in the build hook')
   })
 
+  it('takes an id in emphasis or backticks as the id', () => {
+    const index = [
+      '| ID | Title | Severity | PoC Status | Parent |',
+      '|----|-------|----------|------------|--------|',
+      '| **C1** | Command injection in the build hook | CRITICAL | executed | -- |',
+      '| `H1` | Weak JWT validation | HIGH | blocked | **C1** |',
+    ].join('\n')
+    const parsed = parsePioliumFindings(build({ index, detail: DETAIL }))
+    assert.equal(parsed.findings.length, 2)
+    assert.equal(parsed.findings[0].file, 'src/build/hook.js')
+    assert.equal(parsed.findings[1].location, 'piolium:H1')
+    assert.equal(parsed.findings[1].parent, 'C1')
+  })
+
+  it('reads an escaped pipe as the cell\'s, not as its end', () => {
+    const index = [
+      '| ID | Title | Severity | PoC Status | Parent |',
+      '|----|-------|----------|------------|--------|',
+      '| [M1] | Bitmask `A \\| B` ignored | HIGH | theoretical | C1 |',
+    ].join('\n')
+    const [f] = parsePioliumFindings(build({ index })).findings
+    assert.equal(f.description, 'Bitmask `A | B` ignored')
+    assert.equal(f.severity, 'high')
+    assert.equal(f.pocStatus, 'theoretical')
+    assert.equal(f.parent, 'C1')
+  })
+
   it('keeps the Status column from the older four-column table', () => {
     const index = [
       '| ID | Title | Severity | Status |',
@@ -625,6 +652,34 @@ describe('parsePioliumFindings — fenced code blocks', () => {
     ].join('\n')
     const parsed = parsePioliumFindings(build({ detail }))
     assert.deepEqual(parsed.findings.map((f) => f.severity), ['critical', 'high'])
+  })
+})
+
+// The block's own reading of a fence is the splitters'. A fence it opened
+// too soon, or closed too soon, hid the labels after it, or took the
+// code's for the finding's.
+describe('parsePioliumFindings — labels around fenced code', () => {
+  const read = (...prose) => parsePioliumFindings(build({
+    detail: ['### [H1] Title', '', ...prose, '', '- **Severity:** LOW', '- **Key Code Reference:** src/a.js:12'].join('\n'),
+  })).findings[0]
+
+  it('reads the labels after a line opening on inline code', () => {
+    const f = read('```x``` is called on input.')
+    assert.equal(f.severity, 'low')
+    assert.equal(f.file, 'src/a.js')
+    assert.equal(f.description, 'Title\n\n```x``` is called on input.')
+  })
+
+  it('takes no label from a snippet that shows a fence', () => {
+    const snippet = ['````md', '```', '**Severity:** CRITICAL', '```', '````']
+    const f = read(...snippet)
+    assert.equal(f.severity, 'low')
+    assert.equal(f.description, `Title\n\n${snippet.join('\n')}`)
+  })
+
+  it('starts a value opening on a snippet on a line of its own', () => {
+    const snippet = '```sh\ncurl /a\n\ncurl /b\n```'
+    assert.equal(read('**Steps to reproduce:**', snippet).description, `Title\n\n**Steps to reproduce:**\n${snippet}`)
   })
 })
 
@@ -800,6 +855,23 @@ describe('parsePioliumFindings — Findings by Severity layout', () => {
     assert.equal(f.description, 'Verbose error responses')
     assert.equal(f.file, 'src/http/errors.js')
     assert.equal(f.line, '9')
+  })
+
+  it('fills a row of the index with what such a table adds to it', () => {
+    const md = [
+      build({ index: '| ID | Title | Severity |\n|---|---|---|\n| [M1] | Verbose errors | LOW |' }),
+      '## Findings by Severity', '', '### Medium', '',
+      '| ID | Title | Location |', '|---|---|---|', '| [M1] | Verbose errors | src/http/errors.js:9 |',
+    ].join('\n')
+    const { findings } = parsePioliumFindings(md)
+    assert.deepEqual(findings.map((f) => [f.file, f.line, f.severity]), [['src/http/errors.js', '9', 'low']])
+  })
+
+  it('takes a list item opening on "No" for a finding, unless it says there is none', () => {
+    const list = (...items) => parsePioliumFindings(['# Security Audit Report: x', '', '## Findings by Severity', '', '### High', '', ...items.map((item) => `- ${item}`)].join('\n'))
+    const titles = ['No authentication on the admin API', 'No validation of findings', '[No rate limiting on login](findings/H1-no-rate-limiting/report.md)']
+    assert.deepEqual(list(...titles).findings.map((f) => f.description), ['No authentication on the admin API', 'No validation of findings', 'No rate limiting on login'])
+    assert.equal(list('No findings.', 'No high, medium or low-severity issues were confirmed.', '**No variants**', 'None identified.', 'N/A'), null)
   })
 
   it('accepts a severity group promoted to the section level', () => {

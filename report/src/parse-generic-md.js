@@ -1,11 +1,10 @@
-import { isCommitHash, normalizeNewlines } from './md-structure.js'
+import { tableCells as cells, isCommitHash, normalizeNewlines } from './md-structure.js'
 
 const SOURCE = 'markdown-generic'
 const HEADERS = ['#', 'id', 'product', 'priority', 'vulnerability']
 const FIELDS = ['title', 'description', 'root cause', 'code references', 'attack scenario', 'steps to reproduce', 'impact', 'patch']
 const FIELD_RE = /^(?:#{3,6}[ \t]+)?(?:\*\*)?(Title|Description|Root Cause|Code references|Attack Scenario|Steps to Reproduce(?:[ \t]+.*?)?|Impact|Patch):?(?:\*\*)?(?:[ \t]+#+)?[ \t]*$/gimu
 const SEVERITY = { P0: 'critical', P1: 'high', P2: 'medium', P3: 'low', P4: 'informational' }
-const cells = (line) => line.trim().slice(1, -1).split('|').map((cell) => cell.trim())
 function requireSupported(ok, detail) { if (!ok) throw new Error(`Markdown (generic): unsupported ${detail}`) }
 
 function links(text) {

@@ -49,12 +49,19 @@ export function splitHeadingLine(block) {
   return { title: block.slice(0, nl).trim(), body: block.slice(nl + 1) }
 }
 
+// A pipe is a cell's own behind a backslash, in a code span too (GFM), unless that backslash is escaped itself.
+export function tableCells(row) {
+  const cells = row.trim().replace(/^\|/u, '').split(/\|(?<=(?<!\\)(?:\\\\)*\|)/u)
+  if (cells.length > 1 && cells.at(-1) === '') cells.pop()
+  return cells.map((c) => c.replaceAll('\\|', '|').trim())
+}
+
 // A re-stated header (a concatenated section's) is skipped. The delimiter test is one character class, as a
 // `[\s:|-]*\|?\s*$` shape backtracks quadratically on a padded cell.
-export function tableObjects(text) {
+export function tableObjects(text, cellsOf = tableCells) {
   const rows = text.split('\n').map((line) => line.trim())
     .filter((row) => row.startsWith('|') && !(/^[\s:|-]+$/u.test(row) && row.includes('-')))
-    .map((row) => row.replace(/^\|/u, '').replace(/\|$/u, '').split('|').map((c) => c.trim()))
+    .map((row) => cellsOf(row))
   if (rows.length < 2) return []
   const header = rows[0].map((h) => h.toLowerCase())
   return rows.slice(1)
@@ -66,15 +73,24 @@ export function labelledValues(text, re) {
   return Object.fromEntries([...text.matchAll(re)].map((m) => [m[1].trim().toLowerCase(), m[2].trim()]))
 }
 
+function fencedLines(text) {
+  const ranges = fenceRanges(text)
+  let pos = 0
+  return text.split('\n').map((line) => {
+    const start = pos
+    pos += line.length + 1
+    return inFence(ranges, start)
+  })
+}
+
 // A value runs to the next label, heading, table row, rule or blank line, so it keeps its wrapped lines but not the
-// paragraph under it.
-export function parseLabelledFields(body) {
+// paragraph under it. `fenced` says of each line whether it is code.
+export function parseLabelledFields(body, fenced = fencedLines(body)) {
   const fields = Object.create(null)
   const labels = Object.create(null)
   const proseLines = []
   let keyLabel = ''
   let buf = []
-  let fence = ''
   const setField = (label, value) => {
     const k = label.toLowerCase()
     if (!k || k in fields) return
@@ -87,11 +103,8 @@ export function parseLabelledFields(body) {
     buf = []
   }
   const keep = (line) => { (keyLabel ? buf : proseLines).push(line) }
-  for (const line of body.split('\n')) {
-    const fm = /^ {0,3}(```|~~~)/u.exec(line)
-    const delimiter = fm !== null && (!fence || fm[1] === fence)
-    if (delimiter) fence = fence ? '' : fm[1]
-    if (delimiter || fence) {
+  for (const [i, line] of body.split('\n').entries()) {
+    if (fenced[i]) {
       keep(line)
       continue
     }

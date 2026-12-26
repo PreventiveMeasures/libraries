@@ -49,8 +49,9 @@ export function slugTitle(slug) {
   return (slug || '').replaceAll('-', ' ')
 }
 
+// Emphasis and backticks are markup, never an id's own.
 export function idCell(s) {
-  const v = (s || '').trim()
+  const v = (s || '').replaceAll(/[`*]+/gu, '').trim()
   const link = /^\[([^\]]+)\]\([^)]*\)$/u.exec(v)
   return stripBrackets(link ? link[1] : v).toUpperCase()
 }

@@ -103,6 +103,27 @@ describe('piolium finding ids — the frozen fingerprint', () => {
       'the whole url, parens and all')
   })
 
+  // The severity and the description are hashed too, and so are what they
+  // were read as: with an escaped pipe the end of its cell, an id's
+  // emphasis part of it, a fence toggled by any line opening on ```, and
+  // a snippet behind its label.
+  it('keys off the severity and the description as they were read then', async () => {
+    const table = (...rows) => ['# Security Audit Report: x', '', '## Summary of Findings', '', '| ID | Title | Severity | Location |', '|---|---|---|---|', ...rows].join('\n')
+    const block = (...lines) => ['# Security Audit Report: x', '', '## Technical Findings Detail', '', '### [H1] Title', '', ...lines].join('\n')
+    const group = '\n\n## Findings by Severity\n\n### Medium\n\n| ID | Title | Location |\n|---|---|---|\n| [M1] | Verbose errors | src/e.js:9 |'
+    for (const [name, md, id] of [
+      ['an escaped pipe', table('| [M1] | Bitmask `A \\| B` | HIGH | src/a.js:3 |'), 'e0d11661-ed16-426d-ae3b-64d92cdc27d3'],
+      ['an emphasized id', table('| **M1** | Hook injection | HIGH | |'), 'd340a9a7-bbd7-49c6-9691-ca115983ac87'],
+      ['a location from a second table', `${table('| [M1] | Verbose errors | LOW | |')}${group}`, 'ba561ee9-425c-4a17-a1b1-42e7592c1892'],
+      ['inline code opening a line', block('```x``` is called.', '', '- **Severity:** LOW'), 'ad2dec92-1ae9-4aaf-b5de-3d113fcecb8c'],
+      ['a snippet behind its label', block('**Steps:**', '```sh', 'curl /a', '```'), '7b7f2f1d-fa3f-41a8-8dab-0f3757e48c8f'],
+    ]) {
+      const { findings } = parsePioliumFindings(md)
+      assert.equal(findings.length, 1, name)
+      assert.equal(await deriveFindingId(findings[0]), id, name)
+    }
+  })
+
   it('stamps a basis on every finding, however it was located', () => {
     for (const [, location] of GOLDEN) assert.ok(first(location)._idBasis, location)
     assert.ok(first('')._idBasis, 'and on one with no reference at all')

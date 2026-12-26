@@ -25,13 +25,14 @@ export {
 export { fenceRanges, inFence, unescapeMd } from './src/md-structure.js'
 export { isHttpUrl } from './src/md-text.js'
 
-// Tightest guard first: parse-md takes any `# Title` document, so it stays last. `format` is the `source` the
-// parser stamps, except for 'deepview-md', which carries back the `source` of the producer the document names.
+// Tightest guard first: parse-md takes any `# Title` document, so it stays last, and parse-deepsec any with a counted
+// tier (`## HIGH (2)`), which Piolium's can have. `format` is the `source` the parser stamps, except for
+// 'deepview-md', which carries back the `source` of the producer the document names.
 const MARKDOWN_FORMATS = [
   ['deepview-md', parseDeepviewMarkdown],
   ['markdown-generic', parseGenericMarkdown],
-  ['deepsec', parseDeepsecFindings],
   ['piolium', parsePioliumFindings],
+  ['deepsec', parseDeepsecFindings],
   ['claude-security', parseMarkdownFindings],
 ]
 

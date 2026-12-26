@@ -50,6 +50,12 @@ const first = block(1, 'AAA-02', 'Product A', 'a/a')
 const second = block(2, 'BBB-05', 'Product B', 'a/b', 'https://github.com/a/b/blob/abcdef012345/f/g/h.js#L10-L20\n')
 const document = `${summary}\n\n${first}\n\n${second}`
 
+test('reads an escaped pipe in the summary as its cell\'s', () => {
+  const [report] = parseGenericMarkdownToReports(document.replace('Title A.', 'Title `A \\| B`.').replaceAll('Product A', 'Product A\\|B'))
+  assert.equal(report.displayName, 'Product A|B')
+  assert.throws(() => parseGenericMarkdownToReports(document.replace('Title A.', 'Title A | B.')), /unsupported summary row/u)
+})
+
 test('splits the generic Markdown example by product and matches IDs, not ordinal numbers', async () => {
   const reports = parseGenericMarkdownToReports(document)
   assert.deepEqual(reports.map((report) => report.displayName), ['Product A', 'Product B'])
