@@ -218,12 +218,24 @@ function addScriptPhases(native, target, addSupport, lists) {
     const outputs = xcframeworks.map((one) => `${intermediate(one)}/${one.name}.framework`)
     move(runs('[CP] Copy XCFrameworks', base, support.xcframeworksScript(xcframeworks, fromSandbox), inputs, outputs), 'Sources', true)
   }
+  // TargetIntegrator#create_or_update_user_script_phases: a script of the name of one before it is written over that
+  // one's phase, wherever it is by then.
   for (const script of scripts) {
-    const optional = { inputPaths: script.input_files, outputPaths: script.output_files, inputFileListPaths: script.input_file_lists, outputFileListPaths: script.output_file_lists, dependencyFile: script.dependency_file, alwaysOutOfDate: script.always_out_of_date }
-    const phase = newPhase('ShellScript', { name: `[CP-User] ${script.name}`, shellPath: script.shell_path ?? '/bin/sh', shellScript: script.script })
-    for (const [key, value] of Object.entries(optional)) if (value !== undefined && value !== null) phase[key] = value
+    const name = `[CP-User] ${script.name}`
+    let phase = native.buildPhases.find((one) => one.name?.endsWith(name))
+    if (phase === undefined) native.buildPhases.push(phase = newPhase('ShellScript'))
+    Object.assign(phase, {
+      name,
+      shellPath: script.shell_path ?? '/bin/sh',
+      shellScript: script.script,
+      inputPaths: script.input_files ?? undefined,
+      outputPaths: script.output_files ?? undefined,
+      inputFileListPaths: script.input_file_lists ?? undefined,
+      outputFileListPaths: script.output_file_lists ?? undefined,
+      dependencyFile: script.dependency_file ?? undefined,
+      alwaysOutOfDate: script.always_out_of_date ?? undefined,
+    })
     if (script.show_env_vars_in_log === '0') phase.showEnvVarsInLog = '0'
-    native.buildPhases.push(phase)
     const position = script.execution_position
     if (position !== 'any') move(phase, position.endsWith('compile') ? 'Sources' : 'Headers', position.startsWith('before'))
   }

@@ -409,6 +409,23 @@ describe('generate, of the phases of a pod with nothing to build', () => {
   })
 })
 
+describe('generate, of two script phases of one name', () => {
+  it('has one phase, where the first is and as the last says, as CocoaPods writes it', async () => {
+    const input = await load(join(FIXTURES, 'libraries/project'))
+    const { attributes, subspecs: [a, b] } = input.pods.find((pod) => pod.name === 'Overlap').root
+    attributes.script_phases = { name: 'x', script: 'echo root', execution_position: 'before_compile', input_files: ['in'], shell_path: '/bin/zsh', show_env_vars_in_log: '0' }
+    a.attributes.script_phases = { name: 'y', script: 'echo A', execution_position: 'before_compile' }
+    b.attributes.script_phases = { name: 'x', script: 'echo B', output_files: ['out'] }
+    const phases = () => treeOf(generate(input).files.get('Pods.xcodeproj/project.pbxproj')).root.targets.find((target) => target.name === 'Overlap').buildPhases
+    const names = () => phases().map((phase) => phase.name ?? phase.isa).filter((name) => /User|Sources/u.test(name))
+    assert.deepEqual(names(), ['[CP-User] x', '[CP-User] y', 'PBXSourcesBuildPhase'])
+    const { name, shellScript, shellPath, inputPaths, outputPaths, showEnvVarsInLog } = phases().find((phase) => phase.name === '[CP-User] x')
+    assert.deepEqual({ name, shellScript, shellPath, inputPaths, outputPaths, showEnvVarsInLog }, { name: '[CP-User] x', shellScript: 'echo B', shellPath: '/bin/sh', inputPaths: undefined, outputPaths: ['out'], showEnvVarsInLog: '0' })
+    b.attributes.script_phases.execution_position = 'after_compile'
+    assert.deepEqual(names(), ['[CP-User] y', 'PBXSourcesBuildPhase', '[CP-User] x'])
+  })
+})
+
 describe('generate, of a vendored framework with .bcsymbolmap files beside it and no .dSYM', () => {
   it('writes the script that copies them, and no phase that runs it unless the pod has another, as CocoaPods does', async () => {
     const root = mkdtempSync(join(tmpdir(), 'pod-generate-test-'))
