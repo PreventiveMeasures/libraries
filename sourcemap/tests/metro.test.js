@@ -80,6 +80,18 @@ for (const [door, read] of DOORS) {
       assert.deepEqual(shown(read, map, code), ['a.js -> b.js', 'a.js -> c.js', 'a.js -> d.js'])
     })
 
+    it('ids inlined with the padding Metro keeps the columns by, an import()\'s among them', () => {
+      const [map, code] = bundle([
+        ['a.js', '__d(function(g,r,i,a,m,e,_d){var t=r(1    ),u=r(2    , "./c");r(3    )(4    ,_d.paths).then(x);f(5    ,x.paths)},0);'],
+        ['b.js', '__d(function(){},1);'],
+        ['c.js', '__d(function(){},2);'],
+        ['asyncRequire.js', '__d(function(){},3);'],
+        ['lazy.js', '__d(function(){},4);'],
+        ['d.js', '__d(function(){},5);'],
+      ])
+      assert.deepEqual(shown(read, map, code), ['a.js -> b.js', 'a.js -> c.js', 'a.js -> asyncRequire.js', 'a.js -> lazy.js'])
+    })
+
     it('names a module by the file most of its code maps to, in a flat map too', () => {
       // The factory's first line maps to a helper's file; most of it, to m.js.
       const [map, code] = bundle([
