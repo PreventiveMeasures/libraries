@@ -290,7 +290,7 @@ export async function buildPnpmTree(options) {
   const extensions = listExtensions(settings.packageExtensions, major)
   const installed = checkLocalOverrides(overrides, project)
   const patched = await checkUpToDate(lockfile, settings, { overrides, extensions }, patchesOf(inputs, settings.patchedDependencies), host)
-  const hook = createHook({ overrides, extensions, ignored: settings.ignoredOptionalDependencies, major })
+  const hook = createHook({ overrides, extensions, ignored: settings.ignoredOptionalDependencies, major, pnpm: host.pnpm, catalogs: settings.catalogs })
   const fresh = createFreshnessCheck(lockfile, host, extensions, settings.autoInstallPeers)
   const drops = createPeerDrop(host, settings.autoInstallPeers)
   const directories = createDirectoryCheck(lockfile, { host, hook, project, projects: manifests, installed, settings, fresh, drops })

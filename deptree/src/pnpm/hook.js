@@ -1,12 +1,13 @@
 // pnpm's read-package hook, less a pnpmfile's readPackage (refused elsewhere) and Yarn's compatibility
 // database: run on every package, and on each project's package.json before it is held to its importer
 
-import { intersects, satisfies, validRange } from '@preventive/upstream/semver.js'
+import { compareVersions, intersects, satisfies, validRange } from '@preventive/upstream/semver.js'
 import { relative } from '@preventive/vfs/path.js'
 import { DeptreeError } from '../error.js'
 import { checkNesting, isMapping } from '../manifest.js'
 import { createMatcher } from '../matcher.js'
 import { extend, extensionsOf, inRange } from './extensions.js'
+import { catalogEntry, catalogOf } from './overrides.js'
 import { parseRange, rangeCovers } from './subrange.js'
 
 const KINDS = ['dependencies', 'optionalDependencies', 'devDependencies']
@@ -45,7 +46,9 @@ function checkFields(manifest, where) {
 
 // The hook's `dir` is a project's directory, which directory overrides are
 // written relative to; undefined for a package.
-export function createHook({ overrides, extensions = [], ignored, major = 10 }) {
+export function createHook({ overrides, extensions = [], ignored, major = 10, pnpm = `${major}.0.0`, catalogs }) {
+  // Whether an override's range is held to the entry a `catalog:` specifier names, or to its text.
+  const readsCatalogs = compareVersions(pnpm, major === 11 ? '11.28.12' : '12.20.0') >= 0
   const byName = (list) => Map.groupBy(list, ({ target }) => target.name)
   const withParent = overrides.filter(({ parent }) => parent !== undefined)
   const generic = byName(overrides.filter(({ parent, converge }) => parent === undefined && !converge))
@@ -62,7 +65,9 @@ export function createHook({ overrides, extensions = [], ignored, major = 10 }) 
       const override = (deps, peers) => {
         const given = peers ?? deps
         for (const [name, spec] of Object.entries(given)) {
-          const chosen = pick(scoped.get(name), spec) ?? pick(generic.get(name), spec)
+          const catalog = readsCatalogs ? catalogOf(spec) : undefined
+          const asked = catalog === undefined ? spec : catalogEntry(catalogs, catalog, name) ?? spec
+          const chosen = pick(scoped.get(name), asked) ?? pick(generic.get(name), asked)
           const version = converging.get(name)
           if (chosen === undefined) {
             if (version !== undefined && validRange(spec, { loose: true }) !== null && satisfies(version, spec, { loose: true })) given[name] = version

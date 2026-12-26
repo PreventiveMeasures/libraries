@@ -68,6 +68,22 @@ describe('createHook', () => {
     }
   })
 
+  // As pnpm 11.28.11, 11.28.12, 12.19.0 and 12.20.0 resolve and hold a lockfile to.
+  it('holds a range to the catalog entry a dependency names, for pnpm from 11.28.12 and 12.20', () => {
+    const catalogs = { __proto__: null, default: { foo: '^1.0.0' }, next: { foo: '^2.0.0' } }
+    const read = (overrides, pnpm, spec = 'catalog:') => {
+      const major = Number(pnpm.split('.')[0])
+      return createHook({ overrides: listOverrides(overrides, catalogs, major), ignored: [], major, pnpm, catalogs })({ name: 'root', version: '1.0.0', dependencies: { foo: spec } }, 'x').dependencies.foo
+    }
+    for (const pnpm of ['11.28.12', '11.29.1', '12.20.0', '12.31.0']) {
+      assert.equal(read({ 'foo@<1.5.0': '>=1.5.0' }, pnpm), '>=1.5.0', pnpm)
+      assert.equal(read({ 'root>foo@2': '1.0.0', 'foo@^2': '1.5.0' }, pnpm, 'catalog:next'), '1.0.0', pnpm)
+      assert.equal(read({ 'foo@<1.0.0': '2.0.0' }, pnpm), 'catalog:', pnpm)
+      assert.equal(read({ 'foo@<1.0.0': '2.0.0' }, pnpm, 'catalog:none'), 'catalog:none', pnpm)
+    }
+    for (const pnpm of ['10.34.10', '11.28.11', '12.19.0']) assert.equal(read({ 'foo@<1.5.0': '>=1.5.0' }, pnpm), 'catalog:', pnpm)
+  })
+
   it('overrides a peer in place where the override is a range, and as a dependency where it is not', () => {
     const read = hook({ react: '18.2.0', 'react-dom': 'npm:react-dom@18.2.0', gone: '-' })({ peerDependencies: { react: '^18.0.0', 'react-dom': '^18.0.0', gone: '*' } }, 'x')
     assert.deepEqual(read, { peerDependencies: { react: '18.2.0', 'react-dom': '^18.0.0' }, dependencies: { 'react-dom': 'npm:react-dom@18.2.0' } })
