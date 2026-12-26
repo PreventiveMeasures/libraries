@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { env } from '#env'
 import { assert } from '#assert'
+import { claimSlot } from '../fetch-json.js'
 import { baseModelFor, modelVersionFor } from '../models.js'
 import { chromePreflight, findModelDir, graftPlan } from './model.js'
 import { claimProfile, dropProfile, pruneProfileRoot } from './profile.js'
@@ -334,18 +335,23 @@ export async function turnInPage(req) {
 /* eslint-enable no-undef */
 
 
+async function runTurn(baseModel, body, { debug, label }) {
+  const { tab } = await ensureSession(baseModel, debug)
+  if (debug && label) console.debug(`[debug] ${label}`)
+  return await tab.evaluate(turnInPage, turnRequest(body))
+}
+
 export async function sendChromeTurn(model, body, { debug, label } = {}) {
   const baseModel = baseModelFor(model)
   // Undefined means the registry has no chrome/* row for this id, so which local weights were meant
   // is unknowable. Launching anyway would answer an anthropic/* id, or a typo, with whatever
   // happens to be installed.
   assert(baseModel, `Provider \`chrome\` cannot serve ${model}. Use one of the chrome/* models.`)
-  // The launch counts as pending too: a cold one takes longer than the idle window, so a browser
-  // that had just come up would close before its first turn reached it.
+  // The wait for a slot and the launch count as pending too: a cold one takes longer than the idle
+  // window, so a browser that had just come up would close before its first turn reached it.
   return await trackTurn(async () => {
-    const { tab } = await ensureSession(baseModel, debug)
-    if (debug && label) console.debug(`[debug] ${label}`)
-    const result = await tab.evaluate(turnInPage, turnRequest(body))
+    const release = await claimSlot()
+    const result = await runTurn(baseModel, body, { debug, label }).finally(release)
     if (result.error?.availability) explainCreateFailure(result.error, model, baseModel)
     if (debug) {
       console.debug(`[chrome] create=${result.createMs ?? '-'}ms prompt=${result.promptMs ?? '-'}ms`)

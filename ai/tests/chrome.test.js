@@ -10,6 +10,7 @@ import { chromePreflight, findModelDir, graftPlanIn, identifiesAs, localStateFor
 import { CHROME_SHAPE, explainCreateFailure, toChatCompletions, toolConstraint, toolInstructions } from '../src/chrome/wire.js'
 import { sendChromeTurn, trackTurn } from '../src/chrome/index.js'
 import { claimProfile, dropProfile, isScratchProfile, pruneProfileRoot, removeProfileDir, sweepStaleProfiles } from '../src/chrome/profile.js'
+import { setFetchConcurrency } from '../src/fetch-json.js'
 import { baseModelFor, calculateCost, getMaxTokens, modelVersionFor, specNamesFor } from '../src/models.js'
 import { getProvider, providerStamp, setProvider, turnCost } from '../src/providers.js'
 
@@ -847,29 +848,35 @@ describe('chrome launch failure', () => {
   })
 })
 
-describe('chrome session lost', async () => {
+describe('chrome turns, over a browser that is not there', async () => {
   let chromium
   try { ({ chromium } = await import('playwright-core')) } catch { /* optional dep */ }
   const skip = chromium ? false : 'needs playwright-core'
+
+  // Launches for real up to playwright, whose persistent context is a fake one
+  // answering every turn by `evaluate`.
+  function fakeLaunches(t, evaluate) {
+    t.after(isolateTmpdir('ai-chrome-test-turns-'))
+    t.after(() => { delete process.env.CHROME_MODEL_DIR })
+    process.env.CHROME_MODEL_DIR = fakeModelDir()
+    const launched = []
+    t.mock.method(chromium, 'launchPersistentContext', (profile) => {
+      const on = {}
+      const tab = { once: (name, listener) => { on[name] = listener }, goto: () => {}, evaluate }
+      const browser = { profile, on, closed: false, newPage: () => tab, close: () => { browser.closed = true; return Promise.resolve() } }
+      launched.push(browser)
+      return browser
+    })
+    return launched
+  }
+  const turn = async () => (await sendChromeTurn('chrome/gemini-nano-v3', {})).choices[0].message.content
 
   // A browser killed takes its tab with it, so 'close' covers that too.
   for (const event of ['close', 'crash']) {
     it(`launches again after the tab's ${event}`, { skip }, async (t) => {
       // One browser and one tab serve every turn on a row, so a dead tab kept
       // for the next turn failed that one and all the rest at once.
-      t.after(isolateTmpdir('ai-chrome-test-lost-'))
-      t.after(() => { delete process.env.CHROME_MODEL_DIR })
-      process.env.CHROME_MODEL_DIR = fakeModelDir()
-      const launched = []
-      t.mock.method(chromium, 'launchPersistentContext', (profile) => {
-        const on = {}
-        const tab = { once: (name, listener) => { on[name] = listener }, goto: () => {}, evaluate: () => ({ text: `browser ${launched.length}` }) }
-        const browser = { profile, on, closed: false, newPage: () => tab, close: () => { browser.closed = true; return Promise.resolve() } }
-        launched.push(browser)
-        return browser
-      })
-      const turn = async () => (await sendChromeTurn('chrome/gemini-nano-v3', {})).choices[0].message.content
-
+      const launched = fakeLaunches(t, () => ({ text: `browser ${launched.length}` }))
       assert.deepEqual([await turn(), await turn()], ['browser 1', 'browser 1'])
       launched[0].on[event]()
       assert.deepEqual([await turn(), await turn()], ['browser 2', 'browser 2'])
@@ -878,6 +885,25 @@ describe('chrome session lost', async () => {
       assert.deepEqual(launched.map((b) => existsSync(b.profile)), [false, false])
     })
   }
+
+  it('runs no more turns at once than setFetchConcurrency allows', { skip }, async (t) => {
+    t.after(() => setFetchConcurrency(Infinity))
+    let inFlight = 0
+    let most = 0
+    fakeLaunches(t, async () => {
+      most = Math.max(most, ++inFlight)
+      await new Promise(setImmediate)
+      inFlight--
+      return { text: 'ok' }
+    })
+    for (const limit of [1, 2]) {
+      setFetchConcurrency(limit)
+      most = 0
+      await Promise.all([turn(), turn(), turn(), turn()])
+      assert.equal(most, limit)
+    }
+    await closeChrome()
+  })
 })
 
 describe('chrome exit cleanup', () => {

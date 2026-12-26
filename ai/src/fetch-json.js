@@ -5,12 +5,20 @@ export const RETRIES = 2
 
 const delay = (ms) => new Promise((resolve) => { setTimeout(resolve, ms) })
 
-// The hard ceiling on in-flight model requests, which every fetchJSON passes: a caller's own queue
-// cannot cap the fan-out inside one of its slots.
+// The hard ceiling on in-flight model requests, which every fetchJSON and every chrome turn passes: a
+// caller's own queue cannot cap the fan-out inside one of its slots.
 let queue = new Queue(Infinity)
 
 export function setFetchConcurrency(limit) {
   queue = new Queue(limit)
+}
+
+// Released into the queue it claimed: setFetchConcurrency swaps `queue`, and a slot handed to the
+// new one strands every request still waiting in the old, and lifts the new one past its limit.
+export async function claimSlot() {
+  const slots = queue
+  await slots.claim()
+  return () => slots.release()
 }
 
 // A gateway that cannot reach its upstream right now: a 429, a 5xx, or a 400 whose body says so
@@ -87,10 +95,7 @@ function retryReason(err) {
 // `retries` is per request, as one run can hold a batch that should outlast a flaky upstream and an
 // interactive request that should fail at once. ask() checks it is a count.
 export async function fetchJSON(url, options, { debug, label, retries = RETRIES } = {}) {
-  // Released into the queue it claimed: setFetchConcurrency swaps `queue`, and a slot handed to the
-  // new one strands every request still waiting in the old, and lifts the new one past its limit.
-  const slots = queue
-  await slots.claim()
+  const release = await claimSlot()
   try {
     // Each class counts its OWN re-asks. A single shared counter let a transient prelude spend the
     // flat budget a later failure was entitled to: two 429s followed by a 200 carrying non-JSON
@@ -124,6 +129,6 @@ export async function fetchJSON(url, options, { debug, label, retries = RETRIES 
       }
     }
   } finally {
-    slots.release()
+    release()
   }
 }
