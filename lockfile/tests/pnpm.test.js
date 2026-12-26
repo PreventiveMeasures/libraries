@@ -447,6 +447,14 @@ snapshots:
     assert.deepEqual([importer.publishDirectory, importer.linkDirectory], ['dist', false])
   })
 
+  // As pnpm 9 to 12 copy publishConfig.directory.
+  it('an importer\'s publishDirectory, in any form', async () => {
+    for (const directory of ['./dist', 'dist/', './/a/./b', '.', './', '../dist']) {
+      const lock = await read(['    devDependencies:', `    publishDirectory: ${directory}\n    devDependencies:`])
+      assert.equal(lock.importers['.'].publishDirectory, directory)
+    }
+  })
+
   // pnpm writes a path by path.relative, empty from a directory to itself.
   it('a directory\'s own, as the empty path pnpm writes for it', async () => {
     const own = (directory) => [
@@ -836,7 +844,9 @@ describe('an importer is held to what pnpm writes', () => {
     await refuses(edit(['    devDependencies:', '    dependenciesMeta:\n      d:\n        node: 18\n    devDependencies:']), 'importers["."].dependenciesMeta.d.node: expected a string, found the number 18')
     await refuses(edit(['    devDependencies:', '    dependenciesMeta:\n      d:\n        injected: yes\n    devDependencies:']), 'importers["."].dependenciesMeta.d.injected: expected true or false, found the string "yes"')
     await refuses(edit(['    devDependencies:', '    linkDirectory: true\n    devDependencies:']), 'importers["."].linkDirectory: expected false, the only value pnpm writes')
-    await refuses(edit(['    devDependencies:', '    publishDirectory: ../../x/../y\n    devDependencies:']), 'importers["."].publishDirectory: "../../x/../y" is not a relative path in normal form')
+    for (const directory of ['../../x/../y', '/x', 'a\\b']) {
+      await refuses(edit(['    devDependencies:', `    publishDirectory: ${directory}\n    devDependencies:`]), `importers["."].publishDirectory: ${JSON.stringify(directory)} is not a relative path in normal form`)
+    }
   })
 
   it('its dependencies, each once, with a specifier and a target', async () => {

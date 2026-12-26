@@ -55,7 +55,7 @@ export interface PnpmImporter {
   optionalDependencies: Record<string, Target>;
   /** `injected`: copied rather than linked; `node`: the Node its bins run on */
   dependenciesMeta: Record<string, { injected: boolean; node: string | undefined }>;
-  /** The subdirectory linked in its place, unless `linkDirectory` is false */
+  /** The subdirectory linked in its place, unless `linkDirectory` is false; as the manifest has it, so maybe `./dist` */
   publishDirectory: string | undefined;
   linkDirectory: boolean;
 }

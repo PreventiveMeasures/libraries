@@ -28,6 +28,13 @@ function readDependencies(importer, kinds, id, where, snapshots) {
 
 const readMeta = byName(['injected', 'node'], (item, here) => ({ injected: field(item, 'injected', here, boolean) ?? false, node: field(item, 'node', here, text) }))
 
+// As the manifest has it, `./dist` and `dist/` too.
+function readDirectory(value, where) {
+  const segments = text(value, where).split('/').filter((segment, index) => segment !== '.' && (segment !== '' || index === 0))
+  checkRelative(segments.join('/') || '.', where)
+  return value
+}
+
 function readImporter(importer, id, where, snapshots) {
   record(importer, where, FIELDS)
   if (importer.linkDirectory !== undefined && importer.linkDirectory !== false) {
@@ -36,7 +43,7 @@ function readImporter(importer, id, where, snapshots) {
   return {
     ...readDependencies(importer, KINDS, id, where, snapshots),
     dependenciesMeta: readMeta(importer.dependenciesMeta, at(where, 'dependenciesMeta')),
-    publishDirectory: field(importer, 'publishDirectory', where, checkRelative),
+    publishDirectory: field(importer, 'publishDirectory', where, readDirectory),
     linkDirectory: importer.linkDirectory !== false,
   }
 }
