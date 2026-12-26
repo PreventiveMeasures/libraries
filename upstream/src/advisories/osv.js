@@ -324,14 +324,20 @@ export async function osvRows({ osv }, asked, { details, cache, githubAliases })
       groups.set(member, same.length === group.length ? group : groupOf(member, same))
     }
   }
+  // The versions each record reports: those no record of its group above it reports. One above may itself leave a
+  // version to a GHSA told apart from this record, whose row does not stand for it.
+  const own = new Map()
+  for (const record of records.toSorted(first)) {
+    const above = groups.get(record).filter((other) => own.has(other) && groups.get(other).includes(record))
+    own.set(record, new Map([...hits.get(record.id)].map(([name, versions]) => [name, [...versions].filter((version) => !above.some((other) => own.get(other).get(name)?.includes(version)))])))
+  }
   const rows = []
   const absorbed = []
   for (const record of records) {
     const group = groups.get(record)
-    const above = group.filter((other) => first(other, record) < 0 && groups.get(other).includes(record))
     const aliases = [...new Set([...record.aliases, ...group.map((other) => other.id)])].filter((id) => id !== record.id)
     for (const [name, versions] of hits.get(record.id)) {
-      const rest = [...versions].filter((version) => !above.some((other) => hits.get(other.id).get(name)?.has(version)))
+      const rest = own.get(record).get(name)
       if (rest.length > 0) rows.push(withGhsaSeverity(toAdvisory(osv, name, rest, { ...record, aliases }, details), group))
       else if (versions.size > 0) absorbed.push(withStatedVector({ id: record.id, name, versions: [...versions], ...scoresOf(record) }, record.details))
     }

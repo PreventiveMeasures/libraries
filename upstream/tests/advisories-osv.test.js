@@ -391,6 +391,17 @@ describe("GHSAs OSV joins and GitHub's records tell apart", () => {
     ])
   })
 
+  it('reports both, though a third GHSA between them, told apart from neither, is left to the first', async () => {
+    // As OSV has the third until it joins it: its own CVE alone, where the PYSEC- record names all three.
+    const [PYSEC, THIRD] = ['PYSEC-2026-1', 'GHSA-aaaa-aaaa-bbbb']
+    stubOsv({ 'jose@1.0.0': [A, THIRD, B, PYSEC], 'jose@2.0.0': [THIRD, B] }, { [A]: joined(A, PYSEC), [B]: joined(B, PYSEC), [THIRD]: ghsa(THIRD, { aliases: ['CVE-2026-0003'] }), [PYSEC]: { id: PYSEC, aliases: [A, B, THIRD] } }, onGithub)
+    assert.deepEqual((await pypi(['1.0.0', '2.0.0'].map((version) => ({ name: 'jose', version })))).map(({ id, aliases, versions }) => [id, aliases, versions]), [
+      [A, ['CVE-2026-0001', PYSEC, THIRD], ['1.0.0']],
+      [THIRD, ['CVE-2026-0003', A, PYSEC, B], ['2.0.0']],
+      [B, ['CVE-2026-0002', PYSEC, THIRD], ['1.0.0']],
+    ])
+  })
+
   it("takes no `related` from OSV's own field of a record, which may name the record's own CVE", async () => {
     // As sinatra's GHSA-2x8x-jmrp-phxw is related to CVE-2022-45442, its own.
     for (const githubAliases of [true, false]) {
