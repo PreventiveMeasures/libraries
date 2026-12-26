@@ -8,7 +8,9 @@ const SPACE = /\s+/uy
 const LINE_ENDS = '\n\r\u2028\u2029'
 const LINE_END = new RegExp(`[${LINE_ENDS}]`, 'gu')
 const LINE_BREAK = new RegExp(`[${LINE_ENDS}]`, 'u')
-const WORD = /[\w$\u0080-\uFFFF]+/uy
+const WORD = /[[\w$\u0080-\uFFFF]--\s]+/vy
+// `a++ / b`: a postfix update ends an operand; `=> {` opens a block; the last dot of `...a` leads to no member.
+const PUNCTUATOR = /\+\+|--|=>|\.{3}|./suy
 // After these a `/` starts a regular expression, not a division; and
 // after the `)` that closes the head of these, `if (a) /re/.test(b)`, and
 // the `}` that closes a block, not an object.
@@ -18,7 +20,9 @@ const CONTROL = new Set(['if', 'while', 'for', 'with'])
 const ENDING = new Set(['break', 'continue', 'debugger'])
 // A `{` after these opens an object, where an expression goes; after
 // anything else (`)`, `=>`, a statement's end, `else`), a block.
-const EXPRESSION_BEFORE = new Set(['(', '[', '${', ',', '=', ':', '?', '!', '~', '+', '-', '*', '/', '%', '&', '|', '^', '<', '>'])
+const EXPRESSION_BEFORE = new Set(['(', '[', '${', '...', ',', '=', ':', '?', '!', '~', '+', '-', '*', '/', '%', '&', '|', '^', '<', '>'])
+// `{...a}`: an object wherever it stands, or a JSX tag's attributes, which the `/` of `/>` may follow.
+const SPREAD = /\{\s*\.{3}/uy
 
 function opensObject(previous, lineBefore) {
   if (previous?.type !== 'word') return EXPRESSION_BEFORE.has(previous?.value)
@@ -95,6 +99,8 @@ function templateEnd(text, at, braces) {
   return text.length
 }
 
+// Tokens by type: a word or a punctuator by `value`, a string by `text`, null where it has none, as what a string
+// spells is no word or punctuator.
 function lex(text) {
   const tokens = []
   const braces = []
@@ -117,7 +123,7 @@ function lex(text) {
       i = end < 0 ? text.length : end + 2
     } else if (c === '"' || c === "'") {
       const [value, end] = quoted(text, i)
-      tokens.push({ type: 'string', value })
+      tokens.push({ type: 'string', text: value })
       i = end
     } else if (c === '`' || (c === '}' && braces.at(-1) === 'template')) {
       if (c === '}') braces.pop()
@@ -125,10 +131,11 @@ function lex(text) {
       const end = templateEnd(text, i + 1, braces)
       // A template with nothing put in it is the string it spells.
       const whole = c === '`' && braces.length === depth && text[end - 1] === '`'
-      tokens.push({ type: 'string', value: whole ? cooked(text.slice(i + 1, end - 1)) : null })
+      tokens.push({ type: 'string', text: whole ? cooked(text.slice(i + 1, end - 1)) : null })
       if (braces.length > depth) tokens.push({ type: 'punctuator', value: '${' })
       i = end
-    } else if (c === '/' && regexAllowed(tokens.at(-1))) {
+    } else if (c === '/' && regexAllowed(tokens.at(-1)) && !(tokens.at(-1)?.value === '<' && lastEnd === i)) {
+      // But not at the `</` of a JSX closing tag.
       i = regexEnd(text, i)
       tokens.push({ type: 'regex' })
     } else if (WORD.test(text)) {
@@ -137,20 +144,31 @@ function lex(text) {
       tokens.push({ type: 'word', value: text.slice(i, WORD.lastIndex), ...(label && { label }) })
       i = WORD.lastIndex
     } else {
-      if (c === '{') braces.push(opensObject(tokens.at(-1), LINE_BREAK.test(text.slice(lastEnd, i))) ? 'object' : 'block')
-      const closed = c === '}' ? braces.pop() : undefined
-      if (c === '(') parens.push(opensHead(tokens))
-      // `a++ / b`: a postfix update ends an operand; `=> {` opens a block.
-      const value = ((c === '+' || c === '-') && next === c) || (c === '=' && next === '>') ? c + next : c
-      tokens.push({ type: 'punctuator', value, ...(c === ')' && { control: parens.pop() === true }), ...(c === '}' && { object: closed === 'object' }) })
-      i += value.length
+      PUNCTUATOR.lastIndex = i
+      const token = { type: 'punctuator', value: PUNCTUATOR.exec(text)[0] }
+      if (c === '{') {
+        token.lineBefore = LINE_BREAK.test(text.slice(lastEnd, i))
+        SPREAD.lastIndex = i
+        braces.push(SPREAD.test(text) || opensObject(tokens.at(-1), token.lineBefore) ? 'object' : 'block')
+      } else if (c === '}') {
+        token.object = braces.pop() === 'object'
+      } else if (c === '(') {
+        token.control = opensHead(tokens)
+        parens.push(token)
+      } else if (c === ')') {
+        const open = parens.pop()
+        token.control = open?.control === true
+        if (open) open.close = tokens.length
+      }
+      tokens.push(token)
+      i += token.value.length
     }
     if (tokens.length > count) lastEnd = i
   }
   return tokens
 }
 
-const isString = (token) => token?.type === 'string' && token.value !== null
+const isString = (token) => token?.type === 'string' && token.text !== null
 const TYPE_WORDS = new Set(['type', 'typeof'])
 
 // `type` before a name, `type A`, `type as as a`, is a modifier; alone or
@@ -172,29 +190,50 @@ function fromOf(tokens, at) {
   for (let j = at; j < tokens.length; j++) {
     const { value } = tokens[j]
     if (value === ';' || (j > at && (value === 'import' || value === 'export'))) return null
-    if (value === 'from' && isString(tokens[j + 1])) return tokens[j + 1].value
+    if (value === 'from' && isString(tokens[j + 1])) return tokens[j + 1].text
   }
   return null
+}
+
+// `export A from 'a'`, `export A, { b } from 'a'`: a proposal's syntax, which React Native's Babel presets compile.
+function exportsDefaultOf(tokens, k) {
+  const [name, after, next] = tokens.slice(k + 1, k + 4)
+  return name?.type === 'word' && ((after?.value === 'from' && isString(next)) || (after?.value === ',' && ['{', '*'].includes(next?.value)))
 }
 
 function declared(tokens, k) {
   const [keyword, next, after] = [tokens[k].value, tokens[k + 1], tokens[k + 2]]
   const kind = keyword === 'import' ? 'import' : 'export-from'
-  if (keyword === 'import' && isString(next)) return { kind, specifier: next.value }
+  if (keyword === 'import' && isString(next)) return { kind, specifier: next.text }
   if (TYPE_WORDS.has(next?.value) && ![',', 'from'].includes(after?.value)) return null
   if (next?.value === '{' && onlyTypes(tokens, k + 1)) return null
-  if (keyword === 'export' && !['{', '*'].includes(next?.value)) return null
+  if (keyword === 'export' && !['{', '*'].includes(next?.value) && !exportsDefaultOf(tokens, k)) return null
   if (keyword === 'import' && next?.type !== 'word' && !['{', '*'].includes(next?.value)) return null
   const specifier = fromOf(tokens, k + 1)
   return specifier === null ? null : { kind, specifier }
 }
 
+// `require(id) {`, a method of that name: but for a class's `extends`, no block follows a call on its line.
+function isMethod(tokens, k) {
+  const body = tokens[tokens[k + 1].close + 1]
+  return body?.value === '{' && !body.lineBefore && tokens[k - 1]?.value !== 'extends'
+}
+
 // Null for a computed argument, as the parser reads it; undefined for a
-// call with none.
+// call with none, or for a method's parameters.
 function argumentOf(tokens, k) {
   const [argument, after] = [tokens[k + 2], tokens[k + 3]]
   if (argument?.value === ')') return undefined
-  return isString(argument) && [')', ','].includes(after?.value) ? argument.value : null
+  if (isString(argument) && [')', ','].includes(after?.value)) return argument.text
+  return isMethod(tokens, k) ? undefined : null
+}
+
+// TypeScript's `typeof import('a')` and `import('a').B`, types both: a promise has only its methods, and a `default`
+// is read off one by mistake.
+function isType(tokens, k) {
+  if (tokens[k - 1]?.value === 'typeof') return true
+  const { close } = tokens[k + 1]
+  return tokens[close + 1]?.value === '.' && !['then', 'catch', 'finally', 'default'].includes(tokens[close + 2]?.value)
 }
 
 export function scanSpecifiers(text, callees = new Set()) {
@@ -209,7 +248,7 @@ export function scanSpecifiers(text, callees = new Set()) {
     if ((token.value === 'require' || callees.has(token.value)) && specifier !== undefined) {
       found.push({ kind: 'require', specifier, ...(token.value !== 'require' && { callee: token.value }) })
     } else if (token.value === 'import' && called) {
-      if (specifier !== undefined) found.push({ kind: 'dynamic-import', specifier })
+      if (specifier !== undefined && !isType(tokens, k)) found.push({ kind: 'dynamic-import', specifier })
     } else if (token.value === 'import' || token.value === 'export') {
       const request = declared(tokens, k)
       if (request) found.push(request)

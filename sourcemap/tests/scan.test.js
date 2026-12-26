@@ -70,6 +70,30 @@ describe('a source\'s module requests, read with no parser', () => {
     }
   })
 
+  it('a spread require, and one after a string that spells a punctuator or a keyword', () => {
+    assert.deepEqual(scanned("const a = { ...require('a'), b: [...require('b')] }\nconst dot = '.'\nexport * from 'c'\nconst hash = '#'\nrequire('d')\nconst word = 'function'\nrequire('e')\nconst brace = '}'\n/ require('f') / 2"), ['require a', 'require b', 'export-from c', 'require d', 'require e', 'require f'])
+  })
+
+  it('past a JSX closing tag\'s `/`, and `/>` after a spread attribute, which start no regular expression', () => {
+    assert.deepEqual(scanned("const a = <View><Text>Hi</Text><Image source={require('a')} /></View>\nconst b = c ? <View {...props} /> : <Image source={require('b')} />"), ['require a', 'require b'])
+  })
+
+  it('`export A from`, which React Native\'s Babel presets compile', () => {
+    assert.deepEqual(scanned("export A from 'a'\nexport B, { c } from 'b'\nexport D, * as e from 'd'\nexport default from 'f'\nexport const from = 'g', h = 'i'"), ['export-from a', 'export-from b', 'export-from d', 'export-from f'])
+  })
+
+  it('across white space that is not ASCII', () => {
+    assert.deepEqual(scanned("import\u00A0a from 'a'; const f = async () => { await\u00A0import('b'); return\uFEFFrequire('c') }; let d = e\u2028require('f')"), ['import a', 'dynamic-import b', 'require c', 'require f'])
+  })
+
+  it('TypeScript\'s types of a module as none, but what is read off an import()', () => {
+    assert.deepEqual(scanned("let a: typeof import('a') | undefined, b = {} as import('b').B<string>\nimport('c').then(d); const e = (await import('e')).default"), ['dynamic-import c', 'dynamic-import e'])
+  })
+
+  it('a method named require or import as none, but a call a class extends or one with a block on the next line', () => {
+    assert.deepEqual(scanned("class A { require(id) { return this[id] }\n  static async import(a, b = {}) {} }\nclass B extends require('b') {}\nclass C extends require(c) {}\nrequire(d)\n{ e() }"), ['require b', 'require null', 'require null'])
+  })
+
   it('a computed specifier as null, as the parser reads one, and one cut off too', () => {
     assert.deepEqual(scanned("require(name); require('a' + b); import(`t${x}`); require(`./t`, 1); require('cut"), [
       'require null', 'require null', 'dynamic-import null', 'require ./t', 'require null',
