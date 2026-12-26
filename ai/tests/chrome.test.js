@@ -381,6 +381,27 @@ describe('chrome inherited prefs', () => {
     assert.deepEqual(portableGuide(GUIDE, undefined), {})
   })
 
+  it('carries no request to a launch on borrowed weights, though the row names one', { skip: process.platform === 'linux' ? false : 'the root is moved by a variable read on Linux only' }, async (t) => {
+    // The whole path a launch takes, where the row comes along and the ledger
+    // has an entry for its component.
+    t.after(isolateTmpdir('ai-chrome-test-ledger-'))
+    const previous = process.env.CHROME_USER_DATA_DIR
+    t.after(() => {
+      if (previous === undefined) delete process.env.CHROME_USER_DATA_DIR
+      else process.env.CHROME_USER_DATA_DIR = previous
+    })
+    const root = join(tmpdir(), 'udd')
+    const linked = join(root, 'OptGuideManifestModel', 'hash2b', '2026.1.1.1000')
+    mkdirSync(linked, { recursive: true })
+    writeFileSync(join(root, 'Local State'), JSON.stringify({ optimization_guide: GUIDE }))
+    process.env.CHROME_USER_DATA_DIR = root
+    const own = await import('../src/chrome/model.js?ledger')
+    assert.deepEqual(own.localStateFor(join(tmpdir(), 'borrowed'), 'gemma4_2b'), { internal_only_uis_enabled: true })
+    assert.deepEqual(own.localStateFor(linked, 'gemma4_2b').optimization_guide.model_execution.manifest_asset_ledger, {
+      hash2b: GUIDE.model_execution.manifest_asset_ledger.hash2b,
+    })
+  })
+
   it('writes the internals toggle and nothing about which model to run', () => {
     // localStateFor is the file the launch actually writes. Which Gemma
     // answers is not decided here: it is a command-line feature param,

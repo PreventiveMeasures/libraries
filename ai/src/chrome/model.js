@@ -87,7 +87,9 @@ export function graftPlanIn(userDataDir, modelDir) {
 // manifest_asset_ledger entry is a standing REQUEST, and the one for the linked model is what makes
 // the browser load it -- carry the others and Chrome fetches models this profile does not have.
 function optimizationGuidePrefs(modelDir, baseModel) {
-  const dir = activeUserDataDir(modelDir)
+  // Only from the root that holds the model. For a CHROME_MODEL_DIR outside every root, graftPlan
+  // links no component, and the row's name alone would still find a request for one.
+  const dir = rootOwning(USER_DATA_DIRS, modelDir)
   if (!dir) return {}
   try {
     return portableGuide(JSON.parse(readFileSync(join(dir, 'Local State'), 'utf8'))?.optimization_guide, modelDir, baseModel)
