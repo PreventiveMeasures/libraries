@@ -409,6 +409,30 @@ describe('generate, of the phases of a pod with nothing to build', () => {
   })
 })
 
+describe('generate, of a vendored framework with .bcsymbolmap files beside it and no .dSYM', () => {
+  it('writes the script that copies them, and no phase that runs it unless the pod has another, as CocoaPods does', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'pod-generate-test-'))
+    try {
+      cpSync(join(FIXTURES, 'libraries/project'), root, { recursive: true })
+      rmSync(join(root, 'Pods/Binary/Vend.framework.dSYM'), { recursive: true })
+      const input = await load(root)
+      const { attributes, subspecs } = input.pods.find((pod) => pod.name === 'Binary').root
+      for (const spec of subspecs) delete spec.attributes.vendored_frameworks
+      attributes.vendored_frameworks = 'Vend.framework'
+      const written = () => {
+        const { files } = generate(input)
+        const { buildPhases } = treeOf(files.get('Pods.xcodeproj/project.pbxproj')).root.targets.find((target) => target.name === 'Binary')
+        return [[...files.keys()].filter((path) => path.includes('/Binary-copy-dsyms')).map((path) => path.split('/').at(-1)), buildPhases.map((phase) => phase.name)]
+      }
+      assert.deepEqual(written(), [['Binary-copy-dsyms.sh'], []])
+      attributes.script_phases = { name: 'Check', script: 'true' }
+      assert.deepEqual(written(), [['Binary-copy-dsyms.sh', 'Binary-copy-dsyms-input-files.xcfilelist', 'Binary-copy-dsyms-output-files.xcfilelist'], ['[CP-User] Check', '[CP] Copy dSYMs']])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('generate, of resource bundles', () => {
   const targetsOf = (input) => treeOf(generate(input).files.get('Pods.xcodeproj/project.pbxproj')).root.targets.map((target) => target.name)
 

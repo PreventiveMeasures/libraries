@@ -200,11 +200,17 @@ function addScriptPhases(native, target, addSupport, lists) {
     native.buildPhases.push(phase)
     return phase
   }
-  // PodTargetIntegrator#add_copy_dsyms_script_phase.
-  const { dsyms, bcsymbolmaps } = target.settings.vendored
+  const { xcframeworks, vendored: { dsyms, bcsymbolmaps } } = target.settings
+  const scripts = target.consumers.flatMap((consumer) => consumer.script_phases)
+  // PodTargetIntegrator#add_copy_dsyms_script_phase. PodsProjectGenerator#integrate_targets passes over a pod
+  // that has .bcsymbolmap files and nothing else to run a script for: the script is written, and no phase runs it.
   const copied = [...dsyms, ...bcsymbolmaps]
-  if (copied.length > 0) runs('[CP] Copy dSYMs', `${target.label}-copy-dsyms`, support.dsymsScript(dsyms, bcsymbolmaps), copied, copied.map((path) => `\${DWARF_DSYM_FOLDER_PATH}/${posix.basename(path)}`))
-  const xcframeworks = target.settings.xcframeworks
+  if (copied.length > 0) {
+    const base = `${target.label}-copy-dsyms`
+    const text = support.dsymsScript(dsyms, bcsymbolmaps)
+    if (dsyms.length + xcframeworks.length + scripts.length === 0) addSupport(`${base}.sh`, text)
+    else runs('[CP] Copy dSYMs', base, text, copied, copied.map((path) => `\${DWARF_DSYM_FOLDER_PATH}/${posix.basename(path)}`))
+  }
   if (xcframeworks.length > 0) {
     const base = `${target.label}-xcframeworks`
     const fromSandbox = (one) => posix.join(target.sandboxPath, posix.relative(target.dir, one.dir))
@@ -212,7 +218,7 @@ function addScriptPhases(native, target, addSupport, lists) {
     const outputs = xcframeworks.map((one) => `${intermediate(one)}/${one.name}.framework`)
     move(runs('[CP] Copy XCFrameworks', base, support.xcframeworksScript(xcframeworks, fromSandbox), inputs, outputs), 'Sources', true)
   }
-  for (const script of target.consumers.flatMap((consumer) => consumer.script_phases)) {
+  for (const script of scripts) {
     const optional = { inputPaths: script.input_files, outputPaths: script.output_files, inputFileListPaths: script.input_file_lists, outputFileListPaths: script.output_file_lists, dependencyFile: script.dependency_file, alwaysOutOfDate: script.always_out_of_date }
     const phase = newPhase('ShellScript', { name: `[CP-User] ${script.name}`, shellPath: script.shell_path ?? '/bin/sh', shellScript: script.script })
     for (const [key, value] of Object.entries(optional)) if (value !== undefined && value !== null) phase[key] = value
