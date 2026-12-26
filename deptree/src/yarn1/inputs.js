@@ -71,6 +71,7 @@ export function inputsOf(options) {
       read.set(dir, readManifest(readText(project, `/${dir}/package.json`, `manifests[${quote(dir)}]`), `manifests[${quote(dir)}]`))
     }
     if (typeOf(project, '/.yarnrc.yml') !== undefined) throw new DeptreeError('a .yarnrc.yml, whose yarnPath yarn 1.22 runs in its stead, is not supported', '.yarnrc.yml')
+    if (typeOf(project, '/.yarnclean') !== undefined) throw new DeptreeError('a .yarnclean, by which yarn deletes files of the packages it has installed, is not supported', '.yarnclean')
     return { lockfile: text, manifests: read, settings: readSettings({ yarnrc: readText(project, '/.yarnrc'), npmrc: readText(project, '/.npmrc') }, read.get('.')), project }
   }
   if (typeof lockfile !== 'string') throw new TypeError(LOCKFILE)

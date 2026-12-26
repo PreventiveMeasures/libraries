@@ -80,7 +80,11 @@ interface Yarn1TreeShared {
   production?: boolean;
 }
 
-/** The files given as text */
+/**
+ * The files given as text
+ *
+ * A .yarnclean or a .yarnrc.yml beside them goes unseen, where one is refused with the files read from `project`.
+ */
 export interface Yarn1TreeGiven extends Yarn1TreeShared {
   /** yarn.lock */
   lockfile: string;

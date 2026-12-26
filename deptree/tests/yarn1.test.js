@@ -815,6 +815,7 @@ describe('buildYarn1Tree refuses', () => {
   it('what yarn would read beyond the files given', async () => {
     await refuses({ project: project({ 'yarn.json': '{}' }) }, /^DeptreeError: yarn\.json: a yarn\.json, which yarn reads as a manifest too, is not supported$/u)
     await refuses({ project: project({ '.yarnrc.yml': 'yarnPath: .yarn/releases/yarn.cjs\n' }) }, /^DeptreeError: \.yarnrc\.yml: a \.yarnrc\.yml, whose yarnPath yarn 1\.22 runs in its stead, is not supported$/u)
+    await refuses({ project: project({ '.yarnclean': '*.md\n' }) }, /^DeptreeError: \.yarnclean: a \.yarnclean, by which yarn deletes files of the packages it has installed, is not supported$/u)
     const root = { ...ROOT, private: true, workspaces: ['packages/*'] }
     await refuses({ project: project({ 'package.json': root, 'packages/node_modules/package.json': '{}' }) }, /^DeptreeError: "packages\/node_modules": yarn would read this node_modules as a workspace/u)
   })
