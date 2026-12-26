@@ -128,6 +128,11 @@ function reference(node, scope, pass) {
   if (pass.declaring || pass.declared.has(node)) return
   const binding = lookup(scope, node.name)
   if (binding === null) return
+  if (pass.names) {
+    pass.names.of.set(node, binding)
+    const uses = pass.names.uses.get(binding) ?? pass.names.uses.set(binding, []).get(binding)
+    uses.push(node)
+  }
   const declaration = pass.declared.get(binding)
   if (declaration.imported === undefined) {
     pass.link(pass.at(node), pass.fileOf(binding, declaration), 'reference')
@@ -215,7 +220,8 @@ function visit(node, scope, pass) {
 
 // A scope-hoisted bundle (esbuild, rollup) drops the imports and leaves one scope where every module's names
 // meet: code from one file naming a declaration from another is that file using the other.
-function referenceEdges(program, map, starts, skip) {
+function referenceEdges(program, map, starts) {
+  const skip = new Set(map.files.filter(isWebpackOwn))
   const kept = (file) => (skip.has(file) ? null : file)
   const at = ({ start }) => {
     const { statements } = shared
@@ -233,10 +239,13 @@ function referenceEdges(program, map, starts, skip) {
     if (from) add(from, `${kind}\0${JSON.stringify(specifier)}`, externalEdge(from, kind, specifier))
   }
   const shared = { scopes: new Map(), declared: new Map(), shims: new Set(), statements: [] }
-  for (const pass of [{ ...shared, declaring: true }, { ...shared, at, fileOf, link, addExternal }]) {
+  const names = isWebpack(map) ? { of: new Map(), uses: new Map(), at } : null
+  for (const pass of [{ ...shared, declaring: true }, { ...shared, at, fileOf, link, addExternal, names }]) {
     children(program, scopeFor(program, null, true, pass), pass)
   }
-  return edges
+  if (!names) return edges
+  const dependencies = webpackEdges(program, map, starts, names, link)
+  return [...dependencies, ...edges]
 }
 
 export function bundleEdges(map, code) {
@@ -245,7 +254,5 @@ export function bundleEdges(map, code) {
   if (code == null) return { edges: importEdges(map).edges }
   const { program, error } = parse(code, 'jsx')
   if (!program) throw new Error(`bundleEdges: the bundle does not parse: ${error}`)
-  const starts = lineStarts(code)
-  const references = referenceEdges(program, map, starts, new Set(map.files.filter(isWebpackOwn)))
-  return { edges: isWebpack(map) ? [...webpackEdges(program, map, starts), ...references] : references }
+  return { edges: referenceEdges(program, map, lineStarts(code)) }
 }

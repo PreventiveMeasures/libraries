@@ -98,6 +98,94 @@ describe('every shape webpack writes its table in', () => {
       [RUNTIME, '})();'],
     ]), ['main.js -> (ext, package ext) [dependency]', 'main.js -> c.js [dependency]'])
   })
+
+  it('an array whose first id is not 0, put after a hole', () => {
+    assert.deepEqual(generated([
+      [RUNTIME, 'exports.ids=[1],exports.modules=Array(31).concat(['],
+      ['webpack://p/./a.js', 'function(e,t,n){n(32)},'],
+      ['webpack://p/./b.js', 'function(e,t,n){n(0);n(1)}]);'],
+    ]), ['a.js -> b.js [dependency]'])
+  })
+
+  it('an import() of a module in the table, in each call webpack 5 and 4 compile it to', () => {
+    assert.deepEqual(generated([
+      [RUNTIME, '(()=>{var e={'],
+      ['webpack://p/./a.js', '1(e,t,o){p.then(()=>o.t(2,23));p.then(o.bind(null,3));p.then(o.t.bind(null,4,7));o.n(5)},'],
+      ['webpack://p/./b.js', '2(){},'],
+      ['webpack://p/./c.js', '3(){},'],
+      ['webpack://p/./d.js', '4(){},'],
+      ['webpack://p/./e.js', '5(){}}})();'],
+    ]), ['a.js -> b.js [dependency]', 'a.js -> c.js [dependency]', 'a.js -> d.js [dependency]'])
+  })
+
+  it('and calls of its require alone, not of a name a function inside reuses', () => {
+    assert.deepEqual(generated([
+      [RUNTIME, '(function(t){function n(e){var o={};return t[e].call(o,o,o,n)}n(0)})(['],
+      ['webpack://p/./a.js', 'function(e,t,n){n(1)},'],
+      ['webpack://p/./b.js', 'function(e,t,n){const r=n(2);e.exports=(e,t,n)=>r([e],()=>n(0))},'],
+      ['webpack://p/./c.js', 'function(){}]);'],
+    ]), ['a.js -> b.js [dependency]', 'b.js -> c.js [dependency]'])
+  })
+})
+
+describe('several modules in one scope, whose requires webpack writes itself, mapped to no file', () => {
+  const RUN = [
+    [RUNTIME, '(()=>{var e={'],
+    ['webpack://p/./one.js', '7(e){e.exports=1}};'],
+    [RUNTIME, 'function o(r){var n={exports:{}};return e[r](n,n.exports,o),n.exports}'],
+  ]
+
+  it('a require is of the files that name what it declares, not of the one that follows it', () => {
+    assert.deepEqual(generated([
+      ...RUN,
+      [null, 'var t=o(7),r=o.n(t);'],
+      ['webpack://p/./b.js', 'const s=2;'],
+      ['webpack://p/./main.js', 'log(r()(1),s);'],
+      ['webpack://p/./other.js', 'log(t);'],
+      [RUNTIME, '})();'],
+    ]), ['main.js -> b.js [reference]', 'main.js -> one.js [dependency]', 'other.js -> one.js [dependency]'])
+  })
+
+  it('or of the file declaring what a minifier put it in, or of the file it is mapped to', () => {
+    assert.deepEqual(generated([
+      ...RUN,
+      ['webpack://p/./a.js', 'const a='],
+      [null, 'o(7);'],
+      ['webpack://p/./b.js', 'log(2);'],
+      ['webpack://p/./main.js', 'o(7)'],
+      [RUNTIME, '})();'],
+    ]), ['a.js -> one.js [dependency]', 'main.js -> one.js [dependency]'])
+  })
+
+  it('or where none names it, as it runs for its effects, of the file that follows', () => {
+    assert.deepEqual(generated([...RUN, [null, 'o(7);'], ['webpack://p/./main.js', 'log(1)'], [RUNTIME, '})();']]), ['main.js -> one.js [dependency]'])
+  })
+
+  it('a CommonJS module run there is named as any other is, and names what it requires', () => {
+    assert.deepEqual(generated([
+      ...RUN,
+      [null, 'var r=o.cw(function(r,o){'],
+      ['webpack://p/./two.js', 'var e=t();r.exports=e'],
+      [null, '}),x=o.cw(function(e){'],
+      [EXT, 'e.exports=require("ext")'],
+      [null, '}),t=()=>o(7);function i(){return i.c||(i.c=o.n(r()))}r();'],
+      ['webpack://p/./b.js', 'log(2);'],
+      ['webpack://p/./main.js', 'log(i(),x());'],
+      [RUNTIME, '})();'],
+    ]), ['main.js -> (ext, package ext) [dependency]', 'main.js -> two.js [reference]', 'two.js -> one.js [dependency]'])
+  })
+
+  it('in a module of the table too, which others require as the last of them', () => {
+    assert.deepEqual(generated([
+      [RUNTIME, '(()=>{var e={'],
+      ['webpack://p/./a.js', '1(e,t,o){o(2)},'],
+      [null, '2(e,t,o){var n=o(3);'],
+      ['webpack://p/./b.js', 'log(1);log(2);log(3);'],
+      ['webpack://p/./root.js', 'log(n)'],
+      [null, '},'],
+      ['webpack://p/./c.js', '3(e,t,o){}}})();'],
+    ]), ['a.js -> root.js [dependency]', 'root.js -> c.js [dependency]'])
+  })
 })
 
 it('takes no table inside a module for webpack\'s: an array of functions there is the module\'s own', () => {

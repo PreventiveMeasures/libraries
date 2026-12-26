@@ -1,5 +1,5 @@
 import { WEBPACK, edgeList, externalEdge } from './files.js'
-import { fileAfter, fileAt, fileWithin } from './map.js'
+import { fileAfter, fileAt, fileBefore, soleFileWithin } from './map.js'
 import { forEachChild } from './parser.js'
 
 // webpack keeps each module apart, as a factory in a table keyed by its id (a path in development, a number in
@@ -17,17 +17,33 @@ export const isWebpackOwn = (file) => /^(?:webpack\/|external )/u.test(inWebpack
 
 const isFunction = (node) => node?.type === 'FunctionExpression' || node?.type === 'ArrowFunctionExpression'
 const idOf = (node) => (node?.type === 'Literal' && ['number', 'string'].includes(typeof node.value) ? String(node.value) : undefined)
+const isMember = (node, name) => node.type === 'MemberExpression' && !node.computed && node.property.name === name
 
-// An object by id (webpack 5, and 4 by path), or an array by index
-// (webpack 4), of nothing but factories.
+// An array's factories by index (webpack 4, and 5 with natural ids), from `first` on.
+function arrayTable(node, first) {
+  if (node?.type !== 'ArrayExpression' || !node.elements.some(Boolean) || !node.elements.every((e) => e === null || isFunction(e))) return []
+  return node.elements.flatMap((element, i) => (element ? [[String(first + i), element]] : []))
+}
+
+// An object by id (webpack 5, and 4 by path), or an array by index, one
+// that starts later put after a hole, `Array(31).concat([...])`, of nothing
+// but factories.
 function tableOf(node) {
   if (node.type === 'ObjectExpression' && node.properties.length > 0 && node.properties.every((p) => isFunction(p.value) && idOf(p.key) !== undefined)) {
     return node.properties.map((property) => [idOf(property.key), property.value])
   }
-  if (node.type === 'ArrayExpression' && node.elements.some(Boolean) && node.elements.every((e) => e === null || isFunction(e))) {
-    return node.elements.flatMap((element, i) => (element ? [[String(i), element]] : []))
-  }
-  return []
+  if (node.type !== 'CallExpression') return arrayTable(node, 0)
+  const hole = isMember(node.callee, 'concat') ? node.callee.object : null
+  const first = hole?.type === 'CallExpression' && hole.callee.name === 'Array' ? hole.arguments[0]?.value : undefined
+  return Number.isInteger(first) && node.arguments.length === 1 ? arrayTable(node.arguments[0], first) : []
+}
+
+// The id a call hands webpack's require: `require(id)`, or, for an import() of a module the bundle holds,
+// `require.t(id, mode)`, `require.bind(null, id)` or `require.t.bind(null, id, mode)`.
+function requested({ callee, arguments: given }) {
+  const bound = isMember(callee, 'bind')
+  const called = bound ? callee.object : callee
+  return { require: isMember(called, 't') ? called.object : called, id: idOf(given[bound ? 1 : 0]) }
 }
 
 const isLookup = (callee) => callee.type === 'MemberExpression' && (callee.computed || (callee.property.name === 'call' && callee.object.computed))
@@ -35,55 +51,98 @@ const isLookup = (callee) => callee.type === 'MemberExpression' && (callee.compu
 // A table inside a module is the module's own. `__webpack_require__`, by any name a minifier gave it, is the
 // function that passes itself to a factory it looks up: `table[id](..., itself)` or, in webpack 4,
 // `table[id].call(..., itself)`.
-function read(program) {
+//
+// `held`: the declaration a name or a call is in, or the function of a CommonJS module run in another's scope, which
+// webpack 5 writes `a = require.cw(function (module, exports) { ... })`; `wrapped`: each such function's name.
+// `dropped`: the calls, and what they call, whose value no code takes.
+function read(program, names, rootOf) {
   const ids = new Map()
   const factories = new Map()
   const calls = []
-  const requires = new Set(['__webpack_require__'])
+  const requires = new Set()
   const declared = []
-  const visit = (node, factory) => {
+  const held = new Map()
+  const wrapped = new Map()
+  const dropped = new Set()
+  const visit = (node, factory, holder) => {
     for (const [id, fn] of factory ? [] : tableOf(node)) {
-      if (ids.has(id)) continue
+      if (ids.has(id) || factories.has(fn)) continue
       ids.set(id, fn)
       factories.set(fn, id)
     }
+    if (holder && (node.type === 'Identifier' || node.type === 'CallExpression')) held.set(node, holder)
     if (node.type === 'CallExpression') {
       calls.push([node, factory])
-      if (isLookup(node.callee)) for (const argument of node.arguments) if (declared.includes(argument.name)) requires.add(argument.name)
+      if (isLookup(node.callee)) for (const argument of node.arguments) if (declared.includes(names.of.get(argument))) requires.add(names.of.get(argument))
+    } else if (node.type === 'ExpressionStatement') {
+      for (const expression of node.expression.expressions ?? [node.expression]) dropped.add(expression).add(expression.callee)
+    } else if (node.type === 'VariableDeclarator' && node.init?.type === 'CallExpression' && isMember(node.init.callee, 'cw')) {
+      const [fn] = node.init.arguments
+      const root = isFunction(fn) ? rootOf(fn) : null
+      // An external's is no file: what it requires, its users do.
+      if (root && !isWebpackOwn(root)) wrapped.set(fn, node.id)
     }
-    const name = node.type === 'FunctionDeclaration' ? node.id?.name : undefined
+    const name = node.type === 'FunctionDeclaration' ? node.id : null
     if (name) declared.push(name)
-    forEachChild(node, visit, factories.has(node) ? node : factory)
+    const inner = name ?? (node.type === 'VariableDeclarator' && node.id.type === 'Identifier' ? node.id : holder)
+    forEachChild(node, visit, factories.has(node) ? node : factory, wrapped.has(node) ? node : inner)
     if (name) declared.pop()
   }
-  visit(program, null)
-  return { ids, factories, calls, requires }
+  visit(program, null, null)
+  return { ids, factories, calls, requires, held, wrapped, dropped }
 }
 
-export function webpackEdges(program, map, starts) {
-  const { ids, factories, calls, requires } = read(program)
-  const files = new Map([...ids].map(([id, factory]) => [id, fileWithin(map, starts, factory.body.start, factory.body.end)]))
+// `names`: each name's declaration (`of`), each declaration's `uses`, and the file a name is in, null for webpack's
+// own code (`at`), as the scope-hoisted reading has them; `link`, which adds to its edges.
+export function webpackEdges(program, map, starts, names, link) {
+  // The file a factory is, or where webpack concatenated several modules, their root's, which it writes last.
+  const rootOf = ({ body: { start, end } }) => fileBefore(map, starts, start, end) ?? fileAt(map, starts, start)
+  const { ids, factories, calls, requires, held, wrapped, dropped } = read(program, names, rootOf)
+  const soles = new Map([...factories.keys()].map((factory) => {
+    const { start, end } = factory.body
+    return [factory, fileBefore(map, starts, start, end) ? soleFileWithin(map, starts, start, end) : fileAt(map, starts, start)]
+  }))
   const { edges, add } = edgeList()
-  const link = (from, to) => {
+  const depend = (from, to) => {
     const external = externalOf(to)
     if (!from || !to || to === from || isWebpackOwn(from) || (isWebpackOwn(to) && !external)) return
     add(from, external ?? to, external ? externalEdge(from, 'dependency', external) : { from, to, kind: 'dependency' })
   }
-  // A call outside the table is a concatenated module's, which webpack
-  // writes unmapped, ahead of the module's own code; an external's inlined
-  // require it maps to its stand-in.
-  const after = (call) => fileAfter(map, starts, call.end, isWebpackOwn)
-  for (const [call, factory] of calls) {
-    const id = idOf(call.arguments[0])
-    if (factory) {
-      const param = factory.params[2]?.name
-      if (param && call.callee.name === param) link(files.get(factories.get(factory)), files.get(id))
-    } else if (requires.has(call.callee.name) && files.has(id)) {
-      link(after(call), files.get(id))
-    } else {
-      const at = fileAt(map, starts, call.start)
-      if (externalOf(at)) link(after(call), at)
+  const after = (node) => fileAfter(map, starts, node.end, isWebpackOwn)
+  // Modules in one scope take from each other through declarations of webpack's own, `b = require(1)`, `c =
+  // require.n(b)`, unmapped and written where the module taken from runs, which may be ahead of a third one's code.
+  // So the users are the files whose code names what is declared, by way of any number of these; or where none does,
+  // as with a module run for its effects alone, the file that follows.
+  const usersOf = (used) => {
+    const found = new Set()
+    const nodes = new Set(used)
+    const seen = new Set()
+    for (const node of nodes) {
+      const holder = held.get(node)
+      const file = names.at(node) ?? (wrapped.has(holder) ? rootOf(holder) : holder && names.at(holder))
+      if (file) {
+        found.add(file)
+      } else if (!holder) {
+        // In an expression a minifier put it in.
+        if (!dropped.has(node)) found.add(after(node))
+      } else if (!seen.has(holder)) {
+        seen.add(holder)
+        for (const use of names.uses.get(holder) ?? []) nodes.add(use)
+      }
     }
+    return found.size > 0 ? found : used.slice(0, 1).map(after)
   }
+  for (const [call, factory] of calls) {
+    const { require, id } = requested(call)
+    const declaration = names.of.get(require)
+    const isRequire = factory ? declaration !== undefined && declaration === factory.params[2] : require.name === '__webpack_require__' || requires.has(declaration)
+    // An external's inlined require webpack maps to its stand-in.
+    const at = isRequire ? null : fileAt(map, starts, call.start)
+    const to = isRequire && ids.has(id) ? rootOf(ids.get(id)) : at
+    if (!isRequire && !externalOf(at)) continue
+    const sole = soles.get(factory)
+    for (const from of sole ? [sole] : usersOf([call])) depend(from, to)
+  }
+  for (const [fn, name] of wrapped) for (const from of usersOf(names.uses.get(name) ?? [])) link(from, rootOf(fn), 'reference')
   return edges
 }

@@ -259,6 +259,15 @@ export function soleFileWithin(map, starts, start, end) {
   return sole < 0 ? null : map.files[sole]
 }
 
+// The file of the last segment over [start, end) that names one, or null.
+export function fileBefore(map, starts, start, end) {
+  const segments = segmentsOf(map)
+  const from = indexFrom(segments, starts, start)
+  let k = indexFrom(segments, starts, end) - 1
+  while (k >= from && segments.sources[k] < 0) k--
+  return k < from ? null : map.files[segments.sources[k]]
+}
+
 export function fileAfter(map, starts, offset, skip) {
   const segments = segmentsOf(map)
   for (let k = indexFrom(segments, starts, offset); k < segments.columns.length; k++) {
