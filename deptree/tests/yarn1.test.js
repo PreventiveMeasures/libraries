@@ -276,6 +276,14 @@ describe('buildYarn1Tree', () => {
     }
   })
 
+  // yarn finds packages/w by the first two, and links the project itself by the last.
+  it('refuses a glob with a `.` or `..`', () => {
+    for (const glob of ['packages/*/.', 'packages/v/../w', '.']) {
+      const files = projectOf({ 'package.json': { private: true, workspaces: [glob] }, 'packages/w/package.json': '{}' })
+      assert.throws(() => findYarn1Workspaces({ project: files }), { name: 'DeptreeError', message: `manifests["."].workspaces: "${glob}" is a glob not read here` })
+    }
+  })
+
   it('refuses workspaces.packages that is no sequence', () => {
     const root = { name: 'root', version: '1.0.0', private: true, workspaces: { packages: 'packages/*' } }
     const files = projectOf({ 'yarn.lock': lockfile(), 'package.json': root, 'packages/w/package.json': '{}' })

@@ -235,6 +235,16 @@ describe('read from a project', () => {
     }
   })
 
+  // npm finds packages/w and packages/x by the first, which its lockfile reader takes for workspaces of no glob, and
+  // links the project itself by the last.
+  it('refused for a glob with a `.` or `..`', () => {
+    for (const glob of ['packages/*/.', 'packages/w/../x', '../x', '.']) {
+      const vfs = project({ 'package.json': json({ ...ROOT, workspaces: [glob] }), 'packages/x/package.json': json({ name: 'x', version: '1.0.0' }) })
+      assert.throws(() => findNpmWorkspaces({ project: vfs }), { name: 'DeptreeError', message: `manifests["."].workspaces: "${glob}" is a glob not read here` })
+    }
+    assert.deepEqual(findNpmWorkspaces({ project: project({ 'package.json': json({ ...ROOT, workspaces: ['./packages/*', '.x/*'] }), '.x/y/package.json': '{}' }) }), ['.', '.x/y', 'packages/w'])
+  })
+
   // npm's map-workspaces, on macOS, finds packages/W for the first glob, Packages/w for the next two, Packages/W for
   // the two after, nothing for the one after, and Packages/W for the last, as a `**` takes what is past it.
   it('refused on macOS in another case than a glob has it, but where a wildcard would take it', () => {

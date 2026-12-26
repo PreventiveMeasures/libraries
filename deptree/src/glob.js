@@ -6,11 +6,12 @@ import { DeptreeError, quote } from './error.js'
 import { reach, wildcard } from './matcher.js'
 import { typeOf } from './project.js'
 
-// Both lockfile readers refuse these, but a project's own globs are walked before its lockfile is read, or without it.
+// Both lockfile readers refuse these, or what npm and yarn find by one with a `.` or `..`, but a project's own globs
+// are walked before its lockfile is read, or without it.
 function checkGlobs(globs) {
   for (const glob of globs) {
     const segments = glob.split('/')
-    if (segments.length > 30 || segments.some((segment) => segment === '' || /[[\]{}()!+#\\]/u.test(segment))) {
+    if (segments.length > 30 || segments.some((segment) => /^\.{0,2}$|[[\]{}()!+#\\]/u.test(segment))) {
       throw new DeptreeError(`${quote(glob)} is a glob not read here`, 'manifests["."].workspaces')
     }
   }
