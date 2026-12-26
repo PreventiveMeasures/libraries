@@ -102,6 +102,11 @@ describe('sameCode', () => {
 
   it('compares strings and comments as written, but for quotes and a comment\'s indentation', () => {
     assert.equal(sameCode('/**\n     * a  b\n     */\nf()//x(y)', '/**\n * a  b\n */\nf(); //x(y)\n'), true)
+    // A line of blanks alone within one, its breaks CRLF or LF.
+    for (const [text, extension] of [['f()', 'js'], ['a{}', 'css'], ['[]', 'json']]) {
+      assert.equal(sameCode(`/*\r\n  a\r\n  \r\n  b\r\n*/\r\n${text}`, `/*\n  a\n\n  b\n*/\n${text}\n`, extension, csstree), true, extension)
+      assert.equal(sameCode(`/*\r\n  a\r\n  \r\n  b\r\n*/\r\n${text}`, `/*\n  a\n  b\n*/\n${text}\n`, extension, csstree), false, 'a line dropped')
+    }
     for (const [text, formatted, what] of [['a()/* a b */', 'a(); /* ab */\n', 'a space in a comment'], ['a()/* A  B */', 'a(); /* A B */\n', 'spaces within one of its lines'],
       ['a()// x(y)', 'a(); // xy\n', 'parentheses in one'], ["a()// 'x'", 'a(); // "x"\n', 'quotes in one']]) assert.equal(sameCode(text, formatted), false, what)
     assert.equal(sameCss('a{/* columns: A  B */x:y}', 'a {\n  /* columns: A B */\n  x: y;\n}\n'), false)

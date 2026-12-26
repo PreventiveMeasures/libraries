@@ -1,7 +1,7 @@
 import { unpadded } from './form.js'
 
-// A comment but for its lines' indentation, which formatting changes.
-export const indentless = (text) => text.replaceAll(/(?<![ \t])[ \t]*\r?\n[ \t]*/gu, '\n')
+// A comment but for its lines' indentation and the blanks ending each but the last, which formatting changes.
+export const indentless = (text) => text.replaceAll('\r\n', '\n').replaceAll(/(?<![\t ])[\t ]+(?=\n)|(?<=\n)[\t ]+/gu, '')
 
 const FOLDED = new Set(['Declaration.property', 'Atrule.name', 'Dimension.unit', 'PseudoClassSelector.name', 'PseudoElementSelector.name'])
 const NUMBERS = new Set(['Number', 'Dimension', 'Percentage'])
