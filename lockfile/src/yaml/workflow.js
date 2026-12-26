@@ -8,8 +8,8 @@ const MAX_EXPANDED_DEPTH = 128
 // stack, which half as much again could.
 const MAX_JOINED = 4 * MAX_LINE
 
-function checkJoined(text, line) {
-  if (text.length > MAX_JOINED) throw new YamlError(`a value of more than ${MAX_JOINED} characters over its lines`, line.number)
+function checkJoined(length, line) {
+  if (length > MAX_JOINED) throw new YamlError(`a value of more than ${MAX_JOINED} characters over its lines`, line.number)
 }
 
 const isMarker = (line) => line.indent === 0 && /^(?:---|\.\.\.)(?: |$)/u.test(line.text)
@@ -123,7 +123,7 @@ export function readPlainLines(doc, first, indent) {
     if (line.indent <= indent || line.text.startsWith('#') || isMarker(line)) break
     noTab(line)
     text += `${breaks > 0 ? '\n'.repeat(breaks) : ' '}${trimSpaces(line.text)}`
-    checkJoined(text, line)
+    checkJoined(text.length, line)
     breaks = 0
     if (/ #/u.test(line.text)) { doc.advance(); break }
   }
@@ -160,7 +160,7 @@ function flowScan(text, open, last) {
 // A plain scalar going on past a comment or no deeper than `indent`, and a key over lines, are refused, as js-yaml
 // refuses them. A tab is read in a blank or comment line, as peek reads it, but not one folded in.
 export function readFlowLines(doc, first, owner, indent) {
-  let breaks = 0, ended = false, last = null, plain = false, scan = flowScan(first, 0, null), tabbed = null, text = ''
+  let breaks = 0, ended = false, last = null, plain = false, scan = flowScan(first, 0, null), start = 0, tabbed = null, text = ''
   for (let line = owner; ;) {
     if (scan.open === -1) throw new YamlError('a quoted scalar in a flow collection does not close on its line', line.number)
     const kept = trimSpaces(scan.kept)
@@ -171,8 +171,9 @@ export function readFlowLines(doc, first, owner, indent) {
       if (goesOn && tabbed !== null) noTab(tabbed)
       if (goesOn && line.indent <= indent) throw new YamlError('bad indentation of a plain scalar in a flow collection', line.number)
       if (text !== '') text += goesOn && breaks > 1 ? '\n'.repeat(breaks - 1) : ' '
+      if (!goesOn) start = text.length
       text += kept
-      checkJoined(text, line)
+      checkJoined(text.length - start, line)
       breaks = 0
       last = scan.last
       plain = last === 'plain'
