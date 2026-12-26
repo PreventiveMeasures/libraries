@@ -636,6 +636,16 @@ describe('archiveOf', () => {
     await assert.rejects(unzipped(outside), /^DeptreeError: pod: its archive cannot be read: symlink "l" leads outside the archive through the symlinks it passes$/u)
   })
 
+  it('extracts links that lead round to themselves, or through more of them than the system follows, as any other', async () => {
+    const chain = Object.fromEntries(Array.from({ length: 45 }, (_, i) => [`c${i}`, `c${i + 1}`]))
+    for (const links of [{ self: 'self' }, { 'd/a': 'b', 'd/b': '../d/a' }, chain]) {
+      const out = { dirs: [], files: { f: '644' }, links }
+      const entries = [...Object.entries(links).map(([name, linkname]) => ({ name, type: 'symlink', linkname })), { name: 'f', data: Buffer.from('f') }]
+      assert.deepEqual(await extract(entries, { ...tgz, flatten: false }), out)
+      assert.deepEqual(await unzipped(await zip(entries)), out)
+    }
+  })
+
   it('extracts a zip as unzip does, a Unix maker\'s modes as they are but for the special bits, flattened only where asked', async () => {
     const made = await zip([
       { name: 'Pod-1.0/', type: 'directory', mode: 0o700 },

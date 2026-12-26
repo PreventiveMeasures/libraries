@@ -2,7 +2,7 @@
 // under a 0o022 umask, then flattened where that is asked and it holds one directory
 
 import { decompress } from '@preventive/archive/compression.js'
-import { unpack } from '@preventive/archive/tar.js'
+import { ArchiveError, unpack } from '@preventive/archive/tar.js'
 import { unzip } from '@preventive/archive/zip.js'
 import { DeptreeError, quote, readable } from '../error.js'
 import { parentsOf } from '../mount.js'
@@ -72,8 +72,21 @@ function entriesOf(entries, where) {
   return { dirs, files, links }
 }
 
-// With `symlinkChains`, as a macOS framework's links lead through its Versions/Current
-const untarred = (bytes, where) => readable('its archive', where, async () => entriesOf(unpack(await tarOf(bytes, where), { trailingGlobal: true, symlinkChains: true }), where))
+// `read` with the reader's `symlinkChains` where it is refused without: a macOS framework's links lead through
+// its Versions/Current. With it, links that only lead round to themselves, which extract as any do, are refused.
+async function chained(read) {
+  try {
+    return await read(false)
+  } catch (error) {
+    if (!(error instanceof ArchiveError) || error.limited) throw error
+    return await read(true)
+  }
+}
+
+const untarred = (bytes, where) => readable('its archive', where, async () => {
+  const tar = await tarOf(bytes, where)
+  return entriesOf(await chained((symlinkChains) => unpack(tar, { trailingGlobal: true, symlinkChains })), where)
+})
 
 // What unzip 6.0 stops to ask about, which fails `pod install` with nothing on stdin
 const PKZIP_VERSION = 45
@@ -130,7 +143,7 @@ function checkName({ storedName, type }, at) {
 // Each entry as unzip writes it out, in the central directory's order: a volume label skipped, a directory
 // entry's mode counted only where unzip makes the directory for it
 async function unzipped(bytes, where) {
-  const entries = await readable('its archive', where, () => unzip(bytes, { limit: MAX_BYTES, symlinkChains: true }))
+  const entries = await readable('its archive', where, () => chained((symlinkChains) => unzip(bytes, { limit: MAX_BYTES, symlinkChains })))
   if (entries.length === 0) throw new DeptreeError('an empty archive, which unzip warns of, and CocoaPods fails on the warning', where)
   const dirs = new Set()
   const files = new Map()
