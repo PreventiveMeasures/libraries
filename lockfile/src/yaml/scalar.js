@@ -4,7 +4,8 @@ import { YamlError, excerpt } from './error.js'
 // A plain scalar opens with anything but an indicator (`-`, `?` and `:` before a non-space), has no `: ` or ` #`, and
 // ends before trailing spaces, or in a flow collection at `,[]{}`. Only a space is whitespace, tabs refused earlier and
 // a Unicode space ordinary to YAML; a `#` is reached only after a non-space, so past the first character it is content.
-const plain = (end) => new RegExp(`(?:[^ ?:,[\\]{}#&*!|>'"%@\`-]|[-?:](?=[^${end}]))(?:[^:${end}]|:(?=[^${end}])| +(?=[^#:${end}]|:[^${end}]))*`, 'uy')
+// A line break is in it only where workflow.js folds an empty line, and is as a space to an indicator before it.
+const plain = (end) => new RegExp(`(?:[^ ?:,[\\]{}#&*!|>'"%@\`-]|[-?:](?=[^\n${end}]))(?:[^:${end}]|:(?=[^\n${end}])| +(?=[^#:${end}]|:[^\n${end}]))*`, 'uy')
 const PLAIN = { block: plain(' '), flow: plain(' ,[\\]{}') }
 const SINGLE = /'((?:[^']|'')*)'/uy
 const DOUBLE = /"((?:[^"\\]|\\.)*)"/uy

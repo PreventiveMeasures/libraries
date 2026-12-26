@@ -209,6 +209,10 @@ describe('workflow: what it still refuses', () => {
     // What YAML refuses in a plain scalar, on any of its lines.
     ['run: echo "a: b"', /unexpected ": b\\"" after the value/u, 0],
     ['a: b\n  c: d', /unexpected ": d" after the value/u, 0],
+    // With an empty line after the ":", or a "-", as well.
+    ['name: CI\n  on:\n\n    push', /^unexpected ":\\npush" after the value at line 1$/u, 0],
+    ['a: b :\n\n  c', /unexpected " :\\nc" after the value/u, 0],
+    ['a: -\n\n  b', /expected a scalar, found "-\\nb"/u, 0],
     ['a: b # c\n  d', /bad indentation at line 2/u, 1],
     // Block scalars still past `|` and `>`, and a comment with no space.
     ['a: |#c\n  x', /unsupported block scalar "\|#c"/u, 0],
