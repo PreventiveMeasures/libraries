@@ -48,7 +48,10 @@ function withoutLastCommas(text) {
   return text.slice(0, to) + parts.toReversed().join('')
 }
 
+// A script's `1e0` is its `1`.
+const scriptNumber = (text) => numberSpelling(text).replace(/^(\d[\d_]*)e0$/u, '$1')
+
 // A script's text but for what the formatter may respell, its syntax tree compared after: blanks, parentheses,
 // semicolons, quotes, numbers, a comma before a closing bracket past comments, and an escape a quote may lose (`"a\\\"b"` as `'a\\"b'`).
-export const scriptForm = (text) => withoutLastCommas(text.replaceAll(NUMBER, numberSpelling))
+export const scriptForm = (text) => withoutLastCommas(text.replaceAll(NUMBER, scriptNumber))
   .replaceAll(/(?<!\\)\\+(?=["'])/gu, (run) => run.slice(run.length % 2)).replaceAll(/[\s();]/gu, '').replaceAll("'", '"')

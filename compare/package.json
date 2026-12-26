@@ -52,6 +52,7 @@
     "pretty.js",
     "view.d.ts",
     "view.js",
+    "src/alike.js",
     "src/blank-lines.js",
     "src/blocks.js",
     "src/braces.js",

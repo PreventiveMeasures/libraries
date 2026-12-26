@@ -35,6 +35,10 @@ describe('sameCode', () => {
     assert.equal(sameCode('type P=A|B|C;let x:(A|B)[];f<A|B>();g(x as {a:1}|null)', 'type P =\n  | A\n  | B\n  | C;\nlet x: (\n  | A\n  | B\n)[];\nf<\n  | A\n  | B\n>();\ng(\n  x as\n    | { a: 1 }\n    | null\n);\n', 'ts'), true,
       'a union broken over lines, each part led by `|`')
     assert.equal(sameCode('type I=A&B;type M={[K in A|B]:1}', 'type I =\n  & A\n  & B;\ntype M = {\n  [K in\n    | A\n    | B]: 1;\n};\n', 'ts'), true, 'an intersection led by `&`, a mapped type\'s keys by `|`')
+    assert.equal(sameCode("type A=|'x';type B=&C[];type D=|(|E|F)", "type A = 'x';\ntype B = C[];\ntype D = E | F;\n", 'ts'), true, 'or of one part, which it is')
+    assert.equal(sameCode('x=[1e0,0E-0,1_0e0,1.5e0]', 'x = [1, 0, 1_0e0, 1.5];\n'), true, 'a zero exponent, which only JSON reads')
+    for (const extension of ['js', 'jsx', 'ts']) assert.equal(sameCode('if(a)return\nmodule.exports=1', 'if (a) return;\nmodule.exports = 1;\n', extension), true, 'a `return` at the top level, as CommonJS may have')
+    assert.equal(sameCode('#!/usr/bin/env node \t\nf()', '#!/usr/bin/env node\nf();\n'), true, 'blanks ending a hashbang')
     assert.equal(sameCode('a()// x  \nb()/* y */', 'a(); // x\nb(); /* y */\n'), true, 'blanks ending a comment')
     assert.equal(sameCode('a()//\n  //  \r\n// x\nb()//', 'a();\n// x\nb();\n'), true, 'an empty `//` dropped')
     assert.equal(sameCode('a()//\nb()', 'a(); //\nb();\n'), true, 'or kept')
@@ -72,6 +76,9 @@ describe('sameCode', () => {
     assert.equal(sameCode('a=1.5', 'a = 1.25;\n'), false, 'a number')
     assert.equal(sameCode('a()/* keep me */', 'a();\n'), false, 'a comment')
     assert.equal(sameCode('a()/**/', 'a();\n'), false, 'an empty block comment')
+    assert.equal(sameCode('#!/bin/a b\nf()', '#!/bin/a  b\nf();\n'), false, 'a hashbang')
+    assert.equal(sameCode('#!/bin/a\nf()', 'f();\n'), false, 'one dropped')
+    assert.equal(sameCode('return', 'return;\n', 'mjs'), false, 'a `return` no module may have')
     assert.equal(sameCode('a()//', 'a(); //x\n'), false, 'an empty `//` filled')
     // What reads alike once parentheses and semicolons are set aside, but means otherwise.
     assert.equal(sameCode('x = (a + b) * c\n', 'x = a + b * c\n'), false, 'parentheses that group')
@@ -84,6 +91,7 @@ describe('sameCode', () => {
     assert.equal(sameCode('x=[a,,]', 'x = [a];\n'), false, 'a hole dropped beside a trailing comma')
     assert.equal(sameCode('type P=A|B', 'type P = A & B;\n', 'ts'), false, 'a union made an intersection')
     assert.equal(sameCode('type P=|A|B', 'type P = | A & B;\n', 'ts'), false, 'and after a leading `|`')
+    assert.equal(sameCode('type P=|(A|B)[]', 'type P = A | B[];\n', 'ts'), false, 'a part\'s parentheses dropped')
     assert.equal(sameCode('let x={a:1,b:2}', 'let x = { a: 1; b: 2 };\n', 'ts'), false, 'an object\'s `,` made `;`, which no longer parses')
     assert.equal(sameCode('f(a,b)', 'f(a; b);\n', 'ts'), false, 'and an argument list\'s')
     assert.equal(sameCode('f(', 'f(\n'), false, 'text that does not parse')
@@ -243,6 +251,10 @@ describe('format', () => {
     assert.deepEqual(await format('[- 1]', 'json'), { error: 'pretty-mismatch' }, 'a number JSON does not have, which oxfmt writes as one it does')
   })
 
+  it('takes a file as Node runs it: a hashbang line ending in blanks, a CommonJS `return` at the top level', async () => {
+    assert.deepEqual(await format('#!/usr/bin/env node \nif(process.env.CI)return\nmodule.exports=1e0', 'js'), { code: '#!/usr/bin/env node\nif (process.env.CI) return;\nmodule.exports = 1;\n' })
+  })
+
   it('answers rather than throws where its own check gives out', async () => {
     assert.ok('code' in await format(`x = ${Array.from({ length: 10_000 }, () => 'a').join(' || ')}`, 'js'))
   })
@@ -264,6 +276,7 @@ describe('format', () => {
     assert.match(code, /^import \{ directive, Directive, PartType \} from '\.\/directive\.js';\nexport type Part =\n {2}\| Part0WithALongName\n/u)
     assert.match((await format(`export function isPart(x: unknown): x is ${union} { return true }`, 'ts')).code, /x is\n {2}\| Part0WithALongName\n/u, 'and after a type predicate\'s `is`')
     assert.match((await format(`export type M = { [P in ${union}]: 1 };`, 'ts')).code, /P in\n\s+\| Part0WithALongName\n/u, 'and a mapped type\'s `in`')
+    assert.deepEqual(await format("type A =\n  | 'x'", 'ts'), { code: "type A = 'x';\n" }, 'and drops where it leads one type')
   })
 
   it('writes a template without substitutions as its string, its escapes as written', async () => {

@@ -6,8 +6,8 @@ export const empty = ({ type, value }) => type === 'Line' && value.trim() === ''
 export const unempty = (text) => text.replaceAll(/(?<!\/)\/\/[^\S\n\r\u2028\u2029]*(?![^\n\r\u2028\u2029])/gu, '')
 
 // A comment as written, but for its indentation and the blanks ending it, which formatting trims; an empty `//`,
-// which format() drops, none.
-export const comments = ({ comments: list }) => list.filter((comment) => !empty(comment)).map(({ type, value }) => `${type} ${indentless(value).replace(/(?<![\t ])[\t ]+$/u, '')}`)
+// which format() drops, none. A hashbang is one too.
+export const comments = ({ comments: list, program: { hashbang } }) => (hashbang ? [hashbang, ...list] : list).filter((comment) => !empty(comment)).map(({ type, value }) => `${type} ${indentless(value).replace(/(?<![\t ])[\t ]+$/u, '')}`)
 
 export function blanksFrom(text, at) {
   let from = at

@@ -1,4 +1,5 @@
 import { getOxc } from '#oxc'
+import { BOOLEANS, aloneType, booleanRaw, heldIn, literal, templateString } from './alike.js'
 import { bracesAside, brokenBare, conciseArrow, unbrace, unbraced } from './braces.js'
 import { blanksFrom, comments, empty, emptyComments, unempty } from './comments.js'
 import { indentless, sameCss } from './css.js'
@@ -29,11 +30,15 @@ const jsonForm = (text) => text.split(LITERAL).map((part, i) => (i % 2 ? (part.s
 
 const sameList = (a, b) => a.length === b.length && a.every((item, i) => item === b[i])
 
+// A file whose extension leaves it open is a module or a script as it says, or else CommonJS, whose top level may return.
 export function parsed(text, extension) {
   const lang = extension === 'tsx' ? 'tsx' : /^[cm]?ts$/u.test(extension) ? 'ts' : 'jsx'
-  const sourceType = extension.startsWith('m') ? 'module' : extension.startsWith('c') ? 'commonjs' : 'unambiguous'
-  const result = getOxc().parseSync(`file.${extension}`, text, { lang, sourceType, preserveParens: false })
-  return result.errors.length > 0 ? null : result
+  const sourceTypes = extension.startsWith('m') ? ['module'] : extension.startsWith('c') ? ['commonjs'] : ['unambiguous', 'commonjs']
+  for (const sourceType of sourceTypes) {
+    const result = getOxc().parseSync(`file.${extension}`, text, { lang, sourceType, preserveParens: false })
+    if (result.errors.length === 0) return result
+  }
+  return null
 }
 
 // `a && (b && c)` and `(a && b) && c` read alike, as do `||` and `??` chains.
@@ -46,35 +51,12 @@ function chain(node, operator) {
   }
   return operands
 }
-// `!0` and `!1`, as a minifier writes `true` and `false`: the literal each reads as, which nothing binds
-// otherwise, so that either reads alike wherever it is; in a script without types alone, as TypeScript
-// types `!0` as `boolean` and `true` as `true`, and refuses `!0 as const`.
+// A script with types, where a literal is typed as it is written.
 const typed = (extension) => /^[cm]?tsx?$/u.test(extension)
-const BOOLEANS = new Map([['0', true], ['1', false]])
-const BOOLEAN_LITERALS = new Map([...BOOLEANS].map(([raw, value]) => [raw, { type: 'Literal', value }]))
-const booleanRaw = (node) => (node?.type === 'UnaryExpression' && node.operator === '!' && node.argument?.type === 'Literal'
-  && typeof node.argument.value === 'number' && BOOLEANS.has(node.argument.raw) ? node.argument.raw : null)
-// As a minifier may write a string (`\`div\``). A double-quoted string needs no escape of a backtick, a `$` or a
-// `'`; one over more lines stays a template, as a string would escape its line breaks.
-const plainTemplate = (node) => node?.type === 'TemplateLiteral' && node.expressions.length === 0 && typeof node.quasis[0]?.value.cooked === 'string'
-  && !/[\n\r\u{2028}\u{2029}]/u.test(node.quasis[0].value.raw)
-function templateString(node) {
-  if (!plainTemplate(node)) return null
-  const { raw } = node.quasis[0].value
-  return `"${raw.replaceAll(/\\([^])|"/gu, (match, escaped) => (escaped === undefined ? '\\"' : '`$\''.includes(escaped) ? escaped : match))}"`
-}
-// What a tagged template's text, which its tag reads as written, or a statement, which as a string may be a
-// directive (`"use strict"`), is held as: no template there is read as a string.
-const heldIn = (node) => (node.type === 'TaggedTemplateExpression' ? node.quasi : node.type === 'ExpressionStatement' ? node.expression : null)
-function literal(node, reads, held) {
-  const raw = reads.booleans ? booleanRaw(node) : null
-  if (raw !== null) return BOOLEAN_LITERALS.get(raw)
-  return reads.templates && !held && plainTemplate(node) ? { type: 'Literal', value: node.quasis[0].value.cooked } : node
-}
 // A property keyed `__proto__`, which written out in full in an object sets its prototype, and as a shorthand
 // doesn't: whether a property is a shorthand is compared of it alone (longhand).
 const protoKey = (node) => !node.computed && (node.key?.name === '__proto__' || node.key?.value === '__proto__')
-const fields = (node) => Object.keys(node).filter((key) => !POSITION.has(key) && !(node.type === 'Literal' && (key === 'raw' || key === 'regex' || (key === 'value' && node.regex)))
+const fields = (node) => Object.keys(node).filter((key) => !POSITION.has(key) && !(node.type === 'Hashbang' && key === 'value') && !(node.type === 'Literal' && (key === 'raw' || key === 'regex' || (key === 'value' && node.regex)))
   && !(node.type === 'Property' && key === 'shorthand' && !protoKey(node)))
 
 // `{ x: x }` as `{ x }`, and `{ x: x = 1 }` in a pattern as `{ x = 1 }`: an edit, null for any other,
@@ -99,6 +81,7 @@ function sameTree(a, b, reads) {
   const work = [[a, b, false]]
   while (work.length > 0) {
     let [x, y, held] = work.pop()
+    ;[x, y] = [aloneType(x), aloneType(y)]
     if (x?.type && x.type === y?.type) [x, y] = [unbraced(x), unbraced(y)]
     if ((reads.booleans || reads.templates) && x?.type !== y?.type) {
       x = literal(x, reads, held)
