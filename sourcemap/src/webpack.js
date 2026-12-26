@@ -70,6 +70,7 @@ function read(program, names, rootOf) {
   const ids = new Map()
   const factories = new Map()
   const calls = []
+  const declarators = []
   const requires = new Set()
   const declared = []
   const held = new Map()
@@ -97,6 +98,7 @@ function read(program, names, rootOf) {
       // An external's is no file: what it requires, its users do.
       if (root && !isWebpackOwn(root)) wrapped.set(fn, { name: node.id, root })
     }
+    if (node.type === 'VariableDeclarator') declarators.push([node, factory])
     const name = node.type === 'FunctionDeclaration' ? node.id : null
     if (name) declared.push(name)
     const inner = name ?? (node.type === 'VariableDeclarator' && node.id.type === 'Identifier' ? node.id : holder)
@@ -105,7 +107,7 @@ function read(program, names, rootOf) {
     if (name) declared.pop()
   }
   visit(program, null, null)
-  return { ids, factories, calls, requires, held, wrapped, dropped }
+  return { ids, factories, calls, declarators, requires, held, wrapped, dropped }
 }
 
 const addTo = (lists, key, item) => (lists.get(key) ?? lists.set(key, []).get(key)).push(item)
@@ -138,7 +140,7 @@ export function webpackEdges(program, map, starts, names, link) {
   // The file a function written from `entry` on is, or where webpack concatenated several modules in it, their
   // root's, which it writes last. One the map says nothing of, as one that only re-exports, is none's.
   const rootOf = ({ body: { end } }, entry) => fileBefore(map, starts, entry, end)
-  const { ids, factories, calls, requires, held, wrapped, dropped } = read(program, names, rootOf)
+  const { ids, factories, calls, declarators, requires, held, wrapped, dropped } = read(program, names, rootOf)
   const roots = new Map([...factories].map(([factory, entry]) => [factory, rootOf(factory, entry)]))
   const soles = new Map([...roots].map(([factory, root]) => {
     const { start, end } = factory.body
@@ -173,12 +175,17 @@ export function webpackEdges(program, map, starts, names, link) {
     const sole = soles.get(factory)
     requests.push({ call, to, ...(sole ? { file: sole } : placeOf(call)) })
   }
+  // No call loads an external webpack takes from a global, `c = React`: what its stand-in declares is all there is.
+  for (const [{ id }, factory] of declarators) {
+    const to = fileOfName(map, starts, id.start, names.within)
+    if (externalOf(to) && (!factory || (roots.get(factory) && !soles.get(factory)))) requests.push({ to, holder: id })
+  }
   // Modules in one scope take from each other through declarations of webpack's own, `b = require(1)`, `c =
   // require.n(b)`, unmapped and written where the module taken from runs, which may be ahead of a third one's code.
   // So the users are the files whose code names what is declared, by way of any number of these; or where none does,
   // as with a module run for its effects alone, the file that follows.
   const users = usersOf([...requests.map(({ holder }) => holder), ...wrapped.values().map(({ name }) => name)], names.uses, placeOf)
-  for (const { call, to, file, holder } of requests) for (const from of file ? [file] : users.get(holder) ?? [after(call)]) depend(from, to)
+  for (const { call, to, file, holder } of requests) for (const from of file ? [file] : users.get(holder) ?? (call ? [after(call)] : [])) depend(from, to)
   for (const { name, root } of wrapped.values()) for (const from of users.get(name) ?? names.uses.get(name)?.slice(0, 1).map(after) ?? []) link(from, root, 'reference')
   return edges
 }

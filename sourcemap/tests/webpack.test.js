@@ -208,6 +208,22 @@ describe('several modules in one scope, whose requires webpack writes itself, ma
     ]), ['main.js -> (ext, package ext) [dependency]', 'main.js -> two.js [reference]', 'two.js -> one.js [dependency]'])
   })
 
+  it('an external taken from a global, which no call loads, is of the files that name it', () => {
+    const lines = [
+      [RUNTIME, '(()=>{var e={};'],
+      ['webpack://p/external "React"', 'const r=React;'],
+      [null, 'var n=e.n(r);'],
+      ['webpack://p/external "Side"', 'const s=Side;'],
+      ['webpack://p/./a.js', 'const a=()=>n().x;'],
+      ['webpack://p/./b.js', 'const b=2;'],
+      ['webpack://p/./main.js', 'log(a,b,r.y);'],
+      [RUNTIME, '})();'],
+    ]
+    for (const edges of [generated(lines), shown(bundleEdges(...minified(lines)).edges)]) {
+      assert.deepEqual(edges, ['a.js -> (React, package React) [dependency]', 'main.js -> (React, package React) [dependency]', 'main.js -> a.js [reference]', 'main.js -> b.js [reference]'])
+    }
+  })
+
   it('an external under the name esbuild escapes it to, minifying webpack\'s bundle, is still no file', () => {
     for (const external of ['webpack://p/external%20commonjs%20%22ext%22', 'webpack://@fx/webpack/external%20commonjs%20%22ext%22']) {
       assert.deepEqual(generated([
