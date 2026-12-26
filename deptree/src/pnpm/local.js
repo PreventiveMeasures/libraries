@@ -111,14 +111,16 @@ const partition = (items, test) => [items.filter(test), items.filter((item) => !
 const outdated = (why, where) => new DeptreeError(`the lockfile is not up to date with its package.json, which a frozen install of pnpm 12 refuses: ${why}`, where)
 
 // Whether `spec`, the dependency `name`, may be held to the version it is locked to; one of a local path, held to
-// where it is linked, may not. pnpm 12 refuses the lockfile it writes for a path alone, as an override gives it.
-function isHeld(kind, name, spec, where) {
+// where it is linked, may not. pnpm 12 before 12.22.0 refuses the lockfile it writes for a path alone, as an
+// override gives it.
+function isHeld(kind, name, spec, where, takesPaths = false) {
   if (spec.startsWith('file:') || spec.startsWith('link:')) return false
   if (spec.startsWith('workspace:')) throw new DeptreeError(`a workspace: dependency, ${quote(name)}, of a directory pnpm 12 holds to the lockfile is not supported`, where)
   // pnpm 12 holds one at a full commit or a tarball URL to the source the lockfile locks it to.
   if (isRemoteSpec(spec)) throw new DeptreeError(`a git or URL dependency, ${quote(name)}, of a directory pnpm 12 holds to the lockfile is not supported`, where)
-  if (localOf(spec, where) !== undefined) throw outdated(`${kind}.${name} is not resolved as it asks`, where)
-  return true
+  if (localOf(spec, where) === undefined) return true
+  if (!takesPaths) throw outdated(`${kind}.${name} is not resolved as it asks`, where)
+  return false
 }
 
 const optionalPeers = (meta) => Object.entries(meta ?? {}).filter(([, item]) => item?.optional === true).map(([name]) => name).sort()
@@ -156,13 +158,13 @@ function checkFresh(read, pkg, { packages, autoInstallPeers }, where) {
 
 // From 12.12.0, where pnpm leaves a dependency that is a peer it installs to the peer, which is then recorded. The walk
 // of directories.js holds the rest.
-function checkSpecs(read, pkg, autoInstallPeers, where) {
+function checkSpecs(read, pkg, { autoInstallPeers, takesPaths }, where) {
   const isInstalled = (name) => read.peerDependenciesMeta?.[name]?.optional !== true && !Object.hasOwn(read.optionalDependencies ?? {}, name)
   const unrecorded = Object.keys(read.dependencies ?? {}).find((name) => autoInstallPeers && Object.hasOwn(read.peerDependencies ?? {}, name) && isInstalled(name) && !Object.hasOwn(pkg.peerDependencies, name))
   if (unrecorded !== undefined) throw outdated(`its peer ${quote(unrecorded)} is not in the lockfile`, where)
   for (const kind of ['dependencies', 'optionalDependencies']) {
     for (const [name, spec] of Object.entries(read[kind] ?? {})) {
-      if (own(pkg.dependencies, name) !== undefined || own(pkg.optionalDependencies, name) !== undefined) isHeld(kind, name, spec, where)
+      if (own(pkg.dependencies, name) !== undefined || own(pkg.optionalDependencies, name) !== undefined) isHeld(kind, name, spec, where, takesPaths)
     }
   }
 }
@@ -174,6 +176,7 @@ export function createFreshnessCheck(lockfile, { pnpm, major }, extensions, auto
   if (major < 12) return undefined
   const unextended = compareVersions(pnpm, '12.17.0') < 0
   const walked = compareVersions(pnpm, '12.12.0') >= 0
+  const takesPaths = compareVersions(pnpm, '12.22.0') >= 0
   const direct = new Set()
   for (const importer of Object.values(lockfile.importers)) {
     for (const [name, target] of Object.entries({ ...importer.dependencies, ...importer.devDependencies, ...importer.optionalDependencies })) {
@@ -186,7 +189,7 @@ export function createFreshnessCheck(lockfile, { pnpm, major }, extensions, auto
     if (!direct.has(node.key)) return
     const where = quote(node.key)
     if (unextended && extensionsOf(extensions, read, where).length > 0) throw new DeptreeError('a package extension names it, and pnpm 12 before 12.17.0 holds a directory to its package.json without one, which is not supported', where)
-    if (walked) checkSpecs(read, lockfile.packages[node.key], autoInstallPeers, where)
+    if (walked) checkSpecs(read, lockfile.packages[node.key], { autoInstallPeers, takesPaths }, where)
     else checkFresh(read, lockfile.packages[node.key], { packages: lockfile.packages, autoInstallPeers }, where)
   }
 }

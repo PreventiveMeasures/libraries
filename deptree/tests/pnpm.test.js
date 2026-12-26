@@ -1797,16 +1797,18 @@ describe('buildPnpmTree into a given Vfs', () => {
         }
       })
 
-      // From 11.28.7 to 11.28.12 pnpm refuses even the lockfile it writes for this;
-      // else, the link has to be where the path leads.
-      it('refuses a link to a path alone an override gives, as pnpm does from 11.28.7 to 11.28.12', async () => {
+      // From 11.28.7 to 11.28.12, and in 12 before 12.22.0, pnpm refuses even the lockfile
+      // it writes for this; else, the link has to be where the path leads.
+      it('refuses a link to a path alone an override gives, as pnpm does from 11.28.7 to 11.28.12 and in 12 before 12.22.0', async () => {
         const linked = async (pnpm, spec) => {
           const written = await locked('    dependencies:\n      p: link:vendor/p\n', { overrides: `  p: ${spec}\n`, withP: false })
           return built(pnpm, { dependencies: { p: '1.0.0' } }, { lockfile: written, overrides: { p: spec }, more: { 'vendor/p/package.json': '{"name":"p","version":"3.0.0"}', 'vendor/q/package.json': '{"name":"p"}' } })
         }
         const linkOf = (result) => result.vfs.readlink('/node_modules/.pnpm/foo@file+vendor+foo/node_modules/p')
-        for (const pnpm of [...STRICT, '11.28.13', '11.29.1']) assert.equal(linkOf(await linked(pnpm, './vendor/p')), '../../../../vendor/p', pnpm)
+        for (const pnpm of [...STRICT, '11.28.13', '11.29.1', '12.22.0', '12.31.0']) assert.equal(linkOf(await linked(pnpm, './vendor/p')), '../../../../vendor/p', pnpm)
         await assert.rejects(linked('11.28.13', './vendor/q'), refused('11.28.13', 'dependencies.p is linked to "vendor/p", which is not where "../q" leads', { by: 'pnpm' }))
+        await assert.rejects(linked('12.22.0', './vendor/q'), refused('12.22.0', 'dependencies.p is linked to "vendor/p", which is not where "../q" leads'))
+        for (const pnpm of ['12.11.0', '12.21.0']) await assert.rejects(linked(pnpm, './vendor/p'), refused(pnpm, 'dependencies.p is not resolved as it asks', { by: 12 }), pnpm)
         for (const pnpm of PNPM_11) {
           await assert.rejects(linked(pnpm, './vendor/p'), refused(pnpm, 'dependencies.p is linked to "vendor/p", and pnpm 11 holds "../p", which is neither link: nor file:, to a package the lockfile resolves, refusing even the lockfile it writes'), pnpm)
           assert.equal(linkOf(await linked(pnpm, 'link:./vendor/p')), '../../../../vendor/p', pnpm)
