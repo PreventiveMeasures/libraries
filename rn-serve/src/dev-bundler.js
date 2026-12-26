@@ -6,6 +6,7 @@ import { utf8 } from '@preventive/rn/src/bundle.js'
 import { nodeEnvOf } from '@preventive/rn/src/cli.js'
 import { defaults, diskHost } from '@preventive/rn/src/defaults.js'
 import { prelude } from '@preventive/rn/src/serializer.js'
+import { sourcePath } from '@preventive/rn/src/source-map.js'
 import { createBundler } from './bundler.js'
 import { attempt, memo } from './fingerprint.js'
 import { moduleName } from './hot.js'
@@ -262,7 +263,7 @@ function withIndex(outcome, projectRoot, bundled = null) {
   let index = null
   const indexOf = () => {
     const { originalPositionFor, sources } = bundled?.index() ?? indexOfMap(JSON.parse(made.map))
-    return { originalPositionFor, sources: sources.map((source) => (NAMESPACED.test(source) ? undefined : resolve(projectRoot, source))) }
+    return { originalPositionFor, sources: sources.map((source) => (NAMESPACED.test(source) ? undefined : resolve(projectRoot, sourcePath(source)))) }
   }
   const made = { ...outcome, index: () => (index ??= indexOf()) }
   return bundled === null ? made : withBundled(made, bundled)

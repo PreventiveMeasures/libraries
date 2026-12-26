@@ -4,8 +4,10 @@ import { createRequire } from 'node:module'
 import { join, sep } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
 import { createContext, runInContext } from 'node:vm'
 
+import { babelWorkers } from '@preventive/rn/src/babel-worker.js'
 import esbuild from 'esbuild'
 
 import { bundleRequest, toJscSafeUrl, toNormalUrl } from '../src/bundle-url.js'
@@ -16,9 +18,11 @@ import { drawCodeFrame, stackOf, symbolicate } from '../src/symbolicate.js'
 import { createClientLog, printable } from '../src/terminal.js'
 import { createDevBundler } from '../src/dev-bundler.js'
 import { moduleUrls } from '../src/hot.js'
-import { servedSourceMap, sourceOfRequest, sourceRoutes } from '../src/source-map.js'
+import { outcomeSourceMap, servedSourceMap, sourceOfRequest, sourceRoutes } from '../src/source-map.js'
 import { createWatcher } from '../src/watch.js'
 import { writeTree } from './fixtures.js'
+
+const RUNTIME = createRequire(import.meta.url).resolve('metro-runtime/src/polyfills/require.js')
 
 describe('the gate', () => {
   const gate = createGate({ hostnames: ['my-mac', 'my-mac.local'] })
@@ -221,6 +225,47 @@ describe('source maps, as Metro serves them', () => {
     const named = JSON.parse(servedSourceMap(JSON.stringify({ version: 3, sources: ['src/a#b?c.js', join(sep, 'else', '@s', 'd#.js')], names: [], mappings: 'AAAA' }), { projectRoot, routes, urlServer: true }))
     assert.deepEqual(named.sources, ['/[metro-project]/src/a%23b%3Fc.js', '/else/%40s/d%23.js'])
     assert.equal(sourceOfRequest(new URL(`http://localhost${named.sources[0]}`).pathname, routes), join(projectRoot, 'src/a#b?c.js'))
+  })
+
+  // Expo Router's names, and others a URL has otherwise.
+  it('names each file as it is on disk, through esbuild and Babel, which have them as URLs', async () => {
+    const names = ['app/[id].tsx', 'app/(tabs)/index.tsx', 'p%20q.js', 'h#h.mjs', 'ü 1.js', 'poly#fill.js']
+    // Left to Babel alone, for the comment.
+    const jsx = (name) => (name.startsWith('app') ? '' : '/** @jsx h */\n')
+    const { root, cleanup } = writeTree({
+      'index.js': names.slice(0, -1).map((name) => `import ${JSON.stringify(`./${name}`)}\n`).join(''),
+      ...Object.fromEntries(names.map((name, i) => [name, `${jsx(name)}globalThis.f = () => 'file ${i}'\n`])),
+    })
+    const babel = babelWorkers(fileURLToPath(import.meta.resolve('@babel/core')), { babelrc: false, configFile: false, compact: false, sourceMaps: 'inline', sourceRoot: '', plugins: [fileURLToPath(import.meta.resolve('@babel/plugin-transform-modules-commonjs'))] })
+    const metro = { assetExts: [], resolver: {}, blockList: null, polyfills: () => [join(root, 'poly#fill.js')], runBeforeMain: null, assetRegistryPath: null, minifyRefusal: null, transformRefusal: () => null, inlineRequires: () => null }
+    const namedBy = async (what, runtime, options) => {
+      const bundler = createDevBundler({ projectRoot: root, esbuild, runtime, metro, targetOptions: () => ({ define: {}, ...options }) })
+      try {
+        const outcome = await bundler.get({ entryFile: './index', platform: 'ios', dev: true, minify: false })
+        const lines = outcome.js.split('\n')
+        const { sources, originalPositionFor } = outcome.index()
+        for (const [i, name] of names.entries()) {
+          const line = lines.findIndex((text) => text.includes(`file ${i}`))
+          const { source } = originalPositionFor(line + 1, lines[line].indexOf(`file ${i}`))
+          // The other format has a polyfill by esbuild's name of it, of no file.
+          if (runtime !== null || !name.startsWith('poly')) assert.equal(sources[source], join(root, name), what)
+        }
+        const served = (urlServer) => JSON.parse(outcomeSourceMap(outcome, { projectRoot: root, routes: sourceRoutes(root, []), urlServer })).sources
+        for (const name of names) assert.ok(served(false).includes(join(root, name)), `${what}: ${name} of ${served(false)}`)
+        assert.ok(served(true).includes('/[metro-project]/app/%5Bid%5D.tsx'), what)
+      } finally {
+        await bundler.dispose()
+      }
+    }
+    try {
+      await namedBy('module', RUNTIME, {})
+      await namedBy('whole', null, {})
+      await namedBy('module, Babel', RUNTIME, { babel })
+      await namedBy('whole, Babel', null, { babel })
+    } finally {
+      await babel.close()
+      cleanup()
+    }
   })
 
   it('reads a source request back to its file, inside its route alone', () => {
@@ -549,7 +594,7 @@ describe('the dev bundler, in the module format', () => {
   })
   after(cleanup)
   const projectRoot = join(root, 'app')
-  const runtime = createRequire(import.meta.url).resolve('metro-runtime/src/polyfills/require.js')
+  const runtime = RUNTIME
 
   it("runs: each module's exports, a JSON file's too, as Metro wraps it; a default import as Babel's interop takes it, of an ES module of Node's too", async () => {
     const devBundler = createDevBundler({ projectRoot, esbuild, runtime, targetOptions: () => ({ define: {} }) })

@@ -4,10 +4,12 @@ import { basename, join } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { runInNewContext } from 'node:vm'
 
+import { babelWorkers } from '../src/babel-worker.js'
 import { buildHost, newState } from '../src/build-host.js'
 import { bundle } from '../src/bundle.js'
 import { diskHost } from '../src/defaults.js'
 import { restrictionsOf } from '../src/restrictions.js'
+import { metroSourceMap } from '../src/source-map.js'
 import { png, vfsOf, writeTree } from './fixtures.js'
 
 const require = createRequire(import.meta.url)
@@ -61,6 +63,26 @@ describe('bundle', () => {
       const map = new SourceMap(JSON.parse(result.outputFiles.find(({ path }) => path.endsWith('.map')).text))
       const { originalSource, originalLine, originalColumn } = map.findEntry(line, lines[line].indexOf('throw'))
       assert.deepEqual([basename(originalSource), originalLine + 1, originalColumn], ['typed.ts', 5, 2], transform === null ? 'esbuild' : 'Babel')
+    }
+  })
+
+  // Expo Router's names, and others a URL has otherwise.
+  it('names each source as its file is named, where esbuild and Babel have it as a URL', async () => {
+    const names = ['app/[id].tsx', 'app/(tabs)/index.js', 'p%20q.js', 'h#h.js', 'ü 1.ts']
+    const { root: projectRoot, cleanup: removed } = writeTree({
+      'index.js': names.map((name) => `import ${JSON.stringify(`./${name}`)}\n`).join(''),
+      ...Object.fromEntries(names.map((name) => [name, 'console.log(1)\n'])),
+    })
+    const babel = babelWorkers(require.resolve('@babel/core'), { babelrc: false, configFile: false, sourceMaps: 'inline', sourceRoot: '', plugins: [] })
+    try {
+      for (const transform of [null, babel]) {
+        const result = await bundle({ ...options, projectRoot, outfile: 'build/out.js', babel: transform, sourcemap: true })
+        const { sources } = JSON.parse(metroSourceMap(result.outputFiles.find(({ path }) => path.endsWith('.map')).text, { outDir: join(projectRoot, 'build'), projectRoot }))
+        assert.deepEqual(sources, names.map((name) => join(projectRoot, name)), transform === null ? 'esbuild' : 'Babel')
+      }
+    } finally {
+      await babel.close()
+      removed()
     }
   })
 })

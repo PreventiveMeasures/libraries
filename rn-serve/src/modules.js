@@ -6,6 +6,7 @@ import { EMPTY, newState, posixRelative } from '@preventive/rn/src/build-host.js
 import { ANY, importWarnings, loadCached, loweredOf, notResolved, supportedOf, withDefaults } from '@preventive/rn/src/bundle.js'
 import { jsval } from '@preventive/rn/src/jsval.js'
 import { GLOBAL } from '@preventive/rn/src/serializer.js'
+import { sourcePath, sourceUrl } from '@preventive/rn/src/source-map.js'
 import { assetDataKept, keptOf } from './bundler.js'
 import { memo } from './fingerprint.js'
 import { concatMapsJson, indexPieces, pieceOf } from './mappings.js'
@@ -223,7 +224,7 @@ async function buildAnew({ esbuild, projectRoot, define, minify, supported }, ke
   const imports = Object.values(result.metafile.inputs).flatMap((input) => input.imports).filter((imported) => imported.external).map(({ path, kind }) => ({ specifier: path, kind }))
   const code = text('.js')
   const map = JSON.parse(text('.map'))
-  if (sourcefile !== key) map.sources = map.sources.map((each) => (isSourcefile(each) ? each.slice(0, key.length - sourcefile.length) : each))
+  if (sourcefile !== key) map.sources = map.sources.map((each) => (isSourcefile(sourcePath(each)) ? each.slice(0, key.length - sourcefile.length) : each))
   return { code, piece: pieceOf(map), lines: lineCount(code), imports }
 }
 
@@ -254,8 +255,12 @@ async function scriptOf(run, state, path) {
   const source = await loaded(run, state, path)
   const kept = run.scriptBuilds.get(path)
   if (kept?.contents === source.contents && kept.loader === source.loader) return kept.built
-  const { code, map } = await run.esbuild.transform(source.contents, { loader: source.loader, sourcefile: posixRelative(run.projectRoot, path), sourcemap: 'external', define: run.define, minify: run.minify, supported: run.supported, logLevel: 'silent' })
-  const built = { text: `(function (global) {\n${code}})(${GLOBAL});\n`, lines: lineCount(code), piece: pieceOf(JSON.parse(map)) }
+  const sourcefile = posixRelative(run.projectRoot, path)
+  const { code, map: text } = await run.esbuild.transform(source.contents, { loader: source.loader, sourcefile, sourcemap: 'external', define: run.define, minify: run.minify, supported: run.supported, logLevel: 'silent' })
+  const map = JSON.parse(text)
+  // Where build() writes its file's path as a URL, transform() writes it as it is.
+  map.sources = map.sources.map((each) => (each === sourcefile ? sourceUrl(each) : each))
+  const built = { text: `(function (global) {\n${code}})(${GLOBAL});\n`, lines: lineCount(code), piece: pieceOf(map) }
   run.scriptBuilds.set(path, { contents: source.contents, loader: source.loader, built })
   return built
 }

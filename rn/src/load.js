@@ -6,6 +6,7 @@ import { extname, relative } from 'node:path'
 import { FORCED } from './babel-switches.js'
 import { posixRelative } from './build-host.js'
 import { RESOLVER, resolverOf } from './module-resolver.js'
+import { sourceUrl } from './source-map.js'
 
 // Any other file is read as JSX, as @react-native/babel-preset reads JS: react-native's own .js files contain JSX.
 const LOADERS = new Map([['.ts', 'ts'], ['.cts', 'ts'], ['.mts', 'ts'], ['.tsx', 'tsx'], ['.json', 'json']])
@@ -215,7 +216,10 @@ const decorated = (code) => code.includes('__decoratorStart(')
 // With `sourcemap`, the code ends with its map to `contents` as an inline comment, which Babel reads.
 async function lower({ esbuild, sourcemap }, contents, loader, path, options) {
   const transform = (source) => esbuild.transform(source, { loader, jsx: 'preserve', sourcefile: path, logLevel: 'silent', charset: 'utf8', ...options, ...(sourcemap && { sourcemap: 'external' }) })
-  const mapped = ({ code, map }) => (sourcemap ? `${code}//# sourceMappingURL=data:application/json;charset=utf-8;base64,${Buffer.from(map).toString('base64')}\n` : code)
+  const url = sourceUrl(path)
+  const named = (map) => ({ ...map, sources: map.sources.map((each) => (each === path ? url : each)) })
+  const mapOf = (map) => (url === path ? map : JSON.stringify(named(JSON.parse(map))))
+  const mapped = ({ code, map }) => (sourcemap ? `${code}//# sourceMappingURL=data:application/json;charset=utf-8;base64,${Buffer.from(mapOf(map)).toString('base64')}\n` : code)
   // Without `<`, TSX cannot contain JSX: no React sentinel or extra parse is needed.
   if (loader === 'tsx' && contents.includes('<')) {
     const lowered = await transform(`${contents}\n;${USE_REACT}`)
