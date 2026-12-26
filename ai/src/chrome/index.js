@@ -224,8 +224,28 @@ function ensureSession(baseModel, debug) {
     const pending = launch(baseModel, debug)
     pending.catch(() => sessions.delete(baseModel))
     sessions.set(baseModel, pending)
+    relaunchOnceLost(baseModel, pending)
   }
   return sessions.get(baseModel)
+}
+
+// So would a tab that is gone: closed by hand, crashed, or taken by its browser's end. The next turn
+// launches again.
+async function relaunchOnceLost(baseModel, pending) {
+  const live = await pending.catch(() => null)
+  const lost = () => {
+    // Not closeChrome's own close, which has taken it out by now.
+    if (sessions.get(baseModel) !== pending) return
+    sessions.delete(baseModel)
+    trackTurn(() => shut(live))
+  }
+  live?.tab.once('close', lost)
+  live?.tab.once('crash', lost)
+}
+
+async function shut({ browser, profile }) {
+  await browser.close().catch(() => {})
+  dropProfile(profile)
 }
 
 export async function closeChrome() {
@@ -236,15 +256,12 @@ export async function closeChrome() {
   while (turns.size > 0) await Promise.allSettled([...turns])
   const open = [...sessions.values()]
   sessions.clear()
-  const shut = async (pending) => {
+  await Promise.all(open.map(async (pending) => {
     // A launch that rejected already surfaced to its caller; raising it again here would go
     // unhandled.
     const live = await pending.catch(() => null)
-    if (!live) return
-    await live.browser.close().catch(() => {})
-    dropProfile(live.profile)
-  }
-  await Promise.all(open.map(shut))
+    if (live) await shut(live)
+  }))
   pruneProfileRoot()
 }
 

@@ -847,6 +847,39 @@ describe('chrome launch failure', () => {
   })
 })
 
+describe('chrome session lost', async () => {
+  let chromium
+  try { ({ chromium } = await import('playwright-core')) } catch { /* optional dep */ }
+  const skip = chromium ? false : 'needs playwright-core'
+
+  // A browser killed takes its tab with it, so 'close' covers that too.
+  for (const event of ['close', 'crash']) {
+    it(`launches again after the tab's ${event}`, { skip }, async (t) => {
+      // One browser and one tab serve every turn on a row, so a dead tab kept
+      // for the next turn failed that one and all the rest at once.
+      t.after(isolateTmpdir('ai-chrome-test-lost-'))
+      t.after(() => { delete process.env.CHROME_MODEL_DIR })
+      process.env.CHROME_MODEL_DIR = fakeModelDir()
+      const launched = []
+      t.mock.method(chromium, 'launchPersistentContext', (profile) => {
+        const on = {}
+        const tab = { once: (name, listener) => { on[name] = listener }, goto: () => {}, evaluate: () => ({ text: `browser ${launched.length}` }) }
+        const browser = { profile, on, closed: false, newPage: () => tab, close: () => { browser.closed = true; return Promise.resolve() } }
+        launched.push(browser)
+        return browser
+      })
+      const turn = async () => (await sendChromeTurn('chrome/gemini-nano-v3', {})).choices[0].message.content
+
+      assert.deepEqual([await turn(), await turn()], ['browser 1', 'browser 1'])
+      launched[0].on[event]()
+      assert.deepEqual([await turn(), await turn()], ['browser 2', 'browser 2'])
+      await closeChrome()
+      assert.deepEqual(launched.map((b) => b.closed), [true, true])
+      assert.deepEqual(launched.map((b) => existsSync(b.profile)), [false, false])
+    })
+  }
+})
+
 describe('chrome exit cleanup', () => {
   // Ctrl+C for real, in a process of its own: nothing else can say whether
   // the handler is wired to the signal rather than merely correct.
