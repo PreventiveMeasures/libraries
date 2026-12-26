@@ -122,11 +122,17 @@ describe("a podspec of React Native's own", () => {
       for (const path of ['ios/Foo.h', 'ios/Foo.m', 'ios/Foo/Bar.h', 'ios/Foo/Bar.m', 'ios/Foo+A/A.h', 'mac/Mac.h', 'mac/Mac.m', 'mac/Nib.h']) writeFileSync(join(dir, path), '')
       assert.deepEqual(list('ios/**/*.{h,m}'), ['ios/Foo/Bar.h', 'ios/Foo/Bar.m', 'ios/Foo+A/A.h', 'ios/Foo.h', 'ios/Foo.m'])
       assert.deepEqual(list('ios/*'), ['ios/Foo', 'ios/Foo+A', 'ios/Foo.h', 'ios/Foo.m'])
+      assert.deepEqual(list('ios/**/*'), ['ios/Foo', 'ios/Foo/Bar.h', 'ios/Foo/Bar.m', 'ios/Foo+A', 'ios/Foo+A/A.h', 'ios/Foo.h', 'ios/Foo.m'])
       // Braces with no `**` before them are taken in turn, in each directory they come to.
       assert.deepEqual(list('mac/*.{m,h}'), ['mac/Mac.m', 'mac/Mac.h', 'mac/Nib.h'])
       assert.deepEqual(list('{mac,ios}/**/*.{m,h}'), ['mac/Mac.m', 'mac/Mac.h', 'mac/Nib.h', 'ios/Foo/Bar.m', 'ios/Foo.m', 'ios/Foo/Bar.h', 'ios/Foo+A/A.h', 'ios/Foo.h'])
       assert.deepEqual(list('*/*.{m,h}'), ['ios/Foo.m', 'ios/Foo.h', 'mac/Mac.m', 'mac/Mac.h', 'mac/Nib.h'])
+      // What two alternatives match is there twice, and one may be empty or have braces in it.
+      assert.deepEqual(list('mac/{*.h,Mac.*}'), ['mac/Mac.h', 'mac/Nib.h', 'mac/Mac.h', 'mac/Mac.m'])
+      assert.deepEqual(list('ios/{Foo{+A,}/*,*}.h'), ['ios/Foo+A/A.h', 'ios/Foo/Bar.h', 'ios/Foo.h'])
       assert.deepEqual([list('generated/**/*.h'), list('mac/Mac.h/*')], [[], []])
+      assert.throws(() => list('mac\0/*.h'), /pods\["Name"\]: its directory ".*mac\\u0000" cannot be read/u)
+      assert.throws(() => list('{a,b}'.repeat(13)), /expands to too many/u)
       for (const pattern of ['ios/*/', 'ios/*/../*.h']) assert.throws(() => list(pattern), /which has no name, a `\.` or a `\.\.` after a `\/` past its first wildcard/u)
     } finally {
       rmSync(dir, { recursive: true, force: true })
