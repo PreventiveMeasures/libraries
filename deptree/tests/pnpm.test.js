@@ -1835,6 +1835,18 @@ describe('buildPnpmTree into a given Vfs', () => {
         }
       })
 
+      // By real installs: pnpm leaves out one it cannot resolve, but 12.30.0 and later fail on it, and a frozen
+      // install of those takes no lockfile without it, nor one before 12.15.0 where it is in both lists.
+      it('takes a directory without an optional dependency where a frozen install does', async () => {
+        const optional = { dependencies: { p: '1.0.0' }, optionalDependencies: { q: '^2.0.0' } }
+        const inBoth = { dependencies: { p: '1.0.0', q: '^2.0.0' }, optionalDependencies: { q: '^2.0.0' } }
+        const why = 'optionalDependencies.q is not in the lockfile'
+        for (const pnpm of [...STRICT, ...PNPM_11, '12.11.0', '12.14.0', '12.15.0', '12.29.0']) await built(pnpm, optional)
+        for (const pnpm of [...STRICT, ...PNPM_11, '12.15.0', '12.29.0']) await built(pnpm, inBoth)
+        for (const pnpm of ['12.30.0', '12.31.0']) await assert.rejects(built(pnpm, optional), refused(pnpm, why), pnpm)
+        for (const pnpm of ['12.11.0', '12.14.0', '12.30.0']) await assert.rejects(built(pnpm, inBoth), refused(pnpm, why), pnpm)
+      })
+
       // Where createPeerDrop has it that pnpm leaves such a dependency out.
       it('takes a dependency that is an optional peer too left out where pnpm may leave it out', async () => {
         const peered = await locked(undefined, { fooEntry: '    peerDependencies:\n      q: ^1.0.0\n    peerDependenciesMeta:\n      q:\n        optional: true\n' })

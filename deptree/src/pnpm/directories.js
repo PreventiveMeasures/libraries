@@ -121,10 +121,12 @@ function localChild(ctx, { kind, alias }, spec, to, { dir, where }) {
   return undefined
 }
 
-// A frozen install lets an optional one go unresolved, and `ctx.drops` says
-// where pnpm leaves out one that is an optional peer too (package.js).
+// A frozen install lets an optional one go unresolved, but for pnpm 12 from
+// 12.30.0, and before 12.15.0 one in both lists. `ctx.drops` says where pnpm
+// leaves out one that is an optional peer too (package.js).
 function missing(ctx, { kind, alias, optional }, pkg, read) {
-  if (optional ? own(pkg.dependencies, alias) === undefined : ctx.drops?.(read, alias)) return undefined
+  const unresolved = ctx.major < 12 || (compareVersions(ctx.pnpm, '12.30.0') < 0 && (compareVersions(ctx.pnpm, '12.15.0') >= 0 || own(read.dependencies, alias) === undefined))
+  if (optional ? unresolved && own(pkg.dependencies, alias) === undefined : ctx.drops?.(read, alias)) return undefined
   const other = optional ? 'dependencies' : 'optionalDependencies'
   return own(pkg[other], alias) === undefined ? `${kind}.${alias} is not in the lockfile` : `${kind}.${alias} is among the lockfile's ${other}`
 }
