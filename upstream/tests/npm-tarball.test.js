@@ -121,6 +121,20 @@ describe('getTarball', () => {
     }
   })
 
+  // As the registry has express@3.0.0-rc5, esprima-fb@3001.1.0-dev-harmony-fb and watch@0.3.0.
+  it("takes an old version's tarball by the URL it has, named after the version as published", async () => {
+    for (const [version, file] of [['3.0.0-rc5', 'pkg-3.0.0rc5.tgz'], ['3001.1.0-dev', 'pkg-3001.0001.0000-dev.tgz'], ['0.3.0', 'pkg@0.3.0.tgz']]) {
+      const tarball = `https://registry.npmjs.org/pkg/-/${file}`
+      const calls = stubRegistry({ version, dist: { tarball } })
+      assert.deepEqual(new Uint8Array(await getTarball('pkg', version, undefined, { cache: false })), BYTES)
+      await verifyDist('pkg', version, { tarball, integrity: DIST.integrity })
+      assert.deepEqual(calls, [`https://registry.npmjs.org/pkg/${version}`, tarball, `https://registry.npmjs.org/pkg/${version}`])
+    }
+    for (const file of ['pkg-3.0.0rc6.tgz', 'pkg-3.0.0rc5.tgz?x', 'pkg-3.0.0rc5.tgz#x', 'pkg-3.0.0rc5', 'pkg3.0.0rc5.tgz', 'pkg-=3.0.0rc5.tgz', 'pkg- 3.0.0rc5.tgz', 'pkg--3.0.0rc5.tgz', 'x/../pkg-3.0.0rc5.tgz', 'pkg-%33.0.0rc5.tgz']) {
+      await assert.rejects(getTarball('pkg', '3.0.0-rc5', { tarball: `https://registry.npmjs.org/pkg/-/${file}`, integrity: DIST.integrity }), /getTarball: dist\.tarball must be https:\/\/registry\.npmjs\.org\/pkg\/-\/pkg-3\.0\.0-rc5\.tgz, got/u, file)
+    }
+  })
+
   it("takes a scoped package's tarball, filed under the name without its scope", async () => {
     const calls = stubRegistry({ name: '@scope/pkg' })
     assert.deepEqual(new Uint8Array(await getTarball('@scope/pkg', '1.0.0')), BYTES)

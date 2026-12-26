@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { assertArgs, assertion, matches, show } from '../args.js'
 import { readJSON, writeJSON } from '../cache.js'
 import { NPM_REGISTRY, buildUrl, isNotFound, recover } from '../http.js'
+import { clean } from '../semver.js'
 import { getDocument } from './registry.js'
 
 const DIR = 'npm/versions' // No expiry: the registry never takes a version twice, nor changes its dist.
@@ -10,6 +11,15 @@ const DIR = 'npm/versions' // No expiry: the registry never takes a version twic
 // hash or an option is refused rather than trusted. 64 bytes leave the
 // last character before `==` two bits, so only A, Q, g or w is canonical.
 const assertIntegrity = assertion('"sha512-" and a base64 sha512', matches(/^sha512-[\dA-Za-z+/]{85}[AQgw]==$/u))
+
+// An old version's tarball is named after it as published, before the registry read that as semver does: with zeros
+// leading a number, or no `-` ahead of a prerelease (express-3.0.0rc5.tgz is 3.0.0-rc5's). Some of the oldest have
+// an `@` between the name and the version (watch@0.3.0.tgz).
+function isPublishedAs(url, base, version) {
+  if (typeof url !== 'string' || !url.startsWith(base)) return false
+  const published = /^[-@](\d[\dA-Za-z.-]*)\.tgz$/u.exec(url.slice(base.length))?.[1]
+  return published !== undefined && clean(published, { loose: true }) === version
+}
 
 // `{ tarball, integrity }` alone, the tarball the registry's own URL for the version. Each is read once, as the
 // object's own, into a copy checked and used from then on: the caller's object can change while a request is
@@ -20,7 +30,8 @@ export function checkedDist(method, name, version, dist) {
   assertIntegrity(method, 'dist.integrity', integrity)
   const segments = name.split('/')
   const expected = buildUrl(NPM_REGISTRY, [...segments, '-', `${segments.at(-1)}-${version}.tgz`])
-  assert.ok(tarball === expected, `${method}: dist.tarball must be ${expected}, got ${show(tarball)}`)
+  const base = buildUrl(NPM_REGISTRY, [...segments, '-', segments.at(-1)])
+  assert.ok(tarball === expected || isPublishedAs(tarball, base, version), `${method}: dist.tarball must be ${expected}, got ${show(tarball)}`)
   return { tarball, integrity }
 }
 

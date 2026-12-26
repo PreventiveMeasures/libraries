@@ -33,7 +33,7 @@ export interface CacheOptions {
 
 /** A version's tarball and its integrity, as a lockfile records them */
 export interface Dist {
-  /** Exactly the registry's own URL for the version's tarball */
+  /** Exactly the registry's own URL for the version's tarball, an old one's named after its version as published */
   tarball: string;
   /** One `sha512-<base64>` */
   integrity: string;
