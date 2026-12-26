@@ -104,6 +104,10 @@ export function analyze(pods, user, config) {
   const platformName = config.platform.name
   const integrated = user.targets.filter((target) => target.label !== undefined)
   if (integrated.length === 0) fail('the app\'s project has no target that takes pods: none has a Pods-<name> xcconfig for its configurations')
+  // One said to take pods is not left out in silence, as its support files would be removed.
+  for (const [name, { pods: names }] of Object.entries(config.targets)) {
+    if (names?.length !== 0 && !integrated.some((target) => target.name === name)) fail(user.targets.some((target) => target.name === name) ? 'takes no pods in the app\'s project: its configurations are based on no Pods-<name> xcconfig, nor on one that includes it' : 'is not a target of the app\'s project', `pod.config.json: targets[${quote(name)}]`)
+  }
   const swiftVersions = [...new Set(integrated.map((target) => target.swiftVersion).filter((version) => version !== undefined))]
   const podTargets = pods.map((pod) => podTarget(pod, platformName, {
     linkage: config.frameworks,

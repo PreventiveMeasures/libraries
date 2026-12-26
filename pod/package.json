@@ -39,6 +39,7 @@
     "src/generate/support.js",
     "src/generate/targets.js",
     "src/generate/user-project.js",
+    "src/generate/user-settings.js",
     "src/generate/xcconfig.js",
     "src/podspec/calls.js",
     "src/podspec/expr.js",

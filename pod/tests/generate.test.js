@@ -242,6 +242,20 @@ describe('generate, for a project whose phases run what is written no more', () 
   })
 })
 
+describe('generate, of a target pod.config.json says takes pods', () => {
+  it('refuses one that takes none in the app\'s project, or is not there', async () => {
+    const input = await load(join(FIXTURES, 'libraries/project'))
+    input.config.targets = { App: {}, Ext: { pods: ['Core'] } }
+    input.user.targets.find((target) => target.name === 'Ext').label = undefined
+    assert.throws(() => generate(input), /^PodError: pod\.config\.json: targets\["Ext"\]: takes no pods in the app's project: its configurations are based on no Pods-<name> xcconfig, nor on one that includes it$/u)
+    input.config.targets = { Extension: { pods: ['Core'] } }
+    assert.throws(() => generate(input), /^PodError: pod\.config\.json: targets\["Extension"\]: is not a target of the app's project$/u)
+    // CocoaPods does not integrate a target with none.
+    input.config.targets = { Ext: { pods: [] } }
+    assert.deepEqual(generate(input).aggregates.map(({ label }) => label), ['Pods-App'])
+  })
+})
+
 describe('generate, of the pods of a target that is embedded in another', () => {
   const podsOf = (aggregates) => Object.fromEntries(aggregates.map((aggregate) => [aggregate.userTarget.name, aggregate.podTargets.map((target) => target.name)]))
   const textOf = (files, path) => Buffer.from(files.get(`Target Support Files/${path}`)).toString('utf8')

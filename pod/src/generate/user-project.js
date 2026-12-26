@@ -1,10 +1,11 @@
 // The app's Xcode project as `pod install` integrated it: which targets take pods, by the Pods-<name> xcconfig
-// their configurations are based on, and what CocoaPods' analyzer reads of each.
+// their configurations are based on or that theirs includes, and what CocoaPods' analyzer reads of each.
 
-import { basename } from 'node:path'
+import { join } from 'node:path'
 
 import { PodError, quote } from '../error.js'
 import { parseAscii } from './plist.js'
+import { readXcconfig, resolveSetting } from './user-settings.js'
 
 const PRODUCT_TYPES = {
   'com.apple.product-type.application': 'application',
@@ -22,37 +23,59 @@ const PRODUCT_TYPES = {
   'com.apple.product-type.xpc-service': 'xpc_service',
 }
 
-// A setting of a target, alike in each of its configurations: the target's own value, else the project's.
-function common(objects, lists, key, where) {
-  const [own, project] = lists.map((list) => objects[list].buildConfigurations.map((id) => objects[id]))
-  const values = new Set(own.map((configuration) => configuration.buildSettings[key] ?? project.find((other) => other.name === configuration.name)?.buildSettings[key]))
-  if (values.size > 1) throw new PodError(`its configurations have ${key} as ${[...values].map((value) => quote(String(value))).join(' and ')}, of which CocoaPods takes one`, where)
-  return [...values][0]
+// Where a file reference is, by GroupableHelper.real_path: nowhere, where that is by a variable of Xcode's. `parents`
+// are the groups by the ids of what they hold.
+function realPath(objects, parents, project, id, dir) {
+  const { sourceTree, path = '' } = objects[id]
+  if (sourceTree === '<absolute>') return path
+  if (sourceTree === 'SOURCE_ROOT') return join(dir, path)
+  if (sourceTree !== '<group>') return join(`\${${sourceTree}}`, path)
+  const group = parents.get(id)
+  return join(group === undefined ? join(dir, project.projectDirPath ?? '') : realPath(objects, parents, project, group, dir), path)
 }
 
-// The Pods target's label, by Target#xcconfig_path: `<label>.<configuration, lower case, `/` as `-`>.xcconfig`.
-// Either may have a period; where the file is of another configuration, as one copied in Xcode since, the last
-// part before `.xcconfig` is taken for its name.
-function labelOf(path, configuration) {
-  const name = path === undefined ? '' : basename(path)
-  const suffix = `.${configuration.replaceAll('/', '-').toLowerCase()}.xcconfig`
-  if (name.startsWith('Pods-') && name.endsWith(suffix)) return name.slice(0, -suffix.length)
-  return /^(Pods-.+)\.[^.]+\.xcconfig$/u.exec(name)?.[1]
+// The one value a setting has in all of a target's configurations.
+function common(values, key, where) {
+  const unique = [...new Map(values.map((value) => [JSON.stringify(value), value])).values()]
+  if (unique.length > 1) throw new PodError(`its configurations have ${key} as ${unique.map((value) => (value === undefined ? 'not set' : quote(String(value)))).join(' and ')}, of which CocoaPods takes one`, where)
+  return unique[0]
 }
 
-// `text` is the project.pbxproj. A target's label is its Pods target's name, or undefined; its scripts are those
-// its phases run, from Target Support Files; its dependencies are ids, of the targets it hosts where embedded.
-export function readUserProject(text, where) {
+// What each of a target's configurations is made of: the settings that apply, as resolveSetting takes them, and the
+// labels of the Pods targets its .xcconfig is of.
+function configurationsOf(objects, project, target, dir) {
+  const parents = new Map(Object.entries(objects).flatMap(([id, one]) => (one.children ?? []).map((child) => [child, id])))
+  const baseOf = (one) => {
+    const id = one?.baseConfigurationReference
+    return objects[id] === undefined ? { labels: [], settings: {} } : readXcconfig(realPath(objects, parents, project, id, dir), one.name)
+  }
+  const [own, projects] = [target, project].map((one) => objects[one.buildConfigurationList].buildConfigurations.map((id) => objects[id]))
+  return own.map((one) => {
+    const outer = projects.find((other) => other.name === one.name)
+    const base = baseOf(one)
+    const raw = [outer?.buildSettings ?? {}, one.buildSettings]
+    return { name: one.name, labels: base.labels, raw, levels: [{ CONFIGURATION: one.name, SRCROOT: dir }, baseOf(outer).settings, raw[0], base.settings, raw[1]] }
+  })
+}
+
+// `text` is the project.pbxproj, and `dir` where the .xcodeproj is. A target's label is its Pods target's name, or
+// undefined; its scripts are those its phases run, from Target Support Files; its dependencies are ids, of the targets
+// it hosts where embedded. Its settings are read where asked for: one that differs between configurations is refused
+// only where it matters.
+export function readUserProject(text, where, dir = '.') {
   const { objects, rootObject, objectVersion } = parseAscii(text, where)
   const project = objects?.[rootObject]
   if (project?.isa !== 'PBXProject') throw new PodError('the project file has no project', where)
   const targets = project.targets.filter((uuid) => objects[uuid].isa === 'PBXNativeTarget').map((uuid) => {
     const target = objects[uuid]
     const at = `${where}: targets[${quote(target.name)}]`
-    const own = objects[target.buildConfigurationList].buildConfigurations.map((id) => objects[id])
-    const labels = new Set(own.map((configuration) => labelOf(objects[configuration.baseConfigurationReference]?.path, configuration.name)))
+    const configurations = configurationsOf(objects, project, target, dir)
+    const labels = new Set(configurations.flatMap((one) => (one.labels.length === 0 ? [undefined] : one.labels)))
     if (labels.size > 1) throw new PodError('its configurations are based on the xcconfigs of more than one Pods target, or some on none', at)
-    const lists = [target.buildConfigurationList, project.buildConfigurationList]
+    // Xcodeproj's common_resolved_build_setting counts no configuration that is without the setting.
+    const given = (key, valueOf) => common(configurations.map(valueOf).filter((value) => value !== undefined), key, at)
+    const resolved = (key) => given(key, ({ levels }) => resolveSetting(levels, key))
+    const raw = (key) => given(key, (one) => one.raw[1][key] ?? one.raw[0][key])
     const phases = (target.buildPhases ?? []).map((id) => objects[id]).filter((phase) => phase?.isa === 'PBXShellScriptBuildPhase')
     const dependencies = (target.dependencies ?? []).map((one) => objects[one]?.target ?? objects[objects[one]?.targetProxy]?.remoteGlobalIDString)
     return {
@@ -61,11 +84,11 @@ export function readUserProject(text, where) {
       label: [...labels][0],
       dependencies: dependencies.filter((one) => one !== undefined),
       scripts: phases.flatMap((phase) => [...String(phase.shellScript ?? '').matchAll(/Target Support Files\/([^/"\n]+\/[^/"\n]+\.sh)/gu)].map((match) => match[1])),
-      configurations: own.map((configuration) => configuration.name),
+      configurations: configurations.map((one) => one.name),
       productType: PRODUCT_TYPES[target.productType] ?? target.productType,
-      swiftVersion: common(objects, lists, 'SWIFT_VERSION', at),
-      deploymentTarget: common(objects, lists, 'IPHONEOS_DEPLOYMENT_TARGET', at),
-      extensionApiOnly: common(objects, lists, 'APPLICATION_EXTENSION_API_ONLY', at) === 'YES',
+      get swiftVersion() { return common(configurations.map(({ levels }) => resolveSetting(levels, 'SWIFT_VERSION')), 'SWIFT_VERSION', at) },
+      get deploymentTarget() { return raw('IPHONEOS_DEPLOYMENT_TARGET') },
+      get extensionApiOnly() { return resolved('APPLICATION_EXTENSION_API_ONLY') === 'YES' },
     }
   })
   return { targets, objectVersion }

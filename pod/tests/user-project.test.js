@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { describe, it } from 'node:test'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { after, describe, it } from 'node:test'
 
 import { readUserProject } from '../src/generate/user-project.js'
 
@@ -31,5 +33,91 @@ describe('readUserProject', () => {
   it('refuses a target whose configurations are of more than one Pods target, or some of none', () => {
     const mixed = TEXT.replaceAll('Pods-defaults-App.release.xcconfig', 'Pods-defaults-Other.release.xcconfig')
     assert.throws(() => readUserProject(mixed, 'App.xcodeproj'), /targets\["App"\]: its configurations are based on the xcconfigs of more than one Pods target, or some on none/u)
+  })
+})
+
+const dirs = []
+after(() => {
+  for (const dir of dirs) rmSync(dir, { recursive: true, force: true })
+})
+
+// A project with an App that takes pods, a Plain that takes none, and .xcconfig files by their paths; `settings` and
+// `bases` are of each by configuration, and of the project itself.
+const REFS = { PodsDebug: 'Pods/Target Support Files/Pods-App/Pods-App.debug.xcconfig', PodsRelease: 'Pods/Target Support Files/Pods-App/Pods-App.release.xcconfig' }
+function projectWith(settings, { bases = {}, xcconfigs = {} } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'pod-user-project-test-'))
+  dirs.push(dir)
+  for (const [path, text] of Object.entries(xcconfigs)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true })
+    writeFileSync(join(dir, path), text)
+  }
+  const based = { App: { Debug: 'PodsDebug', Release: 'PodsRelease' }, ...bases }
+  const objects = {
+    P: { isa: 'PBXProject', buildConfigurationList: 'ProjectList', mainGroup: 'Main', targets: ['App', 'Plain'] },
+    Main: { isa: 'PBXGroup', sourceTree: '<group>', children: ['PodsDebug', 'PodsRelease', 'Config'] },
+    Config: { isa: 'PBXGroup', path: 'Config', sourceTree: '<group>', children: ['Base'] },
+    Base: { isa: 'PBXFileReference', path: 'Base.xcconfig', sourceTree: '<group>' },
+    ...Object.fromEntries(Object.entries(REFS).map(([id, path]) => [id, { isa: 'PBXFileReference', path, sourceTree: '<group>' }])),
+  }
+  for (const name of ['App', 'Plain', 'Project']) {
+    if (name !== 'Project') objects[name] = { isa: 'PBXNativeTarget', name, buildConfigurationList: `${name}List`, productType: 'com.apple.product-type.application' }
+    objects[`${name}List`] = { buildConfigurations: ['Debug', 'Release'].map((configuration) => `${name}${configuration}`) }
+    for (const configuration of ['Debug', 'Release']) {
+      const base = based[name]?.[configuration]
+      objects[`${name}${configuration}`] = { name: configuration, buildSettings: settings[name]?.[configuration] ?? {}, ...(base === undefined ? {} : { baseConfigurationReference: base }) }
+    }
+  }
+  const ascii = (value) => (typeof value === 'string' ? JSON.stringify(value) : Array.isArray(value) ? `(${value.map(ascii).join(', ')})` : `{ ${Object.entries(value).map(([key, one]) => `${JSON.stringify(key)} = ${ascii(one)};`).join(' ')} }`)
+  const { targets } = readUserProject(ascii({ rootObject: 'P', objectVersion: '56', objects }), 'App.xcodeproj', dir)
+  return Object.fromEntries(targets.map((target) => [target.name, target]))
+}
+const alike = (settings) => ({ Debug: settings, Release: settings })
+
+describe('readUserProject, of a target\'s settings', () => {
+  it('refuses one that differs between configurations only where it is asked for, as CocoaPods does', () => {
+    const { App, Plain } = projectWith({
+      App: { Debug: { IPHONEOS_DEPLOYMENT_TARGET: '16.0' }, Release: { IPHONEOS_DEPLOYMENT_TARGET: '15.1' } },
+      Plain: { Debug: { SWIFT_VERSION: '5.0' }, Release: { SWIFT_VERSION: '6.0' } },
+    })
+    assert.deepEqual([App.label, App.swiftVersion, App.extensionApiOnly, Plain.label], ['Pods-App', undefined, false, undefined])
+    assert.throws(() => App.deploymentTarget, /^PodError: App\.xcodeproj: targets\["App"\]: its configurations have IPHONEOS_DEPLOYMENT_TARGET as "16\.0" and "15\.1", of which CocoaPods takes one$/u)
+  })
+
+  it('counts a configuration without the setting for SWIFT_VERSION alone, as CocoaPods does', () => {
+    const { App } = projectWith({ App: { Debug: {}, Release: { APPLICATION_EXTENSION_API_ONLY: 'YES', SWIFT_VERSION: '5.0' } } })
+    assert.equal(App.extensionApiOnly, true)
+    assert.throws(() => App.swiftVersion, /its configurations have SWIFT_VERSION as not set and "5\.0", of which CocoaPods takes one/u)
+  })
+
+  it('resolves the variables in it, as Xcodeproj does', () => {
+    const swift = (value, project) => projectWith({ App: alike({ SWIFT_VERSION: value }), Project: alike(project) }).App.swiftVersion
+    assert.equal(swift('$(MY_SWIFT)', { MY_SWIFT: '6.0' }), '6.0')
+    assert.equal(swift('${inherited}.${MINOR}${NONE}', { SWIFT_VERSION: '5', MINOR: '$(ONE)', ONE: '1' }), '5.1')
+    // One that comes back to itself is not set, and the project's is taken.
+    assert.equal(swift('$(SWIFT_VERSION)', { SWIFT_VERSION: '5.1' }), '5.1')
+    assert.ok(!swift('$(OTHER)', { OTHER: '$(SWIFT_VERSION)' }))
+    const settings = { APPLICATION_EXTENSION_API_ONLY: '$(ONLY_$(CONFIGURATION))', ONLY_Debug: 'YES', ONLY_Release: 'YES' }
+    assert.equal(projectWith({ App: alike(settings) }).App.extensionApiOnly, true)
+  })
+
+  it('reads it from the .xcconfig a configuration is based on, and those that includes, as Xcodeproj does', () => {
+    const { App } = projectWith({}, {
+      bases: { Project: { Debug: 'Base', Release: 'Base' } },
+      xcconfigs: {
+        'Config/Base.xcconfig': '// #include "none"\n#include "../Shared"\n#include? "Missing.xcconfig"\nAPPLICATION_EXTENSION_API_ONLY = YES // for the extension\n',
+        'Shared.xcconfig': '#include "Config/Base.xcconfig"\nSWIFT_VERSION=5\nSWIFT_VERSION = $(inherited).5\nSWIFT_VERSION[sdk=iphoneos*] = 4.0\nAPPLICATION_EXTENSION_API_ONLY = NO\n',
+      },
+    })
+    assert.deepEqual([App.swiftVersion, App.extensionApiOnly], ['5.5', true])
+  })
+})
+
+describe('readUserProject, of a target based on an .xcconfig of the app\'s own', () => {
+  it('takes it for one of the Pods target whose .xcconfig that includes, written yet or not', () => {
+    // As `pod install` says to where a base configuration is set already.
+    const based = { bases: { App: { Debug: 'Base', Release: 'Base' } } }
+    const { App } = projectWith({}, { ...based, xcconfigs: { 'Config/Base.xcconfig': '#include "../Shared.xcconfig"\nSWIFT_VERSION = 5.0\n', 'Shared.xcconfig': `#include "${REFS.PodsRelease}"\n` } })
+    assert.deepEqual([App.label, App.swiftVersion], ['Pods-App', '5.0'])
+    assert.equal(projectWith({}, { ...based, xcconfigs: { 'Config/Base.xcconfig': 'SWIFT_VERSION = 5.0\n' } }).App.label, undefined)
   })
 })
