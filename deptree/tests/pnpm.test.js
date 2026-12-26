@@ -2414,11 +2414,19 @@ describe('buildPnpmTree with package extensions', () => {
       for (const pnpm of ['11.28.6', '11.28.11', '12.14.0', '12.18.0']) await assert.rejects(without(BOTH, { host: { ...HOST, pnpm } }), asks, pnpm)
     })
 
-    it('takes none without it where the peer is not optional or is in peerDependenciesMeta alone, or the dependency is optional', async () => {
+    it('takes none without it where the peer is not optional or is in peerDependenciesMeta alone', async () => {
       const required = '    peerDependencies:\n      c: ^2.0.0\n'
       await assert.rejects(without({ dependencies: { c: '^2.0.0' }, peerDependencies: { c: '^2.0.0' } }, { fields: required }), asks)
-      await assert.rejects(without({ optionalDependencies: { c: '^2.0.0' }, ...PEER }), asks)
       await assert.rejects(without({ dependencies: { c: '^2.0.0' }, peerDependenciesMeta: PEER.peerDependenciesMeta }, { fields: '' }), asks)
+    })
+
+    // As pnpm 10.34.10, 11.29.1 and 12.31.0 write of sqlite-vec@0.1.6, one of whose optional dependencies was never published.
+    it('takes a snapshot without an optional dependency, which pnpm leaves out where it cannot resolve it', async () => {
+      for (const host of [HOST, { ...HOST, pnpm: '11.29.1' }, { ...HOST, pnpm: '12.31.0' }]) {
+        for (const manifest of [{ optionalDependencies: { c: '^2.0.0' } }, { dependencies: { c: '^2.0.0' }, optionalDependencies: { c: '^2.0.0' } }]) {
+          assert.equal((await without(manifest, { fields: '', host })).stats.installed, 1, host.pnpm)
+        }
+      }
     })
 
     it('takes one where an extension adds the dependency, or the peer', async () => {

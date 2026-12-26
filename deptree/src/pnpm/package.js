@@ -115,7 +115,8 @@ export function createPeerDrop({ pnpm, major }, autoInstallPeers) {
 function checkDependencies(manifest, read, pkg, packages, where, drops) {
   const bundled = bundledOf(manifest)
   const given = new Set([...names(pkg.dependencies), ...names(pkg.optionalDependencies)])
-  for (const name of [...names(read.dependencies).filter((dependency) => !drops(read, dependency)), ...names(read.optionalDependencies)]) {
+  // pnpm leaves an optional one it cannot resolve, as one never published, out of the snapshot.
+  for (const name of names(read.dependencies).filter((dependency) => !drops(read, dependency) && !Object.hasOwn(read.optionalDependencies ?? {}, dependency))) {
     if (bundled === true || (Array.isArray(bundled) && bundled.includes(name)) || given.has(name)) continue
     throw new DeptreeError(`package.json asks for ${quote(name)}, which the lockfile does not give it`, where)
   }
