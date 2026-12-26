@@ -716,6 +716,29 @@ describe('the root\'s lists', () => {
     assert.equal(recalculates(JSON.parse('{"dependencies":{"a":"1.0.0"},"peerDependenciesMeta":{"constructor":{"optional":true}}}'), edges), false)
     assert.equal(recalculates(JSON.parse('{"dependencies":{"a":"1.0.0"},"peerDependencies":{"b":"1"}}'), edges), true)
   })
+
+  // By package.json's order, npm 10.9.3 and 10.9.9 `ci --omit=dev` leave c out where devDependencies has it before a,
+  // and install it where after, as npm 11.12.1 does either way.
+  it('walked by npm 10 in package.json\'s order, not the lockfile\'s', async () => {
+    const lists = (...dev) => ({ dependencies: { a: '*', b: '*', c: '*' }, devDependencies: Object.fromEntries(dev.map((name) => [name, '*'])) })
+    const d = { dependencies: { d: '*' }, devDependencies: { d: '*' } }
+    const packages = {
+      'node_modules/a': entry('a@1.0.0', { devOptional: true, optionalDependencies: { c: '*' } }),
+      'node_modules/b': entry('b@1.0.0', { optionalDependencies: { a: '*' } }),
+      'node_modules/c': entry('c@1.0.0', { devOptional: true, dependencies: { b: '*' } }),
+    }
+    const root = (...dev) => ({ lockfile: write({ name: 'r', lockfileVersion: 3, requires: true, packages: { '': lists('a', 'c'), ...packages } }), manifests: { '.': json(lists(...dev)) } })
+    const workspace = (...dev) => ({
+      lockfile: write({ name: 'r', lockfileVersion: 3, requires: true, packages: { '': { workspaces: ['w'], ...d }, ...packages, 'node_modules/d': entry('d@1.0.0', { dev: true }), 'node_modules/w': { resolved: 'w', link: true }, w: { version: '1.0.0', ...lists('a', 'c') } } }),
+      manifests: { '.': json({ workspaces: ['w'], ...d }), w: json({ name: 'w', version: '1.0.0', ...lists(...dev) }) },
+    })
+    for (const project of [root, workspace]) {
+      const installed = async (host, ...dev) => (await buildNpmTree({ ...project(...dev), host, production: true, lazy: true })).installed.map(({ name }) => name)
+      assert.deepEqual(await installed(NPM10, 'a', 'c'), ['a', 'b', 'c'])
+      assert.deepEqual(await installed(HOST, 'c', 'a'), ['a', 'b', 'c'])
+      await assert.rejects(installed(NPM10, 'c', 'a'), { name: 'LockfileError', message: 'packages["node_modules/c"].dev: expected true, as npm 10.9.9 sets it from what depends on it' })
+    }
+  })
 })
 
 // The tree's directories and links alone, each package sized by its version

@@ -12,7 +12,7 @@ import { claimedBins, fixBins, fixClaimed } from './bins.js'
 import { omittedOf, skippedOf } from './compat.js'
 import { graphOf } from './graph.js'
 import { checkHost, inputsOf } from './inputs.js'
-import { WILDCARD, checkManifests, checkReferences, overridesOf, recalculates, rootEdgesOf } from './manifests.js'
+import { WILDCARD, checkManifests, checkReferences, inOrderOf, overridesOf, recalculates, rootEdgesOf } from './manifests.js'
 import { fetchNpmPackage, registryTarball } from './package.js'
 
 const whereOf = (node) => `packages[${quote(node.location)}]`
@@ -170,9 +170,13 @@ export async function buildNpmTree(options) {
   const recalculated = !host.reuse || recalculates(entriesOf(inputs.lockfile)[''] ?? {}, rootEdges)
   const overrides = overridesOf(manifests, host)
   checkReferences(overrides, manifests, () => entriesOf(inputs.lockfile))
-  const lockfile = parseNpmLockfile(inputs.lockfile, { semver: { intersects, satisfies, valid, validRange }, legacyPeerDeps: settings.legacyPeerDeps, npm: recalculated ? host.npm : undefined, overrides })
+  const read = (source) => parseNpmLockfile(source, { semver: { intersects, satisfies, valid, validRange }, legacyPeerDeps: settings.legacyPeerDeps, npm: recalculated ? host.npm : undefined, overrides })
+  const lockfile = read(inputs.lockfile)
   if (lockfile.lockfileVersion === 1) throw new DeptreeError('of lockfileVersion 1, which has no package.json of its packages, npm fetching each from the registry: not supported', 'package-lock.json')
   checkManifests({ lockfile, manifests, settings, host, rootEdges })
+  // npm 10's one walk for the flags follows each package.json's lists in their order there, by which it can set others.
+  const ordered = host.reuse && recalculated ? inOrderOf(inputs.lockfile, manifests) : undefined
+  if (ordered !== undefined) read(ordered)
   checkLinks(lockfile)
   checkSpecs(lockfile, host)
   const nodes = graphOf(lockfile, manifests)

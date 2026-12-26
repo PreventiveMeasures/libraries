@@ -127,6 +127,24 @@ export function recalculates(lists, edges) {
   return left.size > 0
 }
 
+// The lockfile with the project's lists, and each workspace's, in the order its package.json has them, or undefined
+// where they are.
+export function inOrderOf(source, manifests) {
+  const doc = JSON.parse(source)
+  let moved = false
+  for (const [dir, manifest] of manifests) {
+    const entry = doc.packages[dir === '.' ? '' : dir] ?? {}
+    for (const list of LISTS.filter((name) => isMapping(entry[name]) && isMapping(manifest[name]))) {
+      const names = Object.keys(entry[list])
+      const order = [...new Set([...Object.keys(manifest[list]).filter((name) => own(entry[list], name) !== undefined), ...names])]
+      if (order.every((name, index) => name === names[index])) continue
+      moved = true
+      entry[list] = Object.fromEntries(order.map((name) => [name, entry[list][name]]))
+    }
+  }
+  return moved ? `${JSON.stringify(doc, null, 2)}\n` : undefined
+}
+
 // map-workspaces names a workspace by its package.json, or its folder.
 function workspacesOf(manifests) {
   const workspaces = new Map()
