@@ -49,6 +49,7 @@
     "src/md-text.js",
     "src/meta.js",
     "src/parse-codex.js",
+    "src/parse-deepsec-id.js",
     "src/parse-deepsec.js",
     "src/parse-deepview-fields.js",
     "src/parse-deepview-md.js",

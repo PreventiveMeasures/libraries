@@ -3,6 +3,7 @@
 
 import { fingerprintOf } from './finding-id.js'
 import { labelledValues, normalizeNewlines, splitHeadingLine, splitUnfenced } from './md-structure.js'
+import { frozenIdBasis } from './parse-deepsec-id.js'
 import { SEVERITY_WORDS, normalizeFindingSeverity } from './severity.js'
 
 // Split on with the tier captured, it interleaves tiers and content: [preamble, sevA, contentA, sevB, ...].
@@ -27,6 +28,12 @@ const REVALIDATION = new Map([
   ['uncertain', 'unknown'],
 ])
 
+// The writer prints a finding's fields first, a line each. Every bold bullet after them is the report's own.
+const FIELDS_RE = /^(?:- \*\*.*(?:\n|$))+/mu
+
+// What an `INFORMATIVE` tier was read as before the ladder had it.
+const identitySeverity = (severity) => (severity === 'informative' ? 'medium' : severity)
+
 export function parseDeepsecFindings(content) {
   const text = normalizeNewlines(content).trim()
   const parts = text.split(SECTION_RE)
@@ -38,10 +45,12 @@ export function parseDeepsecFindings(content) {
     for (const block of splitUnfenced(parts[i + 1], /^### /gmu).slice(1)) {
       const f = parseBlock(block, sev)
       if (!f) continue
-      // The fence-blind split this replaced ended a finding at any `### ` line, a snippet's too: where it cut one
-      // short, the id stays the one that shorter finding hashed to, so its stored triage stays with it.
+      // The fence-blind split this replaced ended a finding at any `### ` line, a snippet's too. Where that cut one
+      // short, or parse-deepsec-id.js reads it otherwise, the id stays the one that reading hashed to, so its stored
+      // triage stays with it.
       const cut = block.indexOf('\n### ')
-      if (cut !== -1) f._idBasis = fingerprintOf(parseBlock(block.slice(0, cut + 1), sev))
+      const basis = frozenIdBasis(cut === -1 ? block : block.slice(0, cut + 1), identitySeverity(sev))
+      if (JSON.stringify(basis) !== JSON.stringify(fingerprintOf(f))) f._idBasis = basis
       findings.push(f)
     }
   }
@@ -55,9 +64,9 @@ export function parseDeepsecFindings(content) {
 function parseBlock(block, severity) {
   const { title, body: rawBody } = splitHeadingLine(block)
   if (!title) return null
-  const body = rawBody.replace(/\n---\s*$/u, '').trim()
-
-  const fields = labelledValues(body, /^- \*\*([^:*]+):\*\*\s*(.+)$/gmu)
+  const text = rawBody.replace(/\n---\s*$/u, '')
+  const fields = labelledValues(FIELDS_RE.exec(text)?.[0] ?? '', /^- \*\*([^:*\n]+):\*\*[ \t]*(\S.*)$/gmu)
+  const body = text.replace(FIELDS_RE, '').trim()
 
   // A bold inline label in the body, where Claude Security writes a `## Recommended fix` section.
   const recMatch = /^\*\*Recommendation:\*\*\s*/mu.exec(body)
@@ -65,12 +74,7 @@ function parseBlock(block, severity) {
   const recommendation = recMatch ? body.slice(recMatch.index + recMatch[0].length).trim() : ''
 
   // `**` stripped, as the renderer escapes HTML and would print the markers.
-  const description = prose
-    .split('\n')
-    .filter((line) => !/^\s*- \*\*/u.test(line))
-    .join('\n')
-    .replaceAll('**', '')
-    .trim()
+  const description = prose.replaceAll('**', '').trim()
 
   // Title first, as parse-md and parse-codex write it, so the table view's first line is the headline.
   const fullDescription = [title, description].filter(Boolean).join('\n\n')
@@ -95,5 +99,5 @@ function parseBlock(block, severity) {
     if (fields.reasoning) finding.revalidateVerdict = fields.reasoning.replaceAll('**', '')
   }
   if (fields.slug) finding.slug = fields.slug
-  return normalizeFindingSeverity(finding, severity === 'informative' ? 'medium' : severity)
+  return normalizeFindingSeverity(finding, identitySeverity(severity))
 }

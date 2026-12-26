@@ -217,6 +217,17 @@ describe('parseDeepsecFindings — file/line extraction', () => {
     assert.equal(parsed.findings[0].file, 'path/to/file.js')
   })
 
+  // DeepSec's schema allows no line numbers, and its report prints the
+  // label all the same.
+  it('reads an empty Lines as unknown, and the Slug under it as the slug', async () => {
+    const md = build('HIGH (1)', '### F\n\n- **File:** `x.js`\n- **Lines:** \n- **Slug:** auth-bypass\n- **Confidence:** high\n\nBody.\n')
+    const f = parseDeepsecFindings(md).findings[0]
+    assert.equal(f.line, '?')
+    assert.equal(f.slug, 'auth-bypass')
+    // Golden, from when the slug's bullet was read as the line.
+    assert.equal(await deriveFindingId(f), '0c4c47ca-0f33-4752-8b79-31c378679d05')
+  })
+
   it('uses the first line from a comma-separated Lines value', () => {
     const md = build('HIGH (1)', '### F\n\n- **File:** `x.js`\n- **Lines:** 12, 24, 36\n')
     const parsed = parseDeepsecFindings(md)
@@ -283,6 +294,36 @@ describe('parseDeepsecFindings — description + recommendation', () => {
     assert.doesNotMatch(f.description, /\*\*File:\*\*/u)
     assert.doesNotMatch(f.description, /\*\*Slug:\*\*/u)
     assert.match(f.description, /narrative\./u)
+  })
+
+  // DeepSec prints the fields, a blank line, then what the model wrote as
+  // it is. The bullets below the blank line were read as fields too: out
+  // of the description, and over the finding's own file and confidence.
+  // The ids are golden, captured from the parser that did.
+  it('keeps the bold bullets a report writes below the fields', async () => {
+    const md = build('HIGH (1)', [
+      '### Missing auth',
+      '',
+      '- **File:** `src/a.ts`',
+      '- **Lines:** 10, 12',
+      '- **Confidence:** high',
+      '',
+      'Two problems:',
+      '',
+      '- **No auth check**: anyone can call it.',
+      '- **Rate limit:** none.',
+      '',
+      '**Recommendation:** Patch both:',
+      '',
+      '- **File:** `src/other.ts` needs the same check',
+      '- **Confidence:** low that this is complete',
+    ].join('\n'))
+    const f = parseDeepsecFindings(md).findings[0]
+    assert.equal(f.file, 'src/a.ts')
+    assert.equal(f.confidence, 8)
+    assert.equal(f.description, 'Missing auth\n\nTwo problems:\n\n- No auth check: anyone can call it.\n- Rate limit: none.')
+    assert.match(f.recommendation, /^- File: `src\/other\.ts` needs the same check$/mu)
+    assert.equal(await deriveFindingId(f), '46ccd1e2-ac98-4f8e-81b4-efcdf2097746')
   })
 
   it('strips ** bold markers from description', () => {
