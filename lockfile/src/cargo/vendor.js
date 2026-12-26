@@ -34,7 +34,7 @@ function readChecksum(text, where) {
   if (value.$comment !== undefined && typeof value.$comment !== 'string') throw new LockfileError('expected "$comment" to be a string', where)
   const keys = Object.keys(value).filter((key) => key !== '$comment').sort().join()
   if (keys !== 'files,package') throw new LockfileError('expected "files" and "package", and nothing else', where)
-  if (value.package !== null && !isHexSha256(value.package)) throw new LockfileError('expected "package" to be a sha256 or null', where)
+  if (value.package !== null && !(typeof value.package === 'string' && isHexSha256(value.package))) throw new LockfileError('expected "package" to be a sha256 or null', where)
   if (!isMapping(value.files)) throw new LockfileError('expected "files" to be an object', where)
   const files = Object.create(null)
   for (const [path, sum] of Object.entries(value.files)) {

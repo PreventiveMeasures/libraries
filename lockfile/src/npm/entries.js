@@ -165,7 +165,7 @@ export function readEntry(entry, where, kindOf, folder) {
   if (kindOf === 'package' && name === folder) throw new LockfileError('the name of its folder, which npm leaves out', at(where, 'name'))
   const version = field(entry, 'version', where, kindOf === 'package' ? checkVersion : text)
   // npm leaves out the version of a repository's package.json that has none.
-  if (kindOf === 'package' && version === undefined && !GIT_PROTOCOL.test(entry.resolved ?? '')) {
+  if (kindOf === 'package' && version === undefined && !GIT_PROTOCOL.test(field(entry, 'resolved', where, text) ?? '')) {
     throw new LockfileError('expected a version, which only a package from a git repository is read without', at(where, 'version'))
   }
   const pkg = { name: name ?? folder, version, ...read, hasInstallScript: flag(entry.hasInstallScript, at(where, 'hasInstallScript')), flags: readFlags(entry, where) }

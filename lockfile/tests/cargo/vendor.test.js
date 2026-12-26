@@ -126,6 +126,8 @@ describe('parseCargoChecksum', () => {
     // Nested deeper than a count that recursed could go.
     ['a file of arrays nested deep', `{"files":{"a":${'['.repeat(100000)}${']'.repeat(100000)}},"package":null}`, 'expected a sha256 for "a"'],
     ['a file checksum that is not a string', checksum(null, { 'a.rs': null }), 'expected a sha256 for "a.rs"'],
+    ['a checksum in a list', checksum([SUM]), 'expected "package" to be a sha256 or null'],
+    ['a checksum that is an object', checksum({ toString: SUM }), 'expected "package" to be a sha256 or null'],
     ['a path out of the directory', checksum(null, { '../a.rs': SUM }), '"../a.rs" is not a path within the package'],
     ['no files', JSON.stringify({ package: null }), 'expected "files" and "package", and nothing else'],
     ['text that is not JSON', '{', /^not JSON: /u],

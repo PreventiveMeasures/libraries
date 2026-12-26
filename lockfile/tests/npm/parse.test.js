@@ -435,6 +435,9 @@ describe('the lockfile npm writes, and no other', () => {
     refuses(edit((l) => (l.packages['node_modules/b'].version = 'v1.0.0')), '"v1.0.0" is not a version', `${P('node_modules/b')}.version`)
     refuses(edit((l) => delete l.packages['node_modules/b'].version), 'expected a version, which only a package from a git repository is read without', `${P('node_modules/b')}.version`)
     refuses(edit((l) => delete l.packages['node_modules/f'].version), 'expected a version, which only a package from a git repository is read without', `${P('node_modules/f')}.version`)
+    for (const [resolved, found] of [[{}, 'a mapping'], [[{}], 'a sequence'], [1, 'the number 1'], [null, 'null']]) {
+      refuses(edit((l) => (l.packages['node_modules/b'] = { resolved })), `expected a string, found ${found}`, `${P('node_modules/b')}.resolved`)
+    }
   })
 
   it('devOptional where neither dev nor optional is', () => {
