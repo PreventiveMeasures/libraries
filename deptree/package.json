@@ -119,6 +119,7 @@
     "src/pnpm/patches.js",
     "src/pnpm/production.js",
     "src/pnpm/projects.js",
+    "src/pnpm/providers.js",
     "src/pnpm/readers.js",
     "src/pnpm/settings.js",
     "src/pnpm/subrange.js",

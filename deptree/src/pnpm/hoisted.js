@@ -10,7 +10,7 @@ import { DeptreeError, quote } from '../error.js'
 import { createMatcher } from '../matcher.js'
 import { isInside } from '../mount.js'
 import { REGULAR, WORKSPACE, depthFirst, hoist, reachable } from './nm-hoist.js'
-import { groupsOf } from './production.js'
+import { aliasedNames, nameOf, peerNamesOf, providerEdges } from './providers.js'
 
 // pnpm's name@version of a snapshot, by which it takes every snapshot of a package for the first. A
 // directory has no version, so all of one name are one; from pnpm 11.24 (`directories`) each is its own.
@@ -47,71 +47,6 @@ function asWritten(id, deps) {
 // which it does not hoist: `link:<root>/` and a plain path.
 const rootLink = (ref) => /^link:<root>\/[^\\:]*$/u.test(ref) && isInside(ref.slice('link:<root>/'.length))
 
-// pnpm 12 reads each key, the name to the first `@` past its first character, `runtime:` or nothing, then the
-// version to the first `(` of a key that ends in `)`, and fails on one it cannot
-export function readable(key) {
-  const sep = key.indexOf('@', 1)
-  const [name, suffix] = [key.slice(0, sep), key.slice(sep + 1)]
-  if (sep === -1 || name === '@' || name === '@/' || (name.startsWith('@') && !name.includes('/')) || suffix === '') return false
-  const body = suffix.replace(/^runtime:/u, '')
-  const open = body.endsWith(')') ? body.indexOf('(') : body.length
-  return !(body !== suffix && body.startsWith('file:')) && open !== -1 && !/[()]/u.test(body.slice(0, open)) && !['', 'file:'].includes(body.slice(0, open))
-}
-
-const nameOf = (key) => key.slice(0, key.indexOf('@', 1))
-
-// The providers a key's peers record, as pnpm 12's PeerBindings reads them: each group that is a key, but none
-// where one hash stands for them all, `hashed`
-function bindingsOf(key) {
-  const groups = groupsOf(key).filter((group) => !group.startsWith('patch_hash='))
-  const hashed = groups.length === 1 && /^[\da-f]{32}$/iu.test(groups[0])
-  return { hashed, providers: hashed ? [] : groups.filter(readable) }
-}
-
-// A snapshot's dependency of a name, the optional one where it has both.
-const ownKey = (pkg, name) => (Object.hasOwn(pkg.optionalDependencies, name) ? pkg.optionalDependencies[name] : pkg.dependencies[name])
-
-// base_peer_names (tree/peers.rs), pnpm 11's resolvePeerNames from 11.29.0: the peers, by name, then the
-// transitive ones, but a peer its own dependency gives, of a package its key binds none of, unless a hash stands
-// for what its key binds
-function peerNamesOf(key, pkg) {
-  const { hashed, providers } = bindingsOf(key)
-  const bound = new Set(providers.map((provider) => packageKeyOf(provider)))
-  const declared = Object.keys(pkg.peerDependencies).sort(compareNames)
-  const own = new Set(declared.filter((name) => !hashed && ownKey(pkg, name) !== undefined && !bound.has(packageKeyOf(ownKey(pkg, name)))))
-  return new Set([...declared, ...pkg.transitivePeerDependencies].filter((name) => !own.has(name)))
-}
-
-// full_provider_key (tree/peers.rs): a provider recorded without its own peers (dedupePeers), by the key the
-// nearest dependencies taking the peer give it, a level of them at a time, the least of a level's; else as is
-function fullKeyOf(packages, recorded, pkg, peer) {
-  const seen = new Set()
-  for (let level = [pkg]; level.length > 0;) {
-    const [bound, carriers] = [[], []]
-    for (const target of level.flatMap((snapshot) => [...Object.values(snapshot.dependencies), ...Object.values(snapshot.optionalDependencies)])) {
-      const dependency = packages[target]
-      const full = dependency === undefined ? undefined : ownKey(dependency, peer)
-      if (full !== undefined && packageKeyOf(full) === packageKeyOf(recorded) && peerNamesOf(target, dependency).has(peer)) bound.push(full)
-      else if (dependency?.transitivePeerDependencies.includes(peer) && !seen.has(target)) {
-        seen.add(target)
-        carriers.push(target)
-      }
-    }
-    if (bound.length > 0) return bound.sort(compareNames)[0]
-    level = carriers.sort(compareNames).map((target) => packages[target])
-  }
-  return recorded
-}
-
-// link_transitive_peer_providers (tree.rs), from 12.23.0: each provider its key records of a peer it has no
-// dependency of that name for, as a dependency, by the provider's full key where the record leaves it out
-function providerEdges(packages, key, pkg, names) {
-  const { providers } = bindingsOf(key)
-  const peers = providers.length === 0 ? new Set() : peerNamesOf(key, pkg)
-  const unlinked = providers.filter((provider) => peers.has(nameOf(provider)) && !names.has(nameOf(provider)))
-  return unlinked.map((provider) => [nameOf(provider), provider in packages ? provider : fullKeyOf(packages, provider, pkg, nameOf(provider))])
-}
-
 // percent_encode_path (tree.rs): encodeURIComponent's, but past ASCII.
 const percentEncodePath = (id) => [...id].map((char) => (char.codePointAt(0) < 0x80 ? encodeURIComponent(char) : char)).join('')
 
@@ -142,7 +77,8 @@ function nestProjects(tree, projects) {
 // pnpm 12's tree from 12.23.0 (real-hoist's tree.rs): a project's dependencies, devDependencies and optional ones,
 // a snapshot's dependencies, optional ones and its peers' providers, each kind by alias, one of an earlier kind in
 // its place; a project's `link:`s left out; each node of its own key; a project in the one it is nested in
-function tree12({ importers, packages }) {
+function tree12({ importers, packages }, { choosing, aliases }) {
+  const aliased = aliases ? aliasedNames(packages) : undefined
   const spread = (...kinds) => {
     const merged = new Map()
     for (const deps of kinds) for (const [alias, target] of Object.entries(deps).sort(([a], [b]) => compareNames(a, b))) merged.set(alias, target)
@@ -150,7 +86,7 @@ function tree12({ importers, packages }) {
   }
   const childrenOf = (key) => {
     const edges = spread(packages[key].dependencies, packages[key].optionalDependencies)
-    const providers = providerEdges(packages, key, packages[key], new Set(edges.map(([alias]) => alias)))
+    const providers = providerEdges(packages, key, packages[key], new Set(edges.map(([alias]) => alias)), { choosing, aliased })
     return [...edges, ...providers.filter(([, target]) => target in packages)]
   }
   const nodes = new Map()
@@ -222,7 +158,7 @@ function liftProjects(tree) {
 export function hoistedTree(lockfile, autoInstallPeers, bounds, options = {}) {
   checkNoPackageLinks(lockfile)
   const { pnpm12, nested = pnpm12 } = options
-  const tree = hoist(pnpm12 ? tree12(lockfile) : hoisterTree(lockfile, autoInstallPeers, options), { ...bounds, pnpm12, nested })
+  const tree = hoist(pnpm12 ? tree12(lockfile, options) : hoisterTree(lockfile, autoInstallPeers, options), { ...bounds, pnpm12, nested })
   return nested ? liftProjects(tree) : tree
 }
 

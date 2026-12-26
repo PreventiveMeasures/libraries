@@ -4,6 +4,7 @@ import { afterEach, describe, it } from 'node:test'
 import { buildPnpmTree } from '../pnpm.js'
 import { hoistedBuilds, hoistedTree, packageIdOf } from '../src/pnpm/hoisted.js'
 import { hoistedLayout12 } from '../src/pnpm/hoisted12.js'
+import { aliasedNames, providerEdges } from '../src/pnpm/providers.js'
 import { HOST, stubRegistry, tarball } from './registry.js'
 
 // The trees pnpm 10's and 11's hoisted linker installs, from tarballs made
@@ -45,6 +46,8 @@ const TARBALLS = await Promise.all([
   tarball('wraps', '1.0.0', {}, { manifest: { dependencies: { 'uses-ms': '1.0.0' } } }),
   tarball('has-ms', '1.0.0', {}, { manifest: { dependencies: { ms: '2.1.3' }, peerDependencies: { ms: '^2.1.0' } } }),
   tarball('bundles', '1.0.0', { 'node_modules/tool/package.json': '{"name":"tool","version":"1.0.0","bin":{"x":"cli.js"}}', 'node_modules/tool/cli.js': CRLF_BIN }, { manifest: { dependencies: { ms: '2.0.0', tool: '1.0.0' }, bundledDependencies: ['tool'] } }),
+  tarball('reads-ms', '1.0.0', {}, { manifest: { peerDependencies: { ms: '*', 'ms-next': 'npm:ms@*' } } }),
+  tarball('holds', '1.0.0', {}, { manifest: { dependencies: { 'reads-ms': '1.0.0' } } }),
   tarball('needs-tool', '1.0.0', {}, { manifest: { dependencies: { tool: '1.0.0' } } }),
 ])
 const byKey = new Map(TARBALLS.map((t) => [`${t.name}@${t.version}`, t]))
@@ -123,6 +126,7 @@ function workspace({ projects, snapshots, patched, patch = PATCH, major = 10, au
 // and what each version's document says of its size.
 for (const [i, t] of TARBALLS.entries()) {
   if (['tool', 'zzz'].includes(t.name)) t.bin = true
+  if (t.name === 'reads-ms') t.peers = { ms: '*', 'ms-next': 'npm:ms@*' }
   if (t.name === 'bundles') t.bundled = ['tool']
   if (t.name === 'mac' && t.version === '1.0.0') t.os = ['darwin']
   if (['uses-ms', 'has-ms'].includes(t.name)) t.peers = { ms: '^2.1.0' }
@@ -659,6 +663,20 @@ describe('buildPnpmTree with pnpm 12\'s hoisted linker', () => {
     assert.deepEqual(['node_modules/ms', 'node_modules/uses-ms/node_modules/ms'].map(eleven.version), ['2.0.0', '2.1.3'])
   })
 
+  // holds takes ms and ms-next as peers through reads-ms, and its key records
+  // the provider of each as ms: until 12.30 the last is linked for ms, though
+  // reads-ms has the other, and lands in holds's own node_modules.
+  it('has a package depend on the one of two providers of a name that its dependencies bind, from 12.30', async () => {
+    const both = '(ms@2.0.0)(ms@2.1.3)'
+    const projects = { '.': { dependencies: { ms: 'ms@2.0.0', 'ms-next': 'ms@2.1.3', holds: `holds@1.0.0${both}` } } }
+    const snapshots = { 'ms@2.0.0': {}, 'ms@2.1.3': {}, [`holds@1.0.0${both}`]: { dependencies: { 'reads-ms': `reads-ms@1.0.0${both}` }, transitive: ['ms', 'ms-next'] }, [`reads-ms@1.0.0${both}`]: { dependencies: { ms: 'ms@2.0.0', 'ms-next': 'ms@2.1.3' } } }
+    for (const [pnpm, nested] of [['12.29.0', true], ['12.30.0', false], ['12.31.0', false]]) {
+      const { vfs, version } = await build12({ projects, snapshots, host: { ...HOST, pnpm } })
+      assert.deepEqual(['ms', 'ms-next'].map((path) => version(`node_modules/${path}`)), ['2.0.0', '2.1.3'])
+      assert.equal(vfs.isDirectory('/node_modules/holds/node_modules'), nested, pnpm)
+    }
+  })
+
   // inner, in outer's directory, is outer's in the tree: its ms 2.1.3 is not
   // the root's, as outer's ms 2.0.0 would shadow it, and its debug 2.6.9 not
   // outer's, as pnpm 12 hoists out of it to the root alone.
@@ -833,6 +851,51 @@ describe('hoistedTree', () => {
     assert.throws(() => hoistedTree(lockfile, true, { maxSteps: 1000 }), /^DeptreeError: lockfile: hoisting it takes more than 1000 steps, which is not supported$/u)
     assert.throws(() => hoistedTree(lockfile, true, { maxNodes: 300 }), /^DeptreeError: lockfile: hoisting it makes a tree of more than 300 packages, which is not supported$/u)
     assert.equal(hoistedTree(lockfile, true).dependencies.size, 200)
+  })
+})
+
+describe('providerEdges', () => {
+  const pkg = (dependencies = {}, peers = [], transitivePeerDependencies = []) => ({ dependencies, optionalDependencies: {}, peerDependencies: Object.fromEntries(peers.map((name) => [name, '*'])), transitivePeerDependencies })
+  const edgesOf = (packages, key, { choosing = true, aliases = true } = {}) => providerEdges(packages, key, packages[key], new Set(Object.keys(packages[key].dependencies)), { choosing, aliased: aliases ? aliasedNames(packages) : undefined })
+
+  // The cases of real-hoist's tests/peer_layout.rs in pnpm 12.31.0.
+  it('takes for a peer the provider its nearest dependencies bind it to, by its name or another', () => {
+    const plugin = 'plugin@1.0.0(ts6@6.0.0)(ts@7.0.0)'
+    const renamed = { 'ts6@6.0.0': pkg(), 'ts@7.0.0': pkg(), 'parser@1.0.0(ts6@6.0.0)(ts@7.0.0)': pkg({ ts: 'ts6@6.0.0', 'ts-native': 'ts@7.0.0' }, ['ts', 'ts-native']), [plugin]: pkg({ parser: 'parser@1.0.0(ts6@6.0.0)(ts@7.0.0)' }, [], ['ts', 'ts-native']) }
+    assert.deepEqual(edgesOf(renamed, plugin), [['ts', 'ts6@6.0.0']])
+    assert.deepEqual(edgesOf(renamed, plugin, { aliases: false }), [['ts', 'ts@7.0.0']])
+    const m = 'm@1.0.0(f@1.0.0(r@1.0.0))(f@1.0.0(r@2.0.0))'
+    const variants = {
+      'c@1.0.0(f@1.0.0(r@2.0.0))': pkg({ f: 'f@1.0.0(r@2.0.0)' }, ['f']),
+      'd@1.0.0(f@1.0.0(r@1.0.0))': pkg({ 'f-alias': 'f@1.0.0(r@1.0.0)' }, ['f-alias']),
+      'f@1.0.0(r@1.0.0)': pkg({}, ['r']),
+      'f@1.0.0(r@2.0.0)': pkg({}, ['r']),
+      [m]: pkg({ c: 'c@1.0.0(f@1.0.0(r@2.0.0))', d: 'd@1.0.0(f@1.0.0(r@1.0.0))' }, [], ['f', 'f-alias']),
+    }
+    assert.deepEqual(edgesOf(variants, m), [['f', 'f@1.0.0(r@2.0.0)']])
+  })
+
+  // d depends on f 2.0.0 itself, and its key records it for f-alias alone.
+  it('takes a provider that may be another peer\'s only where no dependency binds one', () => {
+    const m = 'm@1.0.0(f@2.0.0)(f@3.0.0)'
+    const packages = {
+      'c@1.0.0(f@3.0.0)': pkg({ f: 'f@3.0.0' }, ['f']),
+      'd@1.0.0(f@2.0.0)': pkg({ f: 'f@2.0.0', 'f-alias': 'f@2.0.0' }, ['f', 'f-alias']),
+      'f@2.0.0': pkg(),
+      'f@3.0.0': pkg(),
+      'w@1.0.0(f@3.0.0)': pkg({ c: 'c@1.0.0(f@3.0.0)' }, [], ['f']),
+      [m]: pkg({ d: 'd@1.0.0(f@2.0.0)', w: 'w@1.0.0(f@3.0.0)' }, [], ['f', 'f-alias']),
+    }
+    assert.deepEqual(edgesOf(packages, m), [['f', 'f@3.0.0']])
+    const alone = 'm@1.0.0(f@3.0.0)(f@4.0.0)(f@4.0.0)'
+    const ambiguous = {
+      'c@1.0.0(f@4.0.0)(f@4.0.0)': pkg({ f: 'f@4.0.0', 'f-alias': 'f@4.0.0', 'f-other': 'f@4.0.0' }, ['f', 'f-alias', 'f-other']),
+      'e@1.0.0(f@3.0.0)': pkg({ 'f-x': 'f@3.0.0' }, ['f-x']),
+      'f@3.0.0': pkg(),
+      'f@4.0.0': pkg(),
+      [alone]: pkg({ c: 'c@1.0.0(f@4.0.0)(f@4.0.0)', e: 'e@1.0.0(f@3.0.0)' }, [], ['f', 'f-alias', 'f-x']),
+    }
+    assert.deepEqual(edgesOf(ambiguous, alone), [['f', 'f@4.0.0']])
   })
 })
 

@@ -6,8 +6,9 @@ import { packageKeyOf } from '@preventive/lockfile/pnpm.js'
 import { basename, compareNames, dirname } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { within } from '../mount.js'
-import { hoistedLayout, modulesOf, pkgId12, readable, workspaceHoists } from './hoisted.js'
+import { hoistedLayout, modulesOf, pkgId12, workspaceHoists } from './hoisted.js'
 import { validForOldPackages } from './overrides.js'
+import { readable } from './providers.js'
 
 // pnpm 12 holds each alias it places to validate-npm-package-name's rule for
 // old packages, but for a leading `-` and a scope's name with a leading `.`.
@@ -28,9 +29,9 @@ const dependenciesOf = ({ dependencies, devDependencies, optionalDependencies })
 // pnpm 12's layout, with `direct`: by project and alias, where each direct dependency resolves, the root every
 // package in its node_modules, another its own copy of the snapshot, else the first copy for it, of it or serving
 // it, else its own of the package, else the package's first (walk.rs's direct_dep_location)
-export function hoistedLayout12(lockfile, { skipped, leftOut }) {
+export function hoistedLayout12(lockfile, { skipped, leftOut, choosing, aliases }) {
   checkKeys(lockfile)
-  const { placed, links, skipped: left } = hoistedLayout(lockfile, { skipped, leftOut, checkAlias, pnpm12: true })
+  const { placed, links, skipped: left } = hoistedLayout(lockfile, { skipped, leftOut, checkAlias, pnpm12: true, choosing, aliases })
   const first = new Map()
   const firstOfId = new Map()
   for (const { key, dir, served } of placed.values()) {

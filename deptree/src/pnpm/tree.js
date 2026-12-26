@@ -217,7 +217,8 @@ async function buildHoisted({ lockfile, checks, settings, host, project, install
 // The hoisted layout of pnpm 12 (hoisted12.js), each copy a parent before what lands in its node_modules;
 // every copy patched in place, and nothing built. `left` are the snapshots its walk leaves out too
 async function buildHoisted12({ lockfile, checks, settings, host, project, installed, manifests, names, skipped, unwalked, fetching }) {
-  const layout = hoistedLayout12(lockfile, { skipped, leftOut: createWalkerCheck({ host, settings }) })
+  const since = (version) => compareVersions(host.pnpm, version) >= 0
+  const layout = hoistedLayout12(lockfile, { skipped, leftOut: createWalkerCheck({ host, settings }), choosing: since('12.30.0'), aliases: since('12.31.0') })
   const { placed, links, resolved } = hoistedLinks12(lockfile, layout, settings, names)
   for (const node of placed.values()) checkSource(node, installed)
   const { byDir, tarballs } = await fetchNodes(placed, checks, project, host, fetching)
