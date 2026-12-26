@@ -12,6 +12,10 @@ import { normalize, parseConstraints } from './semver.js'
 
 export const WHERE = 'composerJson'
 
+// The root at the version composer.json does not give: what requires it, any
+// version meets.
+export const GUESSED = Object.freeze({ all: true })
+
 // Locker::getContentHash: of these keys, and config.platform.
 const RELEVANT = ['name', 'version', 'require', 'require-dev', 'conflict', 'replace', 'provide', 'minimum-stability', 'prefer-stable', 'repositories', 'extra']
 
@@ -48,7 +52,7 @@ function readLinks(config, key, name, version) {
     const where = at(at(WHERE, key), written)
     if (!isPlatform(written)) checkRootName(written, where)
     plain(string(constraint, where), where)
-    const parsed = constraint === 'self.version' ? (version === undefined ? { all: true } : parseConstraints(version.pretty)) : parseConstraints(constraint)
+    const parsed = constraint === 'self.version' ? (version === undefined ? GUESSED : parseConstraints(version.pretty)) : parseConstraints(constraint)
     if (parsed === undefined) throw new LockfileError(`${quote(constraint)} is not a version constraint Composer reads`, where)
     if (key === 'require' || key === 'require-dev') {
       const alias = ALIAS.exec(constraint)

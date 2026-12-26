@@ -4,7 +4,7 @@
 import { LockfileError, at, quote } from '../error.js'
 import { LINKS, isPlatform } from './package.js'
 import { lower } from './php.js'
-import { WHERE } from './root.js'
+import { GUESSED, WHERE } from './root.js'
 import { DEFAULT_BRANCH_ALIAS, exactly, matches, normalizeBranch, parseNumericAliasPrefix, parseStability } from './semver.js'
 
 export const STABILITIES = { stable: 0, RC: 5, beta: 10, alpha: 15, dev: 20 }
@@ -52,11 +52,18 @@ function namesOf(entry, withProvides) {
   return names
 }
 
-// Pool::match. The root's version is any where composer.json gives none.
-function provides(entry, name, constraint) {
-  if (entry.name === name) return entry.exact === undefined || matches(constraint, entry.exact)
-  const meets = (link) => link.target === name && matches(constraint, link.constraint)
+// Pool::match.
+function provides(entry, name, constraint, match) {
+  if (entry.name === name) return match(constraint, entry.exact)
+  const meets = (link) => link.target === name && match(constraint, link.constraint)
   return entry.links.provide.some(meets) || entry.links.replace.some(meets)
+}
+
+// matches, of a conflict: a version Composer guesses may meet none but `*`, as
+// roave/security-advisories lists an application's older versions.
+function conflicts(constraint, other) {
+  if (constraint !== GUESSED && other !== GUESSED) return matches(constraint, other)
+  return constraint.all === true && other.all === true
 }
 
 function poolOf(entries) {
@@ -70,8 +77,8 @@ function poolOf(entries) {
 const named = (pool, name) => pool.byName.get(name) ?? []
 
 // Pool::whatProvides.
-function whatProvides(pool, link) {
-  if (!pool.provided.has(link)) pool.provided.set(link, named(pool, link.target).filter((entry) => provides(entry, link.target, link.constraint)))
+function whatProvides(pool, link, match = matches) {
+  if (!pool.provided.has(link)) pool.provided.set(link, named(pool, link.target).filter((entry) => provides(entry, link.target, link.constraint, match)))
   return pool.provided.get(link)
 }
 
@@ -122,7 +129,7 @@ function checkConflicts(pool) {
   for (const entry of pool.entries) {
     for (const link of entry.links.conflict) {
       if (isPlatform(link.target) || !owned.has(link.target)) continue
-      const other = whatProvides(pool, link).find((match) => match !== entry && (match.alias === undefined || match.name === link.target))
+      const other = whatProvides(pool, link, conflicts).find((match) => match !== entry && (match.alias === undefined || match.name === link.target))
       if (other !== undefined) throw new LockfileError(`conflicts with ${describe(other)}, which ${other.root ? 'composer.json is' : 'the lockfile has'}`, at(at(entry.where, 'conflict'), link.target))
     }
   }
@@ -149,7 +156,7 @@ function edgesOf(entry, pool) {
 // `aliases` the root's; `root` what readComposerJson reads, or undefined.
 export function resolve(items, aliases, minimumStability, stabilityFlags, root) {
   const bases = items.map(({ pkg, links, where }) => ({ name: lower(pkg.name), exact: exactly(pkg.normalized), stability: pkg.stability, links, pkg, where }))
-  const rooted = root === undefined ? [] : [{ ...root, exact: root.version === undefined ? undefined : exactly(root.version), where: WHERE, root: true }]
+  const rooted = root === undefined ? [] : [{ ...root, exact: root.version === undefined ? GUESSED : exactly(root.version), where: WHERE, root: true }]
   checkNames([...rooted, ...bases])
   const byName = new Map(bases.map((entry) => [entry.name, entry]))
   const entries = []

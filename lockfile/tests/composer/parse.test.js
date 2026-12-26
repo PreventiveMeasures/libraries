@@ -478,6 +478,25 @@ describe('with composer.json', () => {
     refuses(encode(BASE), '"c/new" is replaced by of the root, and its name too, which Composer installs neither of', 'packages[2]', { composerJson: root((json) => (json.replace = { 'c/new': '*' })) })
   })
 
+  // roave/security-advisories lists the versions of an application it knows bad, and Composer guesses the root's from
+  // git: `dev-main` in a checkout, which is none of them.
+  it('takes a version composer.json does not give for one no conflict is with, but with `*`', () => {
+    const conflict = (constraint) => edit((doc) => put(doc['packages-dev'][0], 'conflict', { 'fixture/root': constraint, 'z/part': '<6.4' }))
+    const parts = root((json) => (json.replace = { 'z/part': 'self.version' }))
+    with_(conflict('<=1.12.4'))
+    with_(conflict('<=1.12.4'), parts)
+    refuses(conflict('*'), 'conflicts with the root, which composer.json is', 'packages-dev[0].conflict["fixture/root"]', { composerJson: JSON_ })
+    refuses(conflict('<=1.12.4'), 'conflicts with the root, which composer.json is', 'packages-dev[0].conflict["fixture/root"]', { composerJson: root((json) => (json.version = '1.12.4')) })
+    refuses(conflict('<=1.12.4'), 'conflicts with the root, which composer.json is', 'packages-dev[0].conflict["z/part"]', { composerJson: root((json) => Object.assign(json, { version: '6.3.0', replace: { 'z/part': 'self.version' } })) })
+    // And the root's own, of a package at another version than its.
+    const own = (json) => (json.conflict = { 'c/new': 'self.version' })
+    with_(encode(BASE), root(own))
+    refuses(encode(BASE), 'conflicts with c/new v3.1.0, which the lockfile has', 'composerJson.conflict["c/new"]', { composerJson: root((json) => own(Object.assign(json, { version: '3.1.0' }))) })
+    // What requires the root, or what it replaces at self.version, any meets.
+    const requires = edit((doc) => ['fixture/root', 'z/part'].forEach((name) => link(doc.packages[0], 'require', name, '^6.4')))
+    assert.deepEqual(['fixture/root', 'z/part'].map((name) => with_(requires, parts).packages['a/app'].require[name].targets), [[], []])
+  })
+
   it('refuses a composer.json Composer does not load', () => {
     refuses(encode(BASE), `not JSON: "Expected ',' or '}' after property value in JSON at position 14 (line 1 column 15)"`, 'composerJson', { composerJson: '{"name": "x/y"' })
     refuses(encode(BASE), 'a number past what a double holds, which Composer refuses of the file', 'composerJson.extra.n[1]', { composerJson: '{"extra": {"n": [1, -1e400]}}' })
