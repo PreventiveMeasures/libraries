@@ -89,6 +89,43 @@ describe('createHook', () => {
     assert.deepEqual(read, { peerDependencies: { react: '18.2.0', 'react-dom': '^18.0.0' }, dependencies: { 'react-dom': 'npm:react-dom@18.2.0' } })
   })
 
+  // As pnpm 12.16.0, 12.17.0 and 12.31.0 resolve them.
+  it('leaves a peer as it is where the override is no range, and removes an optional dependency for good, for pnpm from 12.17', () => {
+    const read = (overrides, pnpm, manifest) => createHook({ overrides: listOverrides(overrides, {}, 12, pnpm), ignored: [], major: 12, pnpm })(manifest, 'x')
+    const peer = { peerDependencies: { types: '*', react: '^18.0.0' }, peerDependenciesMeta: { types: { optional: true } } }
+    const fork = { types: 'npm:fork@1.0.0', react: '18.2.0' }
+    const both = { dependencies: { foo: '^1.0.0', bar: '1' }, optionalDependencies: { foo: '^2.0.0' } }
+    for (const pnpm of ['12.17.0', '12.31.0']) {
+      assert.deepEqual(read(fork, pnpm, peer), { ...peer, dependencies: {}, peerDependencies: { types: '*', react: '18.2.0' } }, pnpm)
+      assert.deepEqual(read({ 'foo@^2': '-' }, pnpm, both), { dependencies: { bar: '1' }, optionalDependencies: {} }, pnpm)
+    }
+    assert.deepEqual(read(fork, '12.16.0', peer).dependencies, { types: 'npm:fork@1.0.0' })
+    assert.deepEqual(read({ 'foo@^2': '-' }, '12.16.0', both), { dependencies: { foo: '^1.0.0', bar: '1' }, optionalDependencies: {} })
+  })
+
+  // As pnpm 12.17.0 and 12.31.0 resolve them, whatever the order they are listed in.
+  it('takes a wildcard, and a kind of dependency, for pnpm from 12.17', () => {
+    const manifest = { name: 'x', version: '1.0.0', dependencies: { '@s/a': '^1.0.0', c: '^1.0.0' }, devDependencies: { c: '^1.0.0' }, optionalDependencies: { '@s/b': '^1.0.0' }, peerDependencies: { c: '^2.0.0' } }
+    const read = (overrides, pnpm = '12.17.0') => {
+      const [given, turned] = [overrides, overrides.toReversed()].map((list) => {
+        const { dependencies, devDependencies, optionalDependencies, peerDependencies } = createHook({ overrides: listOverrides(Object.fromEntries(list), {}, 12, pnpm), ignored: [], major: 12, pnpm })(manifest, 'x')
+        return { ...dependencies, 'c dev': devDependencies.c, 'c peer': peerDependencies.c, ...optionalDependencies }
+      })
+      assert.deepEqual(given, turned)
+      return given
+    }
+    const as = { '@s/a': '^1.0.0', '@s/b': '^1.0.0', c: '^1.0.0', 'c dev': '^1.0.0', 'c peer': '^2.0.0' }
+    assert.deepEqual(read([]), as)
+    assert.deepEqual(read([['@s/*', '1.0.0']]), { ...as, '@s/a': '1.0.0', '@s/b': '1.0.0' })
+    assert.deepEqual(read([['@s/*', '1.0.0']], '12.16.0'), as)
+    assert.deepEqual(read([['@s/*', '1.0.0'], ['@s/a', '1.1.0']]), { ...as, '@s/a': '1.1.0', '@s/b': '1.0.0' })
+    assert.deepEqual(read([['@s/*@^1.1.0', '1.1.0'], ['*@>=1.0.0 <2', '1.2.0'], ['*@2', '-']]), { '@s/a': '1.1.0', '@s/b': '1.1.0', c: '1.2.0', 'c dev': '1.2.0', 'c peer': undefined })
+    assert.deepEqual(read([['c:prod', '1.1.0'], ['c:peer', '1.2.0'], ['@s/*:optional', '-']]), { '@s/a': '^1.0.0', c: '1.1.0', 'c dev': '^1.0.0', 'c peer': '1.2.0' })
+    assert.deepEqual(read([['c:prod', '1.1.0'], ['c', '1.0.0']]), { ...as, c: '1.1.0', 'c dev': '1.0.0', 'c peer': '1.0.0' })
+    assert.deepEqual(read([['*>@s/a', '1.0.0'], ['x>@s/*', '1.1.0'], ['@s/a', '1.2.0'], ['x*@2>c', '1.0.0'], ['y*>c', '1.0.0']]), { ...as, '@s/a': '1.1.0', '@s/b': '1.1.0' })
+    assert.deepEqual(read([['*>c', '1.1.0'], ['c@^1.0.0', '1.0.0']]), { ...as, c: '1.1.0', 'c dev': '1.1.0', 'c peer': '1.1.0' })
+  })
+
   it('removes an ignored optional dependency, from dependencies too', () => {
     const read = hook({}, ['fsevents', '@esbuild/*'])({ dependencies: { fsevents: '2', a: '1' }, optionalDependencies: { fsevents: '2', '@esbuild/linux-x64': '1', b: '1' } }, 'x')
     assert.deepEqual(read, { dependencies: { a: '1' }, optionalDependencies: { b: '1' } })
@@ -130,7 +167,7 @@ describe('createHook', () => {
       assert.deepEqual(dirs.map((dir) => read('workspace:./packages/lib/', pnpm, dir)), ['workspace:./packages/lib', 'workspace:../lib', 'workspace:..', 'workspace:./lib', 'workspace:./packages/lib/'], pnpm)
       assert.equal(read('workspace:.', pnpm, 'packages/a'), 'workspace:../..', pnpm)
       for (const range of ['workspace:*', 'workspace:^1.0.0']) assert.equal(read(range, pnpm, 'packages/a'), range, pnpm)
-      assert.throws(() => read('workspace:../lib', pnpm, '.'), /is not a directory under the lockfile's/u, pnpm)
+      assert.equal(read('workspace:../lib', pnpm, '.'), 'workspace:../lib', pnpm)
     }
     for (const pnpm of ['10.34.10', '11.28.6', '12.14.0']) assert.equal(read('workspace:./packages/lib', pnpm, 'packages/a'), 'workspace:./packages/lib', pnpm)
   })

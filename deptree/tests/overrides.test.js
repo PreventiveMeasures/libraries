@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 import { parsePnpmLockfile } from '@preventive/lockfile/pnpm.js'
 import { listExtensions } from '../src/pnpm/extensions.js'
 import { checkLocalChildren } from '../src/pnpm/local.js'
-import { listOverrides, parseSelector } from '../src/pnpm/overrides.js'
+import { listOverrides, parseSelector, selects } from '../src/pnpm/overrides.js'
 
 // As pnpm 10 parses them (@pnpm/parse-overrides): a parent ends at a `>`
 // that follows anything but a space, `|` or `@`.
@@ -29,6 +29,32 @@ describe('parseSelector', () => {
       assert.throws(() => parseSelector(selector, 'x'), /^DeptreeError: x: pnpm cannot parse the selector/u)
     })
   }
+})
+
+// pnpm 12 from 12.17.0 reads a `*` and a kind of dependency; before, it takes the `*` as it is, and refuses the kind.
+describe('parseSelector for pnpm 12.17', () => {
+  const read = (selector) => parseSelector(selector, 'x', true)
+
+  it('reads a wildcard and a kind of dependency', () => {
+    for (const [selector, kind] of [['foo:prod', 'dependencies'], ['foo:optional', 'optionalDependencies'], ['foo:peer', 'peerDependencies']]) assert.deepEqual(read(selector), { target: { name: 'foo', range: undefined, kind } })
+    assert.deepEqual(read('bar@1>foo@^2:peer'), { parent: { name: 'bar', range: '1' }, target: { name: 'foo', range: '^2', kind: 'peerDependencies' } })
+    const { parent, target } = read('*r@1>@s/*')
+    assert.deepEqual([parent.name, parent.range, target.name], ['*r', '1', '@s/*'])
+    assert.deepEqual(['bar', 'baz', undefined].map((name) => selects(parent, name)), [true, false, false])
+    assert.deepEqual(['@s/a', '@s/', '@t/a'].map((name) => selects(target, name)), [true, true, false])
+    assert.deepEqual(parseSelector('@s/*', 'x'), { target: { name: '@s/*', range: undefined } })
+  })
+
+  it('refuses a kind of a parent, and a `:` in a range', () => {
+    for (const selector of ['bar:prod>foo', 'foo@npm:bar@1', 'foo@:peer', 'foo:dev', ':peer']) assert.throws(() => read(selector), /^DeptreeError: x: pnpm cannot parse the selector/u, selector)
+    assert.throws(() => parseSelector('foo:peer', 'x'), /pnpm cannot parse the selector/u)
+  })
+
+  it('refuses one as converging, or to a catalog', () => {
+    const list = (overrides) => listOverrides(overrides, { __proto__: null, default: { '@s/a': '1.0.0' } }, 12, '12.17.0')
+    assert.throws(() => list({ '@s/*@': '1.0.0' }), /^DeptreeError: overrides\["@s\/\*@"\]: an empty range with a wildcard or a kind of dependency is refused by pnpm 12$/u)
+    assert.throws(() => list({ '@s/*': 'catalog:' }), /^DeptreeError: overrides\["@s\/\*"\]: an override of a wildcard to a catalog is not supported$/u)
+  })
 })
 
 describe('listOverrides', () => {
@@ -105,6 +131,7 @@ ${links ? '' : '\n  t@file:vendor/t: {}\n'}`)).lockfile
     check(await locked({ links: 'link:vendor/t' }), { t: 'link:./vendor/t' })
     check(await locked({ links: 'link:vendor/t' }), { 'a@1>t': 'link:vendor/t/' })
     check(await locked(), { t: 'file:./vendor/t' })
+    checkLocalChildren(await locked({ links: 'link:vendor/t' }), { overrides: listOverrides({ '*@1>t*': 'link:vendor/t' }, {}, 12, '12.31.0'), extensions: [] })
     check(await locked({ links: 'link:vendor/t' }), {}, { 'a@1': { dependencies: { t: 'link:vendor/t' } } })
   })
 

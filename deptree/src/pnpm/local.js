@@ -4,7 +4,7 @@ import { own, readManifest } from '../manifest.js'
 import { readText, typeOf } from '../project.js'
 import { extensionsOf } from './extensions.js'
 import { isRemoteSpec, parseSpec } from './frozen.js'
-import { localOf } from './overrides.js'
+import { localOf, selects } from './overrides.js'
 import { checkManifest } from './package.js'
 import { packDirectory } from './packlist.js'
 
@@ -45,8 +45,8 @@ export function checkLocalChildren(lockfile, { overrides, extensions }) {
     }
   }
   const named = (pkg, alias, dir, where) => {
-    const overridden = overrides.filter(({ local, target, parent }) => local?.dir === dir && target.name === alias
-      && (parent === undefined || (parent.name === pkg.name && (!parent.range || parent.range === '*' || satisfies(pkg.version, parent.range)))))
+    const overridden = overrides.filter(({ local, target, parent }) => local?.dir === dir && selects(target, alias)
+      && (parent === undefined || (selects(parent, pkg.name) && (!parent.range || parent.range === '*' || satisfies(pkg.version, parent.range)))))
     if (overridden.some(({ target }) => target.range !== undefined && target.range !== '' && target.range !== '*')) {
       throw new DeptreeError(`an override with a range for ${quote(alias)} names its directory, which pnpm 11 and 12 take only as far as the package asks for it in that range, and that is not supported`, where)
     }

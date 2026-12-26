@@ -1435,6 +1435,18 @@ describe('buildPnpmTree into a given Vfs', () => {
       const given = await linked('./vendor/foo', './vendor/foo', { appFoo: 'link:vendor/bar' })
       await assert.rejects(buildLinked(given, { project: createVfs({ 'package.json': given.manifest, ...elsewhere }) }), /^DeptreeError: "app@1\.0\.0": the lockfile gives it "foo" as "link:vendor\/bar", and its package\.json, overridden, names "vendor\/foo"$/u)
     })
+
+    // As pnpm 10.34.10, 11.29.1 and 12.31.0 lock one that is a dependency and a peer both.
+    it('takes what fills a peer where an override names a directory for the dependency of that name', async () => {
+      const ui = await tarball('ui', '1.0.0', {}, { manifest: { dependencies: { foo: '^1.0.0' }, peerDependencies: { foo: '^1.0.0' } } })
+      const foo = await tarball('foo', '1.0.0')
+      stubRegistry([ui, foo])
+      const { vfs } = await buildLinked({
+        lockfile: small(dep('foo') + dep('ui', '1.0.0(foo@1.0.0)', '1.0.0'), `${entry(foo)}\n${entry(ui, "    peerDependencies:\n      foo: ^1.0.0\n")}`, '  foo@1.0.0: {}\n\n  ui@1.0.0(foo@1.0.0):\n    dependencies:\n      foo: 1.0.0\n', '  ui>foo: link:vendor/foo\n'),
+        manifest: JSON.stringify({ name: 'root', dependencies: { foo: '1.0.0', ui: '1.0.0' }, pnpm: { overrides: { 'ui>foo': 'link:vendor/foo' } } }),
+      }, { project: createVfs(vendored) })
+      assert.equal(vfs.readlink('/node_modules/.pnpm/ui@1.0.0_foo@1.0.0/node_modules/foo'), '../../foo@1.0.0/node_modules/foo')
+    })
   })
 
   // pnpm installs a directory a `file:` override names as a package, of

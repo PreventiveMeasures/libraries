@@ -122,7 +122,8 @@ function checkDependencies(manifest, read, pkg, packages, where, drops) {
   }
   for (const [name, spec] of [...Object.entries(read.dependencies ?? {}), ...Object.entries(read.optionalDependencies ?? {})]) {
     const target = pkg.dependencies[name] ?? pkg.optionalDependencies[name]
-    if (target === undefined) continue
+    // One that is a peer too may be what fills the peer.
+    if (target === undefined || Object.hasOwn(read.peerDependencies ?? {}, name)) continue
     const local = localOf(spec, `${where}: package.json`)
     if (local === undefined || target === `link:${local.dir}` || (local.protocol === 'file:' && packages[target]?.resolution.directory === local.dir)) continue
     throw new DeptreeError(`the lockfile gives it ${quote(name)} as ${quote(target)}, and its package.json, overridden, names ${quote(local.dir)}`, where)
