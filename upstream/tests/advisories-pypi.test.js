@@ -190,10 +190,11 @@ describe('pypi, with a GitHub client', () => {
     ])
   })
 
-  it("asks PyPI of a local version and an epoch's, escaped, as of any other", async () => {
-    const calls = stubAll({ projects: { 'torch/1.13.0+cpu': { project_urls: { Source: 'https://github.com/pytorch/pytorch' } } }, listings: { 'pytorch/pytorch': [] } })
+  it("asks PyPI of a local version by its release, and of an epoch's, escaped, as of any other", async () => {
+    // PyPI has no local version: torch/1.13.0+cpu is a 404 there, torch/1.13.0 is not.
+    const calls = stubAll({ projects: { 'torch/1.13.0': { project_urls: { Source: 'https://github.com/pytorch/pytorch' } } }, listings: { 'pytorch/pytorch': [] } })
     assert.deepEqual(await advisories([pkg('torch', ['1.13.0+cpu']), pkg('epochal', ['1!2.0'])], options), [])
-    assert.deepEqual(calls.filter(({ url }) => url.startsWith(PYPI)).map(({ url }) => url).toSorted(), [`${PYPI}epochal/1%212.0/json`, `${PYPI}torch/1.13.0%2Bcpu/json`])
+    assert.deepEqual(calls.filter(({ url }) => url.startsWith(PYPI)).map(({ url }) => url).toSorted(), [`${PYPI}epochal/1%212.0/json`, `${PYPI}torch/1.13.0/json`])
     assert.ok(calls.some(({ url }) => url === listing('pytorch/pytorch')))
   })
 

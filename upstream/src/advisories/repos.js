@@ -74,14 +74,15 @@ async function fetchGemRepo(name) {
 }
 
 // One version's JSON, not the project's, which lists every release's files
-// (3 MB for boto3). Links by label as PyPI normalizes them, source first.
+// (3 MB for boto3), and of a local version its release's: PyPI takes no
+// upload of one. Links by label as PyPI normalizes them, source first.
 const LABELS = ['source', 'sourcecode', 'repository', 'code', 'github', 'homepage']
 const rank = ([label]) => {
   const at = LABELS.indexOf(label.toLowerCase().replaceAll(/[^\da-z]/gu, ''))
   return at === -1 ? LABELS.length : at
 }
 async function fetchPypiRepo(name, version) {
-  const answer = await request(buildUrl(PYPI, ['pypi', name, version, 'json'].map(encodeSegment)), { as: 'json' }).catch(recover(isNotFound, null))
+  const answer = await request(buildUrl(PYPI, ['pypi', name, version.split('+')[0], 'json'].map(encodeSegment)), { as: 'json' }).catch(recover(isNotFound, null))
   if (answer === null) return null
   const info = answer?.info
   assert.ok(typeof info?.name === 'string' && normalName(info.name) === normalName(name), `advisories: PyPI answered for ${show(info?.name)}, not ${name}`)
