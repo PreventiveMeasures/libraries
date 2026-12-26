@@ -309,7 +309,7 @@ describe('rn-bundle --esm, with a Babel config that makes modules CommonJS', () 
     'node_modules/cond/esm.js': "export default 'import'\n",
     'node_modules/cond/cjs.js': "module.exports = 'require'\n",
     // Both of it, and a require of the file's own, by a parameter's name.
-    'both.js': "import cond from 'cond'\nconst own = (require) => require('cond')\nconsole.log(JSON.stringify([cond, require('cond'), own((name) => name)]))\n",
+    'both.js': "import cond from 'cond'\nconst own = (require) => require('cond')\nconsole.log(JSON.stringify([cond, require('cond'), own((name) => name), require(/* webpackChunkName: 'cond' */ 'cond'), require(`cond`)]))\n",
     // What isn't installed, as Babel leaves `await import()` in a try block, and in a promise's chain.
     'optional.js': "function* load() {\n  try {\n    yield import('nowhere')\n  } catch {}\n}\nglobalThis.settled = Promise.all([load().next().value.catch(() => 'rejected'), import('elsewhere').then(() => 'there').catch(() => 'handled')])\n",
     'gone.js': "import gone from 'nowhere'\nimport { absent } from './lib/node.mjs'\nconsole.log(gone, require('nowhere'), absent)\n",
@@ -344,7 +344,7 @@ describe('rn-bundle --esm, with a Babel config that makes modules CommonJS', () 
     for (const args of [[], ['--esm'], ['--minify']]) {
       const r = await runBundle(['--platform=ios', ...args, '--output=both.out.js', 'both.js'], { cwd: root })
       assert.equal(r.status, 0, r.stderr)
-      assert.deepEqual(JSON.parse(printed(join(root, 'both.out.js'))), ['import', 'require', 'cond'], args.join(' '))
+      assert.deepEqual(JSON.parse(printed(join(root, 'both.out.js'))), ['import', 'require', 'cond', 'require', 'require'], args.join(' '))
     }
   })
 

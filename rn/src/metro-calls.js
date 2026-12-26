@@ -6,9 +6,11 @@
 // same name, but resolves as an import (build-host.js). esbuild looks for what isn't installed without it, as a query.
 export const REQUIRED = '?metro-require'
 
-const REQUIRES = /\brequire\s*\(\s*(["'])([^"'\n]*)\1/gu
+// Of a string or a template of none but text, a comment before it (webpack's).
+const REQUIRES = /\brequire\s*\(\s*(?:\/\*.{0,200}?\*\/\s*)?(["'`])([^"'`\n]*)\1/gu
 const IMPORTS_CALLED = /\bimport\s*\(/u
 const PATH = /^\.{0,2}\//u
+const textOf = (node) => (node?.type === 'StringLiteral' ? node.value : node?.type === 'TemplateLiteral' && node.expressions.length === 0 ? node.quasis[0].value.cooked : null)
 
 export const locationKey = ({ start, end }) => [start.line, start.column, end.line, end.column].join()
 
@@ -27,10 +29,11 @@ export const CALLS = {
           enter(call) {
             const { type, callee, arguments: [argument] = [], source = argument } = call.node
             if (type === 'ImportExpression' || callee?.type === 'Import') {
-              if (source?.type === 'StringLiteral') optional.set(source.value, isOptional(call) && optional.get(source.value) !== false)
-            } else if (type === 'CallExpression' && callee.name === 'require' && argument?.type === 'StringLiteral' && required.has(argument.value) && call.scope.getBinding('require') === undefined) {
+              const name = textOf(source)
+              if (name !== null) optional.set(name, isOptional(call) && optional.get(name) !== false)
+            } else if (type === 'CallExpression' && callee.name === 'require' && required.has(textOf(argument)) && call.scope.getBinding('require') === undefined) {
               const from = locationOf(call)
-              if (from !== null && !locations.has(locationKey(from))) call.node.arguments[0] = { type: 'StringLiteral', value: argument.value + REQUIRED }
+              if (from !== null && !locations.has(locationKey(from))) call.node.arguments[0] = { type: 'StringLiteral', value: textOf(argument) + REQUIRED }
             }
           },
         })
