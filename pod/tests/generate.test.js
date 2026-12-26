@@ -340,3 +340,70 @@ describe('generate, of a podspec\'s xcconfig with a list for a setting', () => {
     assert.equal(lineOf('Pods-App/Pods-App.debug.xcconfig', 'OTHER_SWIFT_FLAGS').split('-DA').length, 2)
   })
 })
+
+// What `test` does with a copy of a fixture's project, which it may add files to.
+async function inCopy(fixture, test) {
+  const root = mkdtempSync(join(tmpdir(), 'pod-generate-test-'))
+  try {
+    cpSync(join(FIXTURES, fixture, 'project'), root, { recursive: true })
+    await test(root, (path, text) => {
+      mkdirSync(join(root, path, '..'), { recursive: true })
+      writeFileSync(join(root, path), text)
+    })
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+const projectOf = (files) => treeOf(files.get('Pods.xcodeproj/project.pbxproj')).root
+const targetNamed = (files, name) => projectOf(files).targets.find((target) => target.name === name)
+// A setting of a target of the Pods project in each of its configurations.
+const settingOf = (files, name, key) => targetNamed(files, name).buildConfigurationList.buildConfigurations.map((configuration) => configuration.buildSettings[key])
+const attributesOf = (input, name) => input.pods.find((pod) => pod.name === name).root.attributes
+
+describe('generate, of a framework\'s Info.plist', () => {
+  it('gives the target the bundle identifier the podspec\'s info_plist has, as CocoaPods does', async () => {
+    // And leaves it to the .xcconfig where a pod_target_xcconfig has it too.
+    const input = await load(join(FIXTURES, 'dynamic/project'))
+    attributesOf(input, 'Gamma').info_plist = { CFBundleIdentifier: 'com.awesome.project' }
+    attributesOf(input, 'Local').info_plist = { CFBundleIdentifier: 'com.awesome.local' }
+    attributesOf(input, 'Local').pod_target_xcconfig = { PRODUCT_BUNDLE_IDENTIFIER: 'com.other' }
+    const { files } = generate(input)
+    assert.deepEqual(settingOf(files, 'Gamma', 'PRODUCT_BUNDLE_IDENTIFIER'), ['com.awesome.project', 'com.awesome.project'])
+    assert.deepEqual(settingOf(files, 'Local', 'PRODUCT_BUNDLE_IDENTIFIER'), [undefined, undefined])
+  })
+
+  it('leaves a pod the one it names itself by INFOPLIST_FILE, and writes none, as CocoaPods does', async () => {
+    const input = await load(join(FIXTURES, 'dynamic/project'))
+    attributesOf(input, 'Gamma').pod_target_xcconfig = { INFOPLIST_FILE: '${PODS_TARGET_SRCROOT}/Info.plist' }
+    const { files } = generate(input)
+    assert.equal(files.has('Target Support Files/Gamma/Gamma-Info.plist'), false)
+    assert.deepEqual(settingOf(files, 'Gamma', 'INFOPLIST_FILE'), [undefined, undefined])
+    assert.ok(files.get('Target Support Files/Gamma/Gamma.debug.xcconfig').includes('\nINFOPLIST_FILE = ${PODS_TARGET_SRCROOT}/Info.plist\n'))
+  })
+})
+
+describe('generate, of a pod with both sources and what is built already', () => {
+  it('copies its .xcframeworks after its headers and before its sources, as CocoaPods does', async () => {
+    await inCopy('libraries', async (root, add) => {
+      add('Pods/Binary/src/Shim.m', '\n')
+      const input = await load(root)
+      attributesOf(input, 'Binary').subspecs[1].source_files = 'src/*.m'
+      const phases = targetNamed(generate(input).files, 'Binary').buildPhases.map((phase) => phase.name ?? phase.isa)
+      assert.deepEqual(phases, ['PBXHeadersBuildPhase', '[CP] Copy XCFrameworks', 'PBXSourcesBuildPhase', 'PBXFrameworksBuildPhase', '[CP] Copy dSYMs'])
+    })
+  })
+})
+
+describe('generate, of a Swift pod\'s resource bundle', () => {
+  it('has the pod\'s Swift version where a Core Data model is in it, and no other has', async () => {
+    // Xcode generates the model's classes in the bundle's target: `pod install` 1.16.2 sets SWIFT_VERSION on it.
+    await inCopy('libraries', async (root, add) => {
+      add('local/SwiftLib/Model.xcdatamodeld/Model.xcdatamodel/contents', '<model/>\n')
+      const input = await load(root)
+      Object.assign(attributesOf(input, 'SwiftLib'), { swift_versions: '4.2', resource_bundles: { Data: ['*.xcdatamodeld'], Plain: ['Sources/**/*'] } })
+      const { files } = generate(input)
+      assert.deepEqual(settingOf(files, 'SwiftLib-Data', 'SWIFT_VERSION'), ['4.2', '4.2'])
+      assert.deepEqual(settingOf(files, 'SwiftLib-Plain', 'SWIFT_VERSION'), [undefined, undefined])
+    })
+  })
+})

@@ -138,6 +138,7 @@ function targetSettings(target, objectVersion) {
     GENERATE_INFOPLIST_FILE: 'NO',
     SWIFT_INSTALL_OBJC_HEADER: 'YES',
     ...(target.swiftVersion === undefined ? {} : { SWIFT_VERSION: target.swiftVersion }),
+    ...(target.root.infoPlist.CFBundleIdentifier === undefined ? {} : { PRODUCT_BUNDLE_IDENTIFIER: target.root.infoPlist.CFBundleIdentifier }),
   }
 }
 
@@ -146,10 +147,12 @@ function leaveToXcconfig(native, target) {
   for (const configuration of configurationsOf(native)) for (const key of Object.keys(target.settings.merged)) delete configuration.buildSettings[key]
 }
 
-// A target for each resource bundle. Two specs with a bundle of one name are refused: CocoaPods writes both
-// under one id.
+// A target for each resource bundle, with the Swift version of the pod where it has something to compile, as a Core
+// Data model whose classes are generated in Swift. Two specs with a bundle of one name are refused: CocoaPods writes
+// both under one id.
 function addBundles(project, target, addSupport) {
   const bundles = []
+  const swift = target.swiftVersion !== undefined && target.accessors.some((accessor) => accessor.sourceFiles.some((path) => extname(path) === '.swift'))
   const named = target.accessors.flatMap((accessor) => Object.keys(accessor.resourceBundles).map((name) => [name, accessor.spec.name]))
   const [twice] = named.find(([name], at) => named.findIndex(([other]) => other === name) !== at) ?? []
   if (twice !== undefined) {
@@ -172,6 +175,7 @@ function addBundles(project, target, addSupport) {
           IBSC_MODULE: target.moduleName,
           CODE_SIGNING_ALLOWED: 'NO',
           TARGETED_DEVICE_FAMILY: '1,2',
+          ...(swift && compiled.length > 0 ? { SWIFT_VERSION: target.swiftVersion } : {}),
         })
       }
       leaveToXcconfig(bundle, target)
@@ -206,7 +210,7 @@ function addScriptPhases(native, target, addSupport, lists) {
     const fromSandbox = (one) => posix.join(target.sandboxPath, posix.relative(target.dir, one.dir))
     const inputs = [scriptOf(base), ...xcframeworks.map((one) => `\${PODS_ROOT}/${fromSandbox(one)}`)]
     const outputs = xcframeworks.map((one) => `${intermediate(one)}/${one.name}.framework`)
-    move(runs('[CP] Copy XCFrameworks', base, support.xcframeworksScript(xcframeworks, fromSandbox), inputs, outputs), 'Headers', true)
+    move(runs('[CP] Copy XCFrameworks', base, support.xcframeworksScript(xcframeworks, fromSandbox), inputs, outputs), 'Sources', true)
   }
   for (const script of target.consumers.flatMap((consumer) => consumer.script_phases)) {
     const optional = { inputPaths: script.input_files, outputPaths: script.output_files, inputFileListPaths: script.input_file_lists, outputFileListPaths: script.output_file_lists, dependencyFile: script.dependency_file, alwaysOutOfDate: script.always_out_of_date }
@@ -287,8 +291,11 @@ export function addPodTarget(project, target, write) {
     if (custom === undefined) addFile(native, 'Headers', addSupport(`${target.label}-umbrella.h`, support.umbrellaHeader(target, support.umbrellaImports(target))), { ATTRIBUTES: [target.framework ? 'Public' : 'Project'] })
   }
   if (target.framework) {
-    addSupport(`${target.label}-Info.plist`, support.infoPlist(target.version, 'FMWK', target.root.infoPlist))
-    setAll(native, 'INFOPLIST_FILE', `Target Support Files/${target.label}/${target.label}-Info.plist`)
+    // PodTargetInstaller#skip_info_plist?: a pod whose .xcconfig names an Info.plist of its own is built with it.
+    if (target.settings.merged.INFOPLIST_FILE === undefined) {
+      addSupport(`${target.label}-Info.plist`, support.infoPlist(target.version, 'FMWK', target.root.infoPlist))
+      setAll(native, 'INFOPLIST_FILE', `Target Support Files/${target.label}/${target.label}-Info.plist`)
+    }
     if (target.consumers.some((consumer) => consumer.header_mappings_dir)) native.buildPhases.push(newPhase('ShellScript', { name: 'Create Symlinks to Header Folders', inputFileListPaths: [], inputPaths: [], outputFileListPaths: [], outputPaths: [], shellPath: '/bin/sh', shellScript: SYMLINK_HEADERS }))
   }
   if (!target.framework && target.usesSwift) native.buildPhases.push(compatibilityHeaderPhase(target))
