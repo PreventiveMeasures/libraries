@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module'
 import { basename, join } from 'node:path'
 
-import { memoizeHelpers, quietPaths, resolvedTransform } from './babel-shortcuts.js'
+import { memoizeHelpers, optionsLoader, quietPaths, resolvedTransform } from './babel-shortcuts.js'
 import { switchesOf } from './babel-switches.js'
 import { esModuleOf } from './es-module.js'
 import { babelrcFinder } from './babelrc.js'
@@ -19,6 +19,8 @@ export function transformerOf({ corePath, options, profile, fingerprintOf = null
   memoizeHelpers(core)
   quietPaths(corePath)
   const transformSync = resolvedTransform(corePath) ?? core.transformSync
+  const external = new WeakSet()
+  const loadOptions = optionsLoader(corePath, external) ?? core.loadOptionsSync
   const cwd = given.cwd ?? process.cwd()
   const atRoot = join(cwd, 'index.js')
   const loadPlugin = (plugin) => core.loadOptionsSync({ babelrc: false, configFile: false, cwd: given.cwd, plugins: [plugin] }).plugins[0]
@@ -41,7 +43,7 @@ export function transformerOf({ corePath, options, profile, fingerprintOf = null
   const projectPlugins = ownPlugins.length === 0 ? dependencyPlugins : [...dependencyPlugins, ...ownPlugins]
   // The map's source: its name alone, as Babel has it, in which a `:` would end a URL's scheme.
   const sourceOf = (filename) => sourceUrl(basename(filename)).replaceAll(':', '%3A')
-  const configOf = (filename) => core.loadOptionsSync({ ...given, filename, ...(given.sourceMaps && { sourceFileName: sourceOf(filename) }), ...(finds?.(filename) === false && { babelrc: false }), plugins: filename.includes('node_modules') ? dependencyPlugins : projectPlugins })
+  const configOf = (filename) => loadOptions({ ...given, filename, ...(given.sourceMaps && { sourceFileName: sourceOf(filename) }), ...(finds?.(filename) === false && { babelrc: false }), plugins: filename.includes('node_modules') ? dependencyPlugins : projectPlugins })
   // Of a file the config ignores (`ignore`, `only`, a .babelignore): none of the config's plugins, but Metro's own, as
   // there. Its let and const are still lowered as a file's at the root: the bundle may have none (bundle.js).
   const ignoredOf = (filename) => core.loadOptionsSync({ ...given, filename, ...(given.sourceMaps && { sourceFileName: sourceOf(filename) }), babelrc: false, configFile: false, extends: undefined, presets: [], plugins: IGNORED_PLUGINS })
@@ -83,7 +85,7 @@ export function transformerOf({ corePath, options, profile, fingerprintOf = null
     const blockScoping = switched.off.has(BLOCK_SCOPING) ? null : (scoping.find(({ key }) => key === BLOCK_SCOPING) ?? null)
     // An ES module that names `module` or `exports` is CommonJS too: its exports aren't only those it declares.
     const esModule = module === null ? {} : { module: { ...module, ...(namesCommonJs && { commonJs: true }) } }
-    return { code: lowered(core, config, result, given.sourceMaps, blockScoping), imports: [...imports], ...(optional.length > 0 && { optional }), ...esModule, ...(result.externalDependencies?.size > 0 && { uncacheable: true }) }
+    return { code: lowered(core, config, result, given.sourceMaps, blockScoping), imports: [...imports], ...(optional.length > 0 && { optional }), ...esModule, ...((external.has(config) || result.externalDependencies?.size > 0) && { uncacheable: true }) }
   }
   const transform = ({ source, filename, without }) => {
     const start = profiler?.start()

@@ -335,15 +335,18 @@ describe('babelWorkers, of a plugin of files it names', () => {
     'mark.cjs': "module.exports = ({ types: t }) => ({ name: 'mark', visitor: { Program: { exit(path) { path.pushContainer('body', t.expressionStatement(t.stringLiteral('marked'))) } } } })\n",
     // Its output of a file it names, which may change.
     'external.cjs': "module.exports = (api) => { api.cache.never(); api.addExternalDependency(__dirname + '/dep.txt'); return { name: 'external', visitor: {} } }\n",
+    'external-preset.cjs': "module.exports = (api) => { api.cache.never(); api.addExternalDependency(__dirname + '/dep.txt'); return {} }\n",
   })
   after(cleanup)
   const options = { babelrc: false, configFile: false, cwd: root, compact: false, plugins: [join(root, 'mark.cjs')] }
 
-  it("says an output is of a plugin's of files it names, which a cache keeps none of", async () => {
+  it("says an output is of a plugin's or a preset's of files it names, which a cache keeps none of", async () => {
     const transform = babelWorkers(CORE, options, null, 1)
     assert.deepEqual(await transform('a()', join(root, 'a.js')), { code: 'a();\n"marked";', imports: [] })
     const external = babelWorkers(CORE, { ...options, plugins: [join(root, 'external.cjs')] }, null, 1)
     assert.deepEqual(await external('a()', join(root, 'a.js')), { code: 'a();', imports: [], uncacheable: true })
+    const preset = babelWorkers(CORE, { ...options, plugins: [], presets: [join(root, 'external-preset.cjs')] }, null, 1)
+    assert.deepEqual(await preset('a()', join(root, 'a.js')), { code: 'a();', imports: [], uncacheable: true })
   })
 })
 
