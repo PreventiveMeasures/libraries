@@ -26,13 +26,20 @@ function moduleMapLink(target) {
 }
 
 // PodTargetInstaller#install!: a module map is written for a built target that defines a module unless a spec
-// says none is, and an umbrella header with it unless the module map is the pod's own.
+// says none is, itself and not by its parent, and an umbrella header with it unless the module map is the pod's own.
 function prepare(target) {
   target.headerLinks = headersOf(target)
   target.customModuleMap = target.accessors.map((accessor) => accessor.moduleMap).find((path) => path !== undefined)
   target.moduleMapLink = moduleMapLink(target)
-  target.writesModuleMap = target.shouldBuild && target.definesModule && target.consumers.every((consumer) => consumer.module_map !== false)
+  target.writesModuleMap = target.shouldBuild && target.definesModule && target.consumers.every((consumer) => consumer.spec.attributes.module_map !== false)
   target.settings = podSettings(target)
+}
+
+// PodsProjectGenerator#install_pod_targets: the umbrella headers linked beside `target`'s module map, which excludes
+// them: libraries of one module name have theirs in one directory.
+function otherUmbrellas(target, podTargets) {
+  const dir = posix.dirname(target.moduleMapLink)
+  return podTargets.filter((other) => other !== target && other.shouldBuild && other.definesModule && posix.dirname(other.moduleMapLink) === dir).map((other) => `${other.label}-umbrella.h`)
 }
 
 function podfileRef(project, dir) {
@@ -94,6 +101,7 @@ export function generate(input) {
   const { dir, sandbox, config, user } = input
   const { podTargets, aggregates, configurations } = analyze(input.pods, user, config)
   for (const target of podTargets) prepare(target)
+  for (const target of podTargets) target.otherUmbrellas = otherUmbrellas(target, podTargets)
   checkStaticDependencies(aggregates)
   for (const target of podTargets) target.configText = configText(target.settings.config)
   const lowest = aggregates.map((aggregate) => aggregate.platform.target).reduce((least, target) => (compareVersions(target, least) < 0 ? target : least))

@@ -141,5 +141,7 @@ export function rootOf(root, where) {
     staticFramework: attributes.static_framework === true,
     license: isObject(license) ? license : typeof license === 'string' ? { type: license } : {},
     infoPlist: isObject(attributes.info_plist) ? attributes.info_plist : {},
+    // PodTargetInstaller#skip_pch? asks the root alone.
+    prefixHeader: attributes.prefix_header_file !== false,
   }
 }

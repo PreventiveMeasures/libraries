@@ -286,7 +286,7 @@ export function addPodTarget(project, target, write) {
   addSources(project, native, target)
   if (target.writesModuleMap) {
     const custom = target.customModuleMap
-    addSupport(`${target.label}.modulemap`, custom === undefined ? support.moduleMap(target) : ownModuleMap(target, custom))
+    addSupport(`${target.label}.modulemap`, custom === undefined ? support.moduleMap(target, target.otherUmbrellas) : ownModuleMap(target, custom))
     setAll(native, 'MODULEMAP_FILE', target.moduleMapLink)
     if (custom === undefined) addFile(native, 'Headers', addSupport(`${target.label}-umbrella.h`, support.umbrellaHeader(target, support.umbrellaImports(target))), { ATTRIBUTES: [target.framework ? 'Public' : 'Project'] })
   }
@@ -299,7 +299,7 @@ export function addPodTarget(project, target, write) {
     if (target.consumers.some((consumer) => consumer.header_mappings_dir)) native.buildPhases.push(newPhase('ShellScript', { name: 'Create Symlinks to Header Folders', inputFileListPaths: [], inputPaths: [], outputFileListPaths: [], outputPaths: [], shellPath: '/bin/sh', shellScript: SYMLINK_HEADERS }))
   }
   if (!target.framework && target.usesSwift) native.buildPhases.push(compatibilityHeaderPhase(target))
-  if (target.consumers.every((consumer) => consumer.prefix_header_file !== false)) {
+  if (target.root.prefixHeader) {
     addSupport(`${target.label}-prefix.pch`, support.prefixHeader(target))
     setAll(native, 'GCC_PREFIX_HEADER', `Target Support Files/${target.label}/${target.label}-prefix.pch`)
   }

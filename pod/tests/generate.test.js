@@ -133,6 +133,43 @@ describe('generate, of a library\'s module map', () => {
     assert.deepEqual(linked(own.links, 'Mapped'), ['Headers/Private/Mapped/Mapped.modulemap'])
     assert.equal(own.files.has('Target Support Files/Mapped/Mapped-umbrella.h'), false)
   })
+
+  it('excludes the umbrella header of another library of the module\'s name, as CocoaPods does', async () => {
+    // The two are linked in Headers/Public/core: `pod install` 1.16.2 writes the first, and Core's likewise.
+    const input = await load(join(FIXTURES, 'libraries/project'))
+    input.pods.find((pod) => pod.name === 'Remote').root.attributes.header_dir = 'core'
+    input.config.pods.Remote = { modularHeaders: true }
+    const { files } = generate(input)
+    assert.equal(textOf(files, 'Target Support Files/Remote/Remote.modulemap'), 'module core {\n  umbrella header "Remote-umbrella.h"\n  exclude header "Core-umbrella.h"\n\n  export *\n  module * { export * }\n}\n')
+    assert.ok(textOf(files, 'Target Support Files/Core/Core.modulemap').includes('\n  exclude header "Remote-umbrella.h"\n'))
+  })
+})
+
+describe('generate, of a podspec that says no module map or prefix header is written', () => {
+  const writes = (input, name) => [...generate(input).files.keys()].some((path) => path.endsWith(`/${name}`))
+
+  it('writes a module map unless a spec installed says so itself, as CocoaPods does', async () => {
+    // With Gamma taken by its subspecs alone, `pod install` 1.16.2 asks neither their parent nor the platform's own.
+    const input = await load(join(FIXTURES, 'frameworks/project'))
+    const gamma = input.pods.find((pod) => pod.name === 'Gamma')
+    gamma.specs = ['Gamma/Core', 'Gamma/Extra']
+    const { root } = gamma
+    root.attributes.module_map = false
+    root.subspecs[0].attributes.ios = { module_map: false }
+    assert.equal(writes(input, 'Gamma.modulemap'), true)
+    root.subspecs[0].attributes.module_map = false
+    assert.equal(writes(input, 'Gamma.modulemap'), false)
+  })
+
+  it('writes a prefix header unless the root says so, as CocoaPods does', async () => {
+    const input = await load(join(FIXTURES, 'frameworks/project'))
+    const { root } = input.pods.find((pod) => pod.name === 'Gamma')
+    root.attributes.ios = { prefix_header_file: false }
+    root.subspecs[0].attributes.prefix_header_file = false
+    assert.equal(writes(input, 'Gamma-prefix.pch'), true)
+    root.attributes.prefix_header_file = false
+    assert.equal(writes(input, 'Gamma-prefix.pch'), false)
+  })
 })
 
 describe('generate, of the compiled resources of a pod with nothing to build', () => {
