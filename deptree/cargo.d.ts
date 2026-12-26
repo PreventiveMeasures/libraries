@@ -26,7 +26,10 @@ export { setCacheDir } from '@preventive/upstream/npm.js';
 
 /** The machine cargo would vendor on; Windows is refused */
 export interface CargoHost {
-  /** The exact cargo that vendors, 1.94.0 to 1.99.x; from 1.97 each .cargo-checksum.json has a `$comment` */
+  /**
+   * The exact cargo that vendors, 1.94.0 to 1.99.x; from 1.97 each .cargo-checksum.json has a `$comment`, and
+   * before 1.99 a 2024 edition member that turns off default features its workspace leaves on is refused
+   */
   cargo: string;
   /** As Node names it, such as `linux` */
   os: string;

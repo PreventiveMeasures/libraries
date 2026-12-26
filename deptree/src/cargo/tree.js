@@ -7,7 +7,7 @@ import { checkNoDir, mount, writeFiles } from '../mount.js'
 import { decodeUtf8 } from '../project.js'
 import { checkHost, inputsOf } from './inputs.js'
 import { about, fetchCrates, vendoredPackages } from './registry.js'
-import { fileOf, findWorkspace, parseAs } from './workspace.js'
+import { depWhere, fileOf, findWorkspace, parseAs } from './workspace.js'
 
 const checkNoVendor = checkNoDir('vendor', 'a vendor directory')
 
@@ -18,6 +18,16 @@ function configOf({ text, file }) {
   const doc = parseAs(file, () => parseToml(text))
   for (const key of ['paths', 'include']) if (doc[key] !== undefined) throw new DeptreeError('not supported', `${file}: ${key}`)
   return { patch: parseAs(file, () => parseCargoConfig([text])).patch, file }
+}
+
+// Before 1.99 cargo fails on a 2024 edition package that turns the default features of what it inherits off, where
+// the workspace leaves them on; an earlier edition's is passed over, and read as on
+function checkNoOverride(root, packages) {
+  for (const [dir, { manifest }] of packages) {
+    const workspace = manifest.workspace ?? root.workspace
+    const dep = manifest.package?.dependencies.find(({ name, inherited, defaultFeatures }) => inherited && !defaultFeatures && workspace.dependencies[name].defaultFeatures)
+    if (dep !== undefined) throw new DeptreeError("`default-features = false` over the workspace's, which cargo refuses before 1.99", depWhere(dir, dep))
+  }
 }
 
 function pathKeys(lock, packages) {
@@ -99,6 +109,7 @@ export async function buildCargoTree(options) {
   for (const dir of inputs.given ?? []) {
     if (read.get(dir) === undefined) throw new DeptreeError('given, but no manifest cargo reads', `manifests[${quote(dir)}]`)
   }
+  if (!host.overrides) checkNoOverride(root, packages)
   const crates = vendoredPackages(lock)
   const keys = pathKeys(lock, packages)
   const vendored = await fetchCrates(crates, host.comment)

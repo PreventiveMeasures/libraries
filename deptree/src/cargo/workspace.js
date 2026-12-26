@@ -50,7 +50,7 @@ function readRaw(project, dir) {
 const pointerOf = (doc) => (doc.package ?? doc.project)?.workspace
 
 const DEP_KEYS = { normal: 'dependencies', dev: 'dev-dependencies', build: 'build-dependencies' }
-const depWhere = (dir, dep) => `${fileOf(dir)}: ${dep.target === undefined ? '' : `target.${quote(dep.target)}.`}${DEP_KEYS[dep.kind]}.${dep.name}`
+export const depWhere = (dir, dep) => `${fileOf(dir)}: ${dep.target === undefined ? '' : `target.${quote(dep.target)}.`}${DEP_KEYS[dep.kind]}.${dep.name}`
 
 function contextOf(project, folded) {
   const read = new Map()

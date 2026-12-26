@@ -5,7 +5,8 @@ import { DeptreeError, quote } from '../error.js'
 import { UNSAFE, isInside, parentsOf } from '../mount.js'
 import { checkHostKeys, checkLeftOut, checkProject, checkTexts, readText, typeOf } from '../project.js'
 
-// 1.94 to 1.99 vendor alike, but for the `$comment` 1.97 and later write.
+// 1.94 to 1.99 vendor alike, but for the `$comment` 1.97 and later write, and a member's `default-features = false`
+// over its workspace's, which 1.99 alone takes.
 const VERSION = /^1\.(9[4-9])\.(?:0|[1-9]\d*)$/u
 
 export function checkHost(host) {
@@ -13,7 +14,7 @@ export function checkHost(host) {
   const minor = VERSION.exec(host.cargo)?.[1]
   if (minor === undefined) throw new DeptreeError(`cargo ${quote(host.cargo)} is not supported: only cargo 1.94.0 to 1.99.x are`, 'host.cargo')
   if (host.os === 'win32') throw new DeptreeError('Windows is not supported: cargo unpacks and names files otherwise there', 'host.os')
-  return { os: host.os, comment: Number(minor) >= 97 }
+  return { os: host.os, comment: Number(minor) >= 97, overrides: Number(minor) >= 99 }
 }
 
 // A link at or on the way to the file is refused, so nothing is read from outside the project's view

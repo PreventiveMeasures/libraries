@@ -291,6 +291,20 @@ describe('a workspace', () => {
     assert.equal((await read(crates, { ...files, 'Cargo.toml': defaults, 'Cargo.lock': lockfile })).stats.vendored, 2)
   })
 
+  // Cargo 1.94 to 1.98 say it "cannot override workspace's `default-features`".
+  it('takes a 2024 edition member that turns the default features of what it inherits off for cargo 1.99 alone', async () => {
+    const { crates, files, lockfile } = await workspace()
+    const root = files['Cargo.toml'].replace('version = "0.1.0"\nedition = "2021"', 'version = "0.1.0"\nedition = "2024"')
+    const run = (cargo, text) => {
+      stubCrates(crates)
+      return buildCargoTree({ lockfile, manifests: manifestsOf({ ...files, 'Cargo.toml': text }), host: { ...HOST, cargo } })
+    }
+    const off = (text) => text.replace('{ workspace = true }', '{ workspace = true, default-features = false }')
+    assert.equal((await run('1.99.0', off(root))).stats.vendored, 2)
+    for (const cargo of ['1.94.0', '1.98.1']) await assert.rejects(run(cargo, off(root)), /^DeptreeError: Cargo\.toml: dependencies\.dup: `default-features = false` over the workspace's, which cargo refuses before 1\.99$/u)
+    for (const text of [root, off(files['Cargo.toml']), off(root).replace('dup = "0.2"', 'dup = { version = "0.2", default-features = false }')]) assert.equal((await run('1.98.1', text)).stats.vendored, 2)
+  })
+
   it('reads a [patch] from .cargo/config.toml, or .cargo/config where it is', async () => {
     const { crates, files, lockfile } = await workspace()
     const root = files['Cargo.toml'].replace('\n[patch.crates-io]\nleaf = { path = "patched" }\n', '')
