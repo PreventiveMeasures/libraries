@@ -118,14 +118,14 @@ function familyRenames(context, left, weigh, minimum) {
   const sourceKeys = keyed(sources, left.remaining.filter((s) => !used.has(s) && pathed(s)), 'sources')
   // The one file a side holds under the keys, or -1, as a bucket has it where it met a second.
   const partner = (keys, side) => {
-    let one = -1
+    let one = null
     for (const key of keys) {
       const met = buckets.get(key)[side]
       if (met === null || met === one) continue
-      if (met === -1 || one !== -1) return -1
+      if (met === -1 || one !== null) return -1
       one = met
     }
-    return one
+    return one ?? -1
   }
   for (const [s, keys] of sourceKeys) {
     const d = partner(keys, 'dests')

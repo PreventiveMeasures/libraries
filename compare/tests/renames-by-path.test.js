@@ -48,6 +48,9 @@ describe('renames by path', () => {
   it('pairs nothing by family where a file has two partners', () => {
     assert.deepEqual(renames({ 'src/a.js': SOURCE }, { 'dist/a.js': FIFTH, 'esm/a.js': FIFTH }), ['added dist/a.js', 'added esm/a.js', 'deleted src/a.js'])
     assert.deepEqual(renames({ 'dist/a.js': SOURCE, 'esm/a.js': SOURCE }, { 'out/a.js': FIFTH }), ['deleted dist/a.js', 'deleted esm/a.js', 'added out/a.js'])
+    // Two with the first directory left open, one more with the second: three partners, not one.
+    assert.deepEqual(renames({ 'lib/x/a.js': SOURCE }, { 'b/x/a.js': FIFTH, 'c/x/a.js': FIFTH, 'lib/y/a.js': FIFTH }), ['added b/x/a.js', 'added c/x/a.js', 'deleted lib/x/a.js', 'added lib/y/a.js'])
+    assert.deepEqual(renames({ 'b/x/a.js': SOURCE, 'c/x/a.js': SOURCE, 'lib/y/a.js': SOURCE }, { 'lib/x/a.js': FIFTH }), ['deleted b/x/a.js', 'deleted c/x/a.js', 'added lib/x/a.js', 'deleted lib/y/a.js'])
   })
 
   it('reads a path of a tar\'s longest, thousands of directories deep, at a cost of its length', () => {
