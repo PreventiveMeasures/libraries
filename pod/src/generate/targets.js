@@ -13,8 +13,9 @@ function fail(detail, where) {
   throw new PodError(detail, where)
 }
 
-// The product types whose pods' frameworks their host embeds, and those of an app extension.
+// The product types whose pods' frameworks their host embeds, the libraries among them, and those of an app extension.
 const HOSTED = new Set(['app_extension', 'framework', 'static_library', 'messages_extension', 'watch_extension', 'xpc_service'])
+const LIBRARIES = new Set(['framework', 'static_library'])
 const EXTENSIONS = new Set(['app_extension', 'watch_extension', 'watch2_extension', 'tv_extension', 'messages_extension'])
 
 // PodTarget#version: the first three numbers of the root's.
@@ -88,11 +89,12 @@ function wire(podTargets, byName) {
 }
 
 // Analyzer#embedded_target_pod_targets_by_host: the pods of targets embedded in `host` that it has to have too.
-// Under frameworks, those built dynamic, loaded from the host's bundle; else a static library's, which it links.
+// Under frameworks, those built dynamic, loaded from the host's bundle; else those of a library, a framework among
+// them, which the host links too.
 function embeddedPods(host, aggregates) {
   if (host.requiresHostTarget) return []
   const own = new Set(host.podTargets)
-  const embedded = aggregates.filter((one) => one.requiresHostTarget && host.userTarget.dependencies.includes(one.userTarget.id) && (one.framework || one.userTarget.productType === 'static_library'))
+  const embedded = aggregates.filter((one) => one.requiresHostTarget && host.userTarget.dependencies.includes(one.userTarget.id) && (one.framework || LIBRARIES.has(one.userTarget.productType)))
   return [...new Set(embedded.flatMap((one) => one.podTargets.filter((target) => !own.has(target) && !(one.framework && target.static))))]
 }
 

@@ -260,6 +260,17 @@ describe('generate, of the pods of a target that is embedded in another', () => 
     assert.deepEqual(app.dependencies.map((dependency) => dependency.name), ['Alpha', 'Delta', 'Gamma'])
   })
 
+  it('gives the app the pods of a framework it embeds where they are static libraries, as CocoaPods does', async () => {
+    // With no `use_frameworks!`: `pod install` 1.16.2 links the app with both, and copies the resources of both.
+    const input = await load(join(FIXTURES, 'libraries/project'))
+    input.config.targets = { App: { pods: ['Overlap', 'Binary'] }, Ext: { pods: ['Core'] } }
+    input.user.targets.find((target) => target.name === 'Ext').productType = 'framework'
+    const { files, aggregates } = generate(input)
+    assert.deepEqual(podsOf(aggregates), { App: ['Binary', 'Overlap', 'Core'], Ext: ['Core'] })
+    assert.ok(textOf(files, 'Pods-App/Pods-App.debug.xcconfig').includes(' -l"Core" '))
+    assert.ok(textOf(files, 'Pods-App/Pods-App-resources.sh').includes('/Core/assets/'))
+  })
+
   it('gives the app the pods of a static library it hosts, which it links; and writes no lists for a phase the library has not', async () => {
     // Without frameworks an extension's pods stay its own, and a static library's are its host's too.
     const input = await load(join(FIXTURES, 'libraries/project'))
