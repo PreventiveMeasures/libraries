@@ -6,6 +6,7 @@ import { parsePylock } from '../../pylock.js'
 import { parseSdistName, parseWheelName } from '../../src/python/files.js'
 import { checkSpecifiers, normalVersion, parseVersion, versionKey } from '../../src/python/pep440.js'
 import { checkMarker, checkRequirementText, isName, normalName } from '../../src/python/pep508.js'
+import { outcome } from '../helpers.js'
 import { random } from '../random.js'
 import { hasPackaging, hasPylock, packaging } from './reference.js'
 
@@ -17,16 +18,6 @@ import { hasPackaging, hasPylock, packaging } from './reference.js'
 // a requirement read here are read by packaging, and of those made whole
 // from their pieces, one packaging reads is read here too: the readers here
 // are stricter only where named below. The seeds are fixed.
-
-const accepts = (check) => (text) => {
-  try {
-    check(text, 'here')
-    return true
-  } catch (error) {
-    assert.equal(error.name, 'LockfileError', error.stack)
-    return false
-  }
-}
 
 function flaw(text, { next, pick }) {
   if (next() < 0.5) return { text, whole: true }
@@ -47,6 +38,28 @@ const VERSION = {
 
 const version = ({ pick }) => Object.values(VERSION).map(pick).join('')
 
+// `count` pairs of versions, less those of one not read here: now and then
+// one version, and the same with a `.0` more.
+const versionPairs = (generator, count) => Array.from({ length: count }, () => {
+  const a = version(generator)
+  return [a, generator.next() < 0.3 ? a.replace(/(\d)(?=$|\+)/u, '$1.0') : version(generator)]
+}).filter((pair) => pair.every((text) => parseVersion(text) !== undefined))
+
+// How many of `made` are read here: each read by packaging, as `kind`, and
+// each left whole that packaging reads read here.
+function bothRead(kind, check, made) {
+  const results = packaging(made.map(({ text }) => [kind, text]))
+  let both = 0
+  for (const [index, { text, whole }] of made.entries()) {
+    const here = outcome(() => check(text, 'here'), text).refusal === undefined
+    const there = results[index].value === true
+    if (here) assert.ok(there, `${JSON.stringify(text)} is read here, and refused by packaging`)
+    if (whole && there) assert.ok(here, `${JSON.stringify(text)} is read by packaging, and refused here`)
+    if (here) both++
+  }
+  return both
+}
+
 describe('against packaging', { skip: !hasPackaging() && 'no python3 with packaging' }, () => {
   it('versions: the same read, and the same normal form', () => {
     const generator = random(0x44_0E_B1)
@@ -64,11 +77,7 @@ describe('against packaging', { skip: !hasPackaging() && 'no python3 with packag
   })
 
   it('versions: equal in both, or in neither', () => {
-    const generator = random(0x0E_00_A1)
-    const pairs = Array.from({ length: 3000 }, () => {
-      const a = version(generator)
-      return [a, generator.next() < 0.3 ? a.replace(/(\d)(?=$|\+)/u, '$1.0') : version(generator)]
-    }).filter(([a, b]) => parseVersion(a) !== undefined && parseVersion(b) !== undefined)
+    const pairs = versionPairs(random(0x0E_00_A1), 3000)
     const results = packaging(pairs.map((pair) => ['same', pair]))
     let equal = 0
     for (const [index, [a, b]] of pairs.entries()) {
@@ -80,11 +89,7 @@ describe('against packaging', { skip: !hasPackaging() && 'no python3 with packag
   })
 
   it('versions: ordered as packaging orders them', () => {
-    const generator = random(0x0D_E2_44)
-    const pairs = Array.from({ length: 6000 }, () => {
-      const a = version(generator)
-      return [a, generator.next() < 0.3 ? a.replace(/(\d)(?=$|\+)/u, '$1.0') : version(generator)]
-    }).filter(([a, b]) => parseVersion(a) !== undefined && parseVersion(b) !== undefined)
+    const pairs = versionPairs(random(0x0D_E2_44), 6000)
     const results = packaging(pairs.map((pair) => ['compare', pair]))
     const seen = new Set()
     for (const [index, [a, b]] of pairs.entries()) {
@@ -100,15 +105,9 @@ describe('against packaging', { skip: !hasPackaging() && 'no python3 with packag
     const OPERATORS = ['==', '!=', '<=', '>=', '<', '>', '~=', '===']
     const clause = ({ pick, next }) => `${pick(['', ' '])}${pick(OPERATORS)}${pick(['', ' ', '\t'])}${next() < 0.2 ? `${pick(VERSION.release)}.*` : version(generator)}${pick(['', ' '])}`
     const made = Array.from({ length: 4000 }, () => flaw(Array.from({ length: 1 + Math.floor(generator.next() * 3) }, () => clause(generator)).join(','), generator))
-    const results = packaging(made.map(({ text }) => ['specifiers', text]))
-    let both = 0
-    for (const [index, { text, whole }] of made.entries()) {
-      const here = accepts(checkSpecifiers)(text)
-      if (here) assert.equal(results[index].value, true, `${JSON.stringify(text)} is read here, and refused by packaging`)
-      // packaging skips an empty clause, which is refused here.
-      if (whole && results[index].value === true) assert.ok(here, `${JSON.stringify(text)} is read by packaging, and refused here`)
-      if (here) both++
-    }
+    // One with a flaw may have an empty clause, which packaging skips and is
+    // refused here.
+    const both = bothRead('specifiers', checkSpecifiers, made)
     assert.ok(both > 500, `${both}`)
   })
 
@@ -130,14 +129,7 @@ describe('against packaging', { skip: !hasPackaging() && 'no python3 with packag
       return comparison()
     }
     const made = Array.from({ length: 4000 }, () => flaw(expression(0), generator))
-    const results = packaging(made.map(({ text }) => ['marker', text]))
-    let both = 0
-    for (const [index, { text, whole }] of made.entries()) {
-      const here = accepts(checkMarker)(text)
-      if (here) assert.equal(results[index].value, true, `${JSON.stringify(text)} is read here, and refused by packaging`)
-      if (whole) assert.equal(here, results[index].value === true, JSON.stringify(text))
-      if (here) both++
-    }
+    const both = bothRead('marker', checkMarker, made)
     assert.ok(both > 2000, `${both}`)
   })
 
@@ -151,14 +143,7 @@ describe('against packaging', { skip: !hasPackaging() && 'no python3 with packag
       const marker = pick(['', '', " ; python_version < '3.12'", '; extra == "x"', " ; sys_platform == 'win32' and python_version >= '3'"])
       return flaw(`${name}${extras}${spec}${spec.startsWith(' @') && marker.startsWith(';') ? ' ' : ''}${marker}`, generator)
     })
-    const results = packaging(made.map(({ text }) => ['requirement', text]))
-    let both = 0
-    for (const [index, { text, whole }] of made.entries()) {
-      const here = accepts(checkRequirementText)(text)
-      if (here) assert.equal(results[index].value, true, `${JSON.stringify(text)} is read here, and refused by packaging`)
-      if (whole) assert.equal(here, results[index].value === true, JSON.stringify(text))
-      if (here) both++
-    }
+    const both = bothRead('requirement', checkRequirementText, made)
     assert.ok(both > 1200, `${both}`)
   })
 

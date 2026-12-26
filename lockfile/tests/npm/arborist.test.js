@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, relative } from 'node:path'
-import { after, describe, it } from 'node:test'
+import { relative } from 'node:path'
+import { describe, it } from 'node:test'
 import { LockfileError } from '../../npm.js'
 import { isName } from '../../src/names.js'
+import { C, I, plain } from '../helpers.js'
 import { random } from '../random.js'
-import { BASE, C, I, fixture, legacyEntries, parse, plain, published, registry, write } from './base.js'
-import { Arborist, calcDepFlags, resetDepFlags } from './reference.js'
+import { BASE, fixture, legacyEntries, parse, published, registry, write } from './base.js'
+import { calcDepFlags, resetDepFlags } from './reference.js'
+import { ROOT, folderOf, isImporter, isMet, loadTree } from './tree.js'
 
 // Arborist, from the npm beside node, against this reader, over lockfiles
 // whose dependencies and links are edited at random: each laid out with the
@@ -25,7 +25,9 @@ import { Arborist, calcDepFlags, resetDepFlags } from './reference.js'
 // ask for one package otherwise, which npm writes it by either of; a
 // repository and a tarball reached by a link alone; and a directory with a
 // "#" in its name, whose tarball npm writes from it.
-const SELF = { ...BASE, packages: { ...BASE.packages, '': { ...BASE.packages[''], dependencies: { ...BASE.packages[''].dependencies, self: 'file:.' } }, 'node_modules/self': { resolved: '', link: true } } }
+const SELF = structuredClone(BASE)
+SELF.packages[''].dependencies.self = 'file:.'
+SELF.packages['node_modules/self'] = { resolved: '', link: true }
 const TIES = {
   name: 'ties',
   version: '1.0.0',
@@ -58,13 +60,6 @@ const FLAGS = ['dev', 'optional', 'devOptional', 'peer', 'extraneous', 'inBundle
 // under a package's name and version, and a package the lockfile does not
 // say where it comes from, which npm then fetches by its name and version.
 const OWN = /which npm does not check|is not the registry's tarball of|expected where it comes from/u
-
-const TOP = mkdtempSync(join(tmpdir(), 'npm-arborist-'))
-const ROOT = join(TOP, 'project')
-after(() => rmSync(TOP, { recursive: true, force: true }))
-
-const isImporter = (location) => !/(?:^|\/)node_modules\//u.test(location)
-const folderOf = (location) => location.split('/').slice(location.split('/').at(-2)?.startsWith('@') ? -2 : -1).join('/')
 
 // A dependency taken off a list, and the list where npm leaves it out empty.
 function unlist(entry, list, name) {
@@ -170,46 +165,14 @@ function change(rand, lock) {
   else drop(rand, lock)
 }
 
-// The package.json npm reads for each directory of the lockfile.
-function lay(lock) {
-  rmSync(TOP, { recursive: true, force: true })
-  for (const [location, entry] of Object.entries(lock.packages)) {
-    if (!isImporter(location)) continue
-    const manifest = { name: entry.name ?? (location === '' ? 'project' : folderOf(location)), version: entry.version }
-    for (const field of ['workspaces', ...LISTS, 'devDependencies', 'peerDependenciesMeta', 'bundleDependencies']) if (entry[field] !== undefined) manifest[field] = entry[field]
-    mkdirSync(join(ROOT, location), { recursive: true })
-    writeFileSync(join(ROOT, location, 'package.json'), JSON.stringify(manifest))
-  }
-}
-
 // The tree npm loads, its flags worked out anew, and what npm makes of it:
-// whether it would install as the lockfile says, and each edge. npm looks
-// for a dependency that is not met from every node the project reaches
-// (buildIdealTree's initTree), a bundled one too, and through links into
-// the directories in the project (its resolveLinks), but for one a package
-// bundles, and for an optional peer, which npm ci takes as it is.
+// whether it would install as the lockfile says.
 async function npmOf(lock) {
-  lay(lock)
-  writeFileSync(join(ROOT, 'package-lock.json'), write(lock))
-  const tree = await new Arborist({ path: ROOT }).loadVirtual()
+  const tree = await loadTree(lock)
   resetDepFlags(tree)
   calcDepFlags(tree)
   const nodes = [...tree.inventory.values()]
-  let met = nodes.every((node) => !node.extraneous)
-  const seen = new Set([tree])
-  const queue = [tree]
-  while (queue.length > 0) {
-    const node = queue.pop()
-    const bundled = node.isProjectRoot || node.isWorkspace ? [] : node.package.bundleDependencies ?? []
-    for (const edge of node.edgesOut.values()) {
-      if (!bundled.includes(edge.name) && edge.type !== 'peerOptional' && (edge.to === null || !edge.valid)) met = false
-      const to = edge.to?.target
-      if (to === undefined || seen.has(to) || !to.isDescendantOf(tree)) continue
-      seen.add(to)
-      queue.push(to)
-    }
-  }
-  return { tree, nodes, met }
+  return { tree, nodes, met: nodes.every((node) => !node.extraneous) && isMet(tree) }
 }
 
 // The lockfile with the flags npm writes for its tree, and with nothing

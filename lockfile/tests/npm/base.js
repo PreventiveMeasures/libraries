@@ -4,15 +4,13 @@
 // ones, a directory linked and a workspace with its own node_modules — as
 // npm writes it, of version 3 and of 2; and the same with an edit, as text.
 // And what the tests share: the reader with semver, and the lockfiles npm
-// wrote, which scripts/record-npm.js records into fixtures.json.br, one
-// JSON object of their texts by name, compressed with brotli.
+// wrote, which scripts/record-npm.js records into fixtures.json.br.
 
-import { readFileSync } from 'node:fs'
-import { brotliDecompressSync } from 'node:zlib'
 import { parseNpmLockfile } from '../../npm.js'
+import { C, I, readFixtures } from '../helpers.js'
 import { semver } from '../yarn1/semver.js'
 
-const FIXTURES = JSON.parse(brotliDecompressSync(readFileSync(new URL('fixtures.json.br', import.meta.url))).toString('utf8'))
+const FIXTURES = readFixtures(new URL('fixtures.json.br', import.meta.url))
 
 export const parse = (text, options) => parseNpmLockfile(text, options ?? { semver })
 
@@ -20,10 +18,10 @@ export function fixture(name) {
   if (!Object.hasOwn(FIXTURES, name)) throw new Error(`no fixture ${name}`)
   return FIXTURES[name]
 }
-export const plain = (value) => structuredClone(value)
 
-export const I = 'sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg=='
-export const C = '0123456789abcdef0123456789abcdef01234567'
+// The flags a package or an importer is read with, that are set.
+export const flags = (node) => ['dev', 'optional', 'devOptional', 'peer'].filter((flag) => node[flag])
+
 export const S1 = 'sha1-2jmj7l5rSw0yVb/vlWAYkK/YBwk='
 
 export const registry = (name, version) => `https://registry.npmjs.org/${name}/-/${name.slice(name.indexOf('/') + 1)}-${version}.tgz`

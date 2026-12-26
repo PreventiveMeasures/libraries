@@ -4,7 +4,7 @@
 // python3 by default; undefined comes back where it, or packaging, is
 // missing. With packaging 25.1 or later, which has packaging.pylock, a
 // pylock.toml is checked too, read with tomllib.
-import { spawnSync } from 'node:child_process'
+import { askReference } from '../helpers.js'
 
 const SCRIPT = `
 import json, sys, tomllib
@@ -57,15 +57,8 @@ json.dump(results, sys.stdout)
 `
 
 // Each case is [kind, input]; each result { value } or { error }.
-export function packaging(cases) {
-  const run = spawnSync(process.env.PYTHON ?? 'python3', ['-c', SCRIPT], { input: JSON.stringify(cases), encoding: 'utf8', maxBuffer: 1 << 28 })
-  if (run.error !== undefined || run.status !== 0) return undefined
-  return JSON.parse(run.stdout)
-}
+export const packaging = (cases) => askReference(process.env.PYTHON ?? 'python3', ['-c', SCRIPT], cases)
 
 export const hasPackaging = () => packaging([['version', '1.0']])?.[0]?.value === '1.0'
 
-export const hasPylock = () => {
-  const result = packaging([['pylock', 'lock-version = "1.0"\ncreated-by = "x"\npackages = []\n']])?.[0]
-  return result !== undefined && result.value === true
-}
+export const hasPylock = () => packaging([['pylock', 'lock-version = "1.0"\ncreated-by = "x"\npackages = []\n']])?.[0]?.value === true

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { parseGemfileLock } from '../../bundler.js'
+import { plainJson } from '../helpers.js'
 import { FIXTURES } from './fixtures.js'
 
 // Real lockfiles, as Bundler writes them: one project with every kind of
@@ -11,7 +12,6 @@ import { FIXTURES } from './fixtures.js'
 
 const text = (name) => FIXTURES[name]
 const read = (name) => parseGemfileLock(text(name))
-const plain = (value) => JSON.parse(JSON.stringify(value))
 
 const RACK_TEST = { type: 'git', remote: 'https://github.com/rack/rack-test.git', revision: '81a2ea15e107785d3692b81d7fa2bef969acc88f', tag: 'v2.1.0', submodules: false }
 const TSORT = { type: 'git', remote: 'https://github.com/ruby/tsort.git', revision: '90166c8135b0cf96667291aaadb20c0c453656a3', branch: 'master', submodules: true }
@@ -21,7 +21,7 @@ describe('Bundler 4.0', () => {
   const lock = read('bundler-4.0.22')
 
   it('every kind of source, git and path first', () => {
-    assert.deepEqual(plain(lock.sources), [
+    assert.deepEqual(plainJson(lock.sources), [
       RACK_TEST,
       TSORT,
       { type: 'git', remote: 'https://github.com/sinatra/sinatra.git', revision: SINATRA, ref: SINATRA, submodules: false, glob: '{,*/}*.gemspec' },
@@ -34,8 +34,8 @@ describe('Bundler 4.0', () => {
 
   it('a gem for each platform, and their own dependencies', () => {
     assert.deepEqual(lock.gems.nokogiri, ['nokogiri-1.16.7', 'nokogiri-1.16.7-aarch64-linux', 'nokogiri-1.16.7-arm-linux', 'nokogiri-1.16.7-arm64-darwin', 'nokogiri-1.16.7-x86-linux', 'nokogiri-1.16.7-x86_64-darwin', 'nokogiri-1.16.7-x86_64-linux'])
-    assert.deepEqual(plain(lock.specs['nokogiri-1.16.7'].dependencies), { mini_portile2: ['~> 2.8.2'], racc: ['~> 1.4'] })
-    assert.deepEqual(plain(lock.specs['nokogiri-1.16.7-x86_64-linux']), {
+    assert.deepEqual(plainJson(lock.specs['nokogiri-1.16.7'].dependencies), { mini_portile2: ['~> 2.8.2'], racc: ['~> 1.4'] })
+    assert.deepEqual(plainJson(lock.specs['nokogiri-1.16.7-x86_64-linux']), {
       name: 'nokogiri',
       version: '1.16.7',
       platform: 'x86_64-linux',
@@ -47,11 +47,11 @@ describe('Bundler 4.0', () => {
   })
 
   it('what the Gemfile asks for, pinned to a source, and for a platform not locked', () => {
-    assert.deepEqual(plain(lock.dependencies.rack), { requirements: ['>= 2.2', '< 4', '!= 3.0.0'], pinned: false })
-    assert.deepEqual(plain(lock.dependencies.rainbow), { requirements: ['= 3.1.1'], pinned: true })
-    assert.deepEqual(plain(lock.dependencies.myapp), { requirements: [], pinned: true })
+    assert.deepEqual(plainJson(lock.dependencies.rack), { requirements: ['>= 2.2', '< 4', '!= 3.0.0'], pinned: false })
+    assert.deepEqual(plainJson(lock.dependencies.rainbow), { requirements: ['= 3.1.1'], pinned: true })
+    assert.deepEqual(plainJson(lock.dependencies.myapp), { requirements: [], pinned: true })
     assert.equal(lock.specs[lock.gems.rainbow[0]].source, 5)
-    assert.deepEqual(plain(lock.dependencies['tzinfo-data']), { requirements: [], pinned: false })
+    assert.deepEqual(plainJson(lock.dependencies['tzinfo-data']), { requirements: [], pinned: false })
     assert.equal(lock.gems['tzinfo-data'], undefined)
   })
 
@@ -65,7 +65,7 @@ describe('Bundler 4.0', () => {
     assert.equal(lock.specs['sinatra-4.1.1'].checksum, undefined)
     assert.equal(lock.specs['myapp-0.1.0'].checksum, undefined)
     assert.ok(Object.values(lock.specs).every((spec) => (lock.sources[spec.source].type === 'gem') === (spec.checksum !== undefined)))
-    assert.deepEqual(plain(lock.bundlerChecksum), { version: '4.0.22', checksum: 'sha256=d8d5ec84c8555e0af71db63ed7aee4d1a8fb839ec46d84212d61979242a5d75a' })
+    assert.deepEqual(plainJson(lock.bundlerChecksum), { version: '4.0.22', checksum: 'sha256=d8d5ec84c8555e0af71db63ed7aee4d1a8fb839ec46d84212d61979242a5d75a' })
     assert.deepEqual([lock.rubyVersion, lock.bundledWith], ['ruby 3.3.6', '4.0.22'])
   })
 })
@@ -100,7 +100,7 @@ describe('Bundler 2', () => {
 describe('Bundler 4.0, otherwise', () => {
   it('a directory alone, and a GEM source of no remote and no gems', () => {
     const lock = read('bundler-4.0.22-path')
-    assert.deepEqual(plain(lock.sources), [{ type: 'path', path: 'plain' }, { type: 'gem' }])
+    assert.deepEqual(plainJson(lock.sources), [{ type: 'path', path: 'plain' }, { type: 'gem' }])
     assert.deepEqual(Object.keys(lock.specs), ['plain-0.1.0'])
     assert.equal(lock.rubyVersion, undefined)
   })

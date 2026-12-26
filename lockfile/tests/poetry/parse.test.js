@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { LockfileError, TomlError, parsePoetryLock } from '../../poetry.js'
+import { plainJson, refusal, replaced } from '../helpers.js'
 
 const H = 'a'.repeat(64)
 const C = 'c'.repeat(40)
@@ -60,30 +61,16 @@ python-versions = ">=3.11"
 content-hash = "${H}"
 `
 
-function edit(...edits) {
-  let text = BASE
-  for (const [from, to] of edits) {
-    assert.ok(text.includes(from), `BASE has no ${JSON.stringify(from)}`)
-    text = text.replace(from, to)
-  }
-  return text
-}
+const edit = (...edits) => replaced(BASE, ...edits)
 
-const refuses = (text, message, where) => assert.throws(() => parsePoetryLock(text), (error) => {
-  assert.ok(error instanceof LockfileError, error.stack)
-  assert.equal(error.message, where === undefined ? message : `${where}: ${message}`)
-  assert.equal(error.where, where)
-  return true
-})
-
-const plain = (value) => JSON.parse(JSON.stringify(value))
+const refuses = (text, message, where) => assert.throws(() => parsePoetryLock(text), refusal(message, where))
 
 describe('lock-version 2.1', () => {
   const lock = parsePoetryLock(BASE)
 
   it('the metadata, the project\'s extras, and each package in order', () => {
     assert.deepEqual([lock.lockVersion, lock.pythonVersions, lock.contentHash], ['2.1', '>=3.11', H])
-    assert.deepEqual(plain(lock.extras), { git: ['b'] })
+    assert.deepEqual(plainJson(lock.extras), { git: ['b'] })
     assert.deepEqual(lock.packages.map((pkg) => `${pkg.name} ${pkg.version}`), ['a 1.0.0', 'b 2.0.0'])
   })
 
@@ -94,7 +81,7 @@ describe('lock-version 2.1', () => {
   })
 
   it('every shape of dependency Poetry writes', () => {
-    assert.deepEqual(plain(lock.packages[0].dependencies), {
+    assert.deepEqual(plainJson(lock.packages[0].dependencies), {
       b: [{ type: 'git', git: 'https://github.com/o/b', reference: { kind: 'branch', name: 'main' }, extras: [], optional: false }],
       c: [{ type: 'version', version: '>=1.0,<2.0 || >2.1', extras: [], optional: false }],
       PySocks: [{ type: 'version', version: '>=1.5.6', extras: [], optional: true, markers: 'extra == "socks"' }],
@@ -106,9 +93,9 @@ describe('lock-version 2.1', () => {
   })
 
   it('files, extras, and a git source at its commit', () => {
-    assert.deepEqual(plain(lock.packages[0].files[1]), { file: 'a-1.0.0.tar.gz', hash: `sha256:${H}` })
-    assert.deepEqual(plain(lock.packages[0].extras), { socks: ['PySocks (>=1.5.6,!=1.5.7)'] })
-    assert.deepEqual(plain(lock.packages[1].source), { type: 'git', url: 'https://github.com/o/b', reference: 'main', commit: C })
+    assert.deepEqual(plainJson(lock.packages[0].files[1]), { file: 'a-1.0.0.tar.gz', hash: `sha256:${H}` })
+    assert.deepEqual(plainJson(lock.packages[0].extras), { socks: ['PySocks (>=1.5.6,!=1.5.7)'] })
+    assert.deepEqual(plainJson(lock.packages[1].source), { type: 'git', url: 'https://github.com/o/b', reference: 'main', commit: C })
     assert.deepEqual([lock.packages[0].source, lock.packages[0].develop, lock.packages[1].develop], [undefined, undefined, false])
   })
 
@@ -134,9 +121,13 @@ describe('the format', () => {
     refuses(edit(['[metadata]', '[other]']).replace(/\nlock-version.*\n.*\n.*\n$/u, '\n'), 'unsupported key "other"')
   })
 
-  it('refuses a key Poetry does not write, and a TypeError and a TomlError', () => {
+  it('refuses a key Poetry does not write', () => {
     refuses(edit(['optional = false', 'optional = false\nyanked = true']), 'unsupported key "yanked"', 'package[0]')
+  })
+
+  it('a TypeError for anything but a string, a TomlError on, and a LockfileError for the rest', () => {
     assert.throws(() => parsePoetryLock(null), TypeError)
+    assert.throws(() => parsePoetryLock(''), LockfileError)
     assert.throws(() => parsePoetryLock('[[package]'), TomlError)
   })
 })
@@ -217,7 +208,7 @@ describe('packages', () => {
   })
 
   it('a root extra of a package Poetry left unlocked, as no Python the project takes meets its markers', () => {
-    assert.deepEqual(plain(parsePoetryLock(edit(['git = ["b"]', 'git = ["b", "futures"]'])).extras), { git: ['b', 'futures'] })
+    assert.deepEqual(plainJson(parsePoetryLock(edit(['git = ["b"]', 'git = ["b", "futures"]'])).extras), { git: ['b', 'futures'] })
     refuses(edit(['git = ["b"]', 'git = ["e e"]']), '"e e" is not a package name', 'extras.git[0]')
   })
 })

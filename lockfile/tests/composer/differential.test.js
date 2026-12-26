@@ -5,6 +5,7 @@ import { decodeJson, encodeJson, phpFloat, readJson } from '../../src/composer/j
 import { compareKeys, compareStrings, compareVersions } from '../../src/composer/php.js'
 import { contentHashOf, readComposerJson } from '../../src/composer/root.js'
 import { allows, constraintString, matches, normalize, normalizeBranch, parseConstraints, parseNumericAliasPrefix, parseStability } from '../../src/composer/semver.js'
+import { outcome } from '../helpers.js'
 import { random } from '../random.js'
 import { fixture } from './fixtures.js'
 import { composer, hasComposer } from './reference.js'
@@ -169,18 +170,13 @@ describe('against Composer', { skip: !hasComposer() && 'no php, or no Composer p
     const results = composer(texts.map((text) => ['json', text]))
     let both = 0
     for (const [index, text] of texts.entries()) {
-      let error
-      try {
-        readJson(text)
-      } catch (caught) {
-        error = caught.message
-      }
+      const { refusal } = outcome(readJson, text)
       // json_encode of the objects PHP decodes keeps `{}` and an object of
       // keys 0 to n, which Composer, of the arrays it decodes, writes back
       // as `[]` and as a list: refused here.
-      if (error !== undefined && /\[\]?,?", as Composer writes it, found ".*\{\}?,?" at line/u.test(error)) continue
-      assert.equal(error === undefined, results[index].value === true, `${JSON.stringify(text)}: ${error}`)
-      if (error === undefined) both++
+      if (refusal !== undefined && /\[\]?,?", as Composer writes it, found ".*\{\}?,?" at line/u.test(refusal)) continue
+      assert.equal(refusal === undefined, results[index].value === true, `${JSON.stringify(text)}: ${refusal}`)
+      if (refusal === undefined) both++
     }
     assert.ok(both > 100, `only ${both} read`)
   })
@@ -193,12 +189,7 @@ describe('against Composer', { skip: !hasComposer() && 'no php, or no Composer p
     texts.push(...[511, 512].map((depth) => `{"extra": ${'['.repeat(depth - 1)}1${']'.repeat(depth - 1)}}`))
     const results = composer(texts.flatMap((text) => [['decode', text], ['hash', text]]))
     for (const [index, text] of texts.entries()) {
-      let encoded
-      try {
-        encoded = encodeJson(decodeJson(text, 'composerJson'))
-      } catch (error) {
-        assert.equal(error.name, 'LockfileError', error.stack)
-      }
+      const encoded = outcome((json) => encodeJson(decodeJson(json, 'composerJson')), text).value
       const [decoded, hash] = [valueOf(results[index * 2]), valueOf(results[index * 2 + 1])]
       assert.equal(encoded, decoded, JSON.stringify(text))
       if (encoded !== undefined && hash !== undefined) assert.equal(contentHashOf(text), hash, JSON.stringify(text))
@@ -265,13 +256,7 @@ describe('against Composer', { skip: !hasComposer() && 'no php, or no Composer p
     const results = composer(docs.map(({ text }) => ['root', text]))
     const tally = { both: 0, neither: 0 }
     for (const [index, { what, text }] of docs.entries()) {
-      let refusal
-      try {
-        readComposerJson(text)
-      } catch (error) {
-        assert.equal(error.name, 'LockfileError', error.stack)
-        refusal = error.message
-      }
+      const { refusal } = outcome(readComposerJson, text)
       assert.equal(refusal === undefined, results[index].value === true, `${what.join('; ')}: ${refusal ?? 'read'}; Composer: ${JSON.stringify(results[index])}`)
       tally[refusal === undefined ? 'both' : 'neither']++
     }
@@ -313,14 +298,8 @@ describe('against Composer', { skip: !hasComposer() && 'no php, or no Composer p
         const written = results.slice(next + 1, next + 1 + count).every((result) => result.value === true)
         next += 1 + count
         const accepted = written && install?.[0] === 'ok' && install?.[1] === 'ok'
-        let refusal
-        try {
-          // A root of nothing, as the reference installs against.
-          parseComposerLock(text, { composerJson: '{}' })
-        } catch (error) {
-          assert.equal(error.name, 'LockfileError', error.stack)
-          refusal = error.message
-        }
+        // With a root of nothing, as the reference installs against.
+        const { refusal } = outcome((lock) => parseComposerLock(lock, { composerJson: '{}' }), text)
         const context = `${what.join('; ')}: ${refusal ?? 'read'}; Composer: ${JSON.stringify(install)}, written back ${written}`
         if (refusal === undefined) assert.ok(accepted, context)
         else if (accepted) assert.ok(DELIBERATE.some((pattern) => pattern.test(refusal)), context)

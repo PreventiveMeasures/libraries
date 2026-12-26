@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import { parseGemfileLock } from '../../bundler.js'
 import { isPlatform, platformOf } from '../../src/rubygems/gem.js'
 import { compareVersions, isVersion, parseRequirement, satisfies } from '../../src/rubygems/version.js'
+import { outcome } from '../helpers.js'
 import { random } from '../random.js'
 import { FIXTURES } from './fixtures.js'
 import { hasBundler, ruby, versions } from './reference.js'
@@ -166,15 +167,6 @@ function edit(text, { next, pick }) {
   return `${text.slice(0, at)}${to}${text.slice(at + from.length)}`
 }
 
-const accepts = (text) => {
-  try {
-    return parseGemfileLock(text)
-  } catch (error) {
-    assert.equal(error.name, 'LockfileError', error.stack)
-    return undefined
-  }
-}
-
 describe('lockfiles against Bundler', { skip }, () => {
   const own = !skip && Number(versions()[1].split('.')[0]) >= 4
 
@@ -192,7 +184,7 @@ describe('lockfiles against Bundler', { skip }, () => {
       if (rand.next() < 0.05) text = text.replaceAll('\n', '\r\n')
       docs.add(text)
     }
-    const read = [...docs].map((text) => [text, accepts(text)]).filter(([, lock]) => lock !== undefined)
+    const read = [...docs].map((text) => [text, outcome(parseGemfileLock, text).value]).filter(([, lock]) => lock !== undefined)
     const results = ruby(read.map(([text]) => ['lockfile', text]))
     for (const [index, [text, lock]] of read.entries()) assert.deepEqual(results[index], { value: expected(lock, own) }, text)
     assert.ok(read.length > 200 && read.length < docs.size / 2, `${read.length} of ${docs.size} read`)

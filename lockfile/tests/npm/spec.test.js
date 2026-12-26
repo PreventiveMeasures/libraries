@@ -4,9 +4,9 @@ import { describe, it } from 'node:test'
 import { LockfileError } from '../../src/error.js'
 import { sshOf } from '../../src/npm/hosted.js'
 import { readSpec } from '../../src/npm/spec.js'
+import { C } from '../helpers.js'
 import { random } from '../random.js'
 import { semver } from '../yarn1/semver.js'
-import { C } from './base.js'
 import { npa } from './reference.js'
 
 // npm-package-arg, from the npm beside node, against the reader of specs
@@ -101,7 +101,7 @@ describe('whatever npm reads a spec as, it is read as here', () => {
     let read = 0
     for (let i = 0; i < 20_000; i++) {
       const spec = `${pick(PREFIXES)}${pick(MIDDLES)}${next() < 0.3 ? pick(MIDDLES) : ''}${pick(SUFFIXES)}`
-      if (compare(pick(['a', '@s/a', 'A']), spec, pick(['.', 'node_modules/a'])) ) read++
+      if (compare(pick(['a', '@s/a', 'A']), spec, pick(['.', 'node_modules/a']))) read++
     }
     assert.ok(read > 8000, `only ${read} specs were read`)
   })

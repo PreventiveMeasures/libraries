@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict'
 import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
-import { LockfileError, parseYarn1Lockfile } from '../../yarn1.js'
+import { parseYarn1Lockfile } from '../../yarn1.js'
+import { C as H, I, cpuMs, outcome, plain, refusal, replaced } from '../helpers.js'
 import { semver } from './semver.js'
-
-// Milliseconds of CPU spent since `start`: what the work cost, which a
-// machine busy with other tests stretches on the clock and not here.
-const cpuMs = (start) => { const { user, system } = cpuUsage(start); return (user + system) / 1000 }
 
 // One small yarn.lock with a package of every kind — from the registry,
 // with patterns merged, a sha1 integrity and an npm alias; a directory, a
@@ -14,8 +11,6 @@ const cpuMs = (start) => { const { user, system } = cpuUsage(start); return (use
 // and the manifests of a project and its workspace; then one edit at a
 // time, each of which is refused with a message that says where and why.
 
-const I = 'sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg=='
-const H = '0123456789abcdef0123456789abcdef01234567'
 const I2 = `sha512-${Buffer.alloc(64, 1).toString('base64')}`
 const H1 = `sha1-${Buffer.from(H, 'hex').toString('base64')}`
 const C = 'fedcba9876543210fedcba9876543210fedcba98'
@@ -76,32 +71,35 @@ const MANIFESTS = {
   w: { name: 'w', version: '1.0.0', dependencies: { a: '^1.1.0' } },
 }
 
-// A key as yarn writes it: quoted where yarn's maybeWrap quotes it.
+// A key as yarn writes it: quoted where yarn's maybeWrap quotes it. An entry
+// of it, and the URL of a package of the registry.
 const keyed = (key) => (/[:\s\\",[\]]/u.test(key) ? JSON.stringify(key) : key)
+const entry = (key, version, resolved) => `${keyed(key)}:\n  version "${version}"\n  resolved "${resolved}"\n`
+const registry = (name, version) => `https://registry.yarnpkg.com/${name}/-/${name}-${version}.tgz#${H}`
 
-// BASE with each `[from, to]` replaced, once; `from` has to be there.
-function edit(...edits) {
-  let text = BASE
-  for (const [from, to] of edits) {
-    assert.ok(text.includes(from), `BASE has no ${JSON.stringify(from)}`)
-    text = text.replace(from, to)
-  }
-  return text
-}
+// The keys of its repository and of its tarball by URL.
+const E = 'e@git+https://example.com/e.git#v3'
+const F = 'f@https://example.com/f.tgz'
 
-// Read as by default, versions checked with semver.
-const parse = (text, manifests) => parseYarn1Lockfile(text, { manifests, semver })
+// BASE with each `[from, to]` replaced where it is first: `    b "1.0.0"` in
+// a's dependencies, `  version "1.0.0"` and `b-1.0.0.tgz` in b's entry. With
+// an entry added before that of `key`; and with e's for another range.
+const edit = (...edits) => replaced(BASE, ...edits)
+const adding = (key, added) => edit([`${keyed(key)}:`, `${added}\n${keyed(key)}:`])
+const hosted = (range, resolved) => edit([entry(E, '3.0.0', `git+https://example.com/e.git#${C}`), entry(`e@${range}`, '3.0.0', resolved)])
 
-// `message` is the refusal's detail, which the message leads with `where`.
-const refuses = (text, message, where, manifests, options) => assert.throws(() => parseYarn1Lockfile(text, { manifests, ...(options ?? { semver }) }), (error) => {
-  assert.ok(error instanceof LockfileError, error.stack)
-  assert.equal(error.message, where === undefined ? message : `${where}: ${message}`)
-  assert.equal(error.where, where)
-  return true
-})
+// MANIFESTS with these fields of the project's, resolutions, or dependencies
+// beside its own.
+const withRoot = (fields) => ({ ...MANIFESTS, '.': { ...MANIFESTS['.'], ...fields } })
+const resolving = (resolutions) => withRoot({ resolutions })
+const asking = (dependencies) => withRoot({ dependencies: { ...MANIFESTS['.'].dependencies, ...dependencies } })
 
-const plain = (value) => structuredClone(value)
+// Read as by default, versions checked with semver; and with none.
+const parse = (text, manifests, options) => parseYarn1Lockfile(text, { manifests, ...(options ?? { semver }) })
 const read = (...edits) => parse(edit(...edits)).packages
+const crude = { checkVersions: false }
+
+const refuses = (text, message, where, manifests, options) => assert.throws(() => parse(text, manifests, options), refusal(message, where))
 
 describe('the base lockfile', () => {
   const lock = parse(BASE, MANIFESTS)
@@ -129,8 +127,8 @@ describe('the base lockfile', () => {
     const { packages } = lock
     assert.deepEqual(packages['b@1.0.0'].resolution.integrity, H1)
     assert.equal(packages['d@file:./d'].resolution, undefined)
-    assert.deepEqual(packages['e@git+https://example.com/e.git#v3'].resolution, { type: 'git', repo: 'git+https://example.com/e.git', commit: C })
-    assert.deepEqual(packages['f@https://example.com/f.tgz'].resolution, { type: 'tarball', tarball: 'https://example.com/f.tgz', sha1: H, integrity: undefined })
+    assert.deepEqual(packages[E].resolution, { type: 'git', repo: 'git+https://example.com/e.git', commit: C })
+    assert.deepEqual(packages[F].resolution, { type: 'tarball', tarball: 'https://example.com/f.tgz', sha1: H, integrity: undefined })
     assert.deepEqual([packages['l@link:./l'].version, packages['l@link:./l'].uid, packages['l@link:./l'].resolution], ['0.0.0', '', undefined])
     assert.equal(packages['my-b@npm:b@1.0.0'].name, 'my-b')
   })
@@ -195,23 +193,23 @@ describe('what else yarn writes is read', () => {
   })
 
   it('an optional dependency, and more than one integrity', () => {
-    const packages = read(['    b "1.0.0"\n\nb@', '    b "1.0.0"\n  optionalDependencies:\n    f "https://example.com/f.tgz"\n\nb@'], [`  integrity ${H1}\n\n"d`, `  integrity "${H1} ${I}"\n\n"d`])
+    const packages = read(['    b "1.0.0"', '    b "1.0.0"\n  optionalDependencies:\n    f "https://example.com/f.tgz"'], [`  integrity ${H1}`, `  integrity "${H1} ${I}"`])
     assert.deepEqual(plain(packages['a@^1.0.0'].optionalDependencies), { f: 'f@https://example.com/f.tgz' })
     assert.equal(packages['b@1.0.0'].resolution.integrity, `${H1} ${I}`)
   })
 
   it('a tarball from a git host, with no sha1, and a local one', () => {
-    const packages = read([`"f@https://example.com/f.tgz":\n  version "4.0.0"\n  resolved "https://example.com/f.tgz#${H}"`, `"f@github:u/f#v4":\n  version "4.0.0"\n  resolved "https://codeload.github.com/u/f/tar.gz/${C}"`], [
-      '"l@link:./l":\n  version "0.0.0"\n  uid ""', `"l@file:vendor/l.tgz":\n  version "0.0.0"\n  resolved "file:vendor/l.tgz#${H}"`,
-    ])
+    const packages = read(
+      [entry(F, '4.0.0', `https://example.com/f.tgz#${H}`), entry('f@github:u/f#v4', '4.0.0', `https://codeload.github.com/u/f/tar.gz/${C}`)],
+      ['"l@link:./l":\n  version "0.0.0"\n  uid ""\n', entry('l@file:vendor/l.tgz', '0.0.0', `file:vendor/l.tgz#${H}`)],
+    )
     assert.deepEqual(packages['f@github:u/f#v4'].resolution, { type: 'tarball', tarball: `https://codeload.github.com/u/f/tar.gz/${C}`, sha1: undefined, integrity: undefined })
     assert.equal(packages['l@file:vendor/l.tgz'].resolution.tarball, 'file:vendor/l.tgz')
   })
 
   it('a repository by an https URL, which yarn fetches with git', () => {
     for (const repo of ['https://example.com/x.git', 'https://github.com/u/x', 'ssh://git@example.com/x.git']) {
-      const packages = read(['"e@git+https://example.com/e.git#v3":\n  version "3.0.0"\n  resolved "git+https://example.com/e.git#', `"e@${repo}#v3":\n  version "3.0.0"\n  resolved "${repo}#`])
-      assert.deepEqual(packages[`e@${repo}#v3`].resolution, { type: 'git', repo, commit: C })
+      assert.deepEqual(parse(hosted(`${repo}#v3`, `${repo}#${C}`)).packages[`e@${repo}#v3`].resolution, { type: 'git', repo, commit: C })
     }
   })
 
@@ -224,51 +222,44 @@ describe('what else yarn writes is read', () => {
       ['bitbucket:u/e#v3', `https://bitbucket.org/u/e/get/${C}.tar.gz`],
       ['gist:abc#v3', `https://gist.github.com/abc.git#${C}`],
     ]
-    for (const [range, url] of resolved) {
-      const packages = read([`"e@git+https://example.com/e.git#v3":\n  version "3.0.0"\n  resolved "git+https://example.com/e.git#${C}"`, `${keyed(`e@${range}`)}:\n  version "3.0.0"\n  resolved "${url}"`])
-      assert.ok(packages[`e@${range}`].resolution, range)
-    }
+    for (const [range, url] of resolved) assert.ok(parse(hosted(range, url)).packages[`e@${range}`].resolution, range)
   })
 
   it('a registry\'s tarball with an integrity alone, as other tools rewrite it, from another registry, or by an older spelling', () => {
-    assert.equal(read([`b-1.0.0.tgz#${H}"\n  integrity ${H1}\n\n"d`, `b-1.0.0.tgz"\n  integrity ${H1}\n\n"d`])['b@1.0.0'].resolution.sha1, undefined)
-    assert.equal(read([`"https://registry.yarnpkg.com/b/-/b-1.0.0.tgz#${H}"\n  integrity ${H1}\n\n"d`, `"https://npm.example.com/b.tgz#${H}"\n  integrity ${H1}\n\n"d`])['b@1.0.0'].resolution.tarball, 'https://npm.example.com/b.tgz')
+    assert.equal(read([`b-1.0.0.tgz#${H}"`, 'b-1.0.0.tgz"'])['b@1.0.0'].resolution.sha1, undefined)
+    assert.equal(read([`"https://registry.yarnpkg.com/b/-/b-1.0.0.tgz#${H}"`, `"https://npm.example.com/b.tgz#${H}"`])['b@1.0.0'].resolution.tarball, 'https://npm.example.com/b.tgz')
     assert.equal(read(['/@s/c/-/c-2.1.0.tgz', '/@s%2fc/-/c-2.1.0.tgz'])['@s/c@^2.0.0'].resolution.tarball, 'https://registry.yarnpkg.com/@s%2fc/-/c-2.1.0.tgz')
   })
 
   it('a tag or an alias beside another entry of its name and version, which yarn does not give either', () => {
-    const tagged = read(['"f@https://example.com/f.tgz":', `f@latest:\n  version "4.0.0"\n  resolved "https://registry.yarnpkg.com/f/-/f-4.0.0.tgz#${H}"\n\n"f@https://example.com/f.tgz":`])
-    assert.notEqual(tagged['f@latest'], tagged['f@https://example.com/f.tgz'])
-    assert.ok(read(['"l@link:./l":', `"my-b@https://example.com/b.tgz":\n  version "1.0.0"\n  resolved "https://example.com/b.tgz#${H}"\n\n"l@link:./l":`])['my-b@https://example.com/b.tgz'])
+    const tagged = parse(adding(F, entry('f@latest', '4.0.0', registry('f', '4.0.0')))).packages
+    assert.notEqual(tagged['f@latest'], tagged[F])
+    assert.ok(parse(adding('l@link:./l', entry('my-b@https://example.com/b.tgz', '1.0.0', `https://example.com/b.tgz#${H}`))).packages['my-b@https://example.com/b.tgz'])
   })
 
   it('a resolution nothing asks for, which yarn records all the same', () => {
-    const text = edit(['b@1.0.0:', `z@1.0.0:\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/z/-/z-1.0.0.tgz#${H}"\n\nb@1.0.0:`])
-    assert.equal(parse(text, { ...MANIFESTS, '.': { ...MANIFESTS['.'], resolutions: { z: '1.0.0' } } }).packages['z@1.0.0'].version, '1.0.0')
+    const text = adding('b@1.0.0', entry('z@1.0.0', '1.0.0', registry('z', '1.0.0')))
+    assert.equal(parse(text, resolving({ z: '1.0.0' })).packages['z@1.0.0'].version, '1.0.0')
   })
 })
 
 describe('with the manifests', () => {
-  const lock = (text, manifests) => parse(text, manifests)
-  const root = MANIFESTS['.']
-  const withRoot = (fields) => ({ ...MANIFESTS, '.': { ...root, ...fields } })
-
   it('a workspace\'s file: and link: are read from the lockfile\'s directory', () => {
     const manifests = { ...MANIFESTS, w: { name: 'w', version: '1.0.0', dependencies: { a: '^1.1.0', d: 'file:../d/', l: 'link:./../l' } } }
     const text = edit(['"d@file:./d":', '"d@file:./d", "d@file:d":'])
-    assert.deepEqual(plain(lock(text, manifests).importers.w.dependencies), { a: 'a@^1.1.0', d: 'd@file:d', l: 'l@link:./l' })
+    assert.deepEqual(plain(parse(text, manifests).importers.w.dependencies), { a: 'a@^1.1.0', d: 'd@file:d', l: 'l@link:./l' })
   })
 
   it('a "//" in a list is a comment, as yarn drops it', () => {
-    assert.equal('//' in lock(BASE, withRoot({ devDependencies: { '//': 'a note', l: 'link:./l' } })).importers['.'].devDependencies, false)
+    assert.equal('//' in parse(BASE, withRoot({ devDependencies: { '//': 'a note', l: 'link:./l' } })).importers['.'].devDependencies, false)
   })
 
   it('a resolution\'s own pattern, beside those it was applied to', () => {
     const text = edit(['a@^1.0.0, a@^1.1.0:', 'a@1.1.0, a@^1.0.0, a@^1.1.0:'])
-    assert.equal(lock(text, withRoot({ resolutions: { '**/a': '1.1.0' } })).packages['a@1.1.0'].version, '1.1.0')
+    assert.equal(parse(text, resolving({ '**/a': '1.1.0' })).packages['a@1.1.0'].version, '1.1.0')
     refuses(text, 'nothing asks for it: no manifest, no package and no resolution', '["a@1.1.0"]', MANIFESTS)
-    refuses(text, '"x/**/a/" is a path yarn ignores', 'manifests["."].resolutions["x/**/a/"]', withRoot({ resolutions: { 'x/**/a/': '1.1.0' } }))
-    assert.equal(lock(text, withRoot({ resolutions: { 'x/**/a': '1.1.0', '@s/c/a': '1.1.0' } })).packages['a@1.1.0'].version, '1.1.0')
+    refuses(text, '"x/**/a/" is a path yarn ignores', 'manifests["."].resolutions["x/**/a/"]', resolving({ 'x/**/a/': '1.1.0' }))
+    assert.equal(parse(text, resolving({ 'x/**/a': '1.1.0', '@s/c/a': '1.1.0' })).packages['a@1.1.0'].version, '1.1.0')
   })
 
   // yarn's resolution-map.js passes over a range that is neither a semver
@@ -278,9 +269,9 @@ describe('with the manifests', () => {
   it('refuses a resolution to a range yarn ignores, and drops a comment among them', () => {
     const text = edit(['a@^1.0.0, a@^1.1.0:', 'a@^1.0.0, a@^1.1.0, a@latest:'])
     const at = 'manifests["."].resolutions.a'
-    refuses(text, '"latest" is a range yarn ignores in a resolution: neither a semver range nor a source', at, withRoot({ resolutions: { a: 'latest' } }))
-    refuses(text, '"latest" is a range yarn ignores in a resolution: neither a semver range nor a source', at, withRoot({ resolutions: { a: 'latest' } }), { checkVersions: false, semver: undefined })
-    assert.equal(lock(BASE, withRoot({ resolutions: { '//': 'a note' } })).packages['a@^1.0.0'].version, '1.1.0')
+    refuses(text, '"latest" is a range yarn ignores in a resolution: neither a semver range nor a source', at, resolving({ a: 'latest' }))
+    refuses(text, '"latest" is a range yarn ignores in a resolution: neither a semver range nor a source', at, resolving({ a: 'latest' }), { checkVersions: false, semver: undefined })
+    assert.equal(parse(BASE, resolving({ '//': 'a note' })).packages['a@^1.0.0'].version, '1.1.0')
   })
 
   // yarn's getExoticResolver hands an `npm:` alias to the registry's
@@ -323,16 +314,16 @@ describe('with the manifests', () => {
   })
 
   it('refuses a pattern nothing asks for', () => {
-    const others = Object.fromEntries(Object.entries(root.dependencies).filter(([name]) => name !== 'w'))
-    refuses(BASE, 'nothing asks for it: no manifest, no package and no resolution', '["a@^1.1.0"]', { '.': { ...root, dependencies: others } })
+    const others = Object.fromEntries(Object.entries(MANIFESTS['.'].dependencies).filter(([name]) => name !== 'w'))
+    refuses(BASE, 'nothing asks for it: no manifest, no package and no resolution', '["a@^1.1.0"]', { '.': { ...MANIFESTS['.'], dependencies: others } })
     refuses(edit(['"@s/c@^2.0.0":', '"@s/c@^1.0.0", "@s/c@^2.0.0":']), 'nothing asks for it: no manifest, no package and no resolution', '["@s/c@^1.0.0"]', MANIFESTS)
-    refuses(edit(['"@s/c@^2.0.0":', '"@s/c@^1.0.0", "@s/c@^2.0.0":']), 'nothing asks for it: no manifest, no package and no resolution', '["@s/c@^1.0.0"]', MANIFESTS, { checkVersions: false })
+    refuses(edit(['"@s/c@^2.0.0":', '"@s/c@^1.0.0", "@s/c@^2.0.0":']), 'nothing asks for it: no manifest, no package and no resolution', '["@s/c@^1.0.0"]', MANIFESTS, crude)
   })
 
   it('a package\'s dependency on a workspace, which yarn links and writes no entry for', () => {
-    const text = edit(['    b "1.0.0"\n\nb@', '    b "1.0.0"\n    w "^1.0.0"\n\nb@'])
-    assert.equal(lock(text, MANIFESTS).packages['a@^1.0.0'].dependencies.w, 'link:w')
-    refuses(edit(['    b "1.0.0"\n\nb@', '    b "1.0.0"\n    x "^1.0.0"\n\nb@']), '"x@^1.0.0" is not a pattern of the lockfile', '["a@^1.0.0"].dependencies.x', MANIFESTS)
+    const text = edit(['    b "1.0.0"', '    b "1.0.0"\n    w "^1.0.0"'])
+    assert.equal(parse(text, MANIFESTS).packages['a@^1.0.0'].dependencies.w, 'link:w')
+    refuses(edit(['    b "1.0.0"', '    b "1.0.0"\n    x "^1.0.0"']), '"x@^1.0.0" is not a pattern of the lockfile', '["a@^1.0.0"].dependencies.x', MANIFESTS)
   })
 
   it('refuses a dependency the lockfile has no pattern for', () => {
@@ -341,8 +332,8 @@ describe('with the manifests', () => {
   })
 
   it('refuses an absolute path', () => {
-    refuses(BASE, '"file:/d" is an absolute path', 'manifests["."].dependencies.d', withRoot({ dependencies: { ...root.dependencies, d: 'file:/d' } }))
-    refuses(BASE, '"/d" is an absolute path', 'manifests["."].dependencies.d', withRoot({ dependencies: { ...root.dependencies, d: '/d' } }))
+    refuses(BASE, '"file:/d" is an absolute path', 'manifests["."].dependencies.d', asking({ d: 'file:/d' }))
+    refuses(BASE, '"/d" is an absolute path', 'manifests["."].dependencies.d', asking({ d: '/d' }))
   })
 
   it('refuses manifests that are not a project and its workspaces', () => {
@@ -351,13 +342,13 @@ describe('with the manifests', () => {
     refuses(BASE, 'the name of the workspace "w" too', 'manifests.v.name', { ...withRoot({ workspaces: ['w', 'v'] }), v: MANIFESTS.w })
     refuses(BASE, 'expected a string, found nothing', 'manifests.w.name', { ...MANIFESTS, w: { dependencies: { a: '^1.1.0' } } })
     refuses(BASE, 'expected a mapping, found the string "{}"', 'manifests', '{}')
-    refuses(BASE, 'expected a string, found the number 1', 'manifests["."].dependencies.w', withRoot({ dependencies: { ...root.dependencies, w: 1 } }))
+    refuses(BASE, 'expected a string, found the number 1', 'manifests["."].dependencies.w', asking({ w: 1 }))
     refuses(BASE, '"a/./b" is not a relative path in normal form', 'manifests["a/./b"]', { ...MANIFESTS, 'a/./b': {} })
   })
 
   it('reads workspaces as yarn does, and refuses those it does not', () => {
     const ws = 'manifests["."].workspaces'
-    for (const workspaces of [['./w/'], ['*'], ['**'], { packages: ['w'], nohoist: ['**/x'] }]) assert.ok(lock(BASE, withRoot({ workspaces })).importers.w)
+    for (const workspaces of [['./w/'], ['*'], ['**'], { packages: ['w'], nohoist: ['**/x'] }]) assert.ok(parse(BASE, withRoot({ workspaces })).importers.w)
     refuses(BASE, 'expected true, as yarn has workspaces in a private project alone', 'manifests["."].private', withRoot({ private: undefined }))
     refuses(BASE, 'expected a mapping, found the string "w"', ws, withRoot({ workspaces: 'w' }))
     refuses(BASE, 'unsupported field "x"', ws, withRoot({ workspaces: { packages: ['w'], x: [] } }))
@@ -374,24 +365,24 @@ describe('with the manifests', () => {
   })
 
   it('refuses an entry of a workspace\'s name and version, as yarn links the workspace', () => {
-    const w = `w@1.0.0:\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/w/-/w-1.0.0.tgz#${H}"\n\n"l@link:./l":`
+    const text = adding('l@link:./l', entry('w@1.0.0', '1.0.0', registry('w', '1.0.0')))
     const message = '"w@1.0.0" is satisfied by the workspace "w", which yarn links instead'
-    refuses(edit(['"l@link:./l":', w]), message, 'manifests["."].dependencies.w', MANIFESTS)
-    refuses(edit(['"l@link:./l":', w], ['    b "1.0.0"\n\nb@', '    b "1.0.0"\n    w "1.0.0"\n\nb@']), message, '["a@^1.0.0"].dependencies.w', MANIFESTS)
+    refuses(text, message, 'manifests["."].dependencies.w', MANIFESTS)
+    refuses(replaced(text, ['    b "1.0.0"', '    b "1.0.0"\n    w "1.0.0"']), message, '["a@^1.0.0"].dependencies.w', MANIFESTS)
   })
 
   it('refuses a resolution\'s path of what is not a name, or a glob of one', () => {
     const text = edit(['a@^1.0.0, a@^1.1.0:', 'a@1.1.0, a@^1.0.0, a@^1.1.0:'])
-    assert.equal(lock(text, withRoot({ resolutions: { '@s/*/a': '1.1.0', '**/?/a': '1.1.0' } })).packages['a@1.1.0'].version, '1.1.0')
-    refuses(text, '"x y" is not a package name, or a glob of one', 'manifests["."].resolutions["x y/a"]', withRoot({ resolutions: { 'x y/a': '1.1.0' } }))
+    assert.equal(parse(text, resolving({ '@s/*/a': '1.1.0', '**/?/a': '1.1.0' })).packages['a@1.1.0'].version, '1.1.0')
+    refuses(text, '"x y" is not a package name, or a glob of one', 'manifests["."].resolutions["x y/a"]', resolving({ 'x y/a': '1.1.0' }))
   })
 
   // yarn's cleanDependencies, as it reads a manifest.
   it('keeps a dependency in two lists in the first, at the first range that is not "" or "*"', () => {
-    const both = lock(BASE, withRoot({ dependencies: { ...root.dependencies, a: '*' }, devDependencies: { l: 'link:./l', a: '^1.0.0' } })).importers['.']
+    const both = parse(BASE, withRoot({ dependencies: { ...MANIFESTS['.'].dependencies, a: '*' }, devDependencies: { l: 'link:./l', a: '^1.0.0' } })).importers['.']
     assert.equal(both.dependencies.a, 'a@^1.0.0')
     assert.equal('a' in both.devDependencies, false)
-    const optional = lock(BASE, withRoot({ devDependencies: { l: 'link:./l', a: '^1.1.0' }, optionalDependencies: { a: '' } })).importers['.']
+    const optional = parse(BASE, withRoot({ devDependencies: { l: 'link:./l', a: '^1.1.0' }, optionalDependencies: { a: '' } })).importers['.']
     assert.equal(optional.optionalDependencies.a, 'a@^1.0.0')
     assert.equal('a' in optional.dependencies, false)
     assert.equal('a' in optional.devDependencies, false)
@@ -410,8 +401,8 @@ describe('with the manifests', () => {
   })
 
   it('refuses a dependency not given what a resolution resolves it to', () => {
-    const text = edit(['b@1.0.0:', `b@2.0.0:\n  version "2.0.0"\n  resolved "https://registry.yarnpkg.com/b/-/b-2.0.0.tgz#${H}"\n\nb@1.0.0:`])
-    refuses(text, '"b@1.0.0" is not given "b@2.0.0", which the resolution "**/b" resolves it to', '["d@file:./d"].dependencies.b', withRoot({ resolutions: { '**/b': '2.0.0' } }))
+    const text = adding('b@1.0.0', entry('b@2.0.0', '2.0.0', registry('b', '2.0.0')))
+    refuses(text, '"b@1.0.0" is not given "b@2.0.0", which the resolution "**/b" resolves it to', '["d@file:./d"].dependencies.b', resolving({ '**/b': '2.0.0' }))
   })
 
   // b asked for by x and by the root's devDependencies, under a pattern
@@ -419,10 +410,9 @@ describe('with the manifests', () => {
   // the root asks for as an optional dependency, which is a project of its
   // own all the same; r by a resolution alone, which yarn does not install.
   it('how each package is depended on, as npm\'s flags say', () => {
-    const entry = (keys, name, lists = '') => `${keys}:\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/${name}/-/${name}-1.0.0.tgz#${H}"\n  integrity ${I}\n${lists}`
-    const one = (name, lists) => entry(`${name}@1.0.0`, name, lists)
+    const one = (name, lists = '') => `${entry(`${name}@1.0.0`, '1.0.0', registry(name, '1.0.0'))}  integrity ${I}\n${lists}`
     const text = `${HEADER}\n\n${[
-      entry('b@1.0.0, b@^1.0.0', 'b'),
+      one('b').replace('b@1.0.0:', 'b@1.0.0, b@^1.0.0:'),
       one('o', '  dependencies:\n    q "1.0.0"\n'),
       one('p', '  dependencies:\n    q "1.0.0"\n'),
       one('q'),
@@ -437,7 +427,7 @@ describe('with the manifests', () => {
       '.': { name: 'root', private: true, workspaces: ['w'], dependencies: { x: '1.0.0' }, devDependencies: { b: '1.0.0', p: '1.0.0' }, optionalDependencies: { o: '1.0.0', w: '1.0.0' }, resolutions: { r: '1.0.0' } },
       w: { name: 'w', version: '1.0.0', dependencies: { s: '1.0.0' }, devDependencies: { v: '1.0.0' } },
     }
-    const flags = Object.entries(lock(text, manifests).packages).map(([key, pkg]) => [key, pkg.dev, pkg.optional, pkg.devOptional])
+    const flags = Object.entries(parse(text, manifests).packages).map(([key, pkg]) => [key, pkg.dev, pkg.optional, pkg.devOptional])
     const [required, dev, optional, either, none] = [[false, false, false], [true, false, true], [false, true, true], [false, false, true], [true, true, true]]
     assert.deepEqual(flags, [
       ['b@1.0.0', ...required], ['b@^1.0.0', ...required], ['o@1.0.0', ...optional], ['p@1.0.0', ...dev], ['q@1.0.0', ...either], ['r@1.0.0', ...none],
@@ -447,6 +437,8 @@ describe('with the manifests', () => {
 })
 
 describe('refuses what yarn does not write, with the line', () => {
+  const uid = (value) => edit(['  uid ""', `  uid ${value}`])
+
   it('a header other than yarn\'s', () => {
     refuses('', 'expected yarn\'s header, "# THIS IS AN AUTOGENERATED FILE. DO NOT EDIT THIS FILE DIRECTLY." at line 1')
     refuses(BASE.replace(HEADER, '# yarn lockfile v1\n'), 'expected yarn\'s header, "# THIS IS AN AUTOGENERATED FILE. DO NOT EDIT THIS FILE DIRECTLY." at line 1')
@@ -458,39 +450,39 @@ describe('refuses what yarn does not write, with the line', () => {
 
   it('a comment below the header', () => {
     refuses(edit(['\nb@1.0.0:', '\n# b\nb@1.0.0:']), 'a comment, which yarn writes in the header alone at line 18')
-    refuses(edit(['  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/b', '  # v\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/b']), 'expected a string, found "# v" at line 19')
+    refuses(edit(['  version "1.0.0"', '  # v\n  version "1.0.0"']), 'expected a string, found "# v" at line 19')
     refuses(edit(['b@1.0.0:', 'b@1.0.0: # b']), 'expected the end of the line, found " # b" at line 18')
   })
 
   it('a string quoted where yarn writes it bare, or bare where it quotes it', () => {
-    refuses(edit(['  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/b', '  version 1.0.0\n  resolved "https://registry.yarnpkg.com/b']), 'expected a string, found "1.0.0" at line 19')
+    refuses(edit(['  version "1.0.0"', '  version 1.0.0']), 'expected a string, found "1.0.0" at line 19')
     refuses(edit(['b@1.0.0:', '"b@1.0.0":']), '"b@1.0.0" is quoted, where yarn writes it bare at line 18')
     refuses(edit(['  version "1.1.0"', '  "version" "1.1.0"']), '"version" is quoted, where yarn writes it bare at line 11')
-    refuses(edit(['  uid ""', '  uid truex']), '"truex" is bare, where yarn quotes it at line 38')
-    refuses(edit(['  uid ""', '  uid "a b"c']), 'expected the end of the line, found "c" at line 38')
+    refuses(uid('truex'), '"truex" is bare, where yarn quotes it at line 38')
+    refuses(uid('"a b"c'), 'expected the end of the line, found "c" at line 38')
     refuses(edit(['"@s/c@^2.0.0":', '@s/c@^2.0.0:']), 'expected a string, found "@s/c@^2.0.0:" at line 5')
   })
 
   it('a value some readers take as null, bare as yarn writes it or not', () => {
-    refuses(edit(['  uid ""', '  uid null']), '"null" is bare, and read as null by some readers at line 38')
-    refuses(edit(['  uid ""', '  uid nullish']), '"nullish" is bare, and read as null by some readers at line 38')
-    refuses(edit(['  uid ""', '  uid "null"']), '"null" is quoted, where yarn writes it bare at line 38')
-    const named = edit(['b@1.0.0:', `null@1:\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/null/-/null-1.0.0.tgz#${H}"\n\nb@1.0.0:`])
+    refuses(uid('null'), '"null" is bare, and read as null by some readers at line 38')
+    refuses(uid('nullish'), '"nullish" is bare, and read as null by some readers at line 38')
+    refuses(uid('"null"'), '"null" is quoted, where yarn writes it bare at line 38')
+    const named = adding('b@1.0.0', entry('null@1', '1.0.0', registry('null', '1.0.0')))
     assert.equal(parse(named).packages['null@1'].name, 'null')
   })
 
   it('a quoted string not as JSON writes it, or that yarn ends elsewhere', () => {
-    refuses(edit(['  uid ""', '  uid "\\u0061 b"']), '"\\"\\\\u0061 b\\"" is not written as JSON writes "a b" at line 38')
-    refuses(edit(['  uid ""', '  uid "\\/ b"']), '"\\"\\\\/ b\\"" is not written as JSON writes "/ b" at line 38')
-    refuses(edit(['  uid ""', '  uid "\\x"']), '"\\"\\\\x\\"" is not a string as JSON writes it at line 38')
-    refuses(edit(['  uid ""', '  uid "a\\\\\\"b"']), '"a\\\\\\"b" is a string yarn reads to another quote at line 38')
-    refuses(edit(['  uid ""', '  uid "a']), 'a string with no closing quote at line 38')
+    refuses(uid('"\\u0061 b"'), '"\\"\\\\u0061 b\\"" is not written as JSON writes "a b" at line 38')
+    refuses(uid('"\\/ b"'), '"\\"\\\\/ b\\"" is not written as JSON writes "/ b" at line 38')
+    refuses(uid('"\\x"'), '"\\"\\\\x\\"" is not a string as JSON writes it at line 38')
+    refuses(uid('"a\\\\\\"b"'), '"a\\\\\\"b" is a string yarn reads to another quote at line 38')
+    refuses(uid('"a'), 'a string with no closing quote at line 38')
   })
 
   it('indentation other than two spaces a level', () => {
     refuses(edit(['  version "1.1.0"', '   version "1.1.0"']), 'expected 2 spaces of indentation, found 3 at line 11')
     refuses(edit(['  version "1.1.0"', ' version "1.1.0"']), 'expected 2 spaces of indentation, found 1 at line 11')
-    refuses(edit(['    b "1.0.0"\n\nb@', '      b "1.0.0"\n\nb@']), 'expected 4 spaces of indentation, found 6 at line 16')
+    refuses(edit(['    b "1.0.0"', '      b "1.0.0"']), 'expected 4 spaces of indentation, found 6 at line 16')
     refuses(edit(['"@s/c@^2.0.0":', '  "@s/c@^2.0.0":']), 'expected an entry, at column 0 at line 5')
     refuses(edit(['  dependencies:\n    "@s/c"', '  dependencies:\n  "@s/c"']), 'expected what "dependencies" holds below it at line 14')
   })
@@ -506,7 +498,7 @@ describe('refuses what yarn does not write, with the line', () => {
     refuses(edit(['  version "1.1.0"', '  version  "1.1.0"']), 'expected a string, found " \\"1.1.0\\"" at line 11')
     refuses(edit(['  version "1.1.0"', '  version "1.1.0" ']), 'expected the end of the line, found " " at line 11')
     refuses(edit(['  version "1.1.0"', '  version']), 'expected a space and a value, or ":", after "version" at line 11')
-    refuses(edit(['    b "1.0.0"\n\nb@', '    b:\n\nb@']), 'expected a space and a range after "b" at line 16')
+    refuses(edit(['    b "1.0.0"', '    b:']), 'expected a space and a range after "b" at line 16')
     refuses(edit(['a@^1.0.0, a@^1.1.0:', 'a@^1.0.0,a@^1.1.0:']), 'expected ", " and a pattern, or ":", after "a@^1.0.0" at line 10')
     refuses(edit(['a@^1.0.0, a@^1.1.0:', 'a@^1.0.0 a@^1.1.0:']), 'expected ", " and a pattern, or ":", after "a@^1.0.0" at line 10')
     refuses(edit(['b@1.0.0:', 'b@1.0.0 "x"']), 'expected ", " and a pattern, or ":", after "b@1.0.0" at line 18')
@@ -516,7 +508,7 @@ describe('refuses what yarn does not write, with the line', () => {
     refuses(edit(['b@1.0.0:', 'b@1.0.0, b@1.0.0:']), '"b@1.0.0" is a key twice at line 18')
     refuses(edit(['b@1.0.0:', 'a@^1.0.0, b@1.0.0:']), '"a@^1.0.0" is a key at line 10 too at line 18')
     refuses(edit(['  version "1.1.0"', '  version "1.1.0"\n  version "1.1.0"']), 'the field "version" twice at line 12')
-    refuses(edit(['    b "1.0.0"\n\nb@', '    b "1.0.0"\n    b "1.0.0"\n\nb@']), '"b" is in "dependencies" twice at line 17')
+    refuses(edit(['    b "1.0.0"', '    b "1.0.0"\n    b "1.0.0"']), '"b" is in "dependencies" twice at line 17')
     refuses(edit(['b@1.0.0:', '"":']), 'an empty key, which yarn does not read at line 18')
   })
 
@@ -528,10 +520,10 @@ describe('refuses what yarn does not write, with the line', () => {
     refuses(BASE.replace('\n', '\r\n'), 'a LF line end, after CRLF ones at line 2')
     refuses(edit(['  version "1.1.0"\n', '  version "1.1.0"\r\n']), 'a CRLF line end, after LF ones at line 11')
     for (const [escape, char] of [['\\u0001', 'U+0001'], ['\\t', 'U+0009'], ['\\ud800', 'U+D800']]) {
-      refuses(edit(['  uid ""', `  uid "a${escape}"`]), `an escape for ${char}, which is not allowed at line 38`)
+      refuses(uid(`"a${escape}"`), `an escape for ${char}, which is not allowed at line 38`)
     }
-    refuses(edit(['  uid ""', '  uid "\u2028"']), 'U+2028 is not allowed at line 38')
-    refuses(edit(['  uid ""', '  uid "<<<<<<< ======= >>>>>>>"']), 'yarn reads a file with "<<<<<<<", "=======", ">>>>>>>" in it as a merge conflict')
+    refuses(uid('"\u2028"'), 'U+2028 is not allowed at line 38')
+    refuses(uid('"<<<<<<< ======= >>>>>>>"'), 'yarn reads a file with "<<<<<<<", "=======", ">>>>>>>" in it as a merge conflict')
   })
 })
 
@@ -559,7 +551,7 @@ describe('refuses an entry yarn does not write, or installs otherwise', () => {
     refuses(edit(['a@^1.0.0, a@^1.1.0:', 'a@^1.0.0, a@^1.1.0:\n  name a']), 'the name its patterns give, which yarn does not write', '["a@^1.0.0"].name')
     refuses(edit(['a@^1.0.0, a@^1.1.0:', 'a@^1.0.0, a@^1.1.0:\n  name b']), 'yarn installs this as "b", and leaves "a" out, which its patterns ask for', '["a@^1.0.0"].name')
     refuses(edit(['"my-b@npm:b@1.0.0":', '"my-b@npm:b@1.0.0", b@^1.0.0:']), '"my-b@npm:b@1.0.0" and "b@^1.0.0" give it two names, of which yarn installs it under one alone', '["my-b@npm:b@1.0.0"]')
-    refuses(edit(['"f@https://example.com/f.tgz":', '"f@https://example.com/f.tgz", "g@https://example.com/f.tgz":']), '"f@https://example.com/f.tgz" and "g@https://example.com/f.tgz" give it two names, of which yarn installs it under one alone', '["f@https://example.com/f.tgz"]')
+    refuses(edit(['"f@https://example.com/f.tgz":', '"f@https://example.com/f.tgz", "g@https://example.com/f.tgz":']), '"f@https://example.com/f.tgz" and "g@https://example.com/f.tgz" give it two names, of which yarn installs it under one alone', `["${F}"]`)
   })
 
   it('patterns asking for two packages of the registry, or an alias of no package', () => {
@@ -573,11 +565,11 @@ describe('refuses an entry yarn does not write, or installs otherwise', () => {
     const strays = (text, key) => refuses(text, `"${key}" resolves to another source than it names`, `["${key}"].resolved`)
     strays(edit(['  uid ""', `  uid ""\n  resolved "https://example.com/l.tgz#${H}"`]), 'l@link:./l')
     strays(edit(['  version "0.1.0"', `  version "0.1.0"\n  resolved "file:d.tgz#${H}"`]), 'd@file:./d')
-    strays(edit(['  resolved "git+https://example.com/e.git#', '  resolved "git+https://example.com/x.git#']), 'e@git+https://example.com/e.git#v3')
-    strays(edit([`  resolved "https://example.com/f.tgz#${H}"`, `  resolved "https://example.com/g.tgz#${H}"`]), 'f@https://example.com/f.tgz')
+    strays(edit(['  resolved "git+https://example.com/e.git#', '  resolved "git+https://example.com/x.git#']), E)
+    strays(edit([`  resolved "https://example.com/f.tgz#${H}"`, `  resolved "https://example.com/g.tgz#${H}"`]), F)
     strays(edit(['  version "0.1.0"', `  version "0.1.0"\n  resolved "file:./d#${H}"`]), 'd@file:./d')
     strays(edit(['"l@link:./l":\n  version "0.0.0"\n  uid ""', '"l@file:vendor/l.tgz":\n  version "0.0.0"']), 'l@file:vendor/l.tgz')
-    const host = (range, url) => strays(edit([`"e@git+https://example.com/e.git#v3":\n  version "3.0.0"\n  resolved "git+https://example.com/e.git#${C}"`, `${keyed(`e@${range}`)}:\n  version "3.0.0"\n  resolved "${url}"`]), `e@${range}`)
+    const host = (range, url) => strays(hosted(range, url), `e@${range}`)
     host('github:u/e#v3', `https://codeload.github.com/u/f/tar.gz/${C}`)
     host('github:u/e#v3', 'https://codeload.github.com/u/e/tar.gz/v3')
     host('u/e#v3', `git+ssh://git@github.com/v/e.git#${C}`)
@@ -593,37 +585,36 @@ describe('refuses an entry yarn does not write, or installs otherwise', () => {
   })
 
   it('a tarball of the registry for another package or version, or of no hash', () => {
-    refuses(edit([`b/-/b-1.0.0.tgz#${H}"\n  integrity ${H1}\n\n"d`, `c/-/c-1.0.0.tgz#${H}"\n  integrity ${H1}\n\n"d`]), '"https://registry.yarnpkg.com/c/-/c-1.0.0.tgz" is not the registry\'s tarball of b@1.0.0', '["b@1.0.0"].resolved')
+    refuses(edit([`b/-/b-1.0.0.tgz#${H}"`, `c/-/c-1.0.0.tgz#${H}"`]), '"https://registry.yarnpkg.com/c/-/c-1.0.0.tgz" is not the registry\'s tarball of b@1.0.0', '["b@1.0.0"].resolved')
     refuses(edit(['  version "1.1.0"', '  version "1.2.0"']), '"https://registry.yarnpkg.com/a/-/a-1.1.0.tgz" is not the registry\'s tarball of a@1.2.0', '["a@^1.0.0"].resolved')
     refuses(edit(['/@s/c/-/c-2.1.0.tgz', '/@s/c/-/s-c-2.1.0.tgz']), '"https://registry.yarnpkg.com/@s/c/-/s-c-2.1.0.tgz" is not the registry\'s tarball of @s/c@2.1.0', '["@s/c@^2.0.0"].resolved')
     const none = 'a tarball with no hash, neither a sha1 after "#" nor an integrity, where yarn writes the sha1'
-    refuses(edit([`b-1.0.0.tgz#${H}"\n  integrity ${H1}\n\n"d`, 'b-1.0.0.tgz"\n\n"d']), none, '["b@1.0.0"].resolved')
-    refuses(edit([`f.tgz#${H}"`, 'f.tgz"']), none, '["f@https://example.com/f.tgz"].resolved')
+    refuses(edit([`b-1.0.0.tgz#${H}"\n  integrity ${H1}`, 'b-1.0.0.tgz"']), none, '["b@1.0.0"].resolved')
+    refuses(edit([`f.tgz#${H}"`, 'f.tgz"']), none, `["${F}"].resolved`)
   })
 
   it('two entries of one name and version, of which yarn gives a range of the registry whichever it resolves first', () => {
-    const b = `"b@https://example.com/b.tgz":\n  version "1.0.0"\n  resolved "https://example.com/b.tgz#${H}"\n\n"l@link:./l":`
-    refuses(edit(['"l@link:./l":', b]), 'is b 1.0.0, as "b@1.0.0" is, and yarn gives "b@1.0.0" whichever it resolves first', '["b@https://example.com/b.tgz"]')
-    const f = `f@^4.0.0:\n  version "4.0.0"\n  resolved "https://registry.yarnpkg.com/f/-/f-4.0.0.tgz#${H}"\n\n"f@https://example.com/f.tgz":`
-    refuses(edit(['"f@https://example.com/f.tgz":', f]), 'is f 4.0.0, as "f@^4.0.0" is, and yarn gives "f@^4.0.0" whichever it resolves first', '["f@https://example.com/f.tgz"]')
+    const b = adding('l@link:./l', entry('b@https://example.com/b.tgz', '1.0.0', `https://example.com/b.tgz#${H}`))
+    refuses(b, 'is b 1.0.0, as "b@1.0.0" is, and yarn gives "b@1.0.0" whichever it resolves first', '["b@https://example.com/b.tgz"]')
+    const f = adding(F, entry('f@^4.0.0', '4.0.0', registry('f', '4.0.0')))
+    refuses(f, 'is f 4.0.0, as "f@^4.0.0" is, and yarn gives "f@^4.0.0" whichever it resolves first', `["${F}"]`)
   })
 
   it('entries of one tarball, of another version, manifest or hash', () => {
-    const g = (version, hash, fields = '') => edit(['"l@link:./l":', `"g@https://example.com/f.tgz":\n  version "${version}"\n  resolved "https://example.com/f.tgz#${hash}"\n${fields}\n"l@link:./l":`])
+    const g = (version, hash, fields = '') => adding('l@link:./l', `${entry('g@https://example.com/f.tgz', version, `https://example.com/f.tgz#${hash}`)}${fields}`)
     refuses(g('4.0.0', H, '  dependencies:\n    b "1.0.0"\n'), 'other dependencies than "f@https://example.com/f.tgz", of the same tarball', '["g@https://example.com/f.tgz"].dependencies')
     refuses(g('4.0.1', H), 'another version than "f@https://example.com/f.tgz", of the same tarball', '["g@https://example.com/f.tgz"].version')
     refuses(g('4.0.0', C), 'another sha1 than "f@https://example.com/f.tgz", of the same tarball', '["g@https://example.com/f.tgz"].resolved')
-    refuses(edit([`  integrity ${H1}\n\n"d`, `  integrity "${H1} ${I}"\n\n"d`], [`  integrity ${H1}\n`, `  integrity "${H1} ${I2}"\n`]), 'another sha512 integrity than "b@1.0.0", of the same tarball', '["my-b@npm:b@1.0.0"].integrity')
-    const e = edit(['"f@https://example.com/f.tgz":', `"e2@git+https://example.com/e.git#v3":\n  version "3.0.1"\n  resolved "git+https://example.com/e.git#${C}"\n\n"f@https://example.com/f.tgz":`])
+    refuses(edit([`  integrity ${H1}`, `  integrity "${H1} ${I}"`], [`  integrity ${H1}\n`, `  integrity "${H1} ${I2}"\n`]), 'another sha512 integrity than "b@1.0.0", of the same tarball', '["my-b@npm:b@1.0.0"].integrity')
+    const e = adding(F, entry('e2@git+https://example.com/e.git#v3', '3.0.1', `git+https://example.com/e.git#${C}`))
     refuses(e, 'another version than "e@git+https://example.com/e.git#v3", of the same commit', '["e2@git+https://example.com/e.git#v3"].version')
   })
 
   it('two entries of one name and resolved, which yarn writes as one, but not as it spells a path', () => {
-    const text = edit(['b@1.0.0:', `b@^1.0.0:\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/b/-/b-1.0.0.tgz#${H}"\n\nb@1.0.0:`])
+    const text = adding('b@1.0.0', entry('b@^1.0.0', '1.0.0', registry('b', '1.0.0')))
     refuses(text, 'resolves as "b@^1.0.0" does, which yarn writes as one entry', '["b@1.0.0"]')
-    const tarball = `"f@https://example.com/f.tgz":\n  version "4.0.0"\n  resolved "https://example.com/f.tgz#${H}"`
-    const local = (path) => `"l@file:${path}":\n  version "0.0.0"\n  resolved "file:${path}#${H}"`
-    assert.ok(read([tarball, `${local('./v/l.tgz')}\n\n${local('v/l.tgz')}`])['l@file:v/l.tgz'])
+    const local = (path) => entry(`l@file:${path}`, '0.0.0', `file:${path}#${H}`)
+    assert.ok(read([entry(F, '4.0.0', `https://example.com/f.tgz#${H}`), `${local('./v/l.tgz')}\n${local('v/l.tgz')}`])['l@file:v/l.tgz'])
   })
 
   it('a uid that is the version, which yarn leaves out', () => {
@@ -636,43 +627,43 @@ describe('refuses an entry yarn does not write, or installs otherwise', () => {
     refuses(edit(['"d@file:./d":', 'd@^0.1.0, "d@file:./d":']), `"d@^0.1.0" asks for the registry, and is given what "d@file:./d" names, ${only}`, '["d@^0.1.0"]')
     refuses(edit(['"e@git+https://example.com/e.git#v3":', 'e@3.0.0:']), '"e@3.0.0" asks for the registry, and resolves to a git repository', '["e@3.0.0"]')
     refuses(edit(['"d@file:./d":', 'd@0.1.0:']), '"d@0.1.0" asks for the registry, and resolves to nothing, which only a resolution to a workspace may, as the manifests would say', '["d@0.1.0"]')
-    refuses(edit(['"d@file:./d":', 'd@0.1.0:']), '"d@0.1.0" asks for the registry, and resolves to nothing, as for a directory', '["d@0.1.0"]', { ...MANIFESTS, '.': { ...MANIFESTS['.'], dependencies: { ...MANIFESTS['.'].dependencies, d: '0.1.0' } } })
+    refuses(edit(['"d@file:./d":', 'd@0.1.0:']), '"d@0.1.0" asks for the registry, and resolves to nothing, as for a directory', '["d@0.1.0"]', asking({ d: '0.1.0' }))
     refuses(edit([`"https://example.com/f.tgz#${H}"`, `"file:vendor/f.tgz#${H}"`], ['"f@https://example.com/f.tgz":', 'f@4.0.0:']), '"f@4.0.0" asks for the registry, and resolves to a file: tarball', '["f@4.0.0"]')
   })
 
   it('a dependency whose pattern is not there, or listed twice', () => {
-    refuses(edit(['    b "1.0.0"\n\nb@', '    b "^1.0.0"\n\nb@']), '"b@^1.0.0" is not a pattern of the lockfile, nor a workspace\'s, as only the manifests may say', '["a@^1.0.0"].dependencies.b')
-    refuses(edit(['    b "1.0.0"\n\nb@', '    b "1.0.0"\n  optionalDependencies:\n    b "1.0.0"\n\nb@']), 'listed under dependencies too', '["a@^1.0.0"].optionalDependencies.b')
-    refuses(edit(['    b "1.0.0"\n\nb@', '    B! "1.0.0"\n\nb@']), '"B!" is not a package name', '["a@^1.0.0"].dependencies["B!"]')
+    refuses(edit(['    b "1.0.0"', '    b "^1.0.0"']), '"b@^1.0.0" is not a pattern of the lockfile, nor a workspace\'s, as only the manifests may say', '["a@^1.0.0"].dependencies.b')
+    refuses(edit(['    b "1.0.0"', '    b "1.0.0"\n  optionalDependencies:\n    b "1.0.0"']), 'listed under dependencies too', '["a@^1.0.0"].optionalDependencies.b')
+    refuses(edit(['    b "1.0.0"', '    B! "1.0.0"']), '"B!" is not a package name', '["a@^1.0.0"].dependencies["B!"]')
   })
 
   it('a resolution not as yarn writes it', () => {
     const at = (key) => `["${key}"].resolved`
-    refuses(edit([`#${C}"`, '"']), 'expected a full commit hash after the "#" of "git+https://example.com/e.git"', at('e@git+https://example.com/e.git#v3'))
-    refuses(edit([`#${C}"`, '#v3"']), 'expected a full commit hash after the "#" of "git+https://example.com/e.git"', at('e@git+https://example.com/e.git#v3'))
-    refuses(edit(['"git+https://example.com/e.git#', '"git+https://exa mple.com/e.git#']), '"git+https://exa mple.com/e.git" is not a repository URL', at('e@git+https://example.com/e.git#v3'))
-    refuses(edit(['"git+https://example.com/e.git#', '"git+ssh://git@-oProxyCommand=x/e.git#']), '"git+ssh://git@-oProxyCommand=x/e.git" has a "-" where git or ssh would read an option', at('e@git+https://example.com/e.git#v3'))
-    refuses(edit(['"git+https://example.com/e.git#', '"git+ext::sh%20-c%20x#']), '"git+ext::sh%20-c%20x" names a remote helper of git\'s, which is not supported', at('e@git+https://example.com/e.git#v3'))
+    refuses(edit([`#${C}"`, '"']), 'expected a full commit hash after the "#" of "git+https://example.com/e.git"', at(E))
+    refuses(edit([`#${C}"`, '#v3"']), 'expected a full commit hash after the "#" of "git+https://example.com/e.git"', at(E))
+    refuses(edit(['"git+https://example.com/e.git#', '"git+https://exa mple.com/e.git#']), '"git+https://exa mple.com/e.git" is not a repository URL', at(E))
+    refuses(edit(['"git+https://example.com/e.git#', '"git+ssh://git@-oProxyCommand=x/e.git#']), '"git+ssh://git@-oProxyCommand=x/e.git" has a "-" where git or ssh would read an option', at(E))
+    refuses(edit(['"git+https://example.com/e.git#', '"git+ext::sh%20-c%20x#']), '"git+ext::sh%20-c%20x" names a remote helper of git\'s, which is not supported', at(E))
     for (const host of ['registry.yarnpkg.com.', 'registry.npmjs.com']) {
-      refuses(edit([`"https://registry.yarnpkg.com/b/-/b-1.0.0.tgz#${H}"\n  integrity ${H1}\n\n"d`, `"https://${host}/a/-/a-1.0.0.tgz#${H}"\n  integrity ${H1}\n\n"d`]), `"https://${host}/a/-/a-1.0.0.tgz" is not the registry's tarball of b@1.0.0`, at('b@1.0.0'))
+      refuses(edit([`"https://registry.yarnpkg.com/b/-/b-1.0.0.tgz#${H}"`, `"https://${host}/a/-/a-1.0.0.tgz#${H}"`]), `"https://${host}/a/-/a-1.0.0.tgz" is not the registry's tarball of b@1.0.0`, at('b@1.0.0'))
     }
-    refuses(edit([`f.tgz#${H}"`, `f.tgz#${H}#x"`]), 'more than one "#", of which yarn reads the first alone', at('f@https://example.com/f.tgz'))
-    refuses(edit([`f.tgz#${H}"`, 'f.tgz#abc"']), '"abc" is not the hex sha1 of a tarball', at('f@https://example.com/f.tgz'))
-    refuses(edit([`f.tgz#${H}"`, 'f.tgz#"']), '"" is not the hex sha1 of a tarball', at('f@https://example.com/f.tgz'))
-    refuses(edit([`"https://example.com/f.tgz#${H}"`, '"ftp://example.com/f.tgz"']), '"ftp://example.com/f.tgz" is not an http(s) URL, a file: path or a git URL', at('f@https://example.com/f.tgz'))
-    refuses(edit([`"https://example.com/f.tgz#${H}"`, '"file:/vendor/f.tgz"']), '"/vendor/f.tgz" is not a relative path in normal form', at('f@https://example.com/f.tgz'))
-    refuses(edit([`"https://example.com/f.tgz#${H}"`, '"file:vendor/../f.tgz"']), '"vendor/../f.tgz" is not a relative path in normal form', at('f@https://example.com/f.tgz'))
-    refuses(edit(['  resolved "https://example.com/f.tgz', '  resolved "https://example.com:x/f.tgz']), '"https://example.com:x/f.tgz" is not an http(s) URL, a file: path or a git URL', at('f@https://example.com/f.tgz'))
-    refuses(edit(['  resolved "https://example.com/f.tgz', '  resolved "https://example.com/f .tgz']), '"https://example.com/f .tgz" is not an http(s) URL, a file: path or a git URL', at('f@https://example.com/f.tgz'))
+    refuses(edit([`f.tgz#${H}"`, `f.tgz#${H}#x"`]), 'more than one "#", of which yarn reads the first alone', at(F))
+    refuses(edit([`f.tgz#${H}"`, 'f.tgz#abc"']), '"abc" is not the hex sha1 of a tarball', at(F))
+    refuses(edit([`f.tgz#${H}"`, 'f.tgz#"']), '"" is not the hex sha1 of a tarball', at(F))
+    refuses(edit([`"https://example.com/f.tgz#${H}"`, '"ftp://example.com/f.tgz"']), '"ftp://example.com/f.tgz" is not an http(s) URL, a file: path or a git URL', at(F))
+    refuses(edit([`"https://example.com/f.tgz#${H}"`, '"file:/vendor/f.tgz"']), '"/vendor/f.tgz" is not a relative path in normal form', at(F))
+    refuses(edit([`"https://example.com/f.tgz#${H}"`, '"file:vendor/../f.tgz"']), '"vendor/../f.tgz" is not a relative path in normal form', at(F))
+    refuses(edit(['  resolved "https://example.com/f.tgz', '  resolved "https://example.com:x/f.tgz']), '"https://example.com:x/f.tgz" is not an http(s) URL, a file: path or a git URL', at(F))
+    refuses(edit(['  resolved "https://example.com/f.tgz', '  resolved "https://example.com/f .tgz']), '"https://example.com/f .tgz" is not an http(s) URL, a file: path or a git URL', at(F))
   })
 
   it('an integrity yarn does not check, or that names another sha1', () => {
     refuses(edit(['  uid ""', `  uid ""\n  integrity ${I}`]), 'an integrity, with nothing resolved', '["l@link:./l"].integrity')
-    refuses(edit([`#${C}"`, `#${C}"\n  integrity ${I}`]), 'an integrity, which yarn does not check for a git repository', '["e@git+https://example.com/e.git#v3"].integrity')
+    refuses(edit([`#${C}"`, `#${C}"\n  integrity ${I}`]), 'an integrity, which yarn does not check for a git repository', `["${E}"].integrity`)
     refuses(edit([`b-1.0.0.tgz#${H}"`, `b-1.0.0.tgz#${C}"`]), `"${H1}" is not the sha1 after the "#" of resolved`, '["b@1.0.0"].integrity')
-    refuses(edit([`  integrity ${I}\n\na@`, '  integrity sha512-x\n\na@']), '"sha512-x" is not a sha1, sha256, sha384 or sha512 integrity', '["@s/c@^2.0.0"].integrity')
-    refuses(edit([`  integrity ${I}\n\na@`, `  integrity "${I}  ${I}"\n\na@`]), 'expected a non-empty string', '["@s/c@^2.0.0"].integrity')
-    refuses(edit([`  integrity ${I}\n\na@`, `  integrity "${I} ${I}"\n\na@`]), 'two sha512 integrities', '["@s/c@^2.0.0"].integrity')
+    refuses(edit([`  integrity ${I}`, '  integrity sha512-x']), '"sha512-x" is not a sha1, sha256, sha384 or sha512 integrity', '["@s/c@^2.0.0"].integrity')
+    refuses(edit([`  integrity ${I}`, `  integrity "${I}  ${I}"`]), 'expected a non-empty string', '["@s/c@^2.0.0"].integrity')
+    refuses(edit([`  integrity ${I}`, `  integrity "${I} ${I}"`]), 'two sha512 integrities', '["@s/c@^2.0.0"].integrity')
   })
 
   it('anything but a string', () => {
@@ -684,8 +675,7 @@ describe('a resolution to a source, where it applies to every request', () => {
   const URL = 'https://example.com/b.tgz'
   // b@1.0.0, which a and d ask for, and the resolution's own pattern, both
   // given the tarball the resolution names.
-  const RESOLVED = edit(['b@1.0.0:', `b@1.0.0, "b@${URL}":`], [`"https://registry.yarnpkg.com/b/-/b-1.0.0.tgz#${H}"\n  integrity ${H1}\n\n"d`, `"${URL}#${H}"\n  integrity ${H1}\n\n"d`])
-  const resolving = (resolutions, fields = {}) => ({ ...MANIFESTS, '.': { ...MANIFESTS['.'], resolutions, ...fields } })
+  const RESOLVED = edit(['b@1.0.0:', `b@1.0.0, "b@${URL}":`], [`"https://registry.yarnpkg.com/b/-/b-1.0.0.tgz#${H}"`, `"${URL}#${H}"`])
   const resolved = (resolutions, text = RESOLVED) => parse(text, resolving(resolutions)).packages
   const applies = 'which yarn does not apply to it here'
 
@@ -699,7 +689,7 @@ describe('a resolution to a source, where it applies to every request', () => {
 
   it('reads one to a repository of a git host, whose tarball has no hash', () => {
     const tarball = `https://codeload.github.com/u/b/tar.gz/${C}`
-    const text = edit(['b@1.0.0:', 'b@1.0.0, "b@github:u/b#v1":'], [`"https://registry.yarnpkg.com/b/-/b-1.0.0.tgz#${H}"\n  integrity ${H1}\n\n"d`, `"${tarball}"\n\n"d`])
+    const text = edit(['b@1.0.0:', 'b@1.0.0, "b@github:u/b#v1":'], [`"https://registry.yarnpkg.com/b/-/b-1.0.0.tgz#${H}"\n  integrity ${H1}`, `"${tarball}"`])
     assert.equal(parse(text, resolving({ b: 'github:u/b#v1' })).packages['b@1.0.0'].resolution.tarball, tarball)
   })
 
@@ -723,48 +713,50 @@ describe('a resolution to a source, where it applies to every request', () => {
   })
 
   it('the root\'s own dependency given it, as yarn asks for it again through the workspaces\' aggregator', () => {
-    const asking = (resolutions) => resolving(resolutions, { dependencies: { ...MANIFESTS['.'].dependencies, b: '1.0.0' } })
-    for (const path of ['b', '**/b']) assert.equal(parse(RESOLVED, asking({ [path]: URL })).importers['.'].dependencies.b, 'b@1.0.0')
-    refuses(RESOLVED, `"b@1.0.0" is given what the resolution "a/b" resolves to, ${applies}`, 'manifests["."].dependencies.b', asking({ 'a/b': URL, 'd/b': URL }))
+    const asked = (resolutions) => withRoot({ resolutions, dependencies: { ...MANIFESTS['.'].dependencies, b: '1.0.0' } })
+    for (const path of ['b', '**/b']) assert.equal(parse(RESOLVED, asked({ [path]: URL })).importers['.'].dependencies.b, 'b@1.0.0')
+    refuses(RESOLVED, `"b@1.0.0" is given what the resolution "a/b" resolves to, ${applies}`, 'manifests["."].dependencies.b', asked({ 'a/b': URL, 'd/b': URL }))
   })
 
   it('refuses a dependency on what it resolves to, or another entry of that tarball', () => {
-    refuses(edit(['b@1.0.0:', `b@1.0.0, "b@${URL}":`], [`"https://registry.yarnpkg.com/b/-/b-1.0.0.tgz#${H}"\n  integrity ${H1}\n\n"d`, `"${URL}#${H}"\n  integrity ${H1}\n\n"d`], ['  version "0.1.0"\n  dependencies:\n    b "1.0.0"', `  version "0.1.0"\n  dependencies:\n    b "${URL}"`]), `"b@${URL}" asks for what the resolution "**/b" resolves to, as a dependency of its own`, '["d@file:./d"].dependencies.b', resolving({ '**/b': URL }))
+    refuses(replaced(RESOLVED, ['  version "0.1.0"\n  dependencies:\n    b "1.0.0"', `  version "0.1.0"\n  dependencies:\n    b "${URL}"`]), `"b@${URL}" asks for what the resolution "**/b" resolves to, as a dependency of its own`, '["d@file:./d"].dependencies.b', resolving({ '**/b': URL }))
     const shared = RESOLVED.replace(`"my-b@npm:b@1.0.0":\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/b/-/b-1.0.0.tgz#${H}"`, `"my-b@npm:b@1.0.0":\n  version "1.0.0"\n  resolved "${URL}#${H}"`)
     refuses(shared, 'asks for what the resolution "**/b" resolves to, as a dependency of its own', '["my-b@npm:b@1.0.0"]', resolving({ '**/b': URL }))
   })
 
   it('refuses a source no resolution names, and a glob not read here', () => {
-    const text = RESOLVED
-    refuses(text, `"b@1.0.0" asks for the registry, and is given what "b@${URL}" names, which no resolution does`, '["b@1.0.0"]', resolving(undefined, { dependencies: { ...MANIFESTS['.'].dependencies, b: URL } }))
-    refuses(text, '"**/{a,d}/b" is a glob not read here', 'manifests["."].resolutions["**/{a,d}/b"]', resolving({ '**/{a,d}/b': URL }))
-    refuses(text, '"b@https://example.com/other.tgz" is not a pattern of the lockfile, where yarn records every resolution\'s', 'manifests["."].resolutions["**/b"]', resolving({ '**/b': 'https://example.com/other.tgz' }))
+    refuses(RESOLVED, `"b@1.0.0" asks for the registry, and is given what "b@${URL}" names, which no resolution does`, '["b@1.0.0"]', asking({ b: URL }))
+    refuses(RESOLVED, '"**/{a,d}/b" is a glob not read here', 'manifests["."].resolutions["**/{a,d}/b"]', resolving({ '**/{a,d}/b': URL }))
+    refuses(RESOLVED, '"b@https://example.com/other.tgz" is not a pattern of the lockfile, where yarn records every resolution\'s', 'manifests["."].resolutions["**/b"]', resolving({ '**/b': 'https://example.com/other.tgz' }))
   })
 })
 
 describe('options', () => {
   it('semver, which checking versions, the default, needs; and nothing else', () => {
-    assert.throws(() => parseYarn1Lockfile(BASE), { name: 'TypeError', message: 'checkVersions needs semver: pass it as semver, or set checkVersions to false' })
-    assert.throws(() => parseYarn1Lockfile(BASE, { validateVersions: false }), { name: 'TypeError', message: 'unknown option "validateVersions", of manifests, checkVersions, semver' })
-    assert.throws(() => parseYarn1Lockfile(BASE, MANIFESTS), { name: 'TypeError', message: 'unknown option ".", of manifests, checkVersions, semver' })
-    assert.throws(() => parseYarn1Lockfile(BASE, { semver: { valid: semver.valid } }), { name: 'TypeError', message: 'semver: expected the semver package, with clean, satisfies, valid, validRange' })
-    assert.throws(() => parseYarn1Lockfile(BASE, { checkVersions: 'no' }), { name: 'TypeError', message: 'checkVersions: expected a boolean' })
-    for (const options of [null, [], 'manifests']) assert.throws(() => parseYarn1Lockfile(BASE, options), { name: 'TypeError', message: 'expected an options object' })
+    for (const [options, message] of [
+      [undefined, 'checkVersions needs semver: pass it as semver, or set checkVersions to false'],
+      [{ validateVersions: false }, 'unknown option "validateVersions", of manifests, checkVersions, semver'],
+      [MANIFESTS, 'unknown option ".", of manifests, checkVersions, semver'],
+      [{ semver: { valid: semver.valid } }, 'semver: expected the semver package, with clean, satisfies, valid, validRange'],
+      [{ checkVersions: 'no' }, 'checkVersions: expected a boolean'],
+      [null, 'expected an options object'],
+      [[], 'expected an options object'],
+      ['manifests', 'expected an options object'],
+    ]) assert.throws(() => parseYarn1Lockfile(BASE, options), { name: 'TypeError', message })
   })
 
   it('without semver, the same packages and importers', () => {
-    assert.deepEqual(plain(parseYarn1Lockfile(BASE, { manifests: MANIFESTS, checkVersions: false })), plain(parse(BASE, MANIFESTS)))
+    assert.deepEqual(plain(parse(BASE, MANIFESTS, crude)), plain(parse(BASE, MANIFESTS)))
   })
 })
 
 describe('versions: SemVer 2.0.0, as yarn writes them, and a workspace\'s as yarn cleans it', () => {
-  const crude = { checkVersions: false }
   const version = (to) => edit(['  version "4.0.0"', `  version ${to}`])
-  const at = '["f@https://example.com/f.tgz"].version'
+  const at = `["${F}"].version`
 
   it('an entry\'s, with semver or without it', () => {
     for (const options of [{ semver }, crude]) {
-      for (const to of ['"4.0.0+build.1"', '"4.0.0-beta.01a"', '"9007199254740991.0.0"']) assert.ok(parseYarn1Lockfile(version(to), options).packages['f@https://example.com/f.tgz'], to)
+      for (const to of ['"4.0.0+build.1"', '"4.0.0-beta.01a"', '"9007199254740991.0.0"']) assert.ok(parse(version(to), undefined, options).packages[F], to)
       for (const to of ['"4.0"', '"v4.0.0"', '" 4.0.0"', '"=4.0.0"', '"04.0.0"', '"4.0.0-01"', '"4.0.0_1"', '"9007199254740992.0.0"']) refuses(version(to.replace(/^"(v.*)"$/u, '$1')), `${to} is not a version`, at, undefined, options)
       refuses(version(`"4.0.0-${'a'.repeat(251)}"`), `"4.0.0-${'a'.repeat(194)}…" is not a version`, at, undefined, options)
     }
@@ -787,7 +779,6 @@ describe('versions: SemVer 2.0.0, as yarn writes them, and a workspace\'s as yar
 describe('with semver, each request resolved as yarn resolves it', () => {
   // b@1.0.0, which a and d ask for, given 2.0.0 as `b@2.0.0`.
   const b2 = edit(['b@1.0.0:\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/b/-/b-1.0.0.tgz#', 'b@1.0.0, b@2.0.0:\n  version "2.0.0"\n  resolved "https://registry.yarnpkg.com/b/-/b-2.0.0.tgz#'])
-  const resolving = (resolutions) => ({ ...MANIFESTS, '.': { ...MANIFESTS['.'], resolutions } })
 
   it('a version that does not satisfy a range, where a resolution gives it to every request', () => {
     assert.equal(parse(b2, resolving({ '**/b': '2.0.0' })).packages['b@1.0.0'].version, '2.0.0')
@@ -797,53 +788,47 @@ describe('with semver, each request resolved as yarn resolves it', () => {
     refuses(b2, '2.0.0 does not satisfy "1.0.0", which only a resolution may excuse, as the manifests would say', '["b@1.0.0"]')
     // One entry for d's b, which the resolution rewrites, and a's, which it
     // does not: yarn gives both one or the other, with semver or without.
-    for (const options of [{ semver }, { checkVersions: false }]) {
+    for (const options of [{ semver }, crude]) {
       refuses(b2, '"b@1.0.0" is asked for both where the resolution "d/b" applies and where none does, and yarn writes one entry for both', '["a@^1.0.0"].dependencies.b', resolving({ 'd/b': '2.0.0' }), options)
     }
     refuses(edit(['"my-b@npm:b@1.0.0":', '"my-b@npm:b@^2.0.0":']), '1.0.0 does not satisfy "^2.0.0", which only a resolution may excuse, as the manifests would say', '["my-b@npm:b@^2.0.0"]')
-    assert.ok(parseYarn1Lockfile(b2, { checkVersions: false }).packages['b@1.0.0'])
+    assert.ok(parse(b2, undefined, crude).packages['b@1.0.0'])
   })
 
   it('a workspace linked where its version satisfies the range, and otherwise refused', () => {
-    const asking = (range) => ({ ...MANIFESTS, '.': { ...MANIFESTS['.'], dependencies: { ...MANIFESTS['.'].dependencies, w: range } } })
-    assert.equal(parse(BASE, asking('^1.0.0')).importers['.'].dependencies.w, 'link:w')
-    refuses(BASE, '"w@^2.0.0" is not a pattern of the lockfile, nor satisfied by the workspace "w", 1.0.0', 'manifests["."].dependencies.w', asking('^2.0.0'))
-    const w = edit(['"l@link:./l":', `w@^1.0.0:\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/w/-/w-1.0.0.tgz#${H}"\n\n"l@link:./l":`])
-    refuses(w, '"w@^1.0.0" is satisfied by the workspace "w", which yarn links instead', 'manifests["."].dependencies.w', asking('^1.0.0'))
+    assert.equal(parse(BASE, asking({ w: '^1.0.0' })).importers['.'].dependencies.w, 'link:w')
+    refuses(BASE, '"w@^2.0.0" is not a pattern of the lockfile, nor satisfied by the workspace "w", 1.0.0', 'manifests["."].dependencies.w', asking({ w: '^2.0.0' }))
+    const w = adding('l@link:./l', entry('w@^1.0.0', '1.0.0', registry('w', '1.0.0')))
+    refuses(w, '"w@^1.0.0" is satisfied by the workspace "w", which yarn links instead', 'manifests["."].dependencies.w', asking({ w: '^1.0.0' }))
     // Without semver, a range is known to be satisfied by its very version alone.
-    assert.equal(parseYarn1Lockfile(BASE, { manifests: asking('^2.0.0'), checkVersions: false }).importers['.'].dependencies.w, 'link:w')
-    assert.equal(parseYarn1Lockfile(w, { manifests: asking('^1.0.0'), checkVersions: false }).importers['.'].dependencies.w, 'w@^1.0.0')
+    assert.equal(parse(BASE, asking({ w: '^2.0.0' }), crude).importers['.'].dependencies.w, 'link:w')
+    assert.equal(parse(w, asking({ w: '^1.0.0' }), crude).importers['.'].dependencies.w, 'w@^1.0.0')
   })
 
   it('a resolution of a workspace\'s name, linked where its version satisfies the range, and otherwise refused', () => {
     assert.ok(parse(BASE, resolving({ w: '^1.0.0' })).importers.w)
     refuses(BASE, '"w@^2.0.0" is not a pattern of the lockfile, nor satisfied by the workspace "w", 1.0.0', 'manifests["."].resolutions.w', resolving({ w: '^2.0.0' }))
-    const w = edit(['"l@link:./l":', `w@^1.0.0:\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/w/-/w-1.0.0.tgz#${H}"\n\n"l@link:./l":`])
+    const w = adding('l@link:./l', entry('w@^1.0.0', '1.0.0', registry('w', '1.0.0')))
     refuses(w, '"w@^1.0.0" is satisfied by the workspace "w", which yarn links instead', 'manifests["."].resolutions.w', resolving({ w: '^1.0.0' }))
     // Without semver, a range is known to be satisfied by its very version alone.
-    assert.ok(parseYarn1Lockfile(BASE, { manifests: resolving({ w: '^2.0.0' }), checkVersions: false }).importers.w)
+    assert.ok(parse(BASE, resolving({ w: '^2.0.0' }), crude).importers.w)
   })
 
   it('a tag aside, and an alias, beside another entry of the name and version, by semver or without it', () => {
-    const f = (range) => edit(['"f@https://example.com/f.tgz":', `f@${range}:\n  version "4.0.0"\n  resolved "https://registry.yarnpkg.com/f/-/f-4.0.0.tgz#${H}"\n\n"f@https://example.com/f.tgz":`])
-    for (const options of [{ semver }, { checkVersions: false }]) {
-      assert.ok(parseYarn1Lockfile(f('latest'), options).packages['f@latest'])
-      refuses(f('4.x'), 'is f 4.0.0, as "f@4.x" is, and yarn gives "f@4.x" whichever it resolves first', '["f@https://example.com/f.tgz"]', undefined, options)
+    const f = (range) => adding(F, entry(`f@${range}`, '4.0.0', registry('f', '4.0.0')))
+    for (const options of [{ semver }, crude]) {
+      assert.ok(parse(f('latest'), undefined, options).packages['f@latest'])
+      refuses(f('4.x'), 'is f 4.0.0, as "f@4.x" is, and yarn gives "f@4.x" whichever it resolves first', `["${F}"]`, undefined, options)
     }
   })
 })
 
 describe('in time linear in its length, whatever a key or a manifest holds', () => {
   const long = 100000
-  const withRoot = (root) => ({ ...MANIFESTS, '.': { ...MANIFESTS['.'], ...root } })
   // Read or refused, either within a second.
   const quick = (text, manifests) => {
     const start = cpuUsage()
-    try {
-      parse(text, manifests)
-    } catch (error) {
-      assert.ok(error instanceof LockfileError, error.stack)
-    }
+    outcome((doc) => parse(doc, manifests), text)
     const took = cpuMs(start)
     assert.ok(took < 1000, `${Math.round(took)} ms`)
   }

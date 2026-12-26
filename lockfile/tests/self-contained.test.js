@@ -15,56 +15,13 @@ import { describe, it } from 'node:test'
 // more dependency, is all it takes to undo, and it reads as harmless in a
 // diff.
 const PKG_DIR = new URL('../', import.meta.url)
-const SRC_DIR = new URL('src/', PKG_DIR)
-
-const sourced = (name) => name.endsWith('.js') || name.endsWith('.d.ts')
 
 // The front doors plus the modules behind them. `tests/` and `scripts/` are
 // left out: neither ships, and each may reach for whatever drives it.
 const files = [
-  new URL('bundler.js', PKG_DIR),
-  new URL('bundler.d.ts', PKG_DIR),
-  new URL('cargo.js', PKG_DIR),
-  new URL('cargo.d.ts', PKG_DIR),
-  new URL('cocoapods.js', PKG_DIR),
-  new URL('cocoapods.d.ts', PKG_DIR),
-  new URL('composer.js', PKG_DIR),
-  new URL('composer.d.ts', PKG_DIR),
-  new URL('composer-semver.js', PKG_DIR),
-  new URL('composer-semver.d.ts', PKG_DIR),
-  new URL('foundry.js', PKG_DIR),
-  new URL('foundry.d.ts', PKG_DIR),
-  new URL('npm.js', PKG_DIR),
-  new URL('npm.d.ts', PKG_DIR),
-  new URL('pnpm.js', PKG_DIR),
-  new URL('pnpm.d.ts', PKG_DIR),
-  new URL('poetry.js', PKG_DIR),
-  new URL('poetry.d.ts', PKG_DIR),
-  new URL('pep440.js', PKG_DIR),
-  new URL('pep440.d.ts', PKG_DIR),
-  new URL('pylock.js', PKG_DIR),
-  new URL('pylock.d.ts', PKG_DIR),
-  new URL('rust-semver.js', PKG_DIR),
-  new URL('rust-semver.d.ts', PKG_DIR),
-  new URL('soldeer.js', PKG_DIR),
-  new URL('soldeer.d.ts', PKG_DIR),
-  new URL('swiftpm.js', PKG_DIR),
-  new URL('swiftpm.d.ts', PKG_DIR),
-  new URL('toml.js', PKG_DIR),
-  new URL('toml.d.ts', PKG_DIR),
-  new URL('uv.js', PKG_DIR),
-  new URL('uv.d.ts', PKG_DIR),
-  new URL('yaml.js', PKG_DIR),
-  new URL('yaml.d.ts', PKG_DIR),
-  new URL('yarn1.js', PKG_DIR),
-  new URL('yarn1.d.ts', PKG_DIR),
-  new URL('yarn4.js', PKG_DIR),
-  new URL('yarn4.d.ts', PKG_DIR),
-  ...readdirSync(SRC_DIR, { recursive: true })
-    .map((name) => name.split(sep).join('/'))
-    .filter(sourced)
-    .map((name) => new URL(name, SRC_DIR)),
-]
+  ...readdirSync(PKG_DIR),
+  ...readdirSync(new URL('src/', PKG_DIR), { recursive: true }).map((name) => `src/${name.split(sep).join('/')}`),
+].filter((name) => name.endsWith('.js') || name.endsWith('.d.ts'))
 
 const manifest = JSON.parse(readFileSync(new URL('package.json', PKG_DIR), 'utf8'))
 
@@ -88,8 +45,7 @@ describe('lockfile/ ships every module it has', () => {
     assert.ok(shipped.size >= 10, `expected a files allowlist, found ${shipped.size}`)
   })
 
-  for (const file of files) {
-    const name = file.href.slice(PKG_DIR.href.length)
+  for (const name of files) {
     it(`files includes ${name}`, () => {
       assert.ok(shipped.has(name), `${name} is in the package but not in package.json files`)
     })
@@ -104,7 +60,7 @@ describe('lockfile/ ships every module it has', () => {
 
   for (const name of shipped.difference(LICENSES)) {
     it(`${name} is a module it has`, () => {
-      assert.ok(files.some((file) => file.href === new URL(name, PKG_DIR).href), `${name} is in package.json files but not in the package`)
+      assert.ok(files.includes(name), `${name} is in package.json files but not in the package`)
     })
   }
 
@@ -131,9 +87,9 @@ describe('lockfile/ imports nothing from outside but @exodus/bytes', () => {
   const declared = new Set([manifest.name, ...Object.keys(manifest.dependencies ?? {})])
   const packageOf = (spec) => spec.split('/').slice(0, spec.startsWith('@') ? 2 : 1).join('/')
 
-  for (const file of files) {
-    const name = file.href.slice(PKG_DIR.href.length)
+  for (const name of files) {
     it(`${name} imports only within lockfile/ and what it declares`, () => {
+      const file = new URL(name, PKG_DIR)
       for (const spec of specifiersOf(readFileSync(file, 'utf8'))) {
         if (spec.startsWith('.')) assert.ok(new URL(spec, file).href.startsWith(PKG_DIR.href), `${name} imports ${spec}, which is outside lockfile/`)
         else assert.ok(declared.has(packageOf(spec)), `${name} imports ${spec}, which package.json does not declare`)
@@ -148,12 +104,9 @@ describe('lockfile/ imports nothing from outside but @exodus/bytes', () => {
 // a bidirectional override or a lookalike letter. A comment says it in
 // ASCII; a string or regexp that needs a character writes it as a \u escape.
 describe('lockfile/ ships printable ASCII alone', () => {
-  const dir = new URL('../', import.meta.url)
-  const published = JSON.parse(readFileSync(new URL('package.json', dir), 'utf8')).files
-
-  for (const name of ['package.json', ...published]) {
+  for (const name of ['package.json', ...manifest.files]) {
     it(`${name} is printable ASCII`, () => {
-      const text = readFileSync(new URL(name, dir), 'utf8')
+      const text = readFileSync(new URL(name, PKG_DIR), 'utf8')
       const at = text.search(/[^\n\u0020-\u007E]/u)
       if (at === -1) return
       const line = text.slice(0, at).split('\n').length

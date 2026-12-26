@@ -2,14 +2,13 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { LockfileError, YamlError, packageKeyOf, parsePnpmLockfile } from '../pnpm.js'
 import { YamlError as YamlErrorOfYaml } from '../yaml.js'
+import { C, I, plain, refusal, replaced } from './helpers.js'
 
 // One small lockfile with a package of every kind — registry, with its
 // tarball URL and without, a peer, a patch, a directory, git, a remote
 // tarball — and a link, in the shape pnpm writes; then one edit at a time,
 // each of which is refused with a message that says where and why.
 
-const I = 'sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg=='
-const C = '0123456789abcdef0123456789abcdef01234567'
 // A patch hash as pnpm 10 and later write it: a sha256, in hex.
 const P = '25beca4d543c6a7ba195f72529648450abd9451553893a0dfa5a5fda314bf342'
 const P2 = `${P.slice(0, -1)}3`
@@ -89,24 +88,23 @@ snapshots:
 // dependencies and the package manager, then the `---` that ends it.
 const ENV = `---\nlockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    configDependencies:\n      c:\n        specifier: 2.0.0\n        version: 2.0.0\n    packageManagerDependencies:\n      pnpm:\n        specifier: 12.6.0\n        version: 12.6.0\n\npackages:\n\n  c@2.0.0:\n    resolution: {integrity: ${I}}\n\n  pnpm@12.6.0:\n    resolution: {integrity: ${I}}\n\nsnapshots:\n\n  c@2.0.0: {}\n\n  pnpm@12.6.0: {}\n\n---\n`
 
-// BASE with each `[from, to]` replaced, once; `from` has to be there.
-function edit(...edits) {
-  let text = BASE
-  for (const [from, to] of edits) {
-    assert.ok(text.includes(from), `BASE has no ${JSON.stringify(from)}`)
-    text = text.replace(from, to)
-  }
-  return text
+// The keys of BASE's patched package and of its repository, as read.
+const B = `b@1.0.0(patch_hash=${P})`
+const E = `e@git+https://example.com/e.git#${C}`
+
+// BASE with each `[from, to]` replaced; with lines before its settings; and
+// with another resolution of the package a key of `packages` names.
+const edit = (...edits) => replaced(BASE, ...edits)
+const headed = (lines) => edit(['settings:', `${lines}\n\nsettings:`])
+function resolving(key, resolution) {
+  const entry = `\n  ${key}:\n    resolution: `
+  const [, after] = BASE.split(entry)
+  return edit([`${entry}${after.split('\n', 1)[0]}`, `${entry}${resolution}`])
 }
 
-const refuses = (text, message, where) => assert.rejects(parsePnpmLockfile(text), (error) => {
-  assert.ok(error instanceof LockfileError, error.stack)
-  assert.equal(error.message, message)
-  if (where !== undefined) assert.equal(error.where, where)
-  return true
-})
-
-const plain = (value) => structuredClone(value)
+const refuses = (text, message, where, options) => assert.rejects(parsePnpmLockfile(text, options), refusal(message, where))
+const elsewhere = (ref) => `"${ref}" is not where the resolution says the package comes from`
+const unresolved = (peer) => `the peer "${peer}" is not one of its dependencies, nor a peer of theirs it resolves`
 
 // The project's lockfile, of a file that has one.
 const parse = async (text) => (await parsePnpmLockfile(text)).lockfile
@@ -118,15 +116,15 @@ describe('the base lockfile', async () => {
   const lock = await parse(BASE)
 
   it('reads', async () => {
-    assert.deepEqual(Object.keys(lock.packages), ['a@1.0.0(c@2.0.0)', `b@1.0.0(patch_hash=${P})`, 'c@2.0.0', 'd@file:d', `e@git+https://example.com/e.git#${C}`, 'f@https://example.com/f.tgz'])
+    assert.deepEqual(Object.keys(lock.packages), ['a@1.0.0(c@2.0.0)', B, 'c@2.0.0', 'd@file:d', E, 'f@https://example.com/f.tgz'])
     assert.deepEqual(plain(lock.importers['.'].dependencies), {
       a: 'a@1.0.0(c@2.0.0)',
-      e: `e@git+https://example.com/e.git#${C}`,
+      e: E,
       f: 'f@https://example.com/f.tgz',
       l: 'link:../l',
     })
     assert.deepEqual(plain(lock.patchedDependencies), { 'b@1.0.0': { hash: P, path: undefined } })
-    assert.equal(lock.packages[`b@1.0.0(patch_hash=${P})`].patchHash, P)
+    assert.equal(lock.packages[B].patchHash, P)
     assert.equal(lock.packages['c@2.0.0'].resolution.tarball, 'https://registry.npmjs.org/c/-/c-2.0.0.tgz')
     assert.deepEqual(lock.packages['f@https://example.com/f.tgz'].resolution, { type: 'tarball', integrity: undefined, tarball: 'https://example.com/f.tgz', path: undefined, gitHosted: false })
     assert.equal((await parsePnpmLockfile(BASE)).env, undefined)
@@ -154,9 +152,11 @@ describe('the base lockfile', async () => {
 describe('what else pnpm writes is read', () => {
   const read = (...edits) => parse(edit(...edits))
 
+  const settingsOf = async (lines) => plain((await read(['  autoInstallPeers: true\n', lines])).settings)
+
   it('every setting', async () => {
     const settings = '  autoInstallPeers: true\n  dedupePeers: true\n  excludeLinksFromLockfile: true\n  injectWorkspacePackages: true\n  peersSuffixMaxLength: 20\n'
-    assert.deepEqual(plain((await read(['  autoInstallPeers: true\n', settings])).settings), {
+    assert.deepEqual(await settingsOf(settings), {
       autoInstallPeers: true, dedupePeers: true, excludeLinksFromLockfile: true, injectWorkspacePackages: true, peersSuffixMaxLength: 20,
     })
   })
@@ -164,7 +164,7 @@ describe('what else pnpm writes is read', () => {
   it('the settings it resolved with, which pnpm 12.10 and later write where lockfile.includeResolutionSettings is set', async () => {
     for (const linkWorkspacePackages of [false, true, 'deep']) {
       const settings = `  autoDedupe: true\n  autoInstallPeers: true\n  dedupeInjectedDeps: true\n  dedupePeerDependents: false\n  excludeLinksFromLockfile: false\n  linkWorkspacePackages: ${linkWorkspacePackages}\n`
-      assert.deepEqual(plain((await read(['  autoInstallPeers: true\n', settings])).settings), {
+      assert.deepEqual(await settingsOf(settings), {
         autoDedupe: true, autoInstallPeers: true, dedupeInjectedDeps: true, dedupePeerDependents: false, excludeLinksFromLockfile: false, linkWorkspacePackages,
       })
     }
@@ -172,15 +172,15 @@ describe('what else pnpm writes is read', () => {
 
   it('how it resolved peers, which pnpm 12.12 and 12.19 and later write where set', async () => {
     const settings = '  addMissingPeerTypes: true\n  autoInstallPeers: true\n  projectScopedOptionalPeers: true\n'
-    assert.deepEqual(plain((await read(['  autoInstallPeers: true\n', settings])).settings), { addMissingPeerTypes: true, autoInstallPeers: true, projectScopedOptionalPeers: true })
+    assert.deepEqual(await settingsOf(settings), { addMissingPeerTypes: true, autoInstallPeers: true, projectScopedOptionalPeers: true })
   })
 
   it('a peer suffix limit of 0, which hashes every one', async () => {
-    assert.equal((await read(['  autoInstallPeers: true\n', '  peersSuffixMaxLength: 0\n'])).settings.peersSuffixMaxLength, 0)
+    assert.deepEqual(await settingsOf('  peersSuffixMaxLength: 0\n'), { peersSuffixMaxLength: 0 })
   })
 
   it('what rewrote the manifests, and the optional dependencies left out', async () => {
-    const header = (checksums) => read(['settings:', `${checksums}\nignoredOptionalDependencies:\n  - fsevents\n  - '@esbuild/*'\n\nsettings:`])
+    const header = (checksums) => parse(headed(`${checksums}\nignoredOptionalDependencies:\n  - fsevents\n  - '@esbuild/*'`))
     const bare = await header('packageExtensionsChecksum: 16a1ed6e7ce817a90048c6de502598af\n\npnpmfileChecksum: 4v4g43vz4g3vbbdiawo2fhluvq\n')
     assert.deepEqual([bare.packageExtensionsChecksum, bare.pnpmfileChecksum], ['16a1ed6e7ce817a90048c6de502598af', '4v4g43vz4g3vbbdiawo2fhluvq'])
     assert.deepEqual(bare.ignoredOptionalDependencies, ['fsevents', '@esbuild/*'])
@@ -192,10 +192,10 @@ describe('what else pnpm writes is read', () => {
   })
 
   it('when each direct dependency was published, where pnpm resolved by time', async () => {
-    const lock = await read(['settings:', "time:\n  a@1.0.0: '2022-06-14T19:46:38.369Z'\n  d@file:d: '2011-03-15T17:51:47Z'\n\nsettings:"])
+    const lock = await parse(headed("time:\n  a@1.0.0: '2022-06-14T19:46:38.369Z'\n  d@file:d: '2011-03-15T17:51:47Z'"))
     assert.deepEqual(plain(lock.time), { 'a@1.0.0': '2022-06-14T19:46:38.369Z', 'd@file:d': '2011-03-15T17:51:47Z' })
     assert.deepEqual(plain((await parse(BASE)).time), {})
-    assert.deepEqual(plain((await read(['settings:', 'time: {}\n\nsettings:'])).time), {})
+    assert.deepEqual(plain((await parse(headed('time: {}'))).time), {})
   })
 
   it('the Node executable a dependency\'s bins run with', async () => {
@@ -227,18 +227,18 @@ describe('what else pnpm writes is read', () => {
 
   it('each integrity algorithm', async () => {
     for (const integrity of ['sha1-2jmj7l5rSw0yVb/vlWAYkK/YBwk=', 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=', 'sha384-OLBgp1GsljhM2TJ+sbHjaiH9txEUvgdDTAzHv2P24donTt6/529l+9Ua0vFImLlb']) {
-      assert.equal((await read([`  b@1.0.0:\n    resolution: {integrity: ${I}}`, `  b@1.0.0:\n    resolution: {integrity: ${integrity}}`])).packages[`b@1.0.0(patch_hash=${P})`].resolution.integrity, integrity)
+      assert.equal((await parse(resolving('b@1.0.0', `{integrity: ${integrity}}`))).packages[B].resolution.integrity, integrity)
     }
   })
 
   it('a git host\'s tarball of a subdirectory, as pnpm 11 marks it', async () => {
-    const lock = await read(['    resolution: {tarball: https://example.com/f.tgz}', `    resolution: {integrity: ${I}, tarball: https://example.com/f.tgz, gitHosted: true, path: /packages/f}`])
+    const lock = await parse(resolving('f@https://example.com/f.tgz', `{integrity: ${I}, tarball: https://example.com/f.tgz, gitHosted: true, path: /packages/f}`))
     assert.deepEqual(lock.packages['f@https://example.com/f.tgz'].resolution, { type: 'tarball', integrity: I, tarball: 'https://example.com/f.tgz', path: '/packages/f', gitHosted: true })
   })
 
   it('a git subdirectory and a sha256 repository', async () => {
     const long = `${C}${C.slice(0, 24)}`
-    const text = edit([`repo: https://example.com/e.git, type: git}`, `repo: https://example.com/e.git, type: git, path: /packages/e}`]).replaceAll(C, long)
+    const text = resolving(E, `{commit: ${C}, repo: https://example.com/e.git, type: git, path: /packages/e}`).replaceAll(C, long)
     const lock = await parse(text)
     assert.deepEqual(lock.packages[`e@git+https://example.com/e.git#${long}`].resolution, { type: 'git', repo: 'https://example.com/e.git', commit: long, path: '/packages/e' })
   })
@@ -262,7 +262,7 @@ describe('what else pnpm writes is read', () => {
     assert.deepEqual(plain(pkg.peerDependenciesMeta), { c: { optional: true } })
     assert.deepEqual(plain(pkg.engines), { 0: 'node >=0.6.0', node: '>=18' })
     assert.deepEqual([pkg.os, pkg.cpu, pkg.libc, pkg.deprecated, pkg.hasBin, pkg.bundledDependencies], [['linux', '!win32'], ['x64'], ['musl'], 'gone', true, ['x', '@s/y']])
-    assert.equal((await read(['  b@1.0.0:\n', '  b@1.0.0:\n    bundledDependencies: true\n'])).packages[`b@1.0.0(patch_hash=${P})`].bundledDependencies, true)
+    assert.equal((await read(['  b@1.0.0:\n', '  b@1.0.0:\n    bundledDependencies: true\n'])).packages[B].bundledDependencies, true)
   })
 
   it('what a snapshot says', async () => {
@@ -276,7 +276,7 @@ describe('what else pnpm writes is read', () => {
   it('how each package is depended on, as npm\'s flags say', async () => {
     const flags = async (text) => Object.entries((await parse(text)).packages).map(([key, pkg]) => [key, pkg.dev, pkg.optional, pkg.devOptional])
     const required = [false, false, false]
-    const [a, b, c, d, e, f] = ['a@1.0.0(c@2.0.0)', `b@1.0.0(patch_hash=${P})`, 'c@2.0.0', 'd@file:d', `e@git+https://example.com/e.git#${C}`, 'f@https://example.com/f.tgz']
+    const [a, b, c, d, e, f] = ['a@1.0.0(c@2.0.0)', B, 'c@2.0.0', 'd@file:d', E, 'f@https://example.com/f.tgz']
     assert.deepEqual(await flags(BASE), [[a, ...required], [b, ...required], [c, ...required], [d, true, false, true], [e, ...required], [f, ...required]])
     // d asked for by a as an optional dependency too, so that only an
     // install of neither kind leaves it out; f an optional dependency of the
@@ -296,13 +296,12 @@ describe('what else pnpm writes is read', () => {
     // lists it among a's transitivePeerDependencies.
     const transitive = await read(['      c: 2.0.0\n\n  b@1.0.0', '\n    transitivePeerDependencies:\n      - c\n\n  b@1.0.0'], ['    devDependencies:\n', '      c:\n        specifier: 2.0.0\n        version: 2.0.0\n    devDependencies:\n'])
     assert.deepEqual(transitive.packages['a@1.0.0(c@2.0.0)'].transitivePeerDependencies, ['c'])
-    const where = 'snapshots["a@1.0.0(c@2.0.0)"]'
-    await refuses(edit(['      c: 2.0.0\n\n  b@1.0.0', '\n  b@1.0.0']), `${where}: the peer "c@2.0.0" is not one of its dependencies, nor a peer of theirs it resolves`)
-    await refuses(edit(['      c: 2.0.0\n\n  b@1.0.0', '\n    transitivePeerDependencies:\n      - c\n\n  b@1.0.0'], ['1.0.0(c@2.0.0)', '1.0.0(c@9.0.0)'], ['  a@1.0.0(c@2.0.0):', '  a@1.0.0(c@9.0.0):']), 'snapshots["a@1.0.0(c@9.0.0)"]: the peer "c@9.0.0" is not one of its dependencies, nor a peer of theirs it resolves')
-    await refuses(edit(['1.0.0(c@2.0.0)', '1.0.0(not a peer)'], ['  a@1.0.0(c@2.0.0):', "  'a@1.0.0(not a peer)':"]), 'snapshots["a@1.0.0(not a peer)"]: "not a peer" is not a peer, as pnpm writes one in a key')
+    await refuses(edit(['      c: 2.0.0\n\n  b@1.0.0', '\n  b@1.0.0']), unresolved('c@2.0.0'), 'snapshots["a@1.0.0(c@2.0.0)"]')
+    await refuses(edit(['      c: 2.0.0\n\n  b@1.0.0', '\n    transitivePeerDependencies:\n      - c\n\n  b@1.0.0'], ['1.0.0(c@2.0.0)', '1.0.0(c@9.0.0)'], ['  a@1.0.0(c@2.0.0):', '  a@1.0.0(c@9.0.0):']), unresolved('c@9.0.0'), 'snapshots["a@1.0.0(c@9.0.0)"]')
+    await refuses(edit(['1.0.0(c@2.0.0)', '1.0.0(not a peer)'], ['  a@1.0.0(c@2.0.0):', "  'a@1.0.0(not a peer)':"]), '"not a peer" is not a peer, as pnpm writes one in a key', 'snapshots["a@1.0.0(not a peer)"]')
     // A dependency before the peer whose package is missing: refused as
     // that, not a TypeError.
-    await refuses(edit(['    dependencies:\n      b: 1.0.0(patch_hash', '    dependencies:\n      y: 1.0.0\n      b: 1.0.0(patch_hash'], ['  c@2.0.0: {}\n', '  c@2.0.0: {}\n\n  y@1.0.0: {}\n']), 'snapshots["y@1.0.0"]: "y@1.0.0" is not in packages')
+    await refuses(edit(['    dependencies:\n      b: 1.0.0(patch_hash', '    dependencies:\n      y: 1.0.0\n      b: 1.0.0(patch_hash'], ['  c@2.0.0: {}\n', '  c@2.0.0: {}\n\n  y@1.0.0: {}\n']), '"y@1.0.0" is not in packages', 'snapshots["y@1.0.0"]')
   })
 
   // As pnpm 9, 10 and 12 write @sentry/nextjs beside next in a workspace,
@@ -397,7 +396,7 @@ snapshots:
     // w resolves n for a alone, which it says it does, by its name.
     const resolved = 'n@1.0.0(r@1.0.0(q@1.0.0))'
     for (const transitive of ['', '\n    transitivePeerDependencies:\n      - x']) {
-      await refuses(doc(resolved, transitive), `snapshots["w@1.0.0(${resolved})"]: the peer "${resolved}" is not one of its dependencies, nor a peer of theirs it resolves`)
+      await refuses(doc(resolved, transitive), unresolved(resolved), `snapshots["w@1.0.0(${resolved})"]`)
     }
     // pnpm merges a snapshot into one of its package with a peer of every
     // name it has one of, each resolved alike: not one of another version,
@@ -405,7 +404,7 @@ snapshots:
     // another version, which leads elsewhere, nor one whose r has a peer the
     // r n has does not, which no r in the lockfile has both of.
     for (const peer of ['n@2.0.0(r@1.0.0(q@1.0.0)(s@1.0.0))', 'n@1.0.0(x@1.0.0)', 'n@1.0.0(r@2.0.0)', 'n@1.0.0(r@1.0.0(q@2.0.0))', 'n@1.0.0(r@1.0.0(z@1.0.0))']) {
-      await refuses(doc(peer), `snapshots["a@1.0.0(${peer})"]: the peer "${peer}" is not one of its dependencies, nor a peer of theirs it resolves`)
+      await refuses(doc(peer), unresolved(peer), `snapshots["a@1.0.0(${peer})"]`)
     }
   })
 
@@ -456,12 +455,12 @@ snapshots:
     assert.equal(lock.importers['.'].devDependencies.d, 'd@file:')
     assert.equal(lock.importers['.'].dependencies.l, 'link:.')
     assert.equal(lock.importers['packages/p'].dependencies.self, 'link:packages/p')
-    await refuses(edit(...own('.')), 'packages["d@file:"].resolution: "file:" is not where the resolution says the package comes from')
+    await refuses(edit(...own('.')), elsewhere('file:'), 'packages["d@file:"].resolution')
   })
 
   it('names a prototype has are names like any other', async () => {
     const lock = await read(['      e:\n', `      constructor:\n        specifier: 1.0.0\n        version: b@1.0.0(patch_hash=${P})\n      e:\n`])
-    assert.equal(lock.importers['.'].dependencies.constructor, `b@1.0.0(patch_hash=${P})`)
+    assert.equal(lock.importers['.'].dependencies.constructor, B)
     assert.equal(lock.importers['.'].specifiers.constructor, '1.0.0')
   })
 
@@ -489,7 +488,7 @@ snapshots:
       assert.equal(lockfile, undefined)
     }
     // What the YAML refuses is not passed over as blank after it.
-    for (const tail of ['\t\n', '\uFEFF', '\u00A0\n', '\u2028']) await assert.rejects(parsePnpmLockfile(`${ENV}${tail}`), (error) => error instanceof YamlError || error instanceof LockfileError, JSON.stringify(tail))
+    for (const tail of ['\t\n', '\uFEFF', '\u00A0\n', '\u2028']) await assert.rejects(parsePnpmLockfile(`${ENV}${tail}`), YamlError, JSON.stringify(tail))
   })
 })
 
@@ -501,40 +500,40 @@ describe('the document is refused', () => {
   })
 
   it('when it is not a mapping', async () => {
-    await refuses('- a\n', 'expected a mapping, found a sequence', undefined)
+    await refuses('- a\n', 'expected a mapping, found a sequence')
   })
 
   it('in any other version', async () => {
-    await refuses(edit(["lockfileVersion: '9.0'", "lockfileVersion: '6.0'"]), 'lockfileVersion: unsupported version: expected "9.0", found the string "6.0"', 'lockfileVersion')
-    await refuses(edit(["lockfileVersion: '9.0'", 'lockfileVersion: 5.4']), 'lockfileVersion: unsupported version: expected "9.0", found the number 5.4')
-    await refuses(edit(["lockfileVersion: '9.0'", 'lockfileVersion: 9']), 'lockfileVersion: unsupported version: expected "9.0", found the number 9')
-    await refuses(edit(["lockfileVersion: '9.0'\n", '']), 'lockfileVersion: unsupported version: expected "9.0", found nothing')
+    await refuses(edit(["lockfileVersion: '9.0'", "lockfileVersion: '6.0'"]), 'unsupported version: expected "9.0", found the string "6.0"', 'lockfileVersion')
+    await refuses(edit(["lockfileVersion: '9.0'", 'lockfileVersion: 5.4']), 'unsupported version: expected "9.0", found the number 5.4', 'lockfileVersion')
+    await refuses(edit(["lockfileVersion: '9.0'", 'lockfileVersion: 9']), 'unsupported version: expected "9.0", found the number 9', 'lockfileVersion')
+    await refuses(edit(["lockfileVersion: '9.0'\n", '']), 'unsupported version: expected "9.0", found nothing', 'lockfileVersion')
   })
 
   it('with a field this reader does not know', async () => {
     for (const field of ['onlyBuiltDependencies', 'neverBuiltDependencies', 'untrackedPnpmfileReadPackageHook', 'resolutionMode']) {
-      await refuses(edit(['settings:', `${field}: x\n\nsettings:`]), `unsupported field "${field}"`, undefined)
+      await refuses(headed(`${field}: x`), `unsupported field "${field}"`)
     }
-    await refuses(edit(['  autoInstallPeers: true', '  resolutionMode: highest']), 'settings: unsupported field "resolutionMode"', 'settings')
+    await refuses(edit(['  autoInstallPeers: true', '  resolutionMode: highest']), 'unsupported field "resolutionMode"', 'settings')
   })
 
   it('without importers', async () => {
-    await refuses(`lockfileVersion: '9.0'\n`, 'importers: expected a mapping, found nothing')
+    await refuses(`lockfileVersion: '9.0'\n`, 'expected a mapping, found nothing', 'importers')
   })
 
   it('with a null where pnpm leaves a field out', async () => {
     const doc = (header, importer = ' {}') => `lockfileVersion: '9.0'\n\n${header}importers:\n\n  .:${importer}\n`
     for (const field of ['settings', 'catalogs', 'overrides', 'patchedDependencies', 'time', 'packages', 'snapshots']) {
-      await refuses(doc(`${field}: null\n\n`), `${field}: expected a mapping, found null`, field)
+      await refuses(doc(`${field}: null\n\n`), 'expected a mapping, found null', field)
     }
     for (const field of ['dependencies', 'devDependencies', 'optionalDependencies', 'dependenciesMeta']) {
-      await refuses(doc('', `\n    ${field}: null`), `importers["."].${field}: expected a mapping, found null`, `importers["."].${field}`)
+      await refuses(doc('', `\n    ${field}: null`), 'expected a mapping, found null', `importers["."].${field}`)
     }
     for (const field of ['dependencies', 'optionalDependencies']) {
-      await refuses(edit(['  c@2.0.0: {}\n', `  c@2.0.0:\n    ${field}: null\n`]), `snapshots["c@2.0.0"].${field}: expected a mapping, found null`)
+      await refuses(edit(['  c@2.0.0: {}\n', `  c@2.0.0:\n    ${field}: null\n`]), 'expected a mapping, found null', `snapshots["c@2.0.0"].${field}`)
     }
     for (const kind of ['configDependencies', 'packageManagerDependencies']) {
-      await refuses(`---\nlockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    ${kind}: null\n\n---\n`, `env.importers["."].${kind}: expected a mapping, found null`)
+      await refuses(`---\nlockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    ${kind}: null\n\n---\n`, 'expected a mapping, found null', `env.importers["."].${kind}`)
     }
   })
 
@@ -559,142 +558,148 @@ describe('the document is refused', () => {
 
 describe('the header is held to what pnpm writes', () => {
   it('settings', async () => {
-    await refuses(edit(['autoInstallPeers: true', "autoInstallPeers: 'true'"]), 'settings.autoInstallPeers: expected true or false, found the string "true"')
-    await refuses(edit(['autoInstallPeers: true', 'peersSuffixMaxLength: -1']), 'settings.peersSuffixMaxLength: expected a non-negative integer, found the number -1')
-    await refuses(edit(['autoInstallPeers: true', 'peersSuffixMaxLength: 1.5']), 'settings.peersSuffixMaxLength: expected a non-negative integer, found the number 1.5')
-    await refuses(edit(['autoInstallPeers: true', "autoDedupe: 'true'"]), 'settings.autoDedupe: expected true or false, found the string "true"')
-    await refuses(edit(['autoInstallPeers: true', 'linkWorkspacePackages: shallow']), 'settings.linkWorkspacePackages: expected true, false or "deep", found the string "shallow"')
-    await refuses(edit(['settings:\n  autoInstallPeers: true', 'settings: []']), 'settings: expected a mapping, found a sequence')
+    const setting = (line) => edit(['autoInstallPeers: true', line])
+    await refuses(setting("autoInstallPeers: 'true'"), 'expected true or false, found the string "true"', 'settings.autoInstallPeers')
+    await refuses(setting('peersSuffixMaxLength: -1'), 'expected a non-negative integer, found the number -1', 'settings.peersSuffixMaxLength')
+    await refuses(setting('peersSuffixMaxLength: 1.5'), 'expected a non-negative integer, found the number 1.5', 'settings.peersSuffixMaxLength')
+    await refuses(setting("autoDedupe: 'true'"), 'expected true or false, found the string "true"', 'settings.autoDedupe')
+    await refuses(setting('linkWorkspacePackages: shallow'), 'expected true, false or "deep", found the string "shallow"', 'settings.linkWorkspacePackages')
+    await refuses(edit(['settings:\n  autoInstallPeers: true', 'settings: []']), 'expected a mapping, found a sequence', 'settings')
   })
 
   it('patches', async () => {
-    await refuses(edit([`  b@1.0.0: ${P}`, '  b@1.0.0: ABC']), 'patchedDependencies["b@1.0.0"]: "ABC" is not a patch hash')
-    for (const hash of ['abc123', P.toUpperCase(), P.slice(0, -2), 'zrvjrhdgfsy5o3tngjlyoyyjcf', 'ZRVJRHDGFSY5O3TNGJLYOYYJCE']) {
-      await refuses(edit([`  b@1.0.0: ${P}`, `  b@1.0.0: ${hash}`]), `patchedDependencies["b@1.0.0"]: "${hash}" is not a patch hash`)
+    const patches = (lines) => edit([`  b@1.0.0: ${P}`, lines])
+    for (const hash of ['ABC', 'abc123', P.toUpperCase(), P.slice(0, -2), 'zrvjrhdgfsy5o3tngjlyoyyjcf', 'ZRVJRHDGFSY5O3TNGJLYOYYJCE']) {
+      await refuses(patches(`  b@1.0.0: ${hash}`), `"${hash}" is not a patch hash`, 'patchedDependencies["b@1.0.0"]')
     }
-    await refuses(edit([`  b@1.0.0: ${P}`, `  b@1.0.0:\n    hash: ${P}`]), 'patchedDependencies["b@1.0.0"].path: expected a string, found nothing')
-    await refuses(edit([`  b@1.0.0: ${P}`, `  b@1.0.0:\n    hash: ${P}\n    path: /abs.patch`]), 'patchedDependencies["b@1.0.0"].path: "/abs.patch" is not a relative path in normal form')
-    await refuses(edit([`  b@1.0.0: ${P}`, `  b@1.0.0:\n    hash: ${P}\n    path: p\n    extra: 1`]), 'patchedDependencies["b@1.0.0"]: unsupported field "extra"')
-    await refuses(edit([`  b@1.0.0: ${P}`, `  b@1.0.0: ${P2}`]), `snapshots["b@1.0.0(patch_hash=${P})"]: expected the patch hash "${P2}", of patchedDependencies["b@1.0.0"], found "${P}"`)
+    await refuses(patches(`  b@1.0.0:\n    hash: ${P}`), 'expected a string, found nothing', 'patchedDependencies["b@1.0.0"].path')
+    await refuses(patches(`  b@1.0.0:\n    hash: ${P}\n    path: /abs.patch`), '"/abs.patch" is not a relative path in normal form', 'patchedDependencies["b@1.0.0"].path')
+    await refuses(patches(`  b@1.0.0:\n    hash: ${P}\n    path: p\n    extra: 1`), 'unsupported field "extra"', 'patchedDependencies["b@1.0.0"]')
+    await refuses(patches(`  b@1.0.0: ${P2}`), `expected the patch hash "${P2}", of patchedDependencies["b@1.0.0"], found "${P}"`, `snapshots["${B}"]`)
     // As pnpm finds a package's patch: by its name and version, else its
     // name; a package with none patched, and a patch of no package, refused.
-    assert.equal((await parse(edit([`  b@1.0.0: ${P}`, `  b: ${P}`]))).packages[`b@1.0.0(patch_hash=${P})`].patchHash, P)
-    await refuses(edit([`b: 1.0.0(patch_hash=${P})`, 'b: 1.0.0'], [`  b@1.0.0(patch_hash=${P}): {}`, '  b@1.0.0: {}']), `snapshots["b@1.0.0"]: expected the patch hash "${P}", of patchedDependencies["b@1.0.0"], found none`)
-    await refuses(edit([`  b@1.0.0: ${P}`, `  b@1.0.0: ${P}\n  x@9.9.9: ${P}`]), 'patchedDependencies["x@9.9.9"]: patches no package in the lockfile, which pnpm refuses to install with')
-    await refuses(edit([`  b@1.0.0: ${P}`, `  x@9.9.9: ${P}`]), `snapshots["b@1.0.0(patch_hash=${P})"]: expected the patch hash none, as patchedDependencies patches no such package, found "${P}"`)
-    await refuses(edit([`  b@1.0.0: ${P}`, `  b@^1.0.0: ${P}`]), 'patchedDependencies["b@^1.0.0"]: "b@^1.0.0" is not a name and a version, or a name alone, which is not supported')
+    assert.equal((await parse(patches(`  b: ${P}`))).packages[B].patchHash, P)
+    await refuses(edit([`b: 1.0.0(patch_hash=${P})`, 'b: 1.0.0'], [`  b@1.0.0(patch_hash=${P}): {}`, '  b@1.0.0: {}']), `expected the patch hash "${P}", of patchedDependencies["b@1.0.0"], found none`, 'snapshots["b@1.0.0"]')
+    await refuses(patches(`  b@1.0.0: ${P}\n  x@9.9.9: ${P}`), 'patches no package in the lockfile, which pnpm refuses to install with', 'patchedDependencies["x@9.9.9"]')
+    await refuses(patches(`  x@9.9.9: ${P}`), `expected the patch hash none, as patchedDependencies patches no such package, found "${P}"`, `snapshots["${B}"]`)
+    await refuses(patches(`  b@^1.0.0: ${P}`), '"b@^1.0.0" is not a name and a version, or a name alone, which is not supported', 'patchedDependencies["b@^1.0.0"]')
   })
 
   it('checksums and ignored optional dependencies', async () => {
-    const header = (line) => edit(['settings:', `${line}\n\nsettings:`])
-    await refuses(await header('pnpmfileChecksum: ABC'), 'pnpmfileChecksum: "ABC" is not a checksum')
-    for (const checksum of ['16a1ed6e7ce817a90048c6de502598a', '16A1ED6E7CE817A90048C6DE502598AF', '4v4g43vz4g3vbbdiawo2fhluvr', '4v4g43vz4g3vbbdiawo2fhluvq======']) {
-      await refuses(await header(`pnpmfileChecksum: ${checksum}`), `pnpmfileChecksum: "${checksum}" is not a checksum`)
+    for (const checksum of ['ABC', 'sha512-abc', '16a1ed6e7ce817a90048c6de502598a', '16A1ED6E7CE817A90048C6DE502598AF', '4v4g43vz4g3vbbdiawo2fhluvr', '4v4g43vz4g3vbbdiawo2fhluvq======']) {
+      await refuses(headed(`pnpmfileChecksum: ${checksum}`), `"${checksum}" is not a checksum`, 'pnpmfileChecksum')
     }
-    await refuses(await header('pnpmfileChecksum: sha512-abc'), 'pnpmfileChecksum: "sha512-abc" is not a checksum')
-    await refuses(await header('pnpmfileChecksum: sha256-abc'), 'pnpmfileChecksum: "sha256-abc" is not a sha1, sha256, sha384 or sha512 integrity')
-    await refuses(await header('packageExtensionsChecksum: 12'), 'packageExtensionsChecksum: expected a string, found the number 12')
-    await refuses(await header('ignoredOptionalDependencies: fsevents'), 'ignoredOptionalDependencies: expected a sequence, found the string "fsevents"')
-    await refuses(await header("ignoredOptionalDependencies: ['']"), 'ignoredOptionalDependencies[0]: expected a non-empty string')
-    await refuses(await header('ignoredOptionalDependencies: null'), 'ignoredOptionalDependencies: expected a sequence, found null')
+    await refuses(headed('pnpmfileChecksum: sha256-abc'), '"sha256-abc" is not a sha1, sha256, sha384 or sha512 integrity', 'pnpmfileChecksum')
+    await refuses(headed('packageExtensionsChecksum: 12'), 'expected a string, found the number 12', 'packageExtensionsChecksum')
+    await refuses(headed('ignoredOptionalDependencies: fsevents'), 'expected a sequence, found the string "fsevents"', 'ignoredOptionalDependencies')
+    await refuses(headed("ignoredOptionalDependencies: ['']"), 'expected a non-empty string', 'ignoredOptionalDependencies[0]')
+    await refuses(headed('ignoredOptionalDependencies: null'), 'expected a sequence, found null', 'ignoredOptionalDependencies')
   })
 
   it('time', async () => {
-    const time = (line) => edit(['settings:', `time:\n  ${line}\n\nsettings:`])
-    await refuses(time("a@1.0.0(c@2.0.0): '2022-06-14T19:46:38.369Z'"), 'time["a@1.0.0(c@2.0.0)"]: "a@1.0.0(c@2.0.0)" is not in packages')
-    await refuses(time("z@1.0.0: '2022-06-14T19:46:38.369Z'"), 'time["z@1.0.0"]: "z@1.0.0" is not in packages')
+    const time = (line) => headed(`time:\n  ${line}`)
+    await refuses(time("a@1.0.0(c@2.0.0): '2022-06-14T19:46:38.369Z'"), '"a@1.0.0(c@2.0.0)" is not in packages', 'time["a@1.0.0(c@2.0.0)"]')
+    await refuses(time("z@1.0.0: '2022-06-14T19:46:38.369Z'"), '"z@1.0.0" is not in packages', 'time["z@1.0.0"]')
     for (const stamp of ['2022-06-14', '2022-06-14T19:46:38', '2022-06-14T19:46:38+01:00', '2022-02-30T00:00:00Z', '2022-06-14T24:00:00Z', '2022-13-01T00:00:00Z', ' 2022-06-14T19:46:38Z']) {
-      await refuses(time(`a@1.0.0: '${stamp}'`), `time["a@1.0.0"]: ${JSON.stringify(stamp)} is not a UTC timestamp`)
+      await refuses(time(`a@1.0.0: '${stamp}'`), `${JSON.stringify(stamp)} is not a UTC timestamp`, 'time["a@1.0.0"]')
     }
-    await refuses(time('a@1.0.0: 1655235998'), 'time["a@1.0.0"]: expected a string, found the number 1655235998')
+    await refuses(time('a@1.0.0: 1655235998'), 'expected a string, found the number 1655235998', 'time["a@1.0.0"]')
   })
 
   it('catalogs and overrides', async () => {
-    await refuses(edit(['settings:', 'catalogs:\n  default:\n    a:\n      specifier: ^1.0.0\n\nsettings:']), 'catalogs.default.a.version: expected a string, found nothing')
-    await refuses(edit(['settings:', 'catalogs:\n  default:\n    A B:\n      specifier: ^1.0.0\n      version: 1.0.0\n\nsettings:']), 'catalogs.default["A B"]: "A B" is not a package name')
-    await refuses(edit(['settings:', 'overrides:\n  a: 1\n\nsettings:']), 'overrides.a: expected a string, found the number 1')
+    await refuses(headed('catalogs:\n  default:\n    a:\n      specifier: ^1.0.0'), 'expected a string, found nothing', 'catalogs.default.a.version')
+    await refuses(headed('catalogs:\n  default:\n    A B:\n      specifier: ^1.0.0\n      version: 1.0.0'), '"A B" is not a package name', 'catalogs.default["A B"]')
+    await refuses(headed('overrides:\n  a: 1'), 'expected a string, found the number 1', 'overrides.a')
   })
 })
 
 describe('a package is held to what pnpm writes', () => {
   it('with no field it does not know', async () => {
-    await refuses(edit(['    version: 4.0.0', '    version: 4.0.0\n    id: x']), 'packages["f@https://example.com/f.tgz"]: unsupported field "id"')
-    await refuses(edit(['  b@1.0.0:\n', '  b@1.0.0:\n    patched: true\n']), 'packages["b@1.0.0"]: unsupported field "patched"')
-    await refuses(edit(['  c@2.0.0: {}', '  c@2.0.0:\n    dev: false']), 'snapshots["c@2.0.0"]: unsupported field "dev"')
+    await refuses(edit(['    version: 4.0.0', '    version: 4.0.0\n    id: x']), 'unsupported field "id"', 'packages["f@https://example.com/f.tgz"]')
+    await refuses(edit(['  b@1.0.0:\n', '  b@1.0.0:\n    patched: true\n']), 'unsupported field "patched"', 'packages["b@1.0.0"]')
+    await refuses(edit(['  c@2.0.0: {}', '  c@2.0.0:\n    dev: false']), 'unsupported field "dev"', 'snapshots["c@2.0.0"]')
   })
 
   it('with a resolution it knows', async () => {
-    await refuses(edit([`  b@1.0.0:\n    resolution: {integrity: ${I}}`, `  b@1.0.0:\n    resolution: {integrity: ${I}, revision: 2}`]), 'packages["b@1.0.0"].resolution: unsupported field "revision"')
-    await refuses(edit(['{directory: d, type: directory}', '{type: binary, url: https://x/y.zip}']), 'packages["d@file:d"].resolution.type: unsupported resolution type, the string "binary"')
-    await refuses(edit(['{directory: d, type: directory}', '{type: variations}']), 'packages["d@file:d"].resolution.type: unsupported resolution type, the string "variations"')
-    await refuses(edit(['{directory: d, type: directory}', "{type: 'custom:cdn'}"]), 'packages["d@file:d"].resolution.type: unsupported resolution type, the string "custom:cdn"')
-    await refuses(edit(['{directory: d, type: directory}', '{directory: d, type: directory, path: x}']), 'packages["d@file:d"].resolution: unsupported field "path"')
-    await refuses(edit(['    resolution: {tarball: https://example.com/f.tgz}', '    resolution: {}']), 'packages["f@https://example.com/f.tgz"].resolution: expected an integrity or a tarball')
-    await refuses(edit(['    resolution: {tarball: https://example.com/f.tgz}', '    resolution: {tarball: https://example.com/f.tgz, gitHosted: false}']), 'packages["f@https://example.com/f.tgz"].resolution.gitHosted: expected true, found the boolean false')
+    await refuses(resolving('b@1.0.0', `{integrity: ${I}, revision: 2}`), 'unsupported field "revision"', 'packages["b@1.0.0"].resolution')
+    await refuses(resolving('d@file:d', '{type: binary, url: https://x/y.zip}'), 'unsupported resolution type, the string "binary"', 'packages["d@file:d"].resolution.type')
+    await refuses(resolving('d@file:d', '{type: variations}'), 'unsupported resolution type, the string "variations"', 'packages["d@file:d"].resolution.type')
+    await refuses(resolving('d@file:d', "{type: 'custom:cdn'}"), 'unsupported resolution type, the string "custom:cdn"', 'packages["d@file:d"].resolution.type')
+    await refuses(resolving('d@file:d', '{directory: d, type: directory, path: x}'), 'unsupported field "path"', 'packages["d@file:d"].resolution')
+    await refuses(resolving('f@https://example.com/f.tgz', '{}'), 'expected an integrity or a tarball', 'packages["f@https://example.com/f.tgz"].resolution')
+    await refuses(resolving('f@https://example.com/f.tgz', '{tarball: https://example.com/f.tgz, gitHosted: false}'), 'expected true, found the boolean false', 'packages["f@https://example.com/f.tgz"].resolution.gitHosted')
   })
 
   it('with an integrity of one known hash, at its length', async () => {
     const where = 'packages["b@1.0.0"].resolution.integrity'
     for (const integrity of ['sha512-abc', 'md5-1B2M2Y8AsgTpgAmY7PhCfg==', `${I} ${I}`, `${I.slice(0, -1)}`, `sha1-${I.slice(7)}`]) {
-      await refuses(edit([`  b@1.0.0:\n    resolution: {integrity: ${I}}`, `  b@1.0.0:\n    resolution: {integrity: '${integrity}'}`]), `${where}: ${shown(integrity)} is not a sha1, sha256, sha384 or sha512 integrity`)
+      await refuses(resolving('b@1.0.0', `{integrity: '${integrity}'}`), `${shown(integrity)} is not a sha1, sha256, sha384 or sha512 integrity`, where)
     }
   })
 
   it('with a full commit, a repository and a tarball URL', async () => {
-    await refuses(edit([`{commit: ${C},`, '{commit: 0123abc,']), `packages["e@git+https://example.com/e.git#${C}"].resolution.commit: "0123abc" is not a full commit hash`)
-    await refuses(edit([`{commit: ${C},`, `{commit: ${C.toUpperCase()},`]), `packages["e@git+https://example.com/e.git#${C}"].resolution.commit: "${C.toUpperCase()}" is not a full commit hash`)
-    await refuses(edit(['repo: https://example.com/e.git,', "repo: 'https://example.com/e.git --upload-pack=x',"]), `packages["e@git+https://example.com/e.git#${C}"].resolution.repo: "https://example.com/e.git --upload-pack=x" is not a repository URL`)
-    for (const tarball of ['/c/-/c-2.0.0.tgz', 'c-2.0.0.tgz', 'ftp://example.com/c.tgz', 'https://', 'file:/abs/c.tgz', 'file:../x/./c.tgz']) {
-      await refuses(edit(['tarball: https://registry.npmjs.org/c/-/c-2.0.0.tgz', `tarball: '${tarball}'`]), `packages["c@2.0.0"].resolution.tarball: ${tarball.startsWith('file:') ? `"${tarball.slice(5)}" is not a relative path in normal form` : `"${tarball}" is not an http(s) URL or a file: path`}`)
+    await refuses(resolving(E, '{commit: 0123abc, repo: https://example.com/e.git, type: git}'), '"0123abc" is not a full commit hash', `packages["${E}"].resolution.commit`)
+    await refuses(resolving(E, `{commit: ${C.toUpperCase()}, repo: https://example.com/e.git, type: git}`), `"${C.toUpperCase()}" is not a full commit hash`, `packages["${E}"].resolution.commit`)
+    await refuses(resolving(E, `{commit: ${C}, repo: 'https://example.com/e.git --upload-pack=x', type: git}`), '"https://example.com/e.git --upload-pack=x" is not a repository URL', `packages["${E}"].resolution.repo`)
+    for (const tarball of ['/c/-/c-2.0.0.tgz', 'c-2.0.0.tgz', 'ftp://example.com/c.tgz', 'https://']) {
+      await refuses(resolving('c@2.0.0', `{integrity: ${I}, tarball: '${tarball}'}`), `"${tarball}" is not an http(s) URL or a file: path`, 'packages["c@2.0.0"].resolution.tarball')
+    }
+    for (const path of ['/abs/c.tgz', '../x/./c.tgz']) {
+      await refuses(resolving('c@2.0.0', `{integrity: ${I}, tarball: 'file:${path}'}`), `"${path}" is not a relative path in normal form`, 'packages["c@2.0.0"].resolution.tarball')
     }
   })
 
   it('with a URL fetched as written, which the URL parser would not drop a tab or a space of', async () => {
     for (const tarball of ['https://registry.npmjs.org/c/-/c-2.0.0.tgz\t', 'https://registry.npm\tjs.org/c/-/c-2.0.0.tgz', 'https://registry.npmjs.org/c/-/c-2.0.0.tgz ', 'https://registry.npmjs.org/c/-/c-2.0\n.0.tgz']) {
-      await refuses(edit(['tarball: https://registry.npmjs.org/c/-/c-2.0.0.tgz', `tarball: ${JSON.stringify(tarball)}`]), `packages["c@2.0.0"].resolution.tarball: ${JSON.stringify(tarball)} is not an http(s) URL or a file: path`)
+      await refuses(resolving('c@2.0.0', `{integrity: ${I}, tarball: ${JSON.stringify(tarball)}}`), `${JSON.stringify(tarball)} is not an http(s) URL or a file: path`, 'packages["c@2.0.0"].resolution.tarball')
     }
   })
 
   it('with the registry\'s tarball of the name and version, by any name of it', async () => {
     for (const tarball of ['https://registry.npmjs.org/b/-/b-1.0.0.tgz', 'https://registry.npmjs.org/c/-/c-1.0.0.tgz', 'https://registry.npmjs.com/b/-/b-2.0.0.tgz', 'https://registry.npmjs.org./b/-/b-2.0.0.tgz', 'https://registry.yarnpkg.com/@s/c/-/c-2.0.0.tgz']) {
-      await refuses(edit(['tarball: https://registry.npmjs.org/c/-/c-2.0.0.tgz', `tarball: ${tarball}`]), `packages["c@2.0.0"].resolution.tarball: "${tarball}" is not the registry's tarball of c@2.0.0`)
+      await refuses(resolving('c@2.0.0', `{integrity: ${I}, tarball: ${tarball}}`), `"${tarball}" is not the registry's tarball of c@2.0.0`, 'packages["c@2.0.0"].resolution.tarball')
     }
     for (const tarball of ['https://registry.npmjs.com/c/-/c-2.0.0.tgz', 'https://registry.npmjs.org./c/-/c-2.0.0.tgz', 'https://npm.example.com/b/-/b-1.0.0.tgz']) {
-      assert.equal((await parse(edit(['tarball: https://registry.npmjs.org/c/-/c-2.0.0.tgz', `tarball: ${tarball}`]))).packages['c@2.0.0'].resolution.tarball, tarball)
+      assert.equal((await parse(resolving('c@2.0.0', `{integrity: ${I}, tarball: ${tarball}}`))).packages['c@2.0.0'].resolution.tarball, tarball)
     }
   })
 
   it('with a repository git reads as a place alone', async () => {
-    const where = `packages["e@git+https://example.com/e.git#${C}"].resolution.repo`
+    const where = `packages["${E}"].resolution.repo`
     // git decodes a URL before it reads its host, `%2d` as `-`.
     for (const repo of ['-oProxyCommand=x', 'ssh://-oProxyCommand=x/e.git', 'ssh://git@-oProxyCommand=x/e.git', 'git@-oProxyCommand=x:e.git', 'ssh://%2doProxyCommand=x/e.git', 'ssh://git@%2DoProxyCommand=x/e.git', 'git+ssh://%2Doo/e.git']) {
-      await refuses(edit(['repo: https://example.com/e.git,', `repo: '${repo}',`]), `${where}: "${repo}" has a "-" where git or ssh would read an option`)
+      await refuses(resolving(E, `{commit: ${C}, repo: '${repo}', type: git}`), `"${repo}" has a "-" where git or ssh would read an option`, where)
     }
     for (const repo of ['ext::sh%20-c%20x', 'fd::17', 'x+y.z::e']) {
-      await refuses(edit(['repo: https://example.com/e.git,', `repo: '${repo}',`]), `${where}: "${repo}" names a remote helper of git's, which is not supported`)
+      await refuses(resolving(E, `{commit: ${C}, repo: '${repo}', type: git}`), `"${repo}" names a remote helper of git's, which is not supported`, where)
     }
     for (const repo of ['git@github.com:u/e.git', 'ssh://git@[::1]/e.git', 'https://example.com/a-b/-e.git', 'file:///srv/e.git', 'https://example.com/a%2db/%2de.git']) {
-      assert.equal((await parse(edit(['repo: https://example.com/e.git,', `repo: '${repo}',`]))).packages[`e@git+https://example.com/e.git#${C}`].resolution.repo, repo)
+      assert.equal((await parse(resolving(E, `{commit: ${C}, repo: '${repo}', type: git}`))).packages[E].resolution.repo, repo)
     }
   })
 
   it('with a subdirectory that stays within the package', async () => {
-    const where = `packages["e@git+https://example.com/e.git#${C}"].resolution.path`
-    for (const path of ['/../e', '../e', '/packages/../../e', '/packages/./e', '//e', '/e/', '/', 'e\\f']) {
-      const inner = JSON.stringify(path.replace(/^\//u, ''))
-      const detail = path === '/' ? 'expected a non-empty string' : path.includes('../e') && !path.includes('packages') ? `${inner} climbs out of the directory it is in` : `${inner} is not a relative path in normal form`
-      await refuses(edit(['repo: https://example.com/e.git, type: git}', `repo: https://example.com/e.git, type: git, path: '${path}'}`]), `${where}: ${detail}`)
-    }
+    for (const [path, message] of [
+      ['/../e', '"../e" climbs out of the directory it is in'],
+      ['../e', '"../e" climbs out of the directory it is in'],
+      ['/packages/../../e', '"packages/../../e" is not a relative path in normal form'],
+      ['/packages/./e', '"packages/./e" is not a relative path in normal form'],
+      ['//e', '"/e" is not a relative path in normal form'],
+      ['/e/', '"e/" is not a relative path in normal form'],
+      ['/', 'expected a non-empty string'],
+      ['e\\f', '"e\\\\f" is not a relative path in normal form'],
+    ]) await refuses(resolving(E, `{commit: ${C}, repo: https://example.com/e.git, type: git, path: '${path}'}`), message, `packages["${E}"].resolution.path`)
     for (const path of ['/packages/e', 'packages/e']) {
-      assert.equal((await parse(edit(['repo: https://example.com/e.git, type: git}', `repo: https://example.com/e.git, type: git, path: ${path}}`]))).packages[`e@git+https://example.com/e.git#${C}`].resolution.path, path)
+      assert.equal((await parse(resolving(E, `{commit: ${C}, repo: https://example.com/e.git, type: git, path: ${path}}`))).packages[E].resolution.path, path)
     }
   })
 
   it('with a directory in normal form', async () => {
     const where = 'packages["d@file:d"].resolution.directory'
-    for (const directory of ['/d', './d', 'd/', 'd//e', 'd/../e', 'd\\e', 'C:/d']) {
-      await refuses(edit(['{directory: d, type: directory}', `{directory: '${directory}', type: directory}`]), directory.startsWith('C:') ? `${where}: "C:/d" starts with a drive letter` : `${where}: ${JSON.stringify(directory)} is not a relative path in normal form`)
+    for (const directory of ['/d', './d', 'd/', 'd//e', 'd/../e', 'd\\e']) {
+      await refuses(resolving('d@file:d', `{directory: '${directory}', type: directory}`), `${JSON.stringify(directory)} is not a relative path in normal form`, where)
     }
+    await refuses(resolving('d@file:d', "{directory: 'C:/d', type: directory}"), '"C:/d" starts with a drive letter', where)
   })
 
   it('with a key of the form name@version', async () => {
@@ -705,36 +710,37 @@ describe('a package is held to what pnpm writes', () => {
       ['a(b@1.0.0', '"a(b" is not a package name'],
       ['@s@1.0.0', '"@s" is not a package name'],
       [`${'n'.repeat(215)}@1.0.0`, `${shown('n'.repeat(215))} is not a package name`],
-      ['b', '"b" is not a key of the form name@version'],
       ['b@', '"b@" is not a key of the form name@version'],
     ]) {
-      await refuses(edit(['  b@1.0.0:\n', `  '${key}':\n`]), `packages${key === 'b' ? '.b' : `[${shown(key)}]`}: ${message}`)
+      await refuses(edit(['  b@1.0.0:\n', `  '${key}':\n`]), message, `packages[${shown(key)}]`)
     }
-    await refuses(edit(['  b@1.0.0:\n', '  b@1.0.0(x@1.0.0):\n']), 'packages["b@1.0.0(x@1.0.0)"]: "b@1.0.0(x@1.0.0)" carries a peer or patch suffix, which only a snapshot key does')
-    await refuses(edit(['    peerDependencies:\n      c: ^2.0.0', '    name: z']), 'packages["a@1.0.0"].name: expected the name in the key, "a"')
+    await refuses(edit(['  b@1.0.0:\n', '  b:\n']), '"b" is not a key of the form name@version', 'packages.b')
+    await refuses(edit(['  b@1.0.0:\n', '  b@1.0.0(x@1.0.0):\n']), '"b@1.0.0(x@1.0.0)" carries a peer or patch suffix, which only a snapshot key does', 'packages["b@1.0.0(x@1.0.0)"]')
+    await refuses(edit(['    peerDependencies:\n      c: ^2.0.0', '    name: z']), 'expected the name in the key, "a"', 'packages["a@1.0.0"].name')
   })
 
   it('with a version where pnpm writes one', async () => {
-    await refuses(edit(['    peerDependencies:\n      c: ^2.0.0', '    version: 1.0.0']), 'packages["a@1.0.0"].version: a registry package has its version in its key, except where a snapshot of it has a source in its peers')
-    await refuses(edit(['    peerDependencies:\n      c: ^2.0.0', '    version: 1.0.1'], ['  a@1.0.0(c@2.0.0):\n', '  a@1.0.0(c@2.0.0)(d@file:d):\n']), 'packages["a@1.0.0"].version: expected the version in the key, "1.0.0"')
-    await refuses(edit(['    version: 3.0.0\n', '']), `packages["e@git+https://example.com/e.git#${C}"]: expected a version, for a package not from the registry`)
+    await refuses(edit(['    peerDependencies:\n      c: ^2.0.0', '    version: 1.0.0']), 'a registry package has its version in its key, except where a snapshot of it has a source in its peers', 'packages["a@1.0.0"].version')
+    await refuses(edit(['    peerDependencies:\n      c: ^2.0.0', '    version: 1.0.1'], ['  a@1.0.0(c@2.0.0):\n', '  a@1.0.0(c@2.0.0)(d@file:d):\n']), 'expected the version in the key, "1.0.0"', 'packages["a@1.0.0"].version')
+    await refuses(edit(['    version: 3.0.0\n', '']), 'expected a version, for a package not from the registry', `packages["${E}"]`)
     for (const version of ['v3.0.0', '3.0', '03.0.0', '3.0.0-', ' 3.0.0', `3.0.${2 ** 53}`, `3.0.0-${'x'.repeat(251)}`]) {
-      await refuses(edit(['    version: 3.0.0', `    version: '${version}'`]), `packages["e@git+https://example.com/e.git#${C}"].version: ${shown(version)} is not a version`)
+      await refuses(edit(['    version: 3.0.0', `    version: '${version}'`]), `${shown(version)} is not a version`, `packages["${E}"].version`)
     }
-    await refuses(edit(['    resolution: {directory: d, type: directory}', '    resolution: {directory: d, type: directory}\n    version: 1.0.0']), 'packages["d@file:d"].version: a directory has no version in the lockfile')
+    await refuses(resolving('d@file:d', '{directory: d, type: directory}\n    version: 1.0.0'), 'a directory has no version in the lockfile', 'packages["d@file:d"].version')
   })
 
   it('with a key that agrees with its resolution', async () => {
-    await refuses(edit([`  b@1.0.0:\n    resolution: {integrity: ${I}}`, `  b@1.0.0:\n    resolution: {commit: ${C}, repo: r, type: git}`]), 'packages["b@1.0.0"].resolution: expected a registry tarball with an integrity, for the version "1.0.0"')
-    await refuses(edit([`  b@1.0.0:\n    resolution: {integrity: ${I}}`, '  b@1.0.0:\n    resolution: {tarball: https://example.com/b.tgz}']), 'packages["b@1.0.0"].resolution: expected a registry tarball with an integrity, for the version "1.0.0"')
-    await refuses(edit([`  b@1.0.0:\n    resolution: {integrity: ${I}}`, `  b@1.0.0:\n    resolution: {integrity: ${I}, tarball: 'file:b.tgz'}`]), 'packages["b@1.0.0"].resolution: expected a registry tarball with an integrity, for the version "1.0.0"')
-    await refuses(edit([`  b@1.0.0:\n    resolution: {integrity: ${I}}`, `  b@1.0.0:\n    resolution: {integrity: ${I}, path: /x}`]), 'packages["b@1.0.0"].resolution: expected a registry tarball with an integrity, for the version "1.0.0"')
-    await refuses(edit([`  b@1.0.0:\n    resolution: {integrity: ${I}}`, `  b@1.0.0:\n    resolution: {integrity: ${I}, tarball: https://example.com/b.tgz, gitHosted: true}`]), 'packages["b@1.0.0"].resolution: expected a registry tarball with an integrity, for the version "1.0.0"')
-    await refuses(edit(['{directory: d, type: directory}', '{directory: e, type: directory}']), 'packages["d@file:d"].resolution: "file:d" is not where the resolution says the package comes from')
-    await refuses(edit(['{directory: d, type: directory}', "{directory: '', type: directory}"]), 'packages["d@file:d"].resolution: "file:d" is not where the resolution says the package comes from')
-    await refuses(edit(['{directory: d, type: directory}', `{integrity: ${I}, tarball: 'file:e.tgz'}\n    version: 1.0.0`]), 'packages["d@file:d"].resolution: "file:d" is not where the resolution says the package comes from')
-    await refuses(edit(['    resolution: {tarball: https://example.com/f.tgz}', `    resolution: {integrity: ${I}}`]), 'packages["f@https://example.com/f.tgz"].resolution: "https://example.com/f.tgz" is not where the resolution says the package comes from')
-    await refuses(edit(['    resolution: {tarball: https://example.com/f.tgz}', "    resolution: {tarball: 'file:f.tgz'}"]), 'packages["f@https://example.com/f.tgz"].resolution: "https://example.com/f.tgz" is not where the resolution says the package comes from')
+    const registry = 'expected a registry tarball with an integrity, for the version "1.0.0"'
+    await refuses(resolving('b@1.0.0', `{commit: ${C}, repo: r, type: git}`), registry, 'packages["b@1.0.0"].resolution')
+    await refuses(resolving('b@1.0.0', '{tarball: https://example.com/b.tgz}'), registry, 'packages["b@1.0.0"].resolution')
+    await refuses(resolving('b@1.0.0', `{integrity: ${I}, tarball: 'file:b.tgz'}`), registry, 'packages["b@1.0.0"].resolution')
+    await refuses(resolving('b@1.0.0', `{integrity: ${I}, path: /x}`), registry, 'packages["b@1.0.0"].resolution')
+    await refuses(resolving('b@1.0.0', `{integrity: ${I}, tarball: https://example.com/b.tgz, gitHosted: true}`), registry, 'packages["b@1.0.0"].resolution')
+    await refuses(resolving('d@file:d', '{directory: e, type: directory}'), elsewhere('file:d'), 'packages["d@file:d"].resolution')
+    await refuses(resolving('d@file:d', "{directory: '', type: directory}"), elsewhere('file:d'), 'packages["d@file:d"].resolution')
+    await refuses(resolving('d@file:d', `{integrity: ${I}, tarball: 'file:e.tgz'}\n    version: 1.0.0`), elsewhere('file:d'), 'packages["d@file:d"].resolution')
+    await refuses(resolving('f@https://example.com/f.tgz', `{integrity: ${I}}`), elsewhere('https://example.com/f.tgz'), 'packages["f@https://example.com/f.tgz"].resolution')
+    await refuses(resolving('f@https://example.com/f.tgz', "{tarball: 'file:f.tgz'}"), elsewhere('https://example.com/f.tgz'), 'packages["f@https://example.com/f.tgz"].resolution')
   })
 
   // pnpm 12.24 and later, as `file:c/t(2)` reads as peers; pnpm 11 keys `file:d/left(` as it is.
@@ -749,44 +755,43 @@ describe('a package is held to what pnpm writes', () => {
       assert.equal(lock.importers['.'].devDependencies.d, `d@file:${ref}`, ref)
       assert.equal(lock.packages[`d@file:${ref}`].resolution.directory, path, ref)
     }
-    const elsewhere = (ref) => `packages[${shown(`d@file:${ref}`)}].resolution: ${shown(`file:${ref}`)} is not where the resolution says the package comes from`
-    await refuses(at('d', 'd/'), elsewhere('d/'))
-    await refuses(at('a(1)b/d', 'a(1)b/d/'), elsewhere('a(1)b/d/'))
-    await refuses(at('c/t(2)', 'c/t(2)//'), elsewhere('c/t(2)//'))
-    await refuses(at('c/t(2)/', 'c/t(2)/'), 'packages["d@file:c/t(2)/"].resolution.directory: "c/t(2)/" is not a relative path in normal form')
-    await refuses(at('c/t(2)', 'c/t(2)'), 'packages["d@file:c/t(2)"]: "d@file:c/t(2)" carries a peer or patch suffix, which only a snapshot key does')
+    await refuses(at('d', 'd/'), elsewhere('file:d/'), 'packages["d@file:d/"].resolution')
+    await refuses(at('a(1)b/d', 'a(1)b/d/'), elsewhere('file:a(1)b/d/'), 'packages["d@file:a(1)b/d/"].resolution')
+    await refuses(at('c/t(2)', 'c/t(2)//'), elsewhere('file:c/t(2)//'), 'packages["d@file:c/t(2)//"].resolution')
+    await refuses(at('c/t(2)/', 'c/t(2)/'), '"c/t(2)/" is not a relative path in normal form', 'packages["d@file:c/t(2)/"].resolution.directory')
+    await refuses(at('c/t(2)', 'c/t(2)'), '"d@file:c/t(2)" carries a peer or patch suffix, which only a snapshot key does', 'packages["d@file:c/t(2)"]')
   })
 
   it('from no named registry or runtime', async () => {
     const at = (key) => edit(['f@https://example.com/f.tgz:\n    resolution', `'${key}':\n    resolution`], ['version: https://example.com/f.tgz', `version: '${key}'`], ['  f@https://example.com/f.tgz: {}', `  '${key}': {}`])
-    await refuses(at('f@myreg:1.0.0'), 'packages["f@myreg:1.0.0"]: "myreg:1.0.0" is from a runtime or a named registry, which is not supported')
-    await refuses(at('f@runtime:22.0.0'), 'packages["f@runtime:22.0.0"]: "runtime:22.0.0" is from a runtime or a named registry, which is not supported')
-    await refuses(at('f@v4.0.0'), 'packages["f@v4.0.0"]: "v4.0.0" is neither a version nor a source')
+    await refuses(at('f@myreg:1.0.0'), '"myreg:1.0.0" is from a runtime or a named registry, which is not supported', 'packages["f@myreg:1.0.0"]')
+    await refuses(at('f@runtime:22.0.0'), '"runtime:22.0.0" is from a runtime or a named registry, which is not supported', 'packages["f@runtime:22.0.0"]')
+    await refuses(at('f@v4.0.0'), '"v4.0.0" is neither a version nor a source', 'packages["f@v4.0.0"]')
   })
 
   it('with what the manifest says in the shape pnpm writes it', async () => {
     const add = (lines) => edit(['  b@1.0.0:\n', `  b@1.0.0:\n${lines}`])
-    await refuses(add('    hasBin: false\n'), 'packages["b@1.0.0"].hasBin: expected true, found the boolean false')
-    await refuses(add('    os: linux\n'), 'packages["b@1.0.0"].os: expected a sequence, found the string "linux"')
-    await refuses(add("    cpu: ['']\n"), 'packages["b@1.0.0"].cpu[0]: expected a non-empty string')
-    await refuses(add('    engines: {node: 18}\n'), 'packages["b@1.0.0"].engines.node: expected a string, found the number 18')
-    await refuses(add('    deprecated: false\n'), 'packages["b@1.0.0"].deprecated: expected a string, found the boolean false')
-    await refuses(add('    bundledDependencies: false\n'), 'packages["b@1.0.0"].bundledDependencies: expected a sequence, found the boolean false')
-    await refuses(add('    bundledDependencies: [x, ../y]\n'), 'packages["b@1.0.0"].bundledDependencies[1]: "../y" is not a package name')
-    await refuses(add('    peerDependencies: {../x: 1.0.0}\n'), 'packages["b@1.0.0"].peerDependencies["../x"]: "../x" is not a package name')
-    for (const field of ['engines', 'peerDependencies', 'peerDependenciesMeta']) await refuses(add(`    ${field}: null\n`), `packages["b@1.0.0"].${field}: expected a mapping, found null`)
-    await refuses(add('    peerDependenciesMeta:\n      c: {optional: false}\n'), 'packages["b@1.0.0"].peerDependenciesMeta.c.optional: expected true, found the boolean false')
-    await refuses(add('    peerDependenciesMeta:\n      c: {optional: true, extra: true}\n'), 'packages["b@1.0.0"].peerDependenciesMeta.c: unsupported field "extra"')
+    await refuses(add('    hasBin: false\n'), 'expected true, found the boolean false', 'packages["b@1.0.0"].hasBin')
+    await refuses(add('    os: linux\n'), 'expected a sequence, found the string "linux"', 'packages["b@1.0.0"].os')
+    await refuses(add("    cpu: ['']\n"), 'expected a non-empty string', 'packages["b@1.0.0"].cpu[0]')
+    await refuses(add('    engines: {node: 18}\n'), 'expected a string, found the number 18', 'packages["b@1.0.0"].engines.node')
+    await refuses(add('    deprecated: false\n'), 'expected a string, found the boolean false', 'packages["b@1.0.0"].deprecated')
+    await refuses(add('    bundledDependencies: false\n'), 'expected a sequence, found the boolean false', 'packages["b@1.0.0"].bundledDependencies')
+    await refuses(add('    bundledDependencies: [x, ../y]\n'), '"../y" is not a package name', 'packages["b@1.0.0"].bundledDependencies[1]')
+    await refuses(add('    peerDependencies: {../x: 1.0.0}\n'), '"../x" is not a package name', 'packages["b@1.0.0"].peerDependencies["../x"]')
+    for (const field of ['engines', 'peerDependencies', 'peerDependenciesMeta']) await refuses(add(`    ${field}: null\n`), 'expected a mapping, found null', `packages["b@1.0.0"].${field}`)
+    await refuses(add('    peerDependenciesMeta:\n      c: {optional: false}\n'), 'expected true, found the boolean false', 'packages["b@1.0.0"].peerDependenciesMeta.c.optional')
+    await refuses(add('    peerDependenciesMeta:\n      c: {optional: true, extra: true}\n'), 'unsupported field "extra"', 'packages["b@1.0.0"].peerDependenciesMeta.c')
   })
 })
 
 describe('snapshots and the graph are held together', () => {
   it('a snapshot has its package, and a package its snapshot', async () => {
-    await refuses(edit(['  c@2.0.0: {}\n', '  c@2.0.0: {}\n\n  z@1.0.0: {}\n']), 'snapshots["z@1.0.0"]: "z@1.0.0" is not in packages')
-    await refuses(edit(['  a@1.0.0(c@2.0.0):\n', '  a@2.0.0(c@2.0.0):\n'], ['version: 1.0.0(c@2.0.0)', 'version: 2.0.0(c@2.0.0)']), 'snapshots["a@2.0.0(c@2.0.0)"]: "a@2.0.0" is not in packages')
-    await refuses(edit(['  c@2.0.0: {}\n', '']), 'snapshots["a@1.0.0(c@2.0.0)"].dependencies.c: "2.0.0" leads to "c@2.0.0", which is not in snapshots')
-    await refuses(edit(['  c@2.0.0:\n    resolution', '  z@1.0.0:\n    resolution: {integrity: x}\n\n  c@2.0.0:\n    resolution']), 'packages["z@1.0.0"].resolution.integrity: "x" is not a sha1, sha256, sha384 or sha512 integrity')
-    await refuses(edit(['  c@2.0.0:\n    resolution', `  z@1.0.0:\n    resolution: {integrity: ${I}}\n\n  c@2.0.0:\n    resolution`]), 'packages["z@1.0.0"]: no snapshot is of this package')
+    await refuses(edit(['  c@2.0.0: {}\n', '  c@2.0.0: {}\n\n  z@1.0.0: {}\n']), '"z@1.0.0" is not in packages', 'snapshots["z@1.0.0"]')
+    await refuses(edit(['  a@1.0.0(c@2.0.0):\n', '  a@2.0.0(c@2.0.0):\n'], ['version: 1.0.0(c@2.0.0)', 'version: 2.0.0(c@2.0.0)']), '"a@2.0.0" is not in packages', 'snapshots["a@2.0.0(c@2.0.0)"]')
+    await refuses(edit(['  c@2.0.0: {}\n', '']), '"2.0.0" leads to "c@2.0.0", which is not in snapshots', 'snapshots["a@1.0.0(c@2.0.0)"].dependencies.c')
+    await refuses(edit(['  c@2.0.0:\n    resolution', '  z@1.0.0:\n    resolution: {integrity: x}\n\n  c@2.0.0:\n    resolution']), '"x" is not a sha1, sha256, sha384 or sha512 integrity', 'packages["z@1.0.0"].resolution.integrity')
+    await refuses(edit(['  c@2.0.0:\n    resolution', `  z@1.0.0:\n    resolution: {integrity: ${I}}\n\n  c@2.0.0:\n    resolution`]), 'no snapshot is of this package', 'packages["z@1.0.0"]')
   })
 
   it('a snapshot key ends in its patch hash and peers, or nothing', async () => {
@@ -796,51 +801,52 @@ describe('snapshots and the graph are held together', () => {
       ['c@2.0.0(patch_hash=ABC)', '"(patch_hash=ABC)" is not a patch hash'],
       ['c@2.0.0(patch_hash=a(b))', '"(patch_hash=a" is not a patch hash'],
     ]) {
-      await refuses(edit(['  c@2.0.0: {}\n', `  c@2.0.0: {}\n\n  '${key}': {}\n`]), `snapshots[${JSON.stringify(key)}]: ${message}`)
+      await refuses(edit(['  c@2.0.0: {}\n', `  c@2.0.0: {}\n\n  '${key}': {}\n`]), message, `snapshots[${JSON.stringify(key)}]`)
     }
   })
 
   it('a dependency leads to a snapshot, under one kind', async () => {
-    await refuses(edit([`      b: 1.0.0(patch_hash=${P})`, '      b: 1.0.0']), 'snapshots["a@1.0.0(c@2.0.0)"].dependencies.b: "1.0.0" leads to "b@1.0.0", which is not in snapshots')
-    await refuses(edit(['      c: 2.0.0\n', '      c: 2.0.0\n    optionalDependencies:\n      c: 2.0.0\n']), 'snapshots["a@1.0.0(c@2.0.0)"].optionalDependencies.c: listed under dependencies too')
-    await refuses(edit(['      c: 2.0.0\n', '      ../c: 2.0.0\n']), 'snapshots["a@1.0.0(c@2.0.0)"].dependencies["../c"]: "../c" is not a package name')
-    await refuses(edit(['      c: 2.0.0\n', '      c: link:/c\n      x: 2.0.0\n']), 'snapshots["a@1.0.0(c@2.0.0)"].dependencies.c: "/c" is not a relative path in normal form')
+    await refuses(edit([`      b: 1.0.0(patch_hash=${P})`, '      b: 1.0.0']), '"1.0.0" leads to "b@1.0.0", which is not in snapshots', 'snapshots["a@1.0.0(c@2.0.0)"].dependencies.b')
+    await refuses(edit(['      c: 2.0.0\n', '      c: 2.0.0\n    optionalDependencies:\n      c: 2.0.0\n']), 'listed under dependencies too', 'snapshots["a@1.0.0(c@2.0.0)"].optionalDependencies.c')
+    await refuses(edit(['      c: 2.0.0\n', '      ../c: 2.0.0\n']), '"../c" is not a package name', 'snapshots["a@1.0.0(c@2.0.0)"].dependencies["../c"]')
+    await refuses(edit(['      c: 2.0.0\n', '      c: link:/c\n      x: 2.0.0\n']), '"/c" is not a relative path in normal form', 'snapshots["a@1.0.0(c@2.0.0)"].dependencies.c')
     // pnpm's link into the package's own directory, for its `file:./c`.
-    await refuses(edit(['      c: 2.0.0\n', '      c: link:<root>/c\n      x: 2.0.0\n']), 'snapshots["a@1.0.0(c@2.0.0)"].dependencies.c: "link:<root>/c" leads into the package that asks for it, which is not supported')
+    await refuses(edit(['      c: 2.0.0\n', '      c: link:<root>/c\n      x: 2.0.0\n']), '"link:<root>/c" leads into the package that asks for it, which is not supported', 'snapshots["a@1.0.0(c@2.0.0)"].dependencies.c')
     // An importer's is a directory named `<root>`, as pnpm writes `link:./<root>/l`.
     const literal = await parse(edit(['        specifier: link:../l\n        version: link:../l\n', '        specifier: link:./<root>/l\n        version: link:<root>/l\n']))
     assert.equal(literal.importers['.'].dependencies.l, 'link:<root>/l')
   })
 
   it('every snapshot is reached from an importer', async () => {
-    await refuses(edit(['      a:\n        specifier: ^1.0.0\n        version: 1.0.0(c@2.0.0)\n', '']), 'snapshots["a@1.0.0(c@2.0.0)"]: no importer depends on it, directly or not')
-    await refuses(edit([`      b: 1.0.0(patch_hash=${P})\n`, '']), `snapshots["b@1.0.0(patch_hash=${P})"]: no importer depends on it, directly or not`)
+    await refuses(edit(['      a:\n        specifier: ^1.0.0\n        version: 1.0.0(c@2.0.0)\n', '']), 'no importer depends on it, directly or not', 'snapshots["a@1.0.0(c@2.0.0)"]')
+    await refuses(edit([`      b: 1.0.0(patch_hash=${P})\n`, '']), 'no importer depends on it, directly or not', `snapshots["${B}"]`)
   })
 })
 
 describe('an importer is held to what pnpm writes', () => {
   it('its directory', async () => {
     for (const id of ['./x', '/x', 'x/', 'x\\y']) {
-      await refuses(edit(['  .:\n', `  '${id}': {}\n\n  .:\n`]), `importers[${JSON.stringify(id)}]: ${JSON.stringify(id)} is not a relative path in normal form`)
+      await refuses(edit(['  .:\n', `  '${id}': {}\n\n  .:\n`]), `${JSON.stringify(id)} is not a relative path in normal form`, `importers[${JSON.stringify(id)}]`)
     }
   })
 
   it('its fields', async () => {
-    await refuses(edit(['    devDependencies:', '    specifiers: {}\n    devDependencies:']), 'importers["."]: unsupported field "specifiers"')
-    await refuses(edit(['    devDependencies:', '    dependenciesMeta:\n      d:\n        patch: x.patch\n    devDependencies:']), 'importers["."].dependenciesMeta.d: unsupported field "patch"')
-    await refuses(edit(['    devDependencies:', '    dependenciesMeta:\n      d:\n        node: 18\n    devDependencies:']), 'importers["."].dependenciesMeta.d.node: expected a string, found the number 18')
-    await refuses(edit(['    devDependencies:', '    dependenciesMeta:\n      d:\n        injected: yes\n    devDependencies:']), 'importers["."].dependenciesMeta.d.injected: expected true or false, found the string "yes"')
-    await refuses(edit(['    devDependencies:', '    linkDirectory: true\n    devDependencies:']), 'importers["."].linkDirectory: expected false, the only value pnpm writes')
-    await refuses(edit(['    devDependencies:', '    publishDirectory: ../../x/../y\n    devDependencies:']), 'importers["."].publishDirectory: "../../x/../y" is not a relative path in normal form')
+    const adding = (lines) => edit(['    devDependencies:', `${lines}\n    devDependencies:`])
+    await refuses(adding('    specifiers: {}'), 'unsupported field "specifiers"', 'importers["."]')
+    await refuses(adding('    dependenciesMeta:\n      d:\n        patch: x.patch'), 'unsupported field "patch"', 'importers["."].dependenciesMeta.d')
+    await refuses(adding('    dependenciesMeta:\n      d:\n        node: 18'), 'expected a string, found the number 18', 'importers["."].dependenciesMeta.d.node')
+    await refuses(adding('    dependenciesMeta:\n      d:\n        injected: yes'), 'expected true or false, found the string "yes"', 'importers["."].dependenciesMeta.d.injected')
+    await refuses(adding('    linkDirectory: true'), 'expected false, the only value pnpm writes', 'importers["."].linkDirectory')
+    await refuses(adding('    publishDirectory: ../../x/../y'), '"../../x/../y" is not a relative path in normal form', 'importers["."].publishDirectory')
   })
 
   it('its dependencies, each once, with a specifier and a target', async () => {
-    await refuses(edit(['        specifier: file:d\n', '']), 'importers["."].devDependencies.d.specifier: expected a string, found nothing')
-    await refuses(edit(['        specifier: file:d\n', '        specifier: file:d\n        extra: 1\n']), 'importers["."].devDependencies.d: unsupported field "extra"')
-    await refuses(edit(['      d:\n        specifier: file:d\n        version: file:d', '      d: file:d']), 'importers["."].devDependencies.d: expected a mapping, found the string "file:d"')
-    await refuses(edit(['      d:\n        specifier: file:d', '      a:\n        specifier: file:d']), 'importers["."].devDependencies.a: listed under dependencies too')
-    await refuses(edit(['        version: file:d', '        version: file:e']), 'importers["."].devDependencies.d.version: "file:e" leads to "d@file:e", which is not in snapshots')
-    await refuses(edit(['        version: link:../l', '        version: link:../l/']), 'importers["."].dependencies.l.version: "../l/" is not a relative path in normal form')
+    await refuses(edit(['        specifier: file:d\n', '']), 'expected a string, found nothing', 'importers["."].devDependencies.d.specifier')
+    await refuses(edit(['        specifier: file:d\n', '        specifier: file:d\n        extra: 1\n']), 'unsupported field "extra"', 'importers["."].devDependencies.d')
+    await refuses(edit(['      d:\n        specifier: file:d\n        version: file:d', '      d: file:d']), 'expected a mapping, found the string "file:d"', 'importers["."].devDependencies.d')
+    await refuses(edit(['      d:\n        specifier: file:d', '      a:\n        specifier: file:d']), 'listed under dependencies too', 'importers["."].devDependencies.a')
+    await refuses(edit(['        version: file:d', '        version: file:e']), '"file:e" leads to "d@file:e", which is not in snapshots', 'importers["."].devDependencies.d.version')
+    await refuses(edit(['        version: link:../l', '        version: link:../l/']), '"../l/" is not a relative path in normal form', 'importers["."].dependencies.l.version')
   })
 })
 
@@ -849,14 +855,14 @@ describe('the env document is held to what pnpm writes', () => {
   const pm = '    configDependencies: {}\n'
 
   it('one importer, `.`, with its two kinds', async () => {
-    await refuses(env(`  .:\n${pm}  x:\n${pm}`), 'env.importers.x: the env document has no importer but "."')
-    await refuses(env('  .:\n    dependencies: {}\n'), 'env.importers["."]: unsupported field "dependencies"')
-    await refuses(env('  {}\n'), 'env.importers: expected the "." importer')
+    await refuses(env(`  .:\n${pm}  x:\n${pm}`), 'the env document has no importer but "."', 'env.importers.x')
+    await refuses(env('  .:\n    dependencies: {}\n'), 'unsupported field "dependencies"', 'env.importers["."]')
+    await refuses(env('  {}\n'), 'expected the "." importer', 'env.importers')
   })
 
   it('no header of its own', async () => {
-    await refuses(env(`  .:\n${pm}`, 'settings: {}\n'), 'env: unsupported field "settings"')
-    await refuses(`---\nlockfileVersion: '6.0'\nimporters: {}\n---\n${BASE}`, 'env.lockfileVersion: unsupported version: expected "9.0", found the string "6.0"')
+    await refuses(env(`  .:\n${pm}`, 'settings: {}\n'), 'unsupported field "settings"', 'env')
+    await refuses(`---\nlockfileVersion: '6.0'\nimporters: {}\n---\n${BASE}`, 'unsupported version: expected "9.0", found the string "6.0"', 'env.lockfileVersion')
   })
 })
 
@@ -922,20 +928,9 @@ snapshots:
 `
 
 describe("pnpm's current lockfile, with `current`", () => {
-  const editCurrent = (...edits) => {
-    let text = CURRENT
-    for (const [from, to] of edits) {
-      assert.ok(text.includes(from), `CURRENT has no ${JSON.stringify(from)}`)
-      text = text.replace(from, to)
-    }
-    return text
-  }
-  const refusesCurrent = (text, message) => assert.rejects(parsePnpmLockfile(text, { current: true }), (error) => {
-    assert.ok(error instanceof LockfileError, error.stack)
-    assert.equal(error.message, message)
-    return true
-  })
-  const unexplained = (key, peer) => `snapshots[${JSON.stringify(key)}]: the peer ${JSON.stringify(peer)} is not one of its dependencies, nor a peer of theirs it resolves`
+  const editCurrent = (...edits) => replaced(CURRENT, ...edits)
+  // Refused for the peer a snapshot's key names.
+  const refusesPeer = (text, key, peer) => refuses(text, unresolved(peer), `snapshots["${key}"]`, { current: true })
 
   it('reads an optional peer an install left out, which its key and the keys of what resolves it still name', async () => {
     const lock = (await parsePnpmLockfile(CURRENT, { current: true })).lockfile
@@ -949,24 +944,24 @@ describe("pnpm's current lockfile, with `current`", () => {
   })
 
   it('is refused without it, as a pnpm-lock.yaml has every edge', async () => {
-    await refuses(CURRENT, unexplained('a@1.0.0(t@1.0.0)', 't@1.0.0'))
+    await refuses(CURRENT, unresolved('t@1.0.0'), 'snapshots["a@1.0.0(t@1.0.0)"]')
     await assert.rejects(parsePnpmLockfile(CURRENT, { current: false }), LockfileError)
   })
 
   it('refuses a peer the package does not have as optional, nor says it resolves', async () => {
-    await refusesCurrent(editCurrent(['    peerDependenciesMeta:\n      t:\n        optional: true\n\n  b@1.0.0', '\n  b@1.0.0']), unexplained('a@1.0.0(t@1.0.0)', 't@1.0.0'))
-    await refusesCurrent(editCurrent(['    peerDependencies:\n      t: ^1.0.0\n    peerDependenciesMeta:\n      t:\n        optional: true\n\n  b@1.0.0', '    peerDependenciesMeta:\n      t:\n        optional: true\n\n  b@1.0.0']), unexplained('a@1.0.0(t@1.0.0)', 't@1.0.0'))
-    await refusesCurrent(editCurrent(['      n:\n        optional: true\n', '']), unexplained('b@1.0.0(n@1.0.0(t@1.0.0))(t@1.0.0)', 'n@1.0.0(t@1.0.0)'))
-    await refusesCurrent(editCurrent(['    transitivePeerDependencies:\n      - t\n', '']), unexplained('w@1.0.0(t@1.0.0)', 't@1.0.0'))
+    await refusesPeer(editCurrent(['    peerDependenciesMeta:\n      t:\n        optional: true\n\n  b@1.0.0', '\n  b@1.0.0']), 'a@1.0.0(t@1.0.0)', 't@1.0.0')
+    await refusesPeer(editCurrent(['    peerDependencies:\n      t: ^1.0.0\n    peerDependenciesMeta:\n      t:\n        optional: true\n\n  b@1.0.0', '    peerDependenciesMeta:\n      t:\n        optional: true\n\n  b@1.0.0']), 'a@1.0.0(t@1.0.0)', 't@1.0.0')
+    await refusesPeer(editCurrent(['      n:\n        optional: true\n', '']), 'b@1.0.0(n@1.0.0(t@1.0.0))(t@1.0.0)', 'n@1.0.0(t@1.0.0)')
+    await refusesPeer(editCurrent(['    transitivePeerDependencies:\n      - t\n', '']), 'w@1.0.0(t@1.0.0)', 't@1.0.0')
   })
 
   it('refuses a peer of an edge of its name, or that names what the lockfile holds', async () => {
     // An edge to another t: the key names one it does not lead to.
     const other = ['\n  w@1.0.0:', `\n  t@2.0.0:\n    resolution: {integrity: ${I}}\n\n  w@1.0.0:`]
-    await refusesCurrent(editCurrent(other, ['  a@1.0.0(t@1.0.0): {}', '  a@1.0.0(t@1.0.0):\n    optionalDependencies:\n      t: 2.0.0\n\n  t@2.0.0: {}']), unexplained('a@1.0.0(t@1.0.0)', 't@1.0.0'))
+    await refusesPeer(editCurrent(other, ['  a@1.0.0(t@1.0.0): {}', '  a@1.0.0(t@1.0.0):\n    optionalDependencies:\n      t: 2.0.0\n\n  t@2.0.0: {}']), 'a@1.0.0(t@1.0.0)', 't@1.0.0')
     // t installed, as w's dependency: no install left it out.
     const installed = ['\n  w@1.0.0:', `\n  t@1.0.0:\n    resolution: {integrity: ${I}}\n\n  w@1.0.0:`]
-    await refusesCurrent(editCurrent(installed, ['      a: 1.0.0(t@1.0.0)\n', '      a: 1.0.0(t@1.0.0)\n      t: 1.0.0\n'], ['  w@1.0.0(t@1.0.0):', '  t@1.0.0: {}\n\n  w@1.0.0(t@1.0.0):']), unexplained('a@1.0.0(t@1.0.0)', 't@1.0.0'))
+    await refusesPeer(editCurrent(installed, ['      a: 1.0.0(t@1.0.0)\n', '      a: 1.0.0(t@1.0.0)\n      t: 1.0.0\n'], ['  w@1.0.0(t@1.0.0):', '  t@1.0.0: {}\n\n  w@1.0.0(t@1.0.0):']), 'a@1.0.0(t@1.0.0)', 't@1.0.0')
   })
 
   it('is an option of a boolean, among no others', async () => {
@@ -978,16 +973,15 @@ describe("pnpm's current lockfile, with `current`", () => {
 
 describe('messages quote what they show', () => {
   it('controls and bidirectional marks are escaped, and length cut', async () => {
-    await refuses(edit(['  b@1.0.0:\n', '  "b\\e[2J\\u202E@1.0.0":\n']), 'packages["b\\u001b[2J\\u202e@1.0.0"]: "b\\u001b[2J\\u202e" is not a package name')
+    await refuses(edit(['  b@1.0.0:\n', '  "b\\e[2J\\u202E@1.0.0":\n']), '"b\\u001b[2J\\u202e" is not a package name', 'packages["b\\u001b[2J\\u202e@1.0.0"]')
   })
 })
 
 describe('packageKeyOf, from the front door', () => {
   it('drops the patch hash and the peers of a key in packages', async () => {
     const lock = await parse(BASE)
-    assert.deepEqual(Object.keys(lock.packages).map(packageKeyOf), ['a@1.0.0', 'b@1.0.0', 'c@2.0.0', 'd@file:d', `e@git+https://example.com/e.git#${C}`, 'f@https://example.com/f.tgz'])
+    assert.deepEqual(Object.keys(lock.packages).map(packageKeyOf), ['a@1.0.0', 'b@1.0.0', 'c@2.0.0', 'd@file:d', E, 'f@https://example.com/f.tgz'])
     assert.equal(packageKeyOf('ws@file:packages/ws(patch_hash=abc)(react@18.2.0)'), 'ws@file:packages/ws')
-    assert.equal(packageKeyOf('a@1.0.0(3c43e3b4d70b446a2aae7f4f7fbeccdd)'), 'a@1.0.0')
   })
 
   it('leaves a key without a suffix as it is, and refuses anything but a string', () => {

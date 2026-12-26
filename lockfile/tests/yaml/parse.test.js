@@ -1,17 +1,16 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
 import { describe, it } from 'node:test'
 import { YamlError, parseYaml, parseYamlStream } from '../../yaml.js'
+import { plain } from '../helpers.js'
+import { inSmallHeap } from './heap.js'
 
-// Mappings come back with a null prototype, which strict deepEqual holds
-// against a literal; structuredClone gives them Object.prototype back and
-// changes nothing else, so every comparison goes through it.
-const parse = (text) => structuredClone(parseYaml(text))
+const parse = (text) => plain(parseYaml(text))
 
 // A refusal is a YamlError with a message that says why, and the line it
-// happened on when there is one — the two things a caller holding a broken
-// file needs. `line` counts from zero here, as the property does.
-const refuses = (text, message, line) => assert.throws(() => parseYaml(text), { name: 'YamlError', message, ...(line === undefined ? {} : { line }) })
+// happened on, undefined where no line is to blame — the two things a caller
+// holding a broken file needs. `line` counts from zero here, as the property
+// does.
+const refuses = (text, message, line) => assert.throws(() => parseYaml(text), { name: 'YamlError', message, line })
 
 describe('the shapes pnpm writes', () => {
   it('block mappings, nested by indentation, blank lines between', () => {
@@ -48,31 +47,7 @@ describe('the shapes pnpm writes', () => {
   })
 
   it('plain scalars keep their punctuation', () => {
-    const doc = [
-      'repo: git@github.com:juliangruber/isarray.git',
-      'sum: sha512-kV/CThkXo6xyFEZUugw/+pIO==',
-      'range: ^20.19.0 || >=22.12.0',
-      'hash: a#b',
-      'colon: a:b',
-      'ws: workspace:*',
-      'link: link:../x',
-      'flag: --flag',
-      'dash: -x',
-      'q: ?x',
-      'c: :x',
-      'ver: 1.0.1',
-      'pre: 2.0.0-beta.1',
-      'flow: a, b [c] {d}',
-      'spaced: a  b   c',
-      'digits: 1 2',
-      'colons: a :b',
-      'unicode: 名前 😀',
-      'nbsp: a\u00A0b',
-      'trailing: x   ',
-      'slash: /foo@1.0.0(bar@2.0.0)',
-      'peer: 1.0.0_react@18.2.0',
-    ].join('\n')
-    assert.deepEqual(parse(doc), {
+    const kept = {
       repo: 'git@github.com:juliangruber/isarray.git',
       sum: 'sha512-kV/CThkXo6xyFEZUugw/+pIO==',
       range: '^20.19.0 || >=22.12.0',
@@ -92,10 +67,11 @@ describe('the shapes pnpm writes', () => {
       colons: 'a :b',
       unicode: '名前 😀',
       nbsp: 'a\u00A0b',
-      trailing: 'x',
       slash: '/foo@1.0.0(bar@2.0.0)',
       peer: '1.0.0_react@18.2.0',
-    })
+    }
+    assert.deepEqual(parse(Object.entries(kept).map(([key, value]) => `${key}: ${value}`).join('\n')), kept)
+    assert.deepEqual(parse('trailing: x   \nb: 1\n'), { trailing: 'x', b: 1 })
     assert.deepEqual(parse('/foo@1.0.0(bar@2.0.0): {}\nfoo@1.0.0_bar@2.0.0: {}\n.: 1\n'), { '/foo@1.0.0(bar@2.0.0)': {}, 'foo@1.0.0_bar@2.0.0': {}, '.': 1 })
   })
 
@@ -109,8 +85,7 @@ describe('the shapes pnpm writes', () => {
   })
 
   it('comments and blank lines, wherever they fall', () => {
-    const doc = '# leading\n\na: 1 # after plain\nb: "x" # after quoted\nc: [1, 2] #after flow\n  # indented comment\nd:\n# comment at column 0 inside a block\n  e: 2\n- ignored? no: this is content\n'
-    assert.deepEqual(parse(doc.slice(0, doc.lastIndexOf('- '))), { a: 1, b: 'x', c: [1, 2], d: { e: 2 } })
+    assert.deepEqual(parse('# leading\n\na: 1 # after plain\nb: "x" # after quoted\nc: [1, 2] #after flow\n  # indented comment\nd:\n# comment at column 0 inside a block\n  e: 2\n'), { a: 1, b: 'x', c: [1, 2], d: { e: 2 } })
     assert.deepEqual(parse('- a # c\n- b #c\n'), ['a', 'b'])
     assert.deepEqual(parse('a: 1#c\nb: a#b#c\n'), { a: '1#c', b: 'a#b#c' })
     assert.deepEqual(parse('a: 1\n# trailing comment\n\n'), { a: 1 })
@@ -171,9 +146,9 @@ describe('the shapes pnpm writes', () => {
 
   it('a stream of documents, each after a `---` line', () => {
     assert.deepEqual(parse('---\na: 1\n'), { a: 1 })
-    assert.deepEqual(structuredClone(parseYamlStream('a: 1\n')), [{ a: 1 }])
-    assert.deepEqual(structuredClone(parseYamlStream('---\na: 1\n---\n- x\n')), [{ a: 1 }, ['x']])
-    assert.deepEqual(structuredClone(parseYamlStream('# c\n\na: 1\n\n# c\n---   \n\nb:\n  c: 2\n---\n{}\n')), [{ a: 1 }, { b: { c: 2 } }, {}])
+    assert.deepEqual(plain(parseYamlStream('a: 1\n')), [{ a: 1 }])
+    assert.deepEqual(plain(parseYamlStream('---\na: 1\n---\n- x\n')), [{ a: 1 }, ['x']])
+    assert.deepEqual(plain(parseYamlStream('# c\n\na: 1\n\n# c\n---   \n\nb:\n  c: 2\n---\n{}\n')), [{ a: 1 }, { b: { c: 2 } }, {}])
     assert.deepEqual(parse('a: |\n  ---\n  x\nb: ---x\n'), { a: '---\nx\n', b: '---x' })
     assert.deepEqual(parse('a:\n  - ---\n'), { a: ['---'] })
     assert.deepEqual(parse('a:\n  - ...\n  - ... x\nb: ...\n...x: 1\n'), { a: ['...', '... x'], b: '...', '...x': 1 })
@@ -184,7 +159,7 @@ describe('the shapes pnpm writes', () => {
     assert.equal(Object.getPrototypeOf(map), null)
     assert.equal(Object.getPrototypeOf(map.__proto__), null)
     assert.deepEqual(Object.keys(map), ['__proto__', 'constructor', 'toString', 'hasOwnProperty'])
-    assert.deepEqual(structuredClone(map.__proto__), { polluted: 1 })
+    assert.deepEqual(plain(map.__proto__), { polluted: 1 })
     assert.equal(map.constructor, 2)
     assert.equal(({}).polluted, undefined)
     assert.equal(Object.getPrototypeOf(parseYaml('a: {__proto__: 1}').a), null)
@@ -354,18 +329,11 @@ describe('what it refuses', () => {
     it(JSON.stringify(text), () => refuses(text, message, line))
   }
 
-  it('with no line when no line is to blame', () => {
-    assert.throws(() => parseYaml(''), (error) => error instanceof YamlError && error.line === undefined && error.message === 'empty document')
-  })
-
   it('nesting past the bound, by indentation and in one line of compact entries', () => {
-    let deep = ''
-    for (let i = 0; i < 70; i++) deep += `${' '.repeat(2 * i)}k${i}:\n`
-    refuses(`${deep}${' '.repeat(140)}v: 1\n`, /nested too deep/u)
+    const nested = (depth) => `${Array.from({ length: depth }, (_, i) => `${' '.repeat(2 * i)}k${i}:\n`).join('')}${' '.repeat(2 * depth)}v: 1\n`
+    refuses(nested(70), /nested too deep/u, 65)
     refuses(`${'- '.repeat(70)}x\n`, /nested too deep at line 1/u, 0)
-    let fine = ''
-    for (let i = 0; i < 60; i++) fine += `${' '.repeat(2 * i)}k${i}:\n`
-    assert.equal(typeof parseYaml(`${fine}${' '.repeat(120)}v: 1\n`), 'object')
+    assert.equal(typeof parseYaml(nested(60)), 'object')
   })
 
   // Some 2^23 characters into a scalar V8's regex engine runs out of stack,
@@ -404,25 +372,10 @@ describe('what it refuses', () => {
   })
 
   it('is a YamlError with a line, exported from the package', () => {
-    try {
-      parseYaml('a: 1\nb: *x\n')
-      assert.fail('should have thrown')
-    } catch (error) {
-      assert.ok(error instanceof YamlError)
-      assert.equal(error.name, 'YamlError')
-      assert.equal(error.line, 1)
-      assert.equal(error.message, 'expected a scalar, found "*x" at line 2')
-    }
+    assert.throws(() => parseYaml('a: 1\nb: *x\n'), YamlError)
+    refuses('a: 1\nb: *x\n', 'expected a scalar, found "*x" at line 2', 1)
   })
 })
-
-// Runs in a process of its own, where the heap can be held small.
-async function parseManyLines(index) {
-  const yaml = await import(index)
-  const n = 2 ** 21
-  const doc = yaml.parseYaml(`a: |+\n${'\n'.repeat(n)}b:\n${'  # c\n'.repeat(n / 2)}${'\n'.repeat(n)}  - |-\n${'    \n'.repeat(n / 4)}c: 1\n`)
-  if (doc.a !== '\n'.repeat(n) || doc.b[0] !== '' || doc.c !== 1) process.exitCode = 1
-}
 
 describe('what it costs', () => {
   // Lines are read as the parser gets to them, and a run of blank ones inside
@@ -430,8 +383,10 @@ describe('what it costs', () => {
   // come to nothing cost next to nothing. An object for every line took
   // hundreds of megabytes of this, where js-yaml takes none.
   it('millions of blank and comment lines, in a heap of 64 MiB', () => {
-    const index = JSON.stringify(new URL('../../yaml.js', import.meta.url).href)
-    const { status, stderr } = spawnSync(process.execPath, ['--max-old-space-size=64', '-e', `(${parseManyLines})(${index})`], { encoding: 'utf8' })
-    assert.equal(status, 0, stderr)
+    inSmallHeap((yaml) => {
+      const n = 2 ** 21
+      const doc = yaml.parseYaml(`a: |+\n${'\n'.repeat(n)}b:\n${'  # c\n'.repeat(n / 2)}${'\n'.repeat(n)}  - |-\n${'    \n'.repeat(n / 4)}c: 1\n`)
+      if (doc.a !== '\n'.repeat(n) || doc.b[0] !== '' || doc.c !== 1) process.exitCode = 1
+    })
   })
 })
