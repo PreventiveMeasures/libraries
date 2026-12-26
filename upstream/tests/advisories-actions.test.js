@@ -7,6 +7,7 @@ import { mapStore } from './cache-store.js'
 
 const BATCH = 'https://api.osv.dev/v1/querybatch'
 const VULN = 'https://api.osv.dev/v1/vulns/'
+const LIST = 'https://osv-vulnerabilities.storage.googleapis.com/GitHub%20Actions/modified_id.csv'
 const SHA = '0e58ed8671d6b60d0890c21b07f8835ace038e67'
 const realFetch = globalThis.fetch
 
@@ -22,12 +23,13 @@ const REFS = /^https:\/\/github\.com\/([^/]+\/[^/]+)\.git\/info\/refs\?service=g
 const refsOf = (name) => `https://github.com/${name}.git/info/refs?service=git-upload-pack`
 const queried = (calls) => calls.filter(({ url }) => url === BATCH).flatMap(({ body }) => body.queries.map(({ package: { name } }) => name))
 
-// OSV, answering a package-only query with `records`' ids for that name;
+// OSV, answering a package-only query with `records`' ids for that name, its
+// list of records those of `spelled`, none but where a test is of its names;
 // GitHub, each repo's `listings`; and github.com, each repo's ref
 // advertisement, served to anyone (200) but where `refs` answers otherwise,
 // with a status or an Error to fail with. `calls` is every request, bodies
 // parsed, with its headers.
-function stubAll({ records = {}, listings = {}, refs = {} } = {}) {
+function stubAll({ records = {}, listings = {}, refs = {}, spelled = [] } = {}) {
   const calls = []
   globalThis.fetch = (url, init = {}) => {
     url = String(url)
@@ -39,6 +41,7 @@ function stubAll({ records = {}, listings = {}, refs = {} } = {}) {
       if (answer instanceof Error) return Promise.reject(answer)
       return Promise.resolve(new Response(answer === 200 ? '000eversion 2\n0000' : null, { status: answer }))
     }
+    if (url === LIST) return Promise.resolve(new Response(spelled.map((id) => `2026-01-01T00:00:00Z,${id}\n`).join('')))
     if (url === BATCH) {
       const ids = (name) => Object.values(records).filter((record) => record.affected.some((entry) => entry.package.name === name)).map(({ id }) => ({ id }))
       return Promise.resolve(Response.json({ results: body.queries.map(({ package: { name } }) => ({ vulns: ids(name) })) }))
@@ -138,8 +141,75 @@ describe('github, from OSV of GitHub Actions', () => {
     const calls = stubAll({ listings: { 'Azure/setup-kubectl': [] } })
     await advisories([repo('Azure/setup-kubectl', ['v3']), repo('azure/Setup-Kubectl', ['v4'])], { github })
     assert.deepEqual(calls.find(({ url }) => url === BATCH).body.queries.map(({ package: { name } }) => name), ['Azure/setup-kubectl'])
-    globalThis.fetch = (url) => Promise.resolve(String(url) === BATCH ? Response.json({ results: [{ vulns: [{ id: '../x' }] }] }) : Response.json([]))
+    globalThis.fetch = (url) => Promise.resolve(String(url) === BATCH ? Response.json({ results: [{ vulns: [{ id: '../x' }] }] }) : (String(url) === LIST ? new Response('') : Response.json([])))
     await assert.rejects(advisories([repo('acme/action', ['v1'])], { github }), /advisories: malformed OSV result for acme\/action/u)
+  })
+})
+
+describe('github, by its name in any case', () => {
+  // As OSV has sonarqube-scan-action's GHSA-5xq9-5g24-4g6f, its owner in capitals; the `uses:` GitHub takes is in any case.
+  const ID = 'GHSA-5xq9-5g24-4g6f'
+  const NAME = 'SonarSource/sonarqube-scan-action'
+  const ASKED = 'sonarsource/sonarqube-scan-action'
+  const answers = { records: { [ID]: record(ID, NAME, fixedIn('6.0.0', '4.0.0')) }, listings: { [ASKED]: [], 'acme/action': [], 'acme/secret': [] }, spelled: [ID] }
+
+  it('asks OSV in its own spelling of a name asked in another case, and answers under the name asked', async () => {
+    const calls = stubAll(answers)
+    const found = await advisories([repo(ASKED, ['v5.3.0', 'v6.0.0']), repo('acme/action', ['v1'])], { github })
+    assert.deepEqual(queried(calls), ['acme/action', NAME])
+    assert.deepEqual(found.map(({ name, id, range, versions }) => [name, id, range, versions]), [[ASKED, ID, '>= 4.0.0, < 6.0.0', ['v5.3.0']]])
+  })
+
+  it("keeps OSV's spellings 90 minutes, and reads none for a repository asked of its own advisories alone", async () => {
+    const store = mapStore()
+    const spellings = (calls) => calls.map(({ url }) => url).filter((url) => url === LIST)
+    let calls = stubAll(answers)
+    await advisories([repo(ASKED, ['v5.3.0'])], { github, cache: store })
+    assert.equal(spellings(calls).length, 1)
+    calls = stubAll(answers)
+    await advisories([repo(ASKED, ['v5.3.0'])], { github, cache: store })
+    assert.deepEqual([spellings(calls), queried(calls)], [[], [NAME]])
+    calls = stubAll({ ...answers, refs: { 'acme/secret': 404 } })
+    await advisories([repo('acme/secret', ['v1']), { ...repo('acme/action', ['v1']), internal: true }], { github })
+    assert.deepEqual(spellings(calls), [])
+  })
+})
+
+describe('github, a moving tag', () => {
+  it('is past a fix in the first release of its line, and in a range that ends within it', async () => {
+    const NAME = 'acme/action'
+    stubAll({
+      records: {
+        // As tj-actions/branch-names' GHSA-gq52-6phf-x2r6 is fixed in 9.0.0, and dawidd6/action-download-artifact's in `6`.
+        'GHSA-aaaa-aaaa-aaaa': record('GHSA-aaaa-aaaa-aaaa', NAME, fixedIn('9.0.0')),
+        'GHSA-bbbb-bbbb-bbbb': record('GHSA-bbbb-bbbb-bbbb', NAME, fixedIn('6')),
+        'GHSA-cccc-cccc-cccc': record('GHSA-cccc-cccc-cccc', NAME, fixedIn('2.2.0', '2.0.0')),
+        'GHSA-dddd-dddd-dddd': record('GHSA-dddd-dddd-dddd', NAME, fixedIn('9.0.1')),
+      },
+      listings: { [NAME]: [] },
+    })
+    const found = await advisories([repo(NAME, ['v2', 'v2.1', 'v2.2', 'v6', 'v6.0', 'v8', 'v9', 'v9.0', 'v9.0.0', 'v9.1'])], { github })
+    assert.deepEqual(Object.fromEntries(found.map(({ id, versions }) => [id, versions])), {
+      'GHSA-aaaa-aaaa-aaaa': ['v2', 'v2.1', 'v2.2', 'v6', 'v6.0', 'v8'],
+      'GHSA-bbbb-bbbb-bbbb': ['v2', 'v2.1', 'v2.2'],
+      'GHSA-cccc-cccc-cccc': ['v2', 'v2.1'],
+      'GHSA-dddd-dddd-dddd': ['v2', 'v2.1', 'v2.2', 'v6', 'v6.0', 'v8', 'v9', 'v9.0', 'v9.0.0'],
+    })
+  })
+
+  it("is its line against a repository's own ranges too, a branch or a commit still every version", async () => {
+    const NAME = 'tj-actions/changed-files'
+    const own = (id, range) => ({ ghsa_id: id, state: 'published', summary: `Advisory ${id}`, severity: 'high', vulnerabilities: [{ package: { ecosystem: 'actions', name: NAME }, vulnerable_version_range: range }] })
+    // As its GHSA-mrrh-fwg8-r2c3 is; one semver can't read, and one of no range.
+    stubAll({ listings: { [NAME]: [own('GHSA-mrrh-fwg8-r2c3', '<= 45.0.7'), own('GHSA-aaaa-aaaa-aaaa', 'all'), own('GHSA-bbbb-bbbb-bbbb', '')] } })
+    const LONG = '20260101123456789012'
+    const versions = ['v44', 'v45', 'v45.0', 'v45.1', 'v47', 'v47.0', 'v47.0.0', 'main', LONG, SHA]
+    const found = await advisories([repo(NAME, versions)], { github })
+    assert.deepEqual(Object.fromEntries(found.map(({ id, versions: affected }) => [id, affected.toSorted()])), {
+      'GHSA-mrrh-fwg8-r2c3': ['v44', 'v45', 'v45.0', 'main', LONG, SHA].toSorted(),
+      'GHSA-aaaa-aaaa-aaaa': versions.toSorted(),
+      'GHSA-bbbb-bbbb-bbbb': versions.toSorted(),
+    })
   })
 })
 

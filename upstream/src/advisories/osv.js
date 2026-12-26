@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 
 import { assertCrateName, assertCrateVersion, assertGemName, assertGemVersion, assertion, isGhsa, isRepo, isStrings, matches, show } from '../args.js'
 import { readJSON, writeJSON } from '../cache.js'
-import { GITHUB_RAW, OSV_API, OSV_EXPORTS, buildUrl, isNotFound, recover, request } from '../http.js'
+import { GITHUB_RAW, OSV_API, OSV_EXPORTS, buildUrl, encodeSegment, isNotFound, recover, request } from '../http.js'
 import { chunks, pool } from '../pool.js'
 import { assertPypiName, assertPypiVersion, compareVersions as comparePypiVersions, normalName, readRange as readPypiRange } from '../pypi/version.js'
 import { compareVersions as compareGemVersions, readRange as readGemRange } from '../rubygems/version.js'
@@ -122,7 +122,7 @@ async function osvNames(ecosystem, cache) {
   const { at, records } = isKept(kept) ? kept : { at: Number.NaN, records: {} }
   const age = Date.now() - at
   if (!(age >= 0 && age <= NAMES_TTL_MS)) {
-    const list = (await request(buildUrl(OSV_EXPORTS, [ecosystem, 'modified_id.csv']), { as: 'text' })).split('\n').filter(Boolean).map((line) => LISTED.exec(line)?.groups)
+    const list = (await request(buildUrl(OSV_EXPORTS, [encodeSegment(ecosystem), 'modified_id.csv']), { as: 'text' })).split('\n').filter(Boolean).map((line) => LISTED.exec(line)?.groups)
     assert.ok(list.every((entry) => entry && isId(entry.id)), `advisories: malformed list of OSV's ${ecosystem} records`)
     const changed = list.filter(({ id, modified }) => records[id]?.modified !== modified)
     const read = new Map((await pool(changed.map(({ id }) => id), RECORDS_AT_ONCE, getVuln)).map((record) => [record.id, namesIn(record, ecosystem)]))
@@ -131,6 +131,13 @@ async function osvNames(ecosystem, cache) {
     return Object.values(fresh).flatMap(({ names }) => names)
   }
   return Object.values(records).flatMap(({ names }) => names)
+}
+
+// Names asked in any case, each by OSV's spelling of it: OSV matches a Swift package or an Action only as it spells
+// it, case and all.
+export async function askedAsOsv(ecosystem, asked, cache) {
+  const spelling = new Map((await osvNames(ecosystem, cache)).map((name) => [name.toLowerCase(), name]))
+  return new Map([...asked.keys()].map((name) => [spelling.get(name.toLowerCase()) ?? name, name]))
 }
 
 export const SWIFT = {
@@ -142,11 +149,8 @@ export const SWIFT = {
   // GitHub's URLs are case-insensitive.
   nameKey: (name) => name.toLowerCase(),
   advisories: async (asked, options) => {
-    // OSV matches a Swift package only as it spells it, case and all.
-    const spelling = new Map((await osvNames('SwiftURL', options.cache)).map((name) => [name.toLowerCase(), name]))
-    const osvName = (name) => spelling.get(name.toLowerCase()) ?? name
-    const askedAs = new Map([...asked.keys()].map((name) => [osvName(name), name]))
-    const rows = await osvRows(SWIFT, new Map([...asked].map(([name, versions]) => [osvName(name), versions])), options)
+    const askedAs = await askedAsOsv(SWIFT.osv, asked, options.cache)
+    const rows = await osvRows(SWIFT, new Map([...askedAs].map(([osvName, name]) => [osvName, asked.get(name)])), options)
     return rows.map((row) => ({ ...row, name: askedAs.get(row.name) }))
   },
 }
