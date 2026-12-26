@@ -148,6 +148,8 @@ function walkChildren(ctx, { key, pkg, dir, read }, scope, visited) {
   for (const child of children) {
     const dep = { ...child, kind: child.optional ? 'optionalDependencies' : 'dependencies' }
     const to = own(pkg[dep.kind], child.alias)
+    // Left out of the snapshot, which pnpm refuses once it holds a directory to it.
+    if (to === undefined && ctx.takesSelf && child.spec.startsWith('file:') && specPath(dir, child.spec.slice(5), where) === specPath('.', dir, where)) continue
     const spec = to === undefined ? undefined : fromCatalog(ctx.catalogs, child.alias, child.spec)
     const local = spec !== undefined && /^(?:link|file|workspace):/u.test(spec)
     const why = to === undefined ? missing(ctx, dep, pkg, read)
@@ -246,7 +248,7 @@ export function createDirectoryCheck(lockfile, { host, hook, project, projects, 
   let everyPeer, nested
   const everyPeerOf = () => (everyPeer ??= [...recorded, ...directories.flatMap(([key, pkg]) => keysOf(readOf(ctx, key, pkg.resolution.directory).peerDependencies))])
   const pnpmWalk = { ...ctx, takesPaths: since('11.28.13'), takesProjects: since('11.29.0'), keyOf: (read, scope) => among(scope, [...keysOf(read.peerDependencies), ...recorded]) }
-  const strictWalk = { ...ctx, strict: true, takesPaths: true, takesProjects: host.major < 12 || since('12.23.0'), recordsProvided: since('12.15.0'), keyOf: (read, scope) => among(scope, everyPeerOf()) }
+  const strictWalk = { ...ctx, strict: true, takesPaths: true, takesProjects: host.major < 12 || since('12.23.0'), recordsProvided: since('12.15.0'), takesSelf: host.major < 11 || (host.major === 11 && !since('11.28.7')), keyOf: (read, scope) => among(scope, everyPeerOf()) }
   return (manifest, importer) => {
     nested ??= nestedOf(packages)
     const starts = startsOf(manifest, importer, nested)

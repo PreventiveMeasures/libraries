@@ -584,6 +584,17 @@ describe('buildPnpmTree reads a package.json as pnpm writes the lockfile', () =>
     const { vfs } = await only([m], { fields: '    bundledDependencies: [x]\n' })
     assert.equal(vfs.readText('/node_modules/m/node_modules/x/package.json'), '{"name":"x","version":"1.0.0"}')
   })
+
+  // A fork's of what it wraps may be, overridden to the fork. pnpm leaves it out of the snapshot.
+  it('passes over a dependency on the very version it is', async () => {
+    const asks = (dependencies) => tarball('b', '1.0.0', {}, { manifest: { dependencies } })
+    for (const host of [HOST, HOST_11, HOST_12]) {
+      await only([await asks({ b: '^1.0.0', wrapped: 'npm:b@1.0.0' })], { host })
+      for (const [name, spec] of [['b', '^2.0.0'], ['c', '^1.0.0'], ['b', 'npm:c@^1.0.0'], ['b', 'github:b/b']]) {
+        await assert.rejects(only([await asks({ [name]: spec })], { host }), new RegExp(`^DeptreeError: "b@1\\.0\\.0": package\\.json asks for "${name}", which the lockfile does not give it$`, 'u'), spec)
+      }
+    }
+  })
 })
 
 // A directory outside the tree whose bins are not known here — one a
@@ -1694,6 +1705,14 @@ describe('buildPnpmTree into a given Vfs', () => {
       it('refuses a dependency its package.json no longer asks for, as pnpm does from 11.28.7', async () => {
         for (const pnpm of [...STRICT, ...PNPM_11]) await assert.rejects(built(pnpm, {}), refused(pnpm, 'dependencies.p is not one it asks for'), pnpm)
         await assert.rejects(built('12.8.1', {}), refused('12.8.1', 'dependencies.p is not one it asks for', { by: 12 }))
+      })
+
+      // pnpm leaves it out of the snapshot it writes, and from 11.28.7 and 12.8.1 refuses that lockfile.
+      it('takes one an override makes its own dependency, for pnpm before it holds a directory to its package.json', async () => {
+        const fields = { dependencies: { p: '1.0.0', foo: '^1.0.0' } }
+        for (const pnpm of STRICT) await built(pnpm, fields)
+        for (const pnpm of PNPM_11) await assert.rejects(built(pnpm, fields), refused(pnpm, 'dependencies.foo is not in the lockfile'), pnpm)
+        await assert.rejects(built('12.8.1', fields), refused('12.8.1', 'dependencies.foo is not in the lockfile', { by: 12 }))
       })
 
       it('holds each dependency to what it asks for', async () => {

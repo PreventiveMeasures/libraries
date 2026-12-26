@@ -2,12 +2,13 @@
 // packs, more than pnpm holds it to: a dependency the lockfile left out would be found wherever it is hoisted
 
 import { packageKeyOf } from '@preventive/lockfile/pnpm.js'
-import { compareVersions } from '@preventive/upstream/semver.js'
+import { compareVersions, satisfies, valid, validRange } from '@preventive/upstream/semver.js'
 import { normalize } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { checkNesting, isMapping } from '../manifest.js'
 import { isInside } from '../mount.js'
 import { fetchTarball, sameFile } from '../tarball.js'
+import { parseSpec } from './frozen.js'
 import { platformList } from './install.js'
 import { localOf } from './overrides.js'
 
@@ -110,6 +111,15 @@ export function createPeerDrop({ pnpm, major }, autoInstallPeers) {
   return (read, name) => drops && Object.hasOwn(read.peerDependencies ?? {}, name) && read.peerDependenciesMeta?.[name]?.optional === true
 }
 
+// Whether a dependency of `pkg` is on the very version or directory of it, as one of a fork may be that an override
+// puts in place of what the fork wraps: pnpm leaves it out of the snapshot.
+function isItself(pkg, name, spec, where) {
+  const local = localOf(spec, where)
+  if (local !== undefined) return local.protocol === 'file:' && pkg.resolution.type === 'directory' && pkg.resolution.directory === local.dir
+  const { name: wanted, range } = parseSpec(spec, name)
+  return wanted === pkg.name && valid(pkg.version ?? '') !== null && validRange(range) !== null && satisfies(pkg.version, range)
+}
+
 // `read` is the package.json as hook.js's hook has it, and `packages` the
 // lockfile's, by which a `file:` target is the directory it resolves to.
 function checkDependencies(manifest, read, pkg, packages, where, drops) {
@@ -118,6 +128,7 @@ function checkDependencies(manifest, read, pkg, packages, where, drops) {
   // pnpm leaves an optional one it cannot resolve, as one never published, out of the snapshot.
   for (const name of names(read.dependencies).filter((dependency) => !drops(read, dependency) && !Object.hasOwn(read.optionalDependencies ?? {}, dependency))) {
     if (bundled === true || (Array.isArray(bundled) && bundled.includes(name)) || given.has(name)) continue
+    if (isItself(pkg, name, read.dependencies[name], `${where}: package.json`)) continue
     throw new DeptreeError(`package.json asks for ${quote(name)}, which the lockfile does not give it`, where)
   }
   for (const [name, spec] of [...Object.entries(read.dependencies ?? {}), ...Object.entries(read.optionalDependencies ?? {})]) {
