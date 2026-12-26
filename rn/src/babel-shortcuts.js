@@ -43,7 +43,7 @@ export function resolvedTransform(corePath) {
   }
 }
 
-const attempt = (get) => {
+export const attempt = (get) => {
   try {
     return get() ?? null
   } catch {
