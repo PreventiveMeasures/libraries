@@ -1,12 +1,13 @@
 import { LITERAL, SCRIPTS, attempt, checkedKind, parsed, sameCode, visit } from './pretty.js'
 import { lines } from './whitespace.js'
 
-// `[start, end]` in order of their starts; one may hold another.
+// `[start, end]` in order, none within another: of a template, value or type, its text alone, as what it substitutes
+// is code.
 function holding(code, csstree, tree) {
   const found = []
   if (tree) {
     visit(tree.program, (node) => {
-      if (node.type === 'TemplateLiteral' || node.type === 'JSXText' || (node.type === 'Literal' && typeof node.value === 'string')) found.push([node.start, node.end])
+      if (node.type === 'TemplateElement' || node.type === 'JSXText' || (node.type === 'Literal' && typeof node.value === 'string')) found.push([node.start, node.end])
     })
     for (const { start, end } of tree.comments) found.push([start, end])
   } else if (csstree) {

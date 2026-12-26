@@ -38,8 +38,8 @@ export function format(
 /**
  * The lines of a copy `format()` made that are blank by its layout alone, numbered from zero as a diff numbers them
  *
- * Blank lines outside a template, a string, JSX text or a comment, of which oxfmt keeps one wherever the file had one
- * or more: a viewer may leave them out of what it draws. None where the copy without them would read otherwise, for a
+ * Blank lines outside a template's text, a string, JSX text or a comment, of which oxfmt keeps one wherever the file had
+ * one or more: a viewer may leave them out of what it draws. None where the copy without them would read otherwise, for a
  * kind of file `format()` doesn't take, or for a copy that doesn't parse.
  */
 export function layoutBlankLines(code: string, extension: string): Promise<number[]>;
