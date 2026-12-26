@@ -90,7 +90,7 @@ export function parseNpmLockfile(source, options = {}) {
   }
   const nodes = readNodes(doc.packages)
   const root = nodes.get('')
-  const workspaces = readWorkspaces(nodes)
+  const workspaces = readWorkspaces(nodes, text(doc.name, 'name'))
   loadGraph(nodes, workspaces, legacyPeerDeps)
   applyOverrides(nodes, rules, semver, forwards)
   checkEdges(nodes, semver)

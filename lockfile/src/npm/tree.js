@@ -117,17 +117,20 @@ export function readNodes(packages) {
 }
 
 // @npmcli/map-workspaces, as npm maps the root's workspaces from the
-// lockfile: each directory of the tree a glob matches, by its name.
-export function readWorkspaces(nodes) {
+// lockfile: each directory of the tree a glob matches, by its name, and by
+// a `.` alone the project, `projectName` the one above the packages.
+export function readWorkspaces(nodes, projectName) {
   const root = nodes.get('')
   const where = at(root.where, 'workspaces')
   const found = new Map()
-  for (const [index, glob] of (root.workspaces ?? []).entries()) {
-    const tests = compile(glob.replace(/^\.?\/+/u, ''), `${where}[${index}]`)
+  for (const [index, written] of (root.workspaces ?? []).entries()) {
+    const glob = written.replace(/^\.?\/+/u, '').replace(/(?<!\/)\/+$/u, '')
+    const tests = compile(glob, `${where}[${index}]`)
     for (const node of nodes.values()) {
-      if (node.kind !== 'importer' || found.get(node.name) === node || !matches(tests, node.location)) continue
-      const name = checkName(node.name, at(node.where, 'name'))
-      if (found.has(name)) throw new LockfileError(`the name of the workspace ${quote(found.get(name).location)} too, of which npm keeps one`, node.where)
+      if (node.kind === 'root' ? glob !== '.' : node.kind !== 'importer' || !matches(tests, node.location)) continue
+      const name = checkName(node.name ?? projectName, at(node.where, 'name'))
+      if (found.get(name) === node) continue
+      if (found.has(name)) throw new LockfileError(`the name of the workspace ${quote(directoryOf(found.get(name)))} too, of which npm keeps one`, node.where)
       found.set(name, node)
     }
   }
@@ -151,7 +154,7 @@ function loadEdges(node, workspaces, legacyPeerDeps) {
     node.edges.delete(key)
     node.edges.set(key, edge)
   }
-  if (node.kind === 'root') for (const [name, { location }] of workspaces) add(name, 'workspace', `file:${location}`)
+  if (node.kind === 'root') for (const [name, workspace] of workspaces) add(name, 'workspace', `file:${directoryOf(workspace)}`)
   const meta = orEmpty(node.peerDependenciesMeta)
   const peers = legacyPeerDeps ? [] : Object.entries(orEmpty(node.peerDependencies))
   for (const [name, spec] of peers) if (!meta[name]?.optional) add(name, 'peer', spec)

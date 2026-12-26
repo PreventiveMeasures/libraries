@@ -300,6 +300,30 @@ describe('what else npm writes is read', () => {
   it('a workspace by an object of globs', () => {
     assert.equal(parse(edit((l) => (l.packages[''].workspaces = { packages: ['packages/*'] }))).importers['packages/ws'].workspace, true)
   })
+
+  it('a workspace by a glob that ends in a "/", which npm takes as without', () => {
+    for (const glob of ['packages/*/', './packages/ws//']) {
+      const lock = parse(edit((l) => (l.packages[''].workspaces = [glob])))
+      assert.deepEqual([lock.importers['packages/ws'].workspace, lock.importers['.'].edges.ws.target, lock.importers['.'].workspaces], [true, 'link:packages/ws', [glob]])
+    }
+  })
+
+  it('the project as a workspace of its own, by "."', () => {
+    const own = (name, change = () => {}) => (l) => {
+      l.packages[''].workspaces = ['.', 'packages/*']
+      l.packages[`node_modules/${name}`] = { resolved: '', link: true }
+      change(l)
+    }
+    const lock = parse(edit(own('base')))
+    assert.deepEqual([lock.importers['.'].workspace, plain(lock.importers['.'].edges.base)], [true, { type: 'workspace', spec: 'file:.', accept: undefined, target: 'link:.' }])
+    // Of no name, by its directory's, which npm writes above the packages.
+    assert.equal(parse(edit(own('base', (l) => delete l.packages[''].name))).importers['.'].edges.base.target, 'link:.')
+    refuses(edit((l) => (l.packages[''].workspaces = ['.', 'packages/*'])), '"file:." is met by nothing where npm looks for "base", so npm would install it', `${P('')}.workspaces`)
+    refuses(edit(own('base', (l) => (l.packages['packages/ws'].name = 'base'))), 'the name of the workspace "." too, of which npm keeps one', P('packages/ws'))
+    // npm takes the root of the disk by "./", and no "." by a wildcard.
+    refuses(edit(own('base', (l) => (l.packages[''].workspaces[0] = './'))), '"" is a glob not read here', `${P('')}.workspaces[0]`)
+    refuses(edit(own('base', (l) => (l.packages[''].workspaces[0] = '**'))), 'nothing installed leads to it, so npm takes it as extraneous, and prunes it', P('node_modules/base'))
+  })
 })
 
 describe('the syntax is npm\'s', () => {
