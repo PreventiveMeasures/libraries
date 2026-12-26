@@ -18,7 +18,7 @@ const standing = (p, user) =>
   p.publishers.filter((u) => !u.trusted).length === 1 ||
   Date.parse(user.time) - Date.parse(user.firstTime) >= STANDING_DAYS * 864e5
 
-export function accountsOf(packages, min = MIN_DOWNLOADS) {
+export function accountsOf(packages) {
   const accounts = new Map()
   const role = () => ({ rank: null, packages: 0, downloads: 0 })
   const account = (name) => {
@@ -31,7 +31,7 @@ export function accountsOf(packages, min = MIN_DOWNLOADS) {
     of.downloads += p.downloads
   }
   for (const p of packages) {
-    if (p.downloads < min) continue
+    if (p.downloads < MIN_DOWNLOADS) continue
     for (const name of p.maintainers) count(account(name).maintained, p)
     for (const user of p.publishers) {
       if (user.trusted || !standing(p, user)) continue

@@ -121,9 +121,10 @@ function accountLatest(doc) {
   const latest = doc?.['dist-tags']?.latest
   const own = Object.entries(doc?.versions ?? {}).filter(([, meta]) => meta?._npmUser?.name && !meta._npmUser.trustedPublisher)
   const below = own.filter(([version]) => !latest || compareVersions(version, latest) <= 0)
-  const releases = (below.length ? below : own).filter(([version]) => !version.split('+')[0].includes('-'))
-  const pool = [releases, below, own].find((list) => list.length)
-  const pick = own.find(([version]) => version === latest) ?? pool?.reduce((a, b) => (compareVersions(a[0], b[0]) >= 0 ? a : b))
+  const candidates = below.length ? below : own
+  const releases = candidates.filter(([version]) => !version.split('+')[0].includes('-'))
+  const pool = releases.length ? releases : candidates
+  const pick = own.find(([version]) => version === latest) ?? pool.reduce((a, b) => (compareVersions(a[0], b[0]) >= 0 ? a : b), pool[0])
   if (!pick) return null
   const [version, meta] = pick
   return { version, publisher: meta._npmUser.name, time: doc.time?.[version] ?? null }
