@@ -154,7 +154,11 @@ export interface NpmInstalled {
   repository: string | PackageRepository | undefined;
   homepage: string | undefined;
   bugs: string | PackageBugs | undefined;
-  /** Whether only dev dependencies reach it, as --omit=dev leaves out; none with `production` */
+  /**
+   * Whether only dev dependencies reach it, as --omit=dev leaves out
+   *
+   * With `production`, only one nested in a workspace whose package.json has no name, which npm installs all the same.
+   */
   dev: boolean;
   /** Whether only optional dependencies reach it, as --omit=optional leaves out */
   optional: boolean;

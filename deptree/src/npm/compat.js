@@ -102,5 +102,10 @@ function withBeneath(nodes, set) {
 
 // What --omit=dev leaves out: each package the lockfile's flags say only dev
 // dependencies reach, and so what is beneath it, as the lockfile reader holds
-// the flags to what depends on each.
-export const omittedOf = (nodes) => new Set(nodes.values().filter((node) => node.kind === 'package' && node.pkg.dev))
+// the flags to what depends on each. Arborist knows a workspace by the name in
+// its package.json, and leaves out nothing nested in one that has none.
+export function omittedOf(nodes) {
+  const topOf = (node) => (node.kind === 'package' ? topOf(nodes.get(node.parent)) : node)
+  const omits = (top) => top.kind === 'root' || Boolean(top.manifest.name)
+  return new Set(nodes.values().filter((node) => node.kind === 'package' && node.pkg.dev && omits(topOf(node))))
+}

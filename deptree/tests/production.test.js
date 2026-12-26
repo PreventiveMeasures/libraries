@@ -286,6 +286,28 @@ describe('buildNpmTree with production', () => {
     await assert.rejects(build('10.9.9', options), (error) => error instanceof DeptreeError && /is not the host's, and it is not optional, which npm fails on/u.test(error.message))
     assert.deepEqual(layout((await build('11.12.1', options)).vfs), TREE)
   })
+
+  // As each npm's ci --omit=dev installed the lockfile its npm install wrote.
+  it('installs the dev packages nested in a workspace whose package.json has no name', async () => {
+    const project = { name: 'root', version: '1.0.0', dependencies: { 'is-number': '7.0.0' }, workspaces: ['packages/*'] }
+    const at = (npm, workspace) => {
+      const packages = {
+        '': project,
+        'node_modules/is-number': entry('is-number@7.0.0'),
+        'node_modules/w': { resolved: 'packages/w', link: true },
+        'packages/w': { version: '1.0.0', devDependencies: workspace.devDependencies },
+        'packages/w/node_modules/is-number': entry('is-number@6.0.0', { dev: true }),
+      }
+      const lockfile = `${JSON.stringify({ name: 'root', version: '1.0.0', lockfileVersion: 3, requires: true, packages }, null, 2)}\n`
+      return build(npm, { lockfile, manifests: { '.': JSON.stringify(project), 'packages/w': JSON.stringify(workspace) } })
+    }
+    const nameless = { version: '1.0.0', devDependencies: { 'is-number': '6.0.0' } }
+    for (const npm of ['10.9.9', '11.12.1']) {
+      const paths = async (workspace) => (await at(npm, workspace)).installed.map(({ path }) => path)
+      assert.deepEqual(await paths(nameless), ['node_modules/is-number', 'packages/w/node_modules/is-number'], npm)
+      assert.deepEqual(await paths({ name: 'w', ...nameless }), ['node_modules/is-number'], npm)
+    }
+  })
 })
 
 const YARN_TARBALLS = await Promise.all([
