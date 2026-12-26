@@ -46,7 +46,7 @@ function declare(s, where, node) {
 const fnOf = (where) => (where.fn ? where : fnOf(where.parent))
 
 function join(s, kept, gone) {
-  if (kept === gone || !s.variables.includes(gone)) return
+  if (kept === gone) return
   for (const path of gone.through ?? []) (kept.through ??= []).push(path)
   kept.varIn ??= gone.varIn
   for (const at of s.scopes) for (const [name, variable] of at.names) if (variable === gone) at.names.set(name, kept)
@@ -198,7 +198,7 @@ function enter(node, where, s) {
   for (const [field, value] of Object.entries(node)) {
     if (Array.isArray(value)) {
       for (const child of value) if (child && typeof child.type === 'string') s.work.push([child, inner])
-    } else if (value && typeof value.type === 'string' && field !== 'type') s.work.push([value, field === 'discriminant' ? where : inner])
+    } else if (value && typeof value.type === 'string') s.work.push([value, field === 'discriminant' ? where : inner])
   }
 }
 
@@ -253,7 +253,8 @@ function resolved(program, s) {
     if (s.writing.has(node) || (s.declarations.has(node) && declaredAlready.has(variable))) variable.reassigned = true
     if (s.declarations.has(node)) declaredAlready.add(variable)
   }
-  const own = program.sourceType === 'module' || program.sourceType === 'commonjs' || globals.some(([node]) => COMMONJS.has(node.name))
+  const commonjs = program.sourceType === 'commonjs', module = program.sourceType === 'module'
+  const own = module || commonjs || globals.some(([node]) => COMMONJS.has(node.name))
   for (const variable of s.variables) variable.aside = renamable(variable) && (own || variable.scope !== s.root)
   // A shorthand property's two names are one, at one place.
   const byStart = (x, y) => x[0].start - y[0].start
@@ -265,7 +266,7 @@ function resolved(program, s) {
   }
   const deduplicated = occurrences.filter((entry, i) => i === 0 || entry[0].start !== occurrences[i - 1][0].start)
   const names = new Set([...s.variables.map(({ name }) => name), ...globals.map(([node]) => node.name)])
-  return { scopes: s.scopes, variables: s.variables, occurrences: deduplicated, declaring: s.declarations, globals, names, reads: s.reads, module: program.sourceType === 'module', commonjs: program.sourceType === 'commonjs', own }
+  return { scopes: s.scopes, variables: s.variables, occurrences: deduplicated, declaring: s.declarations, globals, names, reads: s.reads, module, commonjs, own }
 }
 
 const minified = (name) => name.length <= RENAMED_MAX_LENGTH && MINIFIED.test(name)
@@ -283,7 +284,7 @@ export function minifiedTopLevel(analysis) {
 // Its top level renamable, as a module's, but still read as a script, `this`
 // and all.
 export function ownTopLevel(analysis) {
-  if (analysis.reason || analysis.own) return analysis
+  if (analysis.own) return analysis
   for (const variable of analysis.variables) variable.aside = renamable(variable)
   return { ...analysis, own: true }
 }

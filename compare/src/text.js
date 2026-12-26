@@ -56,11 +56,8 @@ export function changeSetHolds(a, b, blocks, { whitespace, ignoreCase }) {
 // Ignoring blanks or case should never show more than minding them, but past the search's cutoff it may: it is
 // then the diff minding them, its blocks diffed again ignoring them.
 function noLonger(a, b, options, blocks, minded) {
-  const A = records(a), B = records(b)
-  const block = (a0, a1, b0, b1) => ({ a0, a1, b0, b1, remove: A.slice(a0, a1), insert: B.slice(b0, b1) })
-  const again = minded.flatMap(({ a0, a1, b0, b1 }) => (a0 === a1 || b0 === b1
-    ? [block(a0, a1, b0, b1)]
-    : changeSet(A.slice(a0, a1).join(''), B.slice(b0, b1).join(''), options).map((part) => block(a0 + part.a0, a0 + part.a1, b0 + part.b0, b0 + part.b1))))
+  const again = minded.flatMap(({ a0, b0, remove, insert }) => changeSet(remove.join(''), insert.join(''), options)
+    .map((part) => ({ ...part, a0: a0 + part.a0, a1: a0 + part.a1, b0: b0 + part.b0, b1: b0 + part.b1 })))
   const best = changes(again) < changes(blocks) && changeSetHolds(a, b, again, options) ? again : blocks
   return changes(best) < changes(minded) ? best : minded
 }

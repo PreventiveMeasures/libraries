@@ -29,10 +29,10 @@ export function hidesMixedWhitespace(before, after, blocks) {
   }
   const a = lines(before), b = lines(after)
   let ai = 0, bi = 0
-  for (let run = 0; run <= blocks.length; run++) {
-    const end = run < blocks.length ? blocks[run].a0 : a.length
-    for (; ai < end; ai++, bi++) if (a[ai] !== b[bi] && mixesBlanks(a[ai], b[bi])) return true
-    if (run < blocks.length) ({ a1: ai, b1: bi } = blocks[run])
+  for (const { a0, a1, b1 } of [...blocks, { a0: a.length }]) {
+    for (; ai < a0; ai++, bi++) if (a[ai] !== b[bi] && mixesBlanks(a[ai], b[bi])) return true
+    ai = a1
+    bi = b1
   }
   return false
 }

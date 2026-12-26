@@ -26,7 +26,7 @@ function holding(code, csstree, tree) {
 export async function layoutBlankLines(code, extension) {
   const kind = await checkedKind(extension)
   if (!kind || !/\n[\t ]*\n/u.test(code)) return []
-  const tree = SCRIPTS.has(extension) ? attempt(() => parsed(code, extension)) : null
+  const tree = attempt(() => parsed(code, extension))
   if (SCRIPTS.has(extension) && tree === null) return []
   const blank = [], kept = [], ranges = holding(code, kind.csstree, tree)
   let at = 0, range = 0

@@ -194,8 +194,7 @@ const formMinimum = (minimum, size) => (size < SMALL_FORM ? stricter(minimum) : 
 // A file a build reformatted shares few of git's line spans: pairs left scored by text form, its spans cut at
 // punctuation as a form has no lines.
 function formRenames(context, minimum) {
-  const forms = new Map()
-  const form = (file) => (forms.has(file) ? forms.get(file) : forms.set(file, formOf(file)).get(file))
+  const form = memo(formOf)
   const scoreOf = (s, d) => {
     const [a, b] = [form(context.sources[s]), form(context.dests[d])]
     const least = formMinimum(minimum, Math.max(a?.length ?? 0, b?.length ?? 0)), score = similarity(a, b, least, context.punctuatedCounts)
@@ -212,22 +211,26 @@ const unpaired = ({ sources, dests, pairs, used }) => ({
 // git's stricter score, for a pair names alone put forward.
 const stricter = (minimum) => halfway(minimum, minimum)
 
-// A file's bytes (null for a link) and their span counts, each worked out once.
-export function spanCache() {
-  const counted = new Map(), encoded = new Map()
-  return {
-    bytes: (file) => (file.type === 'file' ? encoded.get(file) ?? encoded.set(file, bytesOf(file.data)).get(file) : null),
-    counts: (data) => counted.get(data) ?? counted.set(data, spanCounts(data)).get(data),
+function memo(make) {
+  const made = new Map()
+  return (of) => {
+    if (!made.has(of)) made.set(of, make(of))
+    return made.get(of)
   }
 }
 
+// A file's bytes (null for a link) and their span counts, cut at lines or at punctuation too, each worked out once.
+export const spanCache = () => ({
+  bytes: memo((file) => (file.type === 'file' ? bytesOf(file.data) : null)),
+  counts: memo(spanCounts),
+  punctuatedCounts: memo((data) => spanCounts(data, PUNCTUATION)),
+})
+
 // Each added file's index in `dests` to its rename, { source, score }. Only content pairs `rewrites`, sources whose
 // paths are still taken.
-export function findRenames(sources, dests, { minimum, limit, byPath, byForm, rewrites, cache: { bytes, counts } }) {
+export function findRenames(sources, dests, { minimum, limit, byPath, byForm, rewrites, cache: { bytes, counts, punctuatedCounts } }) {
   const pairs = new Map(), used = new Set()
   if (sources.length === 0 || dests.length === 0) return pairs
-  const punctuated = new Map()
-  const punctuatedCounts = (data) => punctuated.get(data) ?? punctuated.set(data, spanCounts(data, PUNCTUATION)).get(data)
   const context = {
     sources, dests, pairs, used,
     pathed: (s) => sources[s].type === 'file' && !rewrites.has(sources[s]),

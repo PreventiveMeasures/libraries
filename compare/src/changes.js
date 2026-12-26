@@ -98,7 +98,6 @@ function pairsOf(sources, dests, { stays, copies, ...options }) {
 }
 
 function renamePairs(sources, added, { group, ...options }) {
-  if (group === null) return pairsOf(sources, added, options)
   const pairs = new Map()
   const groupsOf = (files) => Map.groupBy(files.keys(), (i) => group(files[i].path))
   const sourcesBy = groupsOf(sources)
@@ -116,15 +115,16 @@ export function compareTrees(a, b, { renames = true, renamesByPath = true, renam
   const lineOptions = checkLineOptions({ horizon, whitespace, ignoreCase, shortest })
   const keys = paths === 'keys'
   const { changes: found, deleted, added } = pathChanges(readTree(a, 'old', keys), readTree(b, 'new', keys))
-  // Changed files a rename could take or a copy come from: those of a group a file is added to.
-  const groups = renameGroup === null ? null : new Set(added.map((file) => renameGroup(file.path)))
-  const pairing = minimum === null || added.length === 0 ? [] : found.filter((change) => groups === null || groups.has(renameGroup(change.old.path)))
+  // Changed files a rename could take or a copy come from: those of a group a file is added to. Without renameGroup,
+  // every file is of one group.
+  const group = renameGroup ?? (() => null), groups = new Set(added.map((file) => group(file.path)))
+  const pairing = minimum === null || added.length === 0 ? [] : found.filter((change) => groups.has(group(change.old.path)))
   const cache = spanCache()
   const rewrites = new Set(renamesFromRewrites ? pairing.filter((change) => rewrite(change, cache)).map((change) => change.old) : [])
-  const stays = copies ? pairing.map((change) => change.old).filter((file) => file.type === 'file' && !rewrites.has(file)) : []
+  const stays = new Set(copies ? pairing.map((change) => change.old).filter((file) => file.type === 'file' && !rewrites.has(file)) : [])
   const sources = [...deleted, ...rewrites, ...stays]
-  const pairs = minimum === null ? new Map() : renamePairs(sources, added, { minimum, limit: renameLimit, byPath: renamesByPath, byForm: renamesByForm, group: renameGroup,
-    rewrites, stays: new Set(stays), copies, cache })
+  const pairs = minimum === null ? new Map() : renamePairs(sources, added, { minimum, limit: renameLimit, byPath: renamesByPath, byForm: renamesByForm, group,
+    rewrites, stays, copies, cache })
   const moved = new Set(pairs.values().filter((pair) => !pair.copy).map((pair) => sources[pair.source]))
   // A rewrite whose old side moved leaves its new side added; else it stays modified, as git merges it back.
   const changes = found.map((change) => (moved.has(change.old) ? status('added', null, change.new) : change))

@@ -73,7 +73,7 @@ const MERGE_SCORE = 36000
 // Whether a file changed in place, its bytes `src` to `dst`, is a rewrite -B keeps broken.
 export function rewritten(src, dst, counts) {
   if (src.length === 0 || Math.max(src.length, dst.length) < BREAK_SIZE) return false
-  const copied = Math.min(copiedBytes(counts(src), counts(dst)), src.length)
+  const copied = copiedBytes(counts(src), counts(dst))
   return Math.trunc((src.length - copied) * MAX_SCORE / src.length) >= MERGE_SCORE
 }
 
