@@ -174,8 +174,10 @@ const REGISTRIES = new Set(['registry.npmjs.org', 'registry.npmjs.com', 'registr
 
 // An old version's tarball is named after it as published, before the registry read it as semver does: with zeros
 // leading a number, or no `-` ahead of a prerelease (esprima-fb-3001.0001.0000-dev-harmony-fb, express-3.0.0rc5).
-const asSemver = (file) => file.replace(/^(\d+)\.(\d+)\.(\d+)([A-Za-z]?)/u, (_, major, minor, patch, letter) => (
-  `${[major, minor, patch].map((number) => number.replace(/^0+(?=\d)/u, '')).join('.')}${letter === '' ? '' : `-${letter}`}`
+// Some of the oldest have an `@` between the name and the version (watch@0.3.0).
+const dropZeros = (parts) => parts.split('.').map((part) => (/^\d+$/u.test(part) ? part.replace(/^0+(?=\d)/u, '') : part)).join('.')
+const asSemver = (version) => version.replace(/^(\d+\.\d+\.\d+)(?:-?([\dA-Za-z-][^+]*))?/u, (_, numbers, prerelease) => (
+  `${dropZeros(numbers)}${prerelease === undefined ? '' : `-${dropZeros(prerelease)}`}`
 ))
 
 export function checkRegistryTarball(tarball, name, version, where) {
@@ -184,8 +186,9 @@ export function checkRegistryTarball(tarball, name, version, where) {
   // tried from its start alone, as otherwise in quadratic time.
   const host = url.hostname.replace(/(?<!\.)\.+$/u, '')
   const path = url.pathname.replace(/^(\/@[^/]+)%2f/iu, '$1/')
-  const base = `/${name}/-/${name.slice(name.indexOf('/') + 1)}-`
-  if (REGISTRIES.has(host) && !(path.startsWith(base) && asSemver(path.slice(base.length)) === `${version}.tgz`)) {
+  const base = `/${name}/-/${name.slice(name.indexOf('/') + 1)}`
+  const published = path.startsWith(base) ? /^[-@](.*)\.tgz$/u.exec(path.slice(base.length))?.[1] : undefined
+  if (REGISTRIES.has(host) && (published === undefined || asSemver(published) !== version)) {
     throw new LockfileError(`${quote(tarball)} is not the registry's tarball of ${name}@${version}`, where)
   }
 }

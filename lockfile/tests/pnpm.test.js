@@ -735,17 +735,23 @@ describe('a package is held to what pnpm writes', () => {
   })
 
   it('with the registry\'s tarball of the name and version, by any name of it', async () => {
-    for (const tarball of ['https://registry.npmjs.org/b/-/b-1.0.0.tgz', 'https://registry.npmjs.org/b/-/c-02.0.0.tgz', 'https://registry.npmjs.org/c/-/c-2.00.10.tgz', 'https://registry.npmjs.org/c/-/c-2.0.0-01.tgz', 'https://registry.npmjs.org/c/-/c-1.0.0.tgz', 'https://registry.npmjs.com/b/-/b-2.0.0.tgz', 'https://registry.npmjs.org./b/-/b-2.0.0.tgz', 'https://registry.yarnpkg.com/@s/c/-/c-2.0.0.tgz']) {
+    for (const tarball of ['https://registry.npmjs.org/b/-/b-1.0.0.tgz', 'https://registry.npmjs.org/b/-/c-02.0.0.tgz', 'https://registry.npmjs.org/c/-/c-2.00.10.tgz', 'https://registry.npmjs.org/c/-/c-2.0.0-01.tgz', 'https://registry.npmjs.org/c/-/c-2.0.0-.tgz', 'https://registry.npmjs.org/c/-/b@2.0.0.tgz', 'https://registry.npmjs.org/c/-/c@2.0.1.tgz', 'https://registry.npmjs.org/c/-/c-1.0.0.tgz', 'https://registry.npmjs.com/b/-/b-2.0.0.tgz', 'https://registry.npmjs.org./b/-/b-2.0.0.tgz', 'https://registry.yarnpkg.com/@s/c/-/c-2.0.0.tgz']) {
       await refuses(edit(['tarball: https://registry.npmjs.org/c/-/c-2.0.0.tgz', `tarball: ${tarball}`]), `packages["c@2.0.0"].resolution.tarball: "${tarball}" is not the registry's tarball of c@2.0.0`)
     }
-    // With zeros npm drops from the version, as esprima-fb-3001.0001.0000-dev-harmony-fb.tgz has.
-    for (const tarball of ['https://registry.npmjs.com/c/-/c-2.0.0.tgz', 'https://registry.npmjs.org/c/-/c-02.00.0000.tgz', 'https://registry.npmjs.org./c/-/c-2.0.0.tgz', 'https://npm.example.com/b/-/b-1.0.0.tgz']) {
+    // With zeros npm drops from the version, as esprima-fb-3001.0001.0000-dev-harmony-fb.tgz has, or an `@`, as pnpm 9
+    // to 12 lock watch@0.3.0.
+    for (const tarball of ['https://registry.npmjs.com/c/-/c-2.0.0.tgz', 'https://registry.npmjs.org/c/-/c-02.00.0000.tgz', 'https://registry.npmjs.org/c/-/c@2.0.0.tgz', 'https://registry.npmjs.org./c/-/c-2.0.0.tgz', 'https://npm.example.com/b/-/b-1.0.0.tgz']) {
       assert.equal((await parse(edit(['tarball: https://registry.npmjs.org/c/-/c-2.0.0.tgz', `tarball: ${tarball}`]))).packages['c@2.0.0'].resolution.tarball, tarball)
     }
     // Nor with the `-` ahead of a prerelease, as pnpm 9 to 12 lock express@3.0.0-rc5.
     const old = BASE.replaceAll('2.0.0', '2.0.0-rc5').replace('c-2.0.0-rc5.tgz', 'c-2.0.0rc5.tgz')
     assert.equal((await parse(old)).packages['c@2.0.0-rc5'].resolution.tarball, 'https://registry.npmjs.org/c/-/c-2.0.0rc5.tgz')
     await refuses(old.replace('c-2.0.0rc5.tgz', 'c-2.0.0rc6.tgz'), 'packages["c@2.0.0-rc5"].resolution.tarball: "https://registry.npmjs.org/c/-/c-2.0.0rc6.tgz" is not the registry\'s tarball of c@2.0.0-rc5')
+    // The registry has atropa-toolbox@2013.8.11-518 as atropa-toolbox-2013.08.11-0518.tgz; a build is as written.
+    for (const [version, file] of [['2.0.0-518', '2.0.0-0518'], ['2.0.0-a.1', '2.00.0a.01'], ['2.0.0-0a', '2.0.0-0a'], ['2.0.0+01', '2.0.0+01'], ['2.0.0-1+01', '2.0.0-01+01']]) {
+      const text = BASE.replaceAll('2.0.0', version).replace(`c-${version}.tgz`, `c-${file}.tgz`)
+      assert.equal((await parse(text)).packages[`c@${version}`].resolution.tarball, `https://registry.npmjs.org/c/-/c-${file}.tgz`)
+    }
   })
 
   it('with a repository git reads as a place alone', async () => {
