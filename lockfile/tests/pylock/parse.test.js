@@ -156,6 +156,14 @@ describe('where a package comes from', () => {
     ])
   })
 
+  it('an index by an http(s) URL, or a file: one, as uv writes a --find-links directory', () => {
+    const index = 'index = "https://pypi.org/simple"'
+    const [a] = parsePylock(edit([index, 'index = "file:///home/u/links"'], ['https://files.example.com/a-1.0.0.tar.gz', 'file:///home/u/links/a-1.0.0.tar.gz'])).packages
+    assert.deepEqual([a.index, a.sdist.url], ['file:///home/u/links', 'file:///home/u/links/a-1.0.0.tar.gz'])
+    for (const other of ['ftp://example.com/simple', '/home/u/links', '../links']) refuses(edit([index, `index = "${other}"`]), `"${other}" is not a URL of https, http, file`, 'packages[0].index')
+    refuses(edit([index, 'index = "https://pypi.org/simple "']), '"https://pypi.org/simple " is not an http(s) URL', 'packages[0].index')
+  })
+
   it('takes a file\'s name over its path\'s and its URL\'s', () => {
     refuses(edit(['{ name = "a-1.0.0-py3-none-any.whl", url', '{ name = "a-2.0-py3-none-any.whl", url']), '"a-2.0-py3-none-any.whl" is not of version "1.0.0"', 'packages[0].wheels[0]')
   })

@@ -70,6 +70,7 @@ export interface PylockPackage {
   vcs: PylockVcs | undefined;
   directory: PylockDirectory | undefined;
   archive: PylockArchive | undefined;
+  /** An http(s) URL, or the `file:` one of a local directory, which uv writes for one of --find-links */
   index: string | undefined;
   sdist: PylockDistribution | undefined;
   /** A name may be listed more than once, by other places or hashes, of which packaging takes the first */

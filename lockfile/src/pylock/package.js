@@ -1,6 +1,6 @@
 import { LockfileError, at, quote } from '../error.js'
 import { checkRepo, isCommit } from '../names.js'
-import { DIGESTS, checkDigest, checkPath, checkSubdirectory, fileNameOf, parseSdistName, parseWheelName } from '../python/files.js'
+import { DIGESTS, checkDigest, checkHttpUrl, checkPath, checkSubdirectory, fileNameOf, parseSdistName, parseWheelName } from '../python/files.js'
 import { versionKey } from '../python/pep440.js'
 import { checkerOf, field } from '../shape.js'
 import { TomlDateTime } from '../toml/datetime.js'
@@ -13,6 +13,9 @@ function parseUrl(value, where) {
   if (url === null || !FILE_SCHEMES.includes(url.protocol)) throw new LockfileError(`${quote(value)} is not a URL of ${FILE_SCHEMES.map((scheme) => scheme.slice(0, -1)).join(', ')}`, where)
   return url
 }
+
+// uv gives a local --find-links directory as a file: URL, as it does each file there.
+export const checkIndex = (value, where) => (parseUrl(value, where).protocol === 'file:' ? value : checkHttpUrl(value, where))
 
 const checkUrl = checkerOf(text)((url) => URL.canParse(url), 'a URL')
 
