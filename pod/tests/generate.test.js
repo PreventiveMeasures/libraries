@@ -325,6 +325,28 @@ describe('generate, of an .xcframework that holds a framework of another name th
   })
 })
 
+describe('generate, of pods that cannot be built together', () => {
+  it('refuses a Swift pod that depends on a static library with no module map, as CocoaPods does', async () => {
+    // SwiftLib depends on Core: `pod install` 1.16.2 says to give it modular headers.
+    const input = await load(join(FIXTURES, 'libraries/project'))
+    input.config.pods.Core = { modularHeaders: false }
+    assert.throws(() => generate(input), (error) => error.name === 'PodError' && error.message === 'pods["SwiftLib"]: it is in Swift and depends on "Core", built as a static library with no module map to import it by: `modularHeaders` of pod.config.json gives it one')
+  })
+
+  it('refuses two frameworks, or two libraries, of one name but for its case, as CocoaPods does', async () => {
+    const input = await load(join(FIXTURES, 'dynamic/project'))
+    input.pods.find((pod) => pod.name === 'Local').root.attributes.module_name = 'gamma'
+    assert.throws(() => generate(input), (error) => error.name === 'PodError' && error.message === 'targets["App"]: its pods have frameworks of one name, case aside: "Gamma" and "gamma"')
+    // One file that two specs vend is not two.
+    const libraries = await load(join(FIXTURES, 'libraries/project'))
+    const binary = libraries.pods.find((pod) => pod.name === 'Binary').root
+    binary.subspecs[0].attributes.vendored_libraries = 'lib/libDemo.dylib'
+    assert.ok(generate(libraries).files.has('Pods.xcodeproj/project.pbxproj'))
+    binary.subspecs[0].attributes.vendored_libraries = 'Stat.xcframework/ios-*/libStat.a'
+    assert.throws(() => generate(libraries), /^PodError: targets\["App"\]: its pods have libraries of one name, case aside: "libStat\.a" and "libStat\.a"$/u)
+  })
+})
+
 describe('generate, of dynamic frameworks', () => {
   const staticFramework = (input, name, value) => {
     input.pods.find((pod) => pod.name === name).root.attributes.static_framework = value
@@ -420,13 +442,41 @@ describe('generate, of a framework\'s Info.plist', () => {
 })
 
 describe('generate, of a pod with both sources and what is built already', () => {
+  // The libraries fixture with a source for Binary, which SwiftLib depends on.
+  const withShim = async (root, add) => {
+    add('Pods/Binary/src/Shim.m', '\n')
+    const input = await load(root)
+    input.config.pods.Binary = { modularHeaders: true }
+    attributesOf(input, 'Binary').subspecs[1].source_files = 'src/*.m'
+    return input
+  }
+
   it('copies its .xcframeworks after its headers and before its sources, as CocoaPods does', async () => {
     await inCopy('libraries', async (root, add) => {
-      add('Pods/Binary/src/Shim.m', '\n')
-      const input = await load(root)
-      attributesOf(input, 'Binary').subspecs[1].source_files = 'src/*.m'
+      const input = await withShim(root, add)
       const phases = targetNamed(generate(input).files, 'Binary').buildPhases.map((phase) => phase.name ?? phase.isa)
       assert.deepEqual(phases, ['PBXHeadersBuildPhase', '[CP] Copy XCFrameworks', 'PBXSourcesBuildPhase', 'PBXFrameworksBuildPhase', '[CP] Copy dSYMs'])
+    })
+  })
+
+  it('refuses an .xcframework whose slices are not linked alike, or are dynamic libraries, as CocoaPods does', async () => {
+    await inCopy('libraries', async (root, add) => {
+      const input = await withShim(root, add)
+      const stat = 'Pods/Binary/Stat.xcframework'
+      const dylib = readFileSync(join(root, 'Pods/Binary/lib/libDemo.dylib'))
+      const refuses = (detail) => assert.throws(() => generate(input), (error) => error.name === 'PodError' && error.message === `pods["Binary"]: "Stat.xcframework" holds ${detail}`)
+      const plist = readFileSync(join(root, stat, 'Info.plist'), 'utf8')
+      add(`${stat}/Info.plist`, plist.replace('libStat.a', 'libOther.a'))
+      add(`${stat}/ios-arm64/libOther.a`, '!<arch>\n')
+      refuses('libraries of different names, "libOther.a" and "libStat.a", which are linked by one')
+      add(`${stat}/Info.plist`, plist)
+      add(`${stat}/ios-arm64/libStat.a`, dylib)
+      refuses('both dynamic libraries and static libraries')
+      add(`${stat}/ios-arm64_x86_64-simulator/libStat.a`, dylib)
+      refuses('dynamic libraries, which are linked only as frameworks')
+      // CocoaPods looks at those of a pod it builds alone.
+      attributesOf(input, 'Binary').subspecs[1].source_files = []
+      assert.ok(generate(input).files.has('Pods.xcodeproj/project.pbxproj'))
     })
   })
 })

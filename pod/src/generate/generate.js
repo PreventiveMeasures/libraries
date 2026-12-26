@@ -1,9 +1,9 @@
 // What `pod install` generates in Pods/ beside the pods, all worked out before anything is written.
 
 import { existsSync } from 'node:fs'
-import { join, posix } from 'node:path'
+import { basename, join, posix } from 'node:path'
 
-import { PodError } from '../error.js'
+import { PodError, quote } from '../error.js'
 import { compareVersions } from '../order.js'
 import { headersOf } from './headers.js'
 import { writeProject } from './pbxproj.js'
@@ -78,6 +78,41 @@ function checkStaticDependencies(aggregates) {
   }
 }
 
+// TargetValidator#verify_no_duplicate_framework_and_library_names: no two of an app target's frameworks, or of its
+// libraries, are of one name, case aside, as one would be built or copied over the other.
+function checkNames(aggregates) {
+  for (const { podTargets, where } of aggregates) {
+    const vendored = (key) => [...new Set(podTargets.flatMap((target) => target.accessors.flatMap((accessor) => accessor[key].map((path) => join(target.dir, path)))))].map((path) => basename(path))
+    const built = (framework, key) => podTargets.filter((target) => target.shouldBuild && target.framework === framework).map((target) => target[key])
+    const names = { frameworks: [...vendored('vendoredFrameworks'), ...new Set(built(true, 'moduleName'))], libraries: [...vendored('vendoredLibraries'), ...built(false, 'productName')] }
+    for (const [kind, all] of Object.entries(names)) {
+      const twice = [...Map.groupBy(all, (name) => name.toLowerCase()).values()].find((found) => found.length > 1)
+      if (twice !== undefined) throw new PodError(`its pods have ${kind} of one name, case aside: ${twice.map(quote).join(' and ')}`, where)
+    }
+  }
+}
+
+// TargetValidator#verify_swift_pods_have_module_dependencies: Swift imports a library by its module map alone.
+function checkModules(podTargets) {
+  for (const target of podTargets.filter((one) => one.usesSwift && one.shouldBuild)) {
+    const found = target.dependencies.filter((other) => other.shouldBuild && !other.definesModule).map((other) => quote(other.name))
+    if (found.length > 0) throw new PodError(`it is in Swift and depends on ${found.join(', ')}, built as a static library with no module map to import it by: \`modularHeaders\` of pod.config.json gives it one`, target.where)
+  }
+}
+
+// PodTargetInstaller#validate_xcframeworks, of a pod that has sources too: the slices of each are linked alike.
+function checkXcframeworks(podTargets) {
+  for (const target of podTargets.filter((one) => one.shouldBuild)) {
+    for (const { dir, slices } of target.settings.xcframeworks) {
+      const kinds = [...new Set(slices.map((slice) => `${slice.dynamic ? 'dynamic' : 'static'} ${slice.framework ? 'frameworks' : 'libraries'}`))]
+      const names = [...new Set(slices.map((slice) => quote(basename(slice.binary))))]
+      if (kinds.length > 1) throw new PodError(`${quote(basename(dir))} holds both ${kinds.join(' and ')}`, target.where)
+      if (kinds[0] === 'dynamic libraries') throw new PodError(`${quote(basename(dir))} holds dynamic libraries, which are linked only as frameworks`, target.where)
+      if (names.length > 1) throw new PodError(`${quote(basename(dir))} holds libraries of different names, ${names.join(' and ')}, which are linked by one`, target.where)
+    }
+  }
+}
+
 // TargetIntegrator's EMBED_FRAMEWORK_TARGET_TYPES, by user-project.js's names where it has them.
 const EMBEDS = new Set(['application', 'unit_test_bundle', 'ui_test_bundle', 'watch2_extension', 'com.apple.product-type.application.on-demand-install-capable', 'com.apple.product-type.application.messages'])
 
@@ -102,7 +137,10 @@ export function generate(input) {
   const { podTargets, aggregates, configurations } = analyze(input.pods, user, config)
   for (const target of podTargets) prepare(target)
   for (const target of podTargets) target.otherUmbrellas = otherUmbrellas(target, podTargets)
+  checkNames(aggregates)
   checkStaticDependencies(aggregates)
+  checkModules(podTargets)
+  checkXcframeworks(podTargets)
   for (const target of podTargets) target.configText = configText(target.settings.config)
   const lowest = aggregates.map((aggregate) => aggregate.platform.target).reduce((least, target) => (compareVersions(target, least) < 0 ? target : least))
   if (lowest === undefined) throw new PodError('no deployment target is given, by `platform` or by the app\'s targets', 'pod.config.json')
