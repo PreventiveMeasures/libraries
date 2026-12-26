@@ -57,7 +57,7 @@ function groupHunks(blocks, context, aLength, bLength) {
 
 // The two lines a diff opens with are not taken: a label reading like diff content would ride through the
 // check untouched.
-const hunkFormat = (printHunk) => (a, b, blocks, { context, label = null }) => {
+const hunkFormat = (printHunk) => (a, b, blocks, { context, label }) => {
   let out = ''
   for (const hunk of groupHunks(blocks, context, a.length, b.length)) out += printHunk(a, b, hunk, label ? label(hunk.a0) : null)
   verifyRendering(a, b, blocks, out)
