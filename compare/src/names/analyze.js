@@ -30,15 +30,16 @@ function scope(s, parent, fn) {
 }
 
 // A body's `var` or function named as one of its parameters is that parameter:
-// `function f(a) { var a; return a }` returns its argument.
+// `function f(a) { var a; return a }` returns its argument. A function expression's own name, which a parameter or a
+// body's declaration so named hides, is one variable with it, as oxc's mangler (bindsAlike) has it.
 function declare(s, where, node) {
   const at = where.parameters?.names.has(node.name) ? where.parameters : where
-  let variable = at.names.get(node.name)
+  let variable = at.names.get(node.name) ?? (at.parameters ?? at).self?.names.get(node.name)
   if (!variable) {
     variable = { name: node.name, scope: at }
-    at.names.set(node.name, variable)
     s.variables.add(variable)
   }
+  at.names.set(node.name, variable)
   s.declarations.set(node, [variable, at])
   return variable
 }
@@ -170,7 +171,7 @@ function enterFunction(node, where, s) {
     for (const child of [node.superClass, node.body, ...node.decorators ?? []]) if (child) s.work.push([child, named])
     return
   }
-  const parameters = Object.assign(scope(s, named, true), { arrow: node.type === 'ArrowFunctionExpression', parameter: true })
+  const parameters = Object.assign(scope(s, named, true), { arrow: node.type === 'ArrowFunctionExpression', parameter: true, self: named === where ? null : named })
   if (node.body?.type === 'BlockStatement' && saysStrict(node.body.body)) parameters.strict = true
   for (const parameter of node.params) {
     for (const id of declared(parameter)) declare(s, parameters, id)
@@ -188,7 +189,7 @@ function enter(node, where, s) {
     return
   }
   let inner = where
-  if (BLOCKS.has(node.type)) inner = scope(s, where, false)
+  if (BLOCKS.has(node.type)) inner = Object.assign(scope(s, where, false), { catching: where.caught ? where : null })
   else if (node.type === 'ClassBody') inner = Object.assign(scope(s, where, false), { strict: true })
   else if (node.type === 'StaticBlock') inner = scope(s, where, true)
   else if (node.type === 'CatchClause') {

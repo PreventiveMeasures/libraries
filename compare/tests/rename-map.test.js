@@ -417,6 +417,34 @@ test('a script\'s top-level var named as the catch parameter it is in is the top
   assert.deepEqual([given, assumed], [script('b', 'y'), ['module']], 'renamed as a module\'s, it says so')
 })
 
+test('a catch parameter and a let of its block, their counterparts in places apart, are not both given one name', () => {
+  // `n` twice, the recovery moved out of the `catch`: `catch (n) { let n }` does not compile.
+  const before = ['try {', '  g();', '} catch (a) {', '  let b = 1;', '  h(b);', '  i(b);', '}']
+  const after = ['try {', '  g();', '} catch (n) {', '  k();', '}', '{', '  let n = 1;', '  h(n);', '  i(n);', '}']
+  const mapped = renameMap(text(before), text(after))
+  assert.deepEqual([mapped.invariant, mapped.text], [undefined, text(before).replaceAll('b', 'n')], 'the `let`, which more lines pair')
+})
+
+test('a function expression\'s own name is one variable with a parameter or a variable of its body so named', () => {
+  const cjs = { extension: 'cjs' }, given = (before, after) => renameMap(before, after, cjs)
+  const line = (code) => `x(${code});\nmodule.exports = (a, b) => a + b;\n`, other = (code) => `x(${code});\nmodule.exports = (c, d) => c + d;\n`
+  // As swc's mangler writes one that does not call itself, told apart in the version that does.
+  for (const [alike, apart] of [['function n(n) { return n.y }', 'function n(e) { return e.y(n) }'], ['function e(t) { var e = t; return e }', 'function n(t) { var e = t; return e }'],
+    ['function e(t) { let e = t; return e }', 'function n(t) { let e = t; return e }'], ['function e(t = e) { var e = t; return e }', 'function n(t = n) { var e = t; return e }']]) {
+    for (const [before, after] of [[alike, apart], [apart, alike]]) {
+      const { invariant, reason, text: named } = given(line(before), other(after))
+      assert.deepEqual([invariant, reason], [undefined, undefined], `${before} -> ${after}`)
+      assert.ok(named.endsWith('(c, d) => c + d;\n'), 'the names after it given')
+    }
+  }
+  assert.equal(given('x(function n(n) { return n });\n', 'x(function e(e) { return e });\n').text, 'x(function e(e) { return e });\n', 'renamed as one')
+  // `a` and `b`, each the counterpart of an `n` in a place apart, are not made one.
+  const before = ['f(function a() {', '  var b = 1;', '  h(b);', '  i(b);', '});']
+  const after = ['f(function n() {', '});', 'k(function (n) {', '  var n = 1;', '  h(n);', '  i(n);', '});']
+  const mapped = given(text(before), text(after))
+  assert.deepEqual([mapped.invariant, mapped.text], [undefined, text(before).replaceAll('b', 'n')])
+})
+
 test('vars named as the catch parameters they are in are read in time linear in their number', () => {
   const catches = 'function f() { try { g() } catch (a) { var a = 1; h(a) } }\n', start = cpuUsage()
   assert.equal(analyze(catches.repeat(8000), 'cjs').variables.length, 8001, 'one a function, and `f`')

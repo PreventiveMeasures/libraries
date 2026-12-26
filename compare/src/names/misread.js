@@ -1,5 +1,6 @@
 // Read wrongly: two of a scope named alike, a `var` named as a block's it hoists past, a body's as its parameter,
-// or a name read resolving to another variable, a global's to any.
+// either as their function expression's own name (each pair then one variable), a `catch` block's as the parameter (which
+// does not compile), or a name read resolving to another variable, a global's to any.
 
 import { hoistedPast, resolve } from './syntax.js'
 
@@ -17,10 +18,12 @@ export function misread({ scopes, variables, occurrences, globals }, given) {
     for (const path of variable.through ?? []) for (const there of hoistedPast(variable, path, given.get(variable), named)) wrong.add(there).add(variable)
   }
   for (const at of scopes) {
-    if (!at.parameters) continue
-    for (const variable of new Set(at.names.values())) {
-      const parameter = named(at.parameters).get(given.get(variable))
-      if (parameter && parameter !== variable) wrong.add(parameter).add(variable)
+    for (const around of [at.parameters, (at.parameters ?? at).self, at.catching]) {
+      if (!around) continue
+      for (const variable of new Set(at.names.values())) {
+        const other = named(around).get(given.get(variable))
+        if (other && other !== variable) wrong.add(other).add(variable)
+      }
     }
   }
   for (const [, variable, where] of occurrences) {
