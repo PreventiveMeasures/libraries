@@ -12,11 +12,13 @@ import { array, checkCrateName, checkCrateVersion, checkListedOnce, kind, string
 
 const REFERENCES = ['branch', 'tag', 'rev']
 
+// A sparse registry's, `sparse+https:`, is no repository's, so cargo only strips its last `/`.
 function canonical(url) {
-  const github = url.hostname === 'github.com'
+  const sparse = url.protocol.includes('+')
+  const github = !sparse && url.hostname === 'github.com'
   const copy = new URL(github ? `https:${url.href.slice(url.protocol.length)}` : url.href)
   const path = copy.pathname.replace(/\/$/u, '')
-  copy.pathname = (github ? path.toLowerCase() : path).replace(/\.git$/u, '')
+  copy.pathname = sparse ? path : (github ? path.toLowerCase() : path).replace(/\.git$/u, '')
   return copy.href
 }
 

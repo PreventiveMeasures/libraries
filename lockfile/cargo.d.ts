@@ -331,9 +331,10 @@ export function matchCargoPlatform(platform: CargoPlatform): (target: string) =>
 /**
  * Whether [patch.<key>] patches a dependency of `source`, as `linkCargo` and cargo match them
  *
- * By URL, each made canonical (github.com's in https and lower case, no trailing `/` or `.git`), whatever
- * the kind or git reference. `crates-io` and https://github.com/rust-lang/crates.io-index patch crates.io,
- * whichever protocol cargo fetches it by; `sparse+https://index.crates.io` does not. A registry named by
- * name alone is patched by a table of that name alone; a path dependency by none.
+ * By URL, each made canonical (no trailing `/`, and for all but a `sparse+` one no `.git`, and github.com's
+ * in https and lower case), whatever the kind or git reference. `crates-io` and
+ * https://github.com/rust-lang/crates.io-index patch crates.io, whichever protocol cargo fetches it by;
+ * `sparse+https://index.crates.io` does not. A registry named by name alone is patched by a table of that
+ * name alone; a path dependency by none.
  */
 export function patchesCargoSource(key: string, source: CargoSource): boolean;

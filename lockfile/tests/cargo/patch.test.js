@@ -36,6 +36,15 @@ describe('patchesCargoSource', () => {
     assert.deepEqual(['sparse+https://corp.example/index', 'https://corp.example/index', 'corp'].map((key) => patchesCargoSource(key, indexed)), [true, false, false])
   })
 
+  // As cargo 1.96 and later: `.git` and case are a repository's.
+  it('patches a sparse registry by its URL as written, but for the last /', () => {
+    const patched = (key, index) => patchesCargoSource(key, { ...CRATES_IO, index })
+    assert.equal(patched('sparse+https://corp.example/index.git', 'sparse+https://corp.example/index.git/'), true)
+    assert.equal(patched('sparse+https://corp.example/index.git/', 'sparse+https://corp.example/index/'), false)
+    assert.equal(patched('sparse+https://github.com/Foo/Index/', 'sparse+https://github.com/foo/index/'), false)
+    assert.equal(patched('https://corp.example/index.git/', 'https://corp.example/index'), true)
+  })
+
   it('patches a git repository by its URL whatever the reference, in lower case on github.com alone', () => {
     const github = git('https://github.com/foo/bar', { tag: 'v1' })
     assert.deepEqual(['https://github.com/Foo/Bar.git', 'https://github.com/foo/bar/', 'https://github.com/foo/baz'].map((key) => patchesCargoSource(key, github)), [true, true, false])

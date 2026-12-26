@@ -139,6 +139,18 @@ describe('linkCargo', () => {
     it(`refuses ${title}`, () => assert.throws(() => link(input), refusedWith(message)))
   }
 
+  it('takes no package of one sparse registry for another, whose URL ends in .git', () => {
+    const [index, other] = ['sparse+https://example.com/index/', 'sparse+https://example.com/index.git/']
+    const c = `c 1.0.0 (${index})`
+    const lock = parseCargoLock(`version = 4\n[[package]]\nname = "app"\nversion = "0.1.0"\ndependencies = ["c"]\n[[package]]\nname = "c"\nversion = "1.0.0"\nsource = "${index}"\nchecksum = "${SUM}"\n`)
+    const linked = (url) => {
+      const root = parseCargoManifest(`[package]\nname = "app"\nversion = "0.1.0"\n\n[dependencies]\nc = { version = "1", registry-index = "${url}" }\n`)
+      return linkCargo(lock, { 'app 0.1.0': root, [c]: parseCargoManifest(MANIFESTS[C]) }, { workspace: root, members: ['app 0.1.0'] }).packages['app 0.1.0'].dependencies[0].resolved
+    }
+    assert.equal(linked(index), c)
+    assert.throws(() => linked(other), refusedWith(`app 0.1.0: the lockfile resolves "c" to none but "${c}", of another source or version: is it out of date, or [patch]ed by a config not given?`))
+  })
+
   it('refuses two packages linking one native library', () => {
     const links = (text) => text.replace(/^(version = "[^"]*"\n)/mu, '$1links = "z"\n')
     assert.throws(() => link({ change: { [B1]: links(MANIFESTS[B1]), [B2]: links(MANIFESTS[B2]) } }), refusedWith(`${B2}: links the native library "z", as "${B1}" does, which cargo refuses`))
