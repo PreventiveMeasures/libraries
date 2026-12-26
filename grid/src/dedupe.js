@@ -3,8 +3,13 @@ import { FNV_OFFSET, FNV_PRIME, hashSeed, random } from './random.js'
 // Copies are grouped before anything is compacted, as each would be paid for and take a seat on every
 // page. MinHash and banded LSH after Broder 1997 and Leskovec et al., "Mining of Massive Datasets", ch. 3.
 
-// A copy that differs by a comma is a copy
-export const words = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+// A copy that differs by a comma is a copy. The marks after a letter are part of the word, as Hindi and Thai
+// write vowels and tones with them, and NFD text every accent. A text with no word at all is read as its
+// symbols: a thumbs up is no copy of a thumbs down.
+export function words(text) {
+  const folded = text.toLowerCase()
+  return folded.match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu) ?? folded.match(/\S+/gu) ?? []
+}
 
 // Sorted and distinct in a typed array, as sixteen million shingles fit in four bytes each where a Set
 // each would not, and two sorted sets' Jaccard is one merge pass

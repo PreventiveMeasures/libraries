@@ -24,6 +24,7 @@ const changed = (text, ...at) => {
 describe('shingles and jaccard', () => {
   it('folds case and punctuation into words, and a short or empty text into one shingle or none', () => {
     assert.deepEqual(words('Hello, World! 42'), ['hello', 'world', '42'])
+    assert.deepEqual(words('\nI ❤️ it... '), ['i', 'it'])
     assert.equal(shingles(words('one two'), 5).length, 1)
     assert.equal(shingles([], 5).length, 0)
     assert.equal(shingles(words(prose()), 5).length, 96)
@@ -51,6 +52,20 @@ describe('groupDuplicates', () => {
       { id: 'f', text: '  \n ' },
     ])
     assert.deepEqual([...groups], [['a', ['c', 'd']], ['e', ['f']]])
+  })
+
+  it('keeps texts apart that differ in a vowel sign, a tone or an accent alone, in either normalization form', () => {
+    // Hindi Ram, Rama and Rome; Thai a shirt and a tiger; Vietnamese a ghost and a mother
+    for (const texts of [['राम', 'रमा', 'रोम'], ['ผมซื้อเสื้อ', 'ผมซื้อเสือ'], ['con ma', 'con má']]) {
+      for (const form of ['NFC', 'NFD']) {
+        assert.deepEqual([...groupDuplicates(texts.map((text, i) => ({ id: `${i}`, text: text.normalize(form) })))], [], `${texts[0]} ${form}`)
+      }
+    }
+  })
+
+  it('tells texts with no word in them apart by their symbols', () => {
+    const texts = ['👍', '👎', '', ' 👍\n', '👍 👍', '  ']
+    assert.deepEqual([...groupDuplicates(texts.map((text, i) => ({ id: `s${i}`, text })))], [['s0', ['s3']], ['s2', ['s5']]])
   })
 
   it('groups near copies at the threshold and keeps distinct texts apart', () => {
