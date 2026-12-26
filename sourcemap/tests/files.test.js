@@ -19,6 +19,11 @@ describe('a source becomes a path', () => {
     assert.equal(sourcePath('webpack://@fx/app/webpack/bootstrap'), 'webpack/bootstrap')
     assert.equal(sourcePath('webpack://@fx/./src/a.js'), 'src/a.js')
     assert.equal(sourcePath('webpack://@fx/../lib/a.js'), '../lib/a.js')
+    assert.equal(sourcePath('webpack://@fx/webpack/bootstrap'), 'webpack/bootstrap')
+    assert.equal(sourcePath('webpack://@fx/external commonjs "a/b"'), 'external commonjs "a/b"')
+    assert.equal(sourcePath('webpack://@fx/webpack/webpack/bootstrap'), 'webpack/bootstrap')
+    assert.equal(sourcePath('webpack://@fx/webpack/./src/a.js'), 'src/a.js')
+    assert.equal(sourcePath('webpack://@fx/webpack/external commonjs "a/b"'), 'external commonjs "a/b"')
   })
 
   it('reads a file:// URL as the path it is', () => {

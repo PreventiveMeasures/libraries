@@ -1,5 +1,6 @@
-// webpack's scheme and namespace, by default the bundled package's name, which may have a scope.
-export const WEBPACK = /^webpack(?:-internal)?:\/\/(?:@[^/]+\/(?!\.{1,2}\/)[^/]+|[^/]*)\//u
+// webpack's scheme and namespace, by default the bundled package's name, which may have a scope; but `@fx` is whole
+// before a path of webpack's, `@fx/./a.js`, `@fx/webpack/bootstrap` or `@fx/external "a/b"`.
+export const WEBPACK = /^webpack(?:-internal)?:\/\/(?:@[^/]+\/(?!\.{1,2}\/|webpack\/(?!\.|webpack\/|external ))[\w.~-]+|[^/]*)\//u
 const SCHEME = /^[a-z][\d+.a-z-]*:/iu
 const FILE = /^file:/iu
 // The URL Standard's special schemes, whose URLs have a host however
