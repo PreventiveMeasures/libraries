@@ -5,20 +5,22 @@
 import { TomlError, assert, excerpt } from './error.js'
 import { endLine, inlineKind, isInlineTable, isTable, putDotted, readLine } from './value.js'
 
+// A table a header or a dotted key made: nothing adds to an inline one, written as a value.
+const isOpen = (value) => isTable(value) && !isInlineTable(value)
+
 function kind(state, value) {
   if (state.arrays.has(value)) return 'an array of tables'
-  return isTable(value) && !isInlineTable(value) ? 'a table' : inlineKind(value)
+  return isOpen(value) ? 'a table' : inlineKind(value)
 }
 
 const named = (keys) => excerpt(keys.join('.'))
 
-// Nothing adds to an inline table written as a value.
 function walk(state, src, keys) {
   let table = state.root
   for (const key of keys) {
     if (!(key in table)) state.implicit.add(table[key] = Object.create(null))
     const next = state.arrays.has(table[key]) ? table[key].at(-1) : table[key]
-    assert(isTable(next) && !isInlineTable(next), src, () => `${excerpt(key)} is ${kind(state, next)}, which a header cannot add to`)
+    assert(isOpen(next), src, () => `${excerpt(key)} is ${kind(state, next)}, which a header cannot add to`)
     table = next
   }
   return table
@@ -40,7 +42,7 @@ function putHeader(state, src, keys, array) {
 }
 
 function throughRefused(state, key, next) {
-  if (!isTable(next) || isInlineTable(next)) return `${excerpt(key)} is ${kind(state, next)}, which a dotted key cannot add to`
+  if (!isOpen(next)) return `${excerpt(key)} is ${kind(state, next)}, which a dotted key cannot add to`
   if (state.implicit.has(next)) return `a dotted key through ${excerpt(key)}, a table a header made on its way, is not supported`
   return `${excerpt(key)} is a table declared elsewhere, which a dotted key cannot add to`
 }

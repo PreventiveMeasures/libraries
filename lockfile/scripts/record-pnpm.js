@@ -33,9 +33,10 @@
 // which pnpm 12.24 and later key with a `/` after them, and with `(` inside.
 
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
+import { write } from './fixtures.js'
 
 const OUT = new URL('../tests/fixtures/', import.meta.url)
 
@@ -110,11 +111,6 @@ const FILES = {
 }
 
 const WORKSPACE = ['packages:', '  - packages/*', 'catalog:', '  react: 18.2.0', 'catalogs:', '  legacy:', '    is-number: 6.0.0']
-
-function write(dir, name, content) {
-  mkdirSync(dirname(join(dir, name)), { recursive: true })
-  writeFileSync(join(dir, name), typeof content === 'string' ? content : `${JSON.stringify(content, null, 2)}\n`)
-}
 
 const yamlMap = (key, map) => [`${key}:`, ...Object.entries(map).map(([k, v]) => `  ${k}: ${v}`)]
 

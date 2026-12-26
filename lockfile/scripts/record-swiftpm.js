@@ -33,12 +33,14 @@ import { createServer } from 'node:http'
 import { arch, platform, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { brotliCompressSync, brotliDecompressSync } from 'node:zlib'
+import { brotliCompressSync } from 'node:zlib'
+import { readArchive } from './fixtures.js'
 
 const ARCHIVE = fileURLToPath(new URL('../tests/swiftpm/fixtures.json.br', import.meta.url))
 const VERSION = '6.4.2'
 
-const stdio = ['ignore', process.env.VERBOSE ? 'inherit' : 'ignore', process.env.VERBOSE ? 'inherit' : 'ignore']
+const quiet = process.env.VERBOSE ? 'inherit' : 'ignore'
+const stdio = ['ignore', quiet, quiet]
 const run = (command, args, cwd) => execFileSync(command, args, { cwd, stdio })
 
 const work = mkdtempSync(join(tmpdir(), 'record-swiftpm-'))
@@ -181,7 +183,7 @@ const RUNS = Object.fromEntries(Object.entries({
 const names = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(RUNS)
 const unknown = names.find((name) => !(name in RUNS))
 if (unknown !== undefined) throw new Error(`no run named ${unknown}, of ${Object.keys(RUNS).join(', ')}`)
-const recorded = existsSync(ARCHIVE) ? JSON.parse(brotliDecompressSync(readFileSync(ARCHIVE))) : {}
+const recorded = readArchive(ARCHIVE)
 for (const name of names) {
   const dir = await RUNS[name]()
   recorded[name] = { resolved: readFileSync(join(dir, 'Package.resolved'), 'utf8'), manifest: readFileSync(join(dir, 'Package.swift'), 'utf8') }

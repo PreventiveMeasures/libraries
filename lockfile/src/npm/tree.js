@@ -32,6 +32,8 @@ function placeOf(location, where) {
   return { kind: 'importer', parent: undefined, folder: folderName(location) }
 }
 
+export const locationIn = (node, folder) => `${node.location === '' ? '' : `${node.location}/`}node_modules/${folder}`
+
 export function newNode(location, where, kind, folder, parentLocation) {
   return { location, where, kind, folder, parentLocation, parent: undefined, fsParent: undefined, children: new Map(), links: [], edges: new Map(), edgesIn: [] }
 }
@@ -80,7 +82,7 @@ export const packageOf = (node) => (node.kind === 'link' ? node.target : node)
 
 export const directoryOf = (node) => node.location || '.'
 
-export const targetOf = (node) => (node.kind === 'link' ? `link:${directoryOf(node.target)}` : node.location)
+export const targetOf = (node) => (node?.kind === 'link' ? `link:${directoryOf(node.target)}` : node?.location)
 
 // fromPath: a package from a tarball on disk asks from the tarball's
 // directory, any other node from its own.
@@ -134,7 +136,7 @@ export function readWorkspaces(nodes) {
   return found
 }
 
-const LISTS = { __proto__: null, workspace: 'workspaces', peer: 'peerDependencies', peerOptional: 'peerDependencies', prod: 'dependencies', optional: 'optionalDependencies', dev: 'devDependencies' }
+const LISTS = { __proto__: null, peer: 'peerDependencies', peerOptional: 'peerDependencies', prod: 'dependencies', optional: 'optionalDependencies', dev: 'devDependencies' }
 
 export const edgeAt = (edge) => (edge.type === 'workspace' ? at(edge.from.where, 'workspaces') : at(at(edge.from.where, LISTS[edge.type]), edge.name))
 

@@ -90,7 +90,6 @@ const PACKAGE = {
 
 function readBadges(value, where) {
   for (const [, badge, here] of entries(value, where)) for (const [, item, there] of entries(badge, here)) string(item, there)
-  return value
 }
 
 // The flag wins over the crate type, as in cargo's Target::proc_macro; a

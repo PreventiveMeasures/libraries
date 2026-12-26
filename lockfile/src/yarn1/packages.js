@@ -169,7 +169,7 @@ function checkSources(patterns, resolution, { asks, aliased, version }, where) {
   if (sources.length > 0) return { registry: registry.key, sources: sources.map((pattern) => pattern.key) }
   // What a resolution to a workspace gives a request, written apart.
   if (resolution === undefined && patterns.length === 1) return { registry: registry.key, sources: [] }
-  if (resolution?.type !== 'tarball' || resolution.tarball.startsWith('file:')) {
+  if (!resolvesFrom(registry, resolution)) {
     throw new LockfileError(`${quote(registry.key)} asks for the registry, and resolves to ${describe(resolution)}`, where)
   }
   checkRegistryTarball(resolution.tarball, asks, version, at(where, 'resolved'))

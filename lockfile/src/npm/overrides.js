@@ -70,7 +70,7 @@ const ROOT = Symbol('the root\'s overrides')
 
 // OverrideSet#getEdgeRule: the set's own rule, then the root's in order, and else the set itself.
 function ruleOf(context, edge, rules, semver) {
-  for (const rule of context === ROOT ? rules : [context, ...rules.filter((other) => other !== context)]) {
+  for (const rule of context === ROOT ? rules : [context, ...rules]) {
     if (applies(rule, edge, semver)) return rule
   }
   return context

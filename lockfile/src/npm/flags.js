@@ -132,7 +132,7 @@ function calcOf(npm) {
 
 // Without `npm`, as any version does; where none, the refusal is the latest version's.
 export function checkFlags(nodes, npm, name = npm === undefined ? 'npm' : `npm ${npm}`) {
-  const calc = npm === undefined ? VERSIONS[0] : calcOf(npm)
+  const [calc, ...others] = npm === undefined ? VERSIONS : [calcOf(npm)]
   const error = mismatch(nodes, calc(nodes), name)
-  if (error !== undefined && (npm !== undefined || VERSIONS.slice(1).every((other) => mismatch(nodes, other(nodes), 'npm') !== undefined))) throw error
+  if (error !== undefined && others.every((other) => mismatch(nodes, other(nodes), name) !== undefined)) throw error
 }

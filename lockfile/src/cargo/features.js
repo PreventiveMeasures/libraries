@@ -222,7 +222,7 @@ class FeatureResolver {
   resolveRoot(key, values) {
     for (const fk of this.decoupleHost && this.graph.packages[key].manifest.procMacroTarget ? ['normal', 'host'] : ['normal']) {
       for (const value of values) this.activateValue(key, fk, value)
-      this.activatePkg(key, fk, [], 'roots')
+      this.activatePkg(key, fk, [])
     }
   }
 

@@ -1,6 +1,6 @@
 import { parseYamlStream } from '../yaml/parse.js'
 import { LockfileError, at, quote } from '../error.js'
-import { KINDS, flagsOf, unreached } from '../graph.js'
+import { KINDS, flagsOf, listsOf, unreached } from '../graph.js'
 import { checkIntegrity, checkName, checkRelative, checker, isHexSha256, isVersion } from '../names.js'
 import { boolean, checkOptions, count, field, kind, mapping, orEmpty, record, refuse, string, text, textMap, texts } from '../shape.js'
 import { ENV_KINDS, readImporters } from './importers.js'
@@ -90,13 +90,13 @@ const readTime = (value, where, packages) => mapping(orEmpty(value), where, (ite
 // Every snapshot is reached from an importer, as pnpm prunes the rest: one
 // that is not would be listed as installed when nothing installs it.
 function checkReached(importers, packages, where, kinds) {
-  const stray = unreached(Object.values(importers).flatMap((importer) => kinds.map((list) => importer[list])), packages)
+  const stray = unreached(listsOf(importers, kinds), packages)
   if (stray !== undefined) throw new LockfileError('no importer depends on it, directly or not', at(at(where, 'snapshots'), stray))
 }
 
 // `dev` and `devOptional`, which pnpm does not write, as the graph has them; `optional` as pnpm writes it, which
 // is the graph's too, but in a current lockfile of an install that left some kinds out still of the whole graph.
-// What the env document locks is all required.
+// What the env document's importer lists is all required.
 function setFlags(importers, packages, env) {
   const flags = flagsOf(packages, importers, env ? { required: ENV_KINDS, dev: [], optional: [] } : undefined)
   for (const pkg of Object.values(packages)) {
@@ -105,8 +105,8 @@ function setFlags(importers, packages, env) {
   }
 }
 
-function readDocument(doc, prefix, env, current) {
-  const where = prefix === '' ? undefined : prefix
+function readDocument(doc, env, current) {
+  const [prefix, where] = env ? ['env', 'env'] : ['', undefined]
   const version = record(doc, where).lockfileVersion
   if (version !== '9.0') throw new LockfileError(`unsupported version: expected "9.0", found ${kind(version)}`, at(prefix, 'lockfileVersion'))
   record(doc, where, env ? ENV_FIELDS : FIELDS)
@@ -142,7 +142,7 @@ function readFile(source, options = {}) {
   if (lead === undefined) {
     const docs = parseYamlStream(source)
     if (docs.length !== 1) throw new LockfileError(`expected one document, found ${docs.length}`)
-    return { lockfile: readDocument(docs[0], '', false, current), env: undefined }
+    return { lockfile: readDocument(docs[0], false, current), env: undefined }
   }
   const separator = /\n---\r?\n/gu
   separator.lastIndex = lead.length
@@ -154,7 +154,7 @@ function readFile(source, options = {}) {
   if (docs.length !== (alone ? 1 : 2)) {
     throw new LockfileError(`expected the env document${alone ? '' : ' and the lockfile'} between lines of "---" alone, found ${docs.length} documents`)
   }
-  return { lockfile: alone ? undefined : readDocument(docs[1], '', false, current), env: readDocument(docs[0], 'env', true, false) }
+  return { lockfile: alone ? undefined : readDocument(docs[1], false, current), env: readDocument(docs[0], true, false) }
 }
 
 // Asynchronous, so that a format whose keys are hashed can be read with WebCrypto.

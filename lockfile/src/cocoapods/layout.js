@@ -110,10 +110,9 @@ export const layout = (root, rules) => `${processHash(root.entries, rules, SECTI
 
 export function checkLayout(text, root, rules, crlf, writer) {
   const written = layout(root, rules)
-  const expected = crlf ? written.replaceAll('\n', '\r\n') : written
-  if (text === expected) return
   const end = crlf ? '\r\n' : '\n'
-  const [have, want] = [text.split(end), expected.split(end)]
+  if (text === written.replaceAll('\n', end)) return
+  const [have, want] = [text.split(end), written.split('\n')]
   const line = want.findIndex((item, index) => item !== have[index])
   const as = `as CocoaPods ${writer} writes it`
   if (line === have.length) throw new LockfileError(`line ${line}: expected a line end, ${as}`)

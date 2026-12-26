@@ -33,7 +33,7 @@
 // against PyPI as it is, and record what it has that day.
 
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -41,9 +41,8 @@ import { fileURLToPath } from 'node:url'
 const TESTS = fileURLToPath(new URL('../tests/', import.meta.url))
 const UV = '0.12.21'
 
-const run = (command, args, cwd) => execFileSync(command, args, { cwd, stdio: ['ignore', process.env.VERBOSE ? 'inherit' : 'ignore', process.env.VERBOSE ? 'inherit' : 'ignore'] })
-const uv = (version, args, cwd) => run('uvx', ['--quiet', '--from', `uv==${version}`, 'uv', ...args], cwd)
-const tool = (spec, name, args, cwd) => run('uvx', ['--quiet', '--from', spec, name, ...args], cwd)
+const quiet = process.env.VERBOSE ? 'inherit' : 'ignore'
+const tool = (name, version, args, cwd) => execFileSync('uvx', ['--quiet', '--from', `${name}==${version}`, name, ...args], { cwd, stdio: ['ignore', quiet, quiet] })
 
 const SIX = 'https://files.pythonhosted.org/packages/d9/5a/e7c31adbe875f2abbb91bd84cf2dc52d792b5a01506781dbcf25c91daf11/six-1.16.0-py2.py3-none-any.whl'
 const PEPPERCORN = 'https://files.pythonhosted.org/packages/e4/77/93085de7108cdf1a0b092ff443872a8f9442c736d7ddebdf2f27627935f4/peppercorn-0.6.tar.gz'
@@ -65,7 +64,7 @@ function packages(dir) {
   local(join(dir, 'localpkg'), 'localpkg')
   local(join(dir, 'editpkg'), 'editpkg')
   local(join(dir, 'wheelpkg'), 'wheelpkg')
-  uv(UV, ['build', '--wheel', '--out-dir', '../dist'], join(dir, 'wheelpkg'))
+  tool('uv', UV, ['build', '--wheel', '--out-dir', '../dist'], join(dir, 'wheelpkg'))
 }
 
 const WORKSPACE = `${project('uv-demo', [
@@ -226,45 +225,42 @@ const PIP = ['attrs==25.1.0', 'requests[socks]==2.32.3', './localpkg', `samplepr
 
 const keep = (dir, from, to) => {
   mkdirSync(join(TESTS, dir), { recursive: true })
-  writeFileSync(join(TESTS, dir, to), readFileSync(from, 'utf8'))
+  copyFileSync(from, join(TESTS, dir, to))
 }
 
-const lockUv = (version, name, setup, exported) => (dir) => {
+const lockUv = (version, setup, exported) => (dir, name) => {
   setup(dir)
-  uv(version, ['lock'], dir)
+  tool('uv', version, ['lock'], dir)
   keep('uv/fixtures', join(dir, 'uv.lock'), `${name}.lock`)
   if (!exported) return
-  uv(version, ['export', '--all-extras', '--all-groups', '--format', 'pylock.toml', '--output-file', 'pylock.toml'], dir)
-  keep('pylock/fixtures', join(dir, 'pylock.toml'), `uv-${version}.toml`)
+  tool('uv', version, ['export', '--all-extras', '--all-groups', '--format', 'pylock.toml', '--output-file', 'pylock.toml'], dir)
+  keep('pylock/fixtures', join(dir, 'pylock.toml'), `${name}.toml`)
+}
+
+const lockPoetry = (version, pyproject, ...flags) => (dir, name) => {
+  packages(dir)
+  writeFileSync(join(dir, 'pyproject.toml'), pyproject)
+  tool('poetry', version, ['lock', ...flags], dir)
+  keep('poetry/fixtures', join(dir, 'poetry.lock'), `${name}.lock`)
 }
 
 const RUNS = {
-  [`uv-${UV}`]: lockUv(UV, `uv-${UV}`, workspace, true),
-  'uv-0.6.17': lockUv('0.6.17', 'uv-0.6.17', workspace, false),
-  'uv-0.4.30': lockUv('0.4.30', 'uv-0.4.30', workspace, false),
-  [`uv-${UV}-conflicts`]: lockUv(UV, `uv-${UV}-conflicts`, conflicts, false),
-  'poetry-2.3.3': (dir) => {
-    packages(dir)
-    writeFileSync(join(dir, 'pyproject.toml'), POETRY)
-    tool('poetry==2.3.3', 'poetry', ['lock'], dir)
-    keep('poetry/fixtures', join(dir, 'poetry.lock'), 'poetry-2.3.3.lock')
-  },
-  'poetry-1.8.5': (dir) => {
-    packages(dir)
-    writeFileSync(join(dir, 'pyproject.toml'), POETRY_1)
-    tool('poetry==1.8.5', 'poetry', ['lock', '--no-update'], dir)
-    keep('poetry/fixtures', join(dir, 'poetry.lock'), 'poetry-1.8.5.lock')
-  },
-  'pip-26.2.1': (dir) => {
+  [`uv-${UV}`]: lockUv(UV, workspace, true),
+  'uv-0.6.17': lockUv('0.6.17', workspace, false),
+  'uv-0.4.30': lockUv('0.4.30', workspace, false),
+  [`uv-${UV}-conflicts`]: lockUv(UV, conflicts, false),
+  'poetry-2.3.3': lockPoetry('2.3.3', POETRY),
+  'poetry-1.8.5': lockPoetry('1.8.5', POETRY_1, '--no-update'),
+  'pip-26.2.1': (dir, name) => {
     local(join(dir, 'localpkg'), 'localpkg')
-    tool('pip==26.2.1', 'pip', ['lock', ...PIP, '--output', 'pylock.toml'], dir)
-    keep('pylock/fixtures', join(dir, 'pylock.toml'), 'pip-26.2.1.toml')
+    tool('pip', '26.2.1', ['lock', ...PIP, '--output', 'pylock.toml'], dir)
+    keep('pylock/fixtures', join(dir, 'pylock.toml'), `${name}.toml`)
   },
-  'pdm-2.29.2': (dir) => {
+  'pdm-2.29.2': (dir, name) => {
     writeFileSync(join(dir, 'pyproject.toml'), PDM)
-    tool('pdm==2.29.2', 'pdm', ['lock'], dir)
-    tool('pdm==2.29.2', 'pdm', ['export', '--format', 'pylock', '--output', 'pylock.toml'], dir)
-    keep('pylock/fixtures', join(dir, 'pylock.toml'), 'pdm-2.29.2.toml')
+    tool('pdm', '2.29.2', ['lock'], dir)
+    tool('pdm', '2.29.2', ['export', '--format', 'pylock', '--output', 'pylock.toml'], dir)
+    keep('pylock/fixtures', join(dir, 'pylock.toml'), `${name}.toml`)
   },
 }
 
@@ -275,7 +271,7 @@ for (const [name, record] of Object.entries(RUNS)) {
   if (only.length > 0 && !only.includes(name)) continue
   const dir = mkdtempSync(join(tmpdir(), `record-python-${name}-`))
   try {
-    record(dir)
+    record(dir, name)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

@@ -39,23 +39,15 @@
 // its workspaces, with a GitHub shortcut and a directory dev alone.
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { brotliCompressSync, brotliDecompressSync, constants } from 'node:zlib'
+import { join } from 'node:path'
+import { readArchive, saveArchive, write } from './fixtures.js'
 
 const OUT = new URL('../tests/npm/fixtures.json.br', import.meta.url)
 
 // The fixtures there already, which a run named replaces its own of.
-const fixtures = existsSync(OUT) ? JSON.parse(brotliDecompressSync(readFileSync(OUT)).toString('utf8')) : {}
-
-// By name, at brotli's best, with a window wide enough to take the
-// lockfiles of one project as the near copies they are.
-function save() {
-  const text = JSON.stringify(Object.fromEntries(Object.entries(fixtures).sort(([a], [b]) => (a < b ? -1 : 1))))
-  const params = { [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT, [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_LGWIN]: 24, [constants.BROTLI_PARAM_SIZE_HINT]: text.length }
-  writeFileSync(OUT, brotliCompressSync(text, { params }))
-}
+const fixtures = readArchive(OUT)
 
 const ODD = 'https://registry.npmjs.org/is-odd/-/is-odd-3.0.1.tgz'
 const GIT = 'git+https://github.com/juliangruber/isarray.git#v2.0.5'
@@ -184,11 +176,6 @@ const RUNS = [
   { name: 'npm-6-flags', npm: '6.14.18', manifests: FLAGS },
 ]
 
-function write(dir, name, content) {
-  mkdirSync(dirname(join(dir, name)), { recursive: true })
-  writeFileSync(join(dir, name), typeof content === 'string' ? content : `${JSON.stringify(content, null, 2)}\n`)
-}
-
 // npm pack writes every entry at one date, so a tarball packed again has
 // the same integrity.
 function pack(dir, name, { manifest, files = {}, install }) {
@@ -223,7 +210,7 @@ for (const run of RUNS.filter(({ name }) => only.length === 0 || only.includes(n
     lay(dir, run)
     npm(...INSTALL, ...run.args ?? [])
     fixtures[run.name] = readFileSync(join(dir, 'package-lock.json'), 'utf8')
-    save()
+    saveArchive(OUT, fixtures)
   } finally {
     rmSync(top, { recursive: true, force: true })
     rmSync(`${top}.cache`, { recursive: true, force: true })

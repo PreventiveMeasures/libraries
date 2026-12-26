@@ -19,13 +19,15 @@
 // the host.
 
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
 
 const OUT = new URL('../tests/cargo/fixtures/', import.meta.url).pathname
 const env = { ...process.env, __CARGO_TEST_CHANNEL_OVERRIDE_DO_NOT_USE_THIS: 'nightly', CARGO_TERM_COLOR: 'never' }
 const run = (cwd, command, args, input) => execFileSync(command, args, { cwd, env, input, maxBuffer: 1 << 28, stdio: ['pipe', 'pipe', 'inherit'] }).toString()
+const hostOf = (cwd) => /host: (\S+)/u.exec(run(cwd, 'rustc', ['-vV']))[1]
+const cfgOf = (cwd, ...args) => run(cwd, 'rustc', ['--print', 'cfg', ...args]).trim().split('\n')
 
 // Two versions of itoa from crates.io and a third from git; a proc-macro
 // member and a build-dependency; memchr asked for different features by
@@ -135,76 +137,71 @@ const BUILDS = [
   { packages: 'all', allFeatures: true, target: 'aarch64-apple-darwin' },
 ]
 
-function recordWorkspace() {
-  const dir = mkdtempSync(join(tmpdir(), 'record-cargo-'))
-  try {
-    for (const [path, text] of Object.entries(WORKSPACE)) {
-      mkdirSync(dirname(join(dir, path)), { recursive: true })
-      writeFileSync(join(dir, path), text)
-    }
-    run(dir, 'cargo', ['generate-lockfile'])
-    const config = run(dir, 'cargo', ['vendor', '--locked', 'vendor'])
-    mkdirSync(join(dir, '.cargo'))
-    writeFileSync(join(dir, '.cargo', 'config.toml'), config)
-
-    const out = join(OUT, 'workspace')
-    rmSync(out, { recursive: true, force: true })
-    for (const path of Object.keys(WORKSPACE).filter((file) => file.endsWith('Cargo.toml'))) cpSync(join(dir, path), join(out, path))
-    cpSync(join(dir, 'Cargo.lock'), join(out, 'Cargo.lock'))
-    for (const name of readdirSync(join(dir, 'vendor'))) {
-      for (const file of ['Cargo.toml', '.cargo-checksum.json']) cpSync(join(dir, 'vendor', name, file), join(out, 'vendor', name, file))
-    }
-
-    const meta = JSON.parse(run(dir, 'cargo', ['metadata', '--format-version', '1', '--offline', '--all-features']))
-    const keyOf = new Map(meta.packages.map((p) => [p.id, p.source === null ? `${p.name} ${p.version}` : `${p.name} ${p.version} (${p.source})`]))
-    const manifests = {}
-    const vendored = {}
-    for (const p of meta.packages) {
-      const path = relative(dir, p.manifest_path).split('\\').join('/')
-      if (p.source === null) manifests[keyOf.get(p.id)] = path
-      else vendored[keyOf.get(p.id)] = path.split('/')[1]
-    }
-    const graph = {}
-    for (const node of meta.resolve.nodes) {
-      graph[keyOf.get(node.id)] = Object.fromEntries(node.deps.map((dep) => [
-        keyOf.get(dep.pkg),
-        dep.dep_kinds.map((k) => `${k.kind ?? 'normal'} ${k.target ?? '*'}`).sort(),
-      ]))
-    }
-    const cfg = Object.fromEntries(TARGETS.map((target) => [target, run(dir, 'rustc', ['--print', 'cfg', '--target', target]).trim().split('\n')]))
-    const host = /host: (\S+)/u.exec(run(dir, 'rustc', ['-vV']))[1]
-    const features = {}
-    for (const resolver of ['1', '2']) {
-      const root = WORKSPACE['Cargo.toml'].replace('[workspace]\n', `[workspace]\nresolver = "${resolver}"\n`)
-      writeFileSync(join(dir, 'Cargo.toml'), root)
-      features[resolver] = BUILDS.map((build) => {
-        const args = [
-          'build', '--offline', '--unit-graph', '-Z', 'unstable-options', '--target', build.target ?? host,
-          ...(build.packages === 'all' ? ['--workspace'] : build.packages.flatMap((name) => ['-p', name])),
-        ]
-        if (build.features !== undefined) args.push('--features', build.features.join(' '))
-        if (build.allFeatures) args.push('--all-features')
-        if (build.noDefaultFeatures) args.push('--no-default-features')
-        if (build.dev) args.push('--all-targets')
-        let units
-        try {
-          units = JSON.parse(execFileSync('cargo', args, { cwd: dir, env, maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] }).toString()).units
-        } catch {
-          return { ...build, built: null }
-        }
-        const built = {}
-        for (const unit of units) {
-          if (unit.target.kind.includes('custom-build')) continue
-          built[`${keyOf.get(unit.pkg_id)} ${unit.platform === null ? 'host' : 'normal'}`] = unit.features
-        }
-        return { ...build, built }
-      })
-    }
-    const members = meta.workspace_members.map((id) => keyOf.get(id))
-    writeFileSync(join(OUT, 'workspace.json'), `${JSON.stringify({ host, cfg, members, manifests, vendored, graph, features }, null, 2)}\n`)
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
+function recordWorkspace(dir) {
+  for (const [path, text] of Object.entries(WORKSPACE)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true })
+    writeFileSync(join(dir, path), text)
   }
+  run(dir, 'cargo', ['generate-lockfile'])
+  const config = run(dir, 'cargo', ['vendor', '--locked', 'vendor'])
+  mkdirSync(join(dir, '.cargo'))
+  writeFileSync(join(dir, '.cargo', 'config.toml'), config)
+
+  const out = join(OUT, 'workspace')
+  rmSync(out, { recursive: true, force: true })
+  for (const path of Object.keys(WORKSPACE).filter((file) => file.endsWith('Cargo.toml'))) cpSync(join(dir, path), join(out, path))
+  cpSync(join(dir, 'Cargo.lock'), join(out, 'Cargo.lock'))
+  for (const name of readdirSync(join(dir, 'vendor'))) {
+    for (const file of ['Cargo.toml', '.cargo-checksum.json']) cpSync(join(dir, 'vendor', name, file), join(out, 'vendor', name, file))
+  }
+
+  const meta = JSON.parse(run(dir, 'cargo', ['metadata', '--format-version', '1', '--offline', '--all-features']))
+  const keyOf = new Map(meta.packages.map((p) => [p.id, p.source === null ? `${p.name} ${p.version}` : `${p.name} ${p.version} (${p.source})`]))
+  const manifests = {}
+  const vendored = {}
+  for (const p of meta.packages) {
+    const path = relative(dir, p.manifest_path).split('\\').join('/')
+    if (p.source === null) manifests[keyOf.get(p.id)] = path
+    else vendored[keyOf.get(p.id)] = path.split('/')[1]
+  }
+  const graph = {}
+  for (const node of meta.resolve.nodes) {
+    graph[keyOf.get(node.id)] = Object.fromEntries(node.deps.map((dep) => [
+      keyOf.get(dep.pkg),
+      dep.dep_kinds.map((k) => `${k.kind ?? 'normal'} ${k.target ?? '*'}`).sort(),
+    ]))
+  }
+  const cfg = Object.fromEntries(TARGETS.map((target) => [target, cfgOf(dir, '--target', target)]))
+  const host = hostOf(dir)
+  const features = {}
+  for (const resolver of ['1', '2']) {
+    const root = WORKSPACE['Cargo.toml'].replace('[workspace]\n', `[workspace]\nresolver = "${resolver}"\n`)
+    writeFileSync(join(dir, 'Cargo.toml'), root)
+    features[resolver] = BUILDS.map((build) => {
+      const args = [
+        'build', '--offline', '--unit-graph', '-Z', 'unstable-options', '--target', build.target ?? host,
+        ...(build.packages === 'all' ? ['--workspace'] : build.packages.flatMap((name) => ['-p', name])),
+      ]
+      if (build.features !== undefined) args.push('--features', build.features.join(' '))
+      if (build.allFeatures) args.push('--all-features')
+      if (build.noDefaultFeatures) args.push('--no-default-features')
+      if (build.dev) args.push('--all-targets')
+      let units
+      try {
+        units = JSON.parse(execFileSync('cargo', args, { cwd: dir, env, maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] }).toString()).units
+      } catch {
+        return { ...build, built: null }
+      }
+      const built = {}
+      for (const unit of units) {
+        if (unit.target.kind.includes('custom-build')) continue
+        built[`${keyOf.get(unit.pkg_id)} ${unit.platform === null ? 'host' : 'normal'}`] = unit.features
+      }
+      return { ...build, built }
+    })
+  }
+  const members = meta.workspace_members.map((id) => keyOf.get(id))
+  writeFileSync(join(OUT, 'workspace.json'), `${JSON.stringify({ host, cfg, members, manifests, vendored, graph, features }, null, 2)}\n`)
 }
 
 // Requirements and platforms of every form the crates read, and some they
@@ -248,28 +245,28 @@ fn main() {
 }
 `
 
-function recordOracle() {
-  const dir = mkdtempSync(join(tmpdir(), 'record-oracle-'))
-  try {
-    run(dir, 'cargo', ['init', '--name', 'oracle', '--vcs', 'none', '.'])
-    writeFileSync(join(dir, 'Cargo.toml'), readFileSync(join(dir, 'Cargo.toml'), 'utf8') + 'semver = "=1.0.27"\ncargo-platform = "=0.3.0"\nserde_json = "1"\n')
-    writeFileSync(join(dir, 'src', 'main.rs'), ORACLE)
-    run(dir, 'cargo', ['build', '--release', '--quiet'])
-    const host = /host: (\S+)/u.exec(run(dir, 'rustc', ['-vV']))[1]
-    const cfg = run(dir, 'rustc', ['--print', 'cfg']).trim().split('\n')
-    const cases = [...REQUIREMENTS.map((text) => ['req', text, VERSIONS]), ...PLATFORMS.map((text) => ['cfg', text, cfg, host])]
-    const answers = run(dir, join(dir, 'target', 'release', 'oracle'), [], cases.map((c) => JSON.stringify(c)).join('\n') + '\n').trim().split('\n').map((line) => JSON.parse(line))
-    const requirements = Object.fromEntries(REQUIREMENTS.map((text, i) => [text, answers[i]]))
-    const platforms = Object.fromEntries(PLATFORMS.map((text, i) => [text, answers[REQUIREMENTS.length + i]]))
-    writeFileSync(join(OUT, 'oracle.json'), `${JSON.stringify({ versions: VERSIONS, host: { name: host, cfg }, requirements, platforms }, null, 2)}\n`)
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
+function recordOracle(dir) {
+  run(dir, 'cargo', ['init', '--name', 'oracle', '--vcs', 'none', '.'])
+  appendFileSync(join(dir, 'Cargo.toml'), 'semver = "=1.0.27"\ncargo-platform = "=0.3.0"\nserde_json = "1"\n')
+  writeFileSync(join(dir, 'src', 'main.rs'), ORACLE)
+  run(dir, 'cargo', ['build', '--release', '--quiet'])
+  const host = hostOf(dir)
+  const cfg = cfgOf(dir)
+  const cases = [...REQUIREMENTS.map((text) => ['req', text, VERSIONS]), ...PLATFORMS.map((text) => ['cfg', text, cfg, host])]
+  const answers = run(dir, join(dir, 'target', 'release', 'oracle'), [], cases.map((c) => JSON.stringify(c)).join('\n') + '\n').trim().split('\n').map((line) => JSON.parse(line))
+  const requirements = Object.fromEntries(REQUIREMENTS.map((text, i) => [text, answers[i]]))
+  const platforms = Object.fromEntries(PLATFORMS.map((text, i) => [text, answers[REQUIREMENTS.length + i]]))
+  writeFileSync(join(OUT, 'oracle.json'), `${JSON.stringify({ versions: VERSIONS, host: { name: host, cfg }, requirements, platforms }, null, 2)}\n`)
 }
 
 const GROUPS = { workspace: recordWorkspace, oracle: recordOracle }
 mkdirSync(OUT, { recursive: true })
 for (const name of process.argv.length > 2 ? process.argv.slice(2) : Object.keys(GROUPS)) {
   if (!(name in GROUPS)) throw new Error(`no group ${name}: expected ${Object.keys(GROUPS).join(', ')}`)
-  GROUPS[name]()
+  const dir = mkdtempSync(join(tmpdir(), `record-cargo-${name}-`))
+  try {
+    GROUPS[name](dir)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 }

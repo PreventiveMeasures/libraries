@@ -1,5 +1,5 @@
 import { LockfileError, at, quote } from '../error.js'
-import { KINDS, unreached } from '../graph.js'
+import { KINDS, listsOf, unreached } from '../graph.js'
 import { checkName, checkRelative, isName, resolvePath } from '../names.js'
 import { entries, field, mapping, orEmpty, record, string, text, texts } from '../shape.js'
 import { compile, matches } from '../glob.js'
@@ -98,8 +98,7 @@ function readResolutions(value, where, semver) {
 
 // yarn writes no pattern that nothing asks for, a resolution among what asks.
 function checkReached(importers, packages, rules) {
-  const starts = Object.values(importers).flatMap((importer) => KINDS.map((kind) => importer[kind]))
-  const stray = unreached([rules.map((rule) => rule.pattern).filter((pattern) => pattern in packages), ...starts], packages)
+  const stray = unreached([rules.map((rule) => rule.pattern).filter((pattern) => pattern in packages), ...listsOf(importers, KINDS)], packages)
   if (stray !== undefined) throw new LockfileError('nothing asks for it: no manifest, no package and no resolution', at('', stray))
 }
 

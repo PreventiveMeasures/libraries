@@ -118,7 +118,7 @@ function manipulate(groups, position, increment = 0) {
       parts[i] = String(next)
     }
   }
-  return `${parts[1] ?? ''}.${parts[2] ?? ''}.${parts[3] ?? ''}.${parts[4] ?? ''}`
+  return parts.slice(1, 5).join('.')
 }
 
 const VERSION = `v?(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?(?:\\.(\\d+))?(?:${MODIFIER}|\\.([xX*][.-]?dev))(?:\\+${NOT_S}+)?`
@@ -212,28 +212,23 @@ const AND = /(?<!^|as|[=>< ,]) *(?<!-)[, ](?!-) *(?!,|as|$)/u
 function optimize(constraints) {
   let left = constraints[0]
   const merged = []
-  let optimized = false
   const isRange = (c) => c.multi !== undefined && c.conjunctive && c.multi.length === 2
   for (const right of constraints.slice(1)) {
     const [left0, left1, right0, right1] = isRange(left) && isRange(right) ? [...left.multi, ...right.multi].map(constraintString) : []
     if (left0?.startsWith('>=') && left1.startsWith('<') && right0.startsWith('>=') && right1.startsWith('<') && left1.slice(2) === right0.slice(3)) {
-      optimized = true
       left = { multi: [left.multi[0], right.multi[1]], conjunctive: true }
     } else {
       merged.push(left)
       left = right
     }
   }
-  if (!optimized) return undefined
   merged.push(left)
   return merged
 }
 
 function create(constraints) {
-  if (constraints.length === 1) return constraints[0]
-  const optimized = optimize(constraints)
-  if (optimized?.length === 1) return optimized[0]
-  return { multi: optimized ?? constraints, conjunctive: false }
+  const merged = optimize(constraints)
+  return merged.length === 1 ? merged[0] : { multi: merged, conjunctive: false }
 }
 
 // VersionParser::parseConstraints; undefined where it throws.

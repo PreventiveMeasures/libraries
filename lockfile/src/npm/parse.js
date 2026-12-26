@@ -53,7 +53,7 @@ function readHeader(doc, root) {
 function edgesOf(node) {
   const edges = Object.create(null)
   for (const edge of node.edges.values()) {
-    edges[edge.name] = { type: edge.type, spec: edge.spec, accept: edge.accept, target: edge.to === undefined ? undefined : targetOf(edge.to) }
+    edges[edge.name] = { type: edge.type, spec: edge.spec, accept: edge.accept, target: targetOf(edge.to) }
   }
   return edges
 }

@@ -18,7 +18,7 @@
 // keeps its format, and writes `version = 1`.
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -53,15 +53,15 @@ function soldeer(version) {
 
 const only = process.argv.slice(2)
 
+mkdirSync(OUT, { recursive: true })
 for (const run of RUNS.filter(({ name }) => only.length === 0 || only.includes(name))) {
   const dir = mkdtempSync(join(tmpdir(), `${run.name}-`))
   try {
     writeFileSync(join(dir, 'soldeer.toml'), run.config)
     execFileSync(soldeer(run.soldeer), ['install'], { cwd: dir, stdio: 'inherit' })
     if (run.after !== undefined) execFileSync(soldeer(run.after.soldeer), ['install', ...run.after.add], { cwd: dir, stdio: 'inherit' })
-    mkdirSync(OUT, { recursive: true })
-    writeFileSync(join(OUT, `${run.name}.lock`), readFileSync(join(dir, 'soldeer.lock'), 'utf8'))
-    writeFileSync(join(OUT, `${run.name}.toml`), readFileSync(join(dir, 'soldeer.toml'), 'utf8'))
+    copyFileSync(join(dir, 'soldeer.lock'), join(OUT, `${run.name}.lock`))
+    copyFileSync(join(dir, 'soldeer.toml'), join(OUT, `${run.name}.toml`))
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

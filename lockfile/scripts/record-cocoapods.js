@@ -35,7 +35,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { brotliCompressSync, brotliDecompressSync } from 'node:zlib'
+import { brotliCompressSync } from 'node:zlib'
+import { readArchive } from './fixtures.js'
 
 const ARCHIVE = fileURLToPath(new URL('../tests/cocoapods/fixtures.json.br', import.meta.url))
 const GEMS = process.env.COCOAPODS_GEMS ?? join(tmpdir(), 'cocoapods-gems')
@@ -208,7 +209,7 @@ async function record({ name, cocoapods: version, project }) {
 
 const only = process.argv.slice(2)
 for (const name of only) if (!RUNS.some((item) => item.name === name)) throw new Error(`no run ${name}`)
-const recorded = existsSync(ARCHIVE) ? JSON.parse(brotliDecompressSync(readFileSync(ARCHIVE))) : {}
+const recorded = readArchive(ARCHIVE)
 for (const item of RUNS) if (only.length === 0 || only.includes(item.name)) recorded[item.name] = await record(item)
 const runs = Object.fromEntries(RUNS.filter((item) => item.name in recorded).map((item) => [item.name, recorded[item.name]]))
 writeFileSync(ARCHIVE, brotliCompressSync(`${JSON.stringify(runs, null, 2)}\n`))

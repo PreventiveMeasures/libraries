@@ -168,8 +168,6 @@ function checkPeers(groups, snapshot, pkg, infos, known, merges, where, current)
     else keys.add(`${info.name}@${info.version}`)
   }
   const transitive = snapshot.transitivePeerDependencies
-  const leftOut = (group, name) => current && !Object.hasOwn(edges, name) && !known().has(group)
-    && ((Object.hasOwn(pkg.peerDependencies, name) && pkg.peerDependenciesMeta[name]?.optional === true) || transitive.includes(name))
   for (const group of groups) {
     const name = nameOf(group)
     if (name === '') throw new LockfileError(`${quote(group)} is not a peer, as pnpm writes one in a key`, where)
@@ -177,9 +175,10 @@ function checkPeers(groups, snapshot, pkg, infos, known, merges, where, current)
     if (keys.has(group) || (plain && bare.has(name))) continue
     const linked = plain && transitive.includes(name) && !isVersion(group.slice(name.length + 1))
     if (transitive.length > 0 && (known().has(group) || linked)) continue
-    if (plain && leftOut(group, name)) continue
-    if (plain) throw unexplained(group, where)
-    merges.push({ group, edges, transitive, where, leftOut: leftOut(group, name) })
+    const leftOut = current && !Object.hasOwn(edges, name) && !known().has(group)
+      && ((Object.hasOwn(pkg.peerDependencies, name) && pkg.peerDependenciesMeta[name]?.optional === true) || transitive.includes(name))
+    if (!plain) merges.push({ group, edges, transitive, where, leftOut })
+    else if (!leftOut) throw unexplained(group, where)
   }
 }
 

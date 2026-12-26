@@ -38,12 +38,10 @@ function readMarkers(value, groups, where) {
   const markers = Object.create(null)
   for (const group of groups) markers[group] = every
   if (value === undefined || every !== undefined) return markers
-  const seen = new Set()
   for (const [group, marker, here] of entries(value, where)) {
     const normal = normalGroup(group, here)
     if (!Object.hasOwn(markers, normal)) throw new LockfileError(`${quote(group)} is not one of the package's groups`, here)
-    if (seen.has(normal)) throw new LockfileError(`${quote(group)} is a group given a marker already`, here)
-    seen.add(normal)
+    if (markers[normal] !== undefined) throw new LockfileError(`${quote(group)} is a group given a marker already`, here)
     markers[normal] = checkMarker(marker, here)
   }
   return markers
