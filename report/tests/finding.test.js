@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { REVALIDATE_KINDS, SEVERITIES, SEVERITY_ORDER, correctedVariants, displayedSeverity, effectiveSeverity, hasSeverityCorrection, prettyModel, revalidateKindOf, runMetaLine, splitDescription, stripExportMarker } from '../index.js'
+import { REVALIDATE_KINDS, SEVERITIES, SEVERITY_ORDER, correctedVariants, displayedSeverity, effectiveSeverity, hasSeverityCorrection, locationLabel, prettyModel, revalidateKindOf, runMetaLine, splitDescription, stripExportMarker } from '../index.js'
 
 describe('revalidateKindOf', () => {
   it('reads the stamp as the data has it', () => {
@@ -73,6 +73,15 @@ describe('severity readers', () => {
   it('report a divergence across reports only when there is one', () => {
     assert.equal(correctedVariants({ _correctedByReport: { a: { severity: 'high' }, b: { severity: 'high' } } }), null)
     assert.ok(correctedVariants({ _correctedByReport: { a: { severity: 'high' }, b: { severity: 'low' } } }))
+  })
+})
+
+describe('locationLabel', () => {
+  it('names a line only of a file', () => {
+    assert.equal(locationLabel({ file: 'a.js', line: 5 }), 'a.js:5')
+    assert.equal(locationLabel({ file: 'a.js', line: '?' }), 'a.js')
+    assert.equal(locationLabel({ line: 5, text: 'here' }), '')
+    assert.equal(locationLabel(null), '')
   })
 })
 

@@ -178,7 +178,7 @@ export function descriptionSections(body) {
 
 // A `10-20` range prints whole; '?', an import's unknown line, not at all.
 export function locationLabel(x) {
-  return Number.isFinite(parseInt(x?.line, 10)) ? `${x.file}:${x.line}` : (x?.file ?? '')
+  return x?.file && Number.isFinite(parseInt(x.line, 10)) ? `${x.file}:${x.line}` : (x?.file ?? '')
 }
 
 // `text` as parse-md.js writes it, or `observation` as a JSON report may call it.

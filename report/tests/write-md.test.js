@@ -247,6 +247,12 @@ describe('writeMarkdown — summary and index', () => {
   it('keeps a title with a pipe or a line break on one table row', () => {
     const md = writeMarkdown(doc([[finding({ title: 'a | b\nc' })]]))
     assert.ok(md.includes('[a \\| b c](#1-a--b-c)'), md)
+    assert.ok(md.includes('\n### 1. a | b c\n'), 'nor does it break its heading')
+  })
+
+  it('escapes a title\'s brackets where they aren\'t code', () => {
+    const md = writeMarkdown(doc([[finding({ title: 'Read past `buf[i]` in [C1] ``a[`]``' })]]))
+    assert.ok(md.includes('| [Read past `buf[i]` in \\[C1\\] ``a[`]``](#'), md)
   })
 
   it('shows the confidence column only when something has a confidence', () => {
@@ -446,6 +452,7 @@ describe('writeMarkdown — a finding\'s narrative', () => {
     assert.ok(withBody.includes(`\n\n${long}\n\nThe body.\n`), 'and opens on the whole name when there is a body under it')
     const titled = writeMarkdown(doc([[finding({ title: long, description: 'The body.' })]]))
     assert.ok(titled.includes(`\n\n${long}\n\nThe body.\n`), 'a title field too')
+    assert.ok(writeMarkdown(doc([[finding({ title: `${'A'.repeat(118)}\u{1F600} and more` })]])).isWellFormed(), 'not cut through an emoji')
   })
 
   it('keeps a description that opens on a fence whole', () => {
@@ -674,6 +681,10 @@ describe('md-text helpers', () => {
     assert.equal(anchorSlug('Twice', taken), 'twice')
     assert.equal(anchorSlug('Twice', taken), 'twice-1')
     assert.equal(anchorSlug('Twice', taken), 'twice-2')
+    // From the heading's rendered text: emphasis and tags aren't in it.
+    assert.equal(anchorSlug('Pollution via __proto__ in merge()', taken), 'pollution-via-proto-in-merge')
+    assert.equal(anchorSlug('Pollution via `__proto__`, not foo__bar__', taken), 'pollution-via-__proto__-not-foo__bar__')
+    assert.equal(anchorSlug('Unchecked Array<string> or `Array<string>` or Map<K, V>', taken), 'unchecked-array-or-arraystring-or-mapk-v')
   })
 
   it('closes a dangling fence with its own marker, and leaves closed ones alone', () => {
@@ -712,7 +723,9 @@ describe('md-text helpers', () => {
     assert.equal(prose('## a\n  ### b\n#c\n\\## d\ntext # e'), '\\## a\n  \\### b\n\\#c\n\\\\## d\ntext # e')
     assert.equal(prose('```\n## a\n```'), '```\n## a\n```')
     assert.equal(prose('````md\n```sh\n## a\n```\n````'), '````md\n```sh\n## a\n```\n````')
-    for (const text of ['## a\n\n\\## b\n\n\\\\# c', '```\n## a\n```\n#### b', 'plain']) {
+    // The second heading is code in the text and none on the page.
+    assert.equal(prose('- a\n# b\n  ```\n# c\n  ```'), '- a\n\\# b\n  ```\n\\# c\n  ```\n```')
+    for (const text of ['## a\n\n\\## b\n\n\\\\# c', '```\n## a\n```\n#### b', 'plain', '- a\n# b\n  ```\n  # c\n  ```\n# d']) {
       assert.equal(unescapeHeadings(prose(text)), text)
     }
   })

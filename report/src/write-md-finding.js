@@ -1,6 +1,6 @@
-import { correctedVariants, descriptionSections, displayedSeverity, effectiveSeverity, evidenceNote, findingDisplayName, findingTitle, firstLine, hasSeverityCorrection, locationLabel, revalidateKindOf, runMetaLine, splitDescription, stripExportMarker } from './finding.js'
+import { correctedVariants, descriptionSections, displayedSeverity, effectiveSeverity, evidenceNote, findingDisplayName, findingTitle, firstLine, hasSeverityCorrection, labelledParagraph, locationLabel, revalidateKindOf, runMetaLine, splitDescription, stripExportMarker } from './finding.js'
 import { COLOR_LABELS, SOURCE_LABELS, TRIAGE_LABELS, severityLabel } from './labels.js'
-import { autolink, code, heading, indentUnder, isHttpUrl, joinBlocks, link, plural, prose } from './md-text.js'
+import { autolink, code, heading, indentUnder, isHttpUrl, joinBlocks, link, oneLine, plural, prose } from './md-text.js'
 import { isRepoSlug } from './meta.js'
 import { normalizeNewlines } from './md-structure.js'
 
@@ -8,9 +8,14 @@ import { normalizeNewlines } from './md-structure.js'
 // it is cut, and the body carries the whole name (descriptionBlocks).
 const HEADING_MAX = 120
 
+// Not through an emoji: half of its surrogate pair is no text.
+export function cutHeading(title) {
+  if (title.length <= HEADING_MAX) return title
+  return `${title.slice(0, HEADING_MAX - 1).replace(/[\uD800-\uDBFF]$/u, '').trimEnd()}\u2026`
+}
+
 export function findingHeading(f) {
-  const title = findingTitle(f) || locationLabel(f) || 'Untitled finding'
-  return title.length > HEADING_MAX ? `${title.slice(0, HEADING_MAX - 1).trimEnd()}\u2026` : title
+  return cutHeading(oneLine(findingTitle(f)) || locationLabel(f) || 'Untitled finding')
 }
 
 export function repoRef(repo) {
@@ -49,7 +54,7 @@ export const CODE_FIELDS = [['Detailed report', 'reportPath'], ['Commit audited'
 // the break would end the list.
 function plainValue(v) {
   if (typeof v === 'number') return Number.isFinite(v) ? String(v) : ''
-  return typeof v === 'string' ? v.replaceAll(/\s*\n\s*/gu, ' ').trim() : ''
+  return typeof v === 'string' ? oneLine(v) : ''
 }
 
 function proseValue(v) {
@@ -150,6 +155,23 @@ function evidenceList(f, ctx) {
   }).join('\n\n')
 }
 
+// Sections parse-deepview-md.js reads as something else than the description's.
+export const OWN_SECTIONS = new Set(['evidence', 'severity correction', 'comment'])
+export const CASE_RE = /^Case \d+ of \d+(?:\s|$)/u
+
+// The description's sections, with a paragraph under one of those labels left in its prose.
+function writtenSections(body) {
+  const sections = []
+  for (const { label, body: text } of descriptionSections(body)) {
+    const own = label !== null && (OWN_SECTIONS.has(label.toLowerCase()) || CASE_RE.test(label))
+    const s = own ? { label: null, body: labelledParagraph(label, text) } : { label, body: text }
+    const last = sections.at(-1)
+    if (s.label === null && last?.label === null) last.body += `\n\n${s.body}`
+    else sections.push(s)
+  }
+  return sections
+}
+
 // Each `**Label:**` paragraph gets a section, as a field does, so a report that wrote them into its prose reads
 // like one that wrote fields.
 function descriptionBlocks(f, ctx, depth) {
@@ -158,11 +180,11 @@ function descriptionBlocks(f, ctx, depth) {
   const body = normalizeNewlines(split.body)
   // A one-line description is the heading, not repeated, unless the heading cut it (HEADING_MAX): then the body
   // opens on the whole name, where the file's reader finds it.
-  const title = findingTitle(f)
+  const title = oneLine(findingTitle(f))
   const cut = title.length > HEADING_MAX
-  const stutter = !cut && !split.title && body.trim() === title
+  const stutter = !cut && !split.title && oneLine(body) === title
   const carried = cut && firstLine(body) !== title ? `${title}\n\n${body}` : body
-  const sections = descriptionSections(stutter ? '' : carried)
+  const sections = writtenSections(stutter ? '' : carried)
   const firstLabel = sections.findIndex((s) => s.label !== null)
   const blocks = sections.map((s) => (s.label === null ? prose(s.body) : section(depth, s.label, s.body)))
   const evidence = evidenceList(f, ctx)
@@ -194,11 +216,11 @@ export function groupSection(group, ctx, { headingText, depth }) {
   const reports = [...new Set(group.map((f) => ctx.hooks.report(f)).filter(Boolean))]
   const from = reports.length > 1 ? ` \u2014 reported in ${reports.map((r) => code(r)).join(', ')}` : ''
   blocks.push(`${plural(group.length, 'case')} of this finding${from}.`)
-  const groupTitle = findingTitle(group[0])
+  const groupTitle = oneLine(findingTitle(group[0]))
   group.forEach((f, i) => {
     const loc = locationLabel(f)
     blocks.push(heading(depth + 1, `Case ${i + 1} of ${group.length}${loc ? ` \u2014 ${code(loc)}` : ''}`))
-    const own = findingTitle(f)
+    const own = oneLine(findingTitle(f))
     if (own && own !== groupTitle) blocks.push(prose(own))
     blocks.push(...caseBlocks(f, ctx, depth + 2))
   })

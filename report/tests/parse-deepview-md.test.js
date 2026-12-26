@@ -150,6 +150,10 @@ describe('parseDeepviewMarkdown — the header, at the report level', () => {
     assert.equal(model.model, 'opus 5')
     assert.equal(model.effort, 'max')
     assert.equal(model.type, undefined)
+    // Each effort @preventive/ai knows, `manual` too, which is no rung of
+    // the ladder.
+    const manual = run({ type: 'security', model: 'anthropic/claude-opus-4.5', effort: 'manual' })
+    assert.deepEqual([manual.type, manual.model, manual.effort], ['security', 'opus 4.5', 'manual'])
   })
 
   it('reads the repository, a slug or a URL', () => {
@@ -315,6 +319,13 @@ describe('parseDeepviewMarkdown — the narrative', () => {
     assert.equal(description(`${long}\n\nWith a body.\n\n**Root Cause:** Boom.`), `${long}\n\nWith a body.\n\n**Root Cause:** Boom.`)
   })
 
+  it('takes no name for a cut one that isn\'t', () => {
+    assert.equal(description('Loading spinner hides the token.\n\nMore.', { title: 'Loading\u2026' }), 'Loading\u2026\n\nLoading spinner hides the token.\n\nMore.')
+    const emoji = `${'A'.repeat(118)}\u{1F600} and more text to the end`
+    assert.equal(description(emoji), emoji, 'cut before the emoji the limit falls in')
+    assert.equal(description('The body.', { title: 'First half\nsecond half' }), 'First half second half\n\nThe body.', 'a heading is one line')
+  })
+
   it('keeps a description that opens on a fence, and a fence holding heading lines, whole', () => {
     const fenced = '```md\n#### not a section\n\n## nor a tier\n```\n\nProse under it.'
     assert.equal(description(fenced), fenced)
@@ -336,6 +347,12 @@ describe('parseDeepviewMarkdown — the narrative', () => {
       assert.equal(back.findings[0].description, text)
       assert.equal(back.findings[1].description, 'After.')
     }
+    // Escaped, `## Fix` no longer ends the item, so the snippet is the
+    // item's and `## build` ends it. The page then leaves a fence open,
+    // and the writer closes it.
+    const torn = 'T\n\n- item\n## Fix\n  ```sh\n## build\nmake\n  ```\n\nThe rest.'
+    const f0 = one({ findings: [finding({ description: torn, impact: 'RCE' })] })
+    assert.deepEqual([f0.description, f0.impact], [`${torn}\n\`\`\``, 'RCE'])
     const f = one({ findings: [finding({ impact: '## not a section\n\nreally', evidence: [{ file: 'a.js', line: '1', text: '### nor here' }] })] })
     assert.equal(f.impact, '## not a section\n\nreally')
     assert.equal(f.evidence[0].text, '### nor here')
@@ -365,6 +382,22 @@ describe('parseDeepviewMarkdown — the narrative', () => {
     assert.equal(both.impact, 'From the field.')
     // A label with nothing under it, and prose after a labelled paragraph.
     assert.equal(description('Lead.\n\n**PoC:**\n\n**Note:** Trailing.\n\nMore.'), 'Lead.\n\n**PoC:**\n\n**Note:** Trailing.\n\nMore.')
+    // A snippet stays on the line under its label, so it is still one.
+    const snippet = 'Lead.\n\n**PoC:**\n```js\nload()\n\n// **Note:** run\n```\n\n**Note:** Trailing.'
+    assert.equal(description(snippet), snippet)
+  })
+
+  it('keeps a paragraph labelled as one of the document\'s own sections in the description', () => {
+    for (const label of ['Evidence', 'Comment', 'Severity correction', 'Case 1 of 2']) {
+      const text = `Lead.\n\n**${label}:** Theirs.\n\nMore.\n\n**Root Cause:** B.\n\n**${label}:** Again.`
+      const data = { findings: [finding({ description: text, evidence: [{ file: 'src/b.js', line: '3' }] })] }
+      const md = exportOf(data)
+      const f = parseDeepviewMarkdown(md).findings[0]
+      assert.deepEqual([f.id, f.file, f.description], ['f1', 'src/a.js', text], label)
+      assert.deepEqual(f.evidence, [{ file: 'src/b.js', line: '3' }], label)
+      assert.equal(f.correctedSeverityReason, undefined)
+      assert.equal(exportOf({ findings: [f] }), md, label)
+    }
   })
 
   it('reads the evidence rows, notes and all', () => {

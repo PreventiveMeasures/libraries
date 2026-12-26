@@ -205,7 +205,7 @@ function balancedLabelEnds(text, spans) {
 
 // Each backtick run that opens a code span, with the last backtick of the next run of its length, which closes it.
 // Read backwards, keeping the nearest run of each length, so unmatched runs of growing lengths cost one pass.
-function codeSpanEnds(text) {
+export function codeSpanEnds(text) {
   const runs = []
   for (let i = text.indexOf('`'); i !== -1; i = text.indexOf('`', i)) {
     let n = 1

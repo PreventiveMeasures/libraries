@@ -1,10 +1,10 @@
 // Each reader is the inverse of a write-md-finding.js writer (readLocation of locationText, and so on).
 
-import { REVALIDATE_KINDS, firstLine } from './finding.js'
+import { REVALIDATE_KINDS, firstLine, labelledParagraph } from './finding.js'
 import { SEVERITY_LABELS, SOURCE_LABELS } from './labels.js'
 import { FILE_LINE_RE, fenceRanges, findMdLink, inFence, isCommitHash } from './md-structure.js'
 import { isHttpUrl, unescapeHeadings } from './md-text.js'
-import { CODE_FIELDS, PLAIN_FIELDS, NARRATIVE as WRITTEN_NARRATIVE } from './write-md-finding.js'
+import { CODE_FIELDS, PLAIN_FIELDS, NARRATIVE as WRITTEN_NARRATIVE, cutHeading } from './write-md-finding.js'
 
 const SEVERITY_KEYS = new Map(Object.entries(SEVERITY_LABELS).map(([k, v]) => [v.toLowerCase(), k]))
 const SOURCE_KEYS = new Map(Object.entries(SOURCE_LABELS).map(([k, v]) => [v.toLowerCase(), k]))
@@ -86,7 +86,7 @@ function readSeverity(value) {
 }
 
 // The closed vocabularies of a run's line (finding.js runMetaLine), which let it be read back word by word.
-const EFFORTS = new Set(['max', 'xhigh', 'high', 'medium', 'low', 'minimal'])
+const EFFORTS = new Set(['max', 'xhigh', 'high', 'medium', 'low', 'minimal', 'manual'])
 const IMPORT_MODES = new Set(['list', 'isolate'])
 
 // A model's pretty name carries a version (`opus 5`, `gpt 5.5`) or a family, where a mode (`security`) carries
@@ -238,9 +238,8 @@ export function narrativeSplit(sections) {
 export function buildDescription(title, lead, paragraphs) {
   const parts = []
   const first = firstLine(lead)
-  const cut = title.endsWith('\u2026') ? title.slice(0, -1).trimEnd() : ''
-  if (!title || first === title || (cut && first.startsWith(cut))) parts.push(lead)
+  if (!title || first === title || cutHeading(first) === title) parts.push(lead)
   else parts.push(title, lead)
-  for (const { label, body } of paragraphs) parts.push(body ? `**${label}:** ${body}` : `**${label}:**`)
+  for (const { label, body } of paragraphs) parts.push(body ? labelledParagraph(label, body) : `**${label}:**`)
   return parts.filter(Boolean).join('\n\n')
 }

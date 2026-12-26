@@ -1,4 +1,4 @@
-import { fenceRanges, inFence, normalizeNewlines, readFences } from './md-structure.js'
+import { codeSpanEnds, fenceRanges, inFence, normalizeNewlines, readFences } from './md-structure.js'
 
 // What is linked comes from reports and the user's notes, where other schemes are useless (file:) or dangerous
 // (javascript:, data:).
@@ -8,9 +8,14 @@ export function isHttpUrl(s) {
   return protocol === 'http:' || protocol === 'https:'
 }
 
+// A line break is any a reader of lines ends one on.
+export function oneLine(text) {
+  return String(text ?? '').split(/[\n\r\u2028\u2029]/u).map((line) => line.trim()).filter(Boolean).join(' ')
+}
+
 // A `|` is escaped in a code span too, where GitHub still reads it as a column break.
 export function cell(text) {
-  return String(text ?? '').replaceAll(/\s*\n\s*/gu, ' ').replaceAll('|', '\\|').trim()
+  return oneLine(text).replaceAll('|', '\\|')
 }
 
 // Padded where the content starts or ends on a backtick, which would otherwise merge with the fence.
@@ -23,10 +28,23 @@ export function code(text) {
   return `${fence}${pad}${s}${pad}${fence}`
 }
 
-// Square brackets in a link's text would open a nested link. Code spans need no escaping, as they bind tighter
-// than the brackets, so this is for plain-text labels.
+function outsideCode(text, fn) {
+  const spans = codeSpanEnds(text)
+  let out = ''
+  let from = 0
+  for (const [start, end] of [...spans].toReversed()) {
+    // A run in a span already passed is that span's code.
+    if (start < from) continue
+    out += fn(text.slice(from, start)) + text.slice(start, end + 1)
+    from = end + 1
+  }
+  return out + fn(text.slice(from))
+}
+
+// Square brackets in a link's text would open a nested link. In code spans, which bind tighter than the brackets, they
+// need no escape and would show it.
 export function escapeBrackets(text) {
-  return String(text ?? '').replaceAll(/[[\]]/gu, '\\$&')
+  return outsideCode(String(text ?? ''), (s) => s.replaceAll(/[[\]]/gu, '\\$&'))
 }
 
 export function link(label, url) {
@@ -39,10 +57,15 @@ export function autolink(s) {
   return isHttpUrl(s) ? `<${s}>` : String(s ?? '')
 }
 
-// GitHub's heading anchor, which GitLab and most editors read too. `taken` holds the anchors the document has
-// handed out.
+const TAG_RE = /<\/?[A-Za-z][\dA-Za-z-]*(?:\s+[\w:.-]+(?:=[^\s<>]*)?)*\s*\/?>/gu
+// `_` in a word is a character, not emphasis.
+const UNDERSCORED_RE = /(?<![\p{L}\p{N}_\\])(__?)(?=[^\s_])(.*?[^\s_\\])\1(?![\p{L}\p{N}_])/gu
+
+// GitHub's heading anchor, which GitLab and most editors read too. It is made of the heading as rendered, so without
+// the underscores of `__proto__` or the tag in `Array<string>`, unless they are code; other markup has no character
+// an anchor keeps. `taken` holds the anchors the document has handed out.
 export function anchorSlug(text, taken) {
-  const base = String(text ?? '').toLowerCase()
+  const base = outsideCode(String(text ?? ''), (s) => s.replaceAll(TAG_RE, '').replaceAll(UNDERSCORED_RE, '$2')).toLowerCase()
     .replaceAll(/[^\p{L}\p{N}\p{M}\s_-]/gu, '')
     .replaceAll(/\s/gu, '-')
   let slug = base
@@ -81,28 +104,25 @@ export function joinBlocks(blocks) {
 // parse-deepview-md.js ends the finding there, and unescapeHeadings takes exactly that one off.
 const HEADING_LINE_RE = /^( {0,3})(\\*#)/u
 
-// A fence or HTML block left open is closed, or it would swallow every finding after it. Escaping goes first, as
-// the closer reads the page: an escaped heading is text, which a lone tag after it continues.
+// A fence or HTML block left open is closed, or it would swallow every finding after it. Both are of the page as
+// escaped, as unescapeHeadings reads it: an escaped heading is text, which a lone tag, or an item's own paragraph,
+// continues.
 export function prose(text) {
   const s = normalizeNewlines(text).trim()
   if (!s) return ''
-  const escaped = mapProseLines(s, (line) => line.replace(HEADING_LINE_RE, '$1\\$2'))
-  const { closer } = readFences(escaped)
+  const { text: escaped, closer } = readFences(s, (line) => line.replace(HEADING_LINE_RE, '$1\\$2'))
   return closer === null ? escaped : `${escaped}\n${closer}`
 }
 
-function mapProseLines(s, fn) {
-  const ranges = fenceRanges(s)
+export function unescapeHeadings(s) {
+  const text = String(s ?? '')
+  const ranges = fenceRanges(text)
   let pos = 0
-  return s.split('\n').map((line) => {
+  return text.split('\n').map((line) => {
     const start = pos
     pos += line.length + 1
-    return inFence(ranges, start) ? line : fn(line)
+    return inFence(ranges, start) ? line : line.replace(/^( {0,3})\\(\\*#)/u, '$1$2')
   }).join('\n')
-}
-
-export function unescapeHeadings(s) {
-  return mapProseLines(String(s ?? ''), (line) => line.replace(/^( {0,3})\\(\\*#)/u, '$1$2'))
 }
 
 export function indentUnder(marker, text) {
