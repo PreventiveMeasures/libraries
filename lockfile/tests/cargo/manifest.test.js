@@ -158,6 +158,19 @@ describe('parseCargoManifest', () => {
     assert.equal(parseCargoManifest('[package]\nname = "a"\npublish = false\n').package.version, '0.0.0')
   })
 
+  // By char::is_whitespace: U+0085 is white space, and U+FEFF is not.
+  it('trims the version of [package], as cargo does', () => {
+    const version = (text) => parseCargoManifest(`[package]\nname = "a"\nversion = ${text}\n`).package.version
+    assert.deepEqual(['" 1.2.3-a.1+b "', '"""\n1.2.3\n"""', '"\\u0085\\u00A01.2.3"'].map(version), ['1.2.3-a.1+b', '1.2.3', '1.2.3'])
+    assert.throws(() => version('"\\uFEFF1.2.3"'), LockfileError)
+  })
+
+  // Whether a README is beside the root, which cargo then takes, only a
+  // filesystem says.
+  it('inherits a readme the root gives no path of', () => {
+    assert.equal(parseCargoManifest(edit(MEMBER, 'license.workspace = true', 'readme.workspace = true'), root).package.name, 'lib')
+  })
+
   // lib at crates/lib, and again for unix: by other words, or by a path that
   // climbs out of the directory, which may lead back into it; by `\`, as on
   // Windows, or from a drive or a server's share there.
@@ -276,7 +289,7 @@ describe('parseCargoManifest', () => {
     ['a platform that is neither', edit(ROOT, "[target.'cfg(unix)'.dependencies]", "[target.'cfg(unix'.dependencies]"), 'target["cfg(unix"]: "cfg(unix" is neither a target\'s name nor a cfg(…) cargo reads'],
     ['a cfg expression cargo refuses', edit(ROOT, "[target.'cfg(unix)'.dependencies]", "[target.'cfg(not(a, b))'.dependencies]"), 'target["cfg(not(a, b))"]: "cfg(not(a, b))" is neither a target\'s name nor a cfg(…) cargo reads'],
     ['inheriting with no root given', MEMBER, 'package.edition: inherits from a workspace, and no workspace root is given'],
-    ['inheriting what the root does not have', edit(MEMBER, 'license.workspace = true', 'readme.workspace = true'), 'package.readme: workspace.package.readme is not given'],
+    ['inheriting what the root does not have', edit(MEMBER, 'license.workspace = true', 'homepage.workspace = true'), 'package.homepage: workspace.package.homepage is not given'],
     ['inheriting a dependency the root does not have', edit(MEMBER, 'log = {', 'rand = {'), 'dependencies.rand: "rand" is not in [workspace.dependencies]'],
     ['an inherited dependency with a version', edit(MEMBER, 'features = ["std"] }', 'version = "1" }'), 'dependencies.log: unsupported key "version"'],
     ['`workspace = false`', edit(MEMBER, 'log = { workspace = true, features = ["std"] }', 'log = { workspace = false }'), 'dependencies.log.workspace: expected true, found the boolean false'],
@@ -291,6 +304,9 @@ describe('parseCargoManifest', () => {
     ['a feature name cargo refuses', edit(ROOT, 'json = ["dep:serde_json"]', 'json = ["dep:serde_json"]\n"a b" = []'), 'features["a b"]: "a b" is not a feature name'],
     ['an optional dependency in no feature', edit(ROOT, 'json = ["dep:serde_json"]', 'serde_json = []'), 'features: optional dependency "serde_json" is in no feature: add "dep:serde_json" to one'],
     ['a proc-macro crate type beside another', edit(ROOT, 'proc-macro = true', 'crate-type = ["proc-macro", "rlib"]'), 'lib["crate-type"]: a proc-macro crate type is taken alone'],
+    ['a readme inherited from a root that has none', '[package]\nname = "a"\nreadme.workspace = true\n\n[workspace.package]\nreadme = false\n', 'package.readme: workspace.package.readme is false, which cargo refuses to inherit'],
+    ['a [workspace.package] version with a space before it', edit(ROOT, 'version = "0.2.0"', 'version = " 0.2.0"'), 'workspace.package.version: " 0.2.0" is not a version'],
+    ['a version of two words', '[package]\nname = "a"\nversion = " 1.2.3 4"\n', 'package.version: " 1.2.3 4" is not a version'],
     ['publish = true without a version', '[package]\nname = "a"\npublish = true\n', 'package.publish: `publish` needs a `version`'],
     ['a virtual manifest with dependencies', '[workspace]\n\n[dependencies]\na = "1"\n', 'dependencies: a virtual manifest has no package for it'],
     ['a manifest with neither package nor workspace', '[dependencies]\na = "1"\n', 'neither [package] nor [workspace]'],

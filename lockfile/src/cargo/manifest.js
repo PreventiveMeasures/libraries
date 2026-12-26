@@ -6,7 +6,7 @@ import { TomlError } from '../toml/error.js'
 import { parseToml } from '../toml/parse.js'
 import { isTable } from '../toml/value.js'
 import { NIGHTLY, checkInherits, dashed, featureMap, gatherDependencies, readSpec } from './dependency.js'
-import { array, boolean, checkCrateName, checkCrateVersion, checker, entries, isStrings, kind, refuse, string, strings, table, tableOf } from './shape.js'
+import { array, boolean, checkCrateName, checkCrateVersion, checker, entries, isStrings, kind, readVersion, refuse, string, strings, table, tableOf } from './shape.js'
 
 const PACKAGE_ONLY = [
   'badges', 'features', 'lib', 'bin', 'example', 'test', 'bench', 'dependencies', 'dev-dependencies',
@@ -84,7 +84,7 @@ const INHERITABLE = {
   publish: readPublish, readme: pathOrFlag, repository: string, 'rust-version': readRustVersion, version: checkCrateVersion,
 }
 const PACKAGE = {
-  ...INHERITABLE, name: checkCrateName, build: readBuild, links: string, workspace: string, autolib: boolean, autobins: boolean,
+  ...INHERITABLE, version: readVersion, name: checkCrateName, build: readBuild, links: string, workspace: string, autolib: boolean, autobins: boolean,
   autoexamples: boolean, autotests: boolean, autobenches: boolean, 'default-run': string, resolver: readResolver, metadata: (value) => value,
 }
 
@@ -162,8 +162,11 @@ export function parseCargoConfig(texts) {
 function inheritField(value, where, key, workspace) {
   if (!isTable(value)) return value
   checkInherits(value, where, ['workspace'], workspace)
-  if (workspace.package[key] === undefined) throw new LockfileError(`workspace.package.${key} is not given`, where)
-  return workspace.package[key]
+  const given = workspace.package[key]
+  // Where none is given, cargo looks for a README beside the root, which only a filesystem has.
+  if (given === undefined && key !== 'readme') throw new LockfileError(`workspace.package.${key} is not given`, where)
+  if (given === false && key === 'readme') throw new LockfileError('workspace.package.readme is false, which cargo refuses to inherit', where)
+  return given
 }
 
 function readPackage(doc, workspace) {

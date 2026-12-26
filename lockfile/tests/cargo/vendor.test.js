@@ -67,6 +67,11 @@ describe('readCargoVendor', () => {
     assert.equal(readCargoVendor(zero, { z: { manifest: '[package]\nname = "z"\n', checksum: checksum(SUM) } })[`z 0.0.0 (${CRATES})`].directory, 'z')
   })
 
+  it('trims the version, as cargo does', () => {
+    const vendor = { ...VENDOR, log: { ...VENDOR.log, manifest: manifest('log', ' 0.4.0 ') } }
+    assert.equal(readCargoVendor(lock, vendor)[`log 0.4.0 (${GIT})`].directory, 'log')
+  })
+
   it('throws a TypeError for an entry that is not two texts', () => {
     assert.throws(() => readCargoVendor(lock, { ...VENDOR, rand: { manifest: VENDOR.rand.manifest } }), TypeError)
   })

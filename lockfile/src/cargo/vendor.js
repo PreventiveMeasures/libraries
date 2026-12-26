@@ -4,7 +4,7 @@ import { isHexSha256, isSegment, isWithin } from '../names.js'
 import { field, isMapping } from '../shape.js'
 import { parseToml } from '../toml/parse.js'
 import { isTable } from '../toml/value.js'
-import { checkCrateName, checkCrateVersion, table } from './shape.js'
+import { checkCrateName, readVersion, table } from './shape.js'
 
 function identify(text, where) {
   const doc = table(parseToml(text), where)
@@ -12,7 +12,7 @@ function identify(text, where) {
   const pkg = table(doc.package ?? doc.project, here)
   const name = checkCrateName(pkg.name, at(here, 'name'))
   if (isTable(pkg.version)) throw new LockfileError('a vendored package inherits nothing from a workspace', at(here, 'version'))
-  return { name, version: field(pkg, 'version', here, checkCrateVersion) ?? '0.0.0' }
+  return { name, version: field(pkg, 'version', here, readVersion) ?? '0.0.0' }
 }
 
 function keysWritten(text) {
