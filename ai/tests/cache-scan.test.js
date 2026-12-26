@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 
-import { getFallback, setCache, setCacheDir, setFallback, setPartial } from '../src/cache.js'
+import { getCached, getFallback, setCache, setCacheDir, setFallback, setPartial } from '../src/cache.js'
 import { listCacheEntries, rehashCache } from '../src/cache-scan.js'
 
 // Somewhere of this run's own: the layer has no default, and a scan that
@@ -153,6 +153,32 @@ suite('rehashCache: a fallback record', () => {
     assert.equal((await rehashCache(opts.model)).renamed, 1)
     assert.deepEqual(await getFallback('current', opts), { retries: 5, reason: 'Empty response' })
     assert.equal(await getFallback('stale', opts), null)
+  })
+})
+
+suite('rehashCache: a key already taken', () => {
+  const history = (opts, text) => [{
+    request: { system: [{ type: 'text', text: opts.systemPrompt }], messages: [{ role: 'user', content: 'asked' }] },
+    response: { content: [{ type: 'text', text }] }, toolCalls: [], results: [],
+  }]
+
+  it('keeps the answer that is there, and the entry that would have replaced it', async () => {
+    const opts = uniqueCacheOpts({ model: `test/rehash-taken-${randomBytes(8).toString('hex')}` })
+    // The same request, asked again once its first answer's key had gone stale.
+    await setCache('stale', 'old answer', history(opts, 'old answer'), opts)
+    await setCache('asked', 'new answer', history(opts, 'new answer'), opts)
+    assert.deepEqual(await rehashCache(opts.model), { scanned: 2, renamed: 0, unchanged: 1, skipped: 1, errors: 0 })
+    assert.equal((await getCached('asked', opts)).text, 'new answer')
+    assert.equal((await getCached('stale', opts)).text, 'old answer')
+  })
+
+  it('moves only one of two entries bound for the same key', async () => {
+    const opts = uniqueCacheOpts({ model: `test/rehash-pair-${randomBytes(8).toString('hex')}` })
+    for (const uc of ['stale 1', 'stale 2']) await setCache(uc, uc, history(opts, uc), opts)
+    assert.deepEqual(await rehashCache(opts.model), { scanned: 2, renamed: 1, unchanged: 0, skipped: 1, errors: 0 })
+    const { text } = await getCached('asked', opts)
+    const other = text === 'stale 1' ? 'stale 2' : 'stale 1'
+    assert.equal((await getCached(other, opts)).text, other)
   })
 })
 

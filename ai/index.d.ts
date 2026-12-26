@@ -384,8 +384,11 @@ export declare function recordCacheMiss(): void;
 /**
  * Renames the model's entries to the keys `cacheKey` gives them now, after it changed
  *
- * Only Anthropic-shaped requests are recomputed; the others count as `skipped`. A file it can't read or
- * rename counts in `errors`, rather than throwing.
+ * Only Anthropic-shaped requests are recomputed; the others count as `skipped`, and so does an entry whose
+ * new key another already has. A file it can't read or rename counts in `errors`, rather than throwing.
+ *
+ * An entry at any key but its request's own moves too: one written under a `setUniqueRerun` key, or for a
+ * `userContent` other than the one sent.
  */
 export declare function rehashCache(model: string, opts?: {
   /** The request types to leave alone: one keyed on a `bundleId` can't be recomputed from its stored request */

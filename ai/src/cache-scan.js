@@ -99,6 +99,7 @@ export async function rehashCache(model, { skipType = () => false } = {}) {
     if (entryType !== undefined && skipType(entryType)) continue
     const dir = join(modelDir, entry.name)
     const files = await readDirOrEmpty(dir)
+    const names = new Set(files.map((file) => file.name))
     for (const file of files) {
       const oldKey = entryKey(file)
       if (oldKey === null) continue
@@ -124,9 +125,17 @@ export async function rehashCache(model, { skipType = () => false } = {}) {
         result.unchanged += 1
         continue
       }
+      // A request asked again since, or cached under a unique-rerun key as well: a rename would
+      // replace that key's own answer, which is the one lookups read.
+      if (names.has(`${newKey}.json`) || names.has(`${newKey}.md`)) {
+        console.warn(`[rehash] ${dir}: ${oldKey} left as it is, ${newKey} being taken`)
+        result.skipped += 1
+        continue
+      }
 
       try {
         await move(jsonPath, join(dir, `${newKey}.json`))
+        names.add(`${newKey}.json`)
         await moveIfExists(join(dir, `${oldKey}.md`), join(dir, `${newKey}.md`))
         // The record of which model answered goes with it, or a partial loses where its answer is.
         await moveIfExists(join(dir, `${oldKey}${FALLBACK_SUFFIX}`), join(dir, `${newKey}${FALLBACK_SUFFIX}`))
