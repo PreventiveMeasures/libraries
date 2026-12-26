@@ -258,6 +258,17 @@ describe('chrome user data dirs', () => {
       }
     })
   }
+
+  it('are each listed once where XDG_CONFIG_HOME names ~/.config, or a missing model is told of twice', { skip }, async (t) => {
+    const previous = process.env.XDG_CONFIG_HOME
+    t.after(() => {
+      if (previous === undefined) delete process.env.XDG_CONFIG_HOME
+      else process.env.XDG_CONFIG_HOME = previous
+    })
+    process.env.XDG_CONFIG_HOME = `${homedir()}/.config/`
+    const { USER_DATA_DIRS } = await import('../src/chrome/model.js?once')
+    assert.equal(USER_DATA_DIRS.filter((dir) => join(dir) === join(homedir(), '.config', 'google-chrome')).length, 1)
+  })
 })
 
 describe('chrome missing model', () => {

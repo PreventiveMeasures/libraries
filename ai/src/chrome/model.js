@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { isAbsolute, join, relative } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import { env } from '#env'
 import { assert } from '#assert'
 import { componentFor, specNamesFor } from '../models.js'
@@ -30,14 +30,15 @@ export const USER_DATA_DIRS = {
     `${homedir()}/Library/Application Support/Google/Chrome Dev`,
     `${homedir()}/Library/Application Support/Google/Chrome Canary`,
   ],
-  linux: [
+  // Each once, as XDG_CONFIG_HOME often names ~/.config itself.
+  linux: [...new Set([
     env('CHROME_USER_DATA_DIR'),
     ...LINUX_CONFIG_HOMES.flatMap((home) => [
       `${home}/google-chrome`,
       `${home}/google-chrome-beta`,
       `${home}/google-chrome-unstable`,
     ]),
-  ].filter(Boolean),
+  ].filter(Boolean).map((dir) => resolve(dir)))],
   win32: [
     `${env('LOCALAPPDATA')}\\Google\\Chrome\\User Data`,
     `${env('LOCALAPPDATA')}\\Google\\Chrome Beta\\User Data`,
