@@ -51,6 +51,8 @@ const configurationList = (project, settingsOf) => ({
   defaultConfigurationName: 'Release',
 })
 export const configurationsOf = (target) => target.buildConfigurationList.buildConfigurations
+// Those the app has too, which alone are based on an .xcconfig.
+export const sharedConfigurationsOf = (project, target) => configurationsOf(target).filter(({ name }) => Object.hasOwn(project.configurations, name))
 export function setAll(target, key, value) {
   for (const configuration of configurationsOf(target)) configuration.buildSettings[key] = value
 }

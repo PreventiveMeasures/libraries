@@ -7,7 +7,7 @@ import { PodError, quote } from '../error.js'
 import { compareVersions } from '../order.js'
 import { SOURCES as SOURCE_EXTENSIONS, developerFiles } from './files.js'
 import { COMPILED, addDataModel, addKnownRegions, addLocalized, allowablePaths, isLproj, mergeDocc, resourceRefs } from './project-resources.js'
-import { addFile, addSystemFramework, configurationsOf, groupNamed, newAggregateTarget, newFile, newGroup, newPhase, newTarget, phaseOf, setAll, targetDefaults } from './project.js'
+import { addFile, addSystemFramework, configurationsOf, groupNamed, newAggregateTarget, newFile, newGroup, newPhase, newTarget, phaseOf, setAll, sharedConfigurationsOf, targetDefaults } from './project.js'
 import { intermediate } from './settings.js'
 import { deploymentTarget } from './spec.js'
 import * as support from './support.js'
@@ -142,9 +142,9 @@ function targetSettings(target) {
   }
 }
 
-// What the specs' pod_target_xcconfig sets is left to the target's .xcconfig.
-function leaveToXcconfig(native, target) {
-  for (const configuration of configurationsOf(native)) for (const key of Object.keys(target.settings.merged)) delete configuration.buildSettings[key]
+// What the specs' pod_target_xcconfig sets is left to the target's .xcconfig, where there is one.
+function leaveToXcconfig(project, native, target) {
+  for (const configuration of sharedConfigurationsOf(project, native)) for (const key of Object.keys(target.settings.merged)) delete configuration.buildSettings[key]
 }
 
 // A target for each resource bundle, with the Swift version of the pod where it has something to compile, as a Core
@@ -178,7 +178,7 @@ function addBundles(project, target, addSupport) {
           ...(swift && compiled.length > 0 ? { SWIFT_VERSION: target.swiftVersion } : {}),
         })
       }
-      leaveToXcconfig(bundle, target)
+      leaveToXcconfig(project, bundle, target)
       bundles.push(bundle)
     }
   }
@@ -281,7 +281,7 @@ export function addPodTarget(project, target, write) {
   }
   const native = newTarget(project, target.label, target.framework ? 'framework' : 'static_library', target.productName, settings, target.platform.target)
   if (target.framework) addSystemFramework(project, native, 'Foundation')
-  leaveToXcconfig(native, target)
+  leaveToXcconfig(project, native, target)
   const bundles = addBundles(project, target, addSupport)
   addSources(project, native, target)
   if (target.writesModuleMap) {
@@ -312,7 +312,7 @@ export function addPodTarget(project, target, write) {
 function finish(project, target, native, bundles, addSupport) {
   const text = target.configText
   const refs = Object.fromEntries([...new Set(Object.values(project.configurations))].map((type) => [type, addSupport(`${target.label}.${type}.xcconfig`, text)]))
-  for (const one of [native, ...bundles]) for (const configuration of configurationsOf(one).filter(({ name }) => Object.hasOwn(project.configurations, name))) configuration.baseConfigurationReference = refs[project.configurations[configuration.name]]
+  for (const one of [native, ...bundles]) for (const configuration of sharedConfigurationsOf(project, one)) configuration.baseConfigurationReference = refs[project.configurations[configuration.name]]
   target.native = native
   target.bundles = bundles
 }

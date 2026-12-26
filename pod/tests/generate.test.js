@@ -619,6 +619,7 @@ describe('generate, of an app whose configurations are named otherwise', () => {
   it('has a Debug and a Release beside the app\'s, based on no .xcconfig, as CocoaPods writes them', async () => {
     const input = await load(join(FIXTURES, 'frameworks/project'))
     for (const target of input.user.targets) target.configurations = ['Dev', 'Prod']
+    attributesOf(input, 'Local').pod_target_xcconfig = { PRODUCT_NAME: 'Other' }
     const { files } = generate(input)
     const { targets, buildConfigurationList } = projectOf(files)
     for (const { buildConfigurations } of [buildConfigurationList, ...targets.map((target) => target.buildConfigurationList)]) assert.deepEqual(buildConfigurations.map(({ name }) => name), ['Debug', 'Dev', 'Prod', 'Release'])
@@ -626,6 +627,8 @@ describe('generate, of an app whose configurations are named otherwise', () => {
     assert.deepEqual(basesOf('Local'), [undefined, 'Local.release.xcconfig', 'Local.release.xcconfig', undefined])
     assert.deepEqual(basesOf('Pods-defaults-App'), [undefined, 'Pods-defaults-App.dev.xcconfig', 'Pods-defaults-App.prod.xcconfig', undefined])
     assert.ok(!files.has('Target Support Files/Local/Local.debug.xcconfig'))
+    // What a pod_target_xcconfig sets is left to the .xcconfig by those that have one.
+    assert.deepEqual(settingOf(files, 'Local', 'PRODUCT_NAME'), ['Local', undefined, undefined, 'Local'])
     // A resource bundle's, of those the app has alone, are by their type.
     assert.deepEqual(settingOf(files, 'Alpha-Alpha_privacy', 'VALIDATE_PRODUCT'), [undefined, 'YES', 'YES', undefined])
   })
