@@ -1,4 +1,5 @@
 import { getOxc } from '#oxc'
+import { nestsDeep } from '../nesting.js'
 import { MINIFIED, NAME_READS, RENAMED_MAX_LENGTH, declared, hoistedPast, holds, resolve, saysStrict } from './syntax.js'
 
 const FUNCTIONS = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])
@@ -13,6 +14,7 @@ const NAMING_ASSIGNMENTS = new Set(['=', '&&=', '||=', '??='])
 // oxc is loaded outside the try: one missing is no text that won't parse. A text
 // oxc's semantic check finds an error in is one it can't vouch for.
 function parsed(text, extension) {
+  if (nestsDeep(text)) return null
   const sourceType = extension === 'mjs' ? 'module' : extension === 'cjs' ? 'commonjs' : 'unambiguous'
   const { parseSync } = getOxc()
   try {

@@ -272,6 +272,21 @@ describe('format', () => {
     assert.ok('code' in await format(`x = ${Array.from({ length: 10_000 }, () => 'a').join(' || ')}`, 'js'))
   })
 
+  it('answers rather than ends the process where a file nests past what oxfmt and the parser have a stack for', async () => {
+    const nest = (n, open, middle, close = '') => `${open.repeat(n)}${middle}${close.repeat(n)}`
+    for (const [text, extension] of [[nest(2000, '(', '1', ')'), 'js'], [nest(2000, '(', '1', ')'), 'ts'], [nest(20_000, 'f(()=>{', '', '})'), 'js'], [nest(5000, '[', '', ']'), 'json'], [nest(400, 'a{', '', '}'), 'css'],
+      [nest(200, '@media a{', '', '}'), 'css'], [`a{b:${nest(800, 'c(', '1', ')')}}`, 'css'],
+      // With no bracket, and with one a string holds closing each.
+      [nest(3000, 'a=>', 'b'), 'js'], [nest(7000, '!', 'a'), 'js'], [nest(7000, 'if(a)', 'b()'), 'js'], [`a${'.b'.repeat(7000)}`, 'js'], [nest(1500, '(")"+', 'a', ')'), 'js']]) {
+      assert.deepEqual(await format(text, extension), { error: 'unformattable' }, text.slice(0, 20))
+    }
+    assert.deepEqual(await layoutBlankLines(`${nest(20_000, '(', '1', ')')}\n\na()\n`, 'js'), [])
+    for (const [text, extension] of [[nest(100, '(', '1', ')'), 'js'], [nest(100, 'f(()=>{', '', '})'), 'js'], [nest(300, 'a=>', 'b'), 'js'], [nest(100, '[', '', ']'), 'json'], [nest(30, '@media a{', '', '}'), 'css'],
+      // What strings and comments hold nests nothing.
+      [`f(${"'(',".repeat(1000)}"${'['.repeat(1000)}") // ${'{'.repeat(1000)}`, 'js'],
+      [`["${'['.repeat(1000)}"]`, 'json'], [`a{b:"${'('.repeat(100)}"}/*${'{'.repeat(100)}*/`, 'css']]) assert.ok('code' in await format(text, extension), text.slice(0, 20))
+  })
+
   it('ends the line a block comment over more than one ends, indented as its first', async () => {
     const license = '/**\n * @license\n * Copyright 2017 Google LLC\n * SPDX-License-Identifier: BSD-3-Clause\n */'
     assert.deepEqual(await format(`import{a as s}from"x";${license}class e extends s{}`, 'mjs'),

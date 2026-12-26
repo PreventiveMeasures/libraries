@@ -67,6 +67,11 @@ describe('bindsAlike', () => {
 })
 
 describe('renameMap', () => {
+  it('gives no names to a text nested past what the parser has a stack for, which would end the process', () => {
+    const nested = (name) => `module.exports = function (${name}) { return ${'('.repeat(20_000)}${name}${')'.repeat(20_000)} }`
+    assert.equal(renameMap(nested('a'), nested('b'), cjs).reason, 'unparsed')
+  })
+
   it('names a var as no declaration of a block it passes through, nor a body\'s variable as a parameter', () => {
     // A new side that does not compile, as oxc's minifier writes some: a `var` named as the `const` of a
     // block it hoists past. It gives no names, whether oxc's semantic check finds the redeclaration or,

@@ -27,7 +27,7 @@
  * type (`.50` as `0.5`, not `1.0` as `1`); JSON's strings and comments as written.
  *
  * @returns The copy; or `error`: no check for the kind of file (`'unsupported'`, CSS without css-tree), it does not
- *   parse (`'unformattable'`), or the copy would change more (`'pretty-mismatch'`)
+ *   parse or nests too deep to (`'unformattable'`), or the copy would change more (`'pretty-mismatch'`)
  * @throws Rejects only where the optional peer oxfmt is missing
  */
 export function format(

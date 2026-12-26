@@ -28,7 +28,7 @@ export type Whitespace = 'none' | 'all' | 'change' | 'trailing';
 /**
  * Why a text keeps its own names
  *
- * - `'unparsed'`: it does not parse, or oxc's semantic check finds an error in it
+ * - `'unparsed'`: it does not parse or nests too deep to, or oxc's semantic check finds an error in it
  * - `'dynamic'`: it reads a name by its spelling (`eval`, `with`)
  * - `'jsx'`: it holds JSX
  * - `'block-function'`: outside strict code it declares a function in a block, which there sets its function's variable

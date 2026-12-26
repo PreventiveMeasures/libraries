@@ -73,6 +73,7 @@
     "src/names/pairing.js",
     "src/names/rename.js",
     "src/names/syntax.js",
+    "src/nesting.js",
     "src/oxc.js",
     "src/oxc.node.js",
     "src/patch.js",
