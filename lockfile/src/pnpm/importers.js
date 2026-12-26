@@ -2,7 +2,7 @@ import { LockfileError, at } from '../error.js'
 import { checkName, checkRelative } from '../names.js'
 import { KINDS } from '../graph.js'
 import { boolean, field, mapping, orEmpty, record, string, text } from '../shape.js'
-import { byName, target } from './packages.js'
+import { target } from './packages.js'
 
 const FIELDS = [...KINDS, 'dependenciesMeta', 'publishDirectory', 'linkDirectory']
 export const ENV_KINDS = ['configDependencies', 'packageManagerDependencies']
@@ -26,13 +26,20 @@ function readDependencies(importer, kinds, id, where, snapshots) {
   return result
 }
 
-// As the manifest has it, `built` too, which only Yarn reads.
-const readMeta = byName(['injected', 'node', 'optional', 'built'], (item, here) => ({
-  injected: field(item, 'injected', here, boolean) ?? false,
-  node: field(item, 'node', here, text),
-  optional: field(item, 'optional', here, boolean) ?? false,
-  built: field(item, 'built', here, boolean),
-}))
+// As the manifest has it, `built` and `unplugged` too, which only Yarn reads, and a name with a version, as its
+// `yarn unplug` writes one.
+const readMeta = (value, where) => mapping(orEmpty(value), where, (item, here, key) => {
+  record(item, here, ['injected', 'node', 'optional', 'built', 'unplugged'])
+  const sep = key.indexOf('@', 1)
+  checkName(sep === -1 ? key : key.slice(0, sep), here)
+  return {
+    injected: field(item, 'injected', here, boolean) ?? false,
+    node: field(item, 'node', here, text),
+    optional: field(item, 'optional', here, boolean) ?? false,
+    built: field(item, 'built', here, boolean),
+    unplugged: field(item, 'unplugged', here, boolean),
+  }
+})
 
 // As the manifest has it, `./dist` and `dist/` too.
 function readDirectory(value, where) {

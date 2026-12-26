@@ -45,7 +45,7 @@ function wantedOf(manifest, autoInstallPeers, unresolved) {
 
 // As the lockfile reader hands dependenciesMeta back: `injected` false where
 // it is not set, as `optional` is.
-const metaOf = (meta) => JSON.stringify(Object.entries(meta).map(([name, item]) => [name, item?.injected === true, item?.node, item?.optional === true, item?.built]).sort())
+const metaOf = (meta) => JSON.stringify(Object.entries(meta).map(([name, item]) => [name, item?.injected === true, item?.node, item?.optional === true, item?.built, item?.unplugged]).sort())
 
 // Strictly invalid but taken loosely, or with an empty `||` member beside another, which pnpm 12 drops.
 function illFormed(spec) {

@@ -56,9 +56,16 @@ export interface PnpmImporter {
   optionalDependencies: Record<string, Target>;
   /**
    * `injected`: copied rather than linked; `node`: the Node its bins run on; `optional`: taken as an
-   * optional dependency, from pnpm 12.29; `built`: Yarn's, which pnpm only copies
+   * optional dependency, from pnpm 12.29; `built` and `unplugged`: Yarn's, which pnpm only copies, as it does
+   * a key with a version, `foo@1.0.0`
    */
-  dependenciesMeta: Record<string, { injected: boolean; node: string | undefined; optional: boolean; built: boolean | undefined }>;
+  dependenciesMeta: Record<string, {
+    injected: boolean;
+    node: string | undefined;
+    optional: boolean;
+    built: boolean | undefined;
+    unplugged: boolean | undefined;
+  }>;
   /**
    * The subdirectory linked in its place, unless `linkDirectory` is false: as the manifest has it, `./dist`
    * or `dist/` too

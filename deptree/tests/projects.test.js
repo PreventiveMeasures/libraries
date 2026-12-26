@@ -314,10 +314,10 @@ describe('checkProjects for pnpm 12', () => {
   // pnpm compares dependenciesMeta whole.
   it('holds dependenciesMeta to the importer, with what pnpm only copies', () => {
     const lockfile = cloned()
-    lockfile.importers['.'].dependenciesMeta = { q: { injected: false, node: undefined, optional: true, built: false } }
+    lockfile.importers['.'].dependenciesMeta = { q: { injected: false, node: undefined, optional: true, built: false, unplugged: true } }
     const meta = (item) => ({ ...MANIFEST, dependenciesMeta: { q: item } })
-    check(meta({ optional: true, built: false }), { lockfile })
-    for (const item of [{ built: false }, { optional: true }, { optional: true, built: true }]) assert.throws(() => check(meta(item), { lockfile }), /dependenciesMeta differs$/u)
+    check(meta({ optional: true, built: false, unplugged: true }), { lockfile })
+    for (const item of [{ built: false, unplugged: true }, { optional: true, unplugged: true }, { optional: true, built: true, unplugged: true }, { optional: true, built: false }]) assert.throws(() => check(meta(item), { lockfile }), /dependenciesMeta differs$/u)
   })
 
   // The lockfile reader refuses `tool`.

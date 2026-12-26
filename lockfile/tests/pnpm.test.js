@@ -201,15 +201,16 @@ describe('what else pnpm writes is read', () => {
 
   it('the Node executable a dependency\'s bins run with', async () => {
     const lock = await read(['    devDependencies:', '    dependenciesMeta:\n      d:\n        node: /usr/local/bin/node18\n        injected: false\n    devDependencies:'])
-    assert.deepEqual(plain(lock.importers['.'].dependenciesMeta), { d: { injected: false, node: '/usr/local/bin/node18', optional: false, built: undefined } })
+    assert.deepEqual(plain(lock.importers['.'].dependenciesMeta), { d: { injected: false, node: '/usr/local/bin/node18', optional: false, built: undefined, unplugged: undefined } })
   })
 
-  // As pnpm 9 to 12 copy them, `built` in angular-cli's manifest.
-  it('a dependency optional or built by its meta', async () => {
-    const lock = await read(['    devDependencies:', '    dependenciesMeta:\n      d:\n        optional: true\n      e:\n        built: false\n    devDependencies:'])
+  // As pnpm 9 to 12 copy them, `built` in angular-cli's manifest, and `unplugged` as `yarn unplug` leaves it.
+  it('a dependency optional, built or unplugged by its meta', async () => {
+    const lock = await read(['    devDependencies:', '    dependenciesMeta:\n      d:\n        optional: true\n      e:\n        built: false\n      \'@s/f@1.0.0\':\n        unplugged: true\n    devDependencies:'])
     assert.deepEqual(plain(lock.importers['.'].dependenciesMeta), {
-      d: { injected: false, node: undefined, optional: true, built: undefined },
-      e: { injected: false, node: undefined, optional: false, built: false },
+      d: { injected: false, node: undefined, optional: true, built: undefined, unplugged: undefined },
+      e: { injected: false, node: undefined, optional: false, built: false, unplugged: undefined },
+      '@s/f@1.0.0': { injected: false, node: undefined, optional: false, built: undefined, unplugged: true },
     })
   })
 

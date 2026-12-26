@@ -99,7 +99,7 @@ describe('a pnpm 10 lockfile, spot-checked', async () => {
     assert.equal(root.specifiers.react, 'catalog:')
     assert.deepEqual(plain(root.devDependencies), { mkdirp: 'mkdirp@1.0.4' })
     assert.deepEqual(plain(root.optionalDependencies), { '@img/sharp-linux-x64': '@img/sharp-linux-x64@0.33.5', fsevents: 'fsevents@2.3.3' })
-    assert.deepEqual(plain(root.dependenciesMeta), { 'ws-a': { injected: true, node: undefined, optional: false, built: undefined } })
+    assert.deepEqual(plain(root.dependenciesMeta), { 'ws-a': { injected: true, node: undefined, optional: false, built: undefined, unplugged: undefined } })
     assert.equal(root.publishDirectory, undefined)
     assert.equal(root.linkDirectory, true)
     assert.deepEqual(Object.keys(root.specifiers).sort(), [...Object.keys(root.dependencies), ...Object.keys(root.devDependencies), ...Object.keys(root.optionalDependencies)].sort())
@@ -289,7 +289,7 @@ describe('what rewrote the manifests, as pnpm 9 and 12 record it', async () => {
 
   it('the Node executable a dependency\'s bins run with, as the manifest names it', () => {
     for (const lock of [v9, v12]) {
-      assert.deepEqual(plain(lock.importers['.'].dependenciesMeta), { mkdirp: { injected: false, node: '/usr/local/bin/node', optional: false, built: undefined } })
+      assert.deepEqual(plain(lock.importers['.'].dependenciesMeta), { mkdirp: { injected: false, node: '/usr/local/bin/node', optional: false, built: undefined, unplugged: undefined } })
     }
   })
 
