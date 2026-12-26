@@ -497,6 +497,23 @@ describe("OSV's ranges", () => {
     ])
   })
 
+  it("reads a Drupal module's entry, of Drupal's own Composer repository, and a crate's under any spelling of its name", async () => {
+    const drupal = (id, repository, name) => ({ id, affected: [{ package: { name, ecosystem: `Packagist${repository}` }, ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }, { fixed: '2.1.1' }] }] }] })
+    stubOsv({ 'drupal/commerce_checkout_url@2.1.0': ['DRUPAL-CONTRIB-2026-382', 'DRUPAL-CONTRIB-2026-383', 'DRUPAL-CONTRIB-2026-384'] }, {
+      'DRUPAL-CONTRIB-2026-382': drupal('DRUPAL-CONTRIB-2026-382', ':https://packages.drupal.org/8', 'drupal/commerce_checkout_url'),
+      // Another module's, and another ecosystem's, are none of it.
+      'DRUPAL-CONTRIB-2026-383': drupal('DRUPAL-CONTRIB-2026-383', ':https://packages.drupal.org/8', 'drupal/commerce'),
+      'DRUPAL-CONTRIB-2026-384': drupal('DRUPAL-CONTRIB-2026-384', 'Two', 'drupal/commerce_checkout_url'),
+    })
+    const found = await composer([{ name: 'drupal/commerce_checkout_url', version: '2.1.0' }])
+    assert.deepEqual(found.map(({ id, range }) => [id, range]), [['DRUPAL-CONTRIB-2026-382', '< 2.1.1'], ['DRUPAL-CONTRIB-2026-383', undefined], ['DRUPAL-CONTRIB-2026-384', undefined]])
+    // As OSV has GHSA-7vm2-j586-vcvc of `SurrealDB`, and ic-cdk's GHSA-rwq6-crjg-9cpw of `ic_cdk`.
+    const crate = (id, name) => ghsa(id, { aliases: [], affected: [entry(name, 'crates.io', semver({ introduced: '0' }, { fixed: '2.0.0' }))] })
+    stubOsv({ 'surrealdb@1.0.0': ['GHSA-aaaa-aaaa-aaaa'], 'ic-cdk@1.0.0': ['GHSA-bbbb-bbbb-bbbb'], 'ic_cdk@1.1.0': ['GHSA-bbbb-bbbb-bbbb'] }, { 'GHSA-aaaa-aaaa-aaaa': crate('GHSA-aaaa-aaaa-aaaa', 'SurrealDB'), 'GHSA-bbbb-bbbb-bbbb': crate('GHSA-bbbb-bbbb-bbbb', 'ic_cdk') })
+    const crates = await cargo([{ name: 'surrealdb', version: '1.0.0' }, { name: 'ic-cdk', version: '1.0.0' }, { name: 'ic_cdk', version: '1.1.0' }])
+    assert.deepEqual(crates.map(({ name, range, versions }) => [name, range, versions]), [['ic-cdk', '< 2.0.0', ['1.0.0']], ['ic_cdk', '< 2.0.0', ['1.1.0']], ['surrealdb', '< 2.0.0', ['1.0.0']]])
+  })
+
   it("orders a Composer package's as Composer does, past a `v`", async () => {
     const ecosystem = (...events) => ({ type: 'ECOSYSTEM', events })
     stubOsv({ 'drupal/core@v10.4.2': ['GHSA-aaaa-aaaa-aaaa'] }, {
@@ -686,6 +703,27 @@ describe('cargo and composer, with a GitHub client', () => {
     assert.deepEqual(new URL(toCrates[0].url).searchParams.getAll('ids[]'), ['local-only', 'not-on-crates-io', 'smallvec'])
     assert.match(toCrates[0].headers['User-Agent'], /^@preventive\/upstream /u)
     assert.deepEqual(calls.filter(({ url }) => url.startsWith('https://api.github.com/')).map(({ url }) => url), [listing('servo/rust-smallvec')])
+  })
+
+  it('takes what a repository publishes for its package or crate in capitals, or for its crate with `_` for `-`', async () => {
+    // As WWBN/AVideo, surrealdb/surrealdb and dfinity/cdk-rs write theirs.
+    stubAll({
+      listings: {
+        'WWBN/AVideo': [repoAdvisory('GHSA-aaaa-aaaa-aaaa', [vuln('composer', 'WWBN/AVideo', '< 2.0.0'), vuln('composer', 'WWBN/Other', '< 9.0.0')])],
+        'surrealdb/surrealdb': [repoAdvisory('GHSA-bbbb-bbbb-bbbb', [vuln('rust', 'SurrealDB', '< 2.0.0')])],
+        'dfinity/cdk-rs': [repoAdvisory('GHSA-cccc-cccc-cccc', [vuln('rust', 'ic_cdk', '< 2.0.0'), vuln('rust', 'ic-cdk-macros', '< 9.0.0')])],
+      },
+    })
+    const options = { github, repoAdvisories: true }
+    const found = [
+      ...await composer([{ name: 'wwbn/avideo', version: '1.0.0', github: 'WWBN/AVideo' }], options),
+      ...await cargo([{ name: 'ic-cdk', version: '1.0.0', github: 'dfinity/cdk-rs' }, { name: 'surrealdb', version: '1.0.0', github: 'surrealdb/surrealdb' }], options),
+    ]
+    assert.deepEqual(found.map(({ name, id, range }) => [name, id, range]), [
+      ['wwbn/avideo', 'GHSA-aaaa-aaaa-aaaa', '< 2.0.0'],
+      ['ic-cdk', 'GHSA-cccc-cccc-cccc', '< 2.0.0'],
+      ['surrealdb', 'GHSA-bbbb-bbbb-bbbb', '< 2.0.0'],
+    ])
   })
 
   it("takes a repository's range of `none` as no version affected, whatever it names as patched", async () => {

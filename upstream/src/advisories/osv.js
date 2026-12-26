@@ -47,10 +47,14 @@ const toldApart = (a, b) => a.related?.includes(b.id) || b.related?.includes(a.i
 const GITHUB_ADVISORIES = ['github', 'advisory-database', 'main', 'advisories']
 const PUBLISHED = /^(?<year>\d{4})-(?<month>\d{2})-\d{2}T/u
 
+// crates.io and OSV take a crate's name in any case, and `_` as `-`.
+const crateKey = (name) => name.toLowerCase().replaceAll('_', '-')
+
 export const CARGO = {
   osv: 'crates.io',
   github: 'rust',
   lookUp: crateRepos,
+  writtenKey: crateKey,
   assertName: assertCrateName,
   assertVersion: assertCrateVersion,
   advisories: (asked, options) => osvRows(CARGO, asked, options),
@@ -60,6 +64,8 @@ export const COMPOSER = {
   osv: 'Packagist',
   github: 'composer',
   lookUp: composerRepos,
+  // Packagist has a name in lowercase, its repository's advisories as its author writes it: `WWBN/AVideo`.
+  writtenKey: (name) => name.toLowerCase(),
   // Composer's own regexes, but each repeat starts with a separator, optional in Composer's, as backtracking would
   // otherwise be exponential in a run of letters or digits.
   assertName: assertion('a Composer package name', matches(/^(?=.{3,256}$)[a-z\d]+(?:[_.-][a-z\d]+)*\/[a-z\d]+(?:(?:[_.]|-{1,2})[a-z\d]+)*$/u)),
@@ -225,12 +231,16 @@ export async function apart(record, cache) {
   return related.length > 0 ? { ...record, aliases: record.aliases.filter((id) => !isRelated(id)), related } : record
 }
 
-// An entry names a package as OSV spells it; a Python one in any spelling
-// PEP 503 normalizes alike, as it was asked.
-const NAME_KEYS = { __proto__: null, PyPI: normalName }
+// An entry names a package as OSV spells it; a Python one or a crate in any
+// spelling its registry takes for it, as it was asked. A Drupal module's is of
+// `Packagist:https://packages.drupal.org/8`, answered for `Packagist` too.
+const NAME_KEYS = { __proto__: null, PyPI: normalName, 'crates.io': crateKey }
 export const isEntryOf = (ecosystem, name) => {
   const key = NAME_KEYS[ecosystem] ?? ((each) => each)
-  return (entry) => entry?.package?.ecosystem === ecosystem && typeof entry.package.name === 'string' && key(entry.package.name) === key(name)
+  return (entry) => {
+    const pkg = entry?.package
+    return typeof pkg?.ecosystem === 'string' && `${pkg.ecosystem}:`.startsWith(`${ecosystem}:`) && typeof pkg.name === 'string' && key(pkg.name) === key(name)
+  }
 }
 
 const entriesOf = (record, ecosystem, name) => (Array.isArray(record.affected) ? record.affected.filter(isEntryOf(ecosystem, name)) : [])

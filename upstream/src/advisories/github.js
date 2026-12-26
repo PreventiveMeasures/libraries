@@ -133,12 +133,13 @@ async function reposOf(asked, known, lookUp, cache) {
 }
 
 // What each package's repository publishes for it, in versions `rows` don't already report under that GHSA. An
-// ecosystem with no `lookUp` adds none: it asks its repositories itself, if it has any.
-export async function withRepositories(rows, asked, { github, repoAdvisories, known, details, cache }, { github: ecosystem, lookUp, versionsIn, bound, nameKey = (name) => name }) {
+// ecosystem with no `lookUp` adds none: it asks its repositories itself, if it has any. `writtenKey` is a name as a
+// repository may write it, where that is not what tells two packages asked apart.
+export async function withRepositories(rows, asked, { github, repoAdvisories, known, details, cache }, { github: ecosystem, lookUp, versionsIn, bound, nameKey = (name) => name, writtenKey = nameKey }) {
   if (!repoAdvisories || lookUp === undefined) return rows
   const reported = new Set(rows.flatMap((row) => [row.id, row.ghsa, ...row.aliases].filter(isGhsa).flatMap((id) => row.versions.map((version) => `${row.name} ${id} ${version}`))))
   const repoOf = await reposOf(asked, known, lookUp, cache)
-  const takes = (name, pkg) => pkg.ecosystem === ecosystem && typeof pkg.name === 'string' && nameKey(pkg.name) === nameKey(name)
+  const takes = (name, pkg) => pkg.ecosystem === ecosystem && typeof pkg.name === 'string' && writtenKey(pkg.name) === writtenKey(name)
   const added = await repositoryAdvisories(github, asked, { repoOf, takes, versionsIn, bound, details, cache })
   const fresh = added.map((row) => ({ ...row, versions: row.versions.filter((version) => !reported.has(`${row.name} ${row.id} ${version}`)) }))
   // Ones whose versions all went to rows reporting their GHSA give those rows their severity, CWE ids and CVSS, or
