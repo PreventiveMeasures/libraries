@@ -464,3 +464,24 @@ describe('generate, of a podspec\'s licence file', () => {
     })
   })
 })
+
+describe('generate, of a pod that links XCTest', () => {
+  it('has the search paths XCTUnwrap is found by where it targets less than iOS 12.2, as CocoaPods gives it', async () => {
+    // Apple's way round it, of Xcode 11's release notes. `pod install` 1.16.2 writes these for a static library.
+    const input = await load(join(FIXTURES, 'libraries/project'))
+    const pathsOf = () => {
+      const text = Buffer.from(generate(input).files.get('Target Support Files/Overlap/Overlap.debug.xcconfig')).toString('utf8')
+      return text.split('\n').filter((line) => line.includes('$(PLATFORM_DIR)'))
+    }
+    const imported = 'FRAMEWORK_SEARCH_PATHS = $(inherited) "$(PLATFORM_DIR)/Developer/Library/Frameworks"'
+    Object.assign(attributesOf(input, 'Overlap'), { frameworks: 'XCTest', platforms: { ios: '12.1' } })
+    assert.deepEqual(pathsOf(), [
+      imported,
+      'LIBRARY_SEARCH_PATHS = $(inherited) "$(PLATFORM_DIR)/Developer/usr/lib"',
+      'SWIFT_INCLUDE_PATHS = $(inherited) "$(PLATFORM_DIR)/Developer/usr/lib"',
+      `SYSTEM_${imported}`,
+    ])
+    attributesOf(input, 'Overlap').platforms = { ios: '12.2' }
+    assert.deepEqual(pathsOf(), [imported])
+  })
+})
