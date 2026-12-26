@@ -911,7 +911,7 @@ describe('an importer is held to what pnpm writes', () => {
     await refuses(edit(['    devDependencies:', '    dependenciesMeta:\n      d:\n        injected: yes\n    devDependencies:']), 'importers["."].dependenciesMeta.d.injected: expected true or false, found the string "yes"')
     await refuses(edit(['    devDependencies:', '    dependenciesMeta:\n      d:\n        built: yes\n    devDependencies:']), 'importers["."].dependenciesMeta.d.built: expected true or false, found the string "yes"')
     await refuses(edit(['    devDependencies:', '    linkDirectory: true\n    devDependencies:']), 'importers["."].linkDirectory: expected false, the only value pnpm writes')
-    for (const directory of ['../../x/../y', '/x', 'a\\b']) {
+    for (const directory of ['../../x/../y', '/x', '/', '//.', 'a\\b']) {
       await refuses(edit(['    devDependencies:', `    publishDirectory: ${directory}\n    devDependencies:`]), `importers["."].publishDirectory: ${JSON.stringify(directory)} is not a relative path in normal form`)
     }
   })

@@ -36,8 +36,8 @@ const readMeta = byName(['injected', 'node', 'optional', 'built'], (item, here) 
 
 // As the manifest has it, `./dist` and `dist/` too.
 function readDirectory(value, where) {
-  const segments = text(value, where).split('/').filter((segment, index) => segment !== '.' && (segment !== '' || index === 0))
-  checkRelative(segments.join('/') || '.', where)
+  const segments = text(value, where).split('/').filter((segment) => segment !== '' && segment !== '.')
+  checkRelative(value.startsWith('/') ? value : segments.join('/') || '.', where)
   return value
 }
 
