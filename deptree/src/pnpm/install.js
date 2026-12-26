@@ -144,9 +144,9 @@ function createCheck(context) {
   }
 }
 
-// pnpm 12's hoisted walk checks each copy again (presence.rs), by the os, cpu and libc the lockfile has, none
-// inferred, and leaves out one the host cannot run that only optional dependencies reach, though an installed
-// package requires it; with engineStrict, a patched one's engines passed over. Whether it leaves out `key`
+// pnpm 12's hoisted walk checks each copy again (presence.rs), and leaves out one the host cannot run that
+// the lockfile has as optional, though an installed package requires it; with engineStrict, a patched one's
+// engines passed over. Whether it leaves out `key`
 export function createWalkerCheck(context) {
   const { host, settings } = context
   const node = nodeOf(context)
@@ -155,7 +155,7 @@ export function createWalkerCheck(context) {
     if (!pkg.optional) return false
     const engines = later && pkg.patchHash !== undefined ? {} : pkg.engines
     checkSure12(engines.node, quote(key), host)
-    return !(takesPlatform(pkg, host, settings.supportedArchitectures) && takesEngine(engines, node, host))
+    return !(takesPlatform(effectivePlatform(pkg), host, settings.supportedArchitectures) && takesEngine(engines, node, host))
   }
 }
 

@@ -41,6 +41,8 @@ const TARBALLS = await Promise.all([
   tarball('is-number', '6.0.0'),
   tarball('is-number', '7.0.0'),
   tarball('is-odd', '3.0.1', {}, { manifest: { dependencies: { 'is-number': '^6.0.0' } } }),
+  tarball('bin-darwin-x64', '1.0.0'),
+  tarball('needs-bin', '1.0.0', {}, { manifest: { dependencies: { 'bin-darwin-x64': '1.0.0' } } }),
   tarball('needs-old-mac', '1.0.0', {}, { manifest: { dependencies: { mac: '1.0.0' } } }),
   tarball('uses-ms', '1.0.0', {}, { manifest: { peerDependencies: { ms: '^2.1.0' } } }),
   tarball('wraps', '1.0.0', {}, { manifest: { dependencies: { 'uses-ms': '1.0.0' } } }),
@@ -764,6 +766,13 @@ describe('buildPnpmTree with pnpm 12\'s hoisted linker', () => {
     const eleven = await build11({ projects, snapshots })
     assert.deepEqual(eleven.vfs.readdir('/node_modules'), ['mac', 'needs-old-mac'])
     assert.deepEqual([eleven.stats.skipped, eleven.stats.incompatible], [0, 1])
+  })
+
+  // As pnpm 12.23.0, 12.26.0 and 12.31.0 install.
+  it('leaves out an optional package its name says is for another host, though an installed one requires it', async () => {
+    const projects = { '.': { optionalDependencies: { 'needs-bin': 'needs-bin@1.0.0' } } }
+    const snapshots = { 'needs-bin@1.0.0': { dependencies: { 'bin-darwin-x64': 'bin-darwin-x64@1.0.0' }, optional: true }, 'bin-darwin-x64@1.0.0': { optional: true } }
+    assert.deepEqual((await build12({ projects, snapshots })).vfs.readdir('/node_modules'), ['needs-bin'])
   })
 
   it('patches every copy in place, and makes its bins executable with no CRLF made LF', async () => {
