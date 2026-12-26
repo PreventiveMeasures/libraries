@@ -44,7 +44,8 @@ export const isGit = (component) => component.replace(/[. ]+$/u, '').replace(/[A
 // getZip has held the zip to its checksum; it is held to it again where it is unpacked
 export async function extractZip(bytes, checksum, where) {
   if (await bytesSha256Hex(bytes) !== checksum) throw new DeptreeError(`its zip's sha256 is not ${checksum}`, where)
-  const entries = await readable('its zip', where, () => unzip(bytes, { limit: MAX_BYTES }))
+  // `soldeer push` before 0.3 started every name with a slash, which the zip crate's enclosed_name drops
+  const entries = await readable('its zip', where, () => unzip(bytes, { limit: MAX_BYTES, leadingSlash: true }))
   // The zip crate keys entries by their stored names: of two of one name, the later is extracted where the first was
   const last = new Map()
   for (const entry of entries) {

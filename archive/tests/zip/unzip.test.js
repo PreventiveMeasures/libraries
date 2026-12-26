@@ -249,6 +249,27 @@ describe('symlink chains, where asked for', () => {
   })
 })
 
+describe('a leading slash, where asked for', () => {
+  it('drops one with leadingSlash, keeping it in storedName, and refuses it without', async () => {
+    const dir = (name) => entry(name, new Uint8Array(0), { attributes: 0o40755 * 0x10000 })
+    const slashed = archive([dir('/'), entry('/a', utf8('x')), dir('/d/'), entry('/d/b', utf8('y')), entry('c', utf8('z'))])
+    await assert.rejects(unzip(slashed), /entry name "\/" is absolute/u)
+    await assert.rejects(unzip(archive([entry('/a', utf8('x'))]), { leadingSlash: false }), /entry name "\/a" is absolute/u)
+    const entries = await unzip(slashed, { leadingSlash: true })
+    assert.deepEqual(entries.map((e) => [e.storedName, e.name, e.type]), [['/', '.', 'directory'], ['/a', 'a', 'file'], ['/d/', 'd', 'directory'], ['/d/b', 'd/b', 'file'], ['c', 'c', 'file']])
+    assert.deepEqual(await Array.fromAsync(unzipStream(slashed, { leadingSlash: true })), entries)
+  })
+  it('refuses with it what is unsafe or absolute still, and two names that are one', async () => {
+    const refused = (entries, message) => assert.rejects(unzip(archive(entries), { leadingSlash: true }), message)
+    await refused([entry('//server/share/a', utf8('x'))], /has an empty segment/u)
+    await refused([entry('/../a', utf8('x'))], /has a \.\. segment/u)
+    await refused([entry('/C:/a', utf8('x'))], /starts with a drive letter/u)
+    await refused([entry('/l', utf8('/etc'), { attributes: 0o120777 * 0x10000 })], /symlink target of "l" "\/etc" is absolute/u)
+    await refused([entry('a', utf8('x')), entry('/a', utf8('y'))], /duplicate entry "a" differs in data/u)
+    await assert.rejects(unzip(archive([entry('a', utf8('x'))]), { leadingSlash: 1 }), /leadingSlash 1 is not a boolean/u)
+  })
+})
+
 describe('what it refuses', () => {
   const x = () => entry('a', utf8('x'))
   const refused = [

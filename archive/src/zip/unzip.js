@@ -191,7 +191,7 @@ function typeOf(entry, rawName, mode) {
   throw new ArchiveError(`the mode of ${quote(rawName)} (${mode.toString(8)}) is not one this package reads`, entry.at)
 }
 
-async function entryOf(source, entry, names) {
+async function entryOf(source, entry, names, leadingSlash) {
   const { at, method, csize, usize } = entry
   const rawName = decodeUtf8(entry.name, 'entry name', at)
   const mode = entry.madeBy >> 8 === 3 ? entry.attributes >>> 16 : 0 // only a Unix maker's carry one
@@ -205,7 +205,7 @@ async function entryOf(source, entry, names) {
   if (crc32(body) !== entry.crc) throw new ArchiveError('the data does not match its CRC-32', at)
   const target = type === 'symlink' ? decodeUtf8(body, 'symlink target', at) : ''
   const out = {
-    ...located(() => cleanNames(rawName, type, target, names.above), at),
+    ...located(() => cleanNames(leadingSlash ? rawName.replace(/^\//u, './') : rawName, type, target, names.above), at),
     type, mode: mode === 0 ? DEFAULT_MODE[type] : mode & 0o7777, mtime: entry.mtime, data: type === 'file' ? body : EMPTY, storedName: rawName,
     system: entry.madeBy >> 8, version: entry.version, flags: entry.flags, internalAttributes: entry.internal, attributes: entry.attributes, extra: entry.extra,
   }
@@ -214,10 +214,11 @@ async function entryOf(source, entry, names) {
 }
 
 // The layout is checked whole before the first entry is read
-async function* entries(source, { limit = Infinity, symlinksAbove, symlinkChains = false } = {}, keep = false) {
+async function* entries(source, { limit = Infinity, symlinksAbove, symlinkChains = false, leadingSlash = false } = {}, keep = false) {
   if (limit !== Infinity && !(Number.isSafeInteger(limit) && limit >= 0)) throw new ArchiveError(`limit ${String(limit)} is not a whole number of bytes`)
   if (typeof symlinkChains !== 'boolean') throw new ArchiveError(`symlinkChains ${String(symlinkChains)} is not a boolean`)
   if (symlinkChains && !keep) throw new ArchiveError('symlinkChains is taken by unzip() alone, which answers no entry before every one is read')
+  if (typeof leadingSlash !== 'boolean') throw new ArchiveError(`leadingSlash ${String(leadingSlash)} is not a boolean`)
   const names = new Names(keep, symlinksAbove, symlinkChains)
   const { end, r } = await findEnd(source)
   const count = r.u16(end + 8)
@@ -254,7 +255,7 @@ async function* entries(source, { limit = Infinity, symlinksAbove, symlinkChains
     expected = await readLocal(locals, entry)
   }
   if (expected !== start) throw new ArchiveError('bytes belong to no entry', expected)
-  for (const entry of list) yield await entryOf(source, entry, names)
+  for (const entry of list) yield await entryOf(source, entry, names, leadingSlash)
   names.settle()
 }
 

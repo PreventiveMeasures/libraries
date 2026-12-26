@@ -138,6 +138,19 @@ describe('buildSoldeerTree', () => {
     assert.equal(await modeOf(dependency('dup-pkg', '1.0.1', entries.toReversed())), 0o644)
   })
 
+  // As `soldeer push` before 0.3 wrote them, forge-std 1.9.2 among them.
+  it('drops the slash an old zip starts every name with, as Soldeer does', async () => {
+    const { vfs } = await build([dependency('forge-std', '1.9.2', [{ name: '/LICENSE-MIT', data: 'l' }, { name: '/src/Test.sol', data: 'test' }, { name: '/.git/config', data: 'c' }])])
+    assert.deepEqual(listing(vfs), {
+      'dependencies': 'dir 755',
+      'dependencies/forge-std-1.9.2': 'dir 755',
+      'dependencies/forge-std-1.9.2/LICENSE-MIT': '644 l',
+      'dependencies/forge-std-1.9.2/src': 'dir 755',
+      'dependencies/forge-std-1.9.2/src/Test.sol': '644 test',
+    })
+    await assert.rejects(build([dependency('forge-std', '1.9.2', [{ name: '/../a', data: '' }])]), /^DeptreeError: dependencies\["forge-std"\]: its zip cannot be read: /u)
+  })
+
   it('reads foundry.toml where it has a [dependencies] table, else soldeer.toml', async () => {
     const zip = dependency('solady', '0.0.238', [{ name: 'src/A.sol', data: 'a' }])
     const installed = async (options) => Object.keys(listing((await build([zip], options)).vfs)).length

@@ -57,6 +57,13 @@ export interface UnzipOptions extends SymlinkOptions {
    * Each chain is followed once every entry is read, and held to the same rules. `unzipStream()` refuses this.
    */
   symlinkChains?: boolean;
+  /**
+   * Take a name that starts with a slash, as in `/a`, as the one after it, as Info-ZIP's `unzip` extracts it with a
+   * warning (default: refused)
+   *
+   * One slash alone: `//a`, which some read as a Windows share, is refused. `storedName` keeps it.
+   */
+  leadingSlash?: boolean;
 }
 
 /** An extra field of an entry's central directory record */
@@ -67,7 +74,10 @@ export interface ExtraField {
 
 /** An entry read: the fields of `EntryInput`, then what the central directory stored */
 export interface Entry {
-  /** Relative path with `.` segments and a trailing slash dropped, or `.` for the root directory */
+  /**
+   * Relative path with `.` segments, a leading slash with `leadingSlash`, and a trailing one dropped, or `.` for the
+   * root directory
+   */
   name: string;
   type: EntryType;
   /** Permission bits, or the default where the maker recorded none */
