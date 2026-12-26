@@ -178,7 +178,8 @@ function parseCompact(doc, line, indent, depth) {
 }
 
 // Chomping: `-` drops every trailing line break, `+` keeps all, neither keeps one. Without an indentation digit,
-// indented as the deepest line up to the first not blank, as YAML and js-yaml have it.
+// indented as the deepest line up to the first not blank, as YAML and js-yaml have it. A comment indented less
+// than the text ends it.
 function readLiteral(doc, header, indent, owner) {
   const { folded, digit, chomp } = blockHeader(doc, header, owner)
   let inner = indent + Number(digit)
@@ -190,8 +191,11 @@ function readLiteral(doc, header, indent, owner) {
   let more = null
   for (let line = doc.line; line !== undefined && (line.text === '' || line.indent > indent); line = advance(doc)) {
     if (!known) inner = Math.max(inner, line.indent)
+    if (line.text !== '' && line.indent < inner) {
+      if (known && line.text.startsWith('#')) break
+      throw new YamlError('bad indentation in the block scalar', line.number)
+    }
     known ||= line.text !== ''
-    if (line.text !== '' && line.indent < inner) throw new YamlError('bad indentation in the block scalar', line.number)
     const content = `${' '.repeat(Math.max(line.indent - inner, 0))}${line.text}`
     if (content !== '') {
       const indented = /^[\t ]/u.test(content)

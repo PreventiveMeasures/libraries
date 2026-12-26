@@ -171,6 +171,8 @@ describe('the shapes pnpm writes', () => {
     assert.deepEqual(parse('- |-\n  x\n- y\n'), ['x', 'y'])
     assert.deepEqual(parse('- a: |\n    x\n  b: 1\n'), [{ a: 'x\n', b: 1 }])
     assert.deepEqual(parse('a:\n  b: |-\n    x\n  c: 1\nd: 2\n'), { a: { b: 'x', c: 1 }, d: 2 })
+    // Until a comment indented less than the text, after which no text goes on.
+    assert.deepEqual(parse('a: |\n    x\n    # text\n\n  # c\n\n # d\nb: |2+\n   y\n\n # c\nc: 1\n'), { a: 'x\n# text\n', b: ' y\n\n', c: 1 })
   })
 
   it('literal block scalars take their indentation from blank lines too, as js-yaml does', () => {
@@ -259,6 +261,8 @@ describe('what it refuses', () => {
     ['a: |0\n  text', /unsupported block scalar/u, 0],
     ['a: |\n  x\n y', /bad indentation in the block scalar at line 3/u, 2],
     ['a: |2\n x', /bad indentation in the block scalar/u, 1],
+    ['a: |\n    x\n  # c\n    y', /^bad indentation at line 4$/u, 3],
+    ['a: |\n    \n  # c', /bad indentation in the block scalar at line 3/u, 2],
     ['a: |\n    \n  x', /bad indentation in the block scalar at line 3/u, 2],
     // Flow collections: one line, in a sequence scalars only, no trailing comma.
     ['a: {b: 1,\n  c: 2}', /expected a scalar, found the end of the line/u, 0],

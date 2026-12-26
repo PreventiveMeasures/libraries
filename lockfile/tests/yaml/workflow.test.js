@@ -53,6 +53,10 @@ describe('workflow: what GitHub reads past what pnpm writes', () => {
     assert.deepEqual(parse('a: |  \n  x\nb: >-   \n  y\n'), { a: 'x\n', b: 'y' })
   })
 
+  it('a comment after a block scalar\'s text, indented less than it', () => {
+    assert.deepEqual(parse('steps:\n  - run: |\n        npm ci\n      # npm\ttest\n    env:\n      A: >-\n          x\n          y\n        # c\n'), { steps: [{ run: 'npm ci\n', env: { A: 'x y' } }] })
+  })
+
   it('a tab in a block scalar\'s text, as a Makefile or a heredoc has', () => {
     assert.deepEqual(parse('a: |\n  all:\n  \techo x\n  \t\n'), { a: 'all:\n\techo x\n\t\n' })
     assert.deepEqual(parse('a: >\n  x\n  \ty\n'), { a: 'x\n\ty\n' })
