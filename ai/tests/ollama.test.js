@@ -4,58 +4,48 @@ import { describe, it } from 'node:test'
 
 import { ollamaEquivalents, ollamaModels, ollamaTagFor } from '../src/models.js'
 import { forgetInstalledTags, installedTags, preferredTag, resolveOllamaTag } from '../src/ollama.js'
+import { buildRequestBody, sendRequest, setProvider } from '../src/providers.js'
+import { listen, setEnv } from './helpers.js'
+
+const PLAIN = 'qwen3.6:35b-a3b-bf16'
+const TWIN = 'qwen3.6:35b-a3b-mtp-bf16'
+
+// Points the probe and the adapter at `origin` for the length of the test, with
+// a cleared cache, since the probe is remembered per origin for the life of the
+// process.
+function useOrigin(t, origin) {
+  const restore = setEnv({ OLLAMA_API_URL: origin })
+  forgetInstalledTags()
+  t.after(() => {
+    restore()
+    forgetInstalledTags()
+  })
+}
 
 // A stand-in Ollama, listing whatever the case wants installed. A real socket
 // rather than a stubbed fetch: the thing under test is that we speak to a
 // server correctly, which a stub would assume rather than check.
-function serving(names, { status = 200, body, seen } = {}) {
-  const server = createServer((req, res) => {
-    if (req.url === '/v1/chat/completions') {
-      const chunks = []
-      req.on('data', (c) => chunks.push(c))
-      req.on('end', () => {
-        if (seen) seen.push(JSON.parse(Buffer.concat(chunks).toString()))
-        res.writeHead(200, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' } }], usage: { prompt_tokens: 1, completion_tokens: 1 } }))
-      })
-      return
+//
+// Returns what it was asked: the url of each request, and the body where it has one.
+async function serving(t, names, { status = 200, body } = {}) {
+  const seen = []
+  const server = createServer(async (req, res) => {
+    const sent = Buffer.concat(await req.toArray()).toString()
+    seen.push(sent ? { url: req.url, body: JSON.parse(sent) } : { url: req.url })
+    const reply = (code, text) => {
+      res.writeHead(code, { 'Content-Type': 'application/json' })
+      res.end(text)
     }
-    if (req.url !== '/api/tags') {
-      res.writeHead(404)
-      res.end()
-      return
-    }
-    res.writeHead(status, { 'Content-Type': 'application/json' })
-    res.end(body ?? JSON.stringify({ models: names.map((name) => ({ name, model: name })) }))
+    if (req.url === '/api/tags') reply(status, body ?? JSON.stringify({ models: names.map((name) => ({ name, model: name })) }))
+    else if (req.url === '/v1/chat/completions') reply(200, JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' } }], usage: { prompt_tokens: 1, completion_tokens: 1 } }))
+    else reply(404, '')
   })
-  return new Promise((resolve) => {
-    server.listen(0, '127.0.0.1', () => {
-      resolve({ server, origin: `http://127.0.0.1:${server.address().port}` })
-    })
-  })
-}
-
-// Each case gets its own origin AND a cleared cache, since the probe is
-// remembered per origin for the life of the process.
-async function withServer(names, options, fn) {
-  const { server, origin } = await serving(names, options)
-  const previous = process.env.OLLAMA_API_URL
-  process.env.OLLAMA_API_URL = origin
-  forgetInstalledTags()
-  try {
-    return await fn(origin)
-  } finally {
-    if (previous === undefined) delete process.env.OLLAMA_API_URL
-    else process.env.OLLAMA_API_URL = previous
-    forgetInstalledTags()
-    await new Promise((done) => { server.close(done) })
-  }
+  useOrigin(t, await listen(server))
+  t.after(() => server.close())
+  return seen
 }
 
 describe('ollama alternatives — the same model under another tag', () => {
-  const PLAIN = 'qwen3.6:35b-a3b-bf16'
-  const TWIN = 'qwen3.6:35b-a3b-mtp-bf16'
-
   // Every name a row lists after its own is a claim that the two answer
   // alike, since a substitution shares the caller's id and cache entry.
   const rows = () => ollamaModels().map((id) => ollamaEquivalents(ollamaTagFor(id)))
@@ -113,116 +103,71 @@ describe('ollama alternatives — the same model under another tag', () => {
     assert.equal(preferredTag(CANON, new Set([twin, short])), twin)
   })
 
-  it('reads what the server reports installed', async () => {
-    await withServer([PLAIN, TWIN, 'llama3:latest'], {}, async () => {
-      assert.deepEqual([...await installedTags()].sort(), [PLAIN, TWIN, 'llama3:latest'].sort())
-    })
+  it('reads what the server reports installed', async (t) => {
+    await serving(t, [PLAIN, TWIN, 'llama3:latest'])
+    assert.deepEqual(await installedTags(), new Set([PLAIN, TWIN, 'llama3:latest']))
   })
 
-  it('swaps in the twin when the server has it', async () => {
-    await withServer([PLAIN, TWIN], {}, async () => {
-      assert.equal(await resolveOllamaTag(PLAIN), TWIN)
-    })
+  it('swaps in the twin when the server has it', async (t) => {
+    await serving(t, [PLAIN, TWIN])
+    assert.equal(await resolveOllamaTag(PLAIN), TWIN)
   })
 
-  it('keeps the asked-for tag when the server has only that', async () => {
-    await withServer([PLAIN], {}, async () => {
+  it('keeps the asked-for tag when the server has only that', async (t) => {
+    await serving(t, [PLAIN])
+    assert.equal(await resolveOllamaTag(PLAIN), PLAIN)
+  })
+
+  // Neither is this function's problem to report.
+  for (const [what, reply] of [['with a 500', { status: 500 }], ['with a 200 of another shape', { body: '{"unexpected":true}' }]]) {
+    it(`keeps the asked-for tag when the server answers badly, ${what}`, async (t) => {
+      const seen = await serving(t, [], reply)
       assert.equal(await resolveOllamaTag(PLAIN), PLAIN)
+      assert.deepEqual(seen, [{ url: '/api/tags' }])
     })
-  })
+  }
 
-  it('keeps the asked-for tag when the server answers badly', async () => {
-    // A 500, and separately a 200 carrying something that is not the shape
-    // expected. Neither is this function's problem to report.
-    await withServer([], { status: 500 }, async () => {
-      assert.equal(await resolveOllamaTag(PLAIN), PLAIN)
-    })
-    await withServer([], { body: '{"unexpected":true}' }, async () => {
-      assert.equal(await resolveOllamaTag(PLAIN), PLAIN)
-    })
-  })
-
-  it('keeps the asked-for tag when there is no server at all', async () => {
+  it('keeps the asked-for tag when there is no server at all', async (t) => {
     // The turn that follows will fail with the server's own error, which says
-    // far more than a probe timing out could.
-    const previous = process.env.OLLAMA_API_URL
-    // Port 1 is restricted, so this refuses rather than hanging.
-    process.env.OLLAMA_API_URL = 'http://127.0.0.1:1'
-    forgetInstalledTags()
-    try {
-      assert.equal(await resolveOllamaTag(PLAIN), PLAIN)
-      assert.equal((await installedTags()).size, 0)
-    } finally {
-      if (previous === undefined) delete process.env.OLLAMA_API_URL
-      else process.env.OLLAMA_API_URL = previous
-      forgetInstalledTags()
-    }
+    // far more than a probe timing out could. Port 1 is restricted, so this
+    // refuses rather than hanging.
+    useOrigin(t, 'http://127.0.0.1:1')
+    assert.equal(await resolveOllamaTag(PLAIN), PLAIN)
+    assert.deepEqual(await installedTags(), new Set())
   })
 
-  it('asks once per origin, not once per turn', async () => {
-    let asked = 0
-    const server = createServer((req, res) => {
-      asked++
-      res.writeHead(200, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ models: [{ name: TWIN }] }))
-    })
-    await new Promise((ready) => { server.listen(0, '127.0.0.1', ready) })
-    const previous = process.env.OLLAMA_API_URL
-    process.env.OLLAMA_API_URL = `http://127.0.0.1:${server.address().port}`
-    forgetInstalledTags()
-    try {
-      // Concurrent, because the cache holds the promise rather than the
-      // answer — three turns starting together must still make one request.
-      await Promise.all([resolveOllamaTag(PLAIN), resolveOllamaTag(PLAIN), resolveOllamaTag(PLAIN)])
-      await resolveOllamaTag(PLAIN)
-      assert.equal(asked, 1)
-    } finally {
-      if (previous === undefined) delete process.env.OLLAMA_API_URL
-      else process.env.OLLAMA_API_URL = previous
-      forgetInstalledTags()
-      await new Promise((done) => { server.close(done) })
-    }
+  it('asks once per origin, not once per turn', async (t) => {
+    const seen = await serving(t, [TWIN])
+    // Concurrent, because the cache holds the promise rather than the
+    // answer — three turns starting together must still make one request.
+    await Promise.all([resolveOllamaTag(PLAIN), resolveOllamaTag(PLAIN), resolveOllamaTag(PLAIN)])
+    await resolveOllamaTag(PLAIN)
+    assert.deepEqual(seen, [{ url: '/api/tags' }])
   })
 })
 
 describe('ollama adapter — the swap reaches the wire', () => {
-  const MODEL = 'qwen/qwen3.6-35b-a3b-bf16'
-  const PLAIN = 'qwen3.6:35b-a3b-bf16'
-  const TWIN = 'qwen3.6:35b-a3b-mtp-bf16'
-  let instance = 0
-
-  // providers.js resolves its URL once, at module evaluation, so a case that
-  // points it somewhere needs its own copy of the module.
-  async function posting(installed) {
-    const seen = []
-    const { server, origin } = await serving(installed, { seen })
-    const previous = process.env.OLLAMA_API_URL
-    process.env.OLLAMA_API_URL = origin
-    forgetInstalledTags()
-    try {
-      const mod = await import(`../src/providers.js?ollama-${instance++}`)
-      mod.setProvider('ollama')
-      const body = mod.buildRequestBody(MODEL, 100, 'sys', [{ role: 'user', content: 'hi' }])
-      await mod.sendRequest(MODEL, body)
-      return { sent: seen.at(-1), built: body }
-    } finally {
-      if (previous === undefined) delete process.env.OLLAMA_API_URL
-      else process.env.OLLAMA_API_URL = previous
-      forgetInstalledTags()
-      await new Promise((done) => { server.close(done) })
-    }
+  // The body built for the model, and the one the server was sent.
+  async function posting(t, installed) {
+    const seen = await serving(t, installed)
+    setProvider('ollama')
+    const model = 'qwen/qwen3.6-35b-a3b-bf16'
+    const built = buildRequestBody(model, 100, 'sys', [{ role: 'user', content: 'hi' }])
+    await sendRequest(model, built)
+    return { built, sent: seen.at(-1).body }
   }
 
-  it('posts the twin when the server has it', async () => {
-    const { sent, built } = await posting([PLAIN, TWIN])
-    assert.equal(sent.model, TWIN)
-    // And the body the caller built is untouched — it is what the cache and
-    // any retry see, and it names the model that was asked for.
+  it('posts the twin when the server has it', async (t) => {
+    const { sent, built } = await posting(t, [PLAIN, TWIN])
+    // The body the caller built is untouched — it is what the cache and any
+    // retry see, and it names the model that was asked for.
     assert.equal(built.model, PLAIN)
+    assert.deepEqual(sent, { ...built, model: TWIN })
   })
 
-  it('posts what it built when the server has no twin', async () => {
-    const { sent } = await posting([PLAIN])
-    assert.equal(sent.model, PLAIN)
+  it('posts what it built when the server has no twin', async (t) => {
+    const { sent, built } = await posting(t, [PLAIN])
+    assert.equal(built.model, PLAIN)
+    assert.deepEqual(sent, built)
   })
 })

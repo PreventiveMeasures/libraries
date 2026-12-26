@@ -3,9 +3,9 @@ import { beforeEach, describe, it } from 'node:test'
 
 import { claimPrefix, prefixKey, resetPrefixGates } from '../src/prefix-gate.js'
 
-// Lets a pending claim prove it is actually blocked: settle() only runs once
-// the claim resolves, so a few turns of the microtask queue with the flag
-// still false means it is waiting on the head.
+// Lets a pending claim prove it is actually blocked: its flag is set once the
+// claim resolves, so the whole microtask queue run out with the flag still
+// false means it is waiting on the head.
 const tick = () => new Promise((resolve) => { setImmediate(resolve) })
 
 describe('prefixKey', () => {
@@ -20,9 +20,8 @@ describe('prefixKey', () => {
   })
 
   it('is stable for the same model, tool set, and system prompt', () => {
-    const tools = [{ name: 'get_source' }]
     assert.equal(
-      prefixKey('anthropic/claude-opus-5', tools, 'SYS'),
+      prefixKey('anthropic/claude-opus-5', [{ name: 'get_source' }], 'SYS'),
       prefixKey('anthropic/claude-opus-5', [{ name: 'get_source' }], 'SYS'),
     )
   })

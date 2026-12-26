@@ -5,16 +5,329 @@ import * as ai from '../index.js'
 
 import { DEFAULT_MODEL, EFFORT_LEVELS, KNOWN_MODELS, TASK_BUDGET_MODELS, TASK_BUDGET_MODES, calculateCost, canAdaptive, canDisableThink, canEffort, canTaskBudget, canThink, compactThresholdFor, effortsFor, emptyUsage, getMaxTokens, isRecognizedModel, needsBetweenToolsNoThink, needsExplicitNoThink, normalizeThinkEffort, ollamaModels, ollamaTagFor, readsCacheBreakpoint, reasoningModeFor, resolveModel, resolveThinkEffort, supportedModels, unknownModelMessage, validateModel, wireModelFor } from '../src/models.js'
 
-// What the named usage legs cost per Mtok at a model's BASE rate. A
-// million-token prompt is past the 272K long-context line on every OpenAI
-// row that has one, so the rate is read off a quarter-million tokens a leg
-// and scaled up — by a power of two, which keeps it bit-exact against the
-// published figure. Keep the prompt legs named together under the line.
-function baseRate(model, ...legs) {
-  const usage = emptyUsage()
-  for (const leg of legs) usage[leg] = 250_000
-  return calculateCost(model, usage) * 4
-}
+const MTOK = 1_000_000
+const bill = (model, usage) => calculateCost(model, { ...emptyUsage(), ...usage })
+
+// A million tokens is past the line of every row with a long-context tier,
+// and haiku 5.5's is at 100K, so a base rate is read off fewer: a sixteenth of
+// a million, as scaling by a power of two keeps it bit-exact against the
+// published figure.
+const BASE = MTOK / 16
+
+// $ per Mtok on each of `legs`, billed for a request of `tokens` on that leg alone.
+const ratesAt = (tokens, model, legs) => Object.fromEntries(legs.map((leg) => [leg, bill(model, { [leg]: tokens }) * (MTOK / tokens)]))
+
+const ANTHROPIC_FROM_4_6 = KNOWN_MODELS.filter((id) => id.startsWith('anthropic/') && !id.endsWith('-4.5'))
+const OPENAI_FROM_5_6 = KNOWN_MODELS.filter((id) => /^openai\/gpt-(?:6|5\.6)/u.test(id))
+
+const THROUGH_XHIGH = ['low', 'medium', 'high', 'xhigh']
+const THROUGH_MAX = [...THROUGH_XHIGH, 'max']
+
+// What each row charges per Mtok on the usage legs its vendor publishes a rate
+// for, its output cap, and the effort levels it takes, if any. A row that names
+// no levels of its own takes every one through max, rather than reject a level
+// the model may well take.
+//
+// The usual cache multiples of input are 0.10x for a read, 1.25x for a 5-minute
+// write and 2x for a 1-hour one.
+//
+// In the registry's order, which is a model picker's: a vendor's current models
+// as its own lineup shows them, then its outdated ones, a larger outdated one
+// below a smaller current one.
+const ROWS = [
+  // Reads at 0.05x of input here, on both Sonnets and on opus 5.5; at 0.025x on
+  // fable 5.2 and 5.1.
+  ['anthropic/claude-opus-5.6', { input: 4, output: 20, cacheRead: 0.2, cacheWrite5m: 5, cacheWrite1h: 8 }, 128_000, THROUGH_MAX],
+  // Each Mythos row is its Fable twin, served only to organizations Anthropic
+  // has verified: the same model, priced the same on every leg, with the same
+  // limits and thinking rules.
+  ['anthropic/claude-fable-5.2', { input: 8, output: 40, cacheRead: 0.2, cacheWrite5m: 10, cacheWrite1h: 16 }, 128_000, THROUGH_MAX],
+  ['anthropic/claude-mythos-5.2', { input: 8, output: 40, cacheRead: 0.2, cacheWrite5m: 10, cacheWrite1h: 16 }, 128_000, THROUGH_MAX],
+  ['anthropic/claude-sonnet-5.6', { input: 2, output: 10, cacheRead: 0.1, cacheWrite5m: 2.5, cacheWrite1h: 4 }, 128_000, THROUGH_MAX],
+  ['anthropic/claude-haiku-5.5', { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite5m: 0.125, cacheWrite1h: 0.2 }, 128_000, THROUGH_MAX],
+  // No `manual`: it means a fixed budget_tokens, and that request 400s here as
+  // surely as `thinking: disabled` does.
+  ['anthropic/claude-opus-5.5', { input: 4, output: 20, cacheRead: 0.2, cacheWrite5m: 5, cacheWrite1h: 8 }, 128_000, THROUGH_MAX],
+  ['anthropic/claude-sonnet-5.5', { input: 2, output: 10, cacheRead: 0.1, cacheWrite5m: 2.5, cacheWrite1h: 4 }, 128_000, THROUGH_MAX],
+  ['anthropic/claude-fable-5.1', { input: 10, output: 50, cacheRead: 0.25, cacheWrite5m: 12.5, cacheWrite1h: 20 }, 128_000, THROUGH_MAX],
+  ['anthropic/claude-mythos-5.1', { input: 10, output: 50, cacheRead: 0.25, cacheWrite5m: 12.5, cacheWrite1h: 20 }, 128_000, THROUGH_MAX],
+  ['anthropic/claude-fable-5', { input: 10, output: 50, cacheRead: 1, cacheWrite5m: 12.5, cacheWrite1h: 20 }, 128_000, THROUGH_MAX],
+  ['anthropic/claude-mythos-5', { input: 10, output: 50, cacheRead: 1, cacheWrite5m: 12.5, cacheWrite1h: 20 }, 128_000, THROUGH_MAX],
+  ['anthropic/claude-opus-5', { input: 5, output: 25, cacheRead: 0.5, cacheWrite5m: 6.25, cacheWrite1h: 10 }, 128_000, THROUGH_MAX],
+  ['anthropic/claude-sonnet-5', { input: 2, output: 10, cacheRead: 0.2, cacheWrite5m: 2.5, cacheWrite1h: 4 }, 128_000, THROUGH_MAX],
+  ['anthropic/claude-opus-4.8', { input: 5, output: 25, cacheRead: 0.5, cacheWrite5m: 6.25, cacheWrite1h: 10 }, 128_000, THROUGH_MAX],
+  ['anthropic/claude-opus-4.7', { input: 5, output: 25, cacheRead: 0.5, cacheWrite5m: 6.25, cacheWrite1h: 10 }, 128_000, THROUGH_MAX],
+  // The two that still take a fixed thinking budget, which is `manual`.
+  ['anthropic/claude-opus-4.6', { input: 5, output: 25, cacheRead: 0.5, cacheWrite5m: 6.25, cacheWrite1h: 10 }, 128_000, ['low', 'medium', 'high', 'max', 'manual']],
+  ['anthropic/claude-sonnet-4.6', { input: 3, output: 15, cacheRead: 0.3, cacheWrite5m: 3.75, cacheWrite1h: 6 }, 128_000, ['low', 'medium', 'high', 'max', 'manual']],
+
+  // OpenAI's flagship from 2026-12-11, at 6.2 Astra's rates and limits, leads
+  // the OpenAI rows as it leads OpenAI's own lineup. OpenAI's cache writes last
+  // 30 minutes.
+  ['openai/gpt-6.3-astra', { input: 8, output: 40, cacheRead: 0.4, cacheWrite5m: 10 }, 128_000, THROUGH_MAX],
+  ['openai/gpt-6.2-sol', { input: 2, output: 10, cacheRead: 0.1, cacheWrite5m: 2.5 }, 128_000, THROUGH_MAX],
+  ['openai/gpt-6.1-terra', { input: 1, output: 5, cacheRead: 0.05, cacheWrite5m: 1.25 }, 128_000, THROUGH_MAX],
+  ['openai/gpt-6-luna', { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite5m: 0.125 }, 128_000, THROUGH_MAX],
+  // The cyber rows all need OpenAI's Daybreak Red access, and 6.2 a separate
+  // approval on top. OpenRouter serves none (it lists 6.2, with no endpoint
+  // behind it), so they are vendorOnly. With no `access_programs` sent, OpenAI
+  // selects daybreak_red for its Red models. Their pages list no effort levels,
+  // but Bedrock's cards and OpenRouter do: low through max.
+  ['openai/gpt-6.2-cyber', { input: 40, output: 200, cacheRead: 2, cacheWrite5m: 50 }, 128_000, THROUGH_MAX],
+  ['openai/gpt-6.2-astra', { input: 8, output: 40, cacheRead: 0.4, cacheWrite5m: 10 }, 128_000, THROUGH_MAX],
+  ['openai/gpt-6-astra', { input: 10, output: 50, cacheRead: 1, cacheWrite5m: 12.5 }, 128_000, THROUGH_MAX],
+  ['openai/gpt-6.1-sol', { input: 2, output: 10, cacheRead: 0.1, cacheWrite5m: 2.5 }, 128_000, THROUGH_MAX],
+  ['openai/gpt-6-sol', { input: 2, output: 10, cacheRead: 0.2, cacheWrite5m: 2.5 }, 128_000, THROUGH_MAX],
+  ['openai/gpt-6-cyber', { input: 20, output: 100, cacheRead: 2, cacheWrite5m: 25 }, 128_000, THROUGH_MAX],
+  // Sol's promotional $4 / $20 ended on 2026-11-30.
+  ['openai/gpt-5.6-sol', { input: 5, output: 30, cacheRead: 0.5, cacheWrite5m: 6.25 }, 128_000, THROUGH_MAX],
+  ['openai/gpt-5.6-terra', { input: 2, output: 12, cacheRead: 0.2, cacheWrite5m: 2.5 }, 128_000, THROUGH_MAX],
+  ['openai/gpt-5.6-luna', { input: 0.2, output: 1.2, cacheRead: 0.02, cacheWrite5m: 0.25 }, 128_000, THROUGH_MAX],
+  ['openai/gpt-5.6-cyber', { input: 12.5, output: 75, cacheRead: 1.25, cacheWrite5m: 15.625 }, 128_000, THROUGH_MAX],
+  // OpenAI's pricing page lists a cache-write column only from GPT-5.6 on;
+  // before that, a write is billed as the input it is. No `max` before it
+  // either.
+  ['openai/gpt-5.5', { input: 5, output: 30, cacheRead: 0.5, cacheWrite5m: 5 }, 128 * 1024, THROUGH_XHIGH],
+  // OpenAI starts the pro models of their own at medium.
+  ['openai/gpt-5.5-pro', { input: 30, output: 180, cacheWrite5m: 30 }, 128 * 1024, ['medium', 'high', 'xhigh']],
+  ['openai/gpt-5.4', { input: 2.5, output: 15, cacheRead: 0.25, cacheWrite5m: 2.5 }, 128 * 1024, THROUGH_XHIGH],
+  ['openai/gpt-5.4-nano', { input: 0.2, output: 1.25, cacheWrite5m: 0.2 }, 128 * 1024, THROUGH_XHIGH],
+  ['openai/gpt-5.4-mini', { input: 0.75, output: 4.5, cacheWrite5m: 0.75 }, 128 * 1024, THROUGH_XHIGH],
+  ['openai/gpt-5.4-pro', { input: 30, output: 180, cacheWrite5m: 30 }, 128 * 1024, ['medium', 'high', 'xhigh']],
+  ['openai/gpt-5.3-codex', { input: 1.75, output: 14, cacheWrite5m: 1.75 }, 128 * 1024, THROUGH_XHIGH],
+
+  // Carbon and Argon share one rate card: $4 / $20 with $0.20 cached since
+  // 2026-12-01, when the introductory $2 / $10 and $0.10 ended. Argon is
+  // deprecated: from 2026-12-15 Google routes it to Carbon, at Carbon's rate.
+  // Cached input is 0.05x of input on every gemini 4 and on Helium.
+  //
+  // Google documents 65,536 as the default synchronous cap for every gemini 4;
+  // past it, up to 1,048,576, takes long decode (background mode or client-side
+  // continuation), which no route here drives.
+  //
+  // Google features Carbon, Neon and Helium, in that order, and lists Hydrogen
+  // as outdated.
+  ['google/gemini-4-carbon', { input: 4, output: 20, cacheRead: 0.2 }, 64 * 1024, ['low', 'medium', 'high']],
+  // Neon and Hydrogen launched at their standard price, with no introductory
+  // rate.
+  ['google/gemini-4-neon', { input: 3, output: 15, cacheRead: 0.15 }, 64 * 1024, THROUGH_XHIGH],
+  // Google's successor to Hydrogen, on Hydrogen's rate card. The cap is its
+  // default, and the most any of its OpenRouter endpoints allows. Google adds a
+  // `minimal` level, near-off rather than off, which has no rung here.
+  ['google/gemini-helium', { input: 1.5, output: 7.5, cacheRead: 0.075 }, 64 * 1024, THROUGH_XHIGH],
+  // Google's levels run minimal to high, defaulting to minimal, so leaving the
+  // level out keeps it at minimal.
+  ['google/gemini-3.5-flash-lite', { input: 0.3, output: 2.5, cacheRead: 0.03 }, 64 * 1024, ['low', 'medium', 'high']],
+  ['google/gemini-4-hydrogen', { input: 1.5, output: 7.5, cacheRead: 0.075 }, 64 * 1024, THROUGH_XHIGH],
+  // $0.75 / $3.75 is Google's promotional price for 3.8 Flash, through
+  // 2026-12-31. From 2027-01-01 it is $1.50 / $7.50: reprice the row then.
+  ['google/gemini-3.8-flash', { input: 0.75, output: 3.75 }, 64 * 1024, THROUGH_MAX],
+  ['google/gemini-4-argon', { input: 4, output: 20, cacheRead: 0.2 }, 64 * 1024, ['low', 'medium', 'high']],
+  ['google/gemini-3.1-pro-preview', { input: 2, output: 12, cacheRead: 0.2 }, 64 * 1024, THROUGH_MAX],
+  ['google/gemini-3.1-flash-lite-preview', { input: 0.25, output: 1.5 }, 64 * 1024, THROUGH_MAX],
+  // Google serves 26B on OpenRouter, so it takes Google's rate; 31B has no
+  // Google endpoint there and takes the listed one, DeepInfra's.
+  ['google/gemma-4-31b-it', { input: 0.2, output: 0.4 }, 128 * 1024, THROUGH_MAX],
+  ['google/gemma-4-26b-a4b-it', { input: 0.15, output: 0.6 }, 128 * 1024, THROUGH_MAX],
+
+  // NVIDIA sells none of these on OpenRouter, so each takes the price OpenRouter
+  // lists: CoreWeave's for Ultra and Super VL, DeepInfra's for the other two. It
+  // takes no reasoning_effort for Super VL on either route, and reports it on
+  // none of the others.
+  ['nvidia/nemotron-3-ultra-550b-a55b', { input: 0.5, output: 2.15, cacheRead: 0.1 }, 128 * 1024, THROUGH_MAX],
+  ['nvidia/nemotron-3.5-super-vl', { input: 0.15, output: 0.47, cacheRead: 0.02 }, 128 * 1024, []],
+  ['nvidia/nemotron-3.5-lightning', { input: 0.06, output: 0.16, cacheRead: 0.03 }, 128 * 1024, THROUGH_MAX],
+  ['nvidia/nemotron-3-super-120b-a12b', { input: 0.075, output: 0.4 }, 128 * 1024, THROUGH_MAX],
+
+  // Alibaba features Qwen4 Max and Qwen3.8 Flash, and lists Qwen3.8 Max as
+  // outdated.
+  //
+  // Alibaba's OpenRouter endpoint runs Qwen4 Max 5% off its $1.50 / $4.50 list
+  // price, with no end date given. Recheck it, and return to the list price when
+  // the discount ends. Alibaba maps medium to high and max to xhigh; offering
+  // those would swap the level silently, so the row names only low, high and
+  // xhigh.
+  ['qwen/qwen4-max', { input: 1.425, output: 4.275, cacheRead: 0.07125, cacheWrite5m: 1.78125, cacheWrite1h: 2.85 }, 128 * 1024, ['low', 'high', 'xhigh']],
+  // Alibaba's international rate, as on Qwen4 35B. OpenRouter takes `reasoning`
+  // for it but no `reasoning_effort`.
+  ['qwen/qwen3.8-flash', { input: 0.15, output: 0.47, cacheRead: 0.016, cacheWrite5m: 0.2 }, 128 * 1024, []],
+  // Qwen4's open-weight model, on Qwen4 Max's architecture and controls. The
+  // model card's levels are xhigh, high, low and off, defaulting to high.
+  ['qwen/qwen4-35b-a3b', { input: 0.06, output: 0.36, cacheRead: 0.003, cacheWrite5m: 0.075, cacheWrite1h: 0.12 }, 128 * 1024, ['low', 'high', 'xhigh']],
+  // Reads outside Alibaba's usual 10%, and writes at its 125%.
+  ['qwen/qwen3.8-max', { input: 2, output: 6, cacheRead: 0.25, cacheWrite5m: 2.5 }, 128 * 1024, THROUGH_MAX],
+  // The open-weight rows take Alibaba's OpenRouter rate, bar Qwen3.6 35B, which
+  // no Alibaba endpoint serves there: the listed price is PrimeIntellect's.
+  ['qwen/qwen3.8-2.4t-a95b', { input: 2, output: 6, cacheRead: 0.25 }, 64 * 1024, THROUGH_MAX],
+  ['qwen/qwen3.8-27b', { input: 0.425, output: 2.55, cacheRead: 0.085 }, 64 * 1024, THROUGH_MAX],
+  ['qwen/qwen3.6-27b', { input: 0.45, output: 2.7 }, 64 * 1024, THROUGH_MAX],
+  ['qwen/qwen3.6-35b-a3b', { input: 0.109, output: 0.815, cacheRead: 0.098 }, 64 * 1024, THROUGH_MAX],
+
+  // DeepSeek's peak rates, and the levels OpenRouter serves each id at.
+  ['deepseek/deepseek-v4.1-flash', { input: 0.3, output: 1.2, cacheRead: 0.006 }, 384 * 1024, ['low', 'high', 'max']],
+  ['deepseek/deepseek-v4-pro', { input: 1.32, output: 3.96, cacheRead: 0.044 }, 384 * 1024, ['high', 'xhigh']],
+
+  // xAI prices all three alike and caps them at a 500K window; only 4.5's cache
+  // reads differ.
+  ['x-ai/grok-4.7', { input: 2, output: 6, cacheRead: 0.5 }, 128 * 1024, THROUGH_XHIGH],
+  ['x-ai/grok-4.6', { input: 2, output: 6, cacheRead: 0.5 }, 128 * 1024, THROUGH_XHIGH],
+  ['x-ai/grok-4.5', { input: 2, output: 6, cacheRead: 0.3 }, 128 * 1024, THROUGH_XHIGH],
+
+  // Z.ai prices 5.4 as it does 5.3, and gives it 5.3's text parameters and
+  // forced thinking.
+  ['z-ai/glm-5.4', { input: 1.4, output: 4.4, cacheRead: 0.26 }, 128 * 1024, ['low', 'high', 'max']],
+  ['z-ai/glm-5.3', { input: 1.4, output: 4.4, cacheRead: 0.26 }, 128 * 1024, ['low', 'high', 'max']],
+  // OpenRouter's headline price is a third-party fp4 host's; the row takes
+  // Z.ai's.
+  ['z-ai/glm-5.3-flash', { input: 0.15, output: 0.5, cacheRead: 0.03 }, 128 * 1024, ['low', 'high', 'max']],
+
+  // Moonshot charges the input rate for a 5-minute write, not 1.25x of it.
+  //
+  // The cap is an OUTPUT budget. K3's context window is 1,048,576 and
+  // max_completion_tokens may be raised that far, but its documented default —
+  // and a sane per-request cap — is 131,072.
+  ['moonshotai/kimi-k3.1-pro', { input: 2, output: 10, cacheRead: 0.2, cacheWrite5m: 2, cacheWrite1h: 4 }, 131_072, ['low', 'high', 'max']],
+  ['moonshotai/kimi-k3.2-flash', { input: 0.3, output: 1.2, cacheRead: 0.006, cacheWrite5m: 0.3, cacheWrite1h: 0.6 }, 131_072, THROUGH_MAX],
+  ['moonshotai/kimi-k3', { input: 3, output: 15, cacheRead: 0.3, cacheWrite5m: 3, cacheWrite1h: 6 }, 131_072, ['low', 'high', 'max']],
+
+  ['xiaomi/mimo-v2.6-pro', { input: 0.435, output: 0.87, cacheRead: 0.0036 }, 128 * 1024, THROUGH_MAX],
+  ['xiaomi/mimo-v2.6-flash', { input: 0.14, output: 0.28, cacheRead: 0.0028 }, 128 * 1024, THROUGH_MAX],
+
+  // Mistral's preview prices are $0.105 / $0.30 for Nano and $0.21 / $0.60 for
+  // Flash, with cached input at $0.0125 and $0.025, about 0.12x. Its OpenRouter
+  // endpoint runs both 50% off, with no end date given: recheck, and return to
+  // Mistral's prices when the discount ends. The separate `contributor`
+  // endpoint, 20% lower again, is not the rate used here. The model cards list
+  // low, high and max, defaulting to high, and no none.
+  ['mistralai/mistral-5-flash', { input: 0.105, output: 0.3, cacheRead: 0.0125 }, 256 * 1024, ['low', 'high', 'max']],
+  ['mistralai/mistral-5-nano', { input: 0.0525, output: 0.15, cacheRead: 0.00625 }, 256 * 1024, ['low', 'high', 'max']],
+  // GA now, in place of the preview's $0.68 / $2.09 sale price, and its none /
+  // high pair of levels.
+  ['mistralai/mistral-large-4-0', { input: 0.7, output: 2.1, cacheRead: 0.07 }, 256 * 1024, ['low', 'medium', 'high']],
+
+  // Meta publishes no cap beyond the 1,048,576-token window that prompt and
+  // output share. OpenRouter's endpoint takes up to 943,718, but as the default
+  // that would leave ~105K for the prompt.
+  ['meta/muse-wonder', { input: 4, output: 20, cacheRead: 0.2 }, 128 * 1024, THROUGH_MAX],
+  // Meta allows it 524,288 of output. Effort runs minimal to max, defaulting to
+  // max.
+  ['meta/muse-ember', { input: 0.1, output: 0.5, cacheRead: 0.004 }, 128 * 1024, THROUGH_MAX],
+
+  // Amazon's rate on Bedrock, its own endpoint on OpenRouter, with cache writes
+  // that last 30 minutes. Amazon's model card gives it a fixed reasoning effort:
+  // OpenRouter takes `reasoning` for it but no `reasoning_effort`.
+  ['amazon/ergo-1.0', { input: 1, output: 3, cacheRead: 0.03, cacheWrite5m: 1.25 }, 128 * 1024, []],
+]
+
+describe('model rows', () => {
+  for (const [model, rates, maxTokens, efforts] of ROWS) {
+    it(`${model}: $${rates.input} / $${rates.output} per Mtok, and its cache rates`, () => {
+      assert.deepEqual(ratesAt(BASE, model, Object.keys(rates)), rates)
+    })
+
+    it(`${model}: caps output at ${maxTokens}`, () => {
+      assert.equal(getMaxTokens(model), maxTokens)
+    })
+
+    it(`${model}: thinks, ${efforts.length > 0 ? `at ${efforts.join(', ')}` : 'with no effort to set'}`, () => {
+      assert.deepEqual(effortsFor(model), efforts)
+      assert.deepEqual(normalizeThinkEffort(model, true), { useThink: true, useEffort: efforts.length > 0 ? 'high' : undefined })
+    })
+  }
+
+  it('run in the order above', () => {
+    const models = ROWS.map(([model]) => model)
+    assert.deepEqual(KNOWN_MODELS.filter((model) => models.includes(model)), models)
+  })
+
+  // OpenAI prices cached input per model, not as one multiple of input:
+  // 0.25x on gpt-4.1-mini, 0.5x on gpt-4o-mini. The 0.10x default would
+  // bill a cache-heavy run at a fraction of what OpenAI charges.
+  for (const [model, rates] of [
+    ['openai/gpt-4.1-mini', { input: 0.4, output: 1.6, cacheRead: 0.1, cacheWrite5m: 0.4 }],
+    ['openai/gpt-4o-mini', { input: 0.15, output: 0.6, cacheRead: 0.075, cacheWrite5m: 0.15 }],
+    // OpenAI serves it nowhere on OpenRouter: the listed price is Google's.
+    ['openai/gpt-oss-120b', { input: 0.09, output: 0.36 }],
+  ]) {
+    it(`${model}: $${rates.input} / $${rates.output} per Mtok, and does not think`, () => {
+      assert.deepEqual(ratesAt(BASE, model, Object.keys(rates)), rates)
+      assert.equal(canThink(model), false)
+    })
+  }
+})
+
+describe('long-context tier', () => {
+  const OPENAI_LINE = 272_000
+  // xAI: "Requests whose prompt reaches 200k tokens are billed at the higher
+  // rate" -- 200,000 itself included.
+  const XAI_LINE = 199_999
+
+  // The most prompt tokens each row bills at its base rate, and what one past
+  // them makes the whole request cost: for OpenAI, the long-context columns of
+  // its pricing page, which list no cached rate for the pro models and no
+  // cache-write one before GPT-5.6.
+  const TIERS = [
+    ['anthropic/claude-haiku-5.5', 100_000, { input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite5m: 0.625, cacheWrite1h: 1 }],
+    ['openai/gpt-6.3-astra', OPENAI_LINE, { input: 16, output: 60, cacheRead: 0.8, cacheWrite5m: 20 }],
+    ['openai/gpt-6.2-sol', OPENAI_LINE, { input: 4, output: 15, cacheRead: 0.2, cacheWrite5m: 5 }],
+    ['openai/gpt-6.1-terra', OPENAI_LINE, { input: 2, output: 7.5, cacheRead: 0.1, cacheWrite5m: 2.5 }],
+    ['openai/gpt-6-luna', OPENAI_LINE, { input: 0.2, output: 0.75, cacheRead: 0.02, cacheWrite5m: 0.25 }],
+    ['openai/gpt-6.2-cyber', OPENAI_LINE, { input: 80, output: 300, cacheRead: 4, cacheWrite5m: 100 }],
+    ['openai/gpt-6.2-astra', OPENAI_LINE, { input: 16, output: 60, cacheRead: 0.8, cacheWrite5m: 20 }],
+    ['openai/gpt-6-astra', OPENAI_LINE, { input: 20, output: 75, cacheRead: 2, cacheWrite5m: 25 }],
+    ['openai/gpt-6.1-sol', OPENAI_LINE, { input: 4, output: 15, cacheRead: 0.2, cacheWrite5m: 5 }],
+    ['openai/gpt-6-sol', OPENAI_LINE, { input: 4, output: 15, cacheRead: 0.4, cacheWrite5m: 5 }],
+    ['openai/gpt-6-cyber', OPENAI_LINE, { input: 40, output: 150, cacheRead: 4, cacheWrite5m: 50 }],
+    ['openai/gpt-5.6-sol', OPENAI_LINE, { input: 10, output: 45, cacheRead: 1, cacheWrite5m: 12.5 }],
+    ['openai/gpt-5.6-terra', OPENAI_LINE, { input: 4, output: 18, cacheRead: 0.4, cacheWrite5m: 5 }],
+    ['openai/gpt-5.6-luna', OPENAI_LINE, { input: 0.4, output: 1.8, cacheRead: 0.04, cacheWrite5m: 0.5 }],
+    ['openai/gpt-5.5', OPENAI_LINE, { input: 10, output: 45, cacheRead: 1 }],
+    ['openai/gpt-5.5-pro', OPENAI_LINE, { input: 60, output: 270 }],
+    ['openai/gpt-5.4', OPENAI_LINE, { input: 5, output: 22.5, cacheRead: 0.5 }],
+    ['openai/gpt-5.4-pro', OPENAI_LINE, { input: 60, output: 270 }],
+    ['google/gemini-3.1-pro-preview', 200_000, { input: 4, output: 18, cacheRead: 0.4 }],
+    ['x-ai/grok-4.7', XAI_LINE, { input: 4, output: 12, cacheRead: 1 }],
+    ['x-ai/grok-4.6', XAI_LINE, { input: 4, output: 12, cacheRead: 1 }],
+    ['x-ai/grok-4.5', XAI_LINE, { input: 4, output: 12, cacheRead: 0.6 }],
+    ['meta/muse-ember', 200_000, { input: 0.3, output: 1.5, cacheRead: 0.012 }],
+  ]
+
+  for (const [model, line, { output, ...prompt }] of TIERS) {
+    it(`${model}: bills $${prompt.input} / $${output} per Mtok once a prompt is past ${line} tokens`, () => {
+      assert.deepEqual(ratesAt(MTOK, model, Object.keys(prompt)), prompt)
+      assert.equal(bill(model, { input: MTOK, output: MTOK }), prompt.input + output)
+      // Every tier at least doubles the input rate, and one token over the line
+      // doubles every token of the request, not just the one past it.
+      assert.ok(bill(model, { input: line + 1 }) > 2 * bill(model, { input: line }))
+    })
+  }
+
+  it('is on no other row', () => {
+    // Anthropic publishes none but haiku's: 4.6 and later bill the whole 1M
+    // window at the standard rate, opus 5.5 included, which a review asked to
+    // price higher past 200k. Kimi and qwen4-max have one price at any length,
+    // and gpt-5.6-cyber's input stops at 272K.
+    const priced = KNOWN_MODELS.filter((model) => bill(model, {}) !== null)
+    const tiered = priced.filter((model) => bill(model, { input: MTOK, output: MTOK }) !== 16 * bill(model, { input: BASE, output: BASE }))
+    // An openrouter pro alias has its base model's, the way it shares its base rate.
+    assert.deepEqual(tiered.filter((model) => reasoningModeFor(model) !== 'pro'), TIERS.map(([model]) => model))
+  })
+
+  it('draws the line after 272,000 prompt tokens, and then prices the whole request at the tier', () => {
+    assert.equal(bill('openai/gpt-5.5', { input: 272_000 }), 1.36)
+    assert.equal(bill('openai/gpt-5.5', { input: 272_001 }), 2.72001)
+  })
+
+  it('counts cached tokens toward the line, as OpenAI does', () => {
+    // 100k fresh at $10 and 200k cached at $1: 300k of prompt is past the
+    // line though neither leg is on its own.
+    assert.equal(bill('openai/gpt-5.5', { input: 100_000, cacheRead: 200_000 }), 1 + 0.2)
+  })
+
+  it('draws it on the prompt alone — a long answer to a short prompt stays at the base rate', () => {
+    assert.equal(bill('openai/gpt-5.5', { input: 1000, output: MTOK }), 0.005 + 30)
+  })
+})
 
 describe('canThink / canEffort', () => {
   it('canThink: false on a model without a thinking capability', () => {
@@ -28,11 +341,6 @@ describe('canThink / canEffort', () => {
   it('canThink: false on an id the registry does not carry', () => {
     assert.equal(canThink('nobody/nothing'), false)
     assert.equal(canThink(undefined), false)
-  })
-
-  it('canThink: true on an adaptive-thinking model', () => {
-    assert.equal(canThink('anthropic/claude-opus-4.7'), true)
-    assert.equal(canThink('anthropic/claude-fable-5'), true)
   })
 
   it('canEffort: false for non-adaptive Anthropic — that branch takes a fixed budget_tokens', () => {
@@ -111,13 +419,6 @@ describe('isRecognizedModel', () => {
     for (const model of KNOWN_MODELS) assert.equal(isRecognizedModel(model), true, model)
   })
 
-  it('resolves aliases first, so a bare alias is recognized too', () => {
-    // Neither alias is a row of its own, so an unresolved lookup would miss.
-    assert.equal(KNOWN_MODELS.includes('kimi-k3'), false)
-    assert.equal(isRecognizedModel('kimi-k3'), true)
-    assert.equal(isRecognizedModel('openai/gpt-5.6'), true)
-  })
-
   it('false for an id the registry does not carry, junk included', () => {
     assert.equal(isRecognizedModel('foo/bar'), false)
     // A near-miss on a real id — the case the explicit message exists for.
@@ -166,6 +467,13 @@ describe('resolveThinkEffort', () => {
     assert.deepEqual(resolveThinkEffort('anthropic/claude-opus-4.6', true, 'manual'), { useThink: true, useEffort: 'manual' })
   })
 
+  it('refuses every effort on a row that thinks with no effort knob', () => {
+    for (const model of ['nvidia/nemotron-3.5-super-vl', 'nvidia/nemotron-3.5-super-vl:free', 'qwen/qwen3.8-flash', 'amazon/ergo-1.0']) {
+      assert.deepEqual(resolveThinkEffort(model, true), { useThink: true, useEffort: undefined }, model)
+      for (const effort of ['low', 'high', 'max']) assert.throws(() => resolveThinkEffort(model, true, effort), /^Error: --effort is not supported by model or --think is not enabled$/u, `${model} ${effort}`)
+    }
+  })
+
   it('lets an unknown model through when nothing was asked of it', () => {
     // Unregistered ids still route through OpenRouter / a gateway; only a
     // think or effort request they cannot carry is an error.
@@ -174,43 +482,33 @@ describe('resolveThinkEffort', () => {
   })
 
   it('names the flag that was refused, and where the id would be added', () => {
-    assert.match(unknownModelMessage('foo/bar', '--effort high'), /Unknown model foo\/bar/u)
-    assert.match(unknownModelMessage('foo/bar', '--effort high'), /--effort high cannot be applied/u)
-    assert.match(unknownModelMessage('foo/bar', '--effort high'), /model table in `ai\/src\/model-table\.js`/u)
+    assert.match(unknownModelMessage('foo/bar', '--effort high'), /^Unknown model foo\/bar .* --effort high cannot be applied .* model table in `ai\/src\/model-table\.js`/u)
   })
 })
 
 describe('canTaskBudget', () => {
-  it('true for the models on the task-budgets-2026-03-13 beta', () => {
-    assert.equal(canTaskBudget('anthropic/claude-fable-5.2'), true)
-    assert.equal(canTaskBudget('anthropic/claude-fable-5.1'), true)
-    assert.equal(canTaskBudget('anthropic/claude-mythos-5.2'), true)
-    assert.equal(canTaskBudget('anthropic/claude-mythos-5.1'), true)
-    assert.equal(canTaskBudget('anthropic/claude-mythos-5'), true)
-    assert.equal(canTaskBudget('anthropic/claude-sonnet-5.5'), true)
-    assert.equal(canTaskBudget('anthropic/claude-haiku-5.5'), true)
-    assert.equal(canTaskBudget('anthropic/claude-fable-5'), true)
-    assert.equal(canTaskBudget('anthropic/claude-opus-5'), true)
-    assert.equal(canTaskBudget('anthropic/claude-opus-4.7'), true)
-    assert.equal(canTaskBudget('anthropic/claude-opus-4.8'), true)
-  })
-
-  it('false for every other Anthropic model', () => {
+  it('is true for the models on the task-budgets-2026-03-13 beta, and no other', () => {
     // Sonnet 5 sits between Sonnet 5.5 and Opus 4.7, both on the beta, but
     // the task-budgets page lists it as not supported.
-    assert.equal(canTaskBudget('anthropic/claude-sonnet-5'), false)
-    assert.equal(canTaskBudget('anthropic/claude-opus-4.6'), false)
-    assert.equal(canTaskBudget('anthropic/claude-opus-4.5'), false)
-    assert.equal(canTaskBudget('anthropic/claude-sonnet-4.6'), false)
-    assert.equal(canTaskBudget('anthropic/claude-haiku-4.5'), false)
+    assert.deepEqual(KNOWN_MODELS.filter(canTaskBudget), [
+      'anthropic/claude-opus-5.6',
+      'anthropic/claude-fable-5.2',
+      'anthropic/claude-mythos-5.2',
+      'anthropic/claude-sonnet-5.6',
+      'anthropic/claude-haiku-5.5',
+      'anthropic/claude-opus-5.5',
+      'anthropic/claude-sonnet-5.5',
+      'anthropic/claude-fable-5.1',
+      'anthropic/claude-mythos-5.1',
+      'anthropic/claude-fable-5',
+      'anthropic/claude-mythos-5',
+      'anthropic/claude-opus-5',
+      'anthropic/claude-opus-4.8',
+      'anthropic/claude-opus-4.7',
+    ])
   })
 
-  it('false for non-Anthropic models', () => {
-    assert.equal(canTaskBudget('openai/gpt-5.5'), false)
-    assert.equal(canTaskBudget('google/gemini-3.1-pro-preview'), false)
-  })
-
-  it('false for an unknown model id', () => {
+  it('is false for an unknown model id', () => {
     assert.equal(canTaskBudget('made/up-model'), false)
   })
 })
@@ -221,233 +519,20 @@ describe('TASK_BUDGET_MODES', () => {
   })
 })
 
-describe('claude opus 5', () => {
-  const OPUS5 = 'anthropic/claude-opus-5'
-
-  it('registers a 128,000 max_tokens', () => {
-    assert.equal(getMaxTokens(OPUS5), 128_000)
-  })
-
-  it('prices at the published $5 / $25 per Mtok', () => {
-    const usage = { ...emptyUsage(), input: 1_000_000, output: 1_000_000 }
-    assert.equal(calculateCost(OPUS5, usage), 5 + 25)
-  })
-
-  it('is adaptive-thinking capable and reads an effort knob', () => {
-    assert.equal(canThink(OPUS5), true)
-    assert.equal(canAdaptive(OPUS5), true)
-    assert.equal(canEffort(OPUS5), true)
-    assert.deepEqual(normalizeThinkEffort(OPUS5, true), { useThink: true, useEffort: 'high' })
-    assert.deepEqual(normalizeThinkEffort(OPUS5, true, 'max'), { useThink: true, useEffort: 'max' })
-  })
-
-  it('think=false still resolves to no thinking (the wire-level opt-out lives in the adapter)', () => {
-    assert.deepEqual(normalizeThinkEffort(OPUS5, false), { useThink: false, useEffort: undefined })
-  })
-})
-
 describe('DEFAULT_MODEL', () => {
   it('is opus 5.6, which Anthropic points new work at', () => {
     assert.equal(DEFAULT_MODEL, 'anthropic/claude-opus-5.6')
-  })
-
-  it('is a row of the table, so a caller that names no model is priced and capped', () => {
-    // The whole point of defaulting to a registered id: an unlisted one
-    // costs nothing the table can price and takes the fallback output cap.
+    // A row of the table, so a caller that names no model is priced and
+    // capped: an unlisted id costs nothing the table can price and takes the
+    // fallback output cap.
     assert.ok(KNOWN_MODELS.includes(DEFAULT_MODEL))
-    assert.equal(isRecognizedModel(DEFAULT_MODEL), true)
-    assert.ok(calculateCost(DEFAULT_MODEL, { ...emptyUsage(), input: 1_000_000 }) > 0)
-    assert.equal(getMaxTokens(DEFAULT_MODEL), 128_000)
   })
 })
 
-describe('claude opus 5.6', () => {
-  const OPUS56 = 'anthropic/claude-opus-5.6'
-
-  it('prices at the published $4 / $20 per Mtok, the same as opus 5.5', () => {
-    assert.equal(baseRate(OPUS56, 'input'), 4)
-    assert.equal(baseRate(OPUS56, 'output'), 20)
-  })
-
-  it('bills cache reads at the row\'s flat $0.20 per Mtok, 0.05x input, and writes at the usual 1.25x and 2x', () => {
-    assert.equal(baseRate(OPUS56, 'cacheRead'), 0.2)
-    assert.equal(baseRate(OPUS56, 'cacheWrite5m'), 5)
-    assert.equal(baseRate(OPUS56, 'cacheWrite1h'), 8)
-  })
-
-  it('registers a 128,000 max_tokens', () => {
-    assert.equal(getMaxTokens(OPUS56), 128_000)
-  })
-
-  it('is adaptive-thinking capable and takes every effort level except manual', () => {
-    assert.equal(canAdaptive(OPUS56), true)
-    assert.deepEqual(normalizeThinkEffort(OPUS56, true, 'max'), { useThink: true, useEffort: 'max' })
-    assert.deepEqual(effortsFor(OPUS56), ['low', 'medium', 'high', 'xhigh', 'max'])
-  })
-
-  it('accepts the Anthropic task-budgets beta', () => {
-    assert.equal(canTaskBudget(OPUS56), true)
-  })
-})
-
-describe('claude opus 5.5', () => {
-  const OPUS55 = 'anthropic/claude-opus-5.5'
-  const bill = (field) => calculateCost(OPUS55, { ...emptyUsage(), [field]: 1_000_000 })
-
-  it('prices at the published $4 / $20 per Mtok, under opus 5', () => {
-    assert.equal(bill('input'), 4)
-    assert.equal(bill('output'), 20)
-    assert.equal(calculateCost('anthropic/claude-opus-5', { ...emptyUsage(), input: 1_000_000 }), 5)
-  })
-
-  it('bills cache reads at the row\'s flat $0.20 per Mtok — 0.05x input, not the usual 0.10x', () => {
-    assert.equal(bill('cacheRead'), 0.2)
-    // The default multiplier would have charged twice that.
-    assert.equal(calculateCost(OPUS55, { ...emptyUsage(), cacheRead: 1_000_000 }) * 2, 0.4)
-  })
-
-  it('still takes both cache-WRITE legs as multiples of base input', () => {
-    assert.equal(bill('cacheWrite5m'), 4 * 1.25)
-    assert.equal(bill('cacheWrite1h'), 4 * 2)
-  })
-
-  it('registers a 128,000 max_tokens', () => {
-    assert.equal(getMaxTokens(OPUS55), 128_000)
-  })
-
-  it('is adaptive-thinking capable and reads an effort knob', () => {
-    assert.equal(canThink(OPUS55), true)
-    assert.equal(canAdaptive(OPUS55), true)
-    assert.equal(canEffort(OPUS55), true)
-    assert.deepEqual(normalizeThinkEffort(OPUS55, true), { useThink: true, useEffort: 'high' })
-    assert.deepEqual(normalizeThinkEffort(OPUS55, true, 'max'), { useThink: true, useEffort: 'max' })
-  })
-
-  it('offers every effort level except manual, which it has no wire form for', () => {
-    // `manual` means a fixed budget_tokens, and that request 400s here as
-    // surely as `thinking: disabled` does.
-    assert.deepEqual(effortsFor(OPUS55), ['low', 'medium', 'high', 'xhigh', 'max'])
-    assert.equal(effortsFor(OPUS55).includes('manual'), false)
-  })
-
-  it('accepts the Anthropic task-budgets beta', () => {
-    assert.equal(canTaskBudget(OPUS55), true)
-  })
-})
-
-describe('claude haiku 5.5', () => {
-  const HAIKU55 = 'anthropic/claude-haiku-5.5'
-  const bill = (legs) => calculateCost(HAIKU55, { ...emptyUsage(), ...legs })
-
-  it('prices a prompt of 100K or less at the published $0.10 / $0.50 per Mtok, cache legs at the usual multiples', () => {
-    // Read off 100K tokens a leg: baseRate's quarter million is already past this row's line.
-    assert.equal(bill({ input: 100_000 }) * 10, 0.1)
-    assert.equal(bill({ output: 100_000 }) * 10, 0.5)
-    assert.equal(bill({ cacheRead: 100_000 }) * 10, 0.01)
-    assert.equal(bill({ cacheWrite5m: 100_000 }) * 10, 0.125)
-    assert.equal(bill({ cacheWrite1h: 100_000 }) * 10, 0.2)
-  })
-
-  it('bills the whole request at 5x on every leg once the prompt is past 100K', () => {
-    assert.equal(bill({ input: 1_000_000, output: 1_000_000 }), 0.5 + 2.5)
-    assert.equal(bill({ cacheRead: 1_000_000 }), 0.05)
-    assert.equal(bill({ cacheWrite5m: 1_000_000 }), 0.625)
-    assert.equal(bill({ cacheWrite1h: 1_000_000 }), 1)
-  })
-
-  it('draws the line after 100,000 prompt tokens, counting the cache legs toward it', () => {
-    assert.equal(bill({ input: 100_000 }), 0.01)
-    assert.equal(bill({ input: 100_001 }), 0.0500005)
-    // 60K fresh and 50K cached: neither leg is past the line on its own.
-    assert.equal(bill({ input: 60_000, cacheRead: 50_000 }), 0.0325)
-    // A long answer to a short prompt stays on the base card.
-    assert.equal(bill({ input: 1000, output: 1_000_000 }), 0.5001)
-  })
-
-  it('registers a 128,000 max_tokens', () => {
-    assert.equal(getMaxTokens(HAIKU55), 128_000)
-  })
-
-  it('thinks adaptively by default, takes every effort level but manual, and turns off with the disabled form', () => {
-    assert.equal(canAdaptive(HAIKU55), true)
-    assert.deepEqual(effortsFor(HAIKU55), ['low', 'medium', 'high', 'xhigh', 'max'])
-    assert.equal(canDisableThink(HAIKU55), true)
-    assert.equal(needsExplicitNoThink(HAIKU55), true)
-    assert.equal(needsBetweenToolsNoThink(HAIKU55), false)
-  })
-
-  it('accepts the Anthropic task-budgets beta', () => {
-    assert.equal(canTaskBudget(HAIKU55), true)
-  })
-})
-
-describe('claude sonnet 5.6', () => {
-  const SONNET56 = 'anthropic/claude-sonnet-5.6'
-
-  it('prices at the published $2 / $10 per Mtok, the same as sonnet 5.5', () => {
-    assert.equal(baseRate(SONNET56, 'input'), 2)
-    assert.equal(baseRate(SONNET56, 'output'), 10)
-  })
-
-  it('bills cache reads at the row\'s flat $0.10 per Mtok, 0.05x input, and writes at the usual 1.25x and 2x', () => {
-    assert.equal(baseRate(SONNET56, 'cacheRead'), 0.1)
-    assert.equal(baseRate(SONNET56, 'cacheWrite5m'), 2.5)
-    assert.equal(baseRate(SONNET56, 'cacheWrite1h'), 4)
-  })
-
-  it('registers a 128,000 max_tokens', () => {
-    assert.equal(getMaxTokens(SONNET56), 128_000)
-  })
-
-  it('is adaptive-thinking capable and takes every effort level except manual', () => {
-    assert.equal(canAdaptive(SONNET56), true)
-    assert.deepEqual(normalizeThinkEffort(SONNET56, true, 'max'), { useThink: true, useEffort: 'max' })
-    assert.deepEqual(effortsFor(SONNET56), ['low', 'medium', 'high', 'xhigh', 'max'])
-  })
-
-  it('has no off switch: between_tools, sonnet 5.5\'s, 400s here', () => {
-    assert.equal(canDisableThink(SONNET56), false)
-    assert.equal(needsBetweenToolsNoThink(SONNET56), false)
-  })
-
-  it('accepts the Anthropic task-budgets beta', () => {
-    assert.equal(canTaskBudget(SONNET56), true)
-  })
-})
-
-describe('claude sonnet 5.5', () => {
-  const SONNET55 = 'anthropic/claude-sonnet-5.5'
-
-  it('prices at the published $2 / $10 per Mtok, the same as sonnet 5', () => {
-    assert.equal(baseRate(SONNET55, 'input'), 2)
-    assert.equal(baseRate(SONNET55, 'output'), 10)
-  })
-
-  it('bills cache reads at the row\'s flat $0.10 per Mtok, 0.05x input like opus 5.5, and writes at the usual 1.25x and 2x', () => {
-    assert.equal(baseRate(SONNET55, 'cacheRead'), 0.1)
-    assert.equal(baseRate(SONNET55, 'cacheWrite5m'), 2.5)
-    assert.equal(baseRate(SONNET55, 'cacheWrite1h'), 4)
-  })
-
-  it('registers a 128,000 max_tokens', () => {
-    assert.equal(getMaxTokens(SONNET55), 128_000)
-  })
-
-  it('is adaptive-thinking capable and takes every effort level except manual', () => {
-    assert.equal(canAdaptive(SONNET55), true)
-    assert.deepEqual(normalizeThinkEffort(SONNET55, true), { useThink: true, useEffort: 'high' })
-    assert.deepEqual(effortsFor(SONNET55), ['low', 'medium', 'high', 'xhigh', 'max'])
-  })
-
-  it('turns thinking off with between_tools, which only the Messages API spells', () => {
-    assert.equal(canDisableThink(SONNET55), true)
-    assert.equal(needsBetweenToolsNoThink(SONNET55), true)
-    assert.equal(needsExplicitNoThink(SONNET55), false)
-    assert.equal(needsBetweenToolsNoThink('anthropic/claude-sonnet-5'), false)
-  })
-
-  it('accepts the Anthropic task-budgets beta', () => {
-    assert.equal(canTaskBudget(SONNET55), true)
+describe('canAdaptive', () => {
+  it('is true for every Anthropic row from 4.6 up, and no other', () => {
+    // Fable 5 included: only the opt-out sets it apart from opus 5.
+    assert.deepEqual(KNOWN_MODELS.filter(canAdaptive), ANTHROPIC_FROM_4_6)
   })
 })
 
@@ -536,6 +621,10 @@ describe('no-think wire form', () => {
     // Astra, 6.1 Sol, both 6.2 models and 6.3 Astra reject `reasoning_effort: 'none'`
     // and floor at `low`, so thinking cannot be turned off on any of these
     // rows — pro least of all, since pro IS a reasoning mode.
+    //
+    // providers.js emits reasoning.mode whenever the row names one, think or
+    // not. Without this --no-think is waved through on a pro row and the caller
+    // is billed pro-mode reasoning on a run they asked to be non-thinking.
     ['openai/gpt-6.3-astra', false, false],
     ['openai/gpt-6.2-astra', false, false],
     ['openai/gpt-6.2-astra-pro', false, false],
@@ -547,6 +636,11 @@ describe('no-think wire form', () => {
     ['openai/gpt-6.1-sol-pro', false, false],
     ['openai/gpt-6.1-terra', true, true],
     ['openai/gpt-6.1-terra-pro', false, false],
+    ['openai/gpt-6-sol-pro', false, false],
+    ['openai/gpt-6-luna-pro', false, false],
+    ['openai/gpt-5.6-sol-pro', false, false],
+    ['openai/gpt-5.6-terra-pro', false, false],
+    ['openai/gpt-5.6-luna-pro', false, false],
     // OpenAI's pages list no effort levels for the cyber models. `none` is on
     // Bedrock's list for gpt-6-cyber and OpenRouter's for gpt-5.6-cyber.
     ['openai/gpt-6-cyber', true, true],
@@ -561,470 +655,30 @@ describe('no-think wire form', () => {
     })
   }
 
-  it('fable 5 is adaptive-capable — only the opt-out sets it apart from opus 5', () => {
-    assert.equal(canAdaptive('anthropic/claude-fable-5'), true)
-    assert.equal(canAdaptive('anthropic/claude-fable-5.1'), true)
-    assert.equal(canAdaptive('anthropic/claude-fable-5.2'), true)
+  it('is between_tools on sonnet 5.5 alone, which only the Messages API spells', () => {
+    // Not on sonnet 5.6, where it 400s.
+    assert.deepEqual(KNOWN_MODELS.filter(needsBetweenToolsNoThink), ['anthropic/claude-sonnet-5.5'])
   })
 })
 
-describe('claude fable 5.2', () => {
-  const FABLE52 = 'anthropic/claude-fable-5.2'
-
-  it('registers 5.2\'s published $8 / $40 per Mtok, under 5.1\'s $10 / $50, and a 128,000 max_tokens', () => {
-    const usage = { ...emptyUsage(), input: 1_000_000, output: 1_000_000 }
-    assert.equal(calculateCost(FABLE52, usage), 8 + 40)
-    assert.equal(calculateCost('anthropic/claude-fable-5.1', usage), 10 + 50)
-    assert.equal(getMaxTokens(FABLE52), 128_000)
-  })
-
-  it('bills cache reads at the published $0.20 per Mtok, the 0.025x of input that 5.1 takes', () => {
-    const usage = { ...emptyUsage(), cacheRead: 1_000_000 }
-    assert.equal(calculateCost(FABLE52, usage), 0.2)
-  })
-
-  it('takes the published $10 5-minute and $16 1-hour cache writes as multiples of base input', () => {
-    assert.equal(calculateCost(FABLE52, { ...emptyUsage(), cacheWrite5m: 1_000_000 }), 10)
-    assert.equal(calculateCost(FABLE52, { ...emptyUsage(), cacheWrite1h: 1_000_000 }), 16)
-  })
-
-  it('thinks always, on all five effort levels, and accepts the task-budgets beta', () => {
-    assert.equal(canDisableThink(FABLE52), false)
-    assert.deepEqual(effortsFor(FABLE52), ['low', 'medium', 'high', 'xhigh', 'max'])
-    assert.equal(canTaskBudget(FABLE52), true)
-  })
-})
-
-// Each Mythos row is its Fable twin, served only to organizations Anthropic
-// has verified: the same model, priced the same on every leg, with the same
-// limits and thinking rules.
-describe('claude mythos', () => {
-  for (const [mythos, fable, input, output, cacheRead] of [
-    ['anthropic/claude-mythos-5.2', 'anthropic/claude-fable-5.2', 8, 40, 0.2],
-    ['anthropic/claude-mythos-5.1', 'anthropic/claude-fable-5.1', 10, 50, 0.25],
-    ['anthropic/claude-mythos-5', 'anthropic/claude-fable-5', 10, 50, 1],
-  ]) {
-    it(`${mythos}: bills the published $${input} / $${output}, $${cacheRead} cache reads and both cache writes, as ${fable} does`, () => {
-      const leg = (name) => ({ ...emptyUsage(), [name]: 1_000_000 })
-      assert.equal(calculateCost(mythos, leg('input')), input)
-      assert.equal(calculateCost(mythos, leg('output')), output)
-      assert.equal(calculateCost(mythos, leg('cacheRead')), cacheRead)
-      assert.equal(calculateCost(mythos, leg('cacheWrite5m')), input * 1.25)
-      assert.equal(calculateCost(mythos, leg('cacheWrite1h')), input * 2)
-      for (const name of ['input', 'output', 'cacheRead', 'cacheWrite5m', 'cacheWrite1h']) {
-        assert.equal(calculateCost(mythos, leg(name)), calculateCost(fable, leg(name)), name)
-      }
-    })
-
-    it(`${mythos}: thinks always, on all five effort levels, with a 128,000 cap and the task-budgets beta`, () => {
-      assert.equal(getMaxTokens(mythos), 128_000)
-      assert.equal(canAdaptive(mythos), true)
-      assert.equal(canDisableThink(mythos), false)
-      assert.deepEqual(effortsFor(mythos), ['low', 'medium', 'high', 'xhigh', 'max'])
-      assert.equal(canTaskBudget(mythos), true)
-    })
-  }
-})
-
-describe('claude fable 5.1', () => {
-  const FABLE51 = 'anthropic/claude-fable-5.1'
-
-  it('registers 5.1\'s published $10 / $50 per Mtok and a 128,000 max_tokens', () => {
-    const usage = { ...emptyUsage(), input: 1_000_000, output: 1_000_000 }
-    assert.equal(calculateCost(FABLE51, usage), 10 + 50)
-    assert.equal(getMaxTokens(FABLE51), 128_000)
-  })
-
-  it('bills cache reads at the row\'s flat $0.25 per Mtok, not 0.10x of input', () => {
-    const usage = { ...emptyUsage(), cacheRead: 1_000_000 }
-    assert.equal(calculateCost(FABLE51, usage), 0.25)
-    // The multiplier the rest of the table uses would have charged 4x this.
-    assert.equal(calculateCost('anthropic/claude-fable-5', usage), 1)
-  })
-
-  it('still takes both cache-WRITE legs as multiples of base input', () => {
-    const write5m = { ...emptyUsage(), cacheWrite5m: 1_000_000 }
-    const write1h = { ...emptyUsage(), cacheWrite1h: 1_000_000 }
-    assert.equal(calculateCost(FABLE51, write5m), 10 * 1.25)
-    assert.equal(calculateCost(FABLE51, write1h), 10 * 2)
-  })
-
-  it('leaves a row without an override on the 0.10x multiplier', () => {
-    const usage = { ...emptyUsage(), cacheRead: 1_000_000 }
-    assert.equal(calculateCost('anthropic/claude-opus-5', usage), 0.5)
-  })
-})
-
-// Both nemotron pairs are the same shape: a paid route and a free one that
-// may log what it is sent, thinking on both, and no effort ladder of their own
-// for either — OpenRouter reports reasoning_effort on neither, and a row that
-// names none takes every level through max rather than rejecting a level the
-// model may well take.
-describe('nemotron paid/free pairs', () => {
-  const LADDER = ['low', 'medium', 'high', 'xhigh', 'max']
-  const PAIRS = [
-    ['nvidia/nemotron-3-ultra-550b-a55b', 0.5, 2.15, LADDER],
-    ['nvidia/nemotron-3.5-lightning', 0.06, 0.16, LADDER],
-    ['nvidia/nemotron-3-super-120b-a12b', 0.075, 0.4, LADDER],
-    // OpenRouter takes no reasoning_effort for Super VL on either route.
-    ['nvidia/nemotron-3.5-super-vl', 0.15, 0.47, []],
-  ]
-
-  for (const [paid, input, output, ladder] of PAIRS) {
+// The same model on two routes: a paid one, and a free one that may log what it
+// is sent.
+describe('paid/free pairs', () => {
+  for (const paid of ['nvidia/nemotron-3-ultra-550b-a55b', 'nvidia/nemotron-3.5-super-vl', 'nvidia/nemotron-3.5-lightning', 'nvidia/nemotron-3-super-120b-a12b', 'google/gemma-4-31b-it', 'google/gemma-4-26b-a4b-it']) {
     const free = `${paid}:free`
 
-    it(`${paid}: registers the paid rate, and the free route at nothing`, () => {
-      const million = { ...emptyUsage(), input: 1_000_000, output: 1_000_000 }
-      assert.equal(calculateCost(paid, million), input + output)
-      assert.equal(calculateCost(free, million), 0)
-      assert.equal(getMaxTokens(paid), 128 * 1024)
-      for (const model of [paid, free]) assert.ok(KNOWN_MODELS.includes(model), model)
+    it(`${free}: costs nothing, and thinks and caps output as the paid route does`, () => {
+      assert.equal(bill(free, { input: MTOK, output: MTOK }), 0)
+      assert.equal(getMaxTokens(free), 128 * 1024)
+      assert.deepEqual(effortsFor(free), effortsFor(paid))
+      assert.deepEqual(normalizeThinkEffort(free, true), normalizeThinkEffort(paid, true))
     })
 
-    it(`${paid}: thinks on both routes, ${ladder.length ? 'on the default effort ladder' : 'with no effort to set'}`, () => {
-      for (const model of [paid, free]) {
-        assert.equal(canThink(model), true, model)
-        assert.deepEqual(effortsFor(model), ladder, model)
-        assert.deepEqual(normalizeThinkEffort(model, true), { useThink: true, useEffort: ladder.length ? 'high' : undefined }, model)
-      }
-    })
-
-    it(`${paid}: gates the free route behind --free, and the paid one against it`, () => {
+    it(`${free}: is gated behind --free, and the paid route against it`, () => {
       assert.doesNotThrow(() => validateModel(paid))
-      assert.throws(() => validateModel(paid, { free: true }), /is not free/u)
+      assert.throws(() => validateModel(paid, { free: true }), { message: `Model ${paid} is not free. Use a :free model with --free.` })
       assert.doesNotThrow(() => validateModel(free, { free: true }))
-      assert.throws(() => validateModel(free), /requires --free/u)
-    })
-  }
-})
-
-describe('nemotron 3.5 super vl', () => {
-  // NVIDIA sells it nowhere on OpenRouter, so the row takes OpenRouter's
-  // listed price, which CoreWeave charges.
-  it('bills cache reads at the listed $0.02 rather than 0.10x of input', () => {
-    assert.equal(baseRate('nvidia/nemotron-3.5-super-vl', 'cacheRead'), 0.02)
-  })
-
-  it('thinks with no effort knob, so an effort is refused up front and none is advertised', () => {
-    for (const model of ['nvidia/nemotron-3.5-super-vl', 'nvidia/nemotron-3.5-super-vl:free']) {
-      assert.equal(canEffort(model), false, model)
-      assert.deepEqual(resolveThinkEffort(model, true), { useThink: true, useEffort: undefined }, model)
-      for (const effort of ['low', 'high', 'max']) assert.throws(() => resolveThinkEffort(model, true, effort), /--effort is not supported/u, `${model} ${effort}`)
-    }
-    assert.deepEqual(supportedModels({ provider: 'openrouter' }).find((m) => m.id === 'nvidia/nemotron-3.5-super-vl').efforts, [])
-    assert.deepEqual(supportedModels({ free: true }).find((m) => m.id === 'nvidia/nemotron-3.5-super-vl:free').efforts, [])
-  })
-})
-
-describe('gemini flash', () => {
-  // $0.75 / $3.75 is Google's promotional price for 3.8 Flash, through
-  // 2026-12-31. From 2027-01-01 it is $1.50 / $7.50: reprice the row then.
-  it('registers 3.8 flash, and lets all three gemini rows think', () => {
-    const million = { ...emptyUsage(), input: 1_000_000, output: 1_000_000 }
-    assert.equal(calculateCost('google/gemini-3.8-flash', million), 0.75 + 3.75)
-    for (const m of ['google/gemini-3.8-flash', 'google/gemini-3.1-flash-lite-preview', 'google/gemini-3.1-pro-preview']) {
-      assert.equal(canThink(m), true, m)
-    }
-  })
-})
-
-describe('gemini 3.5 flash-lite', () => {
-  // Google's levels run minimal to high, defaulting to minimal, which is
-  // near-off rather than off. The table has no rung for minimal, so the row
-  // offers low to high and sends no off switch: leaving the level out keeps
-  // it at minimal.
-  const LITE = 'google/gemini-3.5-flash-lite'
-  const bill = (field) => calculateCost(LITE, { ...emptyUsage(), [field]: 1_000_000 })
-
-  it("prices at Google's $0.30 / $2.50 per Mtok, with cached input at the usual $0.03", () => {
-    assert.equal(bill('input'), 0.3)
-    assert.equal(bill('output'), 2.5)
-    assert.equal(bill('cacheRead'), 0.03)
-  })
-
-  it('registers its 65,536-token output limit', () => {
-    assert.equal(getMaxTokens(LITE), 64 * 1024)
-  })
-
-  it('thinks with no off switch, at low, medium or high', () => {
-    assert.equal(canThink(LITE), true)
-    assert.equal(canDisableThink(LITE), false)
-    assert.deepEqual(effortsFor(LITE), ['low', 'medium', 'high'])
-  })
-})
-
-describe('gemini 4 carbon and argon', () => {
-  // Carbon and Argon share one rate card: $4 / $20 with $0.20 cached since
-  // 2026-12-01, when the introductory $2 / $10 and $0.10 ended. Argon is
-  // deprecated: from 2026-12-15 Google routes it to Carbon, at Carbon's rate.
-  for (const model of ['google/gemini-4-carbon', 'google/gemini-4-argon']) {
-    it(`${model}: prices at $4 / $20 per Mtok, with cached input at $0.20, 0.05x of input`, () => {
-      assert.equal(baseRate(model, 'input'), 4)
-      assert.equal(baseRate(model, 'output'), 20)
-      assert.equal(baseRate(model, 'cacheRead'), 0.2)
-    })
-
-    it(`${model}: registers the default 65,536 output cap, not the 1M that needs long decode`, () => {
-      // Google documents 65,536 as the default synchronous cap for both;
-      // past it, up to 1,048,576, takes long decode (background mode or
-      // client-side continuation), which no route here drives.
-      assert.equal(getMaxTokens(model), 64 * 1024)
-    })
-
-    it(`${model}: thinks with no off switch, at low, medium or high`, () => {
-      assert.equal(canThink(model), true)
-      assert.equal(canDisableThink(model), false)
-      assert.deepEqual(effortsFor(model), ['low', 'medium', 'high'])
-    })
-  }
-})
-
-describe('gemini 4 neon', () => {
-  // Neon launched at its standard price, with no introductory rate.
-  const NEON = 'google/gemini-4-neon'
-
-  it('prices at Google\'s $3 / $15 per Mtok, with cached input at $0.15, 0.05x of input', () => {
-    assert.equal(baseRate(NEON, 'input'), 3)
-    assert.equal(baseRate(NEON, 'output'), 15)
-    assert.equal(baseRate(NEON, 'cacheRead'), 0.15)
-  })
-
-  it('registers the 65,536 default synchronous cap Google documents for every gemini 4', () => {
-    assert.equal(getMaxTokens(NEON), 64 * 1024)
-  })
-
-  it('thinks with no off switch, at low through xhigh, defaulting to high', () => {
-    assert.equal(canThink(NEON), true)
-    assert.equal(canDisableThink(NEON), false)
-    assert.deepEqual(effortsFor(NEON), ['low', 'medium', 'high', 'xhigh'])
-    for (const model of ['google/gemini-4-carbon', 'google/gemini-4-argon']) {
-      assert.equal(effortsFor(model).includes('xhigh'), false, model)
-    }
-  })
-
-  it('sits where Google\'s models page lists it: after Carbon, above the outdated Hydrogen and the deprecated Argon', () => {
-    const gemini4 = KNOWN_MODELS.filter((id) => id.startsWith('google/gemini-4-'))
-    assert.deepEqual(gemini4, ['google/gemini-4-carbon', 'google/gemini-4-neon', 'google/gemini-4-hydrogen', 'google/gemini-4-argon'])
-  })
-})
-
-describe('gemini helium', () => {
-  // Google's successor to Hydrogen, on Hydrogen's rate card. Google adds a
-  // `minimal` level, near-off rather than off. The table has no rung for
-  // it, so the row offers low through xhigh, as Hydrogen does.
-  const HELIUM = 'google/gemini-helium'
-
-  it('prices at Google\'s $1.50 / $7.50 per Mtok, with cached input at $0.075, 0.05x of input', () => {
-    assert.equal(baseRate(HELIUM, 'input'), 1.5)
-    assert.equal(baseRate(HELIUM, 'output'), 7.5)
-    assert.equal(baseRate(HELIUM, 'cacheRead'), 0.075)
-  })
-
-  it('registers the 65,536 default output cap, the most any of its OpenRouter endpoints allows', () => {
-    assert.equal(getMaxTokens(HELIUM), 64 * 1024)
-  })
-
-  it('thinks with no off switch, at low through xhigh', () => {
-    assert.equal(canThink(HELIUM), true)
-    assert.equal(canDisableThink(HELIUM), false)
-    assert.deepEqual(effortsFor(HELIUM), ['low', 'medium', 'high', 'xhigh'])
-  })
-
-  it('sits where Google\'s featured models list it: Carbon, Neon, Helium, ahead of Hydrogen', () => {
-    const lineup = ['google/gemini-4-carbon', 'google/gemini-4-neon', HELIUM, 'google/gemini-4-hydrogen']
-    assert.deepEqual(KNOWN_MODELS.filter((id) => lineup.includes(id)), lineup)
-  })
-})
-
-describe('gemini 4 hydrogen', () => {
-  // Hydrogen launched at its standard price, with no introductory rate.
-  const HYDROGEN = 'google/gemini-4-hydrogen'
-
-  it('prices at Google\'s $1.50 / $7.50 per Mtok, with cached input at $0.075, 0.05x of input', () => {
-    assert.equal(baseRate(HYDROGEN, 'input'), 1.5)
-    assert.equal(baseRate(HYDROGEN, 'output'), 7.5)
-    assert.equal(baseRate(HYDROGEN, 'cacheRead'), 0.075)
-  })
-
-  it('registers the 65,536 default synchronous cap Google documents for every gemini 4', () => {
-    assert.equal(getMaxTokens(HYDROGEN), 64 * 1024)
-  })
-
-  it('thinks with no off switch, and, as Neon does, reaches xhigh', () => {
-    assert.equal(canThink(HYDROGEN), true)
-    assert.equal(canDisableThink(HYDROGEN), false)
-    assert.deepEqual(effortsFor(HYDROGEN), ['low', 'medium', 'high', 'xhigh'])
-    for (const model of ['google/gemini-4-carbon', 'google/gemini-4-argon']) {
-      assert.equal(effortsFor(model).includes('xhigh'), false, model)
-    }
-  })
-})
-
-describe('gemini 3.1 pro preview', () => {
-  const PRO = 'google/gemini-3.1-pro-preview'
-  const bill = (fields) => calculateCost(PRO, { ...emptyUsage(), ...fields })
-
-  it("bills Google's long-context rate past 200,000 prompt tokens: 2x input and cache, 1.5x output", () => {
-    // $4 / $18 and $0.40 cached for prompts over 200K, against $2 / $12 and $0.20.
-    assert.equal(bill({ input: 200_000 }), 0.4)
-    assert.equal(bill({ input: 200_001 }), (200_001 * 2 * 2) / 1_000_000)
-    assert.equal(bill({ input: 1_000_000, output: 1_000_000 }), 4 + 18)
-    assert.equal(bill({ cacheRead: 1_000_000 }), 0.4)
-  })
-})
-
-describe('rows priced at OpenRouter\'s listed rate', () => {
-  // No endpoint run by these models' makers is on OpenRouter, so each row
-  // takes the price OpenRouter lists for the model: Google's for gpt-oss,
-  // DeepInfra's for Gemma 4 31B, PrimeIntellect's for Qwen3.6 35B, and
-  // CoreWeave's, DeepInfra's and DeepInfra's for the three Nemotron rows.
-  const bill = (model, field) => calculateCost(model, { ...emptyUsage(), [field]: 1_000_000 })
-
-  for (const [model, input, output, cacheRead] of [
-    ['openai/gpt-oss-120b', 0.09, 0.36, undefined],
-    ['google/gemma-4-31b-it', 0.2, 0.4, undefined],
-    ['qwen/qwen3.6-35b-a3b', 0.109, 0.815, 0.098],
-    ['nvidia/nemotron-3-ultra-550b-a55b', 0.5, 2.15, 0.1],
-    ['nvidia/nemotron-3.5-lightning', 0.06, 0.16, 0.03],
-    ['nvidia/nemotron-3-super-120b-a12b', 0.075, 0.4, undefined],
-  ]) {
-    it(`${model}: $${input} / $${output}${cacheRead === undefined ? '' : `, cache reads $${cacheRead}`}`, () => {
-      assert.equal(bill(model, 'input'), input)
-      assert.equal(bill(model, 'output'), output)
-      if (cacheRead !== undefined) assert.equal(bill(model, 'cacheRead'), cacheRead)
-    })
-  }
-})
-
-describe('cache-read overrides (rows that are not 0.10x of input)', () => {
-  const read = (model) => baseRate(model, 'cacheRead')
-
-  it('bills gpt-4.1-mini and gpt-4o-mini at their published cached-input rates', () => {
-    // OpenAI prices cached input per model, not as one multiple of input:
-    // 0.25x on gpt-4.1-mini, 0.5x on gpt-4o-mini. The 0.10x default would
-    // bill a cache-heavy run at a fraction of what OpenAI charges.
-    assert.equal(read('openai/gpt-4.1-mini'), 0.1)
-    assert.equal(read('openai/gpt-4o-mini'), 0.075)
-  })
-
-  it('leaves the families that really are 0.10x on the multiplier', () => {
-    assert.equal(read('openai/gpt-5.6-luna'), 0.02)
-    assert.equal(read('openai/gpt-5.5'), 0.5)
-    assert.equal(read('anthropic/claude-sonnet-5'), 0.2)
-  })
-})
-
-describe('cache-write rates', () => {
-  // OpenAI's pricing page lists a cache-write column only from GPT-5.6 on,
-  // at 1.25x input; before that, a write is billed as the input it is.
-  for (const [model, write] of [
-    ['openai/gpt-6-astra', 12.5],
-    ['openai/gpt-6.1-sol', 2.5],
-    ['openai/gpt-6.1-terra', 1.25],
-    ['openai/gpt-5.6-sol', 6.25],
-    ['openai/gpt-5.6-terra', 2.5],
-    ['openai/gpt-5.6-luna', 0.25],
-  ]) {
-    it(`${model}: bills a write at the published 1.25x of input`, () => {
-      assert.equal(baseRate(model, 'cacheWrite5m'), write)
-    })
-  }
-
-  for (const model of ['openai/gpt-5.5', 'openai/gpt-5.5-pro', 'openai/gpt-5.4', 'openai/gpt-5.4-nano', 'openai/gpt-5.4-mini', 'openai/gpt-5.4-pro', 'openai/gpt-5.3-codex', 'openai/gpt-4.1-mini', 'openai/gpt-4o-mini']) {
-    it(`${model}: bills a write as ordinary input, with nothing on top`, () => {
-      assert.equal(baseRate(model, 'cacheWrite5m'), baseRate(model, 'input'))
-    })
-  }
-
-  it('leaves Anthropic on its own 1.25x and 2x legs', () => {
-    assert.equal(baseRate('anthropic/claude-opus-5', 'cacheWrite5m'), 5 * 1.25)
-    assert.equal(baseRate('anthropic/claude-opus-5', 'cacheWrite1h'), 5 * 2)
-  })
-})
-
-describe('long-context tier', () => {
-  const MTOK = 1_000_000
-  const bill = (model, fields) => calculateCost(model, { ...emptyUsage(), ...fields })
-
-  // The long-context columns of OpenAI's pricing page, per Mtok: input,
-  // cached input, cache writes (null where the page lists none), output. A
-  // million tokens on any prompt leg is already past the 272K line.
-  for (const [model, input, cached, write, output] of [
-    ['openai/gpt-6.3-astra', 16, 0.8, 20, 60],
-    ['openai/gpt-6.2-astra', 16, 0.8, 20, 60],
-    ['openai/gpt-6.2-sol', 4, 0.2, 5, 15],
-    ['openai/gpt-6-astra', 20, 2, 25, 75],
-    ['openai/gpt-6.1-sol', 4, 0.2, 5, 15],
-    ['openai/gpt-6.1-terra', 2, 0.1, 2.5, 7.5],
-    ['openai/gpt-6-sol', 4, 0.4, 5, 15],
-    ['openai/gpt-6-luna', 0.2, 0.02, 0.25, 0.75],
-    ['openai/gpt-5.6-sol', 10, 1, 12.5, 45],
-    ['openai/gpt-5.6-terra', 4, 0.4, 5, 18],
-    ['openai/gpt-5.6-luna', 0.4, 0.04, 0.5, 1.8],
-    ['openai/gpt-5.5', 10, 1, null, 45],
-    ['openai/gpt-5.5-pro', 60, null, null, 270],
-    ['openai/gpt-5.4', 5, 0.5, null, 22.5],
-    ['openai/gpt-5.4-pro', 60, null, null, 270],
-  ]) {
-    it(`${model}: bills the published long-context rates past 272K`, () => {
-      assert.equal(bill(model, { input: MTOK, output: MTOK }), input + output)
-      if (cached !== null) assert.equal(bill(model, { cacheRead: MTOK }), cached)
-      if (write !== null) assert.equal(bill(model, { cacheWrite5m: MTOK }), write)
-    })
-  }
-
-  it('draws the line after 272,000 prompt tokens, and then prices the whole request at the tier', () => {
-    const base = (tokens) => (tokens * 5) / MTOK
-    assert.equal(bill('openai/gpt-5.5', { input: 272_000 }), base(272_000))
-    // One token over doubles every input token, not just the one past the line.
-    assert.equal(bill('openai/gpt-5.5', { input: 272_001 }), 2 * base(272_001))
-  })
-
-  it('counts cached tokens toward the line, as OpenAI does', () => {
-    // 100k fresh at $10 and 200k cached at $1: 300k of prompt is past the
-    // line though neither leg is on its own.
-    assert.equal(bill('openai/gpt-5.5', { input: 100_000, cacheRead: 200_000 }), 1 + 0.2)
-  })
-
-  it('draws it on the prompt alone — a long answer to a short prompt stays at the base rate', () => {
-    assert.equal(bill('openai/gpt-5.5', { input: 1000, output: MTOK }), (1000 * 5) / MTOK + 30)
-  })
-
-  it('gives each openrouter pro alias its base model\'s tier, the way it shares its base rate', () => {
-    const long = { input: MTOK, output: MTOK, cacheRead: MTOK }
-    for (const base of ['openai/gpt-6.2-astra', 'openai/gpt-6.2-sol', 'openai/gpt-6-astra', 'openai/gpt-6.1-sol', 'openai/gpt-6.1-terra', 'openai/gpt-5.6-sol', 'openai/gpt-5.6-terra', 'openai/gpt-5.6-luna']) {
-      assert.equal(bill(`${base}-pro`, long), bill(base, long), base)
-    }
-  })
-
-  it('leaves the OpenAI rows without a long-context column on their base rate', () => {
-    assert.equal(bill('openai/gpt-5.4-mini', { input: MTOK, output: MTOK }), 0.75 + 4.5)
-    assert.equal(bill('openai/gpt-5.3-codex', { input: MTOK, output: MTOK }), 1.75 + 14)
-  })
-
-  // Anthropic publishes no tier: 4.6 and later bill the whole 1M window at
-  // the standard rate, which a million-token prompt pins for every one of
-  // them — the same request that bills an OpenAI row at twice its input rate.
-  for (const [model, input, output] of [
-    ['anthropic/claude-fable-5.2', 8, 40],
-    ['anthropic/claude-fable-5.1', 10, 50],
-    ['anthropic/claude-fable-5', 10, 50],
-    ['anthropic/claude-opus-5.6', 4, 20],
-    // The row a review asked to price higher past 200k: Anthropic bills
-    // it at $4 / $20 across the whole window like the rest.
-    ['anthropic/claude-opus-5.5', 4, 20],
-    ['anthropic/claude-opus-5', 5, 25],
-    ['anthropic/claude-opus-4.8', 5, 25],
-    ['anthropic/claude-opus-4.7', 5, 25],
-    ['anthropic/claude-opus-4.6', 5, 25],
-    ['anthropic/claude-sonnet-5.6', 2, 10],
-    ['anthropic/claude-sonnet-5.5', 2, 10],
-    ['anthropic/claude-sonnet-5', 2, 10],
-    ['anthropic/claude-sonnet-4.6', 3, 15],
-  ]) {
-    it(`${model}: bills a 1M-token prompt at the standard rate`, () => {
-      assert.equal(bill(model, { input: MTOK, output: MTOK }), input + output)
-      assert.equal(bill(model, { cacheWrite1h: MTOK }), input * 2)
+      assert.throws(() => validateModel(free), { message: `Model ${free} requires --free flag.` })
     })
   }
 })
@@ -1033,8 +687,6 @@ describe('satellite tables name real registry rows', () => {
   // TASK_BUDGET_MODELS is keyed by model id and maintained by hand beside
   // the registry, so a typo — the hyphenated wire form, say — is silent:
   // the beta just stops applying, with every other test still green.
-  // (EMPTY_RESPONSE_FALLBACKS gets the same check against KNOWN_MODELS in
-  // tests/fallback.test.js, where that table lives.)
   for (const id of TASK_BUDGET_MODELS) {
     it(`TASK_BUDGET_MODELS: ${id}`, () => assert.ok(KNOWN_MODELS.includes(id), id))
   }
@@ -1108,192 +760,9 @@ describe('ollama tags — one local build per row', () => {
     // Nobody sells these, so the table has no rate to give — and a zero would
     // be a claim that goes wrong the day one is listed. What a local run
     // costs is the provider's answer, not the table's.
-    const million = { ...emptyUsage(), input: 1_000_000, output: 1_000_000 }
     for (const [local] of entries.filter(([id]) => buildIn(id))) {
-      assert.equal(calculateCost(local, million), null, local)
+      assert.equal(bill(local, { input: MTOK, output: MTOK }), null, local)
     }
-    // And the bare ids keep the hosted rate they are sold at.
-    assert.ok(calculateCost('google/gemma-4-26b-a4b-it', million) > 0)
-  })
-})
-
-describe('gpt-6 astra', () => {
-  const ASTRA = 'openai/gpt-6-astra'
-
-  it('registers the published $10 / $50 per Mtok and a 128,000 max_tokens', () => {
-    assert.equal(baseRate(ASTRA, 'input', 'output'), 10 + 50)
-    assert.equal(getMaxTokens(ASTRA), 128_000)
-  })
-
-  it('needs no cache-read override — $1.00 per Mtok is already 0.10x of input', () => {
-    assert.equal(baseRate(ASTRA, 'cacheRead'), 1)
-  })
-
-  it('is thinking-capable and reads an effort knob', () => {
-    assert.equal(canThink(ASTRA), true)
-    assert.equal(canEffort(ASTRA), true)
-    assert.deepEqual(normalizeThinkEffort(ASTRA, true), { useThink: true, useEffort: 'high' })
-  })
-
-  it('does not accept the Anthropic task-budgets beta', () => {
-    assert.equal(canTaskBudget(ASTRA), false)
-  })
-})
-
-describe('gpt-6 sol and luna', () => {
-  const SOL = 'openai/gpt-6-sol'
-  const LUNA = 'openai/gpt-6-luna'
-
-  it('registers the published rates and a 128,000 max_tokens', () => {
-    assert.equal(baseRate(SOL, 'input', 'output'), 2 + 10)
-    assert.equal(baseRate(LUNA, 'input', 'output'), 0.1 + 0.5)
-    for (const model of [SOL, LUNA]) assert.equal(getMaxTokens(model), 128_000)
-  })
-
-  it('needs no cache override — reads are 0.10x of input and writes 1.25x', () => {
-    assert.equal(baseRate(SOL, 'cacheRead'), 0.2)
-    assert.equal(baseRate(LUNA, 'cacheRead'), 0.01)
-    assert.equal(baseRate(SOL, 'cacheWrite5m'), 2.5)
-    assert.equal(baseRate(LUNA, 'cacheWrite5m'), 0.125)
-  })
-
-  it('can turn thinking off, where astra above them cannot', () => {
-    // Both take `reasoning_effort: 'none'`; astra floors at `low`.
-    for (const model of [SOL, LUNA]) {
-      assert.equal(canDisableThink(model), true, model)
-      assert.equal(needsExplicitNoThink(model), true, model)
-    }
-    assert.equal(canDisableThink('openai/gpt-6-astra'), false)
-    // Nor on their own -pro rows: pro IS a reasoning mode, so a request
-    // that asks for pro and no thinking asks for two opposite things.
-    for (const pro of [`${SOL}-pro`, `${LUNA}-pro`]) assert.equal(canDisableThink(pro), false, pro)
-  })
-
-  it('is thinking-capable, reads an effort knob, and takes the ladder through max', () => {
-    for (const model of [SOL, LUNA]) {
-      assert.equal(canThink(model), true, model)
-      assert.equal(canEffort(model), true, model)
-      assert.deepEqual(effortsFor(model), ['low', 'medium', 'high', 'xhigh', 'max'], model)
-      assert.deepEqual(normalizeThinkEffort(model, true), { useThink: true, useEffort: 'high' })
-    }
-  })
-
-  it('reads the explicit cache breakpoint, as every gpt-5.6-and-later row does', () => {
-    for (const model of [SOL, LUNA]) assert.equal(readsCacheBreakpoint(model), true, model)
-  })
-
-  it('does not accept the Anthropic task-budgets beta', () => {
-    for (const model of [SOL, LUNA]) assert.equal(canTaskBudget(model), false, model)
-  })
-})
-
-describe('gpt-6.3 astra', () => {
-  // OpenAI's flagship from 2026-12-11, at 6.2 Astra's rates and limits.
-  const ASTRA = 'openai/gpt-6.3-astra'
-
-  it('registers the published $8 / $40 per Mtok and a 128,000 max_tokens', () => {
-    assert.equal(baseRate(ASTRA, 'input', 'output'), 8 + 40)
-    assert.equal(getMaxTokens(ASTRA), 128_000)
-  })
-
-  it('bills cache reads at the published $0.40, 0.05x of input, and 30-minute writes at $10, 1.25x', () => {
-    assert.equal(baseRate(ASTRA, 'cacheRead'), 0.4)
-    assert.equal(baseRate(ASTRA, 'cacheWrite5m'), 10)
-  })
-
-  it('takes low through max with no off switch, and compacts and reads cache breakpoints as the other GPT-6 rows do', () => {
-    assert.deepEqual(effortsFor(ASTRA), ['low', 'medium', 'high', 'xhigh', 'max'])
-    assert.equal(canDisableThink(ASTRA), false)
-    assert.equal(readsCacheBreakpoint(ASTRA), true)
-    assert.equal(compactThresholdFor(ASTRA, 128_000), 794_000)
-  })
-
-  it('has no pro row: OpenAI says 6.3 Astra does not support pro mode, and OpenRouter lists no alias', () => {
-    assert.equal(reasoningModeFor(ASTRA), undefined)
-    assert.equal(KNOWN_MODELS.includes(`${ASTRA}-pro`), false)
-  })
-
-  it('leads the OpenAI rows, as it leads OpenAI\'s flagship lineup', () => {
-    assert.equal(KNOWN_MODELS.find((id) => id.startsWith('openai/')), ASTRA)
-  })
-})
-
-describe('gpt-6.2 astra and sol', () => {
-  // Astra comes in under GPT-6 Astra's $10 / $50, and Sol at GPT-6.1 Sol's
-  // $2 / $10. Both read cache at 0.05x of input, and OpenAI's pages say
-  // both reject reasoning effort `none`.
-  const ASTRA = 'openai/gpt-6.2-astra'
-  const SOL = 'openai/gpt-6.2-sol'
-
-  it('registers the published $8 / $40 and $2 / $10 per Mtok and a 128,000 max_tokens', () => {
-    assert.equal(baseRate(ASTRA, 'input', 'output'), 8 + 40)
-    assert.equal(baseRate(SOL, 'input', 'output'), 2 + 10)
-    for (const model of [ASTRA, SOL]) assert.equal(getMaxTokens(model), 128_000, model)
-  })
-
-  it('bills cache reads at 0.05x of input and 30-minute writes at 1.25x', () => {
-    assert.equal(baseRate(ASTRA, 'cacheRead'), 0.4)
-    assert.equal(baseRate(ASTRA, 'cacheWrite5m'), 10)
-    assert.equal(baseRate(SOL, 'cacheRead'), 0.1)
-    assert.equal(baseRate(SOL, 'cacheWrite5m'), 2.5)
-  })
-
-  it('takes the ladder through max with no off switch, and compacts and reads cache breakpoints as the other GPT-6 rows do', () => {
-    for (const model of [ASTRA, SOL, `${ASTRA}-pro`, `${SOL}-pro`]) {
-      assert.deepEqual(effortsFor(model), ['low', 'medium', 'high', 'xhigh', 'max'], model)
-      assert.equal(canDisableThink(model), false, model)
-      assert.equal(readsCacheBreakpoint(model), true, model)
-      assert.equal(compactThresholdFor(model, 128_000), 794_000, model)
-    }
-  })
-})
-
-describe('gpt-6.1 sol', () => {
-  const SOL61 = 'openai/gpt-6.1-sol'
-
-  it('registers the published $2 / $10 per Mtok and a 128,000 max_tokens', () => {
-    assert.equal(baseRate(SOL61, 'input', 'output'), 2 + 10)
-    assert.equal(getMaxTokens(SOL61), 128_000)
-  })
-
-  it('bills cache reads at the published $0.10, 0.05x of input rather than 0.10x, and writes at 1.25x', () => {
-    assert.equal(baseRate(SOL61, 'cacheRead'), 0.1)
-    assert.equal(baseRate(SOL61, 'cacheWrite5m'), 2.5)
-  })
-
-  it('takes the ladder through max, but cannot turn thinking off as gpt-6 sol can', () => {
-    assert.deepEqual(effortsFor(SOL61), ['low', 'medium', 'high', 'xhigh', 'max'])
-    assert.equal(canDisableThink(SOL61), false)
-    assert.equal(canDisableThink('openai/gpt-6-sol'), true)
-  })
-
-  it('reads the explicit cache breakpoint, as every gpt-5.6-and-later row does', () => {
-    for (const model of [SOL61, `${SOL61}-pro`]) assert.equal(readsCacheBreakpoint(model), true, model)
-  })
-})
-
-describe('gpt-6.1 terra', () => {
-  const TERRA61 = 'openai/gpt-6.1-terra'
-
-  it('registers the published $1 / $5 per Mtok and a 128,000 max_tokens', () => {
-    assert.equal(baseRate(TERRA61, 'input', 'output'), 1 + 5)
-    assert.equal(getMaxTokens(TERRA61), 128_000)
-  })
-
-  it('bills cache reads at the published $0.05, 0.05x of input as on 6.1 sol, and writes at 1.25x', () => {
-    assert.equal(baseRate(TERRA61, 'cacheRead'), 0.05)
-    assert.equal(baseRate(TERRA61, 'cacheWrite5m'), 1.25)
-  })
-
-  it('takes the ladder through max, and turns thinking off with effort none, as 6.1 sol cannot', () => {
-    assert.deepEqual(effortsFor(TERRA61), ['low', 'medium', 'high', 'xhigh', 'max'])
-    assert.equal(canDisableThink(TERRA61), true)
-    assert.equal(needsExplicitNoThink(TERRA61), true)
-    assert.equal(canDisableThink(`${TERRA61}-pro`), false)
-  })
-
-  it('reads the explicit cache breakpoint, as every gpt-5.6-and-later row does', () => {
-    for (const model of [TERRA61, `${TERRA61}-pro`]) assert.equal(readsCacheBreakpoint(model), true, model)
   })
 })
 
@@ -1302,794 +771,90 @@ describe('gpt-6.1 terra', () => {
 // the row names its base as the wire model and 'pro' as the mode. The other
 // is a model of its own at its own rate, and is simply a row.
 describe('openai pro rows', () => {
-  const MODES = [
-    ['openai/gpt-6.2-astra-pro', 'openai/gpt-6.2-astra'],
-    ['openai/gpt-6.2-sol-pro', 'openai/gpt-6.2-sol'],
-    ['openai/gpt-6-astra-pro', 'openai/gpt-6-astra'],
-    ['openai/gpt-6.1-sol-pro', 'openai/gpt-6.1-sol'],
-    ['openai/gpt-6.1-terra-pro', 'openai/gpt-6.1-terra'],
-    ['openai/gpt-6-sol-pro', 'openai/gpt-6-sol'],
-    ['openai/gpt-6-luna-pro', 'openai/gpt-6-luna'],
-    ['openai/gpt-5.6-sol-pro', 'openai/gpt-5.6-sol'],
-    ['openai/gpt-5.6-terra-pro', 'openai/gpt-5.6-terra'],
-    ['openai/gpt-5.6-luna-pro', 'openai/gpt-5.6-luna'],
-  ]
-  const OWN_MODEL = ['openai/gpt-5.5-pro', 'openai/gpt-5.4-pro']
-  const million = () => ({ ...emptyUsage(), input: 1_000_000, output: 1_000_000, cacheRead: 1_000_000 })
+  const BASES = ['openai/gpt-6.2-sol', 'openai/gpt-6.1-terra', 'openai/gpt-6-luna', 'openai/gpt-6.2-astra', 'openai/gpt-6-astra', 'openai/gpt-6.1-sol', 'openai/gpt-6-sol', 'openai/gpt-5.6-sol', 'openai/gpt-5.6-terra', 'openai/gpt-5.6-luna']
 
-  for (const [pro, base] of MODES) {
+  for (const base of BASES) {
+    const pro = `${base}-pro`
+
     it(`${pro}: priced like ${base} — pro spends more tokens, not more per token`, () => {
-      assert.equal(calculateCost(pro, million()), calculateCost(base, million()))
+      for (const tokens of [BASE, MTOK]) {
+        const usage = { input: tokens, output: tokens, cacheRead: tokens, cacheWrite5m: tokens }
+        assert.equal(bill(pro, usage), bill(base, usage), `${tokens} tokens a leg`)
+      }
       assert.equal(getMaxTokens(pro), getMaxTokens(base))
-      // A row of its own, not an alias: the two answer differently, so they
-      // must not share a cache dir.
-      assert.equal(resolveModel(pro), pro)
-      assert.ok(KNOWN_MODELS.includes(pro))
-    })
-
-    it(`${pro}: refuses --no-think, since pro mode has no off switch`, () => {
-      // providers.js emits reasoning.mode whenever the row names one, think
-      // or not. Without this the flag is waved through and the caller is
-      // billed pro-mode reasoning on a run they asked to be non-thinking.
-      assert.equal(canDisableThink(pro), false)
+      assert.deepEqual(effortsFor(pro), effortsFor(base))
     })
 
     it(`${pro}: names ${base} as its wire model and pro as its mode`, () => {
       assert.equal(wireModelFor(pro), base)
       assert.equal(reasoningModeFor(pro), 'pro')
-      // And the base is not itself a mode of anything.
-      assert.equal(wireModelFor(base), base)
-      assert.equal(reasoningModeFor(base), undefined)
-    })
-  }
-
-  for (const pro of OWN_MODEL) {
-    it(`${pro}: a model of its own rather than a mode`, () => {
-      assert.equal(wireModelFor(pro), pro)
-      assert.equal(reasoningModeFor(pro), undefined)
-      // Priced far above the row it is named after, which is the thing that
-      // says it is a different model rather than the same one thinking harder.
-      assert.ok(calculateCost(pro, million()) > calculateCost(pro.replace('-pro', ''), million()), pro)
+      // A row of its own, not an alias: the two answer differently, so they
+      // must not share a cache dir.
+      assert.equal(resolveModel(pro), pro)
+      assert.ok(KNOWN_MODELS.includes(pro))
     })
   }
 
   it('leaves every other row its own wire model, with no mode', () => {
-    for (const model of ['anthropic/claude-opus-5', 'openai/gpt-4.1-mini', 'nobody/nothing']) {
-      assert.equal(wireModelFor(model), model, model)
-      assert.equal(reasoningModeFor(model), undefined, model)
-    }
-  })
-})
-
-describe('newer OpenAI models (gpt-5.6 Sol / Terra / Luna)', () => {
-  const FAMILY = ['openai/gpt-5.6-sol', 'openai/gpt-5.6-terra', 'openai/gpt-5.6-luna']
-
-  it('registers each with a 128,000 max_tokens', () => {
-    for (const model of FAMILY) assert.equal(getMaxTokens(model), 128_000)
-  })
-
-  it('is thinking-capable and reads an effort knob (non-Anthropic thinking model)', () => {
-    for (const model of FAMILY) {
-      assert.equal(canThink(model), true, model)
-      assert.equal(canEffort(model), true, model)
-      // think=true defaults effort to "high", same as gpt-5.5.
-      assert.deepEqual(normalizeThinkEffort(model, true), { useThink: true, useEffort: 'high' })
-    }
-  })
-
-  it('does not accept the Anthropic task-budgets beta', () => {
-    for (const model of FAMILY) assert.equal(canTaskBudget(model), false, model)
-  })
-
-  it('prices each tier per the published rates (per Mtok in + out)', () => {
-    // Sol's promotional $4 / $20 ended on 2026-11-30.
-    assert.equal(baseRate('openai/gpt-5.6-sol', 'input', 'output'), 5 + 30)
-    assert.equal(baseRate('openai/gpt-5.6-terra', 'input', 'output'), 2 + 12)
-    assert.equal(baseRate('openai/gpt-5.6-luna', 'input', 'output'), 0.2 + 1.2)
-  })
-})
-
-describe('gpt cyber', () => {
-  // All need OpenAI's Daybreak Red access, and 6.2 a separate approval on
-  // top. OpenRouter serves none (it lists 6.2, with no endpoint behind it),
-  // so the rows are vendorOnly. With no `access_programs` sent, OpenAI
-  // selects daybreak_red for its Red models. Their pages list no effort
-  // levels, but Bedrock's cards and OpenRouter do: low through max, and
-  // `none` on all but 6.2. None is documented for compaction.
-  const CYBER62 = 'openai/gpt-6.2-cyber'
-  const CYBER6 = 'openai/gpt-6-cyber'
-  const CYBER56 = 'openai/gpt-5.6-cyber'
-  const bill = (model, fields) => calculateCost(model, { ...emptyUsage(), ...fields })
-
-  it('prices at OpenAI\'s $20 / $100 and $12.50 / $75 per Mtok, reads at 0.10x and 30-minute writes at 1.25x', () => {
-    assert.equal(bill(CYBER6, { input: 100_000, output: 100_000 }), 2 + 10)
-    assert.equal(bill(CYBER6, { cacheRead: 100_000 }), 0.2)
-    assert.equal(bill(CYBER6, { cacheWrite5m: 100_000 }), 2.5)
-    assert.equal(bill(CYBER56, { input: 100_000, output: 100_000 }), 1.25 + 7.5)
-    assert.equal(bill(CYBER56, { cacheRead: 100_000 }), 0.125)
-    assert.equal(bill(CYBER56, { cacheWrite5m: 100_000 }), 1.5625)
-  })
-
-  it('prices gpt-6.2-cyber at $40 / $200 per Mtok, reads at $2, 0.05x input, and 30-minute writes at $50', () => {
-    assert.equal(baseRate(CYBER62, 'input'), 40)
-    assert.equal(baseRate(CYBER62, 'output'), 200)
-    assert.equal(baseRate(CYBER62, 'cacheRead'), 2)
-    assert.equal(baseRate(CYBER62, 'cacheWrite5m'), 50)
-  })
-
-  it('bills gpt-6.2-cyber past 272K at $80 input, $300 output, $4 cached and $100 writes', () => {
-    assert.equal(bill(CYBER62, { input: 1_000_000 }), 80)
-    assert.equal(bill(CYBER62, { input: 1_000_000, output: 1_000_000 }), 80 + 300)
-    assert.equal(bill(CYBER62, { cacheRead: 1_000_000 }), 4)
-    assert.equal(bill(CYBER62, { cacheWrite5m: 1_000_000 }), 100)
-  })
-
-  it('bills gpt-6-cyber past 272K at 2x input and cache and 1.5x output, on the whole request', () => {
-    assert.equal(bill(CYBER6, { input: 300_000, output: 100_000 }), 12 + 15)
-    assert.equal(bill(CYBER6, { input: 200_000, cacheRead: 125_000 }), 8 + 0.5)
-  })
-
-  it('bills gpt-5.6-cyber flat, its input stopping at 272K', () => {
-    assert.equal(bill(CYBER56, { input: 1_000_000 }), 12.5)
-  })
-
-  it('takes 128K of output and explicit cache breakpoints, and no compaction', () => {
-    for (const model of [CYBER62, CYBER6, CYBER56]) {
-      assert.equal(getMaxTokens(model), 128_000, model)
-      assert.equal(readsCacheBreakpoint(model), true, model)
-      assert.equal(compactThresholdFor(model), undefined, model)
-    }
-  })
-
-  it('takes the default ladder, with an off switch on all but gpt-6.2-cyber', () => {
-    for (const model of [CYBER62, CYBER6, CYBER56]) {
-      assert.equal(canDisableThink(model), model !== CYBER62, model)
-      assert.deepEqual(effortsFor(model), ['low', 'medium', 'high', 'xhigh', 'max'], model)
-    }
+    // gpt-5.5-pro and gpt-5.4-pro too: they cost far more than the rows
+    // they are named after, which is the thing that says each is a
+    // different model rather than the same one thinking harder.
+    // gpt-6.3-astra has no pro row: OpenAI says 6.3 Astra does not support pro
+    // mode, and OpenRouter lists no alias.
+    assert.deepEqual(KNOWN_MODELS.filter((model) => reasoningModeFor(model) !== undefined), BASES.map((base) => `${base}-pro`))
+    assert.deepEqual(KNOWN_MODELS.filter((model) => wireModelFor(model) !== model), BASES.map((base) => `${base}-pro`))
+    assert.equal(wireModelFor('nobody/nothing'), 'nobody/nothing')
+    assert.equal(reasoningModeFor('nobody/nothing'), undefined)
   })
 })
 
 describe('resolveModel (alias canonicalization)', () => {
-  it('maps the gpt-5.6 alias to the concrete Sol tier', () => {
-    assert.equal(resolveModel('openai/gpt-5.6'), 'openai/gpt-5.6-sol')
-  })
-
-  it('maps bare kimi-k3 — the id Moonshot\'s own docs use — to the registry row', () => {
-    assert.equal(resolveModel('kimi-k3'), 'moonshotai/kimi-k3')
-    // Why the alias earns its place: unresolved, every lookup takes a wrong
-    // default, and the worst is canThink — thinking would switch OFF on a
-    // model that always reasons and bills for it.
-    assert.equal(canThink('kimi-k3'), false)
-    assert.equal(getMaxTokens('kimi-k3'), 64 * 1024) // DEFAULT_MAX_TOKENS
-    assert.equal(calculateCost('kimi-k3', { ...emptyUsage(), input: 1_000_000 }), null)
-    assert.equal(canThink(resolveModel('kimi-k3')), true)
-    assert.equal(getMaxTokens(resolveModel('kimi-k3')), 131_072)
-    assert.equal(calculateCost(resolveModel('kimi-k3'), { ...emptyUsage(), input: 1_000_000 }), 3)
-  })
+  for (const [alias, model] of [
+    ['openai/gpt-5.6', 'openai/gpt-5.6-sol'],
+    // The bare ids Moonshot's own docs use.
+    ['kimi-k3', 'moonshotai/kimi-k3'],
+    ['kimi-k3.1-pro', 'moonshotai/kimi-k3.1-pro'],
+    ['kimi-k3.2-flash', 'moonshotai/kimi-k3.2-flash'],
+  ]) {
+    it(`maps ${alias} to ${model}`, () => {
+      assert.equal(resolveModel(alias), model)
+      assert.ok(KNOWN_MODELS.includes(model))
+      assert.equal(isRecognizedModel(alias), true)
+      // Why the alias earns its place: unresolved, every lookup takes a wrong
+      // default, and the worst is canThink — thinking would switch OFF on a
+      // model that always reasons and bills for it.
+      assert.equal(canThink(alias), false)
+      assert.equal(getMaxTokens(alias), 64 * 1024) // DEFAULT_MAX_TOKENS
+      assert.equal(bill(alias, { input: MTOK }), null)
+    })
+  }
 
   it('passes a non-alias model through unchanged', () => {
     assert.equal(resolveModel('openai/gpt-5.6-terra'), 'openai/gpt-5.6-terra')
     assert.equal(resolveModel('anthropic/claude-opus-4.8'), 'anthropic/claude-opus-4.8')
     assert.equal(resolveModel('made/up-model'), 'made/up-model')
   })
-
-  it('the alias is not itself a registry row — resolving is what makes it usable', () => {
-    // Unresolved, the alias falls back to defaults (no price, default max
-    // tokens); the resolved id is the registered, priced tier.
-    assert.equal(getMaxTokens('openai/gpt-5.6'), 64 * 1024) // DEFAULT_MAX_TOKENS
-    const usage = { ...emptyUsage(), input: 1_000_000, output: 1_000_000 }
-    assert.equal(calculateCost('openai/gpt-5.6', usage), null)
-    assert.equal(getMaxTokens(resolveModel('openai/gpt-5.6')), 128_000)
-    assert.equal(baseRate(resolveModel('openai/gpt-5.6'), 'input', 'output'), 5 + 30)
-  })
-})
-
-describe('Kimi K3.1 Pro (moonshotai/kimi-k3.1-pro)', () => {
-  const MODEL = 'moonshotai/kimi-k3.1-pro'
-  const bill = (legs) => calculateCost(MODEL, { ...emptyUsage(), ...legs })
-
-  it("prices at Moonshot's $2 / $10 per Mtok, with no tier past any context length", () => {
-    assert.equal(bill({ input: 1_000_000, output: 1_000_000 }), 2 + 10)
-  })
-
-  it('bills cache hits at $0.20, a 5-minute write at the input rate, and a 1-hour one at 2x', () => {
-    // Moonshot charges $2.00 for a 5m write, not the 1.25x ($2.50) default.
-    assert.equal(bill({ cacheRead: 1_000_000 }), 0.2)
-    assert.equal(bill({ cacheWrite5m: 1_000_000 }), 2)
-    assert.equal(bill({ cacheWrite1h: 1_000_000 }), 4)
-  })
-
-  it("caps output at Moonshot's max_completion_tokens default", () => {
-    assert.equal(getMaxTokens(MODEL), 131_072)
-  })
-
-  it('always reasons, at low, high or max', () => {
-    assert.equal(canThink(MODEL), true)
-    assert.equal(canDisableThink(MODEL), false)
-    assert.deepEqual(effortsFor(MODEL), ['low', 'high', 'max'])
-  })
-
-  it('resolves the bare id Moonshot\'s docs use', () => {
-    assert.equal(resolveModel('kimi-k3.1-pro'), MODEL)
-    assert.equal(isRecognizedModel('kimi-k3.1-pro'), true)
-  })
-})
-
-describe('Kimi K3.2 Flash (moonshotai/kimi-k3.2-flash)', () => {
-  const MODEL = 'moonshotai/kimi-k3.2-flash'
-  const bill = (legs) => calculateCost(MODEL, { ...emptyUsage(), ...legs })
-
-  it("prices at Moonshot's $0.30 / $1.20 per Mtok, with no tier past any context length", () => {
-    assert.equal(bill({ input: 1_000_000 }), 0.3)
-    assert.equal(bill({ output: 1_000_000 }), 1.2)
-  })
-
-  it('bills cache hits at $0.006, 0.02x input, a 5-minute write at the input rate, and a 1-hour one at 2x', () => {
-    assert.equal(bill({ cacheRead: 1_000_000 }), 0.006)
-    assert.equal(bill({ cacheWrite5m: 1_000_000 }), 0.3)
-    assert.equal(bill({ cacheWrite1h: 1_000_000 }), 0.6)
-  })
-
-  it("caps output at Moonshot's max_completion_tokens default", () => {
-    assert.equal(getMaxTokens(MODEL), 131_072)
-  })
-
-  it('always reasons, at five levels where K3.1 Pro and K3 have three', () => {
-    assert.equal(canThink(MODEL), true)
-    assert.equal(canDisableThink(MODEL), false)
-    assert.deepEqual(effortsFor(MODEL), ['low', 'medium', 'high', 'xhigh', 'max'])
-  })
-
-  it('resolves the bare id Moonshot\'s docs use', () => {
-    assert.equal(resolveModel('kimi-k3.2-flash'), MODEL)
-    assert.equal(isRecognizedModel('kimi-k3.2-flash'), true)
-  })
-})
-
-describe('Kimi K3 (moonshotai/kimi-k3)', () => {
-  const MODEL = 'moonshotai/kimi-k3'
-
-  it("caps output at Moonshot's max_completion_tokens default, not the 1M context", () => {
-    // The registry value is an OUTPUT budget. K3's context window is
-    // 1,048,576 and max_completion_tokens may be raised that far, but its
-    // documented default — and a sane per-request cap — is 131,072.
-    assert.equal(getMaxTokens(MODEL), 131_072)
-  })
-
-  it('is thinking-capable and reads an effort knob (non-Anthropic thinking model)', () => {
-    assert.equal(canThink(MODEL), true)
-    assert.equal(canEffort(MODEL), true)
-    assert.equal(canAdaptive(MODEL), false) // 'adaptive' is the Anthropic wire form
-    assert.deepEqual(normalizeThinkEffort(MODEL, true), { useThink: true, useEffort: 'high' })
-  })
-
-  it('does not accept the Anthropic task-budgets beta', () => {
-    assert.equal(canTaskBudget(MODEL), false)
-  })
-
-  it("prices at Moonshot's list rate, with cache hits at a tenth of fresh input", () => {
-    const usage = { ...emptyUsage(), input: 1_000_000, output: 1_000_000 }
-    assert.equal(calculateCost(MODEL, usage), 3 + 15)
-    // $0.30 per Mtok cache-hit input — the 0.10x cacheRead multiplier lands
-    // exactly on Moonshot's published cached-input price.
-    assert.equal(calculateCost(MODEL, { ...emptyUsage(), cacheRead: 1_000_000 }), 0.3)
-  })
-
-  it('bills a 5-minute cache write at the input rate and a 1-hour one at 2x, as Moonshot does', () => {
-    // $3.00 and $6.00 per Mtok, not the 1.25x ($3.75) default for the 5m leg.
-    assert.equal(calculateCost(MODEL, { ...emptyUsage(), cacheWrite5m: 1_000_000 }), 3)
-    assert.equal(calculateCost(MODEL, { ...emptyUsage(), cacheWrite1h: 1_000_000 }), 6)
-  })
-
-  it('is a paid model — usable without --free, rejected with it', () => {
-    assert.doesNotThrow(() => validateModel(MODEL))
-    assert.throws(() => validateModel(MODEL, { free: true }), /is not free/u)
-  })
-})
-
-describe('Gemma 4 (google/gemma-4-31b-it, google/gemma-4-26b-a4b-it)', () => {
-  const PAID = ['google/gemma-4-31b-it', 'google/gemma-4-26b-a4b-it']
-  const FREE = ['google/gemma-4-31b-it:free', 'google/gemma-4-26b-a4b-it:free']
-  const ALL = [...PAID, ...FREE]
-
-  it('registers all four rows, paid tier and free endpoint alike', () => {
-    for (const model of ALL) {
-      assert.ok(KNOWN_MODELS.includes(model), model)
-      assert.equal(isRecognizedModel(model), true, model)
-    }
-  })
-
-  it('caps output at 128k on every row — the free endpoint serves the same weights', () => {
-    for (const model of ALL) assert.equal(getMaxTokens(model), 128 * 1024, model)
-  })
-
-  it('prices the paid rows per Mtok in + out, and charges nothing for the free ones', () => {
-    const usage = { ...emptyUsage(), input: 1_000_000, output: 1_000_000 }
-    // Google now serves 26B on OpenRouter, so it takes Google's rate; 31B
-    // still has no Google endpoint and takes the listed one, DeepInfra's.
-    assert.equal(calculateCost('google/gemma-4-31b-it', usage), 0.2 + 0.4)
-    assert.equal(calculateCost('google/gemma-4-26b-a4b-it', usage), 0.15 + 0.6)
-    for (const model of FREE) assert.equal(calculateCost(model, usage), 0, model)
-  })
-
-  it('thinks and reads an effort knob on the free rows too', () => {
-    for (const model of ALL) {
-      assert.equal(canThink(model), true, model)
-      assert.equal(canEffort(model), true, model)
-      assert.equal(canAdaptive(model), false, model)
-      assert.deepEqual(normalizeThinkEffort(model, true), { useThink: true, useEffort: 'high' })
-    }
-  })
-
-  it('takes the default effort ladder — no gemma row narrows it', () => {
-    for (const model of ALL) assert.deepEqual(effortsFor(model), ['low', 'medium', 'high', 'xhigh', 'max'], model)
-  })
-
-  it('gates each row on --free in the direction its price says', () => {
-    for (const model of PAID) {
-      assert.doesNotThrow(() => validateModel(model))
-      assert.throws(() => validateModel(model, { free: true }), /is not free/u)
-    }
-    for (const model of FREE) {
-      assert.doesNotThrow(() => validateModel(model, { free: true }))
-      assert.throws(() => validateModel(model), /requires --free flag/u)
-    }
-  })
-
-  it('does not accept the Anthropic task-budgets beta', () => {
-    for (const model of ALL) assert.equal(canTaskBudget(model), false, model)
-  })
-})
-
-describe('grok 4.7, 4.6 and 4.5', () => {
-  // xAI prices all three at $2 / $6 and caps them at a 500K window; only
-  // 4.5's cache reads differ.
-  for (const [GROK, cached] of [['x-ai/grok-4.7', 0.5], ['x-ai/grok-4.6', 0.5], ['x-ai/grok-4.5', 0.3]]) {
-    const bill = (fields) => calculateCost(GROK, { ...emptyUsage(), ...fields })
-
-    it(`${GROK}: registers xAI's published $2 / $6 per Mtok, $${cached} cache reads and a 128k max_tokens`, () => {
-      assert.equal(bill({ input: 100_000, output: 100_000 }), 0.2 + 0.6)
-      assert.equal(bill({ cacheRead: 1_000 }), (1_000 * cached) / 1_000_000)
-      assert.equal(getMaxTokens(GROK), 128 * 1024)
-    })
-
-    it(`${GROK}: doubles every leg once the prompt reaches 200,000 tokens, on the whole request`, () => {
-      // xAI: "Requests whose prompt reaches 200k tokens are billed at the
-      // higher rate" -- 200,000 itself included.
-      assert.equal(bill({ input: 199_999 }), (199_999 * 2) / 1_000_000)
-      assert.equal(bill({ input: 200_000 }), 0.8)
-      assert.equal(bill({ input: 1_000_000, output: 1_000_000 }), 4 + 12)
-      assert.equal(bill({ cacheRead: 1_000_000 }), cached * 2)
-    })
-
-    it(`${GROK}: always reasons, at the four efforts xAI lists`, () => {
-      assert.equal(canThink(GROK), true)
-      assert.equal(canDisableThink(GROK), false)
-      assert.deepEqual(effortsFor(GROK), ['low', 'medium', 'high', 'xhigh'])
-      assert.deepEqual(normalizeThinkEffort(GROK, true), { useThink: true, useEffort: 'high' })
-    })
-  }
-})
-
-describe('glm 5.4 and 5.3', () => {
-  // Z.ai prices 5.4 as it does 5.3, and gives it 5.3's text parameters and
-  // forced thinking.
-  for (const GLM of ['z-ai/glm-5.4', 'z-ai/glm-5.3']) {
-    it(`${GLM}: registers Z.ai's published $1.40 / $4.40 per Mtok, $0.26 cache reads and a 128k max_tokens`, () => {
-      assert.equal(baseRate(GLM, 'input', 'output'), 1.4 + 4.4)
-      assert.equal(baseRate(GLM, 'cacheRead'), 0.26)
-      assert.equal(getMaxTokens(GLM), 128 * 1024)
-    })
-
-    it(`${GLM}: always reasons, at low, high or max`, () => {
-      assert.equal(canThink(GLM), true)
-      assert.equal(canDisableThink(GLM), false)
-      assert.deepEqual(effortsFor(GLM), ['low', 'high', 'max'])
-      assert.deepEqual(normalizeThinkEffort(GLM, true), { useThink: true, useEffort: 'high' })
-    })
-  }
-})
-
-describe('glm 5.3 flash', () => {
-  const FLASH = 'z-ai/glm-5.3-flash'
-  const bill = (field) => calculateCost(FLASH, { ...emptyUsage(), [field]: 1_000_000 })
-
-  it("registers Z.ai's own $0.15 / $0.50 per Mtok, $0.03 cache reads and a 128k max_tokens", () => {
-    // OpenRouter's headline price is a third-party fp4 host's; the row takes
-    // Z.ai's.
-    assert.equal(bill('input'), 0.15)
-    assert.equal(bill('output'), 0.5)
-    assert.equal(bill('cacheRead'), 0.03)
-    assert.equal(getMaxTokens(FLASH), 128 * 1024)
-  })
-
-  it('always reasons, at low, high or max, as glm 5.3 does', () => {
-    assert.equal(canThink(FLASH), true)
-    assert.equal(canDisableThink(FLASH), false)
-    assert.deepEqual(effortsFor(FLASH), ['low', 'high', 'max'])
-  })
-})
-
-describe('qwen open-weight rows at Alibaba\'s OpenRouter rate', () => {
-  const bill = (model, field) => calculateCost(model, { ...emptyUsage(), [field]: 1_000_000 })
-
-  for (const [model, input, output, cacheRead] of [
-    ['qwen/qwen3.8-2.4t-a95b', 2, 6, 0.25],
-    ['qwen/qwen3.8-27b', 0.425, 2.55, 0.085],
-    ['qwen/qwen3.6-27b', 0.45, 2.7, undefined],
-  ]) {
-    it(`${model}: $${input} / $${output}${cacheRead === undefined ? '' : `, cache reads $${cacheRead}`}`, () => {
-      assert.equal(bill(model, 'input'), input)
-      assert.equal(bill(model, 'output'), output)
-      if (cacheRead !== undefined) assert.equal(bill(model, 'cacheRead'), cacheRead)
-    })
-  }
-})
-
-describe('qwen4 35b a3b', () => {
-  // Qwen4's open-weight model, on Qwen4 Max's architecture and controls.
-  const A3B = 'qwen/qwen4-35b-a3b'
-  const bill = (field) => calculateCost(A3B, { ...emptyUsage(), [field]: 1_000_000 })
-
-  it("registers Alibaba's international $0.06 / $0.36 per Mtok and a 128k max_tokens", () => {
-    assert.equal(bill('input'), 0.06)
-    assert.equal(bill('output'), 0.36)
-    assert.equal(getMaxTokens(A3B), 128 * 1024)
-  })
-
-  it('bills cache hits at $0.003, 0.05x of input, and both writes at the usual 1.25x and 2x', () => {
-    assert.equal(bill('cacheRead'), 0.003)
-    assert.equal(bill('cacheWrite5m'), 0.075)
-    assert.equal(bill('cacheWrite1h'), 0.12)
-  })
-
-  it('thinks by default, switches off, and takes low, high or xhigh', () => {
-    // The model card's levels are xhigh, high, low and off, defaulting to
-    // high; off is enable_thinking false.
-    assert.equal(canThink(A3B), true)
-    assert.equal(needsExplicitNoThink(A3B), true)
-    assert.deepEqual(effortsFor(A3B), ['low', 'high', 'xhigh'])
-    assert.deepEqual(normalizeThinkEffort(A3B, true), { useThink: true, useEffort: 'high' })
-  })
-
-  it('sits after the featured Qwen4 Max and Qwen3.8 Flash, above the outdated Qwen3.8 Max', () => {
-    const order = KNOWN_MODELS.filter((id) => ['qwen/qwen4-max', 'qwen/qwen3.8-flash', A3B, 'qwen/qwen3.8-max'].includes(id))
-    assert.deepEqual(order, ['qwen/qwen4-max', 'qwen/qwen3.8-flash', A3B, 'qwen/qwen3.8-max'])
-  })
-})
-
-describe('qwen4 max', () => {
-  const MAX = 'qwen/qwen4-max'
-  const bill = (field) => calculateCost(MAX, { ...emptyUsage(), [field]: 1_000_000 })
-
-  // Alibaba's OpenRouter endpoint runs 5% off its $1.50 / $4.50 list price,
-  // with no end date given. Recheck it, and return to the list price when
-  // the discount ends.
-  it("registers Alibaba's promotional $1.425 / $4.275 per Mtok, one tier across the 1M window, and a 128k max_tokens", () => {
-    assert.equal(bill('input'), 1.425)
-    assert.equal(bill('output'), 4.275)
-    assert.equal(getMaxTokens(MAX), 128 * 1024)
-  })
-
-  it('bills cache reads at $0.07125, 0.05x of input, and both writes at the usual 1.25x and 2x', () => {
-    assert.equal(bill('cacheRead'), 0.07125)
-    assert.equal(bill('cacheWrite5m'), 1.78125)
-    assert.equal(bill('cacheWrite1h'), 2.85)
-  })
-
-  it('thinks by default, switches off, and takes the three efforts Alibaba names', () => {
-    // Alibaba maps medium to high and max to xhigh; offering those would
-    // swap the level silently, so the row names only low, high and xhigh.
-    assert.equal(canThink(MAX), true)
-    assert.equal(needsExplicitNoThink(MAX), true)
-    assert.deepEqual(effortsFor(MAX), ['low', 'high', 'xhigh'])
-    assert.deepEqual(normalizeThinkEffort(MAX, true), { useThink: true, useEffort: 'high' })
-    assert.throws(() => resolveThinkEffort(MAX, true, 'medium'), /--effort medium is not supported by model\. Use: low, high, xhigh/u)
-  })
-})
-
-describe('qwen3.8 max', () => {
-  const MAX = 'qwen/qwen3.8-max'
-
-  it("registers Alibaba's published $2 / $6 per Mtok and a 128k max_tokens", () => {
-    assert.equal(baseRate(MAX, 'input', 'output'), 2 + 6)
-    assert.equal(getMaxTokens(MAX), 128 * 1024)
-  })
-
-  it("bills cache reads at $0.25, outside Alibaba's usual 10%, and writes at its 125%", () => {
-    assert.equal(baseRate(MAX, 'cacheRead'), 0.25)
-    assert.equal(baseRate(MAX, 'cacheWrite5m'), 2.5)
-  })
-
-  it('always reasons, on the default effort ladder', () => {
-    assert.equal(canThink(MAX), true)
-    assert.equal(canDisableThink(MAX), false)
-    assert.deepEqual(effortsFor(MAX), ['low', 'medium', 'high', 'xhigh', 'max'])
-  })
-})
-
-describe('qwen3.8 flash', () => {
-  const FLASH = 'qwen/qwen3.8-flash'
-  const bill = (field) => calculateCost(FLASH, { ...emptyUsage(), [field]: 1_000_000 })
-
-  it("registers Alibaba's international $0.15 / $0.47 per Mtok, its $0.016 cache reads and $0.20 cache writes", () => {
-    assert.equal(bill('input'), 0.15)
-    assert.equal(bill('output'), 0.47)
-    assert.equal(bill('cacheRead'), 0.016)
-    assert.equal(bill('cacheWrite5m'), 0.2)
-    assert.equal(getMaxTokens(FLASH), 128 * 1024)
-  })
-
-  it('thinks by default with no effort knob, and switches off', () => {
-    // Hybrid thinking, on by default; OpenRouter takes `reasoning` for it
-    // but no `reasoning_effort`.
-    assert.equal(canThink(FLASH), true)
-    assert.equal(canEffort(FLASH), false)
-    assert.deepEqual(resolveThinkEffort(FLASH, true), { useThink: true, useEffort: undefined })
-    assert.throws(() => resolveThinkEffort(FLASH, true, 'high'), /--effort is not supported/u)
-    assert.equal(needsExplicitNoThink(FLASH), true)
-  })
-})
-
-describe('deepseek v4', () => {
-  const PRO = 'deepseek/deepseek-v4-pro'
-  const FLASH = 'deepseek/deepseek-v4.1-flash'
-
-  it("registers DeepSeek's published peak rates and its 384K max output", () => {
-    assert.equal(baseRate(PRO, 'input', 'output'), 1.32 + 3.96)
-    assert.equal(baseRate(FLASH, 'input', 'output'), 0.3 + 1.2)
-    for (const model of [PRO, FLASH]) assert.equal(getMaxTokens(model), 384 * 1024, model)
-  })
-
-  it('bills cache hits at the published rate, well under 0.10x of input', () => {
-    assert.equal(baseRate(PRO, 'cacheRead'), 0.044)
-    assert.equal(baseRate(FLASH, 'cacheRead'), 0.006)
-  })
-
-  it('thinks, and can be switched off', () => {
-    for (const model of [PRO, FLASH]) {
-      assert.equal(canThink(model), true, model)
-      assert.equal(canDisableThink(model), true, model)
-    }
-  })
-
-  it('takes low, high or max on flash, and high or xhigh on pro, as OpenRouter serves each id', () => {
-    assert.deepEqual(effortsFor(FLASH), ['low', 'high', 'max'])
-    assert.deepEqual(effortsFor(PRO), ['high', 'xhigh'])
-  })
-})
-
-describe('amazon ergo', () => {
-  // Amazon's rate on Bedrock, its own endpoint on OpenRouter: $1 / $3 per
-  // Mtok, $0.03 cache reads, and 30-minute cache writes at $1.25.
-  const ERGO = 'amazon/ergo-1.0'
-  const bill = (field) => calculateCost(ERGO, { ...emptyUsage(), [field]: 1_000_000 })
-
-  it("prices at Amazon's $1 / $3 per Mtok, cache reads at $0.03 and writes at the usual 1.25x", () => {
-    assert.equal(bill('input'), 1)
-    assert.equal(bill('output'), 3)
-    assert.equal(bill('cacheRead'), 0.03)
-    assert.equal(bill('cacheWrite5m'), 1.25)
-  })
-
-  it('registers its 128K of output', () => {
-    assert.equal(getMaxTokens(ERGO), 128 * 1024)
-  })
-
-  it('always reasons, with no effort to set and no off switch', () => {
-    // Amazon's model card: a fixed reasoning effort. OpenRouter takes
-    // `reasoning` for it but no `reasoning_effort`, and `none` returns a 400.
-    assert.equal(canThink(ERGO), true)
-    assert.equal(canEffort(ERGO), false)
-    assert.equal(canDisableThink(ERGO), false)
-    assert.deepEqual(resolveThinkEffort(ERGO, true), { useThink: true, useEffort: undefined })
-    assert.throws(() => resolveThinkEffort(ERGO, true, 'high'), /--effort is not supported/u)
-  })
-})
-
-describe('meta muse wonder', () => {
-  const WONDER = 'meta/muse-wonder'
-
-  it('prices at Meta\'s $4 / $20 per Mtok, with cached input at $0.20, 0.05x of input', () => {
-    assert.equal(baseRate(WONDER, 'input', 'output'), 4 + 20)
-    assert.equal(baseRate(WONDER, 'cacheRead'), 0.2)
-  })
-
-  it('registers a 128K output default, leaving the shared window room for the prompt', () => {
-    // Meta publishes no cap beyond the 1,048,576-token window that prompt and
-    // output share. OpenRouter's endpoint takes up to 943,718, but as the
-    // default that would leave ~105K for the prompt.
-    assert.equal(getMaxTokens(WONDER), 128 * 1024)
-  })
-
-  it('reasons on every request, on the ladder through max', () => {
-    assert.equal(canThink(WONDER), true)
-    assert.equal(canDisableThink(WONDER), false)
-    assert.deepEqual(effortsFor(WONDER), ['low', 'medium', 'high', 'xhigh', 'max'])
-  })
-})
-
-describe('meta muse ember', () => {
-  const EMBER = 'meta/muse-ember'
-  const bill = (fields) => calculateCost(EMBER, { ...emptyUsage(), ...fields })
-
-  it("prices at Meta's $0.10 / $0.50 per Mtok, with cached input at $0.004, to 200K of input", () => {
-    assert.equal(bill({ input: 200_000 }), 0.02)
-    assert.equal(bill({ output: 1_000_000 }), 0.5)
-    assert.equal(bill({ cacheRead: 200_000 }), 0.0008)
-  })
-
-  it('bills every leg at 3x past 200,000 prompt tokens, cached ones included, on the whole request', () => {
-    // Meta's long-context card: $0.30 / $1.50, with cached input at $0.012.
-    assert.equal(bill({ input: 200_001 }), (200_001 * 0.1 * 3) / 1_000_000)
-    assert.equal(bill({ input: 1_000_000, output: 1_000_000 }), 0.3 + 1.5)
-    assert.equal(bill({ cacheRead: 1_000_000 }), 0.012)
-  })
-
-  it('registers a 128K output default, well under the 524,288 Meta allows', () => {
-    assert.equal(getMaxTokens(EMBER), 128 * 1024)
-  })
-
-  it('reasons on every request, on the ladder through max', () => {
-    // Effort runs minimal to max, defaulting to max; none returns a 400.
-    assert.equal(canThink(EMBER), true)
-    assert.equal(canDisableThink(EMBER), false)
-    assert.deepEqual(effortsFor(EMBER), ['low', 'medium', 'high', 'xhigh', 'max'])
-  })
-})
-
-describe('mistral 5 nano and flash', () => {
-  // Mistral's preview prices are $0.105 / $0.30 for Nano and $0.21 / $0.60
-  // for Flash, with cached input at $0.0125 and $0.025, about 0.12x. Its
-  // OpenRouter endpoint runs both 50% off, with no end date given: recheck,
-  // and return to Mistral's prices when the discount ends. The separate
-  // `contributor` endpoint, 20% lower again, is not the rate used here.
-  const NANO = 'mistralai/mistral-5-nano'
-  const FLASH = 'mistralai/mistral-5-flash'
-  const bill = (model, field) => calculateCost(model, { ...emptyUsage(), [field]: 1_000_000 })
-
-  for (const [model, input, output, cached] of [[NANO, 0.0525, 0.15, 0.00625], [FLASH, 0.105, 0.3, 0.0125]]) {
-    it(`${model}: prices at half of Mistral's rate, $${input} / $${output} per Mtok with $${cached} cached`, () => {
-      assert.equal(bill(model, 'input'), input)
-      assert.equal(bill(model, 'output'), output)
-      assert.equal(bill(model, 'cacheRead'), cached)
-    })
-  }
-
-  it('registers 256K of output on both', () => {
-    for (const model of [NANO, FLASH]) assert.equal(getMaxTokens(model), 256 * 1024, model)
-  })
-
-  it('reasons at low, high or max, defaulting to high, with no off switch', () => {
-    // The model cards list Low / High / Max (default High) and no none.
-    for (const model of [NANO, FLASH]) {
-      assert.equal(canThink(model), true, model)
-      assert.deepEqual(effortsFor(model), ['low', 'high', 'max'], model)
-      assert.deepEqual(normalizeThinkEffort(model, true), { useThink: true, useEffort: 'high' }, model)
-      assert.equal(canDisableThink(model), false, model)
-    }
-  })
-
-  it('runs Flash, Nano, then Large 4', () => {
-    const lineup = [FLASH, NANO, 'mistralai/mistral-large-4-0']
-    assert.deepEqual(KNOWN_MODELS.filter((id) => lineup.includes(id)), lineup)
-  })
-})
-
-describe('mistral large 4', () => {
-  // GA now, at $0.70 / $2.10 with cached input at $0.07, the usual 0.10x,
-  // in place of the preview's $0.68 / $2.09 sale price.
-  const LARGE4 = 'mistralai/mistral-large-4-0'
-  const bill = (field) => calculateCost(LARGE4, { ...emptyUsage(), [field]: 1_000_000 })
-
-  it("prices at Mistral's $0.70 / $2.10 per Mtok, with cached input at $0.07", () => {
-    assert.equal(bill('input'), 0.7)
-    assert.equal(bill('output'), 2.1)
-    assert.equal(bill('cacheRead'), 0.07)
-  })
-
-  it('registers its 256K of output', () => {
-    assert.equal(getMaxTokens(LARGE4), 256 * 1024)
-  })
-
-  it('reasons at low, medium or high, with no off switch now that none is gone', () => {
-    // The preview's none / high pair became low / medium / high, and
-    // Mistral says Large 4 does not accept none.
-    assert.equal(canThink(LARGE4), true)
-    assert.deepEqual(effortsFor(LARGE4), ['low', 'medium', 'high'])
-    assert.deepEqual(normalizeThinkEffort(LARGE4, true), { useThink: true, useEffort: 'high' })
-    assert.equal(canDisableThink(LARGE4), false)
-    assert.equal(needsExplicitNoThink(LARGE4), false)
-  })
-})
-
-describe('xiaomi mimo v2.6', () => {
-  const PRO = 'xiaomi/mimo-v2.6-pro'
-  const FLASH = 'xiaomi/mimo-v2.6-flash'
-
-  it('prices pro and flash at Xiaomi\'s published rates, with 128K of output', () => {
-    assert.equal(baseRate(PRO, 'input', 'output'), 0.435 + 0.87)
-    assert.equal(baseRate(FLASH, 'input', 'output'), 0.14 + 0.28)
-    for (const model of [PRO, FLASH]) assert.equal(getMaxTokens(model), 128 * 1024, model)
-  })
-
-  it('bills cache hits at the published rate, far under 0.10x of input', () => {
-    assert.equal(baseRate(PRO, 'cacheRead'), 0.0036)
-    assert.equal(baseRate(FLASH, 'cacheRead'), 0.0028)
-  })
-
-  it('thinks by default, and can be switched off', () => {
-    for (const model of [PRO, FLASH]) {
-      assert.equal(canThink(model), true, model)
-      assert.equal(canDisableThink(model), true, model)
-      assert.equal(needsExplicitNoThink(model), true, model)
-    }
-  })
 })
 
 describe('effortsFor / EFFORT_LEVELS', () => {
-  // Every model that narrows, so the subset/'manual' checks below can't drift
-  // past a row added later.
-  const NARROWED = [
-    'moonshotai/kimi-k3',
-    'x-ai/grok-4.7', 'z-ai/glm-5.4', 'z-ai/glm-5.3',
-    'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4.1-flash',
-    'openai/gpt-5.5', 'openai/gpt-5.5-pro',
-    'openai/gpt-5.4', 'openai/gpt-5.4-nano', 'openai/gpt-5.4-mini', 'openai/gpt-5.4-pro',
-    'openai/gpt-5.3-codex',
-  ]
-
-  it('narrows K3 to the three levels its reasoning_effort takes', () => {
-    assert.deepEqual(effortsFor('moonshotai/kimi-k3'), ['low', 'high', 'max'])
-  })
-
   it('resolves aliases first, so the bare id narrows the same', () => {
-    assert.deepEqual(effortsFor('kimi-k3'), effortsFor('moonshotai/kimi-k3'))
+    assert.deepEqual(effortsFor('kimi-k3'), ['low', 'high', 'max'])
     // openai/gpt-5.6 is an alias of the Sol variant, which takes max.
-    assert.deepEqual(effortsFor('openai/gpt-5.6'), effortsFor('openai/gpt-5.6-sol'))
-  })
-
-  it('gates max to the gpt-5.6 family and gpt-6', () => {
-    for (const model of ['openai/gpt-6-astra', 'openai/gpt-6-astra-pro', 'openai/gpt-5.6-sol', 'openai/gpt-5.6-terra', 'openai/gpt-5.6-luna']) {
-      assert.ok(effortsFor(model).includes('max'), model)
-    }
-    for (const model of ['openai/gpt-5.5', 'openai/gpt-5.4', 'openai/gpt-5.4-pro', 'openai/gpt-5.3-codex']) {
-      assert.equal(effortsFor(model).includes('max'), false, model)
-    }
-  })
-
-  it('gates xhigh to gpt-5.6 / 5.5 / 5.4 and 5.3-codex', () => {
-    for (const model of ['openai/gpt-5.6-sol', 'openai/gpt-5.5', 'openai/gpt-5.4', 'openai/gpt-5.4-mini', 'openai/gpt-5.3-codex']) {
-      assert.ok(effortsFor(model).includes('xhigh'), model)
-    }
-  })
-
-  it('starts the pro models of their own at medium, as OpenAI lists them', () => {
-    for (const model of ['openai/gpt-5.5-pro', 'openai/gpt-5.4-pro']) {
-      assert.deepEqual(effortsFor(model), ['medium', 'high', 'xhigh'], model)
-    }
+    assert.deepEqual(effortsFor('openai/gpt-5.6'), THROUGH_MAX)
   })
 
   it('offers manual only on the two rows that still take a fixed thinking budget', () => {
-    for (const model of ['anthropic/claude-opus-4.6', 'anthropic/claude-sonnet-4.6']) {
-      assert.deepEqual(effortsFor(model), ['low', 'medium', 'high', 'max', 'manual'], model)
-    }
-    for (const model of [...NARROWED, 'openai/gpt-6-astra', 'openai/gpt-5.6-sol', 'anthropic/claude-opus-5', 'anthropic/claude-sonnet-5', 'anthropic/claude-opus-4.8', 'anthropic/claude-opus-4.7', 'anthropic/claude-fable-5.1', 'google/gemma-4-31b-it']) {
-      assert.equal(effortsFor(model).includes('manual'), false, model)
-    }
-    assert.ok(EFFORT_LEVELS.includes('manual'))
+    assert.deepEqual(KNOWN_MODELS.filter((model) => effortsFor(model).includes('manual')), ['anthropic/claude-opus-4.6', 'anthropic/claude-sonnet-4.6'])
   })
 
-  it('gives a row that names no ladder every level through max, and is undefined only for junk', () => {
-    assert.deepEqual(effortsFor('anthropic/claude-opus-4.7'), ['low', 'medium', 'high', 'xhigh', 'max'])
-    assert.deepEqual(effortsFor('google/gemma-4-31b-it'), ['low', 'medium', 'high', 'xhigh', 'max'])
+  it('is undefined for junk', () => {
     assert.equal(effortsFor('nobody/nothing'), undefined)
     assert.equal(effortsFor(undefined), undefined)
     assert.equal(effortsFor(123), undefined)
   })
 
-  it('every narrowed set is a subset of the ladder — a model cannot invent a level', () => {
-    for (const model of NARROWED) {
+  it('every row takes a subset of the ladder — a model cannot invent a level', () => {
+    for (const model of KNOWN_MODELS) {
       for (const level of effortsFor(model)) assert.ok(EFFORT_LEVELS.includes(level), `${model}: ${level}`)
     }
   })
@@ -2109,38 +874,6 @@ describe('supportedModels', () => {
 
   it('lists every paid row when no provider is named, in the table\'s order', () => {
     assert.deepEqual(supportedModels().map((m) => m.id), KNOWN_MODELS.filter((id) => !id.endsWith(':free')))
-  })
-
-  it('offers each vendor\'s current models ahead of its outdated ones, smaller ones included', () => {
-    const order = ids()
-    for (const [current, outdated] of [
-      ['openai/gpt-6-luna', 'openai/gpt-6-astra'],
-      ['openai/gpt-6.1-terra', 'openai/gpt-6.1-sol'],
-      ['openai/gpt-6-luna', 'openai/gpt-6.2-cyber'],
-      ['openai/gpt-6.2-cyber', 'openai/gpt-6.2-astra'],
-      ['openai/gpt-6-sol', 'openai/gpt-6-cyber'],
-      ['openai/gpt-6-cyber', 'openai/gpt-5.6-sol'],
-      ['openai/gpt-6.2-sol', 'openai/gpt-6.2-astra'],
-      ['openai/gpt-6.2-astra', 'openai/gpt-6-astra'],
-      ['google/gemini-3.5-flash-lite', 'google/gemini-3.1-pro-preview'],
-      ['google/gemini-3.5-flash-lite', 'google/gemini-4-argon'],
-      ['google/gemini-3.5-flash-lite', 'google/gemini-4-hydrogen'],
-      ['google/gemini-4-hydrogen', 'google/gemini-3.8-flash'],
-      ['google/gemini-3.8-flash', 'google/gemini-4-argon'],
-      ['qwen/qwen3.8-flash', 'qwen/qwen3.8-max'],
-      ['nvidia/nemotron-3.5-lightning', 'nvidia/nemotron-3-super-120b-a12b'],
-      ['anthropic/claude-opus-5.6', 'anthropic/claude-fable-5.2'],
-      ['anthropic/claude-haiku-5.5', 'anthropic/claude-opus-5.5'],
-      ['anthropic/claude-sonnet-5.6', 'anthropic/claude-haiku-5.5'],
-      ['anthropic/claude-opus-5.5', 'anthropic/claude-sonnet-5.5'],
-      ['anthropic/claude-sonnet-5.5', 'anthropic/claude-fable-5.1'],
-      ['moonshotai/kimi-k3.1-pro', 'moonshotai/kimi-k3.2-flash'],
-      ['moonshotai/kimi-k3.2-flash', 'moonshotai/kimi-k3'],
-      ['x-ai/grok-4.7', 'x-ai/grok-4.6'],
-      ['x-ai/grok-4.6', 'x-ai/grok-4.5'],
-    ]) {
-      assert.ok(order.indexOf(current) < order.indexOf(outdated), `${current} before ${outdated}`)
-    }
   })
 
   it('gives openrouter the main list', () => {
@@ -2167,20 +900,11 @@ describe('supportedModels', () => {
     }
   })
 
-  it('gives anthropic and openai their own namespace, less what only OpenRouter still reaches', () => {
-    const anthropic = ids('anthropic')
-    assert.ok(anthropic.length > 0)
-    assert.deepEqual(anthropic.filter((id) => !VENDOR_ONLY.includes(id)), ids('openrouter').filter((id) => id.startsWith('anthropic/')))
-    const openai = ids('openai')
-    assert.ok(openai.length > 0 && openai.every((id) => id.startsWith('openai/')))
-    assert.ok(openai.includes('openai/gpt-6-sol-pro'))
-    for (const id of ['openai/gpt-oss-120b', 'openai/gpt-oss-120b:free']) assert.equal(openai.includes(id), false, id)
-  })
-
-  it('keeps each direct provider inside the main list, bar the rows only their vendor serves', () => {
-    const main = ids('openrouter')
+  it('gives anthropic and openai what openrouter serves of their namespace, and the rows only they serve', () => {
     for (const provider of ['anthropic', 'openai']) {
-      for (const id of ids(provider)) assert.ok(main.includes(id) || VENDOR_ONLY.includes(id), `${provider}: ${id}`)
+      const main = ids('openrouter').filter((id) => id.startsWith(`${provider}/`) && id !== 'openai/gpt-oss-120b')
+      assert.ok(main.length > 0, provider)
+      assert.deepEqual(ids(provider).filter((id) => !VENDOR_ONLY.includes(id)), main, provider)
     }
   })
 
@@ -2198,6 +922,8 @@ describe('supportedModels', () => {
     assert.deepEqual(entry('anthropic/claude-sonnet-4.5').efforts, [])
     assert.deepEqual(entry('openai/gpt-4o-mini').efforts, [])
     assert.deepEqual(entry('chrome/gemini-nano-v3').efforts, [])
+    assert.deepEqual(entry('nvidia/nemotron-3.5-super-vl', 'openrouter').efforts, [])
+    assert.deepEqual(supportedModels({ free: true }).find((m) => m.id === 'nvidia/nemotron-3.5-super-vl:free').efforts, [])
   })
 
   it('keeps gpt-6-astra\'s max on openrouter, which lists it for both astra rows', () => {
@@ -2262,9 +988,12 @@ describe('supportedModels', () => {
 })
 
 describe('compactThresholdFor', () => {
+  // None is documented for the cyber models.
+  const RESPONSES = OPENAI_FROM_5_6.filter((id) => !id.endsWith('-cyber'))
+
   it('is the input cap less the request\'s output, on the rows OpenAI documents compaction for', () => {
-    // Aliases and pro rows included, all with a 922K cap.
-    for (const model of ['openai/gpt-6-astra', 'openai/gpt-6-astra-pro', 'openai/gpt-6-sol', 'openai/gpt-6-luna', 'openai/gpt-6.1-sol', 'openai/gpt-6.1-terra-pro', 'openai/gpt-5.6-sol', 'openai/gpt-5.6-terra', 'openai/gpt-5.6-luna-pro', 'openai/gpt-5.6']) {
+    // The gpt-5.6 alias and the pro rows included, all with a 922K cap.
+    for (const model of [...RESPONSES, 'openai/gpt-5.6']) {
       assert.equal(compactThresholdFor(model, 128_000), 794_000, model)
     }
     // A smaller output budget leaves the session longer before it compacts.
@@ -2274,9 +1003,7 @@ describe('compactThresholdFor', () => {
   })
 
   it('is the whole 1M window less the request\'s output, on every Anthropic row from 4.6 up', () => {
-    const rows = KNOWN_MODELS.filter((model) => model.startsWith('anthropic/') && !model.endsWith('-4.5'))
-    assert.ok(rows.length >= 17, rows.join(', '))
-    for (const model of rows) assert.equal(compactThresholdFor(model, 128_000), 872_000, model)
+    for (const model of ANTHROPIC_FROM_4_6) assert.equal(compactThresholdFor(model, 128_000), 872_000, model)
     assert.equal(compactThresholdFor('anthropic/claude-opus-5.6'), 1_000_000 - 128_000)
     assert.equal(compactThresholdFor('anthropic/claude-sonnet-4.6', 32_000), 968_000)
   })
@@ -2308,22 +1035,20 @@ describe('compactThresholdFor', () => {
   })
 
   it('is undefined wherever compaction is undocumented', () => {
-    for (const model of ['openai/gpt-5.5', 'openai/gpt-5.5-pro', 'openai/gpt-5.4', 'openai/gpt-5.4-mini', 'openai/gpt-4o-mini', 'anthropic/claude-opus-4.5', 'anthropic/claude-sonnet-4.5', 'anthropic/claude-haiku-4.5', 'nobody/nothing']) {
+    const documented = new Set([...ANTHROPIC_FROM_4_6, ...RESPONSES, 'openai/gpt-5.3-codex'])
+    for (const model of [...KNOWN_MODELS.filter((id) => !documented.has(id)), 'nobody/nothing']) {
       assert.equal(compactThresholdFor(model), undefined, model)
     }
   })
 })
 
 describe('readsCacheBreakpoint', () => {
-  it('is set for the gpt-5.6 family and gpt-6, aliases included', () => {
-    for (const model of ['openai/gpt-6-astra', 'openai/gpt-6-astra-pro', 'openai/gpt-5.6-sol', 'openai/gpt-5.6-terra', 'openai/gpt-5.6-luna', 'openai/gpt-5.6', 'openai/gpt-6.2-cyber', 'openai/gpt-6-cyber', 'openai/gpt-5.6-cyber']) {
-      assert.equal(readsCacheBreakpoint(model), true, model)
-    }
+  it('is true from gpt-5.6 on, and false for every model that would 400 on the field', () => {
+    assert.deepEqual(KNOWN_MODELS.filter(readsCacheBreakpoint), OPENAI_FROM_5_6)
   })
 
-  it('is false for every model that would 400 on the field', () => {
-    for (const model of ['openai/gpt-5.5', 'openai/gpt-5.4', 'openai/gpt-5.3-codex', 'openai/gpt-4o-mini', 'anthropic/claude-opus-5', 'nobody/nothing']) {
-      assert.equal(readsCacheBreakpoint(model), false, model)
-    }
+  it('resolves aliases first, and is false for an unknown id', () => {
+    assert.equal(readsCacheBreakpoint('openai/gpt-5.6'), true)
+    assert.equal(readsCacheBreakpoint('nobody/nothing'), false)
   })
 })
