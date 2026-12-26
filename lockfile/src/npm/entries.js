@@ -152,8 +152,10 @@ export function readEntry(entry, where, kindOf, folder) {
   if (kindOf === 'importer' && folder !== undefined && read.bundleDependencies !== undefined) {
     throw new LockfileError('a bundle of a directory, which is not supported', at(where, 'bundleDependencies'))
   }
-  const name = field(entry, 'name', where, readName)
-  if (name !== undefined && name === folder) throw new LockfileError('the name of its folder, which npm leaves out', at(where, 'name'))
+  // The project and a directory may have any name, as npm installs neither by it. A directory linked under another
+  // name than its own npm writes with its own even where its folder has it, until it loads the lockfile again.
+  const name = field(entry, 'name', where, kindOf === 'package' ? readName : text)
+  if (kindOf === 'package' && name === folder) throw new LockfileError('the name of its folder, which npm leaves out', at(where, 'name'))
   const version = field(entry, 'version', where, kindOf === 'package' ? checkVersion : text)
   // npm leaves out the version of a repository's package.json that has none.
   if (kindOf === 'package' && version === undefined && !GIT_PROTOCOL.test(entry.resolved ?? '')) {

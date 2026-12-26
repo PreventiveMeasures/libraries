@@ -98,7 +98,10 @@ export interface NpmManifest {
 
 /** The project, or a directory a link leads to */
 export interface NpmImporter extends Omit<NpmManifest, 'name'> {
-  /** The project's may have none; any other's is its folder's where npm writes none */
+  /**
+   * The project's may have none; any other's is its folder's where npm writes none. A workspace's is a package
+   * name, and any other's any text
+   */
   name: string | undefined;
   /** One of the project's workspaces */
   workspace: boolean;

@@ -204,6 +204,24 @@ describe('what else npm writes is read', () => {
     refuses(self('devDependencies', {}, { dev: true }), 'expected none, as the project\'s in packages', 'dev')
   })
 
+  // As npm 7 to 12 write a new link's directory; an install after leaves the name out.
+  it('a directory linked under another name than its own, with the name of its folder', () => {
+    const lock = parse(edit((l) => {
+      l.packages[''].dependencies.bar = 'file:./foo'
+      l.packages.foo = { name: 'foo', version: '1.0.0' }
+      l.packages['node_modules/bar'] = { resolved: 'foo', link: true }
+    }))
+    assert.deepEqual([lock.links['node_modules/bar'], lock.importers.foo.name], ['foo', 'foo'])
+  })
+
+  it('a name no package has, of the project and of a directory, which npm installs neither by', () => {
+    for (const name of ['My App', '@slack', '_app', 'app!']) {
+      const lock = parse(edit((l) => (l.name = name, l.packages[''].name = name, l.packages.d.name = name)))
+      assert.deepEqual([lock.name, lock.importers['.'].name, lock.importers.d.name], [name, name, name])
+    }
+    refuses(edit((l) => (l.packages['packages/ws'].name = 'My App')), '"My App" is not a package name', `${P('packages/ws')}.name`)
+  })
+
   it('more than one integrity, a space apart', () => {
     assert.equal(parse(edit((l) => (l.packages['node_modules/b'].integrity = `${S1} ${I}`))).packages['node_modules/b'].resolution.integrity, `${S1} ${I}`)
   })
