@@ -45,6 +45,9 @@ function decodeMappings(parts) {
   for (const { mappings, files, line, column, names: nameBase, nameCount } of parts) {
     if (typeof mappings !== 'string') throw new SourceMapError('mappings is not a string')
     while (starts.length <= line) starts.push(count)
+    // What the part before has past here is this part's to say.
+    while (starts.length > line + 1) count = starts.pop()
+    while (count > starts[line] && columns[count - 1] >= column) count--
     const state = [0, 0, 0, 0, 0]
     let field = 0
     let value = 0
@@ -126,7 +129,8 @@ function intern(read, source, content, ignored) {
 // x_google_ignoreList is what Chrome read before ignoreList was standard.
 function readPlain(json, read, line, column) {
   check(json.version === 3, `version ${JSON.stringify(json.version)} is not 3`)
-  check(json.sourceRoot === undefined || typeof json.sourceRoot === 'string', 'sourceRoot is not a string')
+  // lightningcss writes null for none.
+  check(json.sourceRoot == null || typeof json.sourceRoot === 'string', 'sourceRoot is not a string')
   const sources = stringArray(json.sources, 'sources')
   const contents = stringArray(json.sourcesContent, 'sourcesContent')
   const ignoreList = json.ignoreList ?? json.x_google_ignoreList ?? []
@@ -136,7 +140,8 @@ function readPlain(json, read, line, column) {
   const files = sources.map((source, i) => intern(read, source === null ? null : root + source, contents[i] ?? null, ignored.has(i)))
   const names = Array.isArray(json.names) ? json.names : []
   read.parts.push({ mappings: json.mappings, files, line, column, names: read.names.length, nameCount: names.length })
-  read.names.push(...names)
+  // One by one: a spread's arguments go on the stack, and a large map's names overflow it.
+  for (const name of names) read.names.push(name)
 }
 
 function readSections(json, read) {

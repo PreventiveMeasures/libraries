@@ -75,6 +75,17 @@ describe('a map is read whole or not at all', () => {
     assert.equal(readSourceMap({ ...map, sourceRoot: 'src/' }).files[0].path, 'src/a.js')
   })
 
+  it('takes a null sourceRoot, which lightningcss writes, for none', () => {
+    assert.equal(readSourceMap({ ...plain, sourceRoot: null }).files[0].source, 'a.js')
+  })
+
+  it('reads more names than a spread into push takes', () => {
+    const names = Array.from({ length: 200_000 }, (_, i) => `n${i}`)
+    const { nameList } = segmentsOf(readSourceMap({ ...plain, names }))
+    assert.equal(nameList.length, names.length)
+    assert.equal(nameList.at(-1), 'n199999')
+  })
+
   it('makes one file of a source listed twice, and keeps a null one apart', () => {
     const { files } = readSourceMap({ version: 3, sources: ['a.js', null, 'a.js', null], sourcesContent: [null, null, 'x', null], mappings: 'AAAA,CEAA,CCAA' })
     assert.deepEqual(files.map((f) => [f.path, f.content]), [['a.js', 'x'], [null, null], [null, null]])
@@ -101,6 +112,13 @@ describe('an index map is its sections laid over one another', () => {
     assert.deepEqual(lines(segmentsOf(readSourceMap(indexed))), [[[0, 0]], [[0, 0], [5, 1], [9, 0]]])
     const map = readSourceMap({ version: 3, sections: [{ offset: { line: 2, column: 3 }, map: { version: 3, sources: ['c.js'], mappings: 'AAAA;CAAA' } }] })
     assert.deepEqual(lines(segmentsOf(map)), [[], [], [[3, 0]], [[1, 0]]])
+  })
+
+  it('ends a section where the next begins, its own mappings running past there or not', () => {
+    // Two lines more than a has before b, and a segment of a's right where b starts, then one after.
+    const over = { ...a, mappings: 'AAAA;AAAA,KAAA,CAAA;AAAA;AAAA' }
+    const sections = [{ offset: { line: 0, column: 0 }, map: over }, { offset: { line: 1, column: 5 }, map: b }, { offset: { line: 2, column: 0 }, map: a }]
+    assert.deepEqual(lines(segmentsOf(readSourceMap({ version: 3, sections }))), [[[0, 0]], [[0, 0], [5, 1], [9, 0]], [[0, 0]], [[0, 0]]])
   })
 
   it('finds the file a position came from across the seam', () => {
