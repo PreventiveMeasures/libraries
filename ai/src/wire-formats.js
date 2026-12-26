@@ -94,6 +94,10 @@ export function anthropicShape(modelId) {
       return null
     },
 
+    // A classifier's, before the reply or partway through it, even after a whole `tool_use` block.
+    // Anthropic says to discard what came, and to run none of its tool calls.
+    isRefusal: (json) => json.stop_reason === 'refusal',
+
     extractResponseText(json) {
       return (json.content ?? []).filter((b) => b.type === 'text').map((b) => b.text).join('')
     },
@@ -134,6 +138,9 @@ export function chatCompletionsBase(maxTokensField) {
       if (choice?.finish_reason === 'length') return truncationError(maxTokensField)
       return null
     },
+
+    // What OpenRouter makes of Anthropic's `refusal` too.
+    isRefusal: (json) => json.choices?.[0]?.finish_reason === 'content_filter',
 
     extractResponseText(json) {
       return json.choices?.[0]?.message?.content ?? ''

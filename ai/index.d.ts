@@ -122,7 +122,11 @@ export interface AskOptions {
  * `usage` and `history` are whole whether or not it failed, so what it spent can be counted and cached.
  */
 export interface AskResult {
-  /** Every turn's text, joined by newlines; null exactly when `error` is set */
+  /**
+   * Every turn's text, joined by newlines; null exactly when `error` is set
+   *
+   * Empty where the provider's filter refused the last turn, though it or an earlier one had text.
+   */
   text: string | null;
   /** An error or truncated response, tool arguments that are not JSON, or the `maxToolTurns` cap */
   error?: string | undefined;

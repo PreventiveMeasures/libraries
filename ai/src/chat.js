@@ -5,7 +5,7 @@ import { claimPrefix, prefixKey } from './prefix-gate.js'
 import { flattenUserContent } from './prompt-cache.js'
 import {
   appendToolResults, buildInitialUserMessage, countCompactions, extractResponseText, extractToolCalls,
-  providerStamp, turnCost, unhandledOutputTypes, usageSteps,
+  isRefusal, providerStamp, turnCost, unhandledOutputTypes, usageSteps,
 } from './providers.js'
 import { issueTurn, resolveTaskBudget } from './task-budget.js'
 
@@ -45,7 +45,8 @@ export async function ask({ model, maxTokens, systemPrompt, userContent, think =
   const totalUsage = emptyUsage()
   const history = []
   const texts = []
-  const done = () => ({ text: texts.filter(Boolean).join('\n'), usage: totalUsage, history })
+  // Empty for a refusal, whatever came before it, which is what a caller tells one by.
+  const done = () => ({ text: isRefusal(history.at(-1).response) ? '' : texts.filter(Boolean).join('\n'), usage: totalUsage, history })
   // Resolved once: one provider and one model serve the whole conversation.
   const stamp = providerStamp(model)
   const { always: taskBudgetAlways, onError: taskBudgetOnError } = resolveTaskBudget(model, taskBudget)
@@ -131,7 +132,7 @@ export async function ask({ model, maxTokens, systemPrompt, userContent, think =
 
     texts.push(extractResponseText(response))
 
-    const toolCalls = extractToolCalls(response)
+    const toolCalls = isRefusal(response) ? [] : extractToolCalls(response)
     const malformed = toolCalls.find((tc) => tc.argsError)
     if (malformed) return await fail(toolCalls, malformed.argsError)
 

@@ -105,6 +105,8 @@ function openaiResponsesShape(modelId) {
       return null
     },
 
+    isRefusal: (json) => json.status === 'incomplete' && json.incomplete_details?.reason === 'content_filter',
+
     extractResponseText(json) {
       return (json.output ?? [])
         .filter((i) => i.type === 'message')
@@ -191,6 +193,7 @@ function gatewayAdapter({ origin, apiUrlEnv, apiKeyEnv }) {
     extraHeaders: (opts = {}) => (routesMessages(opts.model) ? messages.extraHeaders(opts) : null),
 
     checkResponse: (json) => parse(json).checkResponse(json),
+    isRefusal: (json) => parse(json).isRefusal(json),
     extractResponseText: (json) => parse(json).extractResponseText(json),
     extractToolCalls: (json) => parse(json).extractToolCalls(json),
     countCompactions: (json) => parse(json).countCompactions?.(json) ?? 0,
@@ -374,6 +377,10 @@ export async function sendRequest(model, body, { taskBudget = false, debug, labe
 }
 
 export const checkResponse = delegate('checkResponse')
+
+// Whether the vendor's filter ended the reply: an HTTP 200 whose content, if any, is no answer.
+export const isRefusal = (json) => provider.isRefusal?.(json) ?? false
+
 export const extractResponseText = delegate('extractResponseText')
 
 // `id` is what the provider matches a result by: `tool_use_id`, `call_id` or `tool_call_id`.

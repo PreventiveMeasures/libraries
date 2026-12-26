@@ -241,6 +241,45 @@ describe('chat: compaction', () => {
   })
 })
 
+// The vendor's filter ending a reply partway, in each wire format the gateway speaks. An HTTP 200
+// that carries text, and a tool call written whole: neither is to be used.
+describe('chat: a refusal', () => {
+  before(() => {
+    setCacheDir(CACHE_DIR)
+    setProvider('gateway')
+    assert.ok(getProvider().url.startsWith(URL_BASE), `gateway points at ${getProvider().url}, not this suite's server`)
+  })
+
+  const use = { type: 'tool_use', id: 'tu_1', name: 'probe', input: { path: '/' } }
+  const message = (content, stopReason) => ({ type: 'message', role: 'assistant', content, stop_reason: stopReason, usage: { input_tokens: 10, output_tokens: 2, cache_read_input_tokens: 0 } })
+  const call = { id: 'fc_1', type: 'function_call', call_id: 'c1', name: 'probe', arguments: '{"path":"/"}' }
+  const output = (text) => [{ type: 'message', content: [{ type: 'output_text', text }] }, call]
+  const usage = { input_tokens: 10, output_tokens: 2 }
+  const choice = (content, finishReason) => ({ choices: [{ message: { ...TOOL_CALL.choices[0].message, content }, finish_reason: finishReason }], usage: TOOL_CALL.usage })
+  const CASES = [
+    ['anthropic/claude-opus-5.6', message([{ type: 'text', text: 'looking' }, use], 'tool_use'), message([{ type: 'text', text: 'half' }, use], 'refusal')],
+    ['openai/gpt-6-sol', { status: 'completed', output: output('looking'), usage }, { status: 'incomplete', incomplete_details: { reason: 'content_filter' }, output: output('half'), usage }],
+    [MODEL, choice('looking', 'tool_calls'), choice('half', 'content_filter')],
+  ]
+
+  for (const [model, toolTurn, refused] of CASES) {
+    it(`answers with no text, and runs none of its tool calls: ${model}`, async () => {
+      let ran = 0
+      const handleToolCall = () => { ran++; return 'probed' }
+      const first = await run('refusal-A', { model, handleToolCall }, [refused])
+      assert.equal(first.text, '')
+      assert.equal(first.error, undefined)
+      assert.equal(ran, 0)
+      assert.equal(first.usage.output, 2)
+      // Partway through a session, what the earlier turns said is no answer either.
+      const later = await run('refusal-B', { model, handleToolCall }, [toolTurn, refused])
+      assert.equal(later.text, '')
+      assert.equal(ran, 1)
+      assert.deepEqual(later.history.map((e) => e.toolCalls.length), [1, 0])
+    })
+  }
+})
+
 suite('chat: the `partial` option', () => {
   it('writes the running history after every turn, under the caller\'s cache options', async () => {
     const cacheOpts = opts('_test-chat-partial')
