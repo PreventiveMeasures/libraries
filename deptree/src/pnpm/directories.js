@@ -8,10 +8,9 @@ import { DeptreeError, quote } from '../error.js'
 import { own } from '../manifest.js'
 import { KINDS, isPicked, isTag, parseSpec, projectsByDir, specPath } from './frozen.js'
 import { manifestAt } from './local.js'
-import { catalogEntry, catalogOf } from './overrides.js'
+import { BARE_PATH, catalogEntry, catalogOf } from './overrides.js'
 
 const TARBALL = /\.(?:tgz|tar\.gz|tar|tar\.bz2|tbz2|tbz)$/u
-const BARE_PATH = /^(?:[./]|~\/)/u
 const RUNTIMES = new Set(['node', 'deno', 'bun'])
 const keysOf = (deps) => Object.keys(deps ?? {})
 
@@ -111,14 +110,16 @@ function registryChild(ctx, { kind, alias }, spec, to, { where }) {
   return typeof locked.version === 'string' && satisfies(locked.version, wanted.range, { loose: true }) ? undefined : `${kind}.${alias} resolved to ${quote(to)}, which is not in ${quote(wanted.range)}`
 }
 
-// localSpecIsUpToDate: the specifier's path is read from the directory.
+// localSpecIsUpToDate: the specifier's path is read from the directory. Before it, pnpm reads a `link:` one of the
+// directory's own from the lockfile's directory.
 function localChild(ctx, { kind, alias }, spec, to, { dir, where }) {
   if (spec.startsWith('workspace:')) {
     if (ctx.strict) return undefined
     throw new DeptreeError(`a workspace: dependency, ${quote(alias)}, of a directory pnpm 11 holds to the lockfile is not supported`, where)
   }
   const path = to.startsWith('link:') ? to.slice(5) : spec.startsWith('file:') ? filePathOf(to) : undefined
-  if (path === undefined || specPath(dir, spec.slice(5), where) !== specPath('.', path, where)) return `${kind}.${alias} is ${quote(to)} in the lockfile, which is not where ${quote(spec)} leads`
+  const bases = ctx.strict && spec.startsWith('link:') && compareVersions(ctx.pnpm, '12.8.0') < 0 ? [dir, '.'] : [dir]
+  if (path === undefined || !bases.some((base) => specPath(base, spec.slice(5), where) === specPath('.', path, where))) return `${kind}.${alias} is ${quote(to)} in the lockfile, which is not where ${quote(spec)} leads`
   return undefined
 }
 

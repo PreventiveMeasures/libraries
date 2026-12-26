@@ -8,9 +8,9 @@ import { DeptreeError, quote } from '../error.js'
 import { checkNesting, isMapping } from '../manifest.js'
 import { isInside } from '../mount.js'
 import { fetchTarball, isPublishedAs, sameFile } from '../tarball.js'
-import { parseSpec } from './frozen.js'
+import { parseSpec, specPath } from './frozen.js'
 import { platformList } from './install.js'
-import { localOf } from './overrides.js'
+import { BARE_PATH, localOf } from './overrides.js'
 
 function nameOf(stored) {
   const slash = stored.indexOf('/')
@@ -121,6 +121,16 @@ function isItself(pkg, name, spec, where) {
   return wanted === pkg.name && valid(pkg.version ?? '') !== null && validRange(range) !== null && satisfies(pkg.version, range)
 }
 
+// Where a path leads from the lockfile's directory. One of a directory's own, as no override gives it, pnpm's releases
+// read from there or from that directory, and directories.js holds it to the one pnpm takes.
+function leadsTo(name, spec, manifest, pkg, where) {
+  const isOwn = pkg.resolution.type === 'directory' && [manifest.dependencies, manifest.optionalDependencies].some((deps) => deps?.[name] === spec)
+  const path = isOwn ? BARE_PATH.test(spec) ? spec : /^(?:file|link):(.*)$/su.exec(spec)?.[1] : undefined
+  if (path !== undefined) return ['.', pkg.resolution.directory].map((base) => specPath(base, path, where))
+  const local = localOf(spec, where)
+  return local && [local.dir]
+}
+
 // `read` is the package.json as hook.js's hook has it, and `packages` the
 // lockfile's, by which a `file:` target is the directory it resolves to.
 function checkDependencies(manifest, read, pkg, packages, where, drops) {
@@ -136,9 +146,9 @@ function checkDependencies(manifest, read, pkg, packages, where, drops) {
     const target = pkg.dependencies[name] ?? pkg.optionalDependencies[name]
     // One that is a peer too may be what fills the peer.
     if (target === undefined || Object.hasOwn(read.peerDependencies ?? {}, name)) continue
-    const local = localOf(spec, `${where}: package.json`)
-    if (local === undefined || target === `link:${local.dir}` || (local.protocol === 'file:' && packages[target]?.resolution.directory === local.dir)) continue
-    throw new DeptreeError(`the lockfile gives it ${quote(name)} as ${quote(target)}, and its package.json, overridden, names ${quote(local.dir)}`, where)
+    const dirs = leadsTo(name, spec, manifest, pkg, `${where}: package.json`)
+    if (dirs === undefined || dirs.some((dir) => target === `link:${dir}` || (spec.startsWith('file:') && packages[target]?.resolution.directory === dir))) continue
+    throw new DeptreeError(`the lockfile gives it ${quote(name)} as ${quote(target)}, and its package.json, overridden, names ${quote(dirs.at(-1))}`, where)
   }
   // A resolved optional peer is filed as optional, and pnpm's compatibility
   // database adds peers to a few packages that their package.json lacks.

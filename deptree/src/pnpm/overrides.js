@@ -80,9 +80,11 @@ function fromCatalog(catalogs, spec, name, where, major) {
   return found
 }
 
+export const BARE_PATH = /^(?:[./]|~\/)/u
+
 // As pnpm's local resolver reads a specifier.
 export function localOf(spec, where) {
-  const protocol = ['file:', 'link:'].find((prefix) => spec.startsWith(prefix)) ?? (/^(?:[./]|~\/)/u.test(spec) ? '' : undefined)
+  const protocol = ['file:', 'link:'].find((prefix) => spec.startsWith(prefix)) ?? (BARE_PATH.test(spec) ? '' : undefined)
   if (protocol === undefined) return undefined
   const path = spec.slice(protocol.length).replace(/\/+$/u, '')
   const dir = /^(?:[/\\]|~[/\\]|[A-Za-z]:)/u.test(path) || path.includes('\\') ? '..' : join('.', path)

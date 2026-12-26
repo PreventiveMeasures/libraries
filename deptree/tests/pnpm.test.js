@@ -1975,6 +1975,30 @@ describe('buildPnpmTree into a given Vfs', () => {
         }
       })
 
+      // By real installs: read from the lockfile's directory at first, and from the directory from 11.28.13 and 12.23.0.
+      // The releases between, from 11.28.7 and 12.8.0, refuse the lockfile they write.
+      it('links a path of the directory\'s own where each pnpm does', async () => {
+        const more = Object.fromEntries(['p', 'vendor/foo/p', 'vendor/p', 'vendor/q'].map((path) => [`${path}/package.json`, '{"name":"p","version":"3.0.0"}']))
+        const linked = async (pnpm, spec, to) => {
+          const { vfs } = await built(pnpm, { dependencies: { p: spec } }, { lockfile: await locked(`    dependencies:\n      p: link:${to}\n`, { withP: false }), more })
+          assert.equal(vfs.readlink('/node_modules/.pnpm/foo@file+vendor+foo/node_modules/p'), `../../../../${to}`, `${pnpm} ${spec}`)
+        }
+        for (const [spec, early, late] of [['./p', 'p', 'vendor/foo/p'], ['link:./p', 'p', 'vendor/foo/p'], ['link:p', 'p', 'vendor/foo/p'], ['../p', '../p', 'vendor/p'], ['link:../p', '../p', 'vendor/p']]) {
+          for (const pnpm of [...STRICT, '12.0.0', '12.7.0']) await linked(pnpm, spec, early)
+          for (const pnpm of ['11.28.13', '11.29.1', '12.23.0', '12.31.0']) {
+            await linked(pnpm, spec, late)
+            await assert.rejects(linked(pnpm, spec, early), /is not up to date with its package\.json/u, `${pnpm} ${spec}`)
+          }
+          for (const pnpm of [...PNPM_11, '12.8.1', '12.12.0', '12.21.0']) {
+            await assert.rejects(linked(pnpm, spec, early), /is not up to date with its package\.json/u, `${pnpm} ${spec}`)
+            const taken = linked(pnpm, spec, late)
+            await (spec.startsWith('link:') ? taken : assert.rejects(taken, /is not up to date with its package\.json/u, `${pnpm} ${spec}`))
+          }
+          for (const pnpm of [...STRICT, '12.7.0', '12.31.0']) await assert.rejects(linked(pnpm, spec, 'vendor/q'), /which is not where "(?:link:)?(?:\.\.?\/)?p" leads$/u, `${pnpm} ${spec}`)
+        }
+        await assert.rejects(built('10.33.4', { dependencies: { p: './p' } }, { more }), /^DeptreeError: "foo@file:vendor\/foo": the lockfile gives it "p" as "p@1\.0\.0", and its package\.json, overridden, names "vendor\/foo\/p"$/u)
+      })
+
       // By real installs: pnpm refuses the lockfile it writes for this from 11.28.7 and in 12, and from 11.29.0 and
       // 12.23.0 holds the project to the range.
       it('takes a dependency linkWorkspacePackages: deep links to a project it is in the range of', async () => {
