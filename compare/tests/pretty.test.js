@@ -143,6 +143,7 @@ describe('sameCode', () => {
       ['a{background:linear-gradient(#ABC,#DEF)}', 'a {\n  background: linear-gradient(#abc, #def);\n}\n'],
       ['/**\n     * a  b\n     */\na{b:c}', '/**\n * a  b\n */\na {\n  b: c;\n}\n'],
       ["a{width:var(--w,var(--s,8PX));font-family:VAR(--f,'A b' , c);margin:var(--m,)}", 'a {\n  width: var(--w, var(--s, 8px));\n  font-family: VAR(--f, "A b", c);\n  margin: var(--m,);\n}\n'],
+      ['a{margin:var(--a,- 1px) var(--b,var(--c,+ 1px ))}', 'a {\n  margin: var(--a, - 1px) var(--b, var(--c, + 1px));\n}\n'],
       ['a{border-color:var(--c,#DDD);box-shadow:0 0 var(--b) #FFF}', 'a {\n  border-color: var(--c, #ddd);\n  box-shadow: 0 0 var(--b) #fff;\n}\n'],
       ['a{;b:c;;/* x */ ;d:e;;}@font-face{;}', 'a {\n  b: c; /* x */\n  d: e;\n}\n@font-face {\n}\n'],
     ]) assert.equal(sameCss(before, after), true, before)

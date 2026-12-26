@@ -11,6 +11,8 @@ const NUMBERS = new Set(['Number', 'Dimension', 'Percentage'])
 const numberForm = (number) => unpadded(number.replace(/^(?<sign>[+-]?)\./u, '$<sign>0.'))
 const lower = (text) => text.replaceAll(/[A-Z]+/gu, (upper) => upper.toLowerCase())
 
+const trimmed = (text) => text.replaceAll(/^[\t\n\f\r ]+|(?<![\t\n\f\r ])[\t\n\f\r ]+$/gu, '')
+
 function raw(csstree, value) {
   const { Dimension: dimension, Number: number, Percentage: percentage } = csstree.tokenTypes
   let at = 0, form = ''
@@ -19,15 +21,16 @@ function raw(csstree, value) {
     form += value.slice(at, start) + numberForm(value.slice(start, end))
     at = end
   })
-  return (form + value.slice(at)).replaceAll(/^[\t\n\f\r ]+|(?<![\t\n\f\r ])[\t\n\f\r ]+$/gu, '')
+  return trimmed(form + value.slice(at))
 }
 
-// A var()'s fallback, which css-tree leaves as written, as the value it is; one it can't read stays.
+// A var()'s fallback, which css-tree leaves as written, as the value it is, and one within it in turn; one it can't
+// read stays. Its blanks are trimmed, as css-tree keeps one before a `-` or `+` (`var(--a, - 1px)`).
 function readFallbacks(csstree, tree) {
   csstree.walk(tree, { visit: 'Function', enter({ name, children }) {
     if (lower(name) !== 'var' || children.last?.type !== 'Raw') return
     try {
-      children.tail.data = csstree.parse(children.last.value, { context: 'value', positions: false, parseCustomProperty: true })
+      children.tail.data = csstree.parse(trimmed(children.last.value), { context: 'value', positions: false, parseCustomProperty: false })
     } catch {
       // As written.
     }
