@@ -52,8 +52,10 @@ export const COMPOSER = {
   osv: 'Packagist',
   github: 'composer',
   lookUp: composerRepos,
-  assertName: assertion('a Composer package name', matches(/^(?=.{3,256}$)[a-z\d](?:[_.-]?[a-z\d]+)*\/[a-z\d](?:(?:[_.]|-{1,2})?[a-z\d]+)*$/u)),
-  assertVersion: assertion('a Composer release version', matches(/^(?=.{1,64}$)v?\d+(?:\.\d+){0,3}(?:[._-]?(?:stable|beta|b|RC|alpha|a|patch|pl|p)(?:[.-]?\d+)*)?$/iu)),
+  // Composer's own regexes, but each repeat starts with a separator, optional in Composer's, as backtracking would
+  // otherwise be exponential in a run of letters or digits.
+  assertName: assertion('a Composer package name', matches(/^(?=.{3,256}$)[a-z\d]+(?:[_.-][a-z\d]+)*\/[a-z\d]+(?:(?:[_.]|-{1,2})[a-z\d]+)*$/u)),
+  assertVersion: assertion('a Composer release version', matches(/^(?=.{1,64}$)v?\d+(?:\.\d+){0,3}(?:[._-]?(?:stable|beta|b|RC|alpha|a|patch|pl|p)\d*(?:[.-]\d+)*)?(?:\+[!-~]+)?$/iu)),
   // What semver can't read (1.2.3.4, 1.0.0-p1) is covered by every range.
   versionsIn: bySemver((version, range) => {
     const plain = version.replace(/^v/iu, '')

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { cpuUsage } from 'node:process'
 import { after, afterEach, describe, it } from 'node:test'
 
 import { HttpError, advisories } from '../advisories.js'
@@ -545,6 +546,34 @@ describe('composer', () => {
       await assert.rejects(composer([{ name, version: '1.0.0' }]), /advisories: package\.name must be a Composer package name/u, String(name))
     }
     assert.equal(calls.length, 14)
+  })
+
+  it('takes a version with build metadata, as composer.lock writes it, matched without it', async () => {
+    // As PocketMine-MP's composer.lock has pocketmine/bedrock-data, and OSV limesurvey/limesurvey's GHSA-5c37-5j7w-8mh8.
+    const versions = ['6.7.0+bedrock-1.26.30', '6.5.0+240319', '1.0.0-beta1+a_b,c+d']
+    const calls = stubOsv({ 'acme/app@6.5.0+240319': ['GHSA-aaaa-aaaa-aaaa'] }, {
+      'GHSA-aaaa-aaaa-aaaa': ghsa('GHSA-aaaa-aaaa-aaaa', {
+        aliases: [],
+        affected: [{ package: { name: 'acme/app', ecosystem: 'Packagist' }, ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }, { fixed: '6.0.0' }] }, { type: 'ECOSYSTEM', events: [{ introduced: '6.1.0' }, { fixed: '6.5.1' }] }] }],
+      }),
+    })
+    const found = await advisories([{ ecosystem: 'composer', name: 'acme/app', versions }])
+    assert.deepEqual(calls.find(({ url }) => url === BATCH).body.queries.map(({ version }) => version), versions.toReversed())
+    assert.deepEqual(found.map(({ id, range, versions: affected }) => [id, range, affected]), [['GHSA-aaaa-aaaa-aaaa', '>= 6.1.0, < 6.5.1', ['6.5.0+240319']]])
+    for (const version of ['1.0.0+', '1.0.0+a b', '1.0.0+a\n', '+1', `1.0.0+${'a'.repeat(64)}`]) {
+      await assert.rejects(composer([{ name: 'acme/app', version }]), /advisories: package\.versions must be a Composer release version/u, version)
+    }
+  })
+
+  it('refuses a long name or version at once, its regex not backtracking over a run of letters or digits', { timeout: 10_000 }, async () => {
+    const calls = stubOsv({}, {})
+    for (const [name, version] of [['a'.repeat(28), '1.0.0'], [`acme/${'a'.repeat(28)}!`, '1.0.0'], ['acme/app', `1.0.0-beta${'1'.repeat(28)}x`], ['a'.repeat(256), '1.0.0'], ['acme/app', `1.0.0-beta${'1'.repeat(53)}x`]]) {
+      const start = cpuUsage()
+      await assert.rejects(composer([{ name, version }]), /advisories: package\.(?:name|versions) must be a Composer/u)
+      const { user, system } = cpuUsage(start)
+      assert.ok(user + system < 100_000, `${name} ${version}: ${(user + system) / 1000} ms`)
+    }
+    assert.deepEqual(calls, [])
   })
 })
 
