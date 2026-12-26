@@ -7,7 +7,7 @@ import { after, before, describe, it } from 'node:test'
 import { setCacheDir } from '@preventive/ai'
 import { buildTable, groupDuplicates, select } from '../index.js'
 import { jaccard, shingles, words } from '../src/dedupe.js'
-import { hashSeed, random } from '../src/random.js'
+import { hashSeed, random, shuffle } from '../src/random.js'
 import { TASK, entriesOf, fakeAsk } from './fake.js'
 
 const CACHE_DIR = join(tmpdir(), `grid-dedupe-test-${process.pid}`)
@@ -93,6 +93,15 @@ describe('groupDuplicates', () => {
     ]
     assert.ok(jaccard(shingles(words(base), 5), shingles(words(entries[2].text), 5)) < 0.8, 'third is under the threshold from first')
     assert.deepEqual([...groupDuplicates(entries)], [['first', ['second', 'third']]])
+  })
+
+  it('groups the copies of one text in any order, though no two of them are at the threshold', () => {
+    // One word of sixty changed is at 0.84 from the text, and two such copies at 0.70 from each other
+    const rng = random(hashSeed('dedupe order'))
+    const texts = Array.from({ length: 20 }, (_, i) => prose(60, `t${i}w`))
+    const copies = texts.flatMap((text, i) => [text, ...[5, 15, 25, 35, 45].map((at) => changed(text, at))].map((copy, j) => ({ id: `${i}.${j}`, text: copy })))
+    const groups = groupDuplicates(shuffle(copies, rng))
+    assert.deepEqual([...groups.values()].map((ids) => ids.length), texts.map(() => 5))
   })
 
   it('finds every planted copy among hundreds of distinct texts, and nothing else', () => {
