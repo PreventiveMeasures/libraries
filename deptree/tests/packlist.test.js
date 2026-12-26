@@ -292,6 +292,37 @@ describe('packDirectory by the version that installs', () => {
   })
 })
 
+// pnpm 12 reads neither ignore files nor `files` before 12.3, and some of what
+// it reads otherwise until 12.8.
+describe('packDirectory for pnpm 12 before 12.8', () => {
+  it('takes every file outside a node_modules before 12.3', () => {
+    const files = { ...textOf(['index.js', 'lib/a.js', 'lib/node_modules/x/index.js', 'node_modules/y/index.js', 'b/node_modules', '.git/HEAD', '.npmrc', 'a.orig', 'pnpm-lock.yaml']), '.gitignore': 'lib\n' }
+    keeps(files, { files: ['index.js'] }, {
+      '12.0.0 12.2.1': ['.git/HEAD', '.gitignore', '.npmrc', 'a.orig', 'index.js', 'lib/a.js', 'package.json', 'pnpm-lock.yaml'],
+      '12.3.0 12.8.0': ['index.js', 'package.json'],
+    })
+    keeps(files, {}, {
+      '12.0.0 12.2.1': ['.git/HEAD', '.gitignore', '.npmrc', 'a.orig', 'index.js', 'lib/a.js', 'package.json', 'pnpm-lock.yaml'],
+      '12.3.0 12.8.0': ['.gitignore', 'b/node_modules', 'index.js', 'package.json'],
+    })
+  })
+
+  it('keeps before 12.8 a file `files` takes in a directory it leaves out', () => {
+    const files = textOf(['x.js', 'dist/x.js', 'test/a.js', 'test/b/a.js'])
+    keeps(files, { files: ['**/*.js', '!test', 'test/a.js'] }, {
+      '12.3.0 12.7.0': ['dist/x.js', 'package.json', 'test/a.js', 'test/b/a.js', 'x.js'],
+      '12.8.0 12.10.1': ['dist/x.js', 'package.json', 'test/a.js', 'x.js'],
+    })
+  })
+
+  it('keeps a package.yaml and a package.json5 from 12.7', () => {
+    keeps(['index.js', 'package.yaml', 'Package.JSON5'], { files: ['index.js'] }, {
+      '12.3.0 12.6.0': ['index.js', 'package.json'],
+      '12.7.0 12.10.1': ['Package.JSON5', 'index.js', 'package.json', 'package.yaml'],
+    })
+  })
+})
+
 // pnpm 12 takes up npm-packlist 10's rules by steps from 12.11 on, all but
 // a few of its own by 12.15.
 describe('packDirectory for pnpm 12 from 12.11', () => {
