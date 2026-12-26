@@ -28,6 +28,12 @@ describe('quote', () => {
     assert.equal(quote('a\u001B[31mb\n'), String.raw`"a\u001b[31mb\n"`)
     assert.equal(quote('a"b\\c'), '"a\\"b\\\\c"')
   })
+  it('escapes the controls, line separators and bidi controls that JSON leaves raw, in a long name too', () => {
+    assert.equal(quote('a\u007F\u009B2Jb'), String.raw`"a\u007f\u009b2Jb"`)
+    assert.equal(quote('a\u2028\u2029b'), String.raw`"a\u2028\u2029b"`)
+    assert.equal(quote('photo\u202Egnp.js\u061C'), String.raw`"photo\u202egnp.js\u061c"`)
+    assert.equal(quote(`\u009B${'x'.repeat(200)}`), `"\\u009b${'x'.repeat(199)}…"`)
+  })
   it('cuts a long name, and never through a surrogate pair', () => {
     assert.equal(quote('x'.repeat(200)), `"${'x'.repeat(200)}"`)
     assert.equal(quote('x'.repeat(201)), `"${'x'.repeat(200)}…"`)

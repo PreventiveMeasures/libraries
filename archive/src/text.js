@@ -1,15 +1,16 @@
 import { utf8fromString, utf8toString } from '@exodus/bytes/utf8.js'
 import { ArchiveError } from './error.js'
 
-// Escaped, so a name in a message cannot carry a terminal sequence, and cut
-// short, not inside a surrogate pair, so a long one cannot flood it
-export function quote(text) {
-  if (text.length <= 200) return JSON.stringify(text)
-  return JSON.stringify(`${text.slice(0, text.codePointAt(199) > 0xffff ? 199 : 200)}\u2026`)
-}
-
 // Controls, line and paragraph separators, and bidi controls: each breaks or reorders a name as shown
 const UNSAFE = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u
+const EACH_UNSAFE = new RegExp(UNSAFE, 'gu')
+
+// Escaped, those JSON leaves raw too, so a name in a message cannot carry a terminal sequence or reorder
+// what is shown, and cut short, not inside a surrogate pair, so a long one cannot flood it
+export function quote(text) {
+  const cut = text.length > 200 ? `${text.slice(0, text.codePointAt(199) > 0xffff ? 199 : 200)}\u2026` : text
+  return JSON.stringify(cut).replaceAll(EACH_UNSAFE, (char) => `\\u${char.codePointAt(0).toString(16).padStart(4, '0')}`)
+}
 
 export const hasUnsafe = (text, backslash) => UNSAFE.test(text) || (backslash && text.includes('\\'))
 
