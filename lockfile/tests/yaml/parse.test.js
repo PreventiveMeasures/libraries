@@ -103,6 +103,9 @@ describe('the shapes pnpm writes', () => {
     assert.deepEqual(parse('a: true\nb: false\nc: null\n'), { a: true, b: false, c: null })
     assert.deepEqual(parse('a: 0\nb: -1\nc: 1.5\nd: 1e3\ne: 1E-2\nf: -0.5\ng: 5.4\nh: 9007199254740991\n'), { a: 0, b: -1, c: 1.5, d: 1000, e: 0.01, f: -0.5, g: 5.4, h: 9007199254740991 })
     assert.deepEqual(parse("a: 'true'\nb: \"1\"\nc: 18.2.0\nd: 1.0.1\ne: 1e5x\nf: Infinity\ng: NaN\nh: yes\ni: no\nj: on\nk: off\n"), { a: 'true', b: '1', c: '18.2.0', d: '1.0.1', e: '1e5x', f: 'Infinity', g: 'NaN', h: 'yes', i: 'no', j: 'on', k: 'off' })
+    // A digit past the base makes a string, as pnpm writes a patch's hash or a commit.
+    const hash = '0bb4d6b93df6a7539f20112566b45ad5937ec088bdd1f41f290493df31462796'
+    assert.deepEqual(parse(`a: ${hash}\nb: {commit: ${hash.slice(0, 40)}}\nd: 0b12\ne: 0o18\nf: 0x1g\n`), { a: hash, b: { commit: hash.slice(0, 40) }, d: '0b12', e: '0o18', f: '0x1g' })
     assert.ok(Object.is(parseYaml('a: -0.0').a, -0))
     // Close to a date, but not one to js-yaml either.
     assert.deepEqual(parse("a: 2001-1-1\nb: 2001-12-14x\nc: 20011-12-14\nd: 2001-12-14T21:59\ne: '2001-12-14'\n"), { a: '2001-1-1', b: '2001-12-14x', c: '20011-12-14', d: '2001-12-14T21:59', e: '2001-12-14' })

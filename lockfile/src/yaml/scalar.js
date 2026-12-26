@@ -31,10 +31,11 @@ export function unescapeDouble(raw, line) {
 
 // Only the spellings JS itself prints are typed. Any other the core schema types (`~`, `TRUE`, `0x1F`, `1_000`, `.5`,
 // `+1`, `01`, `.inf`, ...) is refused rather than read as a string, and so is a number past 2^53, which has lost
-// digits, `-0`, 0 to js-yaml and -0 to JSON.parse, and a date or timestamp, which js-yaml reads as a Date.
+// digits, `-0`, 0 to js-yaml and -0 to JSON.parse, and a date or timestamp, which js-yaml reads as a Date. A digit
+// past its base makes a string, as a hash that starts with `0b` is, which pnpm writes plain.
 const KNOWN = { __proto__: null, true: true, false: false, null: null }
 const NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[Ee][+-]?\d+)?$/u
-const TYPED = /^(?:~|null|true|false|\.nan|[+-]?(?:\.inf|0[box][\d_a-f]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.[\d_]+)(?:e[+-]?\d+)?))$/iu
+const TYPED = /^(?:~|null|true|false|\.nan|[+-]?(?:\.inf|0b[01_]+|0o[0-7_]+|0x[\d_a-f]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.[\d_]+)(?:e[+-]?\d+)?))$/iu
 const DATE = /^\d{4}-(?:\d\d-\d\d|\d\d?-\d\d?(?:[Tt]| +)\d\d?:\d\d:\d\d(?:\.\d*)?(?: *(?:Z|[+-]\d\d?(?::\d\d)?))?)$/u
 
 function resolve(text, src) {
