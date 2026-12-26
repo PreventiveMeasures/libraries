@@ -2024,6 +2024,25 @@ describe('buildPnpmTree into a given Vfs', () => {
     assert.equal(vfs.readText('/node_modules/foo/index.js'), 'foo')
   })
 
+  // Where a package has a link to what is no package in its graph, pnpm 10 and 11 read its bins from the directory
+  // of its links, and the package is there itself in the place of its dependency on its own name.
+  it('leaves the bins of a package\'s dependency on its own name as they are where another is linked to a directory', async () => {
+    const [bar, foo] = await Promise.all([
+      tarball('bar', '1.0.0', { 'cli.js': '#!/usr/bin/env node\r\n' }, { manifest: { bin: { cmd: 'cli.js' } } }),
+      tarball('foo', '1.0.0', {}, { manifest: { dependencies: { foo: 'npm:bar@1.0.0', v: '*' } } }),
+    ])
+    stubRegistry([bar, foo])
+    const manifest = JSON.stringify({ name: 'root', dependencies: { foo: '1.0.0' }, pnpm: { overrides: { v: 'link:vendor/v' } } })
+    const locked = small(dep('foo'), `${entry(bar, '    hasBin: true\n')}\n${entry(foo)}\n`, '  bar@1.0.0: {}\n\n  foo@1.0.0:\n    dependencies:\n      foo: bar@1.0.0\n      v: link:vendor/v\n', '  v: link:vendor/v\n')
+    const project = createVfs({ 'package.json': manifest, 'vendor/v/package.json': '{"name":"v","version":"1.0.0"}' })
+    for (const [host, workspace] of [[HOST, undefined], [HOST_11, 'overrides:\n  v: link:vendor/v\n']]) {
+      const { vfs } = await buildPnpmTree({ lockfile: locked, manifests: { '.': manifest }, workspace, host, project })
+      const bin = '/node_modules/.pnpm/foo@1.0.0/node_modules/foo/node_modules/foo/cli.js'
+      assert.equal(vfs.stat(bin).mode, 0o644, host.pnpm)
+      assert.equal(vfs.readText(bin), '#!/usr/bin/env node\r\n', host.pnpm)
+    }
+  })
+
   it('takes a Vfs and nothing else', async () => {
     await assert.rejects(into({}), (error) => error instanceof TypeError && error.message === 'vfs must be a Vfs, or left out')
   })

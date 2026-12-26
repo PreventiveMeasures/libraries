@@ -118,7 +118,8 @@ export function binTargets({ nodes, projects, direct, links, publicHoist, buildi
     }
     const withBins = children.filter((dir) => nodes.get(dir)?.pkg.hasBin).flatMap((dir) => commandsOfDir(dir))
     if (children.every((dir) => nodes.has(dir))) link(withBins, { ordered: true, where })
-    else link(children.flatMap((dir) => commandsOfDir(dir, { normalize: true })), { ordered: false, where })
+    // Read from the directory of its links, where one of its own name is not.
+    else link([...node.children].flatMap(([alias, dir]) => (alias === node.name ? [] : commandsOfDir(dir, { normalize: true }))), { ordered: false, where })
     if (node.pkg.bundledDependencies !== undefined) link(bundledCommands(node, where, major), { ordered: false, where })
     if (building && (node.pkg.patchHash !== undefined || requiresBuild(node.manifest, node.files, major))) {
       link([...withBins, ...commandsOfDir(node.dir)], { ordered: true, where })
