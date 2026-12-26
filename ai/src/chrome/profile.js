@@ -51,7 +51,10 @@ export function pruneProfileRoot() {
 export function dropProfile(dir) {
   profiles.delete(dir)
   try { removeProfileDir(dir) } catch { /* already gone, or not ours to touch */ }
-  if (profiles.size === 0) setExitCleanup(false)
+  if (profiles.size === 0) {
+    listenForExit(false)
+    listenForSignals(false)
+  }
 }
 
 // EPERM means a process by that number exists and is someone else's, which is still alive.
@@ -98,7 +101,9 @@ const EXIT_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP']
 // while a profile of ours exists.
 function onSignal(signal) {
   removeAllProfiles()
-  setExitCleanup(false)
+  // 'exit' is still listened for: playwright closes Chrome on the same signal, and Chrome, alive
+  // until then, writes its profile back.
+  listenForSignals(false)
   // Only with nothing left listening. An application's own handler already had this signal; sending
   // it again would run that a second time. With ours gone and no other, re-sending is what restores
   // the default.
@@ -106,14 +111,18 @@ function onSignal(signal) {
 }
 
 const signalHandlers = new Map(EXIT_SIGNALS.map((signal) => [signal, () => onSignal(signal)]))
-let exitHookInstalled = false
 
-function setExitCleanup(install) {
-  if (exitHookInstalled === install) return
-  exitHookInstalled = install
-  const method = install ? 'on' : 'removeListener'
-  process[method]('exit', removeAllProfiles)
-  for (const [signal, handler] of signalHandlers) process[method](signal, handler)
+// Removed first, so that neither is ever attached twice.
+function listenForExit(listen) {
+  process.removeListener('exit', removeAllProfiles)
+  if (listen) process.on('exit', removeAllProfiles)
+}
+
+function listenForSignals(listen) {
+  for (const [signal, handler] of signalHandlers) {
+    process.removeListener(signal, handler)
+    if (listen) process.on(signal, handler)
+  }
 }
 
 // The root, once it is certainly ours: the name is predictable, and in a shared temp dir another
@@ -134,7 +143,8 @@ function ourProfileRoot() {
 
 export function claimProfile(modelDir, baseModel) {
   sweepStaleProfiles()
-  setExitCleanup(true)
+  listenForExit(true)
+  listenForSignals(true)
   const profile = mkdtempSync(join(ourProfileRoot(), PROFILE_PREFIX))
   profiles.add(profile)
   // Before anything slow, so a concurrent sweep can already see an owner.

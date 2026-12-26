@@ -952,6 +952,29 @@ describe('chrome exit cleanup', () => {
     assert.equal(child.status, 0, child.stderr)
   })
 
+  it('takes what Chrome writes back between the signal and the exit', { skip, timeout: 30_000 }, (t) => {
+    // Chrome is alive when the signal lands. Playwright's own handler closes
+    // it, and it saves its state into the profile on the way out, after ours
+    // has removed that. The handler here stands in for the two of them.
+    const out = join(mkdtempSync(join(tmpdir(), 'ai-chrome-test-signal-')), 'profile-path')
+    t.after(() => rmSync(dirname(out), { recursive: true, force: true }))
+    const child = spawnSync(process.execPath, ['--input-type=module', '--eval', `
+      import { mkdirSync, writeFileSync } from 'node:fs'
+      import { claimProfile } from ${JSON.stringify(new URL('../src/chrome/profile.js', import.meta.url).href)}
+      const profile = claimProfile('/nowhere')
+      writeFileSync(process.env.PROFILE_OUT, profile)
+      process.on('SIGINT', () => {
+        mkdirSync(profile + '/Default', { recursive: true })
+        process.exit(130)
+      })
+      process.kill(process.pid, 'SIGINT')
+      setInterval(() => {}, 1000)
+    `], { encoding: 'utf8', timeout: 20_000, env: { ...process.env, PROFILE_OUT: out } })
+
+    assert.equal(child.status, 130, child.stderr)
+    assert.equal(existsSync(readFileSync(out, 'utf8')), false, 'the profile should have gone with the process')
+  })
+
   it('refuses a scratch root it does not own outright', (t) => {
     // /tmp is world-writable and the name is predictable, so another account
     // can get there first. mkdir's mode only lands when it creates the
