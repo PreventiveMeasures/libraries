@@ -494,6 +494,22 @@ suite('atomic entry writes', () => {
     await assert.rejects(setPartial('failing', [], own))
     assert.deepEqual(await readdir(dir), [name])
   })
+
+  // As in two worker threads, or two containers sharing the directory: one pid, and a module each.
+  it('writes nothing through a temp file another writer has open', async () => {
+    const [one, two] = await Promise.all(['one', 'two'].map((writer) => import(`../src/fs.js?${writer}`)))
+    const dir = join(CACHE_DIR, 'two-writers')
+    const path = join(dir, 'entry.md')
+    await mkdir(dir, { recursive: true })
+    async function* cutShort() {
+      await two.writeAtomic(path, 'whole')
+      yield 'par'
+      throw new Error('disk full')
+    }
+    await assert.rejects(one.writeAtomic(path, cutShort()), /disk full/u)
+    assert.equal(await readFile(path, 'utf8'), 'whole')
+    assert.deepEqual(await readdir(dir), ['entry.md'])
+  })
 })
 
 // Rejected responses are kept for a person to read and never for the

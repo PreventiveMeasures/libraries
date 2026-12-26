@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -47,11 +48,10 @@ export async function ensureDir(dir) {
 }
 
 // Plain writeFile truncates then streams, so a killed process -- or two writers on one key -- can leave
-// a torn file that a later run happily LOADS (a truncated `.md` still reads as text). The pid
-// separates processes, the counter two writes racing inside one.
-let tmpSeq = 0
+// a torn file that a later run happily LOADS (a truncated `.md` still reads as text). The name is
+// random, as worker threads share a pid, and containers sharing the directory can.
 export async function writeAtomic(path, data) {
-  const tmp = `${path}.${process.pid}.${++tmpSeq}.tmp`
+  const tmp = `${path}.${randomBytes(8).toString('hex')}.tmp`
   try {
     await writeFile(tmp, data)
     await rename(tmp, path)
