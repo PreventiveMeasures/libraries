@@ -73,7 +73,10 @@ const overrides = arrayOf((item, where) => {
   return readRequirement(item, where)
 })
 
-const MANIFEST = ['members', 'requirements', 'constraints', 'overrides', 'excludes', 'build-constraints', 'dependency-groups', 'dependency-metadata']
+export const readDefaultGroups = (value, where) => (value === 'all' ? value : names(value, where))
+export const readGroupPythons = (value, where) => byName(value, where, checkSpecifiers)
+
+const MANIFEST = ['members', 'default-groups', 'requirements', 'constraints', 'overrides', 'excludes', 'build-constraints', 'dependency-groups', 'group-requires-python', 'dependency-metadata']
 
 export function readManifest(value = Object.create(null)) {
   const where = 'manifest'
@@ -87,6 +90,8 @@ export function readManifest(value = Object.create(null)) {
     excludes: list('excludes', names),
     buildConstraints: list('build-constraints', arrayOf(readBuildConstraint)),
     dependencyGroups: groupsOf(value['dependency-groups'], at(where, 'dependency-groups')),
+    defaultGroups: field(value, 'default-groups', where, readDefaultGroups),
+    groupRequiresPython: readGroupPythons(value['group-requires-python'], at(where, 'group-requires-python')),
     dependencyMetadata: list('dependency-metadata', arrayOf(readStaticMetadata)),
   }
 }

@@ -5,21 +5,24 @@ import { field, mapping, repeated } from '../shape.js'
 import { arrayOf, checkListedOnce, kind, strings, table } from '../toml/shape.js'
 import { parseToml } from '../toml/parse.js'
 import { readSdist, readWheels } from './artifacts.js'
-import { readConflicts, readManifest, readMetadata, readOptions } from './inputs.js'
+import { readConflicts, readDefaultGroups, readGroupPythons, readManifest, readMetadata, readOptions } from './inputs.js'
 import { byName, names } from './shape.js'
 import { isTree, readSource } from './source.js'
 
 const TOP = ['version', 'revision', 'requires-python', 'resolution-markers', 'supported-markers', 'required-markers', 'conflicts', 'options', 'manifest', 'package']
-const TOP_REFUSED = { distribution: '`distribution` is what uv 0.2 and older wrote for `package`, which is not read here' }
-const PACKAGE = ['name', 'version', 'source', 'resolution-markers', 'dependencies', 'sdist', 'wheels', 'optional-dependencies', 'dev-dependencies', 'metadata']
+const TOP_REFUSED = {
+  distribution: '`distribution` is what uv 0.2 and older wrote for `package`, which is not read here',
+  'requires-preview-features': '`requires-preview-features` is of a preview of uv\'s format, which is not read here',
+}
+const PACKAGE = ['name', 'version', 'source', 'default-groups', 'resolution-markers', 'dependencies', 'sdist', 'wheels', 'optional-dependencies', 'dev-dependencies', 'group-requires-python', 'metadata']
 const PACKAGE_REFUSED = { 'dependency-groups': '`dependency-groups` is an older spelling of `dev-dependencies`, which uv no longer writes' }
 const EDGE = ['name', 'version', 'source', 'extra', 'marker']
 
-// uv writes revision 4, which drops a package's metadata, only as a preview.
+// uv wrote revision 4, which drops a package's metadata, only as a preview, and 5 from 0.12.22 on.
 function checkRevision(value, where) {
   if (value === undefined) return 0
-  if (value === 1 || value === 2 || value === 3) return value
-  throw new LockfileError(`unsupported revision: expected 1, 2 or 3, found ${kind(value)}`, where)
+  if (value === 1 || value === 2 || value === 3 || value === 5) return value
+  throw new LockfileError(`unsupported revision: expected 1, 2, 3 or 5, found ${kind(value)}`, where)
 }
 
 function checkLockVersion(value, where) {
@@ -64,6 +67,8 @@ function readPackage(value, where) {
     edges: edges(value.dependencies, at(where, 'dependencies')),
     extraEdges: byName(value['optional-dependencies'], at(where, 'optional-dependencies'), edges),
     groupEdges: byName(value['dev-dependencies'], at(where, 'dev-dependencies'), edges),
+    defaultGroups: field(value, 'default-groups', where, readDefaultGroups),
+    groupRequiresPython: readGroupPythons(value['group-requires-python'], at(where, 'group-requires-python')),
     metadata: readMetadata(value.metadata, at(where, 'metadata')),
   }
 }
@@ -125,6 +130,8 @@ export function parseUvLock(text) {
       dependencies: resolveAll(pkg.edges, index, at(where, 'dependencies')),
       optionalDependencies: resolveLists(pkg.extraEdges, index, at(where, 'optional-dependencies')),
       devDependencies: resolveLists(pkg.groupEdges, index, at(where, 'dev-dependencies')),
+      defaultGroups: pkg.defaultGroups,
+      groupRequiresPython: pkg.groupRequiresPython,
       sdist: pkg.sdist,
       wheels: pkg.wheels,
       metadata: pkg.metadata,

@@ -122,10 +122,12 @@ describe('the graph', () => {
 })
 
 describe('the format', () => {
-  it('refuses another version, a revision past 3, and the format of uv 0.2', () => {
+  it('refuses another version, a revision uv has not written but as a preview, and the format of uv 0.2', () => {
     refuses(edit(['version = 1\n', 'version = 2\n']), 'unsupported version: expected 1, found the integer 2', 'version')
     refuses(edit(['version = 1\n', '']), 'no `version`: a lockfile of uv 0.2 or older, which is not read here', 'version')
-    refuses(edit(['revision = 3', 'revision = 4']), 'unsupported revision: expected 1, 2 or 3, found the integer 4', 'revision')
+    refuses(edit(['revision = 3', 'revision = 4']), 'unsupported revision: expected 1, 2, 3 or 5, found the integer 4', 'revision')
+    refuses(edit(['revision = 3', 'revision = 6']), 'unsupported revision: expected 1, 2, 3 or 5, found the integer 6', 'revision')
+    refuses(edit(['revision = 3', 'revision = 5\nrequires-preview-features = ["lock-without-metadata"]']), '`requires-preview-features` is of a preview of uv\'s format, which is not read here', '["requires-preview-features"]')
     refuses(edit(['[[package]]\nname = "b"', '[[distribution]]\nname = "b"']), '`distribution` is what uv 0.2 and older wrote for `package`, which is not read here', 'distribution')
     assert.equal(parseUvLock(edit(['revision = 3\n', ''])).revision, 0)
   })
@@ -338,6 +340,19 @@ dev = [{ name = "b", git = "https://github.com/o/b?tag=v2" }]
     assert.deepEqual(lock.members, [PROJECT])
     assert.equal(lock.manifest.overrides[0].source.type, 'url')
     assert.equal(lock.manifest.dependencyGroups.dev[0].source.commit, undefined)
+  })
+
+  it('of revision 5, the default groups and the Python each group needs, of a package and of a root that is none', () => {
+    const manifest = (groups) => ['requires-python = ">=3.11"\n', `requires-python = ">=3.11"\n\n[manifest]\ndefault-groups = ${groups}\n\n[manifest.group-requires-python]\ndev = ">=3.13"\n`]
+    const own = ['source = { virtual = "." }', 'source = { virtual = "." }\ndefault-groups = ["lint"]']
+    const python = ['[package.metadata]', '[package.group-requires-python]\nlint = ">=3.12, <3.14"\n\n[package.metadata]']
+    const lock = parseUvLock(edit(['revision = 3', 'revision = 5'], manifest('"all"'), own, python))
+    assert.equal(lock.revision, 5)
+    assert.deepEqual([lock.manifest.defaultGroups, { ...lock.manifest.groupRequiresPython }], ['all', { dev: '>=3.13' }])
+    assert.deepEqual([lock.packages[PROJECT].defaultGroups, { ...lock.packages[PROJECT].groupRequiresPython }], [['lint'], { lint: '>=3.12, <3.14' }])
+    assert.deepEqual([lock.packages[A].defaultGroups, { ...lock.packages[A].groupRequiresPython }], [undefined, {}])
+    refuses(edit(manifest('"dev"')), 'expected an array, found the string "dev"', 'manifest["default-groups"]')
+    refuses(edit([python[0], python[1].replace('>=3.12, <3.14', '3.12')]), '"3.12" is not a list of version specifiers', 'package[4]["group-requires-python"].lint')
   })
 
   it('conflicts of whole packages, as uv writes for workspace members, and none of no package', () => {

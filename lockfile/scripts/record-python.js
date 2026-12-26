@@ -21,6 +21,10 @@
 // conflict, a package of a dynamic version, an sdist by URL, a git commit,
 // environments that fork it, and the resolver's options.
 //
+// groups: a workspace root that is no package, and a member, each with its
+// default groups and a group that needs a Python of its own, which uv writes
+// since revision 5, of 0.12.22.
+//
 // poetry: the workspace's project for Poetry, which writes lock-version 2.1
 // from 2.0, with the groups and markers of each package; poetry-1.8.5:
 // the same for Poetry 1.8, of lock-version 2.0, with an index of its own.
@@ -146,6 +150,38 @@ function conflicts(dir) {
   writeFileSync(join(dir, 'pyproject.toml'), CONFLICTS)
 }
 
+const GROUPS = `[dependency-groups]
+lint = ["iniconfig==2.0.0"]
+dev = [{ include-group = "lint" }]
+
+[tool.uv]
+exclude-newer = "2026-09-30T00:00:00Z"
+default-groups = "all"
+
+[tool.uv.dependency-groups]
+lint = { requires-python = ">=3.13" }
+
+[tool.uv.workspace]
+members = ["member"]
+`
+
+const GROUPS_MEMBER = `${project('member', ['iniconfig'])}
+[dependency-groups]
+test = ["iniconfig"]
+
+[tool.uv]
+default-groups = ["test"]
+
+[tool.uv.dependency-groups]
+test = { requires-python = ">=3.12" }
+
+${BUILD}`
+
+function groups(dir) {
+  local(join(dir, 'member'), 'member', GROUPS_MEMBER)
+  writeFileSync(join(dir, 'pyproject.toml'), GROUPS)
+}
+
 const POETRY = `${project('poetry-demo', [
   'requests[socks] (==2.32.3)', "colorama (>=0.4) ; sys_platform == 'win32'",
   "iniconfig (==2.0.0) ; python_version < '3.12'", "iniconfig (==2.1.0) ; python_version >= '3.12'",
@@ -243,6 +279,7 @@ const RUNS = {
   'uv-0.6.17': lockUv('0.6.17', 'uv-0.6.17', workspace, false),
   'uv-0.4.30': lockUv('0.4.30', 'uv-0.4.30', workspace, false),
   [`uv-${UV}-conflicts`]: lockUv(UV, `uv-${UV}-conflicts`, conflicts, false),
+  'uv-0.14.0-groups': lockUv('0.14.0', 'uv-0.14.0-groups', groups, false),
   'poetry-2.3.3': (dir) => {
     packages(dir)
     writeFileSync(join(dir, 'pyproject.toml'), POETRY)

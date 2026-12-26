@@ -129,6 +129,13 @@ export interface UvPackage {
   optionalDependencies: Record<string, UvDependency[]>;
   /** By group: what each adds */
   devDependencies: Record<string, UvDependency[]>;
+  /**
+   * The groups the workspace's own package has uv install by default; undefined for uv's own default,
+   * `dev`, and of a revision before 5, which does not say
+   */
+  defaultGroups: string[] | 'all' | undefined;
+  /** By group with a requires-python of its own, that, as specifiers; none of a revision before 5 */
+  groupRequiresPython: Record<string, string>;
   sdist: UvSdist | undefined;
   wheels: UvWheel[];
   metadata: UvMetadata;
@@ -158,6 +165,9 @@ export interface UvManifest {
   excludes: string[];
   buildConstraints: UvRequirement[];
   dependencyGroups: Record<string, UvRequirement[]>;
+  /** As a package's, of a workspace root that is no package */
+  defaultGroups: string[] | 'all' | undefined;
+  groupRequiresPython: Record<string, string>;
   /** Metadata given in place of a package's own; `requiresDist` in PEP 508's text */
   dependencyMetadata: {
     name: string;
@@ -171,7 +181,7 @@ export interface UvManifest {
 export interface UvLockfile {
   version: 1;
   /** 0 where none is written, as by uv 0.5 and older */
-  revision: 0 | 1 | 2 | 3;
+  revision: 0 | 1 | 2 | 3 | 5;
   requiresPython: string;
   /** The forks the resolution split into, as markers */
   resolutionMarkers: string[];
@@ -189,11 +199,12 @@ export interface UvLockfile {
 }
 
 /**
- * Read a uv.lock of `version = 1`, revision 3 or older
+ * Read a uv.lock of `version = 1`, revision 3 or older or 5, which uv 0.12.22 and later write
  *
  * Refuses a field uv would drop, a name, extra, group or version not in the normal form uv writes, an
  * absolute path, a git source without its commit, a file without the hash uv writes of it, a package
- * listed twice, an edge that names no package or could be any of two.
+ * listed twice, an edge that names no package or could be any of two, and what uv writes only as a preview:
+ * revision 4 and `requires-preview-features`.
  *
  * @throws TomlError where the text is not TOML; LockfileError where it is but is not read here, whose
  *   `where` is a path into the lockfile, `package[3].dependencies[1]`; TypeError for anything but a string

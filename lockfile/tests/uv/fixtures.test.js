@@ -4,8 +4,9 @@ import { describe, it } from 'node:test'
 import { parseUvLock } from '../../uv.js'
 
 // Real lockfiles, as uv writes them: a workspace with every kind of source
-// uv locks, by uv 0.12, 0.6 and 0.4; and a project of conflicting extras,
-// a dynamic version and the resolver's options, by 0.12.
+// uv locks, by uv 0.12, 0.6 and 0.4; a project of conflicting extras,
+// a dynamic version and the resolver's options, by 0.12; and the groups of
+// a workspace, by 0.14.
 // scripts/record-python.js records them; its header says how.
 
 const FIXTURES = new URL('fixtures/', import.meta.url)
@@ -127,5 +128,23 @@ describe('conflicts, a dynamic version, and the resolver\'s options', () => {
   it('each extra to its own version of one name', () => {
     const extras = lock.packages['uv-conflicts==0.1.0 @ virtual+.'].optionalDependencies
     assert.deepEqual([extras.old[0].package, extras.new[0].package], [`iniconfig==2.0.0 @ ${PYPI}`, `iniconfig==2.1.0 @ ${PYPI}`])
+  })
+})
+
+describe('a workspace\'s groups, as uv 0.14 writes them, of revision 5', () => {
+  const lock = read('uv-0.14.0-groups')
+
+  it('those of the root, which is no package: all by default, each for a Python', () => {
+    assert.deepEqual([lock.version, lock.revision, lock.members], [1, 5, ['member==0.1.0 @ editable+member']])
+    assert.equal(lock.manifest.defaultGroups, 'all')
+    assert.deepEqual(plain(lock.manifest.groupRequiresPython), { dev: '>=3.13', lint: '>=3.13' })
+    assert.deepEqual(Object.keys(lock.manifest.dependencyGroups), ['dev', 'lint'])
+  })
+
+  it('those of a member, and none of a package from the index', () => {
+    const member = lock.packages['member==0.1.0 @ editable+member']
+    assert.deepEqual([member.defaultGroups, plain(member.groupRequiresPython)], [['test'], { test: '>=3.12' }])
+    const iniconfig = lock.packages[`iniconfig==2.0.0 @ ${PYPI}`]
+    assert.deepEqual([iniconfig.defaultGroups, plain(iniconfig.groupRequiresPython)], [undefined, {}])
   })
 })
