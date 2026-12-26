@@ -3,11 +3,13 @@ import { unempty } from './comments.js'
 // Braces format() drops: an arrow's around its lone `return`, which it writes as its concise body; and an `if`'s
 // without `else` around one statement, held bare where the `if` fits on a line, else braced.
 
+const written = (block) => block.body.filter((statement) => statement.type !== 'EmptyStatement')
+
 // An arrow whose block holds its `return` alone, as `x => { return y }`: the return, which reads as the arrow's
 // concise body (`x => y`); else null.
 function lonelyReturn(node) {
   if (node?.type !== 'ArrowFunctionExpression' || node.body?.type !== 'BlockStatement') return null
-  const statements = node.body.body.filter((statement) => statement.type !== 'EmptyStatement')
+  const statements = written(node.body)
   return statements.length === 1 && statements[0].type === 'ReturnStatement' && statements[0].argument ? statements[0] : null
 }
 
@@ -23,9 +25,13 @@ export function conciseArrow(text, node) {
 // A statement such an `if` may hold bare or braced alike: none an `else` after it could join.
 const SIMPLE = new Set(['ExpressionStatement', 'ReturnStatement', 'ThrowStatement', 'BreakStatement', 'ContinueStatement'])
 
-// The one such statement an `if` holds in braces, else null.
-const braced = (node) => (node.type === 'IfStatement' && node.alternate === null && node.consequent.type === 'BlockStatement'
-  && node.consequent.body.length === 1 && SIMPLE.has(node.consequent.body[0].type) ? node.consequent.body[0] : null)
+// The one such statement an `if` holds in braces, else null: an empty one beside it does nothing, as the `;` leading a
+// line in code written without them (`{ ;(a as T).b = c }`).
+function braced(node) {
+  if (node.type !== 'IfStatement' || node.alternate !== null || node.consequent.type !== 'BlockStatement') return null
+  const statements = written(node.consequent)
+  return statements.length === 1 && SIMPLE.has(statements[0].type) ? statements[0] : null
+}
 
 // Either as it reads without its braces, for the check's tree.
 export function unbraced(node) {

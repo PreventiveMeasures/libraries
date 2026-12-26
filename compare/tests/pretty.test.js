@@ -91,7 +91,9 @@ describe('sameCode', () => {
   it('takes an `if`\'s one statement bare or braced alike, where no `else` follows', () => {
     assert.equal(sameCode('if(a){b()}', 'if (a) b();\n'), true)
     assert.equal(sameCode('if(a)b()', 'if (a) {\n  b();\n}\n'), true)
+    assert.equal(sameCode('if(a){;b();;}', 'if (a) b();\n'), true, 'empty statements beside it')
     for (const [text, formatted, what] of [['if(a){b()}', 'if (a) c();\n', 'another statement'], ['if(a){b();c()}', 'if (a) b();\nc();\n', 'a second taken out of it'],
+      ['if(a){;c();b()}', 'if (a) c();\n', 'a second past an empty one'],
       ['if(a){if(b)c()}else d()', 'if (a) if (b) c();\nelse d();\n', 'an `else` joined to the `if` within'], ['if(a){b()}else c()', 'if (a) b();\nelse c();\n', 'one with `else`, which format() keeps']]) {
       assert.equal(sameCode(text, formatted), false, what)
     }
@@ -340,6 +342,7 @@ describe('format', () => {
     assert.deepEqual(await format('for(;;){if(a){break}if(b){continue}if(c){throw e}if(d){e()}}', 'js'),
       { code: 'for (;;) {\n  if (a) break;\n  if (b) continue;\n  if (c) throw e;\n  if (d) e();\n}\n' }, 'whichever statement it holds')
     assert.deepEqual(await format('function f(x:number){if(x){return x as T}}', 'ts'), { code: 'function f(x: number) {\n  if (x) return x as T;\n}\n' }, 'in TypeScript')
+    for (const text of ['if (a) {\n  ;(b as any).c = d\n}\n', 'if(a){(b as any).c=d;;}']) assert.deepEqual(await format(text, 'ts'), { code: 'if (a) (b as any).c = d;\n' }, 'an empty one beside it')
     assert.deepEqual(await format('if(a){x=1}(g)()', 'js'), { code: 'if (a) x = 1;\ng();\n' }, 'its statement ended where the next would run on')
     for (const [text, code, what] of [['if(a){b()}else{c()}', 'if (a) {\n  b();\n} else {\n  c();\n}\n', 'one with `else` as written'],
       ['if(a){if(b)c()}', 'if (a) {\n  if (b) c();\n}\n', 'an `if` it holds, which an `else` could join'], ['if(a){let x=1}', 'if (a) {\n  let x = 1;\n}\n', 'a declaration'],
