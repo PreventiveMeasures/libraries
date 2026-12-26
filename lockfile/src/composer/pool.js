@@ -28,8 +28,8 @@ function branchAlias(pkg, where) {
   if (version === undefined || (!version.startsWith('dev-') && !version.endsWith('-dev'))) return undefined
   const aliases = pkg.extra?.['branch-alias']
   if (typeof aliases === 'object' && aliases !== null) {
-    for (const source of Object.keys(aliases)) {
-      const target = aliases[source]
+    // The root's a Map, in the order written, as the first that is of the version is taken.
+    for (const [source, target] of aliases instanceof Map ? aliases : Object.entries(aliases)) {
       if (typeof target !== 'string') throw new LockfileError('expected a string, as Composer reads a branch alias of a dev version', at(at(at(where, 'extra'), 'branch-alias'), source))
       if (!target.endsWith('-dev')) continue
       const validated = target === DEFAULT_BRANCH_ALIAS ? target : normalizeBranch(target.slice(0, -4))

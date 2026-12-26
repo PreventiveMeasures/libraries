@@ -524,6 +524,9 @@ describe('with composer.json', () => {
     with_(encode(BASE), at2(self))
     refuses(encode(BASE), 'nothing in the lockfile that composer install --no-dev installs meets it, which composer install refuses', 'composerJson.require["b/lib"]', { composerJson: at2(self, '2.1.x-dev') })
     refuses(encode(BASE), 'expected a string, as Composer reads a branch alias of a dev version', 'composerJson.extra["branch-alias"]["dev-main"]', { composerJson: at2(undefined, 2) })
+    // The first of the version's, as written, where JavaScript puts a key that reads as an integer first.
+    with_(encode(BASE), at2().replace('{"dev-main":"2.0.x-dev"}', '{"dev-main":"2.0.x-dev","1":2}'))
+    refuses(encode(BASE), 'expected a string, as Composer reads a branch alias of a dev version', 'composerJson.extra["branch-alias"]["1"]', { composerJson: at2().replace('{"dev-main":"2.0.x-dev"}', '{"1":2,"dev-main":"2.0.x-dev"}') })
     // And of the default branch, which has one without.
     const byDefault = edit((doc) => link(doc['packages-dev'][0], 'require', 'fixture/root', '9999999-dev'))
     with_(byDefault, root((json) => Object.assign(json, { version: 'dev-main', 'default-branch': true })))

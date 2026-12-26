@@ -83,7 +83,6 @@ export function readComposerJson(text) {
   for (const [field, key] of Object.entries(LINKS)) links[field] = readLinks(config, key, name, version)
   // What a branch alias is read from, as a locked package has it.
   const extra = config.get('extra')
-  const aliases = extra instanceof Map ? extra.get('branch-alias') : undefined
-  const pkg = { version: pretty, extra: { 'branch-alias': aliases instanceof Map ? Object.fromEntries(aliases) : aliases }, defaultBranch: config.get('default-branch') === true }
+  const pkg = { version: pretty, extra: { 'branch-alias': extra instanceof Map ? extra.get('branch-alias') : undefined }, defaultBranch: config.get('default-branch') === true }
   return { contentHash: contentHash(config), name, version: version?.normalized, links, pkg }
 }
