@@ -198,42 +198,25 @@ for (const withMove of [true, false]) {
       assert.deepEqual(names, [`${key}.json`, `${key}.md`])
       assert.equal(await fs.readText(fs.join(dir, `${key}.md`)), 'answer')
     })
+
+    if (withMove) {
+      it('moves a type directory whole, which is what the one-shot migration needs', async () => {
+        await fs.writeAtomic('cache/old-type-1a2b3c/key.md', 'text')
+        assert.equal(await fs.moveIfExists('cache/old-type-1a2b3c', 'cache/new-type-1a2b3c'), true)
+        assert.equal(await fs.readText('cache/new-type-1a2b3c/key.md'), 'text')
+      })
+
+      it('reports a missing source directory as nothing to move', async () => {
+        assert.equal(await fs.moveIfExists('cache/never-existed-1a2b3c', 'cache/x-1a2b3c'), false)
+      })
+    } else {
+      it('refuses a directory move rather than half-copying a tree', async () => {
+        await fs.writeAtomic('cache/old-type-1a2b3c/key.md', 'text')
+        await assert.rejects(
+          fs.move('cache/old-type-1a2b3c', 'cache/new-type-1a2b3c'),
+          /no FileSystemHandle\.move\(\)/u,
+        )
+      })
+    }
   })
 }
-
-describe('fs.browser.js without move(): what it says it cannot do', () => {
-  it('refuses a directory move rather than half-copying a tree', async () => {
-    const { fs, restore } = await loadFs(false)
-    try {
-      await fs.writeAtomic('cache/old-type-1a2b3c/key.md', 'text')
-      await assert.rejects(
-        fs.move('cache/old-type-1a2b3c', 'cache/new-type-1a2b3c'),
-        /no FileSystemHandle\.move\(\)/u,
-      )
-    } finally {
-      restore()
-    }
-  })
-})
-
-describe('fs.browser.js with move(): a directory moves whole', () => {
-  it('moves a type directory, which is what the one-shot migration needs', async () => {
-    const { fs, restore } = await loadFs(true)
-    try {
-      await fs.writeAtomic('cache/old-type-1a2b3c/key.md', 'text')
-      assert.equal(await fs.moveIfExists('cache/old-type-1a2b3c', 'cache/new-type-1a2b3c'), true)
-      assert.equal(await fs.readText('cache/new-type-1a2b3c/key.md'), 'text')
-    } finally {
-      restore()
-    }
-  })
-
-  it('reports a missing source directory as nothing to move', async () => {
-    const { fs, restore } = await loadFs(true)
-    try {
-      assert.equal(await fs.moveIfExists('cache/never-existed-1a2b3c', 'cache/x-1a2b3c'), false)
-    } finally {
-      restore()
-    }
-  })
-})
