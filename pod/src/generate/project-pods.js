@@ -308,11 +308,11 @@ export function addPodTarget(project, target, write) {
   finish(project, target, native, bundles, addSupport)
 }
 
-// The .xcconfig of each type of configuration, which the target's and its bundles' are based on.
+// The .xcconfig of each type of configuration, which those the app has of the target and its bundles are based on.
 function finish(project, target, native, bundles, addSupport) {
   const text = target.configText
   const refs = Object.fromEntries([...new Set(Object.values(project.configurations))].map((type) => [type, addSupport(`${target.label}.${type}.xcconfig`, text)]))
-  for (const one of [native, ...bundles]) for (const configuration of configurationsOf(one)) configuration.baseConfigurationReference = refs[project.configurations[configuration.name]]
+  for (const one of [native, ...bundles]) for (const configuration of configurationsOf(one).filter(({ name }) => Object.hasOwn(project.configurations, name))) configuration.baseConfigurationReference = refs[project.configurations[configuration.name]]
   target.native = native
   target.bundles = bundles
 }

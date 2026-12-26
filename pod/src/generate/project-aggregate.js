@@ -65,7 +65,7 @@ export function addAggregateTarget(project, aggregate, write) {
     write(aggregate, name, text)
     return newFile(project, group, join(dir, name))
   }
-  for (const configuration of configurationsOf(native)) configuration.baseConfigurationReference = addSupport(`${aggregate.label}.${configuration.name.replaceAll('/', '-').toLowerCase()}.xcconfig`, aggregate.configText)
+  for (const configuration of configurationsOf(native).filter(({ name }) => Object.hasOwn(project.configurations, name))) configuration.baseConfigurationReference = addSupport(`${aggregate.label}.${configuration.name.replaceAll('/', '-').toLowerCase()}.xcconfig`, aggregate.configText)
   if (aggregate.framework) {
     addSupport(`${aggregate.label}-Info.plist`, support.infoPlist('1.0.0', 'FMWK'))
     setAll(native, 'INFOPLIST_FILE', `Target Support Files/${aggregate.label}/${aggregate.label}-Info.plist`)

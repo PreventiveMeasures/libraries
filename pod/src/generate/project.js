@@ -42,9 +42,11 @@ function definitionsOf(name, type) {
   return [`${definition}=1`, ...(type === 'debug' ? ['DEBUG=1'] : []), '$(inherited)']
 }
 
+// Those Xcodeproj makes a project and each target with, whatever the app's are.
+const MADE = { Release: 'release', Debug: 'debug' }
 const configurationList = (project, settingsOf) => ({
   isa: 'XCConfigurationList',
-  buildConfigurations: Object.entries(project.configurations).map(([name, type]) => ({ isa: 'XCBuildConfiguration', name, buildSettings: settingsOf(type, name) })),
+  buildConfigurations: Object.entries({ ...MADE, ...project.configurations }).map(([name, type]) => ({ isa: 'XCBuildConfiguration', name, buildSettings: settingsOf(type, name) })),
   defaultConfigurationIsVisible: '0',
   defaultConfigurationName: 'Release',
 })
@@ -56,7 +58,7 @@ export function setAll(target, key, value) {
 // `configurations` are the app's, each `debug` or `release` by name; `dir` is the directory of the .xcodeproj.
 export function newProject(dir, configurations, objectVersion, deploymentTarget) {
   const mainGroup = { isa: 'PBXGroup', children: [], sourceTree: '<group>', _real: dir }
-  const project = { dir, objectVersion: String(objectVersion), configurations, mainGroup, refs: new Map(), targets: [] }
+  const project = { dir, objectVersion: String(objectVersion), configurations, deploymentTarget, mainGroup, refs: new Map(), targets: [] }
   project.root = {
     isa: 'PBXProject',
     attributes: { LastSwiftUpdateCheck: '1600', LastUpgradeCheck: '1600' },
@@ -168,9 +170,15 @@ export function newTarget(project, name, productType, productFile, settings, dep
   const product = { isa: 'PBXFileReference', explicitFileType: productType === 'bundle' ? 'wrapper.cfbundle' : FILE_TYPES[extname(productFile).slice(1)], includeInIndex: '0', name, path: productFile, sourceTree: 'BUILT_PRODUCTS_DIR' }
   productsGroup(project).children.push(product)
   const stem = posix.basename(productFile, posix.extname(productFile))
+  // ProjectHelper.new_resources_bundle makes a bundle's Release and Debug by no type and for no deployment target;
+  // the app's other configurations are added by their type, for the project's.
+  const common = (type, configuration) => {
+    if (productType !== 'bundle') return commonSettings(type, productType, deploymentTarget)
+    return Object.hasOwn(MADE, configuration) ? commonSettings(undefined, productType) : commonSettings(type, productType, project.deploymentTarget)
+  }
   const target = {
     isa: 'PBXNativeTarget',
-    buildConfigurationList: configurationList(project, (type) => ({ ...commonSettings(productType === 'bundle' ? undefined : type, productType, deploymentTarget), ...settings })),
+    buildConfigurationList: configurationList(project, (type, configuration) => ({ ...common(type, configuration), ...settings })),
     buildPhases: PHASES[productType].map((kind) => newPhase(kind)),
     buildRules: [],
     dependencies: [],
