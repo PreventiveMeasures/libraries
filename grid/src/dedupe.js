@@ -126,7 +126,8 @@ function exactPass(entries, shingle, unite) {
 // The entries a bucket keeps to compare against: a templated dataset can land thousands of them in one, and
 // comparing all would be the quadratic pass hashing avoids. A copy still meets its original in another band
 // they share. An entry is compared with every one kept, and kept beside those it copies, as two copies of a
-// third can each be under the threshold from the other.
+// third can each be under the threshold from the other. In a full bucket, one of a group not there takes the
+// place of one whose group has another, so that a run of copies does not hold every place.
 const REPRESENTATIVES = 8
 
 function nearPass({ sets, threshold, hashes, bands, find, unite }) {
@@ -145,7 +146,14 @@ function nearPass({ sets, threshold, hashes, bands, find, unite }) {
       for (const j of held) {
         if (find(j) !== find(i) && jaccard(sets.get(j), set) >= threshold) unite(j, i)
       }
-      if (held.length < REPRESENTATIVES) held.push(i)
+      if (held.length < REPRESENTATIVES) {
+        held.push(i)
+        continue
+      }
+      const roots = held.map(find)
+      if (roots.includes(find(i))) continue
+      const spare = roots.findIndex((root, at) => roots.indexOf(root) < at)
+      if (spare >= 0) held[spare] = i
     }
   }
 }

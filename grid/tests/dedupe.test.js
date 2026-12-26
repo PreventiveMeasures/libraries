@@ -117,6 +117,14 @@ describe('groupDuplicates', () => {
     assert.deepEqual([...groups.values()].map((ids) => ids.length), texts.map(() => 5))
   })
 
+  it('groups the copies of each text of a template, where those of one fill the buckets they all share', () => {
+    // 85 words of the hundred are every text's, and each copy has two words changed
+    const texts = Array.from({ length: 8 }, (_, i) => `${prose(85)} ${prose(15, `t${i}w`)}`)
+    const entries = texts.flatMap((text, i) => [text, ...Array.from({ length: 15 }, (_, j) => changed(text, (j * 7) % 45, 45 + (j * 7 + i * 3) % 55))].map((copy, j) => ({ id: `${i}.${j}`, text: copy })))
+    const groups = groupDuplicates(entries)
+    assert.deepEqual([...groups].map(([id, ids]) => [id, ids.length]), texts.map((_, i) => [`${i}.0`, 15]))
+  })
+
   it('finds every planted copy among hundreds of distinct texts, and nothing else', () => {
     const rng = random(hashSeed('dedupe test'))
     const word = () => `t${Math.floor(rng() * 5000)}`
