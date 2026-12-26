@@ -55,7 +55,8 @@ const LEGACY_IDS = [
   'a29598b6-024e-49ca-9166-1cacffed2b1a',
 ]
 
-const idsOf = (md) => Promise.all(parseMarkdownFindings(md).findings.map((f) => deriveFindingId(f)))
+const findingsOf = (md) => parseMarkdownFindings(md).findings
+const idsOf = (md) => Promise.all(findingsOf(md).map((f) => deriveFindingId(f)))
 
 describe('markdown finding ids — the frozen fingerprint', () => {
   it('derives the golden ids', async () => {
@@ -63,46 +64,32 @@ describe('markdown finding ids — the frozen fingerprint', () => {
   })
 
   it('keys a located finding off the location, an unlocated one off file / line', () => {
-    const [located, unlocated] = parseMarkdownFindings(LEGACY_REPORT).findings
-    assert.deepEqual(located._idBasis, {
-      severity: 'critical',
-      description: located._idBasis.description,
-      location: 'https://github.com/o/r/blob/abc/src/load.ts#L42',
-    })
-    assert.deepEqual(unlocated._idBasis, {
-      severity: 'low',
-      description: 'Second finding, no location section\n\nSomething else.',
-      file: 'unknown',
-      line: '?',
-    })
+    assert.deepEqual(findingsOf(LEGACY_REPORT).map((f) => f._idBasis), [
+      {
+        severity: 'critical',
+        description: 'Unsafe deserialization\n\nThe loader trusts input from `config.yml`.\n\nImpact: RCE.\n\nReproduction: Feed it a crafted file.',
+        location: 'https://github.com/o/r/blob/abc/src/load.ts#L42',
+      },
+      {
+        severity: 'low',
+        description: 'Second finding, no location section\n\nSomething else.',
+        file: 'unknown',
+        line: '?',
+      },
+    ])
   })
 
-  it('fingerprints its own description, not the rendered one', () => {
-    const f = parseMarkdownFindings(LEGACY_REPORT).findings[0]
+  it('fingerprints that description, not the rendered one', async () => {
+    const [f] = findingsOf(LEGACY_REPORT)
     // What the card renders today: bold section labels, the report's own
     // emphasis kept. What the id is keyed by: neither.
     assert.match(f.description, /\*\*Impact:\*\* RCE\./u)
     assert.match(f.description, /\*\*trusts\*\*/u)
-    assert.equal(f._idBasis.description, [
-      'Unsafe deserialization',
-      '',
-      'The loader trusts input from `config.yml`.',
-      '',
-      'Impact: RCE.',
-      '',
-      'Reproduction: Feed it a crafted file.',
-    ].join('\n'))
-  })
-
-  it('survives a later reshaping of the rendered description', async () => {
-    const f = parseMarkdownFindings(LEGACY_REPORT).findings[0]
-    const before = await deriveFindingId(f)
     // Stand-in for the next rendering change — sections reordered, a
     // label renamed, prose lifted into a field of its own.
     f.description = 'Something a future renderer produced'
     f.recommendation = 'and a different recommendation'
-    assert.equal(await deriveFindingId(f), before)
-    assert.equal(before, LEGACY_IDS[0])
+    assert.equal(await deriveFindingId(f), LEGACY_IDS[0])
   })
 })
 
@@ -134,34 +121,23 @@ describe('markdown finding ids — the `## Evidence` shape', () => {
   // Golden value, captured from v1.0.0-alpha.10.
   const ALPHA_10_ID = '889344d7-2fa6-4482-8506-c540556a1e10'
 
-  it('derives the golden id, evidence excluded', async () => {
+  it('derives the golden id, evidence excluded, and keeps it when the evidence rows change', async () => {
     assert.deepEqual(await idsOf(LINKED), [ALPHA_10_ID])
+    const changed = evidenceReport('[src/b.ts:20](https://example.com/b.ts#L20)', 'A different note.')
+    assert.deepEqual(await idsOf(changed), [ALPHA_10_ID])
   })
 
   it('keys by file `unknown` / line `?`, over a description with no evidence', () => {
-    const f = parseMarkdownFindings(LINKED).findings[0]
+    const [f] = findingsOf(LINKED)
     assert.deepEqual(f._idBasis, {
       severity: 'critical',
-      description: [
-        'Prototype pollution in the config merge',
-        '',
-        'The loader trusts input.',
-        '',
-        'Impact: RCE.',
-      ].join('\n'),
+      description: 'Prototype pollution in the config merge\n\nThe loader trusts input.\n\nImpact: RCE.',
       file: 'unknown',
       line: '?',
     })
     // …while the finding itself resolves the evidence row perfectly well.
     assert.equal(f.file, 'src/a.ts')
     assert.equal(f.location, 'https://example.com/a.ts#L10')
-  })
-
-  it('does not move when the evidence rows change', async () => {
-    const [same] = await idsOf(evidenceReport(
-      '[src/b.ts:20](https://example.com/b.ts#L20)', 'A different note.',
-    ))
-    assert.equal(same, ALPHA_10_ID)
   })
 })
 
@@ -225,68 +201,37 @@ describe('markdown finding ids — the golden table', () => {
 // `## Evidence` is outside the frozen subset.
 describe('markdown finding ids — a path with brackets and parens', () => {
   const REF = '[a/b/src/app/(main)/c/[id]/index.ts:123–124](https://github.com/org/repo/blob/master/a/b/c/app/%28main%29/c/%5Bid%5D/index.ts#L123-L124)'
-  const META = ['---', '**Severity:** high', '**Status:** Open', '**Category:** Security', '**Repository:** org/repo']
-
-  const LOCATION_DOC = [
+  const document = (...sections) => [
     '# Unvalidated id reaches the query',
     '',
     '## Details',
     'The route handler passes the dynamic segment straight through.',
     '',
-    '## Location',
-    REF,
+    ...sections,
     '',
-    '## Impact',
-    'Any caller can read another tenant’s row.',
-    '',
-    ...META,
+    '---',
+    '**Severity:** high',
+    '**Status:** Open',
+    '**Category:** Security',
+    '**Repository:** org/repo',
   ].join('\n')
 
-  const EVIDENCE_DOC = [
-    '# Unvalidated id reaches the query',
-    '',
-    '## Details',
-    'The route handler passes the dynamic segment straight through.',
-    '',
-    '## Evidence',
-    `1. ${REF}`,
-    '   The segment is read here.',
-    `2. ${REF}`,
-    '   And spliced into the query here.',
-    '',
-    ...META,
-  ].join('\n')
-
-  it('derives the golden id for the `## Location` shape', async () => {
-    assert.deepEqual(await idsOf(LOCATION_DOC), ['208fc943-543f-492c-8911-880ca0a4439d'])
+  // Each with what the fingerprint holds for it — the values the golden
+  // uuid is the hash of. Neither moved when the reader learnt to read the
+  // link, because neither comes from that reader. The finding itself
+  // carries the path, the line and the url the document cited
+  // (parse-md.test.js); that is the half that was allowed to move.
+  it('keys the `## Location` shape off the raw link text, as the frozen parse left it', async () => {
+    const md = document('## Location', REF, '', '## Impact', 'Any caller can read another tenant’s row.')
+    assert.deepEqual(await idsOf(md), ['208fc943-543f-492c-8911-880ca0a4439d'])
+    assert.equal(findingsOf(md)[0]._idBasis.location, REF)
   })
 
-  it('derives the golden id for the `## Evidence` shape', async () => {
-    assert.deepEqual(await idsOf(EVIDENCE_DOC), ['01aa90ee-00c7-45aa-84e9-ced5ba52c00b'])
-  })
-
-  // What the fingerprint holds for these two — the values the golden
-  // uuids above are the hash of. Neither moved when the reader learnt
-  // to read the link, because neither comes from that reader.
-  it('keys off the frozen parse, which reads the link no better', () => {
-    const [located] = parseMarkdownFindings(LOCATION_DOC).findings
-    assert.equal(located._idBasis.location, REF, 'the raw link text, as the frozen parse left it')
-    const [evidenced] = parseMarkdownFindings(EVIDENCE_DOC).findings
-    assert.equal(evidenced._idBasis.file, 'unknown')
-    assert.equal(evidenced._idBasis.line, '?')
-  })
-
-  // …while the finding itself now carries the path, the line and the
-  // url the document cited. This is the half that was allowed to move.
-  it('hands the card the path the id could not', () => {
-    const [located] = parseMarkdownFindings(LOCATION_DOC).findings
-    assert.equal(located.file, 'a/b/src/app/(main)/c/[id]/index.ts')
-    assert.equal(located.line, '123-124')
-    const [evidenced] = parseMarkdownFindings(EVIDENCE_DOC).findings
-    assert.equal(evidenced.evidence.length, 2)
-    assert.equal(evidenced.evidence[0].file, 'a/b/src/app/(main)/c/[id]/index.ts')
-    assert.equal(evidenced.evidence[0].line, '123-124')
-    assert.match(evidenced.evidence[0].url, /^https:\/\/github\.com\/org\/repo\/blob\//u)
+  it('keys the `## Evidence` shape off no path at all', async () => {
+    const md = document('## Evidence', `1. ${REF}`, '   The segment is read here.', `2. ${REF}`, '   And spliced into the query here.')
+    assert.deepEqual(await idsOf(md), ['01aa90ee-00c7-45aa-84e9-ced5ba52c00b'])
+    const [{ _idBasis: { file, line } }] = findingsOf(md)
+    assert.deepEqual({ file, line }, { file: 'unknown', line: '?' })
   })
 })
 
@@ -341,7 +286,7 @@ describe('markdown finding ids — a run-in reproduction list', () => {
   })
 
   it('keys off the section as the report wrote it, not as the card reads it', () => {
-    const [runIn, single] = parseMarkdownFindings(REPORT).findings
+    const [runIn, single] = findingsOf(REPORT)
     assert.equal(runIn.reproduction, '1. Enqueue a job\n2. Restart the worker\n3. Watch it run twice')
     assert.match(
       runIn._idBasis.description,
