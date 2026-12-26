@@ -40,13 +40,13 @@ const USER_DATA_DIRS = {
 }[process.platform] ?? []
 
 function positionIn(root, dir) {
-  if (!root || !dir) return undefined
+  if (!dir) return undefined
   const rel = relative(root, dir)
   return rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel : undefined
 }
 
 export function rootOwning(roots, modelDir) {
-  return (roots ?? []).find((root) => positionIn(root, modelDir))
+  return roots.find((root) => positionIn(root, modelDir))
 }
 
 // The user data dir to seed state from: the root that HOLDS the model, since discovery searches
@@ -133,7 +133,7 @@ function modelComponentRoots() {
 // A superseded or interrupted install leaves a directory without weights, so the file decides.
 function candidateModelDirs(root, depth = 2) {
   const found = []
-  let entries = []
+  let entries
   try { entries = readdirSync(root, { withFileTypes: true }) } catch { return found }
   for (const entry of entries) {
     if (!entry.isDirectory()) continue

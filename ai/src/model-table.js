@@ -178,15 +178,15 @@ export const LOCAL_MODELS = [
 
 // OpenRouter's free endpoints -- may log/store/use your data.
 export const FREE_MODELS = [
-  ['openai/gpt-oss-120b:free', { input: 0, output: 0, maxTokens: 128 * 1024, canThink: false, free: true }],
-  ['openai/gpt-oss-20b:free', { input: 0, output: 0, maxTokens: 128 * 1024, canThink: false, free: true }],
-  ['nvidia/nemotron-3-ultra-550b-a55b:free', { input: 0, output: 0, maxTokens: 128 * 1024, noThink: 'explicit', free: true }],
-  ['nvidia/nemotron-3.5-super-vl:free', { input: 0, output: 0, maxTokens: 128 * 1024, noThink: 'explicit', efforts: [], free: true }],
-  ['nvidia/nemotron-3.5-lightning:free', { input: 0, output: 0, maxTokens: 128 * 1024, free: true }],
-  ['nvidia/nemotron-3-super-120b-a12b:free', { input: 0, output: 0, maxTokens: 128 * 1024, noThink: 'explicit', free: true }],
-  ['qwen/qwen3.6-plus:free', { input: 0, output: 0, maxTokens: 64 * 1024, canThink: false, free: true }],
-  ['qwen/qwen3-coder:free', { input: 0, output: 0, maxTokens: 128 * 1024, canThink: false, free: true }],
-  ['google/gemma-4-31b-it:free', { input: 0, output: 0, maxTokens: 128 * 1024, free: true }],
-  ['google/gemma-4-26b-a4b-it:free', { input: 0, output: 0, maxTokens: 128 * 1024, free: true }],
-  ['google/gemma-3-27b-it:free', { input: 0, output: 0, maxTokens: 8192, canThink: false, free: true }],
+  ['openai/gpt-oss-120b:free', { input: 0, output: 0, maxTokens: 128 * 1024, canThink: false }],
+  ['openai/gpt-oss-20b:free', { input: 0, output: 0, maxTokens: 128 * 1024, canThink: false }],
+  ['nvidia/nemotron-3-ultra-550b-a55b:free', { input: 0, output: 0, maxTokens: 128 * 1024, noThink: 'explicit' }],
+  ['nvidia/nemotron-3.5-super-vl:free', { input: 0, output: 0, maxTokens: 128 * 1024, noThink: 'explicit', efforts: [] }],
+  ['nvidia/nemotron-3.5-lightning:free', { input: 0, output: 0, maxTokens: 128 * 1024 }],
+  ['nvidia/nemotron-3-super-120b-a12b:free', { input: 0, output: 0, maxTokens: 128 * 1024, noThink: 'explicit' }],
+  ['qwen/qwen3.6-plus:free', { input: 0, output: 0, maxTokens: 64 * 1024, canThink: false }],
+  ['qwen/qwen3-coder:free', { input: 0, output: 0, maxTokens: 128 * 1024, canThink: false }],
+  ['google/gemma-4-31b-it:free', { input: 0, output: 0, maxTokens: 128 * 1024 }],
+  ['google/gemma-4-26b-a4b-it:free', { input: 0, output: 0, maxTokens: 128 * 1024 }],
+  ['google/gemma-3-27b-it:free', { input: 0, output: 0, maxTokens: 8192, canThink: false }],
 ]

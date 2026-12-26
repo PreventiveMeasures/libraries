@@ -51,4 +51,4 @@ export const responsesInitialUserMessage = splitInitialUserMessage('input_text')
 // Whether a request's conversation is worth a cache write: from turn 1 on. A census found 13.3% of
 // tool-carrying requests ever called a tool, under the 27.8% a turn-0 write needs to pay off, while
 // never writing would cost a tool-exploring session ~30x its head against ~5x.
-export const cachesConversation = ({ turn = 0 }) => turn > 0
+export const cachesConversation = (turn) => turn > 0
