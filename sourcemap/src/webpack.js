@@ -1,5 +1,5 @@
 import { WEBPACK, edgeList, externalEdge } from './files.js'
-import { fileAfter, fileAt, fileBefore, fileOfName, soleFileWithin } from './map.js'
+import { fileAt, fileBefore, fileOfName, filesAfter, soleFileWithin } from './map.js'
 import { forEachChild } from './parser.js'
 
 // webpack keeps each module apart, as a factory in a table keyed by its id (a path in development, a number in
@@ -135,7 +135,8 @@ export function webpackEdges(program, map, starts, names, link) {
     if (!from || !to || to === from || isWebpackOwn(from) || (isWebpackOwn(to) && !external)) return
     add(from, external ?? to, external ? externalEdge(from, 'dependency', external) : { from, to, kind: 'dependency' })
   }
-  const after = (node) => fileAfter(map, starts, node.end, isWebpackOwn)
+  const following = filesAfter(map, starts, isWebpackOwn)
+  const after = (node) => following(node.end)
   // The file a name or a call is in, or else the declaration, or null.
   const placeOf = (node) => {
     const holder = held.get(node)

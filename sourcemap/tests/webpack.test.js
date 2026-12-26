@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { bundleEdges } from '@preventive/sourcemap/edges.js'
 import { bundleEdges as liteEdges } from '@preventive/sourcemap/edges-lite.js'
@@ -159,6 +160,16 @@ describe('several modules in one scope, whose requires webpack writes itself, ma
 
   it('or where none names it, as it runs for its effects, of the file that follows', () => {
     assert.deepEqual(generated([...RUN, [null, 'o(7);'], ['webpack://p/./main.js', 'log(1)'], [RUNTIME, '})();']]), ['main.js -> one.js [dependency]'])
+  })
+
+  it('or none, where only webpack\'s own code follows, however many requires and however much of it', () => {
+    const many = (file, code) => Array.from({ length: 8000 }, () => [file, code])
+    const [map, code] = handWritten([...RUN, ...many(null, 'o(7);'), ['webpack://p/./main.js', 'log(1);'], ...many(null, 'o(7);'), ...many(RUNTIME, 'e=e;'), [RUNTIME, '})();']])
+    const start = cpuUsage()
+    assert.deepEqual(shown(bundleEdges(map, code).edges), ['main.js -> one.js [dependency]'])
+    const { user, system } = cpuUsage(start)
+    // Quadratic, 7 s.
+    assert.ok(user + system < 2_000_000, `took ${(user + system) / 1000}ms of CPU`)
   })
 
   it('a CommonJS module run there is named as any other is, and names what it requires', () => {

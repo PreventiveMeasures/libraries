@@ -268,13 +268,15 @@ export function fileBefore(map, starts, start, end) {
   return k < from ? null : map.files[segments.sources[k]]
 }
 
-export function fileAfter(map, starts, offset, skip) {
+// Of an offset, the file of the first segment at or after it that names one but those to `skip`, or null. Read once for
+// all segments, back to front, as any number of offsets may be ahead of one long run of what is skipped.
+export function filesAfter(map, starts, skip) {
   const segments = segmentsOf(map)
-  for (let k = indexFrom(segments, starts, offset); k < segments.columns.length; k++) {
-    const file = map.files[segments.sources[k]]
-    if (file && !skip(file)) return file
-  }
-  return null
+  const { sources } = segments
+  const kept = map.files.map((file) => !skip(file))
+  const next = new Int32Array(sources.length + 1).fill(-1)
+  for (let k = sources.length - 1; k >= 0; k--) next[k] = kept[sources[k]] ? sources[k] : next[k + 1]
+  return (offset) => map.files[next[indexFrom(segments, starts, offset)]] ?? null
 }
 
 // The file most segments over [start, end) name, counting the one `start`
