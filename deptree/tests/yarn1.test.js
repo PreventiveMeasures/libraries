@@ -345,6 +345,24 @@ describe('buildYarn1Tree', () => {
   // yarn copies a directory whole, each file's mode as it is, into its cache,
   // makes each bin's target executable there, and copies that, but for .bin
   // and its own metadata, wherever they are.
+  it('gives a workspace\'s dependency another answers the resolution\'s package, where one applies', async () => {
+    stubRegistry(TARBALLS)
+    const at = (resolutions) => projectOf({
+      'yarn.lock': lockfile(A, entry('b@1.0.0, b@^1.0.0', 'b@1.0.0')),
+      'package.json': { name: 'root', version: '1.0.0', private: true, workspaces: ['packages/*'], dependencies: { a: '^1.0.0' }, resolutions },
+      'packages/b/package.json': { name: 'b', version: '2.0.0' },
+      'packages/t/package.json': { name: 't', version: '1.0.0', dependencies: { b: '^2.0.0' } },
+    })
+    const { vfs } = await buildYarn1Tree({ project: at({ '**/t/b': '1.0.0' }), host: HOST })
+    assert.equal(vfs.readlink('/node_modules/b'), '../packages/b')
+    assert.deepEqual(['/packages/t', '/node_modules/a'].map((dir) => new TextDecoder().decode(vfs.readFile(`${dir}/node_modules/b/index.js`))), ['b1', 'b1'])
+    // yarn asks for the workspace itself beneath its aggregator, where the resolution applies, and at the top,
+    // where none does: of the two it takes the one it fetches last.
+    for (const path of ['b', '**/b']) {
+      await assert.rejects(buildYarn1Tree({ project: at({ [path]: '1.0.0' }), host: HOST }), { name: 'DeptreeError', message: '"b@2.0.0": yarn installs either the workspace or "b@1.0.0", which a resolution gives it, by the order it fetches them in, which is not set' })
+    }
+  })
+
   it('installs a file: directory a resolution or the root names, as yarn copies it', async () => {
     stubRegistry(TARBALLS)
     const local = { 'local/b/package.json': { name: 'b', version: '1.5.0', bin: { b: 'cli.js' } }, 'local/b/cli.js': '#!/usr/bin/env node\n', 'local/b/secret': 's', 'local/b/.gitignore': 'secret\n', 'local/b/sub/.bin/tool': 't', 'local/b/.yarn-metadata.json': '{}' }

@@ -49,6 +49,30 @@ function checkOwn(rules, packages, explained, semver) {
   }
 }
 
+// yarn writes one entry for a pattern, so cannot give it one thing where a
+// rule rewrites it to another pattern and another where none does. For what a
+// workspace's version answers it writes none, and the range is not known here:
+// two requests for a workspace may be of one pattern.
+function marking(refuse, plain, alike) {
+  const rewritten = new Map()
+  const answers = new Map()
+  return (node, kind, alias, rule) => {
+    const target = node[kind][alias]
+    if (target.startsWith('link:')) {
+      const answer = rule?.target ?? target
+      const earlier = answers.get(target) ?? answer
+      if (earlier !== answer) throw refuse(node, kind, alias, `leads to both ${quote(earlier)} and ${quote(answer)}, by where resolutions apply, and yarn gives both one of them where they are asked for by one range`)
+      answers.set(target, answer)
+      return
+    }
+    const unwritten = rule === undefined || rule.pattern === target
+    const other = unwritten ? rewritten.get(target) : plain.has(target) ? rule : undefined
+    if (other !== undefined && !alike(target)) throw refuse(node, kind, alias, `is asked for both where the resolution ${quote(other.path)} applies and where none does, and yarn writes one entry for both`)
+    if (unwritten) plain.add(target)
+    else rewritten.set(target, rule)
+  }
+}
+
 // Each request, on each path yarn may make it by, leads where the first rule
 // to match resolves it.
 function checkApplied(packages, patterns, { importers, workspaces, rules, aggregated }, explained, semver) {
@@ -62,17 +86,7 @@ function checkApplied(packages, patterns, { importers, workspaces, rules, aggreg
   const seen = new Map()
   const queue = []
   const plain = new Set()
-  const rewritten = new Map()
-  // yarn writes one entry for a pattern, so cannot give it one thing where
-  // a rule rewrites it to another pattern and another where none does.
-  const mark = (node, kind, alias, rule) => {
-    const target = node[kind][alias]
-    const unwritten = rule === undefined || rule.pattern === target
-    const other = unwritten ? rewritten.get(target) : plain.has(target) ? rule : undefined
-    if (other !== undefined && !alike(target)) throw refuse(node, kind, alias, `is asked for both where the resolution ${quote(other.path)} applies and where none does, and yarn writes one entry for both`)
-    if (unwritten) plain.add(target)
-    else rewritten.set(target, rule)
-  }
+  const mark = marking(refuse, plain, alike)
   // yarn reads a package's dependencies once, from the first request of it
   // it resolves, and none from a request a rule rewrites.
   let first = new Set()
@@ -111,12 +125,15 @@ function checkApplied(packages, patterns, { importers, workspaces, rules, aggreg
       mark(node, kind, alias, undefined)
       return enqueue(target, next)
     }
-    if (rule !== undefined && !gives(rule, entry)) throw refuse(node, kind, alias, `is not given ${quote(rule.pattern)}, which the resolution ${quote(rule.path)} resolves it to`)
+    // With no entry for it, the lockfile cannot say that a resolution gives a
+    // workspace's own dependency something else than the workspace answering it.
+    const unsaid = node.patterns === undefined && target.startsWith('link:')
+    if (rule !== undefined && !unsaid && !gives(rule, entry)) throw refuse(node, kind, alias, `is not given ${quote(rule.pattern)}, which the resolution ${quote(rule.path)} resolves it to`)
     if (mixed !== undefined && !mixed.sources.has(target) && !mixed.sources.has(rule?.target)) throw refuse(node, kind, alias, `is given what ${by}, which yarn does not apply to it here`)
     mark(node, kind, alias, rule)
     if (node === root && rule !== undefined) own.set(target, rule)
     if (rule === undefined) enqueue(target, next)
-    else if (mixed?.apart) linked.push([node[kind], alias, rule.target])
+    else if (unsaid || mixed?.apart) linked.push([node[kind], alias, rule.target])
   }
   const drain = () => {
     while (queue.length > 0) {

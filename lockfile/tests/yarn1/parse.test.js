@@ -949,6 +949,35 @@ describe('with semver, each request resolved as yarn resolves it', () => {
     assert.ok(parseYarn1Lockfile(BASE, { manifests: resolving({ w: '^2.0.0' }), checkVersions: false }).importers.w)
   })
 
+  // yarn writes no entry for a request a workspace's version answers, what a resolution gives it or not.
+  it('a workspace\'s dependency another workspace answers, given what a resolution that applies to it names', () => {
+    const resolved = (name) => `  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/${name}/-/${name}-1.0.0.tgz#${H}"\n`
+    const text = (range) => `${HEADER}\n\np@^1.0.0:\n${resolved('p')}  dependencies:\n    v "${range}"\n\n${range === '^1.0.0' ? 'v@1.0.0, v@^1.0.0' : 'v@1.0.0'}:\n${resolved('v')}`
+    const manifests = (resolutions, dependencies = {}) => ({
+      '.': { name: 'root', private: true, workspaces: ['*'], dependencies: { p: '^1.0.0', ...dependencies }, resolutions },
+      t: { name: 't', version: '1.0.0', dependencies: { v: '^2.0.0' } },
+      u: { name: 'u', version: '1.0.0', dependencies: { t: '^1.0.0', v: '>=2' } },
+      v: { name: 'v', version: '2.0.0' },
+    })
+    for (const options of [{ semver }, { checkVersions: false }]) {
+      const { packages, importers } = parseYarn1Lockfile(text('^1.0.0'), { manifests: manifests({ v: '1.0.0' }), ...options })
+      assert.deepEqual([packages['p@^1.0.0'], importers.t, importers.u].map(({ dependencies }) => dependencies.v), ['v@^1.0.0', 'v@1.0.0', 'v@1.0.0'])
+      assert.deepEqual([packages['v@1.0.0'].version, packages['v@1.0.0'].dev], ['1.0.0', false])
+    }
+    // One package for t's and u's, where they ask by one range, and for t's on every path to it.
+    const both = (one, other) => `"link:v" leads to both "${one}" and "${other}", by where resolutions apply, and yarn gives both one of them where they are asked for by one range`
+    refuses(text('^1.0.0'), both('link:v', 'v@1.0.0'), 'manifests.t.dependencies.v', manifests({ '**/t/v': '1.0.0' }))
+    refuses(text('^1.0.0'), both('v@1.0.0', 'link:v'), 'manifests.t.dependencies.v', manifests({ '**/u/t/v': '1.0.0', '**/u/v': '1.0.0' }))
+    refuses(text('^2.0.0'), '"link:v" is not given "v@1.0.0", which the resolution "v" resolves it to', '["p@^1.0.0"].dependencies.v', manifests({ v: '1.0.0' }))
+    refuses(text('^1.0.0'), '"link:v" is not given "v@1.0.0" as the resolution "v" says, which yarn ignores for the root\'s own dependencies', 'manifests["."].dependencies.v', manifests({ v: '1.0.0' }, { v: '^2.0.0' }))
+  })
+
+  it('a dependency a workspace answers, which a resolution gives the workspace too', () => {
+    const manifests = { ...resolving({ w: '^1.0.0' }), v: { name: 'v', version: '1.0.0', dependencies: { w: '^1.0.0' } } }
+    manifests['.'].workspaces = ['w', 'v']
+    assert.equal(parse(BASE, manifests).importers.v.dependencies.w, 'link:w')
+  })
+
   it('a tag aside, and an alias, beside another entry of the name and version, by semver or without it', () => {
     const f = (range) => edit(['"f@https://example.com/f.tgz":', `f@${range}:\n  version "4.0.0"\n  resolved "https://registry.yarnpkg.com/f/-/f-4.0.0.tgz#${H}"\n\n"f@https://example.com/f.tgz":`])
     for (const options of [{ semver }, { checkVersions: false }]) {
