@@ -37,7 +37,7 @@ function declare(s, where, node) {
   if (!variable) {
     variable = { name: node.name, scope: at }
     at.names.set(node.name, variable)
-    s.variables.push(variable)
+    s.variables.add(variable)
   }
   s.declarations.set(node, [variable, at])
   return variable
@@ -45,13 +45,13 @@ function declare(s, where, node) {
 
 const fnOf = (where) => (where.fn ? where : fnOf(where.parent))
 
-function join(s, kept, gone) {
-  if (kept === gone || !s.variables.includes(gone)) return
-  for (const path of gone.through ?? []) (kept.through ??= []).push(path)
-  kept.varIn ??= gone.varIn
-  for (const at of s.scopes) for (const [name, variable] of at.names) if (variable === gone) at.names.set(name, kept)
-  for (const [node, [variable, where]] of s.declarations) if (variable === gone) s.declarations.set(node, [kept, where])
-  s.variables.splice(s.variables.indexOf(gone), 1)
+// A `catch` parameter becomes the variable of a `var` in it so named, a function's or the top level's.
+function join(s, caught, variable) {
+  const gone = caught.names.get(variable.name)
+  if (gone === variable) return
+  caught.names.set(variable.name, variable)
+  s.declarations.set(caught.caught, [variable, caught])
+  s.variables.delete(gone)
 }
 
 // A `var` is its function's, passing the blocks it is in on the way (`through`);
@@ -64,8 +64,9 @@ function declareVariables(node, where, s) {
     const path = []
     for (let at = where; !at.fn; at = at.parent) path.push(at)
     if (path.length > 0) (variable.through ??= []).push(path)
+    // A pattern's name is not joined: a `var` of it does not compile.
     const caught = path.find((at) => at.caught && at.names.has(id.name))
-    if (caught) join(s, caught.names.get(id.name), variable)
+    if (caught?.simple) join(s, caught, variable)
   }
 }
 
@@ -191,7 +192,7 @@ function enter(node, where, s) {
   else if (node.type === 'ClassBody') inner = Object.assign(scope(s, where, false), { strict: true })
   else if (node.type === 'StaticBlock') inner = scope(s, where, true)
   else if (node.type === 'CatchClause') {
-    inner = Object.assign(scope(s, where, false), { caught: true, simple: node.param?.type === 'Identifier' })
+    inner = Object.assign(scope(s, where, false), { caught: node.param, simple: node.param?.type === 'Identifier' })
     for (const id of declared(node.param)) declare(s, inner, id)
   }
   // A switch's discriminant is read before its cases' scope is entered.
@@ -204,7 +205,7 @@ function enter(node, where, s) {
 
 // A work list rather than a recursion: a minified file's expressions nest deeply.
 function walk(program) {
-  const s = { declarations: new Map(), scopes: [], variables: [], keeping: new Set(), others: new Set(), naming: new Set(), writing: new Set(), reads: new Set(), references: [], work: [] }
+  const s = { declarations: new Map(), scopes: [], variables: new Set(), keeping: new Set(), others: new Set(), naming: new Set(), writing: new Set(), reads: new Set(), references: [], work: [] }
   s.root = Object.assign(scope(s, null, true), { strict: program.sourceType === 'module' || saysStrict(program.body) })
   s.work.push([program, s.root])
   while (s.work.length > 0) {
@@ -264,8 +265,9 @@ function resolved(program, s) {
     holds(node.start !== previous.start || variable === other, `${node.name} at ${node.start} two variables'`)
   }
   const deduplicated = occurrences.filter((entry, i) => i === 0 || entry[0].start !== occurrences[i - 1][0].start)
-  const names = new Set([...s.variables.map(({ name }) => name), ...globals.map(([node]) => node.name)])
-  return { scopes: s.scopes, variables: s.variables, occurrences: deduplicated, declaring: s.declarations, globals, names, reads: s.reads, module: program.sourceType === 'module', commonjs: program.sourceType === 'commonjs', own }
+  const variables = [...s.variables]
+  const names = new Set([...variables.map(({ name }) => name), ...globals.map(([node]) => node.name)])
+  return { scopes: s.scopes, variables, occurrences: deduplicated, declaring: s.declarations, globals, names, reads: s.reads, module: program.sourceType === 'module', commonjs: program.sourceType === 'commonjs', own }
 }
 
 const minified = (name) => name.length <= RENAMED_MAX_LENGTH && MINIFIED.test(name)

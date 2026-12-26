@@ -3,8 +3,10 @@
 // minifier renamed a variable alike throughout, and no other, so that the two
 // then diff as they are, a change never hidden for a name renamed.
 import assert from 'node:assert/strict'
+import { cpuUsage } from 'node:process'
 import { test } from 'node:test'
 import { changeSet } from '@preventive/diff'
+import { analyze } from '../src/names/analyze.js'
 import { renameMap } from '../src/names/rename.js'
 
 const text = (list) => list.map((line) => `${line}\n`).join('')
@@ -406,6 +408,20 @@ test('a switch\'s discriminant reads the scope around its cases', () => {
 test('a var joins the nearest catch parameter of its name alone, nested catches of that name left whole', () => {
   const nested = asModule(text(['function f() {', '  try {', '    g();', '  } catch (a) {', '    try {', '      h();', '    } catch (a) {', '      var a;', '      out({ a });', '    }', '  }', '}', 'f();']))
   assert.equal(renameMap(nested, nested).text, nested, 'the same file reads as it is')
+})
+
+test('a script\'s top-level var named as the catch parameter it is in is the top level\'s, and keeps its name with it', () => {
+  const script = (name, inner) => `try {\n  f();\n} catch (${name}) {\n  var ${name} = 1;\n}\nuse(${name});\n(function (${inner}) {\n  k(${inner});\n  m(${inner});\n})();\n`
+  assert.equal(renameMap(script('a', 'x'), script('b', 'y')).text, script('a', 'y'), 'a global\'s name, any other renamed')
+  const { text: given, assumed } = renameMap(script('a', 'x'), `${script('b', 'y')}export {};\n`)
+  assert.deepEqual([given, assumed], [script('b', 'y'), ['module']], 'renamed as a module\'s, it says so')
+})
+
+test('vars named as the catch parameters they are in are read in time linear in their number', () => {
+  const catches = 'function f() { try { g() } catch (a) { var a = 1; h(a) } }\n', start = cpuUsage()
+  assert.equal(analyze(catches.repeat(8000), 'cjs').variables.length, 8001, 'one a function, and `f`')
+  const { user, system } = cpuUsage(start)
+  assert.ok(user + system < 3_000_000)
 })
 
 test('outside strict code a function declared in a block gives no names, as it sets its function\'s variable too', () => {
