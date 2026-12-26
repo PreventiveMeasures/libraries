@@ -79,25 +79,26 @@ function disagreement(text, code, { comments, program }, erased, runtime) {
   return -1
 }
 
+// `spans` are in order, none within another.
 function blankedOutside(code, spans) {
-  let out = code
-  for (const { start, end } of spans) out = out.slice(0, start) + out.slice(start, end).replace(NOT_LINE_BREAK, ' ') + out.slice(end)
-  return out
+  let from = 0, out = ''
+  for (const { start, end } of spans) {
+    out += code.slice(from, start) + code.slice(start, end).replace(NOT_LINE_BREAK, ' ')
+    from = end
+  }
+  return out + code.slice(from)
 }
 
-// What stripping erased, an inline `type A`, is where `body` and `code` differ.
-function runtimeText(body, code, comments, { start, end }) {
-  const commented = new Uint8Array(end - start)
-  for (const comment of comments) {
-    if (comment.start >= start && comment.end <= end) commented.fill(1, comment.start - start, comment.end - start)
-  }
-  const reducible = (at) => BLANK.test(code[at]) || commented[at - start] === 1
+// What stripping erased, an inline `type A`, is where `body` and `code` differ; `commented` marks each unit of the
+// text that lies in a comment.
+function runtimeText(body, code, commented, { start, end }) {
+  const reducible = (at) => BLANK.test(code[at]) || commented[at] === 1
   let at = start, out = ''
   while (at < end) {
     if (reducible(at)) {
       let drop = false, to = at
       while (to < end && reducible(to)) {
-        if (body[to] !== code[to] || commented[to - start] === 1) drop = true
+        if (body[to] !== code[to] || commented[to] === 1) drop = true
         to++
       }
       out += drop ? ' ' : code.slice(at, to)
@@ -160,12 +161,14 @@ export function proveWith(text, stripTypeScriptTypes) {
   const prologue = tree.program.body[0]?.start ?? stripped.code.length
   const hashbang = tree.program.hashbang ? [tree.program.hashbang] : []
   const steering = tree.comments.filter(({ start, end }) => steers(stripped.code.slice(start, end), start < prologue))
+  const commented = new Uint8Array(body.length)
+  for (const { start, end } of tree.comments) commented.fill(1, start, end)
   const verbatim = ({ start, end }) => ({ start, text: stripped.code.slice(start, end) })
   const parts = [
     ...hashbang.map(verbatim),
-    ...runtime.map((node) => ({ start: node.start, text: runtimeText(body, stripped.code, tree.comments, node) })),
+    ...runtime.map((node) => ({ start: node.start, text: runtimeText(body, stripped.code, commented, node) })),
     ...steering.map(verbatim),
-    ...enumsOf(tree.program).map((node) => ({ start: node.start, text: runtimeText(body, body, tree.comments, node) })),
+    ...enumsOf(tree.program).map((node) => ({ start: node.start, text: runtimeText(body, body, commented, node) })),
   ]
   const signature = parts.sort((a, b) => a.start - b.start).map((part) => part.text).join('\n')
   return { proven: true, runtime: signature, loads: runtime.length > 0 }

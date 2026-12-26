@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { cpuUsage } from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { describe, it } from 'node:test'
 import { compareTrees, proveTypeOnly } from '../compare.js'
@@ -143,6 +144,14 @@ describe('proveTypeOnly', () => {
     // different runtime, so such a change is not types only -- the normalization adds no false stamp.
     assert.notEqual(rt('import { B } from "./a b.js"\n'), rt('import { B } from "./a  b.js"\n'), 'specifier blanks are kept')
     assert.notEqual(rt("import { B } from 'm'\n"), rt("import { C } from 'm'\n"), 'a value binding is kept')
+  })
+
+  it('proves a file in time linear in its statements', { timeout: 20_000 }, () => {
+    const start = cpuUsage()
+    const icons = Array.from({ length: 20_000 }, (_, i) => `export * from './icons/Icon${i}';`)
+    assert.deepEqual(proveTypeOnly(icons.join('\n')), { proven: true, runtime: icons.join('\n'), loads: true })
+    const { user, system } = cpuUsage(start)
+    assert.ok(user + system < 2_000_000)
   })
 
   // `export { type A }` is `export {}` only after stripping removes its specifiers; the source is a value
