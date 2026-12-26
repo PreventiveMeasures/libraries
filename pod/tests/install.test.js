@@ -248,4 +248,11 @@ end
     const failing = await project((spec) => ({ ...spec, prepare_command: 'echo before >&2; false; echo after >&2' }), { prepareCommands: ['Gamma'] })
     await assert.rejects(install(failing.dir, GITHUB), /pods\["Gamma"\]: its prepare_command failed, with status 1:\nbefore$/u)
   })
+
+  it('runs a prepare_command to its end however much it prints', async () => {
+    const printing = 'for to in 1 2; do head -c 1200000 /dev/zero >&$to; done\necho "int prepared(void);" > Gamma/Core/Prepared.h'
+    const { dir } = await project((spec) => ({ ...spec, prepare_command: printing }), { prepareCommands: ['Gamma'] })
+    await install(dir, GITHUB)
+    assert.equal(readFileSync(join(dir, 'Pods/Gamma/Gamma/Core/Prepared.h'), 'utf8'), 'int prepared(void);\n')
+  })
 })

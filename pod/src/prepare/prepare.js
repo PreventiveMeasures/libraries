@@ -25,7 +25,8 @@ function runPrepare(name, command, dir, allowed, version) {
   const where = `pods[${quote(name)}]`
   if (!allowed.includes(name)) throw new PodError('its podspec has a prepare_command, a script CocoaPods runs in the pod: to run it, name the pod in `prepareCommands` of pod.config.json', where)
   const { CDPATH: _unset, ...env } = process.env
-  const result = spawnSync('bash', ['-c', scriptOf(command)], { cwd: dir, env: { ...env, COCOAPODS_VERSION: version }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  // Without a limit on what it prints: Node ends a script that goes past one.
+  const result = spawnSync('bash', ['-c', scriptOf(command)], { cwd: dir, env: { ...env, COCOAPODS_VERSION: version }, encoding: 'utf8', stdio: ['ignore', 'ignore', 'pipe'], maxBuffer: Infinity })
   if (result.error) throw new PodError('bash cannot be run for its prepare_command', where, { cause: result.error })
   if (result.status !== 0) throw new PodError(`its prepare_command failed, with status ${result.status ?? result.signal}:\n${result.stderr.trim()}`, where)
 }
