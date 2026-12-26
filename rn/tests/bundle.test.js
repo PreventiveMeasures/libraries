@@ -86,6 +86,31 @@ describe('bundle', () => {
     }
   })
 })
+describe('bundle, of an import Metro resolves nothing for', () => {
+  const { root, cleanup } = writeTree({
+    'package.json': { name: 'app' },
+    // Which esbuild takes for './x.js'.
+    'x.ts': "globalThis.result = ['x']\n",
+    'right.js': "import './x'\n",
+    'wrong.js': "import './x.js'\n",
+    'right-first.js': "import './right'\nimport './wrong'\n",
+    'wrong-first.js': "import './wrong'\nimport './right'\n",
+    'others.js': "import './x'\ntry {\n  require('./none.js')\n} catch {\n  result.push('none')\n}\nif (globalThis.never) result.push(require.resolve('./x.js'), require('https://example.com/x.js'))\n",
+  })
+  after(cleanup)
+  const build = (entry) => bundle({ entry, platform: 'ios', outfile: 'out.js', esbuild, projectRoot: root })
+
+  it('refuses the file esbuild finds for it, at the import, whatever else imports that file', async () => {
+    for (const entry of ['wrong.js', 'right-first.js', 'wrong-first.js']) {
+      const failure = await build(entry).then(() => null, (error) => error)
+      assert.deepEqual(failure?.errors.map(({ text, location }) => [text, location.file, location.line]), [['esbuild resolved x.ts where Metro resolves nothing', 'wrong.js', 1]], entry)
+    }
+  })
+
+  it('leaves the rest to esbuild: an optional dependency, a URL, and require.resolve(), which loads nothing', async () => {
+    assert.deepEqual(run(js(await build('others.js'))), ['x', 'none'])
+  })
+})
 describe("buildHost, a build's host", () => {
   it('asks the host of each path once: a file, a directory, a real path; and notes each file it looks for or reads', () => {
     const asked = []

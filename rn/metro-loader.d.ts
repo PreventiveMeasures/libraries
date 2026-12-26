@@ -102,7 +102,7 @@ export interface MetroLoader {
    *
    * An import from another namespace's file (stdin) resolves from `resolveDir`. Undefined where Metro
    * resolves nothing, which leaves it to esbuild; a file esbuild finds then, `load()` refuses, as rn-bundle
-   * does.
+   * does, but where another import resolved to it: esbuild loads a file once.
    */
   resolve(args: ResolveArgs): ResolveResult | undefined;
   /**

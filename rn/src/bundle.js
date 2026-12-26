@@ -234,7 +234,8 @@ export function metroGraph(run, first = null) {
       state = next ?? newState(run, read, (made) => (state = made))
       next = null
     })
-    build.onResolve({ filter: ANY }, ({ path: specifier, importer: from, kind, namespace, pluginData }) => {
+    build.onResolve({ filter: ANY }, ({ path: specifier, importer: from, resolveDir, kind, namespace, pluginData }) => {
+      if (pluginData === ESBUILD_OWN) return undefined
       if (kind === 'entry-point') {
         // Noted before the lookup, so a watcher sees a deleted entry made again.
         const path = resolve(projectRoot, entry)
@@ -249,7 +250,7 @@ export function metroGraph(run, first = null) {
       }
       if (namespace === MAIN && specifier === ENTRY) return file(importer)
       const found = namespace === MAIN ? state.resolveBefore(importer, specifier) : state.resolveImport(importer, specifier, kind, pluginData)
-      return taken(state, found, () => resolvedAs(projectRoot, found, file))
+      return found === null ? unresolved(build, projectRoot, specifier, { importer: from, namespace, resolveDir, kind }) : taken(state, found, () => resolvedAs(projectRoot, found, file))
     })
     build.onLoad({ filter: ANY, namespace: 'file' }, async ({ path: esbuilt }) => {
       const path = realPath(esbuilt)
@@ -315,6 +316,15 @@ export function resolvedAs(projectRoot, found, file) {
 function taken(state, found, as) {
   const errors = state.forbidden(found)
   return errors.length === 0 ? as() : { errors: errors.map((text) => ({ text })) }
+}
+
+// Whether esbuild fails too: it may find a file by its own rules (x.ts of './x.js', tsconfig's paths). Asked at each
+// import, as it loads a file once, for whichever import it came to first. It loads none of require.resolve()'s.
+const ESBUILD_OWN = Symbol('esbuild-own')
+async function unresolved(build, projectRoot, specifier, from) {
+  if (from.kind === 'require-resolve') return undefined
+  const found = await build.resolve(specifier, { ...from, pluginData: ESBUILD_OWN })
+  return found.errors.length === 0 && !found.external && found.namespace === 'file' ? notResolved(projectRoot, found.path) : undefined
 }
 
 export const notResolved = (projectRoot, path) => ({ errors: [{ text: `esbuild resolved ${relative(projectRoot, path)} where Metro resolves nothing` }] })
