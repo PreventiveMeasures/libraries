@@ -309,9 +309,11 @@ describe('source map lookups', () => {
 describe('symbolication', () => {
   it('draws a code frame as @babel/code-frame does, uncolored', () => {
     const source = ['one', 'two', 'three', '\tfour()', 'five', 'six', 'seven', 'eight', 'nine', 'ten'].join('\n')
-    assert.equal(drawCodeFrame(source, 4, 2), [' 2 | two', ' 3 | three', '>4 | \tfour()', '   | \t ^', ' 5 | five', ' 6 | six', ' 7 | seven'].join('\n'))
-    assert.equal(drawCodeFrame(source, 9, null).split('\n').at(2), '> 9 | nine')
-    assert.equal(drawCodeFrame(source, 9, null).split('\n').at(-1), ' 10 | ten')
+    assert.equal(drawCodeFrame(source, 4, 2), ['  2 | two', '  3 | three', '> 4 | \tfour()', '    | \t ^', '  5 | five', '  6 | six', '  7 | seven'].join('\n'))
+    const { codeFrameColumns } = createRequire(createRequire(import.meta.url).resolve('@babel/core'))('@babel/code-frame')
+    for (const [line, column] of [[1, 0], [4, 2], [9, 3], [10, 1]]) assert.equal(drawCodeFrame(source, line, column), codeFrameColumns(source, { start: { line, column: column + 1 } }))
+    assert.equal(drawCodeFrame(source, 9, null).split('\n').at(2), '>  9 | nine')
+    assert.equal(drawCodeFrame(source, 9, null).split('\n').at(-1), '  10 | ten')
   })
 
   it('takes a stack as Metro does, and refuses what it does not', () => {
