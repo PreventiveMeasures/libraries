@@ -1,4 +1,4 @@
-import { correctedVariants, descriptionSections, displayedSeverity, effectiveSeverity, evidenceNote, findingDisplayName, findingTitle, firstLine, hasSeverityCorrection, labelledParagraph, locationLabel, revalidateKindOf, runMetaLine, splitDescription, stripExportMarker } from './finding.js'
+import { correctedVariants, descriptionSections, displayedSeverity, effectiveSeverity, evidenceNote, findingDisplayName, findingTitle, firstLine, hasSeverityCorrection, locationLabel, revalidateKindOf, runMetaLine, splitDescription, stripExportMarker } from './finding.js'
 import { COLOR_LABELS, SOURCE_LABELS, TRIAGE_LABELS, severityLabel } from './labels.js'
 import { autolink, code, heading, indentUnder, isHttpUrl, joinBlocks, link, oneLine, plural, prose } from './md-text.js'
 import { isRepoSlug } from './meta.js'
@@ -155,22 +155,12 @@ function evidenceList(f, ctx) {
   }).join('\n\n')
 }
 
-// Sections parse-deepview-md.js reads as something else than the description's.
+// Sections parse-deepview-md.js reads as something else than the description's, so a paragraph of the description under
+// one of their labels stays in its prose.
 export const OWN_SECTIONS = new Set(['evidence', 'severity correction', 'comment'])
 export const CASE_RE = /^Case \d+ of \d+(?:\s|$)/u
 
-// The description's sections, with a paragraph under one of those labels left in its prose.
-function writtenSections(body) {
-  const sections = []
-  for (const { label, body: text } of descriptionSections(body)) {
-    const own = label !== null && (OWN_SECTIONS.has(label.toLowerCase()) || CASE_RE.test(label))
-    const s = own ? { label: null, body: labelledParagraph(label, text) } : { label, body: text }
-    const last = sections.at(-1)
-    if (s.label === null && last?.label === null) last.body += `\n\n${s.body}`
-    else sections.push(s)
-  }
-  return sections
-}
+const isOwnLabel = (label) => OWN_SECTIONS.has(label.toLowerCase()) || CASE_RE.test(label)
 
 // Each `**Label:**` paragraph gets a section, as a field does, so a report that wrote them into its prose reads
 // like one that wrote fields.
@@ -184,7 +174,7 @@ function descriptionBlocks(f, ctx, depth) {
   const cut = title.length > HEADING_MAX
   const stutter = !cut && !split.title && oneLine(body) === title
   const carried = cut && firstLine(body) !== title ? `${title}\n\n${body}` : body
-  const sections = writtenSections(stutter ? '' : carried)
+  const sections = descriptionSections(stutter ? '' : carried, isOwnLabel)
   const firstLabel = sections.findIndex((s) => s.label !== null)
   const blocks = sections.map((s) => (s.label === null ? prose(s.body) : section(depth, s.label, s.body)))
   const evidence = evidenceList(f, ctx)

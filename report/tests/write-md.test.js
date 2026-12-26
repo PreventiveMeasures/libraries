@@ -253,6 +253,9 @@ describe('writeMarkdown — summary and index', () => {
   it('escapes a title\'s brackets where they aren\'t code', () => {
     const md = writeMarkdown(doc([[finding({ title: 'Read past `buf[i]` in [C1] ``a[`]``' })]]))
     assert.ok(md.includes('| [Read past `buf[i]` in \\[C1\\] ``a[`]``](#'), md)
+    // A backtick behind a backslash opens no code.
+    const slash = writeMarkdown(doc([[finding({ title: 'A \\`b](https://evil.example)`' })]]))
+    assert.ok(slash.includes('| [A \\`b\\](https://evil.example)`](#'), slash)
   })
 
   it('shows the confidence column only when something has a confidence', () => {
@@ -685,6 +688,8 @@ describe('md-text helpers', () => {
     assert.equal(anchorSlug('Pollution via __proto__ in merge()', taken), 'pollution-via-proto-in-merge')
     assert.equal(anchorSlug('Pollution via `__proto__`, not foo__bar__', taken), 'pollution-via-__proto__-not-foo__bar__')
     assert.equal(anchorSlug('Unchecked Array<string> or `Array<string>` or Map<K, V>', taken), 'unchecked-array-or-arraystring-or-mapk-v')
+    // GFM's tagfilter shows these as text, and a backslash any.
+    assert.equal(anchorSlug('XSS via <script> or <iframe src=x> or \\<b> or <img alt="a b">', taken), 'xss-via-script-or-iframe-srcx-or-b-or-')
   })
 
   it('closes a dangling fence with its own marker, and leaves closed ones alone', () => {

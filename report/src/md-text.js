@@ -33,8 +33,10 @@ function outsideCode(text, fn) {
   let out = ''
   let from = 0
   for (const [start, end] of [...spans].toReversed()) {
-    // A run in a span already passed is that span's code.
-    if (start < from) continue
+    // A run in a span already passed is that span's code, and one behind a backslash opens none.
+    let slashes = start
+    while (slashes > from && text[slashes - 1] === '\\') slashes--
+    if (start < from || (start - slashes) % 2 === 1) continue
     out += fn(text.slice(from, start)) + text.slice(start, end + 1)
     from = end + 1
   }
@@ -57,7 +59,8 @@ export function autolink(s) {
   return isHttpUrl(s) ? `<${s}>` : String(s ?? '')
 }
 
-const TAG_RE = /<\/?[A-Za-z][\dA-Za-z-]*(?:\s+[\w:.-]+(?:=[^\s<>]*)?)*\s*\/?>/gu
+// Not the tags GFM shows as text (`<script>`), nor one behind a backslash.
+const TAG_RE = /(?<!\\)<(?!\/?(?:title|textarea|style|xmp|iframe|noembed|noframes|script|plaintext)[\s/>])\/?[a-z][\da-z-]*(?:\s+[\w:.-]+(?:=(?:"[^"]*"|'[^']*'|[^\s<>"']*))?)*\s*\/?>/giu
 // `_` in a word is a character, not emphasis.
 const UNDERSCORED_RE = /(?<![\p{L}\p{N}_\\])(__?)(?=[^\s_])(.*?[^\s_\\])\1(?![\p{L}\p{N}_])/gu
 

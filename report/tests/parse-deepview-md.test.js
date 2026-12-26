@@ -398,6 +398,11 @@ describe('parseDeepviewMarkdown — the narrative', () => {
       assert.equal(f.correctedSeverityReason, undefined)
       assert.equal(exportOf({ findings: [f] }), md, label)
     }
+    // As it is written, or a list's first item would follow the label.
+    for (const list of ['**Evidence:**\n- a\n- b', '**Comment:**\n\n> a']) {
+      assert.ok(exportOf({ findings: [finding({ description: `T\n\n${list}` })] }).includes(`\n\n${list}\n`), list)
+      assert.equal(description(`T\n\n${list}`), `T\n\n${list}`)
+    }
   })
 
   it('reads the evidence rows, notes and all', () => {

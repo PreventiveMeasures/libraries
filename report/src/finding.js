@@ -158,14 +158,15 @@ export function labelledParagraph(label, body) {
   return `**${label}:**${fenceRanges(first).length > 0 ? '\n' : ' '}${body}`
 }
 
-export function descriptionSections(body) {
+// A paragraph under a label `isProse` takes stays in the prose, as it is written.
+export function descriptionSections(body, isProse = () => false) {
   const sections = []
   // Blank lines outside a fence only: a snippet's own blank line would tear it in two, leaving each half a bare
   // fence marker.
   for (const para of splitUnfenced(body || '', /\n{2,}/gu)) {
     if (!para.trim()) continue
     const m = SECTION_LABEL_RE.exec(para)
-    if (m) {
+    if (m && !isProse(m[1].trim())) {
       sections.push({ label: m[1].trim(), body: para.slice(m[0].length).trim() })
       continue
     }
