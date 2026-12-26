@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { constants } from 'node:fs'
 import { mkdir, open, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -47,7 +48,6 @@ export function cacheDirFor(name) {
 export const defaultCacheDir = cacheDirFor('PreventiveMeasures')
 
 let root
-let tmpSeq = 0
 
 export function setCacheDir(dir = defaultCacheDir) {
   if (dir === false) {
@@ -114,7 +114,8 @@ export async function readCacheJSON(dir, key, { compressed = false } = {}) {
 export async function writeCache(dir, key, data) {
   const path = cachePath(dir, key)
   if (path === null) return false
-  const tmp = `${path}.${process.pid}.${++tmpSeq}.tmp`
+  // Random, as worker threads share a pid, and containers sharing the directory can.
+  const tmp = `${path}.${randomBytes(8).toString('hex')}.tmp`
   try {
     await mkdir(dirname(path), { recursive: true })
     await writeFile(tmp, data)
