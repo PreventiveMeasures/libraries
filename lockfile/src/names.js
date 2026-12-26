@@ -171,12 +171,20 @@ export const isHttpUrlAnyCase = (value) => isHttpUrl(value.replace(/^https?:/iu,
 // named after its version.
 const REGISTRIES = new Set(['registry.npmjs.org', 'registry.npmjs.com', 'registry.yarnpkg.com'])
 
+// An old version's tarball is named after it as published, before the registry read it as semver does: with zeros
+// leading a number, or no `-` ahead of a prerelease (esprima-fb-3001.0001.0000-dev-harmony-fb, express-3.0.0rc5).
+const asSemver = (file) => file.replace(/^(\d+)\.(\d+)\.(\d+)([A-Za-z]?)/u, (_, major, minor, patch, letter) => (
+  `${[major, minor, patch].map((number) => number.replace(/^0+(?=\d)/u, '')).join('.')}${letter === '' ? '' : `-${letter}`}`
+))
+
 export function checkRegistryTarball(tarball, name, version, where) {
   const url = new URL(tarball)
   // A host a dot ends is the same host to DNS and to TLS. A run of dots is
   // tried from its start alone, as otherwise in quadratic time.
   const host = url.hostname.replace(/(?<!\.)\.+$/u, '')
-  if (REGISTRIES.has(host) && url.pathname.replace(/^(\/@[^/]+)%2f/iu, '$1/') !== `/${name}/-/${name.slice(name.indexOf('/') + 1)}-${version}.tgz`) {
+  const path = url.pathname.replace(/^(\/@[^/]+)%2f/iu, '$1/')
+  const base = `/${name}/-/${name.slice(name.indexOf('/') + 1)}-`
+  if (REGISTRIES.has(host) && !(path.startsWith(base) && asSemver(path.slice(base.length)) === `${version}.tgz`)) {
     throw new LockfileError(`${quote(tarball)} is not the registry's tarball of ${name}@${version}`, where)
   }
 }

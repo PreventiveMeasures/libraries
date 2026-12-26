@@ -417,6 +417,20 @@ describe('where a package comes from', () => {
     assert.equal(scoped.packages['node_modules/@s/o'].resolution.tarball, 'https://registry.npmjs.org/@s%2fo/-/o-1.0.0.tgz')
   })
 
+  it('the registry\'s, named after the version as it was published', () => {
+    const named = (name, version, file) => edit((l) => {
+      l.packages[''].dependencies[name] = version
+      l.packages[`node_modules/${name}`] = { version, resolved: `https://registry.npmjs.org/${name}/-/${file}`, integrity: I }
+    })
+    for (const [name, version, file] of [
+      ['esprima-fb', '3001.1.0-dev-harmony-fb', 'esprima-fb-3001.0001.0000-dev-harmony-fb.tgz'],
+      ['express', '3.0.0-rc5', 'express-3.0.0rc5.tgz'],
+    ]) assert.equal(parse(named(name, version, file)).packages[`node_modules/${name}`].version, version)
+    for (const [version, file] of [['1.0.0-1', 'z-1.0.01.tgz'], ['1.0.1', 'z-1.0.10.tgz'], ['1.0.0-rc.1', 'z-1.0.0-rc.01.tgz'], ['1.0.0', 'z-1.0.0'], ['1.0.0', 'zz-1.0.0.tgz']]) {
+      refuses(named('z', version, file), `"https://registry.npmjs.org/z/-/${file}" is not the registry's tarball of z@${version}`, `${P('node_modules/z')}.resolved`)
+    }
+  })
+
   it('the registry\'s by its other name, or by a name a dot ends, which DNS and TLS take for the same host', () => {
     for (const host of ['registry.npmjs.com', 'registry.npmjs.org.', 'REGISTRY.NPMJS.ORG.', 'registry.yarnpkg.com..']) {
       const url = `https://${host}/c/-/c-1.0.0.tgz`
