@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { loadCached, loweredOf } from '@preventive/rn/src/bundle.js'
 import { peers, projectBabel } from '@preventive/rn/src/cli.js'
 import { configKeyOf, fingerprintOf, withDependencies } from '../src/fingerprint.js'
+import { createDevBundler } from '../src/dev-bundler.js'
 import { createLoadCache, ownModules } from '../src/load-cache.js'
 import { packedRecords, writeTree } from './fixtures.js'
 
@@ -203,6 +204,38 @@ describe('loadCached, with a store of load-cache.js', () => {
     assert.deepEqual([first.contents, stripped], ['// @flow\nconst n = 1\n', 1])
     assert.deepEqual(await run({ babel: false }).load('flow.js', flow, { stripFlow }), first)
     assert.equal(stripped, 1)
+  })
+})
+
+describe('a dev bundler, with a store', () => {
+  const app = "import './a'\nimport './b'\n"
+  const { root, cleanup } = writeTree({ 'index.js': "import './app'\n", 'app.js': app, 'a.js': 'a()\n', 'b.js': 'b()\n', 'other.js': "import './c'\n", 'c.js': 'c()\n' })
+  after(cleanup)
+  // A run of rn-serve: [hits, misses] of each build, `steps` each an entry or an edit of app.js.
+  const run = async (steps) => {
+    const loadCache = createLoadCache(join(root, 'cache'), { esbuild })
+    const counts = []
+    const bundler = createDevBundler({ projectRoot: root, esbuild, targetOptions: () => ({ define: {}, store: loadCache(null) }), onBuild: ({ cached: { hits, misses } }) => counts.push([hits, misses]) })
+    try {
+      for (const { entryFile = './index', edited = null } of steps) {
+        if (edited !== null) {
+          writeFileSync(join(root, 'app.js'), edited)
+          bundler.changed(join(root, 'app.js'), 'change')
+        }
+        await bundler.get({ entryFile, platform: 'ios', dev: true, minify: false })
+        await loadCache.settled()
+      }
+    } finally {
+      await bundler.dispose()
+    }
+    return counts
+  }
+
+  it('loads each file from it of a second bundle, and where the first build failed', async () => {
+    const both = [{ entryFile: './index' }, { entryFile: './other' }]
+    assert.deepEqual(await run(both), [[0, 4], [0, 2]])
+    assert.deepEqual(await run(both), [[4, 0], [2, 0]])
+    assert.deepEqual(await run([{ edited: 'const = 1\n' }, { edited: app }]), [[1, 1], [3, 0]])
   })
 })
 

@@ -217,7 +217,7 @@ function open({ projectRoot, esbuild, targetOptions, host, metro, runtime, injec
 async function run({ projectRoot, onBuild }, build, at) {
   const bundler = await build.bundler
   const start = performance.now()
-  build.store?.start()
+  build.store?.start(build.changes === null)
   // Those seen since: a change seen as it builds is the next build's.
   const { changes } = build
   build.changes = []
@@ -242,7 +242,7 @@ async function run({ projectRoot, onBuild }, build, at) {
   }
   // Not of a rebuild `b` asks for, whose apps are reloaded.
   if (was.last !== null && changes !== null) build.told ??= was
-  onBuild({ request: build.request, outcome: build.last, ms: Math.round(performance.now() - start), cached: build.store?.finish().tally ?? null, behind: build.changes?.length !== 0 })
+  onBuild({ request: build.request, outcome: build.last, ms: Math.round(performance.now() - start), cached: build.store?.finish(build.last.ok).tally ?? null, behind: build.changes?.length !== 0 })
   return build.last
 }
 

@@ -132,15 +132,17 @@ function storeOf(babel, target, { salt, entries, track }) {
       if (what === 'unkept') tally.unkept[why] = (tally.unkept[why] ?? 0) + 1
       else tally[what]++
     },
-    start: () => {
+    // As createPack()'s start() and finish().
+    start: (full) => {
       tally = newTally()
+      if (full) reading = null
       if (babel !== null) CONFIG_KEYS.get(babel)?.start()
-      void target().pack.then((made) => made.start())
+      void target().pack.then((made) => made.start(full))
     },
-    finish: () => {
+    finish: (ok) => {
       const was = tally
       tally = newTally()
-      return { tally: was, written: track(target().pack.then((made) => made.finish())) }
+      return { tally: was, written: track(target().pack.then((made) => made.finish(ok))) }
     },
   }
 }

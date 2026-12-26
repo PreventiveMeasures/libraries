@@ -48,6 +48,42 @@ describe('createPack', () => {
     await pack.finish()
   })
 
+  it('keeps what it read after a build that failed, and its segments, as that came to none of the files after it', async () => {
+    const dir = join(root, 'f')
+    for (let n = 0; n < 8; n++) await build(dir, { set: [[n, n]] })
+    const pack = createPack(dir)
+    pack.start(true)
+    await pack.load()
+    assert.equal(pack.get(key(0)), 0)
+    await pack.finish(false)
+    assert.equal(segments(dir).length, 8)
+    pack.start()
+    await pack.load()
+    assert.deepEqual([0, 1, 2, 3].map((n) => pack.get(key(n))), [0, 1, 2, 3])
+    await pack.finish()
+    assert.equal(segments(dir).length, 1)
+  })
+
+  it("reads it again for another bundle's first build, and writes as one what the builds of both had", async () => {
+    const dir = join(root, 'g')
+    for (let n = 0; n < 7; n++) await build(dir, { set: [[n, n]] })
+    const pack = createPack(dir)
+    const ask = async (full, asked, set = []) => {
+      pack.start(full)
+      await pack.load()
+      const got = asked.map((n) => pack.get(key(n)))
+      for (const n of set) pack.set(key(n), n)
+      await pack.finish()
+      return got
+    }
+    assert.deepEqual(await ask(true, [0, 1], [8]), [0, 1])
+    // An edit's build, of a file or two, reads nothing again.
+    assert.deepEqual(await ask(false, [2]), [null])
+    assert.deepEqual(await ask(true, [1, 2, 8]), [1, 2, 8])
+    assert.equal(segments(dir).length, 1)
+    assert.deepEqual(await build(dir, { ask: [0, 1, 2, 3, 8] }), [0, 1, 2, null, 8])
+  })
+
   it('writes the segments as one, of as many as it has, of those the build asked for', async () => {
     const dir = join(root, 'c')
     for (let n = 0; n < 8; n++) await build(dir, { set: [[n, n]] })

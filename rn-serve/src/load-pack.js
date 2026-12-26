@@ -16,7 +16,7 @@ import { attempt } from './fingerprint.js'
 const KEY = 64
 const RECORD_HEAD = KEY + 4
 const SEGMENT = '.pack'
-// Once a run has read this many segments, its last build rewrites them as one.
+// Once a run has read this many segments, its last build rewrites them as one, unless it failed.
 const SEGMENTS = 8
 // About this many bytes of records per frame; frames unpack in parallel, off the main thread. Each is
 // headed by its packed and unpacked u32 LE lengths.
@@ -113,28 +113,31 @@ async function writeSegment(dir, records, gone) {
   await Promise.all(gone.map((name) => rm(join(dir, name), { force: true })))
 }
 
-// The last build's finish() lets go of what load() read, since each file is in memory by then. A failed write
-// only costs hits.
+// The last build's finish() lets go of what load() read, since each file is in memory by then: not where it failed,
+// as it may not have come to each file. A failed write only costs hits.
 export function createPack(dir) {
   let index = new Map()
   let read = []
   let loading = null
+  let writing = Promise.resolve()
   let done = false
   let building = 0
+  // The keys of all the run's builds.
   const asked = new Set()
   const fresh = []
   const load = async () => {
     touch(dir)
+    await writing.catch(() => {})
     const found = await readSegments(dir)
     // None if its builds finished meanwhile.
     if (!done) ({ index, read } = found)
   }
   return {
-    load: () => (loading ??= load()),
+    load: () => (done ? null : (loading ??= load())),
     get: (key) => {
       const record = index.get(key)
       if (record === undefined) return null
-      asked.add(record)
+      asked.add(key)
       return JSON.parse(record.toString('utf8', RECORD_HEAD))
     },
     set: (key, value) => {
@@ -142,22 +145,27 @@ export function createPack(dir) {
       const head = Buffer.alloc(RECORD_HEAD)
       head.write(key, 'latin1')
       head.writeUInt32LE(json.length, KEY)
+      asked.add(key)
       fresh.push(Buffer.concat([head, json]))
     },
-    start: () => {
+    // `full`: a bundle's first build, or one of all its files anew, which may have none in memory: load() reads again
+    // what a build of another bundle let go of.
+    start: (full = false) => {
       building++
+      if (full && done) [loading, done] = [null, false]
     },
-    finish: async () => {
+    finish: async (ok = true) => {
       if (--building > 0) return
       touch(dir)
-      const compacting = read.length >= SEGMENTS
-      const records = [...(compacting ? asked : []), ...fresh.splice(0)]
+      const compacting = ok && read.length >= SEGMENTS
+      const records = [...(compacting ? [...index].filter(([key]) => asked.has(key)).map(([, record]) => record) : []), ...fresh.splice(0)]
       const gone = compacting ? read : []
-      index = new Map()
-      read = []
-      done = true
-      asked.clear()
-      if (records.length > 0 || gone.length > 0) await writeSegment(dir, records, gone)
+      if (ok) {
+        index = new Map()
+        read = []
+        done = true
+      }
+      if (records.length > 0 || gone.length > 0) await (writing = writeSegment(dir, records, gone))
     },
   }
 }
