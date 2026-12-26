@@ -1632,13 +1632,13 @@ describe('buildPnpmTree into a given Vfs', () => {
     })
 
     // As real installs have it: pnpm 12.8.1 and 12.16.1 refuse, frozen, the
-    // lockfile they wrote of one, and 12.17.0 and 12.18.0 install it.
-    it('extends a directory, but for pnpm 12 before 12.17.0, which holds it to its package.json without the extension', async () => {
+    // lockfile they wrote of one, and 12.7.0, 12.17.0 and 12.18.0 install it.
+    it('extends a directory, but for pnpm 12 from 12.8.0 to before 12.17.0, which holds it to its package.json without the extension', async () => {
       stubRegistry([await app])
       const workspace = 'overrides:\n  foo: file:./vendor/foo\npackageExtensions:\n  foo:\n    dependencies:\n      app: 1.0.0\n'
       const locked = (await copied()).replace('  foo@file:vendor/foo: {}\n', '  foo@file:vendor/foo:\n    dependencies:\n      app: 1.0.0\n').replace('\nimporters:\n', '\npackageExtensionsChecksum: sha256-U/+Ow0dcju0RusOvTeXCpsV2MEkAumq8ugy5MllMp5I=\n\nimporters:\n')
       const extended = (host) => buildPnpmTree({ lockfile: locked, manifests: { '.': rootWith() }, workspace, host, project: createVfs({ 'package.json': rootWith(), ...vendored }) })
-      for (const host of [HOST, HOST_11, { ...HOST, pnpm: '12.17.0' }]) {
+      for (const host of [HOST, HOST_11, { ...HOST, pnpm: '12.7.0' }, { ...HOST, pnpm: '12.17.0' }]) {
         const { vfs } = await extended(host)
         assert.equal(vfs.realpath('/node_modules/.pnpm/foo@file+vendor+foo/node_modules/app'), '/node_modules/.pnpm/app@1.0.0/node_modules/app', host.pnpm)
       }
@@ -1811,10 +1811,10 @@ describe('buildPnpmTree into a given Vfs', () => {
         await assert.rejects(built('12.8.1', {}), refused('12.8.1', 'dependencies.p is not one it asks for', { by: 12 }))
       })
 
-      // pnpm leaves it out of the snapshot it writes, and from 11.28.7 and 12.8.1 refuses that lockfile.
+      // pnpm leaves it out of the snapshot it writes, and from 11.28.7 and 12.8.0 refuses that lockfile.
       it('takes one an override makes its own dependency, for pnpm before it holds a directory to its package.json', async () => {
         const fields = { dependencies: { p: '1.0.0', foo: '^1.0.0' } }
-        for (const pnpm of STRICT) await built(pnpm, fields)
+        for (const pnpm of [...STRICT, '12.7.0']) await built(pnpm, fields)
         for (const pnpm of PNPM_11) await assert.rejects(built(pnpm, fields), refused(pnpm, 'dependencies.foo is not in the lockfile'), pnpm)
         await assert.rejects(built('12.8.1', fields), refused('12.8.1', 'dependencies.foo is not in the lockfile', { by: 12 }))
       })
@@ -1876,6 +1876,26 @@ describe('buildPnpmTree into a given Vfs', () => {
         for (const pnpm of ['10.33.4', '11.28.11', '12.8.1']) await built(pnpm, { dependencies: { p: '^1.0.0' }, optionalDependencies: { p: '^2.0.0' } }, { lockfile: inBoth })
         await assert.rejects(built('12.8.1', { dependencies: { p: '^2.0.0' }, optionalDependencies: { p: '^1.0.0' } }, { lockfile: inBoth }), refused('12.8.1', 'optionalDependencies.p is not resolved as it asks', { by: 12 }))
         await assert.rejects(built('12.8.1', { dependencies: { p: '1.0.0' }, optionalDependencies: { p: '1.0.0' } }), refused('12.8.1', 'dependencies.p is not one it asks for', { by: 12 }))
+      })
+
+      // As real installs have it: 12.8.0 to 12.11.2 refuse the first lockfile, which each writes.
+      it('takes a dependency that is an optional peer too as the peer the lockfile resolves', async () => {
+        const [, p1] = await served()
+        const optional = { peerDependencies: { p: '1' }, peerDependenciesMeta: { p: { optional: true } } }
+        const recorded = "    peerDependencies:\n      p: '1'\n    peerDependenciesMeta:\n      p:\n        optional: true\n"
+        const suffixed = (peer, to) => `  foo@file:vendor/foo(${peer}):\n    optionalDependencies:\n      p: ${to}\n`
+        // An override makes the peer a dependency, but from 12.17.0.
+        const local = small(dep('foo', 'file:vendor/foo(p@file:vendor/p)', 'file:vendor/foo') + dep('p', 'file:vendor/p'), `${DIRECTORY}    hasBin: true\n${recorded}\n  p@file:vendor/p:\n    resolution: {directory: vendor/p, type: directory}\n`, `${suffixed('p@file:vendor/p', 'file:vendor/p')}\n  p@file:vendor/p: {}\n`, '  foo: file:./vendor/foo\n  p: file:./vendor/p\n')
+        const overridden = (pnpm) => built(pnpm, optional, { lockfile: local, fields: { dependencies: { foo: '^1.0.0', p: '1.0.0' } }, overrides: { p: 'file:./vendor/p' }, more: { 'vendor/p/package.json': '{"name":"p","version":"1.0.0"}' } })
+        for (const pnpm of ['12.0.0', '12.7.0', '12.12.0', '12.14.0', '12.31.0']) await overridden(pnpm)
+        await assert.rejects(overridden('12.8.0'), refused('12.8.0', 'dependencies.p is not in the lockfile', { key: 'foo@file:vendor/foo(p@file:vendor/p)', by: 12 }))
+        // The root provides it, and not packages/x, whose app depends on the directory too.
+        const above = small(`${dep('foo', 'file:vendor/foo(p@1.0.0)', 'file:vendor/foo')}${dep('p')}\n  packages/x:\n    dependencies:\n${dep('app', '1.0.0(p@1.0.0)', '1.0.0')}`, `${entry(await app)}\n${DIRECTORY}    hasBin: true\n${recorded}\n${entry(p1)}\n`, `  app@1.0.0(p@1.0.0):\n    dependencies:\n      foo: file:vendor/foo(p@1.0.0)\n    transitivePeerDependencies:\n      - p\n\n${suffixed('p@1.0.0', '1.0.0')}\n  p@1.0.0: {}\n`, '  foo: file:./vendor/foo\n')
+        const provided = (pnpm, fields) => built(pnpm, { dependencies: { p: '^1.0.0' }, ...fields }, { lockfile: above, fields: { dependencies: { foo: '^1.0.0', p: '1.0.0' } }, projects: { 'packages/x': JSON.stringify({ dependencies: { app: '1.0.0' } }) } })
+        for (const pnpm of ['12.14.0', '12.17.0', '12.31.0']) {
+          const { vfs } = await provided(pnpm, optional)
+          assert.equal(vfs.realpath('/node_modules/.pnpm/foo@file+vendor+foo_p@1.0.0/node_modules/p'), '/node_modules/.pnpm/p@1.0.0/node_modules/p', pnpm)
+        }
       })
 
       // Before 12.12.0 pnpm 12 refuses these lockfiles, each of which it writes.

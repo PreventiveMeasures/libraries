@@ -249,10 +249,10 @@ function checkSpecs(read, pkg, { autoInstallPeers, takesPaths }, where) {
 }
 
 // pnpm 12's check, before it installs, of each snapshot a project depends on by
-// a `file:` specifier to a directory. Before 12.17.0 it reads the package.json
-// without its extensions, refusing the lockfile it wrote of one extended.
-export function createFreshnessCheck(lockfile, { pnpm, major }, extensions, autoInstallPeers) {
-  if (major < 12) return undefined
+// a `file:` specifier to a directory, made from 12.8.0. Before 12.17.0 it reads
+// the package.json without its extensions, refusing the lockfile it wrote of one extended.
+export function createFreshnessCheck(lockfile, { pnpm }, extensions, autoInstallPeers) {
+  if (compareVersions(pnpm, '12.8.0') < 0) return undefined
   const unextended = compareVersions(pnpm, '12.17.0') < 0
   const walked = compareVersions(pnpm, '12.12.0') >= 0
   const takesPaths = compareVersions(pnpm, '12.22.0') >= 0

@@ -128,6 +128,8 @@ function localChild(ctx, { kind, alias }, spec, to, { dir, where }) {
 function missing(ctx, { kind, alias, optional }, pkg, read) {
   const unresolved = ctx.major < 12 || (compareVersions(ctx.pnpm, '12.30.0') < 0 && (compareVersions(ctx.pnpm, '12.15.0') >= 0 || own(read.dependencies, alias) === undefined))
   if (optional ? unresolved && own(pkg.dependencies, alias) === undefined : ctx.drops?.(read, alias)) return undefined
+  // Resolved as the optional peer it is too, which another path to the directory provides.
+  if (ctx.strict && !optional && own(pkg.peerDependenciesMeta, alias)?.optional === true && own(pkg.optionalDependencies, alias) !== undefined) return undefined
   const other = optional ? 'dependencies' : 'optionalDependencies'
   return own(pkg[other], alias) === undefined ? `${kind}.${alias} is not in the lockfile` : `${kind}.${alias} is among the lockfile's ${other}`
 }
@@ -249,7 +251,7 @@ export function createDirectoryCheck(lockfile, { host, hook, project, projects, 
   let everyPeer, nested
   const everyPeerOf = () => (everyPeer ??= [...recorded, ...directories.flatMap(([key, pkg]) => keysOf(readOf(ctx, key, pkg.resolution.directory).peerDependencies))])
   const pnpmWalk = { ...ctx, takesPaths: since('11.28.13'), takesProjects: since('11.29.0'), keyOf: (read, scope) => among(scope, [...keysOf(read.peerDependencies), ...recorded]) }
-  const strictWalk = { ...ctx, strict: true, takesPaths: true, takesProjects: host.major < 12 || since('12.23.0'), recordsProvided: since('12.15.0'), takesSelf: host.major < 11 || (host.major === 11 && !since('11.28.7')), keyOf: (read, scope) => among(scope, everyPeerOf()) }
+  const strictWalk = { ...ctx, strict: true, takesPaths: true, takesProjects: host.major < 12 || since('12.23.0'), recordsProvided: since('12.15.0'), takesSelf: !since(host.major < 12 ? '11.28.7' : '12.8.0'), keyOf: (read, scope) => among(scope, everyPeerOf()) }
   return (manifest, importer) => {
     nested ??= nestedOf(packages)
     const starts = startsOf(manifest, importer, nested)
