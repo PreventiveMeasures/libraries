@@ -869,9 +869,12 @@ describe('parsePioliumFindings — Findings by Severity layout', () => {
 
   it('takes a list item opening on "No" for a finding, unless it says there is none', () => {
     const list = (...items) => parsePioliumFindings(['# Security Audit Report: x', '', '## Findings by Severity', '', '### High', '', ...items.map((item) => `- ${item}`)].join('\n'))
-    const titles = ['No authentication on the admin API', 'No validation of findings', '[No rate limiting on login](findings/H1-no-rate-limiting/report.md)']
-    assert.deepEqual(list(...titles).findings.map((f) => f.description), ['No authentication on the admin API', 'No validation of findings', 'No rate limiting on login'])
-    assert.equal(list('No findings.', 'No high, medium or low-severity issues were confirmed.', '**No variants**', 'None identified.', 'N/A'), null)
+    const titles = ['No authentication on the admin API', 'No validation of findings', 'No high-entropy session tokens', '[No rate limiting on login](findings/H1-no-rate-limiting/report.md)']
+    assert.deepEqual(list(...titles).findings.map((f) => f.description), ['No authentication on the admin API', 'No validation of findings', 'No high-entropy session tokens', 'No rate limiting on login'])
+    for (const none of [
+      'No findings.', 'No high, medium or low-severity issues were confirmed.', '**No variants**', 'None identified.', 'N/A',
+      'No confirmed high or critical severity vulnerabilities.', 'No **HIGH** findings.', 'No candidates survived verification.', 'No critical or high.',
+    ]) assert.equal(list(none), null, none)
   })
 
   it('accepts a severity group promoted to the section level', () => {

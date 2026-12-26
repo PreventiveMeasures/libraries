@@ -64,8 +64,8 @@ export function locatedFinding({ ref, lineBullet = '', id, severity, description
 }
 
 // An item that says a tier has nothing. A title can open on "No" too (`No rate limiting on login`), so what there is
-// none of decides.
-const NOTHING_RE = /^(?:none\b|n\/a\b|no (?:(?!(?:on|in|of|for|to|from|against)\b)[\w/,-]+ ){0,4}(?:findings?|issues?|vulnerabilit(?:y|ies)|variants?|weakness(?:es)?|bugs?|entries|items)\b)/iu
+// none of decides: findings, by some name, or the tier alone.
+const NOTHING_RE = /^(?:none\b|n\/a\b|no (?:(?!(?:on|in|of|for|to|from|against|before|when|lets|allows)\b)[\w/,-]+ ){0,6}(?:findings?|issues?|vulnerabilit(?:y|ies)|variants?|weakness(?:es)?|bugs?|candidates|risks|problems|exploits|flaws|defects|results|entries|items)\b|no (?:(?:critical|high|medium|low|informational|or|and|severity)\b[\s/,-]*)+(?:[.;:(]|$))/iu
 
 // Each item a `[<id>-<slug>](.../report.md)` link or a bold id and a summary, as the mode outline asks.
 export function listFindings(body, sev, index) {
@@ -84,7 +84,7 @@ export function listFindings(body, sev, index) {
       const bold = /^\*\*([^*]+)\*\*(?:\s*[:\u2014\u2013-]+)?\s*(\S.*)?$/u.exec(text)
       if (bold) text = bold[2] ? `${bold[1].trim()} ${bold[2].trim()}` : bold[1].trim()
     }
-    if (!linked && NOTHING_RE.test(text)) continue
+    if (!linked && NOTHING_RE.test(text.replaceAll(/[*_`]/gu, ''))) continue
 
     const lead = leadingId(text)
     const id = lead?.id ?? ''
