@@ -404,6 +404,38 @@ describe('watching', () => {
     }
   })
 
+  it('tells of what changed as a build ran, of a path no build before it read, in a directory watched for one that did', () => {
+    const { root, cleanup } = writeTree({ 'index.js': '', 'plat.ios.js': '', 'plat.android.js': '', 'android/a.js': '' })
+    const at = (name) => join(root, name)
+    try {
+      for (const recursive of [false, true]) {
+        const fake = fakeWatch()
+        const changes = []
+        const watcher = createWatcher(root, (path, event) => changes.push([path, event]), { watch: fake.watch, recursive })
+        const since = Date.now() - 3_600_000
+        const before = new Date(since - 60_000)
+        for (const name of ['index.js', 'plat.ios.js', 'plat.android.js', 'android/a.js', '.']) utimesSync(at(name), before, before)
+        const ios = ['index.js', 'plat.ios.js'].map(at)
+        watcher.update(ios, since)
+        // The watcher sees each edit, of files no build read yet; and one of a file of the first, told of at once.
+        for (const name of ['plat.ios.js', 'plat.android.js', 'android/a.js']) writeFileSync(at(name), '1')
+        fake.fire(root, 'plat.ios.js')
+        fake.fire(root, 'plat.android.js')
+        if (recursive) fake.fire(root, join('android', 'a.js'))
+        assert.deepEqual(changes.splice(0), [[at('plat.ios.js'), 'change']])
+        const both = [...ios, at('plat.android.js'), at('android/a.js')]
+        watcher.update(both, since)
+        assert.deepEqual(changes.splice(0), [[at('plat.android.js'), 'rename'], [at('android/a.js'), 'rename']])
+        // Once.
+        watcher.update(both, since)
+        assert.deepEqual(changes, [])
+        watcher.close()
+      }
+    } finally {
+      cleanup()
+    }
+  })
+
   it('sees edits in a directory removed and made again, as a checkout or a generator does', async () => {
     const { root, cleanup } = writeTree({ 'index.js': '', 'gen/a.js': '1' })
     const dir = join(root, 'gen')

@@ -245,7 +245,7 @@ function status(ms, cached) {
 // Logs each build, built or failed, and its warnings: of a bundle, those its build before didn't have.
 const warned = new Map()
 function built({ request, outcome, ms, cached, behind }) {
-  // A file it read may have changed before its directory was watched: told of then, as the watcher can't.
+  // A file it read may have changed before the watcher knew it as one read: told of then, as the watcher can't.
   watcher.update(devBundler.files(), Date.now() - ms)
   // A refresh as it was first built passed it over.
   if (behind) refreshSoon()
