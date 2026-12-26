@@ -77,7 +77,6 @@ export function readSpec(value, where, name, edition) {
   const git = read('git', string)
   const reference = ['branch', 'tag', 'rev'].filter((key) => value[key] !== undefined)
   const ambiguous = [
-    git !== undefined && (registry !== undefined || index !== undefined) && '`git` or a registry',
     registry !== undefined && index !== undefined && '`registry` or `registry-index`',
     git !== undefined && path !== undefined && '`git` or `path`',
     reference.length > 1 && '`branch`, `tag` or `rev`',
@@ -85,6 +84,7 @@ export function readSpec(value, where, name, edition) {
   if (ambiguous) throw new LockfileError(`ambiguous: only one of ${ambiguous} is taken`, where)
   if (git === undefined && reference.length > 0) throw new LockfileError(`\`${reference[0]}\` is only for a git dependency`, at(where, reference[0]))
   if (version === undefined && path === undefined && git === undefined) throw new LockfileError('names no version, path or git repository', where)
+  // Beside `path` or `git`, a registry is only for the published package.
   let source = { type: 'registry', registry, index }
   if (path !== undefined) source = { type: 'path', path }
   if (git !== undefined) {

@@ -101,6 +101,14 @@ describe('parseCargoManifest', () => {
     assert.equal(deps['normal libc'].target, "cfg(unix)")
   })
 
+  // As cargo 1.96 and later: the registry is for the published package.
+  it('takes a dependency from git where it names a registry too', () => {
+    for (const registry of ['registry = "corp"', 'registry-index = "https://corp.example/index"']) {
+      const [,,,, regex] = parseCargoManifest(edit(ROOT, 'tag = "1.0.0"', `tag = "1.0.0", version = "1", ${registry}`)).package.dependencies
+      assert.deepEqual([regex.source, regex.version], [{ type: 'git', url: 'https://github.com/rust-lang/regex', branch: undefined, tag: '1.0.0', rev: undefined }, '1'])
+    }
+  })
+
   it('reads [workspace] and [patch]', () => {
     assert.deepEqual(root.workspace.members, ['crates/*'])
     assert.equal(root.workspace.dependencies.log.version, '0.4')
@@ -222,7 +230,7 @@ describe('parseCargoManifest', () => {
     ['an underscore key beside its dashed one', `${ROOT}\n[dev_dependencies]\nx = "1"\n`, 'dev_dependencies: given beside "dev-dependencies"'],
     ['a dependency with no source', edit(ROOT, 'cc = "1"', 'cc = { features = ["x"] }'), '["build-dependencies"].cc: names no version, path or git repository'],
     ['git and path both', edit(ROOT, 'tag = "1.0.0"', 'tag = "1.0.0", path = "x"'), 'dependencies.regex: ambiguous: only one of `git` or `path` is taken'],
-    ['git and a registry both', edit(ROOT, 'tag = "1.0.0"', 'tag = "1.0.0", registry = "corp"'), 'dependencies.regex: ambiguous: only one of `git` or a registry is taken'],
+    ['a registry by name and by index beside git', edit(ROOT, 'tag = "1.0.0"', 'tag = "1.0.0", registry = "corp", registry-index = "https://corp.example/index"'), 'dependencies.regex: ambiguous: only one of `registry` or `registry-index` is taken'],
     ['a tag and a branch both', edit(ROOT, 'tag = "1.0.0"', 'tag = "1.0.0", branch = "main"'), 'dependencies.regex: ambiguous: only one of `branch`, `tag` or `rev` is taken'],
     ['a branch without git', edit(ROOT, 'cc = "1"', 'cc = { version = "1", branch = "main" }'), '["build-dependencies"].cc.branch: `branch` is only for a git dependency'],
     ['a git URL with a fragment', edit(ROOT, 'regex", tag', 'regex#abc", tag'), 'dependencies.regex.git: "https://github.com/rust-lang/regex#abc" has a query or a fragment, which cargo drops or misreads'],
