@@ -74,8 +74,9 @@ export interface GemfileLock {
   /** By name: the keys of `specs` locked under it, one for each platform, all from one source */
   gems: Record<string, string[]>;
   /**
-   * Sorted; `ruby` where gems of no platform are locked. Each gem's platform is one of these takes:
-   * `x86_64-linux-gnu` of `x86_64-linux`, `arm64-darwin` of `arm64-darwin-23`.
+   * What it is resolved for, sorted; `ruby` stands for any platform by gems of no platform alone. Those serve
+   * every platform, so may be locked without `ruby` here; each other gem's platform is one that one of these
+   * takes: `x86_64-linux-gnu` of `x86_64-linux`, `arm64-darwin` of `arm64-darwin-23`.
    */
   platforms: string[];
   /**
