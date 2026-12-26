@@ -43,7 +43,7 @@ export function babelWorkers(corePath, options, profile = null, max = null, { wa
   const made = () => {
     const worker = new Worker(new URL(import.meta.url), { workerData: { babel: { corePath, options, profile: profile !== null } }, resourceLimits: { maxYoungGenerationSizeMb: YOUNG_MB }, ...(env !== null && { env: { ...process.env, ...env } }) })
     // `asked`: the answers it owes, in order.
-    const info = { worker, asked: [], ready: false, load: 0 }
+    const info = { worker, asked: [], ready: false, load: 0, closing: false }
     worker.on('message', (answer) => {
       // READY is its first message, so any means it is ready.
       info.ready = true
@@ -52,8 +52,9 @@ export function babelWorkers(corePath, options, profile = null, max = null, { wa
         info.load -= task.cost
         task.resolve(answer)
       }
-      // Only a busy worker keeps the process alive.
-      if (info.asked.length === 0) worker.unref()
+      // Only a busy worker keeps the process alive, or one to be stopped: terminate() refs it, and it may have sent
+      // this before it was asked to.
+      if (info.asked.length === 0 && !info.closing) worker.unref()
     })
     // A dead worker leaves the pool and fails what it owes, which would otherwise wait forever.
     let failure
@@ -102,7 +103,10 @@ export function babelWorkers(corePath, options, profile = null, max = null, { wa
     transform.fingerprint = () => (fingerprint ??= inWorker({ fingerprint: true }))
   }
   // For a process that goes on after the build (an embedder's, a test's): idle workers keep their memory.
-  transform.close = () => Promise.all(workers.map(({ worker }) => worker.terminate()))
+  transform.close = () => Promise.all(workers.map((info) => {
+    info.closing = true
+    return info.worker.terminate()
+  }))
   return transform
 }
 

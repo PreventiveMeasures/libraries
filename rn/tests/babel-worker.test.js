@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
+import { spawnSync } from 'node:child_process'
 import { realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
@@ -327,6 +328,32 @@ describe('babelWorkers', () => {
   it('fails each transform of a worker that dies, none left waiting', { timeout: 10_000 }, async () => {
     const transform = babelWorkers(join(root, 'broken.cjs'), {})
     for (const name of ['a', 'b', 'c']) await assert.rejects(transform('x', join(root, `${name}.js`)), /broken core/u)
+  })
+})
+
+describe("babelWorkers' close", () => {
+  const { root, cleanup } = writeTree({
+    'done.cjs': "module.exports = (api, { signal }) => ({ post() { const gate = new Int32Array(signal); Atomics.store(gate, 0, 1); Atomics.notify(gate, 0) } })\n",
+    // The worker's answer is sent while this thread waits, and read once it is free: after close().
+    'main.mjs': `
+      const [module, core, plugin] = process.argv.slice(2)
+      const { babelWorkers } = await import(module)
+      const signal = new SharedArrayBuffer(8)
+      const gate = new Int32Array(signal)
+      const transform = babelWorkers(core, { babelrc: false, configFile: false, keepPlugins: true, plugins: [[plugin, { signal }]] }, null, 1)
+      transform('a()', '/a.js').catch(() => {})
+      Atomics.wait(gate, 0, 0, 5000)
+      Atomics.wait(gate, 1, 0, 100)
+      await transform.close()
+      console.log('closed')
+    `,
+  })
+  after(cleanup)
+
+  // In a process with nothing else to go on for, which Node ends with 13 where its top level still awaits.
+  it('keeps the process till each worker has stopped, though one had sent an answer before', () => {
+    const { status, stdout, stderr } = spawnSync(process.execPath, [join(root, 'main.mjs'), import.meta.resolve('../src/babel-worker.js'), CORE, join(root, 'done.cjs')], { encoding: 'utf8' })
+    assert.deepEqual({ status, stdout, stderr }, { status: 0, stdout: 'closed\n', stderr: '' })
   })
 })
 
