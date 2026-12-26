@@ -1,6 +1,6 @@
 // Read from the markers alone, so a patch shown by `cat` reads as a diff that ran.
 
-import { CONTEXT_FENCE, NORMAL_COMMAND, UNIFIED_HUNK, opensHunk } from './markers.js'
+import { CONTEXT_FENCE, CONTEXT_NEW, CONTEXT_OLD, NORMAL_COMMAND, UNIFIED_HUNK, opensHunk } from './markers.js'
 
 // Longest prefix first, so `---` is a file header rather than a removed line. --suppress-blank-empty leaves a mark
 // alone on its line where the line it marks is empty.
@@ -10,7 +10,7 @@ const RULES = {
     [/^\+/u, 'green'], [/^-/u, 'red'], [/^\\ /u, 'gray'],
   ],
   context: [
-    [CONTEXT_FENCE, 'cyan'], [/^\*{3} \d/u, 'cyan'], [/^--- \d/u, 'cyan'],
+    [CONTEXT_FENCE, 'cyan'], [CONTEXT_OLD, 'cyan'], [CONTEXT_NEW, 'cyan'],
     [/^\*{3} /u, 'bold'], [/^--- /u, 'bold'],
     [/^!(?: |$)/u, 'yellow'], [/^\+(?: |$)/u, 'green'], [/^-(?: |$)/u, 'red'],
   ],

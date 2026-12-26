@@ -48,6 +48,13 @@ describe('a diff is recognised by its own markers', () => {
     ])
   })
 
+  it('tells the header of a file whose name begins with a digit from a range line', () => {
+    assert.deepEqual(styled('*** 1.js\t2020\n--- 2.js\t2020\n***************\n*** 1 ****\n! a\n--- 1 ----\n! b'), [
+      ['*** 1.js\t2020', 'bold'], ['--- 2.js\t2020', 'bold'], ['***************', 'cyan'],
+      ['*** 1 ****', 'cyan'], ['! a', 'yellow'], ['--- 1 ----', 'cyan'], ['! b', 'yellow'],
+    ])
+  })
+
   it('recognises a diff made with -p, which names the function on the hunk', () => {
     // The context fence carries the name after its stars, and the unified
     // hunk header after its second `@@`. A marker anchored to the bare form
