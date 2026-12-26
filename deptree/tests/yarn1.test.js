@@ -500,6 +500,20 @@ describe('buildYarn1Tree', () => {
     assert.equal(stats.packages, 2)
   })
 
+  it('leaves out an optional package whose engines have no string for a range, as yarn does', async () => {
+    for (const engines of [{ node: null }, { node: 14 }, { yarn: ['>=1'] }]) {
+      const odd = await tarball('odd', '1.0.0', {}, { manifest: { engines } })
+      stubRegistry([odd])
+      const lock = lockfile(`odd@1.0.0:\n  version "1.0.0"\n  resolved "${yarnpkg('odd', '1.0.0')}#${sha1(odd.bytes)}"\n  integrity ${odd.integrity}\n`)
+      const files = (kind) => projectOf({ 'yarn.lock': lock, 'package.json': { name: 'root', version: '1.0.0', [kind]: { odd: '1.0.0' } } })
+      const { vfs, stats } = await buildYarn1Tree({ project: files('optionalDependencies'), host: HOST })
+      assert.deepEqual([vfs.readdir('/node_modules'), stats.skipped], [[], 1])
+      const detail = `"odd@1.0.0": its engines.${Object.keys(engines)[0]} is not a string, and it is not optional, which yarn fails on`
+      await assert.rejects(buildYarn1Tree({ project: files('dependencies'), host: HOST }), { name: 'DeptreeError', message: detail })
+      await assert.rejects(buildYarn1Tree({ project: files('dependencies'), host: { ...HOST, node: undefined } }), { name: 'DeptreeError', message: detail })
+    }
+  })
+
   // loop1@latest makes a second reference of loop1 2.0.0, placed where
   // the first would go, which has no bins, so yarn links none of loop1's;
   // its fetcher has made their targets executable all the same, a `/`
