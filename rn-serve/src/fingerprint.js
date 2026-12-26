@@ -204,23 +204,29 @@ export function configKeyOf(core, options, modules) {
   // Each item of a config's, with its id: its type, name, file and options, digested once a run, as Babel
   // reuses them across files: a big alias map took 1 ms a key.
   const digests = new WeakMap()
+  // One given as a function or an object has no file: `own` tells those apart, by a number that is no part of a key.
+  // Their code is that of the files which make them.
+  const values = new WeakMap()
+  let count = 0
   const itemsOf = (config) =>
     ['plugin', 'preset'].flatMap((type) =>
       config[`${type}s`].map((item) => {
         const given = typeof item.options === 'object' && item.options !== null ? memo(digests, item.options, () => digest(JSON.stringify(item.options, shown))) : item.options
-        return { item, type, id: JSON.stringify([type, item.name, item.file?.resolved, given]) }
+        const id = JSON.stringify([type, item.name, item.file?.resolved, given])
+        return { item, type, id, own: item.file === undefined ? `${id}${memo(values, item.value, () => ++count)}` : id }
       }),
     )
   // The root config's items: the workers' fingerprint covers what their factories require.
-  const rooted = new Set(attempt(() => itemsOf(core.loadPartialConfigSync({ ...options, filename: join(cwd, 'index.js') }).options).map(({ id }) => id)))
+  const rooted = new Set(attempt(() => itemsOf(core.loadPartialConfigSync({ ...options, filename: join(cwd, 'index.js') }).options).map(({ own }) => own)))
   // loadPartialConfig() runs no factories, so each other item is built alone, once a run, to see what it requires: not of
-  // a package the workers' fingerprint has, some of which Babel itself loads as it first runs.
+  // a package the workers' fingerprint has, some of which Babel itself loads as it first runs. Its options are an object
+  // of its own, as Babel doesn't run a factory again for the same, which another target's keys may have had it run for.
   const createItem = core.createConfigItemSync ?? core.createConfigItem
   const required = new Map()
-  const requiredOf = ({ item, type, id }, covered) =>
-    memo(required, id, () => {
-      const own = createItem(item.options === undefined ? item.value : [item.value, item.options], { dirname: item.dirname, type })
-      return requiresOf(() => noteImports(() => core.loadOptionsSync({ cwd, root, caller, envName, babelrc: false, configFile: false, [`${type}s`]: [own] })))
+  const requiredOf = ({ item, type, own }, covered) =>
+    memo(required, own, () => {
+      const alone = createItem([item.value, { ...item.options }], { dirname: item.dirname, type })
+      return requiresOf(() => noteImports(() => core.loadOptionsSync({ cwd, root, caller, envName, babelrc: false, configFile: false, [`${type}s`]: [alone] })))
         .filter((path) => !covered.has(path) && !covered.has(manifestOf(path)))
         .map((path) => [path, code(path)])
     })
@@ -235,7 +241,7 @@ export function configKeyOf(core, options, modules) {
       const items = itemsOf(partial.options)
       // Digest the code before any factory runs here.
       const files = [...partial.files, ...items.map(({ item }) => item.file?.resolved)].filter((path) => path !== undefined && !covered.has(path)).map((path) => [path, code(path)])
-      const factories = items.filter(({ id }) => !rooted.has(id)).map((each) => requiredOf(each, covered))
+      const factories = items.filter(({ own }) => !rooted.has(own)).map((each) => requiredOf(each, covered))
       return digest(JSON.stringify([files, factories, items.map(({ id }) => id), { ...partial.options, plugins: undefined, presets: undefined }], shown))
     })
   const start = () => {

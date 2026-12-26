@@ -473,8 +473,12 @@ describe('fingerprintOf', () => {
   })
 })
 
-// (name) => the file's key, of a configKeyOf() of its own; the workers' fingerprint has Babel's packages.
-const keyer = (root) => (name) => configKeyOf(createRequire(join(root, 'index.js'))('@babel/core'), { cwd: root, root }, modules)(join(root, name), new Set(withDependencies([createRequire(import.meta.url).resolve('@babel/core')])))
+// (name) => the file's key, as a run has it whose workers' fingerprint has Babel's packages and the project's files `loaded`.
+const keyer = (root, loaded = []) => {
+  const covered = new Set([...withDependencies([createRequire(import.meta.url).resolve('@babel/core')]), ...loaded.map((name) => join(root, name))])
+  const key = configKeyOf(createRequire(join(root, 'index.js'))('@babel/core'), { cwd: root, root }, modules)
+  return (name) => key(join(root, name), covered)
+}
 describe('configKeyOf', () => {
   it("has each item's options as JSON once a run, not once a file's key: of a plugin's many entries (an alias map's), most of its time", () => {
     // Options of an object that counts each time it is JSON.
@@ -520,12 +524,35 @@ describe('configKeyOf', () => {
       'names.mjs': "export const name = 'own'\n",
     })
     try {
-      const keyOf = keyer(root)
+      const keyOf = (name) => keyer(root)(name)
       const [own, other] = ['src/a.js', 'b.js'].map(keyOf)
       assert.equal(keyOf('src/a.js'), own)
       writeFileSync(join(root, 'names.mjs'), "export const name = 'edited'\n")
       assert.notEqual(keyOf('src/a.js'), own)
       assert.equal(keyOf('b.js'), other)
+    } finally {
+      cleanup()
+    }
+  })
+
+  it("is of what each plugin of the file's own given as a function requires, not taken for the root config's or for one before it", () => {
+    const factory = (name) => `module.exports = () => ({ name: require('./${name}-name.cjs'), visitor: {} })\n`
+    const { root, cleanup } = writeTree({
+      'package.json': { name: 'app' },
+      'node_modules/@babel/core': linked('@babel/core'),
+      'babel.config.js': "module.exports = { plugins: [require('./root.cjs')], overrides: ['a', 'b'].map((name) => ({ test: `./${name}`, plugins: [require(`./${name}.cjs`)] })) }\n",
+      'root.cjs': "module.exports = () => ({ name: 'root', visitor: {} })\n",
+      'a.cjs': factory('a'),
+      'b.cjs': factory('b'),
+      'a-name.cjs': "module.exports = 'a'\n",
+      'b-name.cjs': "module.exports = 'b'\n",
+    })
+    try {
+      const keysOf = () => ['a/1.js', 'b/1.js', 'c/1.js'].map(keyer(root, ['babel.config.js', 'root.cjs', 'a.cjs', 'b.cjs']))
+      const before = keysOf()
+      assert.deepEqual(keysOf(), before)
+      for (const name of ['a', 'b']) writeFileSync(join(root, `${name}-name.cjs`), "module.exports = 'edited'\n")
+      assert.deepEqual(keysOf().map((key, i) => key === before[i]), [false, false, true])
     } finally {
       cleanup()
     }
