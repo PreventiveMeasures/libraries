@@ -120,6 +120,11 @@ export function checkTarball(tarball, where) {
   if (fromHostedUrl(tarball) !== undefined) throw new LockfileError(`${quote(tarball)} is a repository to npm, which it reads as one on a git host`, where)
 }
 
+export function checkedBy(tarball, integrity, where) {
+  if (integrity === undefined) throw new LockfileError('expected an integrity, which npm checks the tarball with', where)
+  return { type: 'tarball', tarball, integrity }
+}
+
 export function readResolution(entry, where, name, version) {
   const resolvedAt = at(where, 'resolved')
   const resolved = field(entry, 'resolved', where, text)
@@ -133,8 +138,7 @@ export function readResolution(entry, where, name, version) {
   }
   checkTarball(resolved, resolvedAt)
   if (!resolved.startsWith('file:')) checkRegistryTarball(resolved, name, version, resolvedAt)
-  if (integrity === undefined) throw new LockfileError('expected an integrity, which npm checks the tarball with', where)
-  return { type: 'tarball', tarball: resolved, integrity }
+  return checkedBy(resolved, integrity, where)
 }
 
 // npm writes `''` for the project's own, as a key of `packages` is.

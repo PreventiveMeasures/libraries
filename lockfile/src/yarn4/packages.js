@@ -82,14 +82,13 @@ function readConditions(value, where) {
 const readRanges = byIdent((range, here, name) => checkStruct({ name, range: text(range, here) }, `${name}@${range}`, here, 'descriptor').range)
 
 // yarn reads a peer range that is neither a range nor workspace: as `*`; an empty one, as semver reads it, is `*` too.
-const readPeers = (value, where, semver) => mapping(value, where, (range, here, name) => {
-  checkIdent(name, here)
+const readPeers = (value, where, semver) => byIdent((range, here) => {
   const peer = string(range, here)
   if (semver !== undefined && !peer.startsWith('workspace:') && !isRange(peer, semver)) {
     throw new LockfileError(`${quote(peer)} is not a range, which yarn reads as "*"`, here)
   }
   return peer
-})
+})(value, where)
 
 // yarn does not lock a soft link's version; npm: and patch: locators repeat a hard one's.
 function readVersion(value, source, linkType, where) {

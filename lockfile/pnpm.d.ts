@@ -97,7 +97,8 @@ export interface PnpmPackage {
    * How it is depended on, by what reaches it from the importers: `dev` only through devDependencies
    * (left out by `--prod`); `optional` only through optional dependencies, devDependencies counting as
    * required (left out by `--no-optional`); `devOptional` only through either (left out by both). In a
-   * current lockfile `optional` is of the whole graph still; in the env document, all are false.
+   * current lockfile `optional` is of the whole graph still; in the env document `dev` is false for all,
+   * what its importer lists counting as required.
    */
   dev: boolean;
   optional: boolean;

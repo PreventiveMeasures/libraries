@@ -75,7 +75,7 @@ function comparePre(a, b) {
     const by = (dx && sign(x.length, y.length)) || sign(x, y)
     if (by !== 0) return by
   }
-  return left.length === right.length ? 0 : -1
+  return -1
 }
 
 // Past a part the comparator leaves out, 0 for the same prerelease, and NaN, which no comparison holds, for another.

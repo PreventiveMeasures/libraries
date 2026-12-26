@@ -29,21 +29,24 @@
 // recorded, but for the versions the Gemfile pins.
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { brotliCompressSync, brotliDecompressSync, constants } from 'node:zlib'
+import { brotliCompressSync, constants } from 'node:zlib'
+import { readArchive } from './fixtures.js'
 
 const FIXTURES = fileURLToPath(new URL('../tests/bundler/fixtures.json.br', import.meta.url))
 
 // Ruby's own gems, which Bundler needs some of.
 const DEFAULT_GEMS = execFileSync('ruby', ['-e', 'print Gem.default_dir'], { encoding: 'utf8' })
 
+const quiet = process.env.VERBOSE ? 'inherit' : 'ignore'
+
 // Each run installs into a directory of its own, and reads no config but its own.
 function run(command, args, cwd, home) {
   const env = { ...process.env, GEM_HOME: home, GEM_PATH: `${home}:${DEFAULT_GEMS}`, BUNDLE_USER_HOME: join(home, '.bundle'), BUNDLE_APP_CONFIG: join(cwd, '.bundle') }
-  execFileSync(command, args, { cwd, env, stdio: ['ignore', process.env.VERBOSE ? 'inherit' : 'ignore', process.env.VERBOSE ? 'inherit' : 'ignore'] })
+  execFileSync(command, args, { cwd, env, stdio: ['ignore', quiet, quiet] })
 }
 
 function bundle(version, args, dir, home) {
@@ -100,7 +103,7 @@ const PLATFORMS = ['--add-platform', 'x86_64-linux', 'arm64-darwin', 'ruby']
 // The run's lockfile into fixtures.json.br by its name, beside the others,
 // sorted by name.
 const keep = (dir, name) => {
-  const fixtures = existsSync(FIXTURES) ? JSON.parse(brotliDecompressSync(readFileSync(FIXTURES)).toString('utf8')) : {}
+  const fixtures = readArchive(FIXTURES)
   fixtures[name] = readFileSync(join(dir, 'Gemfile.lock'), 'utf8')
   const sorted = Object.fromEntries(Object.entries(fixtures).sort(([a], [b]) => (a < b ? -1 : 1)))
   const params = { [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT, [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY }
@@ -110,7 +113,6 @@ const keep = (dir, name) => {
 const lock = (version, checksums) => (dir, home) => {
   project(dir)
   bundle(version, ['lock', ...PLATFORMS, ...(checksums ? ['--add-checksums'] : [])], dir, home)
-  keep(dir, `bundler-${version}`)
 }
 
 const RUNS = {
@@ -124,13 +126,11 @@ const RUNS = {
     local(join(dir, 'plain'), 'plain')
     writeFileSync(join(dir, 'Gemfile'), 'gem "plain", path: "plain"\n')
     bundle('4.0.22', ['lock'], dir, home)
-    keep(dir, 'bundler-4.0.22-path')
   },
   'bundler-4.0.22-upgrade': (dir, home) => {
     project(dir)
     bundle('2.7.2', ['lock', ...PLATFORMS], dir, home)
     bundle('4.0.22', ['lock'], dir, home)
-    keep(dir, 'bundler-4.0.22-upgrade')
   },
 }
 
@@ -143,6 +143,7 @@ for (const [name, record] of Object.entries(RUNS)) {
   const home = mkdtempSync(join(tmpdir(), `record-bundler-${name}-gems-`))
   try {
     record(dir, home)
+    keep(dir, name)
   } finally {
     rmSync(dir, { recursive: true, force: true })
     rmSync(home, { recursive: true, force: true })

@@ -30,7 +30,7 @@ function readPath(path, windows) {
 // An `inherited` path is relative to the workspace root, not the manifest.
 export function sourceOf(source, inherited) {
   if (source.type !== 'path') {
-    const identity = sourceIdentity(source, 'path')
+    const identity = sourceIdentity(source)
     return { key: identity === ANY_REGISTRY ? `${identity} ${source.registry}` : identity }
   }
   return { key: 'path', readings: [false, true].map((windows) => readPath(source.path, windows)), inherited }

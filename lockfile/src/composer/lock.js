@@ -163,11 +163,8 @@ export function parseComposerLock(text, options = {}) {
   }
   checkSorted(items)
   const aliases = readAliases(doc.aliases, new Set(items.map(({ pkg }) => lower(pkg.name))))
-  const resolved = resolve(items, aliases, minimumStability, stabilityFlags, root)
   const packages = Object.create(null)
-  for (const [{ pkg }, { require, aliases: own }] of resolved) {
-    packages[lower(pkg.name)] = { ...pkg, require, aliases: own }
-  }
+  for (const pkg of resolve(items, aliases, minimumStability, stabilityFlags, root)) packages[lower(pkg.name)] = pkg
   return {
     contentHash,
     fresh: root === undefined ? undefined : root.contentHash === contentHash,

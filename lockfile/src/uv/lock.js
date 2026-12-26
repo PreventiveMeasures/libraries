@@ -47,7 +47,7 @@ function readEdge(value, where) {
   }
 }
 
-const edges = (value, where) => (value === undefined ? [] : arrayOf(readEdge)(value, where))
+const edges = arrayOf(readEdge)
 
 function readPackage(value, where) {
   table(value, where, PACKAGE, PACKAGE_REFUSED)
@@ -61,7 +61,7 @@ function readPackage(value, where) {
     resolutionMarkers: markers(value['resolution-markers'], at(where, 'resolution-markers')),
     sdist: readSdist(value.sdist, at(where, 'sdist'), source),
     wheels: readWheels(value.wheels, at(where, 'wheels'), identity),
-    edges: edges(value.dependencies, at(where, 'dependencies')),
+    edges: field(value, 'dependencies', where, edges) ?? [],
     extraEdges: byName(value['optional-dependencies'], at(where, 'optional-dependencies'), edges),
     groupEdges: byName(value['dev-dependencies'], at(where, 'dev-dependencies'), edges),
     metadata: readMetadata(value.metadata, at(where, 'metadata')),
