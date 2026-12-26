@@ -81,7 +81,6 @@ describe('Gem::Requirement, in GitHub\'s ranges', () => {
     ['<= 2.2.8', '2.2.8.0', true],
     ['= 1.0', '1.0.0', true],
     ['!= 1.0', '1.0.0', false],
-    ['1.0', '1.0.0', true],
     ['> 1.0', '1.0.0.1', true],
     ['~> 1.2.3', '1.2.9', true],
     ['~> 1.2.3', '1.3.0', false],
@@ -90,19 +89,19 @@ describe('Gem::Requirement, in GitHub\'s ranges', () => {
     ['~> 1.2', '2.0.0.rc1', false],
     ['< 1.0.0-rc2', '1.0.0.pre.rc1', true],
     ['< 1.0.0-rc2', '1.0.0.rc1', false],
+    ['~> 7.0.4.3', '7.0.4.9', true],
+    ['~> 7.0.4.3', '7.0.5', false],
+    // Read as Gem::Requirement::PATTERN does, space and all, an operator
+    // `=` where there is none.
+    [' >=1.0.0 ,\t<1.2.6 ', '1.0.0', true],
+    [' >=1.0.0 ,\t<1.2.6 ', '0.9', false],
+    ['1.0', '1.0.0', true],
+    ['1.0.0', '1.0', true],
+    ['1.0.0', '1.0.1', false],
   ]
 
   it('meets each comma-separated part, as satisfied_by? does', () => {
     for (const [range, version, met] of MET) assert.equal(readRange(range)(version), met, `${version} in ${range}`)
-  })
-
-  it('reads each part as Gem::Requirement::PATTERN does, space and all, an operator `=` where there is none', () => {
-    for (const [range, version, met] of [
-      ['>= 1.0.0, < 1.2.6', '1.2.5', true], ['>= 1.0.0, < 1.2.6', '1.2.6', false],
-      [' >=1.0.0 ,\t<1.2.6 ', '1.0.0', true], [' >=1.0.0 ,\t<1.2.6 ', '0.9', false],
-      ['1.0.0', '1.0', true], ['1.0.0', '1.0.1', false],
-      ['~> 7.0.4.3', '7.0.4.9', true], ['~> 7.0.4.3', '7.0.5', false],
-    ]) assert.equal(readRange(range)(version), met, `${version} in ${range}`)
   })
 
   it('reads no range with a part it cannot, a version over 256, or none', () => {

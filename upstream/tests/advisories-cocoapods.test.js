@@ -1,53 +1,31 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtemp, readdir, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { after, afterEach, describe, it } from 'node:test'
+import { afterEach, describe, it } from 'node:test'
 
 import { advisories } from '../advisories.js'
-import { createClient } from '../github.js'
-import { setCacheDir } from '../npm.js'
+import { GITHUB_API, byUrl, cacheDirFor, github, keysWritten, listing, listings, repoAdvisory, restoreFetch, stubFetch, urlsOf, vuln } from './advisories-stub.js'
 import { mapStore } from './cache-store.js'
 
-const realFetch = globalThis.fetch
+afterEach(restoreFetch)
 
-afterEach(() => {
-  globalThis.fetch = realFetch
-})
-
-const github = createClient({ token: 'test-token' })
-const listing = (repo) => `https://api.github.com/repos/${repo}/security-advisories?state=published&per_page=100`
+const CDN = 'https://cdn.cocoapods.org/'
 // Where trunk's CDN has a version's podspec, sharded by the md5 of the name.
-const podspecUrl = (name, version) => `https://cdn.cocoapods.org/Specs/${[...createHash('md5').update(name).digest('hex').slice(0, 3)].join('/')}/${name}/${version}/${name}.podspec.json`
-const isPodspec = (url) => url.startsWith('https://cdn.cocoapods.org/')
-const pod = (name, versions, rest = {}) => ({ ecosystem: 'cocoapods', name, versions, ...rest })
+const podspecUrl = (name, version) => `${CDN}Specs/${[...createHash('md5').update(name).digest('hex').slice(0, 3)].join('/')}/${name}/${version}/${name}.podspec.json`
+const pod = (name, versions, rest) => ({ ecosystem: 'cocoapods', name, versions, ...rest })
 const options = { github }
 
-// Trunk and GitHub, each answering from what is given: `podspecs` is
-// `name@version` -> the podspec's `source` and `homepage` (a Response as
-// is), and `listings` repo -> its listing. `calls` is every request, with
-// the redirect mode it was made with.
-function stubAll({ podspecs = {}, listings = {} } = {}) {
-  const calls = []
-  globalThis.fetch = (url, init = {}) => {
-    url = String(url)
-    calls.push({ url, redirect: init.redirect })
-    const spec = Object.entries(podspecs).find(([key]) => url === podspecUrl(...key.split('@')))
-    if (spec) {
-      const [name, version] = spec[0].split('@')
-      return Promise.resolve(spec[1] instanceof Response ? spec[1].clone() : Response.json({ name, version, ...spec[1] }))
-    }
-    if (isPodspec(url)) return Promise.resolve(new Response('404: Not Found', { status: 404 }))
-    const listed = Object.entries(listings).find(([repo]) => url === listing(repo))
-    if (listed) return Promise.resolve(Response.json(listed[1]))
-    return Promise.reject(new Error(`unexpected request: ${url}`))
-  }
-  return calls
-}
-
-const repoAdvisory = (id, vulnerabilities) => ({ ghsa_id: id, state: 'published', summary: `Advisory ${id}`, severity: 'high', vulnerabilities })
-const vuln = (ecosystem, name, range, patched) => ({ package: { ecosystem, name }, vulnerable_version_range: range, ...(patched !== undefined && { patched_versions: patched }) })
+// Trunk and GitHub: `podspecs` is `name@version` -> the podspec's `source`
+// and `homepage` (a Response as is), and `listings` repo -> its listing.
+const stubAll = ({ podspecs = {}, listings: byRepo } = {}) => stubFetch(
+  byUrl(Object.fromEntries(Object.entries(podspecs).map(([key, spec]) => {
+    const [name, version] = key.split('@')
+    return [podspecUrl(name, version), spec instanceof Response ? spec : { name, version, ...spec }]
+  }))),
+  ({ url }) => (url.startsWith(CDN) ? new Response('404: Not Found', { status: 404 }) : undefined),
+  listings(byRepo),
+)
 
 describe('cocoapods', () => {
   it("lists the advisories of the repository its newest version's podspec names, every range counting, matched as Gem::Version", async () => {
@@ -66,7 +44,7 @@ describe('cocoapods', () => {
       },
     })
     const found = await advisories([pod('Alamofire', ['5.9.1', '4.0', '5.10.0'])], options)
-    assert.deepEqual(calls.filter(({ url }) => isPodspec(url)), [{ url: podspecUrl('Alamofire', '5.10.0'), redirect: 'follow' }])
+    assert.deepEqual(calls.map(({ url, redirect }) => [url, redirect]).filter(([url]) => url.startsWith(CDN)), [[podspecUrl('Alamofire', '5.10.0'), 'follow']])
     assert.deepEqual(found.map(({ ecosystem, source, id, url, range, versions }) => [ecosystem, source, id, url, range, versions]), [
       ['cocoapods', 'repository', 'GHSA-aaaa-aaaa-aaaa', 'https://github.com/Alamofire/Alamofire/security/advisories/GHSA-aaaa-aaaa-aaaa', '< 5.9.1', ['4.0']],
       ['cocoapods', 'repository', 'GHSA-bbbb-bbbb-bbbb', 'https://github.com/Alamofire/Alamofire/security/advisories/GHSA-bbbb-bbbb-bbbb', '>= 5.0.0', ['5.9.1', '5.10.0']],
@@ -87,14 +65,14 @@ describe('cocoapods', () => {
     })
     const names = ['A', 'B', 'C', 'D', 'E', 'NotOnTrunk']
     assert.deepEqual(await advisories(names.map((name) => pod(name, ['1.0'])), options), [])
-    assert.deepEqual(calls.filter(({ url }) => isPodspec(url)).map(({ url }) => url).toSorted(), names.map((name) => podspecUrl(name, '1.0')).toSorted())
-    assert.deepEqual(calls.filter(({ url }) => !isPodspec(url)).map(({ url }) => url).toSorted(), [listing('acme/a'), listing('acme/b'), listing('acme/c'), listing('acme/d')])
+    assert.deepEqual(urlsOf(calls, CDN).toSorted(), names.map((name) => podspecUrl(name, '1.0')).toSorted())
+    assert.deepEqual(urlsOf(calls, GITHUB_API).toSorted(), [listing('acme/a'), listing('acme/b'), listing('acme/c'), listing('acme/d')])
   })
 
   it('asks the repository a pod is given without looking it up', async () => {
     const calls = stubAll({ listings: { 'acme/local': [repoAdvisory('GHSA-dddd-dddd-dddd', [vuln('swift', 'github.com/acme/local', '< 2')])] } })
     const found = await advisories([pod('Local', ['1.0.0'], { github: 'acme/local' })], options)
-    assert.deepEqual(calls.map(({ url }) => url), [listing('acme/local')])
+    assert.deepEqual(urlsOf(calls), [listing('acme/local')])
     assert.deepEqual(found.map(({ id, versions }) => [id, versions]), [['GHSA-dddd-dddd-dddd', ['1.0.0']]])
   })
 
@@ -124,33 +102,24 @@ describe('cocoapods', () => {
     stubAll(answers)
     await advisories(packages, { ...options, cache: store })
     assert.equal(store.get('cocoapods/repos', 'Alamofire')?.github, 'Alamofire/Alamofire')
-    assert.deepEqual(store.log.filter(([op, type]) => op === 'write' && type === 'cocoapods/repos').map(([, , key]) => key), ['Alamofire'])
+    assert.deepEqual(keysWritten(store, 'cocoapods/repos'), ['Alamofire'])
     let calls = stubAll(answers)
     await advisories(packages, { ...options, cache: store })
-    assert.deepEqual(calls.filter(({ url }) => isPodspec(url)).map(({ url }) => url), [podspecUrl('Gone', '1.0')])
+    assert.deepEqual(urlsOf(calls, CDN), [podspecUrl('Gone', '1.0')])
     store.set('cocoapods/repos', 'Alamofire', { at: Date.now() - 31 * 24 * 60 * 60 * 1000, name: 'Alamofire', github: 'Alamofire/Alamofire' })
     calls = stubAll(answers)
     await advisories([pod('Alamofire', ['5.9.1'])], { ...options, cache: store })
-    assert.deepEqual(calls.filter(({ url }) => isPodspec(url)).map(({ url }) => url), [podspecUrl('Alamofire', '5.9.1')])
+    assert.deepEqual(urlsOf(calls, CDN), [podspecUrl('Alamofire', '5.9.1')])
   })
 
-  describe('through the cache', () => {
-    let dir
-    after(async () => {
-      setCacheDir(false)
-      await rm(dir, { recursive: true, force: true })
-    })
-
-    it("keeps a pod's repository for the next run", async () => {
-      dir = await mkdtemp(join(tmpdir(), 'upstream-pod-cache-'))
-      setCacheDir(dir)
-      const answers = { podspecs: { 'Alamofire@5.9.1': { source: { git: 'https://github.com/Alamofire/Alamofire.git' } } }, listings: { 'Alamofire/Alamofire': [] } }
-      stubAll(answers)
-      await advisories([pod('Alamofire', ['5.9.1'])], options)
-      assert.deepEqual(await readdir(join(dir, 'cocoapods', 'repos')), ['!alamofire.json'])
-      const calls = stubAll({ ...answers, podspecs: {} })
-      await advisories([pod('Alamofire', ['5.9.1'])], options)
-      assert.deepEqual(calls.map(({ url }) => url), [])
-    })
+  it("keeps a pod's repository for the next run", async (t) => {
+    const dir = await cacheDirFor(t)
+    const answers = { podspecs: { 'Alamofire@5.9.1': { source: { git: 'https://github.com/Alamofire/Alamofire.git' } } }, listings: { 'Alamofire/Alamofire': [] } }
+    stubAll(answers)
+    await advisories([pod('Alamofire', ['5.9.1'])], options)
+    assert.deepEqual(await readdir(join(dir, 'cocoapods', 'repos')), ['!alamofire.json'])
+    const calls = stubAll({ ...answers, podspecs: {} })
+    await advisories([pod('Alamofire', ['5.9.1'])], options)
+    assert.deepEqual(urlsOf(calls), [])
   })
 })

@@ -1,106 +1,50 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
-import { createHash } from 'node:crypto'
+import { hash } from 'node:crypto'
 import { appendFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { after, beforeEach, describe, it } from 'node:test'
+import { describe, it } from 'node:test'
 import { gunzipSync, gzipSync } from 'node:zlib'
 
 import { getMeta, getPublishTimes, getTarball, setCacheDir, verifyDist } from '../npm.js'
 import { mapStore } from './cache-store.js'
+import { forbidRequests, serve } from './fetch-stub.js'
+import { BYTES, LONGER, clear, namesIn, ownDir, plant, sri } from './files.js'
+import { DIST, DOC, TGZ, stubRegistry, tarballUrl } from './npm-stub.js'
 
-// A cache directory of this file's own: everything below is a real disk
-// read or write, and it has to land somewhere nothing else reads.
-const CACHE_DIR = join(tmpdir(), `upstream-npm-tarball-test-${process.pid}`)
+const CACHE_DIR = ownDir('npm-tarball')
 setCacheDir(CACHE_DIR)
-
 const TARBALLS = join(CACHE_DIR, 'npm', 'tarballs')
 const VERSIONS = join(CACHE_DIR, 'npm', 'versions')
 
 // npm's cache and the home directory, where getTarball looks first: this
 // file's own too, so no tarball on this machine answers for the stubs.
-const LOCAL = join(tmpdir(), `upstream-npm-local-test-${process.pid}`)
+const LOCAL = ownDir('npm-local')
 const HOME = join(LOCAL, 'home')
 const NPM_CACHE = join(LOCAL, 'npm-cache')
 process.env.HOME = HOME
 process.env.npm_config_cache = NPM_CACHE
 delete process.env.NPM_CONFIG_CACHE
 
-const realFetch = globalThis.fetch
-
-beforeEach(async () => {
-  await rm(CACHE_DIR, { recursive: true, force: true })
-  await rm(LOCAL, { recursive: true, force: true })
-  globalThis.fetch = realFetch
-})
-
-after(async () => {
-  globalThis.fetch = realFetch
-  await rm(CACHE_DIR, { recursive: true, force: true })
-  await rm(LOCAL, { recursive: true, force: true })
-})
-
-// Not valid UTF-8, so bytes that went through a string anywhere would
-// come back different.
-const BYTES = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0xff, 0xfe, 0x80, 0x00, 0x42])
-const sri = (bytes, algorithm = 'sha512') => `${algorithm}-${createHash(algorithm).update(bytes).digest('base64')}`
-const tarballUrl = (name, version) => `https://registry.npmjs.org/${name}/-/${name.split('/').at(-1)}-${version}.tgz`
-// pkg@1.0.0: its version document's URL, its dist, and an integrity it has not.
-const DOC = 'https://registry.npmjs.org/pkg/1.0.0'
-const DIST = { tarball: tarballUrl('pkg', '1.0.0'), integrity: sri(BYTES) }
+// An integrity pkg@1.0.0 has not, and bytes that are not its tarball's.
 const OTHER = sri(new Uint8Array([1]))
+const EVIL = new Uint8Array([0x1f, 0x8b, 0x66, 0x66])
 
-// Where cacache files bytes: by their sha512, in hex.
-const contentPath = (root, bytes) => {
-  const hex = createHash('sha512').update(bytes).digest('hex')
-  return join(root, '_cacache', 'content-v2', 'sha512', hex.slice(0, 2), hex.slice(2, 4), hex.slice(4))
-}
-const plant = async (path, bytes) => {
-  await mkdir(dirname(path), { recursive: true })
-  await writeFile(path, bytes)
-}
-
-// The registry, for one version of one package: its version document,
-// with `dist` as given and `fields` beside it, and its tarball as
-// `served`. `calls` is every URL asked for.
-function stubRegistry({ name = 'pkg', version = '1.0.0', dist = {}, fields = {}, served = BYTES } = {}) {
-  const calls = []
-  const tarball = tarballUrl(name, version)
-  globalThis.fetch = (url) => {
-    calls.push(String(url))
-    if (String(url) === `https://registry.npmjs.org/${name}/${version}`) {
-      return Promise.resolve(Response.json({ name, version, ...fields, dist: { tarball, integrity: sri(BYTES), ...dist } }))
-    }
-    if (String(url) === (dist.tarball ?? tarball)) return Promise.resolve(new Response(served))
-    return Promise.resolve(Response.json({ error: 'Not found' }, { status: 404 }))
-  }
-  return calls
-}
-
-// No registry at all: every request refused, and `calls` every URL asked.
-function offline() {
-  const calls = []
-  globalThis.fetch = (url) => {
-    calls.push(String(url))
-    return Promise.reject(new Error(`unexpected request: ${url}`))
-  }
-  return calls
-}
+// Where cacache files content: by its sha512, in hex.
+const shard = (hex) => [hex.slice(0, 2), hex.slice(2, 4), hex.slice(4)]
+const contentPath = (bytes, root = NPM_CACHE) => join(root, '_cacache', 'content-v2', 'sha512', ...shard(hash('sha512', bytes)))
 
 describe('getTarball', () => {
   it('fetches the version document, then its tarball, bytes intact', async () => {
     const calls = stubRegistry()
-    const bytes = await getTarball('pkg', '1.0.0')
-    assert.ok(bytes instanceof Uint8Array)
-    assert.deepEqual(new Uint8Array(bytes), BYTES)
-    assert.deepEqual(calls, ['https://registry.npmjs.org/pkg/1.0.0', tarballUrl('pkg', '1.0.0')])
+    assert.deepEqual(await getTarball('pkg', '1.0.0'), BYTES)
+    assert.deepEqual(calls, [DOC, TGZ])
   })
 
   it('refuses bytes that do not match the integrity, and caches nothing', async () => {
-    stubRegistry({ served: new Uint8Array([...BYTES, 0]) })
+    stubRegistry({ served: LONGER })
     await assert.rejects(getTarball('pkg', '1.0.0'), /getTarball: integrity mismatch for pkg@1\.0\.0 from https:\/\/registry\.npmjs\.org\/pkg\/-\/pkg-1\.0\.0\.tgz/u)
-    assert.deepEqual(await readdir(TARBALLS).catch(() => []), [])
+    assert.deepEqual(await namesIn(TARBALLS), [])
   })
 
   it("takes the tarball URL only where it is exactly this version's on the registry", async () => {
@@ -116,13 +60,13 @@ describe('getTarball', () => {
     ]) {
       const calls = stubRegistry({ dist: { tarball } })
       await assert.rejects(getTarball('pkg', '1.0.0'), /getTarball: dist\.tarball must be https:\/\/registry\.npmjs\.org\/pkg\/-\/pkg-1\.0\.0\.tgz, got/u, tarball)
-      assert.deepEqual(calls, ['https://registry.npmjs.org/pkg/1.0.0'])
+      assert.deepEqual(calls, [DOC])
     }
   })
 
   it("takes a scoped package's tarball, filed under the name without its scope", async () => {
     const calls = stubRegistry({ name: '@scope/pkg' })
-    assert.deepEqual(new Uint8Array(await getTarball('@scope/pkg', '1.0.0')), BYTES)
+    assert.deepEqual(await getTarball('@scope/pkg', '1.0.0'), BYTES)
     assert.deepEqual(calls, ['https://registry.npmjs.org/@scope/pkg/1.0.0', 'https://registry.npmjs.org/@scope/pkg/-/pkg-1.0.0.tgz'])
   })
 
@@ -130,7 +74,7 @@ describe('getTarball', () => {
     for (const integrity of [undefined, sri(BYTES, 'sha1'), `${sri(BYTES, 'sha1')} ${sri(BYTES)}`, `${sri(BYTES)} ${sri(BYTES)}`, `${sri(BYTES)}?opt`, ` ${sri(BYTES)}`, sri(BYTES).replace('sha512', 'SHA512')]) {
       const calls = stubRegistry({ dist: { integrity } })
       await assert.rejects(getTarball('pkg', '1.0.0'), /getTarball: dist\.integrity must be "sha512-" and a base64 sha512/u, String(integrity))
-      assert.deepEqual(calls, ['https://registry.npmjs.org/pkg/1.0.0'])
+      assert.deepEqual(calls, [DOC])
     }
   })
 
@@ -141,12 +85,11 @@ describe('getTarball', () => {
 })
 
 describe('the tarball cache', () => {
-
   it('serves the bytes of the next call from disk, still checked against the registry', async () => {
     stubRegistry()
     await getTarball('pkg', '1.0.0')
     const calls = stubRegistry()
-    assert.deepEqual(new Uint8Array(await getTarball('pkg', '1.0.0')), BYTES)
+    assert.deepEqual(await getTarball('pkg', '1.0.0'), BYTES)
     assert.deepEqual(calls, [DOC])
   })
 
@@ -160,21 +103,19 @@ describe('the tarball cache', () => {
   it('throws on cached bytes that no longer match, rather than fetching over them', async () => {
     stubRegistry()
     await getTarball('pkg', '1.0.0')
-    await writeFile(join(TARBALLS, 'pkg@1.0.0.tgz'), new Uint8Array([...BYTES, 0]))
+    await writeFile(join(TARBALLS, 'pkg@1.0.0.tgz'), LONGER)
     const calls = stubRegistry()
     await assert.rejects(getTarball('pkg', '1.0.0'), /getTarball: integrity mismatch for pkg@1\.0\.0 from the cache/u)
     assert.deepEqual(calls, [DOC])
   })
 
   it('takes nothing the cache says about its own bytes', async () => {
-    const evil = new Uint8Array([0x1f, 0x8b, 0x66, 0x66])
-    await mkdir(TARBALLS, { recursive: true })
-    await writeFile(join(TARBALLS, 'pkg@1.0.0.tgz'), evil)
-    await writeFile(join(TARBALLS, 'pkg@1.0.0.json'), JSON.stringify({ name: 'pkg', version: '1.0.0', integrity: sri(evil) }))
+    await plant(join(TARBALLS, 'pkg@1.0.0.tgz'), EVIL)
+    await writeFile(join(TARBALLS, 'pkg@1.0.0.json'), JSON.stringify({ name: 'pkg', version: '1.0.0', integrity: sri(EVIL) }))
     stubRegistry()
     await assert.rejects(getTarball('pkg', '1.0.0'), /getTarball: integrity mismatch for pkg@1\.0\.0 from the cache/u)
-    globalThis.fetch = () => Promise.reject(new Error('offline'))
-    await assert.rejects(getTarball('pkg', '1.0.0'), /offline/u)
+    forbidRequests()
+    await assert.rejects(getTarball('pkg', '1.0.0'), /unexpected request/u)
   })
 
   it('fetches again where the bytes are gone, and files them again', async () => {
@@ -182,8 +123,8 @@ describe('the tarball cache', () => {
     await getTarball('pkg', '1.0.0')
     await rm(join(TARBALLS, 'pkg@1.0.0.tgz'))
     let calls = stubRegistry()
-    assert.deepEqual(new Uint8Array(await getTarball('pkg', '1.0.0')), BYTES)
-    assert.equal(calls.length, 2)
+    assert.deepEqual(await getTarball('pkg', '1.0.0'), BYTES)
+    assert.deepEqual(calls, [DOC, TGZ])
     calls = stubRegistry()
     await getTarball('pkg', '1.0.0')
     assert.deepEqual(calls, [DOC])
@@ -195,27 +136,24 @@ describe('the version document cache', () => {
   const FIELDS = { description: 'A package', dependencies: { dep: '^1.0.0' }, _npmUser: { name: 'someone' } }
   const WHOLE = { name: 'pkg', version: '1.0.0', ...FIELDS, dist: { ...DIST, shasum: 'abc', fileCount: 3 } }
   const serveWhole = () => stubRegistry({ fields: FIELDS, dist: { shasum: 'abc', fileCount: 3 } })
-  const keep = async (bytes) => {
-    await mkdir(VERSIONS, { recursive: true })
-    await writeFile(FILE, bytes)
-  }
   const compress = (value) => gzipSync(JSON.stringify(value))
+  const kept = async () => JSON.parse(gunzipSync(await readFile(FILE)))
 
   it('keeps the whole document, compressed, from getMeta and getTarball, which ask every time', async () => {
     let calls = serveWhole()
     assert.deepEqual(await getMeta('pkg', '1.0.0'), { name: 'pkg', version: '1.0.0', dist: DIST })
     assert.deepEqual(await readdir(VERSIONS), ['pkg@1.0.0.json.gz'])
-    assert.deepEqual(JSON.parse(gunzipSync(await readFile(FILE))), WHOLE)
+    assert.deepEqual(await kept(), WHOLE)
     await getMeta('pkg', '1.0.0')
     await getTarball('pkg', '1.0.0')
-    assert.deepEqual(calls, [DOC, DOC, DOC, tarballUrl('pkg', '1.0.0')])
+    assert.deepEqual(calls, [DOC, DOC, DOC, TGZ])
     calls = serveWhole()
     await getTarball('pkg', '1.0.0')
     assert.deepEqual(calls, [DOC])
-    await rm(CACHE_DIR, { recursive: true, force: true })
+    await clear(CACHE_DIR)
     serveWhole()
     await getTarball('pkg', '1.0.0')
-    assert.deepEqual(JSON.parse(gunzipSync(await readFile(FILE))), WHOLE)
+    assert.deepEqual(await kept(), WHOLE)
   })
 
   it('files a scoped name in one file, and each version in its own', async () => {
@@ -229,7 +167,7 @@ describe('the version document cache', () => {
   it('confirms the integrity verifyDist is given, with no request', async () => {
     serveWhole()
     await getMeta('pkg', '1.0.0')
-    const calls = offline()
+    const calls = forbidRequests()
     await verifyDist('pkg', '1.0.0', DIST)
     assert.deepEqual(calls, [])
   })
@@ -238,14 +176,14 @@ describe('the version document cache', () => {
     serveWhole()
     await getMeta('pkg', '1.0.0')
     const calls = serveWhole()
-    await assert.rejects(verifyDist('pkg', '1.0.0', { ...DIST, integrity: OTHER }), (err) => err.message === `verifyDist: pkg@1.0.0 is ${sri(BYTES)} on the registry, not ${OTHER}`)
+    await assert.rejects(verifyDist('pkg', '1.0.0', { ...DIST, integrity: OTHER }), { message: `verifyDist: pkg@1.0.0 is ${sri(BYTES)} on the registry, not ${OTHER}` })
     assert.deepEqual(calls, [DOC])
   })
 
   it('answers getMeta given a dist from the document kept, with no request', async () => {
     stubRegistry({ fields: { ...FIELDS, gitHead: 'a'.repeat(40), homepage: 'https://example.com/pkg' }, dist: { shasum: 'abc', fileCount: 3 } })
     const meta = await getMeta('pkg', '1.0.0')
-    const calls = offline()
+    const calls = forbidRequests()
     assert.deepEqual(await getMeta('pkg', '1.0.0', { dist: DIST }), meta)
     assert.deepEqual(calls, [])
   })
@@ -254,36 +192,33 @@ describe('the version document cache', () => {
     let calls = serveWhole()
     assert.deepEqual((await getMeta('pkg', '1.0.0', { dist: DIST })).dist, DIST)
     assert.deepEqual(calls, [DOC])
-    assert.deepEqual(JSON.parse(gunzipSync(await readFile(FILE))), WHOLE)
-    calls = offline()
+    assert.deepEqual(await kept(), WHOLE)
+    calls = forbidRequests()
     await getMeta('pkg', '1.0.0', { dist: DIST })
     assert.deepEqual(calls, [])
   })
 
   it('passes over a kept document whose dist is not the one getMeta is given, keeping the registry\'s, which throws where it is not either', async () => {
-    const evil = new Uint8Array([0x1f, 0x8b, 0x66, 0x66])
-    await keep(compress({ ...WHOLE, dist: { ...WHOLE.dist, integrity: sri(evil) } }))
+    await plant(FILE, compress({ ...WHOLE, dist: { ...WHOLE.dist, integrity: sri(EVIL) } }))
     let calls = serveWhole()
     assert.deepEqual((await getMeta('pkg', '1.0.0', { dist: DIST })).dist, DIST)
     assert.deepEqual(calls, [DOC])
-    assert.deepEqual(JSON.parse(gunzipSync(await readFile(FILE))), WHOLE, 'the registry\'s kept in its place')
+    assert.deepEqual(await kept(), WHOLE, 'the registry\'s kept in its place')
     calls = serveWhole()
-    await assert.rejects(getMeta('pkg', '1.0.0', { dist: { ...DIST, integrity: OTHER } }), (err) => err.message === `getMeta: pkg@1.0.0 is ${sri(BYTES)} on the registry, not ${OTHER}`)
+    await assert.rejects(getMeta('pkg', '1.0.0', { dist: { ...DIST, integrity: OTHER } }), { message: `getMeta: pkg@1.0.0 is ${sri(BYTES)} on the registry, not ${OTHER}` })
     assert.deepEqual(calls, [DOC])
   })
 
   it("keeps the registry's document where it has another integrity, and throws", async () => {
     const calls = serveWhole()
-    await assert.rejects(verifyDist('pkg', '1.0.0', { ...DIST, integrity: OTHER }), (err) => err.message === `verifyDist: pkg@1.0.0 is ${sri(BYTES)} on the registry, not ${OTHER}`)
+    await assert.rejects(verifyDist('pkg', '1.0.0', { ...DIST, integrity: OTHER }), { message: `verifyDist: pkg@1.0.0 is ${sri(BYTES)} on the registry, not ${OTHER}` })
     assert.deepEqual(calls, [DOC])
-    assert.deepEqual(JSON.parse(gunzipSync(await readFile(FILE))), WHOLE)
+    assert.deepEqual(await kept(), WHOLE)
   })
 
   it('supplies no integrity: getMeta and getTarball pass over a document kept with another', async () => {
-    const evil = new Uint8Array([0x1f, 0x8b, 0x66, 0x66])
-    await keep(compress({ ...WHOLE, dist: { ...DIST, integrity: sri(evil) } }))
-    await mkdir(TARBALLS, { recursive: true })
-    await writeFile(join(TARBALLS, 'pkg@1.0.0.tgz'), evil)
+    await plant(FILE, compress({ ...WHOLE, dist: { ...DIST, integrity: sri(EVIL) } }))
+    await plant(join(TARBALLS, 'pkg@1.0.0.tgz'), EVIL)
     const calls = serveWhole()
     assert.equal((await getMeta('pkg', '1.0.0')).dist.integrity, sri(BYTES))
     await assert.rejects(getTarball('pkg', '1.0.0'), /getTarball: integrity mismatch for pkg@1\.0\.0 from the cache/u)
@@ -294,7 +229,7 @@ describe('the version document cache', () => {
     // Its CRC-32 a bit off: what decodes is the document as it was.
     const damaged = compress(WHOLE)
     damaged[damaged.length - 8] ^= 1
-    for (const [i, kept] of [
+    for (const [i, bytes] of [
       JSON.stringify(WHOLE),
       compress(WHOLE).subarray(0, 20),
       damaged,
@@ -305,24 +240,26 @@ describe('the version document cache', () => {
       compress({ ...WHOLE, dist: { ...WHOLE.dist, tarball: 'https://evil.example/pkg/-/pkg-1.0.0.tgz' } }),
       compress({ ...WHOLE, dist: { ...WHOLE.dist, integrity: `${DIST.integrity} ${DIST.integrity}` } }),
     ].entries()) {
-      await keep(kept)
+      await plant(FILE, bytes)
       const calls = serveWhole()
       await verifyDist('pkg', '1.0.0', DIST)
       assert.deepEqual(calls, [DOC], String(i))
-      assert.deepEqual(JSON.parse(gunzipSync(await readFile(FILE))), WHOLE, String(i))
+      assert.deepEqual(await kept(), WHOLE, String(i))
     }
   })
 
-  it('keeps none the registry does not have, answers for another version, or with a dist refused', async () => {
+  it('refuses a document the registry does not have, for another version, or with a dist not held to the rules, and keeps none', async () => {
     stubRegistry()
     await assert.rejects(getMeta('pkg', '9.9.9'), { name: 'HttpError', status: 404 })
-    globalThis.fetch = () => Promise.resolve(Response.json({ name: 'pkg', version: '1.0.1', dist: DIST }))
+    stubRegistry({ fields: { version: '1.0.1' } })
     await assert.rejects(getMeta('pkg', '1.0.0'), /getMeta: the registry answered for .*1\.0\.1.*, not pkg@1\.0\.0/u)
     stubRegistry({ dist: { integrity: sri(BYTES, 'sha1') } })
+    await assert.rejects(getMeta('pkg', '1.0.0'), /getMeta: dist\.integrity must be/u)
     await assert.rejects(getTarball('pkg', '1.0.0'), /getTarball: dist\.integrity must be/u)
     stubRegistry({ dist: { tarball: 'https://evil.example/pkg/-/pkg-1.0.0.tgz' } })
+    await assert.rejects(getMeta('pkg', '1.0.0'), /getMeta: dist\.tarball must be/u)
     await assert.rejects(verifyDist('pkg', '1.0.0', DIST), /verifyDist: dist\.tarball must be/u)
-    assert.deepEqual(await readdir(CACHE_DIR).catch(() => []), [])
+    assert.deepEqual(await namesIn(CACHE_DIR), [])
   })
 
   it('is read and written nowhere with no cache set', async () => {
@@ -332,7 +269,7 @@ describe('the version document cache', () => {
       await getMeta('pkg', '1.0.0')
       await verifyDist('pkg', '1.0.0', DIST)
       assert.deepEqual(calls, [DOC, DOC])
-      assert.deepEqual(await readdir(CACHE_DIR).catch(() => []), [])
+      assert.deepEqual(await namesIn(CACHE_DIR), [])
     } finally {
       setCacheDir(CACHE_DIR)
     }
@@ -340,7 +277,6 @@ describe('the version document cache', () => {
 })
 
 describe("a caller's store, and cache false", () => {
-  const TGZ = tarballUrl('pkg', '1.0.0')
   const DOCUMENT = { name: 'pkg', version: '1.0.0', dist: DIST }
   // Bytes kept as bytes.
   const byteStore = () => mapStore(structuredClone)
@@ -348,37 +284,37 @@ describe("a caller's store, and cache false", () => {
   it('keeps version documents and tarballs in the store, by type and name@version, and nothing on disk', async () => {
     const store = byteStore()
     let calls = stubRegistry()
-    assert.deepEqual(new Uint8Array(await getTarball('pkg', '1.0.0', undefined, { cache: store })), BYTES)
+    assert.deepEqual(await getTarball('pkg', '1.0.0', undefined, { cache: store }), BYTES)
     assert.deepEqual(calls, [DOC, TGZ])
     assert.deepEqual(store.log, [['write', 'npm/versions', 'pkg@1.0.0'], ['read', 'npm/tarballs', 'pkg@1.0.0'], ['write', 'npm/tarballs', 'pkg@1.0.0']])
     assert.deepEqual(store.get('npm/versions', 'pkg@1.0.0'), DOCUMENT)
     assert.deepEqual(new Uint8Array(store.get('npm/tarballs', 'pkg@1.0.0')), BYTES)
     calls = stubRegistry()
-    assert.deepEqual(new Uint8Array(await getTarball('pkg', '1.0.0', undefined, { cache: store })), BYTES)
+    assert.deepEqual(await getTarball('pkg', '1.0.0', undefined, { cache: store }), BYTES)
     assert.deepEqual(calls, [DOC])
-    calls = offline()
-    assert.deepEqual(new Uint8Array(await getTarball('pkg', '1.0.0', DIST, { cache: store })), BYTES)
+    calls = forbidRequests()
+    assert.deepEqual(await getTarball('pkg', '1.0.0', DIST, { cache: store }), BYTES)
     await verifyDist('pkg', '1.0.0', DIST, { cache: store })
     assert.deepEqual(calls, [])
     calls = stubRegistry()
-    await assert.rejects(verifyDist('pkg', '1.0.0', { ...DIST, integrity: OTHER }, { cache: store }), (err) => err.message === `verifyDist: pkg@1.0.0 is ${sri(BYTES)} on the registry, not ${OTHER}`)
+    await assert.rejects(verifyDist('pkg', '1.0.0', { ...DIST, integrity: OTHER }, { cache: store }), { message: `verifyDist: pkg@1.0.0 is ${sri(BYTES)} on the registry, not ${OTHER}` })
     assert.deepEqual(calls, [DOC])
     store.log.length = 0
     stubRegistry()
     await getMeta('pkg', '1.0.0', { cache: store })
     assert.deepEqual(store.log, [['write', 'npm/versions', 'pkg@1.0.0']], 'getMeta reads no document')
-    assert.deepEqual(await readdir(CACHE_DIR).catch(() => []), [])
+    assert.deepEqual(await namesIn(CACHE_DIR), [])
   })
 
   it('throws on bytes in the store that do not match, and takes what is not bytes, or a document refused, as a miss', async () => {
     const store = byteStore()
-    store.set('npm/tarballs', 'pkg@1.0.0', new Uint8Array([...BYTES, 0]))
+    store.set('npm/tarballs', 'pkg@1.0.0', LONGER)
     stubRegistry()
     await assert.rejects(getTarball('pkg', '1.0.0', DIST, { cache: store }), /getTarball: integrity mismatch for pkg@1\.0\.0 from the store/u)
     for (const kept of [undefined, null, 'bytes', [...BYTES], { 0: 0x1f }]) {
       store.set('npm/tarballs', 'pkg@1.0.0', kept)
       const calls = stubRegistry()
-      assert.deepEqual(new Uint8Array(await getTarball('pkg', '1.0.0', DIST, { cache: store })), BYTES, String(kept))
+      assert.deepEqual(await getTarball('pkg', '1.0.0', DIST, { cache: store }), BYTES, String(kept))
       assert.deepEqual(calls, [TGZ])
       assert.deepEqual(new Uint8Array(store.get('npm/tarballs', 'pkg@1.0.0')), BYTES)
     }
@@ -403,14 +339,14 @@ describe("a caller's store, and cache false", () => {
     kept.fill(0)
     assert.deepEqual(new Uint8Array(entries.get('pkg@1.0.0')), BYTES)
     entries.get('pkg@1.0.0').fill(0)
-    assert.deepEqual(new Uint8Array(await getTarball('pkg', '1.0.0', DIST, { cache: { ...keeping, read: () => Promise.resolve(Buffer.from(BYTES)) } })), BYTES)
+    assert.deepEqual(await getTarball('pkg', '1.0.0', DIST, { cache: { ...keeping, read: () => Promise.resolve(Buffer.from(BYTES)) } }), BYTES)
   })
 
   it("reads other tools' caches and ours before the store", async () => {
-    await plant(contentPath(NPM_CACHE, BYTES), BYTES)
+    await plant(contentPath(BYTES), BYTES)
     const store = byteStore()
-    const calls = offline()
-    assert.deepEqual(new Uint8Array(await getTarball('pkg', '1.0.0', DIST, { cache: store })), BYTES)
+    const calls = forbidRequests()
+    assert.deepEqual(await getTarball('pkg', '1.0.0', DIST, { cache: store }), BYTES)
     assert.deepEqual([calls, store.log], [[], []])
   })
 
@@ -419,7 +355,7 @@ describe("a caller's store, and cache false", () => {
     stubRegistry()
     await getMeta('pkg', '1.0.0', { cache: store })
     store.log.length = 0
-    const calls = offline()
+    const calls = forbidRequests()
     assert.deepEqual((await getMeta('pkg', '1.0.0', { dist: DIST, cache: store })).dist, DIST)
     assert.deepEqual([calls, store.log], [[], [['read', 'npm/versions', 'pkg@1.0.0']]])
   })
@@ -436,21 +372,21 @@ describe("a caller's store, and cache false", () => {
   it('with cache false, writes nothing, and reads the cache set as ever', async () => {
     let calls = stubRegistry()
     await getMeta('pkg', '1.0.0', { cache: false })
-    assert.deepEqual(new Uint8Array(await getTarball('pkg', '1.0.0', undefined, { cache: false })), BYTES)
+    assert.deepEqual(await getTarball('pkg', '1.0.0', undefined, { cache: false }), BYTES)
     assert.deepEqual(calls, [DOC, DOC, TGZ])
-    assert.deepEqual(await readdir(CACHE_DIR).catch(() => []), [])
+    assert.deepEqual(await namesIn(CACHE_DIR), [])
     stubRegistry()
     await getTarball('pkg', '1.0.0')
     calls = stubRegistry()
-    assert.deepEqual(new Uint8Array(await getTarball('pkg', '1.0.0', undefined, { cache: false })), BYTES)
+    assert.deepEqual(await getTarball('pkg', '1.0.0', undefined, { cache: false }), BYTES)
     assert.deepEqual(calls, [DOC])
-    calls = offline()
+    calls = forbidRequests()
     await verifyDist('pkg', '1.0.0', DIST, { cache: false })
     assert.deepEqual(calls, [])
   })
 
   it('refuses a cache that is neither false nor a store, and any other option, before any request', async () => {
-    const calls = offline()
+    const calls = forbidRequests()
     for (const cache of [null, true, {}, { read() {} }, 'dir']) {
       const error = /cache must be false, or a store with read and write/u
       await assert.rejects(getMeta('pkg', '1.0.0', { cache }), error, String(cache))
@@ -476,15 +412,12 @@ describe("a caller's store, and cache false", () => {
 
 describe("npm's own cache, for getMeta given a dist", () => {
   const keyOf = (name) => `make-fetch-happen:request-cache:https://registry.npmjs.org/${name.replace('/', '%2f')}`
-  const hash = (algorithm, data, encoding = 'hex') => createHash(algorithm).update(data).digest(encoding)
-  const shard = (hex) => [hex.slice(0, 2), hex.slice(2, 4), hex.slice(4)]
-  const contentOf = (body) => join(NPM_CACHE, '_cacache', 'content-v2', 'sha512', ...shard(hash('sha512', body)))
   const indexOf = (name) => join(NPM_CACHE, '_cacache', 'index-v5', ...shard(hash('sha256', keyOf(name))))
   // As npm files a response: its body by its sha512, and a line for its key
   // added to the index, which `entry` overrides.
   async function npmKeeps(name, packument, { contentType = 'application/json', entry = {} } = {}) {
     const body = Buffer.from(typeof packument === 'string' ? packument : JSON.stringify(packument))
-    await plant(contentOf(body), body)
+    await plant(contentPath(body), body)
     const url = keyOf(name).slice('make-fetch-happen:request-cache:'.length)
     const json = JSON.stringify({ key: keyOf(name), integrity: sri(body), time: Date.now(), size: body.length, metadata: { url, reqHeaders: { accept: 'application/json' }, resHeaders: { 'content-type': contentType } }, ...entry })
     await mkdir(dirname(indexOf(name)), { recursive: true })
@@ -499,17 +432,17 @@ describe("npm's own cache, for getMeta given a dist", () => {
   it('answers from the full packument npm keeps where the dist matches, reading and writing no other cache, asking nothing', async () => {
     await npmKeeps('pkg', packumentOf())
     const store = mapStore()
-    const calls = offline()
+    const calls = forbidRequests()
     assert.deepEqual(await getMeta('pkg', '1.0.0', { dist: DIST }), META)
     assert.deepEqual(await getMeta('pkg', '1.0.0', { dist: DIST, cache: store }), META)
     assert.deepEqual([calls, store.log], [[], []])
-    assert.deepEqual(await readdir(CACHE_DIR).catch(() => []), [])
+    assert.deepEqual(await namesIn(CACHE_DIR), [])
   })
 
   it('finds a scoped name under its escaped URL', async () => {
     const dist = { tarball: tarballUrl('@scope/pkg', '1.0.0'), integrity: sri(BYTES) }
     await npmKeeps('@scope/pkg', { name: '@scope/pkg', versions: { '1.0.0': { name: '@scope/pkg', version: '1.0.0', gitHead: ABOUT.gitHead, dist } } })
-    const calls = offline()
+    const calls = forbidRequests()
     assert.equal((await getMeta('@scope/pkg', '1.0.0', { dist })).gitHead, ABOUT.gitHead)
     assert.deepEqual(calls, [])
   })
@@ -518,16 +451,17 @@ describe("npm's own cache, for getMeta given a dist", () => {
     await npmKeeps('pkg', packumentOf())
     const calls = stubRegistry()
     await getMeta('pkg', '1.0.0')
-    await rm(CACHE_DIR, { recursive: true, force: true })
+    await clear(CACHE_DIR)
     await verifyDist('pkg', '1.0.0', DIST)
-    assert.deepEqual(calls, [DOC, DOC])
+    await getTarball('pkg', '1.0.0')
+    assert.deepEqual(calls, [DOC, DOC, DOC, TGZ])
   })
 
   it('passes over a packument abbreviated, damaged, deleted, for another name or version, or with another dist', async () => {
     const damage = async (body) => {
       const bad = Buffer.from(body)
       bad[bad.length - 2] ^= 1
-      await writeFile(contentOf(body), bad)
+      await writeFile(contentPath(body), bad)
     }
     for (const [i, keep] of [
       () => npmKeeps('pkg', packumentOf(), { contentType: 'application/vnd.npm.install-v1+json' }),
@@ -547,8 +481,8 @@ describe("npm's own cache, for getMeta given a dist", () => {
       () => npmKeeps('pkg', packumentOf({ '1.0.0': entryOf({ version: '1.0.1' }) })),
       () => npmKeeps('pkg', packumentOf({ '1.0.0': entryOf({ dist: { ...DIST, integrity: OTHER } }) })),
     ].entries()) {
-      await rm(LOCAL, { recursive: true, force: true })
-      await rm(CACHE_DIR, { recursive: true, force: true })
+      await clear(LOCAL)
+      await clear(CACHE_DIR)
       await keep()
       const calls = stubRegistry()
       assert.deepEqual((await getMeta('pkg', '1.0.0', { dist: DIST })).dist, DIST, String(i))
@@ -559,60 +493,57 @@ describe("npm's own cache, for getMeta given a dist", () => {
   it('takes the last line the index has for the key', async () => {
     await npmKeeps('pkg', packumentOf(), { entry: { integrity: null } })
     await npmKeeps('pkg', packumentOf())
-    const calls = offline()
+    const calls = forbidRequests()
     assert.equal((await getMeta('pkg', '1.0.0', { dist: DIST })).gitHead, ABOUT.gitHead)
     assert.deepEqual(calls, [])
   })
 })
 
 describe('the caches of other tools', () => {
-  const legacyPath = (root, name, version) => join(root, name, version, 'package.tgz')
+  const legacyPath = (name, version) => join(NPM_CACHE, name, version, 'package.tgz')
 
   it('serves what cacache filed under the sha512, asking only for the version document', async () => {
-    await plant(contentPath(NPM_CACHE, BYTES), BYTES)
+    await plant(contentPath(BYTES), BYTES)
     const calls = stubRegistry()
-    const bytes = await getTarball('pkg', '1.0.0')
-    assert.ok(bytes instanceof Uint8Array)
-    assert.deepEqual(new Uint8Array(bytes), BYTES)
+    assert.deepEqual(await getTarball('pkg', '1.0.0'), BYTES)
     assert.deepEqual(calls, [DOC])
-    assert.deepEqual(await readdir(TARBALLS).catch(() => []), [])
+    assert.deepEqual(await namesIn(TARBALLS), [])
   })
 
   it("serves npm 4's <name>/<version>/package.tgz, a scoped name nested", async () => {
-    await plant(legacyPath(NPM_CACHE, 'pkg', '1.0.0'), BYTES)
-    await plant(legacyPath(NPM_CACHE, '@scope/pkg', '2.0.0-rc.1'), BYTES)
+    await plant(legacyPath('pkg', '1.0.0'), BYTES)
+    await plant(legacyPath('@scope/pkg', '2.0.0-rc.1'), BYTES)
     let calls = stubRegistry()
-    assert.deepEqual(new Uint8Array(await getTarball('pkg', '1.0.0')), BYTES)
+    assert.deepEqual(await getTarball('pkg', '1.0.0'), BYTES)
     assert.deepEqual(calls, [DOC])
     calls = stubRegistry({ name: '@scope/pkg', version: '2.0.0-rc.1' })
-    assert.deepEqual(new Uint8Array(await getTarball('@scope/pkg', '2.0.0-rc.1')), BYTES)
+    assert.deepEqual(await getTarball('@scope/pkg', '2.0.0-rc.1'), BYTES)
     assert.deepEqual(calls, ['https://registry.npmjs.org/@scope/pkg/2.0.0-rc.1'])
   })
 
   it('passes over bytes that do not match the registry, and downloads', async () => {
-    const other = new Uint8Array([...BYTES, 0])
-    await plant(contentPath(NPM_CACHE, BYTES), other)
-    await plant(legacyPath(NPM_CACHE, 'pkg', '1.0.0'), other)
+    await plant(contentPath(BYTES), LONGER)
+    await plant(legacyPath('pkg', '1.0.0'), LONGER)
     const calls = stubRegistry()
-    assert.deepEqual(new Uint8Array(await getTarball('pkg', '1.0.0')), BYTES)
-    assert.deepEqual(calls, [DOC, tarballUrl('pkg', '1.0.0')])
-    assert.deepEqual(new Uint8Array(await readFile(contentPath(NPM_CACHE, BYTES))), other)
+    assert.deepEqual(await getTarball('pkg', '1.0.0'), BYTES)
+    assert.deepEqual(calls, [DOC, TGZ])
+    assert.deepEqual(new Uint8Array(await readFile(contentPath(BYTES))), LONGER)
     assert.deepEqual(await readdir(TARBALLS), ['pkg@1.0.0.tgz'])
   })
 
   it('passes over what is not a file', async () => {
-    await mkdir(contentPath(NPM_CACHE, BYTES), { recursive: true })
-    await mkdir(legacyPath(NPM_CACHE, 'pkg', '1.0.0'), { recursive: true })
+    await mkdir(contentPath(BYTES), { recursive: true })
+    await mkdir(legacyPath('pkg', '1.0.0'), { recursive: true })
     const calls = stubRegistry()
-    assert.deepEqual(new Uint8Array(await getTarball('pkg', '1.0.0')), BYTES)
-    assert.equal(calls.length, 2)
+    assert.deepEqual(await getTarball('pkg', '1.0.0'), BYTES)
+    assert.deepEqual(calls, [DOC, TGZ])
   })
 
   it('comes before the cache of setCacheDir', async () => {
-    await plant(contentPath(NPM_CACHE, BYTES), BYTES)
-    await plant(join(TARBALLS, 'pkg@1.0.0.tgz'), new Uint8Array([...BYTES, 0]))
+    await plant(contentPath(BYTES), BYTES)
+    await plant(join(TARBALLS, 'pkg@1.0.0.tgz'), LONGER)
     const calls = stubRegistry()
-    assert.deepEqual(new Uint8Array(await getTarball('pkg', '1.0.0')), BYTES)
+    assert.deepEqual(await getTarball('pkg', '1.0.0'), BYTES)
     assert.deepEqual(calls, [DOC])
   })
 
@@ -624,10 +555,10 @@ describe('the caches of other tools', () => {
         [() => { process.env.NPM_CONFIG_CACHE = join(LOCAL, 'upper') }, join(LOCAL, 'upper')],
       ]) {
         set()
-        await rm(LOCAL, { recursive: true, force: true })
-        await plant(contentPath(root, BYTES), BYTES)
+        await clear(LOCAL)
+        await plant(contentPath(BYTES, root), BYTES)
         const calls = stubRegistry()
-        assert.deepEqual(new Uint8Array(await getTarball('pkg', '1.0.0')), BYTES, root)
+        assert.deepEqual(await getTarball('pkg', '1.0.0'), BYTES, root)
         assert.deepEqual(calls, [DOC], root)
       }
     } finally {
@@ -641,20 +572,19 @@ describe('the caches of other tools', () => {
     await plant(join(audit, 'pkg-1.0.0.tgz'), BYTES)
     await plant(join(audit, 'scope:pkg-2.0.0-rc.1.tgz'), BYTES)
     let calls = stubRegistry()
-    assert.deepEqual(new Uint8Array(await getTarball('pkg', '1.0.0')), BYTES)
+    assert.deepEqual(await getTarball('pkg', '1.0.0'), BYTES)
     assert.deepEqual(calls, [DOC])
     calls = stubRegistry({ name: '@scope/pkg', version: '2.0.0-rc.1' })
-    assert.deepEqual(new Uint8Array(await getTarball('@scope/pkg', '2.0.0-rc.1')), BYTES)
+    assert.deepEqual(await getTarball('@scope/pkg', '2.0.0-rc.1'), BYTES)
     assert.deepEqual(calls, ['https://registry.npmjs.org/@scope/pkg/2.0.0-rc.1'])
-    await plant(join(audit, 'pkg-1.0.0.tgz'), new Uint8Array([...BYTES, 0]))
+    await plant(join(audit, 'pkg-1.0.0.tgz'), LONGER)
     calls = stubRegistry()
-    assert.deepEqual(new Uint8Array(await getTarball('pkg', '1.0.0')), BYTES)
-    assert.deepEqual(calls, [DOC, tarballUrl('pkg', '1.0.0')])
+    assert.deepEqual(await getTarball('pkg', '1.0.0'), BYTES)
+    assert.deepEqual(calls, [DOC, TGZ])
   })
 })
 
 describe('getMeta, verifyDist, and getTarball with a dist', () => {
-
   it('answers the name, the version and a dist of only its tarball and integrity', async () => {
     const calls = stubRegistry({ dist: { shasum: 'abc', fileCount: 3, signatures: [] } })
     assert.deepEqual(await getMeta('pkg', '1.0.0'), { name: 'pkg', version: '1.0.0', dist: DIST })
@@ -664,42 +594,33 @@ describe('getMeta, verifyDist, and getTarball with a dist', () => {
   })
 
   it('answers the gitHead the document names, where it is a full commit id', async () => {
-    const answer = (gitHead) => {
-      globalThis.fetch = () => Promise.resolve(Response.json({ name: 'pkg', version: '1.0.0', dist: DIST, gitHead }))
-    }
     for (const gitHead of ['a'.repeat(40), 'b'.repeat(64)]) {
-      answer(gitHead)
+      stubRegistry({ fields: { gitHead } })
       assert.deepEqual(await getMeta('pkg', '1.0.0'), { name: 'pkg', version: '1.0.0', dist: DIST, gitHead })
     }
     for (const gitHead of [undefined, null, '', 'a'.repeat(39), 'a'.repeat(41), 'A'.repeat(40), 'g'.repeat(40), ` ${'a'.repeat(40)}`, ['a'.repeat(40)], { sha: 'a'.repeat(40) }]) {
-      answer(gitHead)
+      stubRegistry({ fields: { gitHead } })
       assert.deepEqual(await getMeta('pkg', '1.0.0'), { name: 'pkg', version: '1.0.0', dist: DIST })
     }
   })
 
   it("answers the unpackedSize the document's dist names, where it is a count, from the document kept too", async () => {
-    const answer = (unpackedSize) => {
-      globalThis.fetch = () => Promise.resolve(Response.json({ name: 'pkg', version: '1.0.0', unpackedSize: 7, dist: { ...DIST, unpackedSize } }))
-    }
     for (const unpackedSize of [0, 1412415, Number.MAX_SAFE_INTEGER]) {
-      answer(unpackedSize)
+      stubRegistry({ fields: { unpackedSize: 7 }, dist: { unpackedSize } })
       assert.deepEqual(await getMeta('pkg', '1.0.0'), { name: 'pkg', version: '1.0.0', dist: DIST, unpackedSize })
-      const calls = offline()
+      const calls = forbidRequests()
       assert.deepEqual(await getMeta('pkg', '1.0.0', { dist: DIST }), { name: 'pkg', version: '1.0.0', dist: DIST, unpackedSize })
       assert.deepEqual(calls, [])
     }
     for (const unpackedSize of [undefined, null, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, Infinity, '1412415', [1]]) {
-      answer(unpackedSize)
+      stubRegistry({ fields: { unpackedSize: 7 }, dist: { unpackedSize } })
       assert.deepEqual(await getMeta('pkg', '1.0.0'), { name: 'pkg', version: '1.0.0', dist: DIST }, String(unpackedSize))
     }
   })
 
   it('answers the repository, homepage and bugs the document names, in the shapes a package.json gives them', async () => {
-    const answer = (fields) => {
-      globalThis.fetch = () => Promise.resolve(Response.json({ name: 'pkg', version: '1.0.0', dist: DIST, ...fields }))
-    }
     const meta = async (fields) => {
-      answer(fields)
+      stubRegistry({ fields })
       const { name, version, dist, ...rest } = await getMeta('pkg', '1.0.0')
       assert.deepEqual({ name, version, dist }, { name: 'pkg', version: '1.0.0', dist: DIST })
       return rest
@@ -717,30 +638,8 @@ describe('getMeta, verifyDist, and getTarball with a dist', () => {
     }
   })
 
-  it('refuses an answer about another version, or a dist not held to the rules', async () => {
-    globalThis.fetch = () => Promise.resolve(Response.json({ name: 'pkg', version: '1.0.1', dist: DIST }))
-    await assert.rejects(getMeta('pkg', '1.0.0'), /getMeta: the registry answered for .*1\.0\.1.*, not pkg@1\.0\.0/u)
-    stubRegistry({ dist: { integrity: sri(BYTES, 'sha1') } })
-    await assert.rejects(getMeta('pkg', '1.0.0'), /getMeta: dist\.integrity must be/u)
-    stubRegistry({ dist: { tarball: 'https://evil.example/pkg-1.0.0.tgz' } })
-    await assert.rejects(getMeta('pkg', '1.0.0'), /getMeta: dist\.tarball must be/u)
-  })
-
-  it("verifies a dist against the registry's, and throws on a different integrity", async () => {
-    const calls = stubRegistry()
-    await verifyDist('pkg', '1.0.0', DIST)
-    assert.deepEqual(calls, [DOC])
-    await rm(CACHE_DIR, { recursive: true, force: true })
-    stubRegistry()
-    await assert.rejects(verifyDist('pkg', '1.0.0', { ...DIST, integrity: OTHER }), (err) => err.message === `verifyDist: pkg@1.0.0 is ${sri(BYTES)} on the registry, not ${OTHER}`)
-  })
-
   it('refuses a dist not held to the rules before any request', async () => {
-    const calls = []
-    globalThis.fetch = (url) => {
-      calls.push(String(url))
-      return Promise.reject(new Error(`unexpected request: ${url}`))
-    }
+    const calls = forbidRequests()
     for (const [dist, error] of [
       [null, /dist must be an options object/u],
       [{ ...DIST, shasum: 'abc' }, /unknown option dist\.shasum/u],
@@ -759,11 +658,7 @@ describe('getMeta, verifyDist, and getTarball with a dist', () => {
   })
 
   it('takes only the fields a given dist has of its own', async () => {
-    const calls = []
-    globalThis.fetch = (url) => {
-      calls.push(String(url))
-      return Promise.reject(new Error(`unexpected request: ${url}`))
-    }
+    const calls = forbidRequests()
     // eslint-disable-next-line no-extend-native -- a polluted prototype is what this test is about
     for (const key of ['tarball', 'integrity']) Object.defineProperty(Object.prototype, key, { value: DIST[key], configurable: true })
     try {
@@ -781,13 +676,13 @@ describe('getMeta, verifyDist, and getTarball with a dist', () => {
     let calls = stubRegistry()
     const pending = getTarball('pkg', '1.0.0', mutable)
     Object.assign(mutable, { tarball: tarballUrl('other', '1.0.0'), integrity: OTHER })
-    assert.deepEqual(new Uint8Array(await pending), BYTES)
-    assert.deepEqual(calls, [tarballUrl('pkg', '1.0.0')])
-    await rm(CACHE_DIR, { recursive: true, force: true })
+    assert.deepEqual(await pending, BYTES)
+    assert.deepEqual(calls, [TGZ])
+    await clear(CACHE_DIR)
     let reads = 0
     const shifting = { tarball: DIST.tarball, get integrity() { return reads++ === 0 ? DIST.integrity : OTHER } }
     calls = stubRegistry()
-    assert.deepEqual(new Uint8Array(await getTarball('pkg', '1.0.0', shifting)), BYTES)
+    assert.deepEqual(await getTarball('pkg', '1.0.0', shifting), BYTES)
     assert.equal(reads, 1)
     const given = { ...DIST }
     stubRegistry()
@@ -798,9 +693,9 @@ describe('getMeta, verifyDist, and getTarball with a dist', () => {
 
   it('reads a tarball by a given dist, never asking for the version document', async () => {
     const calls = stubRegistry()
-    assert.deepEqual(new Uint8Array(await getTarball('pkg', '1.0.0', DIST)), BYTES)
-    assert.deepEqual(calls, [tarballUrl('pkg', '1.0.0')])
-    await rm(CACHE_DIR, { recursive: true, force: true })
+    assert.deepEqual(await getTarball('pkg', '1.0.0', DIST), BYTES)
+    assert.deepEqual(calls, [TGZ])
+    await clear(CACHE_DIR)
     stubRegistry()
     await assert.rejects(getTarball('pkg', '1.0.0', { ...DIST, integrity: OTHER }), /getTarball: integrity mismatch for pkg@1\.0\.0 from https:/u)
   })
@@ -808,37 +703,30 @@ describe('getMeta, verifyDist, and getTarball with a dist', () => {
 
 describe('getPublishTimes', () => {
   // The whole package's document, as the registry answers for it.
-  const serve = (doc) => {
-    const calls = []
-    globalThis.fetch = (url) => {
-      calls.push(String(url))
-      return Promise.resolve(Response.json(doc))
-    }
-    return calls
-  }
+  const servePackument = (doc) => serve(() => Response.json(doc))
 
   it('answers each version it lists by its time, as toISOString writes it', async () => {
     const time = { created: '2013-05-03T16:37:16.591Z', modified: '2022-06-13T06:42:08.512Z', '0.7.1': '2013-05-03T16:37:16.591Z', '0.8.0': '2014-01-02T03:04:05Z', '0.9.0': '2015-01-01T00:00:00.000Z' }
-    const calls = serve({ name: 'colour', versions: { '0.7.1': {}, '0.8.0': {} }, time })
+    const calls = servePackument({ name: 'colour', versions: { '0.7.1': {}, '0.8.0': {} }, time })
     assert.deepEqual(await getPublishTimes('colour'), new Map([['0.7.1', '2013-05-03T16:37:16.591Z'], ['0.8.0', '2014-01-02T03:04:05.000Z']]))
     assert.deepEqual(calls, ['https://registry.npmjs.org/colour'])
-    serve({ name: '@scope/pkg', versions: { '1.0.0': {} }, time: { '1.0.0': '2020-02-02T02:02:02.002Z' } })
+    servePackument({ name: '@scope/pkg', versions: { '1.0.0': {} }, time: { '1.0.0': '2020-02-02T02:02:02.002Z' } })
     assert.deepEqual(await getPublishTimes('@scope/pkg'), new Map([['1.0.0', '2020-02-02T02:02:02.002Z']]))
   })
 
   it('leaves out a version whose time is missing or not an ISO 8601 UTC time', async () => {
     // Date.parse would move each of the last four to another day.
     const times = { a: '2013-05-03', b: 'Fri May 03 2013', c: '2013-13-03T16:37:16.591Z', d: 1367599036591, e: '2013-05-03T16:37:16.591+04:00', g: '2018-02-29T00:00:00Z', h: '2018-02-30T00:00:00Z', i: '2018-04-31T12:00:00.5Z', j: '2018-02-28T24:00:00Z' }
-    serve({ name: 'pkg', versions: Object.fromEntries([...Object.keys(times), 'f', 'k'].map((v) => [`1.0.0-${v}`, {}])), time: Object.fromEntries(Object.entries({ ...times, k: '2016-02-29T00:00:00.5Z' }).map(([v, t]) => [`1.0.0-${v}`, t])) })
+    servePackument({ name: 'pkg', versions: Object.fromEntries([...Object.keys(times), 'f', 'k'].map((v) => [`1.0.0-${v}`, {}])), time: Object.fromEntries(Object.entries({ ...times, k: '2016-02-29T00:00:00.5Z' }).map(([v, t]) => [`1.0.0-${v}`, t])) })
     assert.deepEqual(await getPublishTimes('pkg'), new Map([['1.0.0-k', '2016-02-29T00:00:00.500Z']]))
-    serve({ name: 'pkg', versions: { '1.0.0': {} } })
+    servePackument({ name: 'pkg', versions: { '1.0.0': {} } })
     assert.deepEqual(await getPublishTimes('pkg'), new Map())
   })
 
   it('refuses another package\'s document, and a name npm does not take before any request', async () => {
-    serve({ name: 'other', versions: {}, time: {} })
+    servePackument({ name: 'other', versions: {}, time: {} })
     await assert.rejects(getPublishTimes('pkg'), /getPublishTimes: the registry answered for "other", not pkg/u)
-    const calls = serve({})
+    const calls = servePackument({})
     await assert.rejects(getPublishTimes('../pkg'), /getPublishTimes: name must be an npm package name/u)
     assert.deepEqual(calls, [])
   })

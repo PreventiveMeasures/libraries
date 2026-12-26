@@ -1,33 +1,26 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readdir, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { after, afterEach, describe, it } from 'node:test'
+import { describe, it } from 'node:test'
 
 import { yankedVersions } from '../cargo.js'
 import { setCacheDir } from '../npm.js'
 import { mapStore } from './cache-store.js'
+import { forbidRequests, serve } from './fetch-stub.js'
+import { ownDir } from './files.js'
 
-const realFetch = globalThis.fetch
-
-afterEach(() => {
-  globalThis.fetch = realFetch
-})
+const CACHE_DIR = ownDir('cargo-yanked')
 
 // crates.io's sparse index: `index` is name -> its versions, each `vers`
 // or `[vers, yanked]`, a Response as is; any other crate is a 404.
 function stubIndex(index) {
-  const calls = []
-  globalThis.fetch = (url) => {
-    calls.push(String(url))
-    const name = Object.keys(index).find((key) => String(url).endsWith(`/${key.toLowerCase()}`))
-    const answer = name === undefined ? undefined : index[name]
-    if (answer instanceof Response) return Promise.resolve(answer.clone())
-    if (answer === undefined) return Promise.resolve(new Response('not found', { status: 404 }))
-    const lines = answer.map((entry) => [entry].flat()).map(([vers, yanked = false]) => JSON.stringify({ name, vers, deps: [], cksum: '0'.repeat(64), features: {}, yanked }))
-    return Promise.resolve(new Response(lines.join('\n')))
-  }
-  return calls
+  return serve((url) => {
+    const name = Object.keys(index).find((key) => url.endsWith(`/${key.toLowerCase()}`))
+    if (name === undefined) return new Response('not found', { status: 404 })
+    if (index[name] instanceof Response) return index[name]
+    const lines = index[name].map((entry) => [entry].flat()).map(([vers, yanked = false]) => JSON.stringify({ name, vers, deps: [], cksum: '0'.repeat(64), features: {}, yanked }))
+    return new Response(lines.join('\n'))
+  })
 }
 
 const crate = (name, versions) => ({ name, versions })
@@ -52,35 +45,28 @@ describe('yankedVersions', () => {
 
   it("keeps a crate's versions 90 minutes in a caller's store, a yank being news", async () => {
     const store = mapStore()
-    let calls = stubIndex({ serde: ['1.0.0', ['1.0.1', true]] })
+    stubIndex({ serde: ['1.0.0', ['1.0.1', true]] })
     await yankedVersions([crate('serde', ['1.0.1'])], { cache: store })
-    assert.deepEqual(store.get('cargo/index', 'serde'), { at: store.get('cargo/index', 'serde').at, name: 'serde', published: ['1.0.0'], yanked: ['1.0.1'] })
-    calls = stubIndex({ serde: ['1.0.0', '1.0.1'] })
+    const { at, ...kept } = store.get('cargo/index', 'serde')
+    assert.deepEqual(kept, { name: 'serde', published: ['1.0.0'], yanked: ['1.0.1'] })
+    let calls = stubIndex({ serde: ['1.0.0', '1.0.1'] })
     assert.deepEqual(await yankedVersions([crate('serde', ['1.0.1'])], { cache: store }), new Map([['serde', { yanked: ['1.0.1'], unknown: [] }]]))
     assert.deepEqual(calls, [])
-    store.set('cargo/index', 'serde', { ...store.get('cargo/index', 'serde'), at: Date.now() - 91 * 60 * 1000 })
+    store.set('cargo/index', 'serde', { ...kept, at: at - 91 * 60 * 1000 })
     calls = stubIndex({ serde: ['1.0.0', '1.0.1'] })
     assert.deepEqual(await yankedVersions([crate('serde', ['1.0.1'])], { cache: store }), new Map([['serde', { yanked: [], unknown: [] }]]))
-    assert.equal(calls.length, 1)
+    assert.deepEqual(calls, ['https://index.crates.io/se/rd/serde'])
   })
 
-  describe('through the cache', () => {
-    let dir
-    after(async () => {
-      setCacheDir(false)
-      await rm(dir, { recursive: true, force: true })
-    })
-
-    it("keeps a crate's versions for the next run", async () => {
-      dir = await mkdtemp(join(tmpdir(), 'upstream-yanked-cache-'))
-      setCacheDir(dir)
-      stubIndex({ rand: [['0.8.0', true]] })
-      await yankedVersions([crate('rand', ['0.8.0'])])
-      assert.deepEqual(await readdir(join(dir, 'cargo', 'index')), ['rand.json'])
-      const calls = stubIndex({})
-      assert.deepEqual(await yankedVersions([crate('rand', ['0.8.0'])]), new Map([['rand', { yanked: ['0.8.0'], unknown: [] }]]))
-      assert.deepEqual(calls, [])
-    })
+  it("keeps a crate's versions in the cache for the next run", async (t) => {
+    setCacheDir(CACHE_DIR)
+    t.after(() => setCacheDir(false))
+    stubIndex({ rand: [['0.8.0', true]] })
+    await yankedVersions([crate('rand', ['0.8.0'])])
+    assert.deepEqual(await readdir(join(CACHE_DIR, 'cargo', 'index')), ['rand.json'])
+    const calls = stubIndex({})
+    assert.deepEqual(await yankedVersions([crate('rand', ['0.8.0'])]), new Map([['rand', { yanked: ['0.8.0'], unknown: [] }]]))
+    assert.deepEqual(calls, [])
   })
 
   it('throws where the index fails, answers for another crate, or has a malformed line', async () => {
@@ -95,7 +81,7 @@ describe('yankedVersions', () => {
   })
 
   it('refuses a malformed crate, version or option before any request', async () => {
-    const calls = stubIndex({})
+    const calls = forbidRequests()
     for (const [crates, options, message] of [
       [[crate('-bad', ['1.0.0'])], {}, /yankedVersions: crate\.name must be a crate name/u],
       [[crate('time', ['1.0'])], {}, /yankedVersions: crate\.versions must be a semver version/u],

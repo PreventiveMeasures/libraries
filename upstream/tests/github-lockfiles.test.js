@@ -1,27 +1,18 @@
 import assert from 'node:assert/strict'
-import { Buffer } from 'node:buffer'
 import { readFileSync } from 'node:fs'
-import { afterEach, describe, it } from 'node:test'
+import { describe, it } from 'node:test'
 
 import { createClient } from '../github.js'
 import { FORMATS, lockfileOf, projectFormats } from '../src/lockfiles.js'
-import { objectId } from '../src/tree.js'
-import { SHA, deepOf, forbidRequests, json, stubTrees as stub, stubGitHub, treeOf } from './github-stub.js'
-
-const realFetch = globalThis.fetch
-afterEach(() => {
-  globalThis.fetch = realFetch
-})
+import { forbidRequests } from './fetch-stub.js'
+import { API, SHA, SHA2, blob, deepOf, json, pathsOf, stubTrees as stub, stubGitHub, treeOf } from './github-stub.js'
 
 const client = () => createClient({ token: 't0ken' })
 const lockfileFormat = (name) => lockfileOf(name)?.format
-const API = 'https://api.github.com/repos/acme/app'
-const blob = (text) => ({ mode: '100644', type: 'blob', sha: objectId('blob', Buffer.from(text)).toString('hex') })
 const FILE = blob('{}\n')
-const LINK = { mode: '120000', type: 'blob', sha: blob('../pnpm-lock.yaml').sha }
-const SUBMODULE = { mode: '160000', type: 'commit', sha: '89e6c98d92887913cadf06b2adb97f26cde4849b' }
+const LINK = blob('../pnpm-lock.yaml', '120000')
+const SUBMODULE = { mode: '160000', type: 'commit', sha: SHA2 }
 
-const urls = (calls) => calls.map(({ url }) => url.slice(API.length))
 const find = (options) => client().findRepoLockfiles({ repo: 'acme/app', sha: SHA, ...options })
 
 // A monorepo of lockfiles and project files, and what is not one: a name
@@ -210,14 +201,14 @@ describe('findRepoLockfiles', () => {
   it('finds every lockfile and project file in the commit from one listing of the tree, with no node_modules, symlink or submodule', async () => {
     const calls = stub(REPO)
     assert.deepEqual(await find(), FOUND)
-    assert.deepEqual(urls(calls), [`/git/commits/${SHA}`, `/git/trees/${REPO.tree}?recursive=1`])
+    assert.deepEqual(pathsOf(calls), [`/git/commits/${SHA}`, `/git/trees/${REPO.tree}?recursive=1`])
   })
 
   it('finds those under a directory, by paths from the root', async () => {
     const calls = stub(REPO)
     const under = (dir) => (found) => found.path.startsWith(dir)
     assert.deepEqual(await find({ directory: 'apps/cli' }), { lockfiles: LOCKFILES.filter(under('apps/cli/')), projects: [] })
-    assert.deepEqual(urls(calls), [`/git/commits/${SHA}`, `/git/trees/${REPO.tree}`, `/git/trees/${at('apps')}`, `/git/trees/${at('apps/cli')}?recursive=1`])
+    assert.deepEqual(pathsOf(calls), [`/git/commits/${SHA}`, `/git/trees/${REPO.tree}`, `/git/trees/${at('apps')}`, `/git/trees/${at('apps/cli')}?recursive=1`])
     stub(REPO)
     const pad = 'apps/web/node_modules/left-pad'
     assert.deepEqual(await find({ directory: 'apps/web/node_modules' }), { lockfiles: [{ path: `${pad}/yarn.lock`, format: 'yarn', sha: FILE.sha }], projects: [{ path: `${pad}/package.json`, formats: JS, sha: FILE.sha }] })
@@ -228,7 +219,7 @@ describe('findRepoLockfiles', () => {
   it('walks a tree GitHub cuts short a directory at a time, until a listing is whole, never into node_modules', async () => {
     const calls = stub(REPO, { truncated: [REPO.tree, at('apps'), at('apps/web')] })
     assert.deepEqual(await find(), FOUND)
-    const asked = urls(calls)
+    const asked = pathsOf(calls)
     for (const path of ['apps', 'apps/web']) assert.ok(asked.includes(`/git/trees/${at(path)}?recursive=1`) && asked.includes(`/git/trees/${at(path)}`), path)
     for (const path of ['crates', 'py', 'apps/cli']) assert.ok(asked.includes(`/git/trees/${at(path)}?recursive=1`) && !asked.includes(`/git/trees/${at(path)}`), path)
     for (const path of ['node_modules', 'apps/web/node_modules', 'contracts/lib/forge-std', 'odd/Cargo.lock']) assert.ok(!asked.some((url) => url.includes(at(path))), path)

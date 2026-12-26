@@ -2,48 +2,23 @@ import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
 
 import { advisories } from '../advisories.js'
-import { createClient } from '../github.js'
+import { GITHUB_API, github, keysWritten, listing, listings, osv, repoAdvisory, restoreFetch, stubFetch, urlsOf, vuln } from './advisories-stub.js'
 import { mapStore } from './cache-store.js'
 
-const BATCH = 'https://api.osv.dev/v1/querybatch'
-const VULN = 'https://api.osv.dev/v1/vulns/'
+afterEach(restoreFetch)
+
 const PYPI = 'https://pypi.org/pypi/'
-const realFetch = globalThis.fetch
+const pkg = (name, versions, rest) => ({ ecosystem: 'pypi', name, versions, ...rest })
 
-afterEach(() => {
-  globalThis.fetch = realFetch
+// OSV, PyPI and GitHub: `hits` and `records` as osv takes them, `projects`
+// `name/version` -> PyPI's `info` for it (a Response as is), and `listings`
+// repo -> its listing.
+const stubAll = ({ hits, records, projects = {}, listings: byRepo } = {}) => stubFetch(osv(hits, records), listings(byRepo), ({ url }) => {
+  if (!url.startsWith(PYPI)) return undefined
+  const key = decodeURIComponent(url.slice(PYPI.length, -'/json'.length))
+  if (!Object.hasOwn(projects, key)) return Response.json({ message: 'Not Found' }, { status: 404 })
+  return projects[key] instanceof Response ? projects[key] : { info: { name: key.split('/')[0], ...projects[key] }, urls: [] }
 })
-
-const github = createClient({ token: 'test-token' })
-const listing = (repo) => `https://api.github.com/repos/${repo}/security-advisories?state=published&per_page=100`
-const pkg = (name, versions, rest = {}) => ({ ecosystem: 'pypi', name, versions, ...rest })
-
-// OSV, PyPI and GitHub, each answering from what is given: `hits` is
-// `name@version` -> ids, `records` id -> record, `projects` `name/version`
-// -> PyPI's `info` for it (a Response as is), and `listings` repo -> its
-// listing. `calls` is every request, with its parsed body.
-function stubAll({ hits = {}, records = {}, projects = {}, listings = {} } = {}) {
-  const calls = []
-  globalThis.fetch = (url, init = {}) => {
-    url = String(url)
-    const body = init.body && JSON.parse(init.body)
-    calls.push({ url, body })
-    if (url === BATCH) {
-      return Promise.resolve(Response.json({ results: body.queries.map(({ package: { name }, version }) => ({ vulns: (hits[`${name}@${version}`] ?? []).map((id) => ({ id })) })) }))
-    }
-    if (url.startsWith(VULN)) return Promise.resolve(Response.json(records[url.slice(VULN.length)]))
-    if (url.startsWith(PYPI)) {
-      const key = decodeURIComponent(url.slice(PYPI.length, -'/json'.length))
-      const answer = projects[key]
-      if (answer instanceof Response) return Promise.resolve(answer.clone())
-      return Promise.resolve(answer ? Response.json({ info: { name: key.split('/')[0], ...answer }, urls: [] }) : Response.json({ message: 'Not Found' }, { status: 404 }))
-    }
-    const listed = Object.entries(listings).find(([repo]) => url === listing(repo))
-    if (listed) return Promise.resolve(Response.json(listed[1]))
-    return Promise.reject(new Error(`unexpected request: ${url}`))
-  }
-  return calls
-}
 
 // As OSV has GitHub's record of Django's GHSA-qrw5-5h28-6cmg, and PyPA's.
 const ghsa = (id, overrides = {}) => ({
@@ -55,21 +30,19 @@ const ghsa = (id, overrides = {}) => ({
   ...overrides,
 })
 const pysec = (id, aliases) => ({ id, aliases, affected: [{ package: { name: 'django', ecosystem: 'PyPI' } }] })
-const repoAdvisory = (id, vulnerabilities) => ({ ghsa_id: id, state: 'published', summary: `Advisory ${id}`, severity: 'high', vulnerabilities })
-const vuln = (name, range, patched, ecosystem = 'pip') => ({ package: { ecosystem, name }, vulnerable_version_range: range, ...(patched !== undefined && { patched_versions: patched }) })
 
 describe("pypi, OSV's ranges", () => {
   it('orders them as PEP 440 does, a release candidate in the line it begins, of the package in any spelling', async () => {
     const ecosystem = (...events) => ({ type: 'ECOSYSTEM', events })
     stubAll({
       hits: { 'Django@5.0rc1': ['GHSA-qrw5-5h28-6cmg'], 'typing_extensions@4.0.0': ['GHSA-aaaa-aaaa-aaaa'] },
-      records: {
-        'GHSA-qrw5-5h28-6cmg': ghsa('GHSA-qrw5-5h28-6cmg', {
+      records: [
+        ghsa('GHSA-qrw5-5h28-6cmg', {
           aliases: [],
           affected: [{ package: { name: 'django', ecosystem: 'PyPI' }, ranges: [ecosystem({ introduced: '0' }, { fixed: '4.2.16' }), ecosystem({ introduced: '5.0a1' }, { fixed: '5.0.9' }), ecosystem({ introduced: '5.1a1' }, { fixed: '5.1.1' })] }],
         }),
-        'GHSA-aaaa-aaaa-aaaa': ghsa('GHSA-aaaa-aaaa-aaaa', { aliases: [], affected: [{ package: { name: 'typing-extensions', ecosystem: 'PyPI' }, ranges: [ecosystem({ introduced: '0' }, { fixed: '4.1.0' })] }, { package: { name: 'typing-extension', ecosystem: 'PyPI' }, ranges: [ecosystem({ introduced: '0' }, { fixed: '9.0.0' })] }] }),
-      },
+        ghsa('GHSA-aaaa-aaaa-aaaa', { aliases: [], affected: [{ package: { name: 'typing-extensions', ecosystem: 'PyPI' }, ranges: [ecosystem({ introduced: '0' }, { fixed: '4.1.0' })] }, { package: { name: 'typing-extension', ecosystem: 'PyPI' }, ranges: [ecosystem({ introduced: '0' }, { fixed: '9.0.0' })] }] }),
+      ],
     })
     // Asked as `Django` and `typing_extensions`, OSV's records naming them
     // `django` and `typing-extensions`.
@@ -85,7 +58,7 @@ describe('pypi', () => {
   it('asks OSV of PyPI for each version, as PEP 440 orders them, a name spelled two ways as one, and answers its records', async () => {
     const calls = stubAll({
       hits: { 'Django@4.2': ['GHSA-qrw5-5h28-6cmg', 'PYSEC-2024-47'], 'Django@4.2.0': ['GHSA-qrw5-5h28-6cmg', 'PYSEC-2024-47'], 'Django@4.2rc1': ['PYSEC-2024-47'] },
-      records: { 'GHSA-qrw5-5h28-6cmg': ghsa('GHSA-qrw5-5h28-6cmg'), 'PYSEC-2024-47': pysec('PYSEC-2024-47', ['CVE-2024-27351', 'GHSA-qrw5-5h28-6cmg']) },
+      records: [ghsa('GHSA-qrw5-5h28-6cmg'), pysec('PYSEC-2024-47', ['CVE-2024-27351', 'GHSA-qrw5-5h28-6cmg'])],
     })
     const found = await advisories([pkg('Django', ['4.2.11', '4.2.0', '4.2rc1', '4.2.dev1']), pkg('django', ['4.2']), pkg('typing_extensions', ['4.0.0'])])
     assert.deepEqual(calls[0].body.queries.map(({ package: { name, ecosystem }, version }) => `${ecosystem} ${name}@${version}`), [
@@ -124,14 +97,14 @@ describe('pypi, with a GitHub client', () => {
       listings: {
         'django/django': [
           // A pre-release is below its release, and 4.2 is 4.2.0.
-          repoAdvisory('GHSA-aaaa-aaaa-aaaa', [vuln('django', '< 4.2')]),
+          repoAdvisory('GHSA-aaaa-aaaa-aaaa', [vuln('pip', 'django', '< 4.2')]),
           // PEP 503's spelling of the same name; a post-release is above.
-          repoAdvisory('GHSA-bbbb-bbbb-bbbb', [vuln('DJANGO', '>= 4.2.0, <= 4.2.11.post0')]),
+          repoAdvisory('GHSA-bbbb-bbbb-bbbb', [vuln('pip', 'DJANGO', '>= 4.2.0, <= 4.2.11.post0')]),
           // Ended below its one patched version.
-          repoAdvisory('GHSA-cccc-cccc-cccc', [vuln('django', '>= 4.2.10', '4.2.11')]),
+          repoAdvisory('GHSA-cccc-cccc-cccc', [vuln('pip', 'django', '>= 4.2.10', '4.2.11')]),
           // One PEP 440 cannot read covers every version; another package's,
           // or another ecosystem's, none.
-          repoAdvisory('GHSA-dddd-dddd-dddd', [vuln('django', '~= 4.2'), vuln('django-filter', '< 99'), vuln('django', '< 99', undefined, 'npm')]),
+          repoAdvisory('GHSA-dddd-dddd-dddd', [vuln('pip', 'django', '~= 4.2'), vuln('pip', 'django-filter', '< 99'), vuln('npm', 'django', '< 99')]),
         ],
       },
     })
@@ -142,7 +115,7 @@ describe('pypi, with a GitHub client', () => {
       ['repository', 'GHSA-dddd-dddd-dddd', 'https://github.com/django/django/security/advisories/GHSA-dddd-dddd-dddd', '~= 4.2', ['4.2rc1', '4.2', '4.2.11']],
     ])
     // The newest version asked is looked up, as PyPI has it for that version alone.
-    assert.deepEqual(calls.filter(({ url }) => url.startsWith(PYPI)).map(({ url }) => url), [`${PYPI}Django/4.2.11/json`])
+    assert.deepEqual(urlsOf(calls, PYPI), [`${PYPI}Django/4.2.11/json`])
   })
 
   it("takes a link of the project's source first, then its homepage, home_page, then any other in a repository's tree; none, or no such version, asks no repository", async () => {
@@ -158,8 +131,8 @@ describe('pypi, with a GitHub client', () => {
     })
     const asked = [['attrs', '23.1.0'], ['boto3', '1.34.0'], ['flask', '3.0.0'], ['gone', '1.0'], ['numpy', '1.26.0'], ['requests', '2.31.0']]
     assert.deepEqual(await advisories(asked.map(([name, version]) => pkg(name, [version])), options), [])
-    assert.deepEqual(calls.filter(({ url }) => url.startsWith(PYPI)).map(({ url }) => url), asked.map(([name, version]) => `${PYPI}${name}/${version}/json`))
-    assert.deepEqual(calls.filter(({ url }) => url.startsWith('https://api.github.com/')).map(({ url }) => url).toSorted(), [
+    assert.deepEqual(urlsOf(calls, PYPI), asked.map(([name, version]) => `${PYPI}${name}/${version}/json`))
+    assert.deepEqual(urlsOf(calls, GITHUB_API).toSorted(), [
       listing('boto/boto3'), listing('pallets/flask'), listing('psf/requests'), listing('python-attrs/attrs'),
     ])
   })
@@ -167,7 +140,7 @@ describe('pypi, with a GitHub client', () => {
   it("asks PyPI of a local version and an epoch's, escaped, as of any other", async () => {
     const calls = stubAll({ projects: { 'torch/1.13.0+cpu': { project_urls: { Source: 'https://github.com/pytorch/pytorch' } } }, listings: { 'pytorch/pytorch': [] } })
     assert.deepEqual(await advisories([pkg('torch', ['1.13.0+cpu']), pkg('epochal', ['1!2.0'])], options), [])
-    assert.deepEqual(calls.filter(({ url }) => url.startsWith(PYPI)).map(({ url }) => url).toSorted(), [`${PYPI}epochal/1%212.0/json`, `${PYPI}torch/1.13.0%2Bcpu/json`])
+    assert.deepEqual(urlsOf(calls, PYPI).toSorted(), [`${PYPI}epochal/1%212.0/json`, `${PYPI}torch/1.13.0%2Bcpu/json`])
     assert.ok(calls.some(({ url }) => url === listing('pytorch/pytorch')))
   })
 
@@ -184,9 +157,9 @@ describe('pypi, with a GitHub client', () => {
     stubAll(answers)
     const packages = [pkg('django', ['4.2']), pkg('local', ['1.0'])]
     await advisories(packages, { ...options, cache: store })
-    assert.deepEqual(store.log.filter(([op, type]) => op === 'write' && type === 'pypi/repos').map(([, , key]) => key), ['django'])
+    assert.deepEqual(keysWritten(store, 'pypi/repos'), ['django'])
     const calls = stubAll(answers)
     await advisories(packages, { ...options, cache: store })
-    assert.deepEqual(calls.filter(({ url }) => url.startsWith(PYPI)).map(({ url }) => url), [`${PYPI}local/1.0/json`])
+    assert.deepEqual(urlsOf(calls, PYPI), [`${PYPI}local/1.0/json`])
   })
 })
