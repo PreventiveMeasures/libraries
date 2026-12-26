@@ -4,11 +4,19 @@ import { FNV_OFFSET, FNV_PRIME, hashSeed, random } from './random.js'
 // page. MinHash and banded LSH after Broder 1997 and Leskovec et al., "Mining of Massive Datasets", ch. 3.
 
 // A copy that differs by a comma is a copy. The marks after a letter are part of the word, as Hindi and Thai
-// write vowels and tones with them, and NFD text every accent. A text with no word at all is read as its
-// symbols: a thumbs up is no copy of a thumbs down.
+// write vowels and tones with them, and NFD text every accent. Thai, Lao, Khmer and Burmese put no space
+// between words, so there a word ends after its marks too: with a whole clause for a word, one change would
+// leave a copy little in common.
+const WORD = /[\p{L}\p{N}][\p{L}\p{N}[\p{M}--[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]]]*\p{M}*/gv
+
+// Marks that tell no two texts apart: the dot toLowerCase() leaves on a Turkish capital I, and an emoji's
+// variation selector
+const UNTOLD = /(?<=i)\u0307|\p{Variation_Selector}/gu
+
+// A text with no word at all is read as its symbols: a thumbs up is no copy of a thumbs down
 export function words(text) {
-  const folded = text.toLowerCase()
-  return folded.match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu) ?? folded.match(/\S+/gu) ?? []
+  const folded = text.toLowerCase().replace(UNTOLD, '')
+  return folded.match(WORD) ?? folded.match(/\S+/gu) ?? []
 }
 
 // Sorted and distinct in a typed array, as sixteen million shingles fit in four bytes each where a Set

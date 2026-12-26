@@ -25,6 +25,8 @@ describe('shingles and jaccard', () => {
   it('folds case and punctuation into words, and a short or empty text into one shingle or none', () => {
     assert.deepEqual(words('Hello, World! 42'), ['hello', 'world', '42'])
     assert.deepEqual(words('\nI ❤️ it... '), ['i', 'it'])
+    assert.deepEqual(words('ALİ, Ali'), ['ali', 'ali'])
+    assert.deepEqual(words('\u2139\uFE0F \u2139'), ['\u2139', '\u2139'])
     assert.equal(shingles(words('one two'), 5).length, 1)
     assert.equal(shingles([], 5).length, 0)
     assert.equal(shingles(words(prose()), 5).length, 96)
@@ -63,9 +65,20 @@ describe('groupDuplicates', () => {
     }
   })
 
+  it('finds a near copy in a script with no space between words', () => {
+    // Thai, Lao, Khmer and Burmese
+    for (const syllables of [['กี่', 'ขึ้น', 'น้ำ', 'ที่', 'มือ'], ['ກີ່', 'ຂຶ້ນ', 'ນ້ຳ', 'ທີ່', 'ມື'], ['ទឹក', 'នៅ', 'ផ្ទះ', 'ដី', 'មាន'], ['ရေ', 'အိမ်', 'မြေ', 'လူ', 'နေ့']]) {
+      const rng = random(hashSeed('unspaced'))
+      const text = Array.from({ length: 200 }, () => syllables[Math.floor(rng() * 5)])
+      const other = Array.from({ length: 200 }, () => syllables[Math.floor(rng() * 5)])
+      const entries = [text, text.with(100, 'x'), other].map((list, i) => ({ id: `u${i}`, text: list.join('') }))
+      assert.deepEqual([...groupDuplicates(entries)], [['u0', ['u1']]], syllables[0])
+    }
+  })
+
   it('tells texts with no word in them apart by their symbols', () => {
-    const texts = ['👍', '👎', '', ' 👍\n', '👍 👍', '  ']
-    assert.deepEqual([...groupDuplicates(texts.map((text, i) => ({ id: `s${i}`, text })))], [['s0', ['s3']], ['s2', ['s5']]])
+    const texts = ['👍', '👎', '', ' 👍\n', '👍 👍', '  ', '\u2764', '\u2764\uFE0F']
+    assert.deepEqual([...groupDuplicates(texts.map((text, i) => ({ id: `s${i}`, text })))], [['s0', ['s3']], ['s2', ['s5']], ['s6', ['s7']]])
   })
 
   it('groups near copies at the threshold and keeps distinct texts apart', () => {
