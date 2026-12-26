@@ -8,7 +8,7 @@ import { packDirectory } from '../src/pnpm/packlist.js'
 // machine busy with other tests stretches on the clock and not here.
 const cpuMs = (start) => { const { user, system } = cpuUsage(start); return (user + system) / 1000 }
 
-// What pnpm 10, 11 and 12 install of a `file:` dependency's directory.
+// What pnpm 10, 11 and 12, to 12.10, install of a `file:` dependency's directory.
 // Each list here is what real installs of these versions kept, file for file.
 const V10 = '10.33.4'
 const V11 = '11.28.2'
@@ -284,6 +284,90 @@ describe('packDirectory by the version that installs', () => {
   })
 })
 
+// pnpm 12 takes up npm-packlist 10's rules by steps from 12.11 on, all but
+// a few of its own by 12.15.
+describe('packDirectory for pnpm 12 from 12.11', () => {
+  const FROM_15 = '12.15.0 12.16.0 12.17.0 12.19.0 12.31.0'
+
+  it('keeps by `files`, main, browser and bin', () => {
+    const files = { ...textOf(['index.js', 'browser.js', 'cli.js', 'lib/a.js', 'lib/secret.js', 'README.md', 'README-dev.md', 'COPYING']), 'lib/.npmignore': 'secret.js\n' }
+    keeps(files, { main: 'index.js', browser: 'browser.js', bin: './cli.js', files: ['lib'] }, {
+      '12.10.1': ['README-dev.md', 'README.md', 'cli.js', 'index.js', 'lib/.npmignore', 'lib/a.js', 'lib/secret.js', 'package.json'],
+      '12.11.0': ['COPYING', 'README.md', 'cli.js', 'index.js', 'lib/.npmignore', 'lib/a.js', 'lib/secret.js', 'package.json'],
+      '12.11.1 12.12.0 12.13.0': ['COPYING', 'README.md', 'cli.js', 'index.js', 'lib/a.js', 'lib/secret.js', 'package.json'],
+      [`12.14.0 ${FROM_15}`]: ['COPYING', 'README.md', 'browser.js', 'cli.js', 'index.js', 'lib/a.js', 'package.json'],
+    })
+    keeps(['lib/a.js', 'README.md'], { files: [] }, {
+      '12.11.0 12.12.0': ['README.md', 'lib/a.js', 'package.json'],
+      [`12.13.0 12.14.0 ${FROM_15}`]: ['README.md', 'package.json'],
+    })
+    keeps(['.gitignore', 'lib/.gitignore', 'lib/.npmignore', 'lib/a.js'], { files: ['.gitignore', 'lib', 'lib/.npmignore'] }, {
+      '12.11.0': ['.gitignore', 'lib/.gitignore', 'lib/.npmignore', 'lib/a.js', 'package.json'],
+      [`12.11.1 12.14.0 ${FROM_15}`]: ['.gitignore', 'lib/.npmignore', 'lib/a.js', 'package.json'],
+    })
+  })
+
+  it('reads .npmignore and .gitignore as npm-packlist does', () => {
+    const files = { ...textOf(['index.js', 'dist/a.js', 'dist/keep.js', 'lib/a.js', 'lib/B.JS', 'lib/gen/g.js']), '.npmignore': 'dist/\n!dist/keep.js\nb.js\n', 'lib/.npmignore': 'a.js\n', 'lib/.gitignore': 'gen\n' }
+    keeps(files, {}, {
+      '12.10.1': ['.npmignore', 'index.js', 'lib/.gitignore', 'lib/.npmignore', 'lib/B.JS', 'lib/gen/g.js', 'package.json'],
+      '12.11.0': ['.npmignore', 'dist/a.js', 'dist/keep.js', 'index.js', 'lib/.gitignore', 'lib/.npmignore', 'lib/gen/g.js', 'package.json'],
+      [`12.11.1 12.14.0 ${FROM_15}`]: ['dist/a.js', 'dist/keep.js', 'index.js', 'lib/gen/g.js', 'package.json'],
+    })
+    // A path main or browser names brings back the directories that lead to it.
+    keeps({ ...textOf(['index.js', 'dist/a.js', 'dist/b.js', 'dist/sub/c.js', 'dist/sub/d.js']), '.gitignore': 'dist\n' }, { main: 'dist/a.js', browser: 'dist/sub/c.js' }, {
+      '12.11.1 12.13.0': ['dist/a.js', 'index.js', 'package.json'],
+      [`12.14.0 ${FROM_15}`]: ['dist/a.js', 'dist/b.js', 'dist/sub/c.js', 'dist/sub/d.js', 'index.js', 'package.json'],
+    })
+    keeps({ ...textOf(['a.log', 'b.js', 'c.js']), '.gitignore': '\uFEFF*.log\nc.js\n' }, {}, {
+      '12.11.1 12.15.0 12.18.0': ['a.log', 'b.js', 'package.json'],
+      '12.19.0 12.31.0': ['b.js', 'package.json'],
+    })
+    keeps({ ...textOf(['a/b.js', 'c.js']), '.npmignore/x': 'x', '.gitignore': 'c.js\n' }, {}, { [FROM_15]: ['a/b.js', 'package.json'] })
+  })
+
+  // Whatever main, browser and bin name of the VCS directories, .npmrc and
+  // the top's lockfiles.
+  it('leaves out what it leaves out by its own', () => {
+    const files = ['index.js', '.git/a.js', 'lib/CVS/x', 'lib/.npmrc', '.npmrc', 'x.orig', 'lib/y.orig', '._f', '.a.swp', 'archived-packages/x', 'yarn.lock', 'lib/yarn.lock', 'bun.lockb', 'lib/bun.lockb', 'NPM-DEBUG.LOG', '.pnpm-lock.yaml.12.ab.tmp', '.pnpm-lock.yaml.x.ab.tmp', 'star*.js']
+    const kept = ['.pnpm-lock.yaml.x.ab.tmp', 'index.js', 'lib/bun.lockb', 'package.json', 'star*.js']
+    keeps(files, { browser: '.git/a.js', bin: { a: 'lib/y.orig', b: 'yarn.lock' } }, {
+      '12.10.1 12.11.0 12.14.0': [...kept, '._f', '.a.swp', '.pnpm-lock.yaml.12.ab.tmp', 'NPM-DEBUG.LOG', 'archived-packages/x', 'bun.lockb'],
+      '12.15.0 12.18.0': [...kept, '.pnpm-lock.yaml.12.ab.tmp', 'lib/yarn.lock'],
+      '12.19.0 12.31.0': [...kept, 'lib/yarn.lock'],
+    })
+  })
+
+  // From 12.17 the entries that name a file count after the others, those
+  // that leave one out last.
+  it('keeps a file `files` names in spite of its own rules, unless another entry leaves it out', () => {
+    keeps(['a/b/c.js', 'a/b/d.js', 'a/x.orig', 'e.js', 'f.js'], { files: ['a/b/c.js', 'e.js', 'a/x.orig', '!e.js', '!a/b', 'f.js'] }, {
+      '12.14.0': ['a/b/c.js', 'f.js', 'package.json'],
+      '12.15.0 12.16.0': ['a/x.orig', 'f.js', 'package.json'],
+      '12.17.0 12.31.0': ['a/b/c.js', 'a/x.orig', 'f.js', 'package.json'],
+    })
+    keeps(['a/b/c.js', 'a/b/d.js', 'e.js', 'f.js'], { files: ['f.js', '!f.js', '!a/b/c.js', 'a', '*.js'] }, {
+      '12.15.0 12.16.0': ['a/b/c.js', 'a/b/d.js', 'e.js', 'f.js', 'package.json'],
+      '12.17.0 12.31.0': ['a/b/d.js', 'e.js', 'package.json'],
+    })
+  })
+
+  it('keeps for pnpm from 12.16 a path spelled with a `.`, and the file pnpm.config names', () => {
+    keeps(['index.js', 'lib/a.js', 'lib/b.js', 'conf/p.js'], { main: 'lib/./a.js', bin: 'lib//b.js', files: ['index.js'], pnpm: { config: './conf/p.js' } }, {
+      '12.15.0': ['index.js', 'lib/b.js', 'package.json'],
+      '12.16.0 12.31.0': ['conf/p.js', 'index.js', 'lib/a.js', 'lib/b.js', 'package.json'],
+    })
+  })
+
+  // Case is folded by the lower case of each code point, one of which `?` takes.
+  it('matches by code points, and an entry of `files` with its spaces', () => {
+    keeps(['K.js', '\u212A.js', '\u03C2.js', '\u03C3.js', '\u{1F600}.ts', 'ab.ts', 'lib /x', 'lib/x'], { files: ['k.js', '\u03A3.js', '?.ts', 'lib '] }, {
+      '12.14.0': ['lib/x', 'package.json'],
+      [FROM_15]: ['K.js', 'lib /x', 'package.json', '\u03C3.js', '\u212A.js', '\u{1F600}.ts'],
+    })
+  })
+})
+
 describe('packDirectory refuses', () => {
   const refused = [
     ['braces in files', [], { files: ['lib/{a,b}.js'] }, /^DeptreeError: x: "lib\/\{a,b\}\.js" has glob syntax, which is not followed here: of glob syntax, only \* and \? are$/u],
@@ -316,7 +400,7 @@ describe('packDirectory refuses', () => {
     const manifest = { name: 'foo', version: '1.0.0' }
     const vfs = createVfs({ 'd/package.json': JSON.stringify(manifest), 'd/a.js': '' })
     vfs.symlink('a.js', '/d/b.js')
-    for (const pnpm of [V10, V11, V12]) assert.throws(() => packDirectory(vfs, 'd', manifest, pnpm, 'x'), /^DeptreeError: x: "b\.js": a link in a directory pnpm installs a copy of is not supported$/u, pnpm)
+    for (const pnpm of [V10, V11, V12, '12.14.0', '12.31.0']) assert.throws(() => packDirectory(vfs, 'd', manifest, pnpm, 'x'), /^DeptreeError: x: "b\.js": a link in a directory pnpm installs a copy of is not supported$/u, pnpm)
     const odd = createVfs({ 'd/package.json': JSON.stringify(manifest), 'd/a.js': '' })
     odd.chmod('/d/a.js', 0o600)
     assert.throws(() => packDirectory(odd, 'd', manifest, V10, 'x'), /^DeptreeError: x: "a\.js": its mode, 600, is not 644, 664, 755 or 775, which is not supported$/u)
@@ -360,7 +444,7 @@ describe('packDirectory refuses', () => {
 })
 
 describe('packDirectory bounds', () => {
-  const ALL = [...NPM_PACKLISTS, V12]
+  const ALL = [...NPM_PACKLISTS, V12, '12.31.0']
   const own = (pnpm, name) => (pnpm === V12 ? [name] : [])
 
   it('matches in time linear in the path and the pattern', () => {
@@ -403,10 +487,11 @@ describe('packDirectory bounds', () => {
       else assert.throws(() => pack(['x', 'y'], pnpm, { files: [glob] }), /^DeptreeError: x: "(?:\*\*\/)+[^"]+" has more than 100 \*\* parts, which is not supported$/u, pnpm)
     }
     assert.deepEqual(pack(['x', 'y'], V12, { files: [`${'**/'.repeat(101)}x`] }), ['package.json', 'x'])
+    assert.deepEqual(pack(['x', 'y'], '12.31.0', { files: [`${'**/'.repeat(101)}x`] }), ['package.json', 'x'])
   })
 
   it('a directory nested up to 100 deep', () => {
-    for (const pnpm of [V10, V12]) {
+    for (const pnpm of [V10, V12, '12.31.0']) {
       assert.deepEqual(pack([`${'a/'.repeat(100)}x`], pnpm), [`${'a/'.repeat(100)}x`, 'package.json'], pnpm)
       assert.throws(() => pack([`${'a/'.repeat(101)}x`], pnpm), /^DeptreeError: x: "a\/a[^"]+": a directory nested more than 100 deep/u, pnpm)
     }

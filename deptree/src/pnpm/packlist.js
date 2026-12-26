@@ -1,15 +1,15 @@
 // The files pnpm's directory fetcher installs of a `file:` dependency: npm-packlist 5.1.3 for pnpm 10, 10.0.4
-// for 11, pnpm 12's own port, of whose glob syntax only `*`, `?` and `**`, read alike, are followed. Refused:
-// a link the walk meets, which they treat differently, and a mode no checkout has under umask 022 or 002.
+// for 11, pnpm 12's own, a port of the latter from 12.15 and in part from 12.11, of whose glob syntax only
+// `*`, `?` and `**`, read alike, are followed. Refused: a link the walk meets, which they treat differently,
+// and a mode no checkout has under umask 022 or 002.
 
 import { utf8fromStringLoose, utf8toString } from '@exodus/bytes/utf8.js'
 import { compareVersions, valid } from '@preventive/upstream/semver.js'
 import { normalize } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
-import { isMapping } from '../manifest.js'
 import { readBytes } from '../project.js'
 import { gitignoreGlob, matched, matchedOrParents } from './gitignore.js'
-import { pack10, pack11 } from './npm-packlist.js'
+import { VCS, fieldPath, fieldPaths12, pack10, pack11, pack12, reincluded, staysInside, walkPorted } from './npm-packlist.js'
 
 const MODES = new Set([0o644, 0o664, 0o755, 0o775])
 
@@ -65,14 +65,14 @@ function viewOf(project, dir, where) {
   return view
 }
 
-// pnpm 12's lists of names.
-const VCS = new Set(['.git', '.svn', '.hg', 'CVS'])
+// pnpm 12's lists of names before 12.15.
 const CRUFT = new Set(['.npmrc', 'npm-debug.log', '.DS_Store', 'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml'])
 const alwaysExcluded = (rel) => CRUFT.has(rel.split('/').at(-1)) || rel.split('/').some((part) => VCS.has(part)) || rel.endsWith('.orig')
 const asciiLower = (name) => name.replaceAll(/[A-Z]/gu, (char) => char.toLowerCase())
 const alwaysIncluded = (name) => asciiLower(name) === 'package.json' || ['readme', 'license', 'licence'].some((start) => asciiLower(name).startsWith(start))
+const alwaysIncludedPorted = (name) => /^(?:package\.json|(?:readme|copying|license|licence)(?:\..*[^~$])?)$/su.test(asciiLower(name))
 const ALTERNATES = new Set(['package.yaml', 'package.json5'])
-const fieldPath = (path) => path.replace(/^(?:\.\/)+/u, '').replace(/^\/+/u, '')
+const isIgnoreFile = (rel) => ['.npmignore', '.gitignore'].includes(rel.split('/').at(-1))
 
 // pnpm 12 makes one regexp of the globs of an ignore file, or of `files`,
 // and drops them all where it grows too large, which none does below twice
@@ -136,20 +136,32 @@ function walk12(view, { globs }, where) {
   return found
 }
 
-function pack12(view, manifest, where) {
+// pnpm 12 before 12.15. From 12.11 it reads ignore files as npm-packlist does, but not yet `files`, from 12.11.1
+// leaves out the ignore files themselves, from 12.13 keeps nothing for a list with no entry, and from 12.14 reads
+// the ignore files below a top with `files`, and keeps what browser names.
+function packEarly12(view, manifest, where, since) {
   const files = Array.isArray(manifest.files) ? filesOf12(view, manifest.files, where) : {}
-  const main = typeof manifest.main === 'string' ? [manifest.main] : []
-  const bins = typeof manifest.bin === 'string' ? [manifest.bin] : isMapping(manifest.bin) ? Object.values(manifest.bin).filter((bin) => typeof bin === 'string') : []
-  const fields = [...main, ...bins].map(fieldPath)
-  const kept = new Set(walk12(view, files, where).filter((rel) => !alwaysExcluded(rel)
-    && (files.globs === undefined || includedBy12(files.globs, rel, files.named) || (!rel.includes('/') && alwaysIncluded(rel)) || fields.includes(rel))))
-  for (const name of view.entries('')) {
-    if (!alwaysExcluded(name) && (alwaysIncluded(name) || ALTERNATES.has(asciiLower(name))) && view.type(name) === 'file') kept.add(name)
+  if (Array.isArray(manifest.files) && since('12.13.0')) files.globs ??= []
+  const fields = fieldPaths12(manifest, since('12.14.0'))
+  const always = since('12.11.0') ? alwaysIncludedPorted : alwaysIncluded
+  const walk = () => walkPorted(view, {
+    reads: { top: files.globs === undefined, below: files.globs === undefined || since('12.14.0') },
+    rules: files.globs === undefined && since('12.14.0') ? fields.filter(staysInside).map(reincluded) : [],
+    named: since('12.14.0') ? files.named : undefined,
+    prunes: (name, top) => VCS.has(name) || (top && name === 'node_modules'),
+  }, where)
+  const keeps = (rel) => {
+    if (since('12.11.1') && isIgnoreFile(rel)) return files.globs !== undefined && (!rel.includes('/') || files.named.has(rel)) && matched(files.globs, rel, false) === 'ignore'
+    return files.globs === undefined || includedBy12(files.globs, rel, files.named) || (!rel.includes('/') && always(rel)) || fields.includes(rel)
   }
-  // A main or bin path that stays inside, kept as it is spelled.
+  const kept = new Set([...since('12.11.0') ? walk() : walk12(view, files, where)].filter((rel) => !alwaysExcluded(rel) && keeps(rel)))
+  for (const name of view.entries('')) {
+    if (!alwaysExcluded(name) && (always(name) || ALTERNATES.has(asciiLower(name))) && view.type(name) === 'file') kept.add(name)
+  }
+  // A main, bin or, from 12.14, browser path that stays inside, kept as it is spelled.
   for (const path of fields) {
+    if (!staysInside(path) || alwaysExcluded(path) || (since('12.11.1') && path.includes('/') && isIgnoreFile(path)) || view.type(path) !== 'file') continue
     const parts = path.split('/')
-    if (path === '' || path.includes('\\') || parts.includes('..') || parts[0] === '.' || alwaysExcluded(path) || view.type(path) !== 'file') continue
     if (parts.some((part) => part === '' || part === '.') || parts[0] === 'node_modules') throw new DeptreeError(`main or bin names ${quote(path)}, which pnpm 12 keeps as it is spelled, and which is not supported`, where)
     kept.add(path)
   }
@@ -176,7 +188,7 @@ export function packDirectory(project, dir, manifest, version, where) {
   checkManifest(manifest, pnpm, view, where)
   const major = Number(pnpm.split('.')[0])
   const since = (from) => compareVersions(pnpm, from) >= 0
-  const kept = major >= 12 ? pack12(view, manifest, where)
+  const kept = major >= 12 ? (since('12.15.0') ? pack12 : packEarly12)(view, manifest, where, since)
     : major === 11 ? pack11(view, manifest, where, { alternates: since('11.28.0'), namesBin: since('11.28.10') })
       : pack10(view, view.text('package.json', where).startsWith('\uFEFF') ? undefined : manifest, where, major === 10 && since('10.31.0') ? '5.1.9' : '5.1.6')
   const files = new Map()

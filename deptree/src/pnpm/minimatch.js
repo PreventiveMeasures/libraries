@@ -1,6 +1,7 @@
 // minimatch as npm-packlist runs it (matchBase, dot, flipNegate, nocase) on `*`, `?` and `**` alone: 5.1.6
-// for pnpm 10 before 10.31, 5.1.9 from 10.31, which matches `**` by other steps, and 10.2 for pnpm 11. No `u`
-// on its regexps, as on minimatch's: they take UTF-16 code units, and fold case as such regexps fold it.
+// for pnpm 10 before 10.31, 5.1.9 from 10.31, which matches `**` by other steps, 10.2 for pnpm 11, and `12`,
+// pnpm 12's own port. No `u` on its regexps, as on minimatch's: they take UTF-16 code units, and fold case as
+// such regexps fold it.
 
 import { DeptreeError, quote } from '../error.js'
 
@@ -125,6 +126,42 @@ export function readPart(text, ten = false) {
   return partOf(text, { traversal: /^\.{0,2}[*?]/u.test(text), empty: !/^\*+$/u.test(text) })
 }
 
+// A part as pnpm 12 reads it, by code points: `?` takes any one, and a letter one of the same lower case. Of
+// the `*`s only the last is tried again, which takes time linear in the name for each character of the part.
+// Every rule reads the same few names, so the last ones are kept.
+const lowered = new Map()
+function pointsOf(text) {
+  let found = lowered.get(text)
+  if (found === undefined) {
+    found = Array.from(text, (char) => char.toLowerCase())
+    if (lowered.size >= 1024) lowered.clear()
+    lowered.set(text, found)
+  }
+  return found
+}
+
+function pointPart(text) {
+  if (text === '**') return GLOBSTAR
+  if (text === '') return text
+  if (/^\*+$/u.test(text)) return { test: (name) => name !== '' }
+  const glob = pointsOf(text)
+  const wild = /[*?]/u.test(text)
+  const test = (name) => {
+    const points = pointsOf(name)
+    if (!wild && points.length !== glob.length) return false
+    let [i, k, star, from] = [0, 0, -1, 0]
+    while (k < points.length) {
+      if (glob[i] === '*') [star, from] = [i++, k]
+      else if (glob[i] === '?' || glob[i] === points[k]) [i, k] = [i + 1, k + 1]
+      else if (star === -1) return false
+      else [i, k] = [star + 1, ++from]
+    }
+    while (glob[i] === '*') i++
+    return i === glob.length
+  }
+  return { test }
+}
+
 const hit = (part, name) => (typeof part === 'string' ? name === part : part.test(name))
 const traversal = (name) => name === '.' || name === '..'
 
@@ -143,7 +180,7 @@ function matchFlat(file, pattern, partial, fileIndex = 0, end = file.length) {
   return ended(file, pattern, fi, pi, partial, end)
 }
 
-// minimatch 5.1.6's matchOne: a `**` swallows each count of parts in turn,
+// minimatch 5.1.6's matchOne, and pnpm 12's: a `**` swallows each count of parts in turn,
 // each try of what is left matched once here, which minimatch tries anew.
 function matchOld(file, pattern, partial) {
   const memo = new Map()
@@ -257,17 +294,18 @@ function levelOne(parts) {
   return out.length === 0 ? [''] : out
 }
 
+const PARTS = { 10.2: levelOne, 12: (parts) => parts.filter((part, i) => part !== '**' || parts[i - 1] !== '**') }
+
 // A rule as ignore-walk reads one, or as npm-packlist makes one, by the
-// minimatch pnpm bundles: `5.1.6`, `5.1.9` or `10.2`.
-function compile(pattern, minimatch, where) {
+// minimatch pnpm bundles: `5.1.6`, `5.1.9`, `10.2` or `12`.
+export function compile(pattern, minimatch, where) {
   checkLength(pattern, where)
   const bangs = pattern.match(/^!*/u)[0].length
   const body = pattern.slice(bangs)
-  const five = minimatch !== '10.2'
-  if (body.replace(/^\//u, '') === '[object Object]') return fromParts(bangs % 2 === 1, [[...body.startsWith('/') ? [''] : [], five ? OBJECT_5 : OBJECT_10]], minimatch)
+  if (minimatch !== '12' && body.replace(/^\//u, '') === '[object Object]') return fromParts(bangs % 2 === 1, [[...body.startsWith('/') ? [''] : [], minimatch === '10.2' ? OBJECT_10 : OBJECT_5]], minimatch)
   checkGlob(body, where, { parent: true })
   const split = body.split(/\/+/u)
-  const parts = five ? split : levelOne(split)
+  const parts = PARTS[minimatch]?.(split) ?? split
   checkParts(pattern, parts, where)
   return fromParts(bangs % 2 === 1, [parts], minimatch)
 }
@@ -298,8 +336,9 @@ function splitOf(path) {
 // ignore-walk 8 reads them. `test(path, partial)` is whether one matches,
 // with matchBase.
 export function fromParts(negate, globParts, minimatch) {
-  const set = globParts.map((parts) => parts.map((part) => (typeof part === 'string' ? readPart(part, minimatch === '10.2') : part)))
-  const matchOne = minimatch === '5.1.6' ? matchOld : matchNew
+  const read = (part) => (minimatch === '12' ? pointPart(part) : readPart(part, minimatch === '10.2'))
+  const set = globParts.map((parts) => parts.map((part) => (typeof part === 'string' ? read(part) : part)))
+  const matchOne = minimatch === '5.1.6' || minimatch === '12' ? matchOld : matchNew
   const test = (path, partial = false) => {
     if (path === '/' && partial) return true
     const { file, base } = splitOf(path)

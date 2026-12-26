@@ -1,5 +1,6 @@
-// A gitignore line as pnpm 12 reads it, by the ignore crate 0.4.32 and globset 0.4.18: matched against a
-// path's UTF-8 bytes, case and all, from its file's directory; only `*`, `?` and `**` are followed
+// A gitignore line as pnpm 12 reads it before 12.11, and one of `files` before 12.15, by the ignore crate 0.4.32
+// and globset 0.4.18: matched against a path's UTF-8 bytes, case and all, from its file's directory; only `*`,
+// `?` and `**` are followed
 
 import { utf8fromStringLoose } from '@exodus/bytes/utf8.js'
 import { checkGlob, checkLength } from './minimatch.js'
