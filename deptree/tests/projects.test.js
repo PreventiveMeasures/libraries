@@ -285,12 +285,14 @@ describe('checkProjects for pnpm 12', () => {
     const linked = [
       ['workspace:^', at('9.0.0')], ['workspace:*', at()], ['workspace:*', at('2.0.0-rc.1')], ['workspace:latest', at('2.0.0')],
       ['workspace:^1.0.0', at('1.5.0')], ['workspace:^1.0.0-rc.1', at('1.0.0-rc.3')], ['workspace:a@^1.0.0', at('1.2.0'), { alias: 'b' }],
+      ['workspace:^1.0.0||^3.0.0', at('3.1.0')], ['workspace:>=1.0.0 <3.0.0', at('2.5.0')], ['workspace:a@1.0.0 - 2.0.0 || ^3.0.0', at('1.2.0'), { alias: 'b' }],
       ['workspace:./a', { name: 'c' }], ['link:./a', { name: 'c' }], ['file:./a', { name: 'c' }],
       ['workspace:^1.0.0', at('1.0.0', published), { target: 'a/dist' }],
       ['^1.0.0', at('2.0.0'), { linkWorkspacePackages: false }], ['^1.0.0', at('1.3.0')], ['*', at('2.0.0-rc.1')], ['npm:a@^1.0.0', at('1.2.0'), { alias: 'b' }], ['catalog:', at('2.0.0')],
     ]
     const stale = [
       ['workspace:^1.0.0', at('2.0.0')], ['workspace:^1.0.0', at()], ['workspace:^1.0.0', at('1.1.0-rc.1')], ['workspace:^1.0.0-rc.1', at('1.1.0-rc.3')],
+      ['workspace:^1.0.0||^3.0.0', at('2.0.0')], ['workspace:>=1.0.0 <3.0.0', at('3.0.0')],
       ['workspace:*', { name: 'c', version: '1.0.0' }], ['workspace:*', { version: '1.0.0' }], ['workspace:~', { name: 'c', version: '1.0.0' }], ['workspace:a@^1.0.0', at('2.0.0'), { alias: 'b' }], ['workspace:a@*', { name: 'b', version: '1.0.0' }, { alias: 'b' }],
       ['workspace:^1.0.0', at('2.0.0', published), { target: 'a/dist' }], ['workspace:^1.0.0', at('2.0.0'), { kind: 'devDependencies' }], ['workspace:^1.0.0', at('2.0.0'), { kind: 'optionalDependencies' }],
       ['^1.0.0', at('2.0.0')], ['^1.0.0', at('2.0.0'), { linkWorkspacePackages: 'deep' }], ['npm:a@^1.0.0', at('2.0.0'), { alias: 'b' }],
@@ -306,6 +308,11 @@ describe('checkProjects for pnpm 12', () => {
       const since = item[0].startsWith('workspace:') ? ['12.14.0', '12.15.0'] : ['12.18.0', '12.19.0']
       await assert.doesNotReject(holds(since[0], item), JSON.stringify(item))
       for (const pnpm of [since[1], '12.31.0']) await assert.rejects(holds(pnpm, item), refused, JSON.stringify([pnpm, item]))
+    }
+    // Before 12.22 it drops what of a range it cannot parse, and takes a blank one for none.
+    for (const [spec, later] of [['workspace:^1.0.0||', true], ['workspace:||', true], ['workspace: ', true], ['workspace:>=01.0.0', false], ['workspace:^1.0.0||foo', false]]) {
+      for (const pnpm of later ? ['12.14.0', '12.22.0', '12.31.0'] : ['12.14.0']) await assert.doesNotReject(holds(pnpm, [spec, at('1.5.0')]), `${pnpm} ${spec}`)
+      for (const pnpm of ['12.15.0', '12.21.0']) await assert.rejects(holds(pnpm, [spec, at('1.5.0')]), /^DeptreeError: manifests\["\."\]: not supported: "a" asks for "workspace:[^"]*", an ill-formed range, which pnpm 12 reads loosely before 12\.22$/u, `${pnpm} ${spec}`)
     }
     await assert.rejects(holds('12.31.0', ['workspace:*', at('1.0.0'), { target: 'c' }]), /^DeptreeError: manifests\["\."\]\.dependencies\.a: it is linked to "c", which is no project, and whose package\.json pnpm 12 reads$/u)
   })

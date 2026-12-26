@@ -6,7 +6,7 @@ import { DeptreeError, difference, quote } from '../error.js'
 import { isMapping, own, readManifest } from '../manifest.js'
 import { createMatcher } from '../matcher.js'
 import { extensionsOf } from './extensions.js'
-import { KINDS, checkCatalogResolutions, checkLinkTargets, checkLinkedPackages, checkLinkedProjects, indexProjects, projectsByDir, resolvedOf, sameSpecifier } from './frozen.js'
+import { KINDS, checkCatalogResolutions, checkLinkTargets, checkLinkedPackages, checkLinkedProjects, indexProjects, parseSpec, projectsByDir, resolvedOf, sameSpecifier } from './frozen.js'
 import { checkProject, checkSure12, rangeFor } from './install.js'
 import { validForOldPackages } from './overrides.js'
 import { checkProjectId } from './workspace.js'
@@ -48,10 +48,15 @@ function wantedOf(manifest, autoInstallPeers, unresolved, uncounted) {
 // it is not set, as `optional` is.
 const metaOf = (meta) => JSON.stringify(Object.entries(meta).map(([name, item]) => [name, item?.injected === true, item?.node, item?.optional === true, item?.built, item?.unplugged]).sort())
 
-// Strictly invalid but taken loosely, or with an empty `||` member beside another, which pnpm 12 drops.
-function illFormed(spec) {
-  const members = spec.split('||')
-  return (validRange(spec) === null && validRange(spec, { loose: true }) !== null) || (members.some((member) => member.trim() === '') && members.some((member) => member.trim() !== ''))
+// Strictly invalid but taken loosely, or with an empty `||` member beside another, which pnpm 12 drops. It holds a
+// project to the range of a `workspace:` specifier so read only from 12.15 to before 12.22, one all empty as none.
+function illFormed(spec, pnpm) {
+  const linked = spec.startsWith('workspace:')
+  if (linked && (compareVersions(pnpm, '12.15.0') < 0 || compareVersions(pnpm, '12.22.0') >= 0)) return false
+  const range = linked ? parseSpec(spec).range : spec
+  const members = range.split('||')
+  const empty = members.filter((member) => member.trim() === '').length
+  return (validRange(range) === null && validRange(range, { loose: true }) !== null) || (empty > 0 && (linked ? range !== '' : empty < members.length))
 }
 
 // Whether pnpm holds a resolved version to `spec`: no range before pnpm 10.15, an any-version range too before
@@ -76,7 +81,7 @@ function checkKind(importer, kinds, kind, unresolved, host, where) {
   for (const name of names) {
     if (!locked[name] || !sameSpecifier(importer.specifiers[name], wanted[name], major)) return `${kind}.${name} is not what package.json asks for`
     const spec = importer.specifiers[name]
-    if (illFormed(spec)) throw new DeptreeError(`not supported: ${quote(name)} asks for ${quote(spec)}, an ill-formed range, which pnpm 12 reads loosely before 12.22`, where)
+    if (illFormed(spec, host.pnpm)) throw new DeptreeError(`not supported: ${quote(name)} asks for ${quote(spec)}, an ill-formed range, which pnpm 12 reads loosely before 12.22`, where)
     if (!holdsTo(spec, host)) continue
     const version = resolvedOf(name, locked[name])
     if (valid(version) !== null && !satisfies(version, spec)) return `${kind}.${name} resolved to ${quote(version)}, which is not in ${quote(spec)}`
