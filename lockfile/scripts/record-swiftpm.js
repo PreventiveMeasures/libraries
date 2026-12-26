@@ -63,7 +63,7 @@ function swift() {
   mkdirSync(dir)
   const archive = join(dir, 'swift.tar.gz')
   const release = `swift-${VERSION}-RELEASE`
-  run('curl', ['-fsSL', '-o', archive, `https://download.swift.org/swift-${VERSION}-release/ubuntu2404${cpu.replace('-', '')}/${release}/${release}-ubuntu24.04${cpu}.tar.gz`])
+  run('curl', ['-fsSL', '-o', archive, `https://download.swift.org/swift-${VERSION}-release/ubuntu2404${cpu}/${release}/${release}-ubuntu24.04${cpu}.tar.gz`])
   run('tar', ['-xzf', archive, '-C', dir, '--strip-components=1'])
   rmSync(archive)
   return bin
