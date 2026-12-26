@@ -227,15 +227,15 @@ export function fileAt(map, starts, offset) {
   return found < 0 || segments.sources[found] < 0 ? null : map.files[segments.sources[found]]
 }
 
-// fileAt, but null for code between two files on a line that no segment from `bound` on covers, where a statement last
-// started or ended: the map says nothing about it, as esbuild leaves the wrapper it writes around a module.
-export function fileOfName(map, starts, offset, bound) {
+// fileAt, but null for code between two files on a line that is no longer `within` the statement the last segment before
+// it is in: the map says nothing about it, as esbuild leaves the wrapper it writes around a module.
+export function fileOfName(map, starts, offset, within) {
   const { columns, sources, starts: lines } = segmentsOf(map)
   const [line, column] = positionOf(starts, offset)
   const found = segmentAt(segmentsOf(map), [line, column])
   if (found < 0 || sources[found] < 0) return null
   const ends = found + 1 < lines[line + 1] && sources[found + 1] !== sources[found]
-  return ends && starts[line] + columns[found] < bound ? null : map.files[sources[found]]
+  return ends && !within(starts[line] + columns[found], offset) ? null : map.files[sources[found]]
 }
 
 // The first segment at or after `offset`.

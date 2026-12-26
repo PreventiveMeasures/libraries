@@ -156,6 +156,26 @@ describe('on one line, code no segment of its own covers is not the file\'s befo
     ])).edges), ['last.js -> second.js [reference]'])
   })
 
+  it('nor one a minifier puts in the same declaration as the file\'s own', () => {
+    assert.deepEqual(shown(bundleEdges(...minified([
+      ['first.js', 'var '],
+      ['first.js', 'a=1'],
+      [null, ',b=w(n=>{'],
+      ['second.js', 'n.y=2'],
+      [null, '});'],
+      ['last.js', 'b(a)'],
+    ])).edges), ['last.js -> first.js [reference]', 'last.js -> second.js [reference]'])
+  })
+
+  it('but what follows a function a minifier inlined, in the statement a segment covers, is', () => {
+    assert.deepEqual(shown(bundleEdges(...minified([
+      ['leaf.js', 'let r=t=>t+1;'],
+      ['root.js', 'function u(t){'],
+      ['root.js', 'return function(t){return q(t)}(r(t))}'],
+      ['last.js', 'u()'],
+    ])).edges), ['last.js -> root.js [reference]', 'root.js -> leaf.js [reference]'])
+  })
+
   it('and a wrapper around several files is none of them', () => {
     assert.deepEqual(shown(bundleEdges(...minified([
       ['first.js', 'f();'],

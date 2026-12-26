@@ -177,10 +177,11 @@ describe('several modules in one scope, whose requires webpack writes itself, ma
 
   it('one of the table the map says nothing of, as esbuild\'s minifier leaves an external, is not the one before it', () => {
     assert.deepEqual(shown(bundleEdges(...minified([
-      [RUNTIME, '(()=>{var e={'],
-      ['webpack://p/./a.js', '1(e,t,o){o(2);o(3)}'],
-      [null, ',2(e){e.exports=require("ext")},4(e,t,o){o(3)},'],
-      ['webpack://p/./b.js', '3(e,t,o){o(2)}'],
+      [RUNTIME, '(()=>{var e={1(e,t,o){'],
+      ['webpack://p/./a.js', 'o(2);o(3)'],
+      [null, '},2(e){e.exports=require("ext")},4(e,t,o){o(3)},3(e,t,o){'],
+      ['webpack://p/./b.js', 'o(2)'],
+      [null, '}'],
       [RUNTIME, '};})();'],
     ])).edges), ['a.js -> b.js [dependency]'])
   })

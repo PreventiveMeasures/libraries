@@ -143,7 +143,8 @@ function reference(node, scope, pass) {
 
 function visit(node, scope, pass) {
   if (TYPES.has(node.type)) return
-  if (pass.declaring && /(?:Statement|Declaration)$/u.test(node.type)) pass.bounds.push(node.start, node.end)
+  // A minifier makes one declaration of several files', so each of its declarators counts.
+  if (pass.declaring && /(?:Statement|Declarat(?:ion|or))$/u.test(node.type)) pass.statements.push(node)
   switch (node.type) {
     case 'Identifier':
       return reference(node, scope, pass)
@@ -218,15 +219,33 @@ function visit(node, scope, pass) {
   }
 }
 
+// Whether the innermost of `statements` open at one offset is open at a later one still.
+function openness(statements) {
+  const points = []
+  const ends = []
+  const open = [Infinity]
+  const mark = (point) => {
+    points.push(point)
+    ends.push(open.at(-1))
+  }
+  const close = (offset) => {
+    while (open.at(-1) <= offset) mark(open.pop())
+  }
+  for (const { start, end } of statements.toSorted((a, b) => a.start - b.start || b.end - a.end)) {
+    close(start)
+    open.push(end)
+    mark(start)
+  }
+  close(Number.MAX_VALUE)
+  return (from, to) => (ends[lastAtOrBefore(points, 0, points.length, from)] ?? Infinity) > to
+}
+
 // A scope-hoisted bundle (esbuild, rollup) drops the imports and leaves one scope where every module's names
 // meet: code from one file naming a declaration from another is that file using the other.
 function referenceEdges(program, map, starts) {
   const skip = new Set(map.files.filter(isWebpackOwn))
   const kept = (file) => (skip.has(file) ? null : file)
-  const at = ({ start }) => {
-    const { bounds } = shared
-    return kept(fileOfName(map, starts, start, bounds[lastAtOrBefore(bounds, 0, bounds.length, start)] ?? 0))
-  }
+  const at = ({ start }) => kept(fileOfName(map, starts, start, shared.within))
   // One whose name the map leaves out is the file all of it that is mapped came from: esbuild's wrapper, its module's.
   const fileOf = (id, declaration) => {
     const { start, end } = declaration.holder
@@ -238,11 +257,11 @@ function referenceEdges(program, map, starts) {
     const from = at(node)
     if (from) add(from, `${kind}\0${JSON.stringify(specifier)}`, externalEdge(from, kind, specifier))
   }
-  const shared = { scopes: new Map(), declared: new Map(), shims: new Set(), bounds: [] }
+  const shared = { scopes: new Map(), declared: new Map(), shims: new Set(), statements: [] }
   const names = isWebpack(map) ? { of: new Map(), uses: new Map(), at } : null
   const walk = (pass) => children(program, scopeFor(program, null, true, pass), pass)
   walk({ ...shared, declaring: true })
-  shared.bounds.sort((a, b) => a - b)
+  shared.within = openness(shared.statements)
   walk({ ...shared, at, fileOf, link, addExternal, names })
   if (!names) return edges
   const dependencies = webpackEdges(program, map, starts, names, link)

@@ -98,7 +98,7 @@ function read(program, names, rootOf) {
 export function webpackEdges(program, map, starts, names, link) {
   // The file a function written from `entry` on is, or where webpack concatenated several modules in it, their
   // root's, which it writes last.
-  const rootOf = ({ body: { start, end } }, entry) => fileBefore(map, starts, start, end) ?? fileOfName(map, starts, start, entry)
+  const rootOf = ({ body: { start, end } }, entry) => fileBefore(map, starts, start, end) ?? fileOfName(map, starts, start, (from) => from >= entry)
   const { ids, factories, calls, requires, held, wrapped, dropped } = read(program, names, rootOf)
   const roots = new Map([...factories].map(([factory, entry]) => [factory, rootOf(factory, entry)]))
   const soles = new Map([...roots].map(([factory, root]) => {
