@@ -710,6 +710,10 @@ describe('a package is held to what pnpm writes', () => {
     for (const tarball of ['https://registry.npmjs.com/c/-/c-2.0.0.tgz', 'https://registry.npmjs.org/c/-/c-02.00.0000.tgz', 'https://registry.npmjs.org./c/-/c-2.0.0.tgz', 'https://npm.example.com/b/-/b-1.0.0.tgz']) {
       assert.equal((await parse(edit(['tarball: https://registry.npmjs.org/c/-/c-2.0.0.tgz', `tarball: ${tarball}`]))).packages['c@2.0.0'].resolution.tarball, tarball)
     }
+    // Nor with the `-` ahead of a prerelease, as pnpm 9 to 12 lock express@3.0.0-rc5.
+    const old = BASE.replaceAll('2.0.0', '2.0.0-rc5').replace('c-2.0.0-rc5.tgz', 'c-2.0.0rc5.tgz')
+    assert.equal((await parse(old)).packages['c@2.0.0-rc5'].resolution.tarball, 'https://registry.npmjs.org/c/-/c-2.0.0rc5.tgz')
+    await refuses(old.replace('c-2.0.0rc5.tgz', 'c-2.0.0rc6.tgz'), 'packages["c@2.0.0-rc5"].resolution.tarball: "https://registry.npmjs.org/c/-/c-2.0.0rc6.tgz" is not the registry\'s tarball of c@2.0.0-rc5')
   })
 
   it('with a repository git reads as a place alone', async () => {
