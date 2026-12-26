@@ -4,7 +4,7 @@
 import { LockfileError, at, quote } from '../error.js'
 import { entries, mapping, optional, text } from '../shape.js'
 import { bind, bindToRoot, normalizeRange } from './descriptors.js'
-import { byIdent, checkIdent, encode } from './structs.js'
+import { byIdent, encode } from './structs.js'
 
 // plugin-compat patches these whatever the range.
 const COMPAT = new Set(['fsevents', 'resolve', 'typescript'])
@@ -13,11 +13,12 @@ const COMPAT = new Set(['fsevents', 'resolve', 'typescript'])
 const SPECIFIER = '((?:@[^/@]+\\/)?[^/@]+)(?:@([^/]+))?'
 const PATTERN = new RegExp(`^(?:${SPECIFIER}\\/)?${SPECIFIER}$`, 'u')
 
+// yarn takes any name there, `@scope/*` too, which is no glob to it: one no package has rewrites nothing.
 export const readRules = optional((value, where) => entries(value, where).map(([pattern, reference, here]) => {
   const m = PATTERN.exec(pattern)
   if (m === null || /^\*{1,2}\//u.test(pattern)) throw new LockfileError(`${quote(pattern)} is not a resolution yarn reads`, here)
-  const from = m[1] === undefined ? undefined : { name: checkIdent(m[1], here), range: m[2] }
-  return { from, name: checkIdent(m[3], here), range: m[4], reference: text(reference, here), where: here }
+  const from = m[1] === undefined ? undefined : { name: m[1], range: m[2] }
+  return { from, name: m[3], range: m[4], reference: text(reference, here), where: here }
 }))
 
 const readCatalog = optional(byIdent(text))

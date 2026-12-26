@@ -463,6 +463,11 @@ describe('the root\'s resolutions and the catalogs, which rewrite what is asked 
     refuses(text, 'resolutions["**/a"]', /is not a resolution yarn reads/u, { resolutions: { '**/a': '1.0.0' } })
   })
 
+  it('a resolution of `@scope/*`, which yarn takes for the name of no package', () => {
+    const text = lockfile([root({ '@s/a': 'npm:^1.0.0' }), npm('@s/a@npm:^1.0.0', '@s/a', '1.0.0')])
+    assert.deepEqual(plain(parse(text, { resolutions: { '@s/*': '2.0.0', '@s/*/a': '2.0.0' } })), plain(parse(text)))
+  })
+
   it('a resolution to a path, bound to the root', () => {
     const lock = parse(lockfile([root({ b: 'npm:^1.0.0' }), b, soft('a@link:./a::locator=root%40workspace%3A.')]), { resolutions: { a: 'link:./a' } })
     assert.equal(lock.packages['b@npm:^1.0.0'].dependencies.a, 'a@link:./a::locator=root%40workspace%3A.')
