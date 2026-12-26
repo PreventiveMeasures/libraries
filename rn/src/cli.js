@@ -90,14 +90,16 @@ function ofTransformer(project, name) {
 
 const firstIn = (cwd, names) => names.map((name) => resolve(cwd, name)).find((file) => existsSync(file))
 
-// As @react-native/metro-babel-transformer's getBabelRC finds it.
+// As @react-native/metro-babel-transformer's getBabelRC has it: it extends the first it finds of three, or gives React
+// Native's preset. Babel itself loads the project's babel.config.* beside either.
+const PRESET = '@react-native/babel-preset'
 function babelConfigOf(cwd, project) {
-  const configFile = firstIn(cwd, ['babel.config.js', 'babel.config.cjs', 'babel.config.mjs', 'babel.config.json'])
-  if (configFile !== undefined) return { options: { configFile }, what: configFile }
-  const babelrc = firstIn(cwd, ['.babelrc', '.babelrc.js'])
-  if (babelrc !== undefined) return { options: { configFile: false, extends: babelrc }, what: babelrc }
-  const preset = ofTransformer(project, '@react-native/babel-preset')
-  return preset === null ? null : { options: { configFile: false }, what: '@react-native/babel-preset', preset }
+  const configFile = firstIn(cwd, ['babel.config.js', 'babel.config.cjs', 'babel.config.mjs', 'babel.config.json']) ?? false
+  const extended = firstIn(cwd, ['.babelrc', '.babelrc.js', 'babel.config.js'])
+  if (extended !== undefined) return { options: { configFile, ...(extended !== configFile && { extends: extended }) }, what: extended }
+  const preset = ofTransformer(project, PRESET)
+  if (preset !== null) return { options: { configFile }, what: configFile || PRESET, preset }
+  return configFile === false ? null : { options: { configFile }, what: configFile }
 }
 
 // Metro's transform profiles, as `react-native bundle --unstable-transform-profile` takes them.
@@ -109,7 +111,7 @@ export function projectBabel(cwd, project, fail, { sourceMaps = false, profile =
   const config = babelConfigOf(cwd, project)
   if (config === null) return null
   const corePath = ofTransformer(project, '@babel/core')
-  if (corePath === null) return config.preset ? null : fail(`${config.what} needs @babel/core installed in the project`)
+  if (corePath === null) return config.what === PRESET ? null : fail(`${config.what} needs @babel/core installed in the project`)
   // Loaded here only when first needed, after the workers load their own.
   let core = null
   const loadCore = () => (core ??= project.load(corePath))

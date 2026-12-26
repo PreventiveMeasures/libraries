@@ -183,10 +183,13 @@ describe('rn-bundle, of a project with a .babelrc, or @react-native/babel-preset
     ...Object.fromEntries(Object.entries(PRESET).map(([path, content]) => [`${transformer}/${path}`, content])),
     [`${transformer}/node_modules/@babel/core`]: linked('@babel/core'),
   })
+  // One Metro's transformer doesn't look for, but Babel does.
+  const MARK = "({ types: t }) => ({ visitor: { Identifier(path) { if (path.node.name === '__MARK__') path.replaceWith(t.stringLiteral('config')) } } })"
+  const others = writeTree({ ...ENTRY, ...PRESET, 'platform.js': 'console.log(JSON.stringify([__MARK__, __PLATFORM__]))\n', 'babel.config.cjs': `module.exports = { plugins: [${MARK}] }\n` })
+  // Both, the .babelrc's plugin a dependency's too.
+  const both = writeTree({ ...ENTRY, '.babelrc': { plugins: ['./platform-plugin.js'] }, 'platform-plugin.js': PLATFORM_PLUGIN, 'babel.config.js': `module.exports = { plugins: [${MARK}] }\n`, 'platform.js': "console.log(JSON.stringify([__MARK__, __PLATFORM__, ...require('dep')]))\n", ...pkg('dep', { 'package.json': { name: 'dep' }, 'index.js': 'module.exports = [__MARK__, __PLATFORM__]\n' }) })
   after(() => {
-    babelrc.cleanup()
-    preset.cleanup()
-    nested.cleanup()
+    for (const { cleanup } of [babelrc, preset, nested, others, both]) cleanup()
   })
   const platform = async (root, ...args) => {
     const r = await runBundle(['--platform=ios', ...args, '--output=out.js', 'platform.js'], { cwd: root })
@@ -196,6 +199,14 @@ describe('rn-bundle, of a project with a .babelrc, or @react-native/babel-preset
 
   it('runs a .babelrc, which Metro extends', async () => {
     assert.equal(await platform(babelrc.root), 'babelrc')
+  })
+
+  it('runs a .babelrc beside a babel.config.js, in a dependency too, as Metro does', async () => {
+    assert.deepEqual(await platform(both.root), ['config', 'ios', 'config', 'ios'])
+  })
+
+  it("runs @react-native/babel-preset beside a babel.config.cjs, which Metro's transformer doesn't look for", async () => {
+    assert.deepEqual(await platform(others.root), ['config', 'preset, for the project false ios default true false'])
   })
 
   it('runs @react-native/babel-preset, for the project, of the bundle, where it has no config, as Metro does', async () => {
