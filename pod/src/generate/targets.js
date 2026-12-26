@@ -80,14 +80,15 @@ function podTarget(pod, platformName, options) {
 // that take it themselves and not for a target they embed, in the project's order, as the Podfile's is not known.
 function takenBy(target, aggregates, objectVersion) {
   const users = aggregates.map((aggregate) => aggregate.userTarget)
-  target.archs = aggregates.every((aggregate) => only64Bit(aggregate, objectVersion)) ? ARCHS_64_BIT : [...new Set(users.flatMap((user) => user.archs))].sort(byBytes)
+  target.archs = aggregates.length > 0 && aggregates.every((aggregate) => only64Bit(aggregate, objectVersion)) ? ARCHS_64_BIT : [...new Set(users.flatMap((user) => user.archs))].sort(byBytes)
   target.extensionApiOnly = users.some((user) => EXTENSIONS.has(user.productType) || user.extensionApiOnly)
   target.forDistribution = users.some((user) => user.forDistribution)
   if (target.root.swiftVersions.length > 0) return
-  const versions = Map.groupBy(aggregates.filter((aggregate) => aggregate.swiftVersion !== undefined), (aggregate) => aggregate.swiftVersion)
-  // TargetValidator#verify_swift_pods_swift_version.
+  const given = aggregates.filter((aggregate) => aggregate.swiftVersion !== undefined)
+  // TargetValidator#verify_swift_pods_swift_version, which counts no empty one.
+  const versions = Map.groupBy(given.filter((aggregate) => aggregate.swiftVersion !== ''), (aggregate) => aggregate.swiftVersion)
   if (target.usesSwift && versions.size > 1) fail(`its podspec names no Swift version, and the targets that take it are of more than one: ${[...versions].map(([version, [{ userTarget }]]) => `${quote(userTarget.name)} of ${quote(version)}`).join(', ')}`, target.where)
-  target.swiftVersion = [...versions.keys()][0]
+  target.swiftVersion = given[0]?.swiftVersion
 }
 
 // Each target's dependencies, direct and all of them, the nearest first.

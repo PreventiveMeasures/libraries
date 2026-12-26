@@ -572,7 +572,7 @@ describe('generate, of what a pod has of the app\'s targets that take it', () =>
   const withSettings = async (settings) => {
     const input = await load(join(FIXTURES, 'frameworks/project'))
     input.config.targets = { App: { pods: ['Local', 'Delta'] }, Ext: { pods: ['Beta'] } }
-    for (const target of input.user.targets) for (const [key, value] of Object.entries(settings[target.name])) Object.defineProperty(target, key, { value })
+    for (const target of input.user.targets) for (const [key, value] of Object.entries(settings[target.name])) Object.defineProperty(target, key, { value, configurable: true })
     return input
   }
 
@@ -584,6 +584,10 @@ describe('generate, of what a pod has of the app\'s targets that take it', () =>
       return ['Local', 'Beta', 'Delta', 'Pods-defaults-App', 'Pods-defaults-Ext'].map((name) => settingOf(files, name, 'ARCHS')[0])
     }
     assert.deepEqual(archs(), [['arm64', 'x86_64'], 'arm64e', ['arm64', 'arm64e', 'x86_64'], ['arm64', 'x86_64'], 'arm64e'])
+    // A pod that no target is said to take is for none.
+    input.config.targets.Ext.pods = ['Alpha']
+    assert.equal(archs()[1], undefined)
+    input.config.targets.Ext.pods = ['Beta']
     // In a project of a format before Xcode 9.3's, for 64 bits where they are of iOS 11 on, not where the pod is.
     input.user.objectVersion = '46'
     attributesOf(input, 'Beta').platforms = { ios: '9.0' }
@@ -602,6 +606,12 @@ describe('generate, of what a pod has of the app\'s targets that take it', () =>
     assert.equal(settingOf(generate(input).files, 'Beta', 'SWIFT_VERSION')[0], '4.2')
     input.config.targets.App.pods.push('Beta')
     assert.throws(() => generate(input), /^PodError: pods\["Beta"\]: its podspec names no Swift version, and the targets that take it are of more than one: "App" of "5\.0", "Ext" of "4\.2"$/u)
+    // One that is empty is none to differ from.
+    Object.defineProperty(input.user.targets.find((target) => target.name === 'Ext'), 'swiftVersion', { value: '' })
+    assert.equal(settingOf(generate(input).files, 'Beta', 'SWIFT_VERSION')[0], '5.0')
+    // It is given where the first of them has it, all the same.
+    Object.defineProperty(input.user.targets.find((target) => target.name === 'App'), 'swiftVersion', { value: '' })
+    assert.equal(settingOf(generate(input).files, 'Beta', 'SWIFT_VERSION')[0], '')
   })
 })
 
