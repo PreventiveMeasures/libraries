@@ -301,6 +301,20 @@ describe('gems', () => {
     assert.deepEqual(parseGemfileLock(edit(['(>= 1.0, < 2)', '(>= 0, < 2)'])).specs['app-0.1.0'].dependencies.a, ['>= 0', '< 2'])
   })
 
+  // As treetop 1.4.15 depends on polyglot, and Bundler 2.5.22 and 4.0.18 write both.
+  it('a name a gem depends on twice, by two requirements, which are all to be met', () => {
+    const twice = (...lines) => edit(['      a (~> 1.0)\n', lines.map((line) => `      ${line}\n`).join('')])
+    const read = (...lines) => parseGemfileLock(twice(...lines)).specs['g-1.0.0'].dependencies.a
+    assert.deepEqual(read('a', 'a (>= 0.3.1)'), ['>= 0.3.1'])
+    // Both write these of a gem that depends on ("!= 3.0", ">= 0"), ("< 4", ">= 1"), nothing, and (">= 1", "< 5"),
+    // sorted by each as the gem has it.
+    assert.deepEqual(read('a (>= 0, != 3.0)', 'a (>= 1, < 4)', 'a', 'a (>= 1, < 5)'), ['>= 0', '!= 3.0', '>= 1', '< 4', '>= 1', '< 5'])
+    const where = 'specs["g-1.0.0"].dependencies.a'
+    refuses(twice('a (>= 1, < 4)', 'a (>= 1, < 4)'), 'listed twice, where Bundler sorts a gem\'s dependencies by name', where)
+    refuses(twice('a (>= 0.3.1)', 'a (< 4)'), 'listed twice, where Bundler sorts a gem\'s dependencies by name', where)
+    refuses(twice('a', 'a (>= 1.3)'), '">= 1.3" is not met by "a-1.2.0"', where)
+  })
+
   it('what the Gemfile names no source of, from one default source, as Bundler takes it', () => {
     // A lone `path "."`, which Bundler 2 takes as the default source.
     assert.equal(parseGemfileLock(edit(['  app!\n', '  app\n'], ['  n (= 1.0.0)', '  n (= 1.0.0)!'])).dependencies.app.pinned, false)

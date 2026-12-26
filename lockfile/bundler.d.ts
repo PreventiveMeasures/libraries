@@ -46,7 +46,10 @@ export interface BundlerSpec {
   platform: string;
   /** An index into `sources` */
   source: number;
-  /** Its runtime dependencies by name, each a name of `gems`, or `bundler`: their requirements */
+  /**
+   * Its runtime dependencies by name, each a name of `gems`, or `bundler`: their requirements, all of which
+   * a version must meet, together where it depends on one name twice
+   */
   dependencies: Record<string, string[]>;
   /** `sha256=` and the hex digest of its .gem, from CHECKSUMS; undefined without, and for a git or path gem */
   checksum: string | undefined;

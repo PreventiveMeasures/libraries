@@ -31,17 +31,35 @@ function readRequirements(list, where) {
   return list
 }
 
-export function readNamed(list, where, what, read = (requirements) => requirements) {
+export function readNamed(list, where, what, read, isSecond = () => false) {
   const named = Object.create(null)
   let prior
   for (const item of list) {
     const here = at(where, item.name)
     checkGemName(item.name, here)
-    if (prior !== undefined && item.name <= prior) throw new LockfileError(`${item.name === prior ? 'listed twice' : `after ${quote(prior)}`}, where Bundler sorts ${what} by name`, here)
-    prior = item.name
-    named[item.name] = read(readRequirements(item.requirements, here), item)
+    if (prior !== undefined && item.name <= prior.name && !isSecond(item, prior)) throw new LockfileError(`${item.name === prior.name ? 'listed twice' : `after ${quote(prior.name)}`}, where Bundler sorts ${what} by name`, here)
+    prior = item
+    named[item.name] = read(readRequirements(item.requirements, here), item, named[item.name])
   }
   return named
+}
+
+const written = (requirements) => requirements.join(', ') || '>= 0'
+
+// A gem may depend on one name twice, by two requirements: `polyglot` and
+// `polyglot (>= 0.3.1)`, as treetop 1.4.15 does. Bundler sorts the two by
+// their requirements in the gem's order, which the lockfile does not keep: so
+// they are out of order only where every order of theirs has them so.
+function isSecondOf(item, prior) {
+  const [before, after] = [prior.requirements, item.requirements]
+  return item.name === prior.name && written(before) !== written(after) && written(before.toReversed()) < written(after)
+}
+
+// A version must meet both.
+function addRequirements(requirements, item, before) {
+  if (before === undefined) return requirements
+  for (const text of requirements) before.push(text)
+  return before
 }
 
 export function readSpecs(raw, local) {
@@ -57,7 +75,7 @@ export function readSpecs(raw, local) {
       if (prior !== undefined && key < prior) throw new LockfileError(`after ${quote(prior)}, where Bundler sorts a source's gems by full name`, where)
       prior = key
       if (index === local) throw new LockfileError(`from sources[${index}], which has no remote: Bundler takes it from the gems installed where it runs`, where)
-      specs[key] = { name, version, platform, source: index, dependencies: readNamed(item.dependencies, at(where, 'dependencies'), 'a gem\'s dependencies'), checksum: undefined }
+      specs[key] = { name, version, platform, source: index, dependencies: readNamed(item.dependencies, at(where, 'dependencies'), 'a gem\'s dependencies', addRequirements, isSecondOf), checksum: undefined }
     }
   }
   return specs
