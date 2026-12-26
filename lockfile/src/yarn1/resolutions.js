@@ -172,7 +172,7 @@ function standsIn(pkg, packages, project, where) {
 
 export function checkResolutions({ packages, patterns, mixed }, project, semver) {
   const explained = new Map()
-  for (const { pkg, registry, sources, refusal } of mixed) {
+  for (const { pkg, registry, sources, own = [], refusal } of mixed) {
     const where = at('', pkg.patterns[0])
     if (sources.length === 0) {
       const rule = standsIn(pkg, packages, project, where)
@@ -181,9 +181,10 @@ export function checkResolutions({ packages, patterns, mixed }, project, semver)
       continue
     }
     if (project === undefined) throw refusal ?? new LockfileError(`${quote(registry)} asks for the registry, and is given what ${quote(sources[0])} names, which only a resolution may, as the manifests would say`, where)
-    const rule = project.rules.find((item) => sources.includes(item.pattern))
+    const names = [sources, own].find((keys) => project.rules.some((item) => keys.includes(item.pattern)))
+    const rule = project.rules.find((item) => names?.includes(item.pattern))
     if (rule === undefined) throw refusal ?? new LockfileError(`${quote(registry)} asks for the registry, and is given what ${quote(sources[0])} names, which no resolution does`, where)
-    explained.set(pkg, { sources: new Set(sources), rule })
+    explained.set(pkg, { sources: new Set(names), rule })
   }
   if (project !== undefined) checkOwn(project.rules, packages, explained, semver)
   const applied = project !== undefined && project.rules.length > 0 ? checkApplied(packages, patterns, project, explained, semver) : undefined

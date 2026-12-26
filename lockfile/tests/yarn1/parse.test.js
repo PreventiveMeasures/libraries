@@ -801,6 +801,12 @@ describe('a resolution to a source, where it applies to every request', () => {
       refuses(text, `"b@${range}" is given what the resolution "a/b" resolves to, ${applies}`, '["d@file:./d"].dependencies.b', resolving({ 'a/b': '1.0.0' }))
     }
     refuses(asked('npm:B!@1.0.0'), '"B!" is not a package name', '["b@1.0.0"]', resolving({ b: '1.0.0' }))
+    // Of a registry whose tarball's URL does not say whose it is, an alias of
+    // another package may be what is given, or what gives.
+    const elsewhere = asked('npm:c@^1.0.0').replace('registry.yarnpkg.com/b', 'npm.example.com/b')
+    for (const resolutions of [{ b: '1.0.0' }, { b: 'npm:c@^1.0.0' }]) assert.equal(resolved(resolutions, elsewhere)['b@npm:c@^1.0.0'].version, '1.0.0')
+    refuses(elsewhere, `"b@npm:c@^1.0.0" is given what the resolution "a/b" resolves to, ${applies}`, '["d@file:./d"].dependencies.b', resolving({ 'a/b': '1.0.0' }))
+    refuses(elsewhere, '"b@1.0.0" asks for the registry, and is given what "b@npm:c@^1.0.0" names, which no resolution does', '["b@1.0.0"]', resolving({ a: '^1.0.0' }))
     // The root's own too, where it has workspaces, whatever version an alias asks for.
     for (const range of ['git+https://example.com/b.git', 'link:./b', 'npm:c@^2.0.0', 'npm:b@^2.0.0']) {
       const text = edit(['b@1.0.0:', `b@1.0.0, "b@${range}":`])

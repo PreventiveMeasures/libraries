@@ -170,7 +170,12 @@ function checkSources(patterns, resolution, version, where) {
   }
   if (aliased.length > 0) checkRegistryTarball(resolution.tarball, asks, version, at(where, 'resolved'))
   if (registry === undefined) return undefined
-  if (sources.length > 0) return { registry: registry.key, sources: sources.map((pattern) => pattern.key) }
+  if (sources.length > 0) {
+    // Of a registry whose URLs do not say whose a tarball is, a resolution may
+    // as well give the alias what the others ask for: `own`, then.
+    const own = sources.length === aliased.length && leadsTo(registry, resolution, version) ? patterns.filter((pattern) => !aliased.includes(pattern)) : []
+    return { registry: registry.key, sources: sources.map((pattern) => pattern.key), own: own.map((pattern) => pattern.key) }
+  }
   // What a resolution to a workspace or a `link:` gives a request, written apart.
   if (resolution === undefined && patterns.length === 1) return { registry: registry.key, sources: [] }
   if (resolution?.type !== 'tarball' || resolution.tarball.startsWith('file:')) {
