@@ -476,6 +476,21 @@ describe('parseDeepsecFindings — a `### ` line in fenced code', () => {
     }
   })
 
+  it('keeps a snippet that the first item of a list opens on in its finding', () => {
+    for (const [marker, indent] of [['-', '  '], ['1.', '   ']]) {
+      const recommendation = `${marker} \`\`\`md\n${indent}### Usage\n${indent}\`\`\``
+      const md = build('HIGH (2)', `### A\n\n- **File:** \`a.js\`\n\n**Recommendation:** ${recommendation}\n\n---\n\n### B\n\n- **File:** \`b.js\``)
+      const { findings } = parseDeepsecFindings(md)
+      assert.deepEqual(findings.map((f) => f.file), ['a.js', 'b.js'])
+      assert.equal(findings[0].recommendation, recommendation)
+    }
+  })
+
+  it('keeps the findings after a recommendation whose snippet is never closed', () => {
+    const md = build('HIGH (3)', ['a', 'b', 'c'].map((name) => `### ${name}\n\n- **File:** \`${name}.js\`\n\n**Recommendation:** ${name === 'a' ? '```js\nescape(x)' : 'Escape.'}\n`).join('\n---\n\n'))
+    assert.deepEqual(parseDeepsecFindings(md).findings.map((f) => f.file), ['a.js', 'b.js', 'c.js'])
+  })
+
   it('stamps nothing on a finding the fence-blind split read whole', () => {
     const [f] = parseDeepsecFindings(build('HIGH (1)', '### Plain\n\n- **File:** `src/b.js`\n\nNothing fenced.')).findings
     assert.equal(f._idBasis, undefined)

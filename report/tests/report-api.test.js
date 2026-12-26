@@ -102,6 +102,19 @@ describe('readReport — dispatch', () => {
     assert.deepEqual(findings.map((f) => f.id), ['1947d5b9-05ca-4767-a88e-904032d53e1b', '2f482ac5-9bf8-4224-9aff-31f90b1e839f'])
   })
 
+  // Golden too, from before DeepSec's parser read a fence behind a label.
+  it('keeps the ids of one whose recommendation opens on a snippet', async () => {
+    const md = [
+      '# Security Audit Report: x', '',
+      '## HIGH (2)', '',
+      '### A', '', '- **File:** `src/a.js`', '', '**Recommendation:** ```js', 'escape(x)', '',
+      '### B', '', '- **File:** `src/b.js`', '- **Lines:** 3', '', 'It **runs** it:', '', '```js', 'run(x)', '```',
+    ].join('\n')
+    const { format, findings } = await loadFindings(md)
+    assert.equal(format, 'piolium')
+    assert.deepEqual(findings.map((f) => f.id), ['3ac7f708-8b1d-43b0-a1fd-98417173649e', 'b7b32c8c-2fc3-4b76-aa56-c5cd7fe32ccd'])
+  })
+
   it('names the format the same way the parser marks its output', () => {
     for (const md of [CLAUDE_SECURITY, DEEPSEC, PIOLIUM]) {
       const { data, format } = readReport(md)

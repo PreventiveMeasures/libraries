@@ -2,7 +2,7 @@
 // writes it, so the layout varies by mode and run: the pentest template, the mode outline (modes/balanced.ts L6c,
 // modes/deep.ts P15) and the assembler's anchored entries are each read, liberally.
 
-import { H2_RE, H3_RE, H4_RE, normalizeNewlines, parseLabelledFields, splitByHeading, splitLeading } from './md-structure.js'
+import { H2_RE, H3_RE, H4_RE, fenceRanges, normalizeNewlines, parseLabelledFields, splitByHeading, splitLeading } from './md-structure.js'
 import { normalizeFindingSeverity } from './severity.js'
 import { fingerprintOf } from './finding-id.js'
 import { firstLine, labelledParagraph } from './finding.js'
@@ -97,7 +97,7 @@ export function parsePioliumFindings(content) {
 // A report with counted tiers (`## HIGH (2)`) was read as DeepSec's, so the findings in them have the ids of that
 // reading. It has a finding for each `### ` heading, by which they are told, those alike in document order.
 function keepDeepsecIds(findings, text) {
-  const deepsec = Map.groupBy(parseDeepsecFindings(text)?.findings.toReversed() ?? [], (f) => {
+  const deepsec = Map.groupBy(parseDeepsecFindings(text, fenceRanges)?.findings.toReversed() ?? [], (f) => {
     const { id, title } = parseHeading(firstLine(f.description))
     return title || id
   })

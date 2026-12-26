@@ -31,16 +31,22 @@ const REVALIDATION = new Map([
 // The writer prints a finding's fields first, a line each. Every bold bullet after them is the report's own.
 const FIELDS_RE = /^(?:- \*\*.*(?:\n|$))+/mu
 
-// The writer puts these two on their label's line, so a snippet one opens on has its opening fence behind the label,
-// where markdown reads none, and takes the closing one for an opening one. Read without the label, and padded to the
-// line's width, as the ranges are of the text as written.
-const FENCED_VALUE_RE = /^(?:\*\*Recommendation|- \*\*Reasoning):\*\* (?=`{3}|~{3})/u
-const fencesOf = (text) => readFences(text, (line) => line.replace(FENCED_VALUE_RE, '').padEnd(line.length)).ranges
+// The writer puts these two on their label's line, so a snippet one opens on, in a list's first item too, has its
+// opening fence behind the label, where markdown reads none, and takes the closing one for an opening one. Read without
+// the label, and padded to the line's width, as the ranges are of the text as written.
+const FENCED_VALUE_RE = /^(?:\*\*Recommendation|- \*\*Reasoning):\*\* (?=(?:(?:[-*+]|\d{1,9}[.)]) +)?(?:`{3}|~{3}))/u
+
+function fencesOf(text) {
+  const { ranges, dangling } = readFences(text, (line) => line.replace(FENCED_VALUE_RE, '').padEnd(line.length))
+  // One that nothing closes is read as none, as it would take every finding after it.
+  return dangling && FENCED_VALUE_RE.test(text.slice(ranges.at(-1)[0])) ? ranges.slice(0, -1) : ranges
+}
 
 // What an `INFORMATIVE` tier was read as before the ladder had it.
 const identitySeverity = (severity) => (severity === 'informative' ? 'medium' : severity)
 
-export function parseDeepsecFindings(content) {
+// `rangesOf` is for parse-piolium.js, whose ids hang on where markdown's own fences split a text.
+export function parseDeepsecFindings(content, rangesOf = fencesOf) {
   const text = normalizeNewlines(content).trim()
   const parts = text.split(SECTION_RE)
   if (parts.length === 1) return null
@@ -48,7 +54,7 @@ export function parseDeepsecFindings(content) {
   const findings = []
   for (let i = 1; i < parts.length; i += 2) {
     const sev = TIERS.get(parts[i].toUpperCase()) ?? 'medium'
-    for (const block of splitUnfenced(parts[i + 1], /^### /gmu, fencesOf(parts[i + 1])).slice(1)) {
+    for (const block of splitUnfenced(parts[i + 1], /^### /gmu, rangesOf(parts[i + 1])).slice(1)) {
       const f = parseBlock(block, sev)
       if (!f) continue
       // The fence-blind split this replaced ended a finding at any `### ` line, a snippet's too. Where that cut one
