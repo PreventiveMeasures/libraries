@@ -1132,24 +1132,34 @@ describe('task_budget — body shape and headers (anthropic only)', () => {
 
   it('opus 4.7 + taskBudget: emits output_config.task_budget keyed by maxTokens', () => {
     withProvider('anthropic', 'ANTHROPIC_API_KEY', () => {
-      const body = buildRequestBody('anthropic/claude-opus-4.7', 12345, 'sys', messages, { taskBudget: true })
-      assert.deepEqual(body.output_config, { task_budget: { type: 'tokens', total: 12345 } })
+      const body = buildRequestBody('anthropic/claude-opus-4.7', 23456, 'sys', messages, { taskBudget: true })
+      assert.deepEqual(body.output_config, { task_budget: { type: 'tokens', total: 23456 } })
+    })
+  })
+
+  it('never sends a budget under the 20,000 the API takes at least, whatever maxTokens is', () => {
+    withProvider('anthropic', 'ANTHROPIC_API_KEY', () => {
+      for (const [maxTokens, total] of [[8192, 20_000], [19_999, 20_000], [20_000, 20_000], [20_001, 20_001]]) {
+        const body = buildRequestBody('anthropic/claude-opus-5.6', maxTokens, 'sys', messages, { taskBudget: true })
+        assert.equal(body.max_tokens, maxTokens)
+        assert.deepEqual(body.output_config.task_budget, { type: 'tokens', total }, `${maxTokens}`)
+      }
     })
   })
 
   it('opus 5 + think=false + taskBudget: task_budget lands without an effort that would reject the disabled form', () => {
     withProvider('anthropic', 'ANTHROPIC_API_KEY', () => {
-      const body = buildRequestBody('anthropic/claude-opus-5', 2000, 'sys', messages, { taskBudget: true })
+      const body = buildRequestBody('anthropic/claude-opus-5', 32_000, 'sys', messages, { taskBudget: true })
       assert.deepEqual(body.thinking, { type: 'disabled' })
-      assert.deepEqual(body.output_config, { task_budget: { type: 'tokens', total: 2000 } })
+      assert.deepEqual(body.output_config, { task_budget: { type: 'tokens', total: 32_000 } })
     })
   })
 
   it('opus 4.7 + taskBudget + think+effort: merges task_budget alongside the adaptive-thinking effort field', () => {
     withProvider('anthropic', 'ANTHROPIC_API_KEY', () => {
-      const body = buildRequestBody('anthropic/claude-opus-4.7', 1000, 'sys', messages, { think: true, effort: 'high', taskBudget: true })
+      const body = buildRequestBody('anthropic/claude-opus-4.7', 32_000, 'sys', messages, { think: true, effort: 'high', taskBudget: true })
       assert.deepEqual(body.thinking, { type: 'adaptive' })
-      assert.deepEqual(body.output_config, { effort: 'high', task_budget: { type: 'tokens', total: 1000 } })
+      assert.deepEqual(body.output_config, { effort: 'high', task_budget: { type: 'tokens', total: 32_000 } })
     })
   })
 
@@ -1583,8 +1593,8 @@ describe('gateway — Anthropic and OpenAI natively, everything else like openro
     // the request — which is why the beta id lives in one place.
     await withGateway((mod) => {
       mod.setProvider('gateway')
-      const body = mod.buildRequestBody(CLAUDE, 1000, 'sys', messages, { taskBudget: true })
-      assert.deepEqual(body.output_config.task_budget, { type: 'tokens', total: 1000 })
+      const body = mod.buildRequestBody(CLAUDE, 32_000, 'sys', messages, { taskBudget: true })
+      assert.deepEqual(body.output_config.task_budget, { type: 'tokens', total: 32_000 })
       assert.equal(mod.buildRequestHeaders({ model: CLAUDE, taskBudget: true })['anthropic-beta'], 'task-budgets-2026-03-13')
 
       // A chat route never gets either half.

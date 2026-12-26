@@ -27,6 +27,8 @@ export function toAnthropicModel(model) {
 export const anthropicAuthHeader = (key) => ({ 'x-api-key': key, 'anthropic-version': '2023-06-01' })
 
 const TASK_BUDGET_BETA = 'task-budgets-2026-03-13'
+// The least `task_budget.total` the API takes, on every model with the beta: under it, a 400.
+const MIN_TASK_BUDGET = 20_000
 const COMPACTION_BETA = 'compact-2026-01-12'
 
 // `modelId`: api.anthropic.com takes the bare hyphenated name; a gateway matches on the namespaced
@@ -71,7 +73,7 @@ export function anthropicShape(modelId) {
       // (the docs set the two together). Its `anthropic-beta` header is extraHeaders' to add.
       if (taskBudget) {
         if (!canTaskBudget(model)) throw new Error(`Model ${model} does not support task_budget`)
-        body.output_config = { ...body.output_config, task_budget: { type: 'tokens', total: maxTokens } }
+        body.output_config = { ...body.output_config, task_budget: { type: 'tokens', total: Math.max(maxTokens, MIN_TASK_BUDGET) } }
       }
       return body
     },
