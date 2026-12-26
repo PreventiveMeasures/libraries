@@ -244,6 +244,8 @@ describe('a workspace', () => {
     const run = (changed, lock = lockfile) => read(crates, { ...files, ...changed, 'Cargo.lock': lock })
     assert.equal((await run(extra)).stats.vendored, 2)
     assert.equal((await run({ ...extra, 'crates/extra/gone/Cargo.toml': 'x = \n' })).stats.vendored, 2)
+    const leading = (path) => ({ 'crates/extra/Cargo.toml': extra['crates/extra/Cargo.toml'].replace('path = "gone"', `path = "${path}"`) })
+    for (const path of ['../../../gone', '/gone', 'x/../gone']) assert.equal((await run(leading(path))).stats.vendored, 2, path)
     // One there may be given, and what it depends on is not read either.
     const there = { ...extra, 'crates/extra/gone/Cargo.toml': '[package]\nname = "gone"\nversion = "1.0.0"\n\n[dependencies]\nfar = { path = "../far" }\n' }
     stubCrates(crates)
@@ -253,6 +255,7 @@ describe('a workspace', () => {
     const on = { ...extra, 'crates/lib/Cargo.toml': files['crates/lib/Cargo.toml'].replace('"../extra"', '"../extra", features = ["gone"]') }
     const resolved = lockOf([...packages.filter(({ name }) => name !== 'extra'), { name: 'extra', version: '0.3.0', deps: ['gone', 'leaf'] }, { name: 'gone', version: '1.0.0' }])
     await assert.rejects(run(on, resolved), missing('crates/extra'))
+    await assert.rejects(run({ ...on, ...leading('../../../gone') }, resolved), /^DeptreeError: crates\/extra\/Cargo\.toml: dependencies\.gone: "\.\.\/\.\.\/\.\.\/gone" leads out of the project, which is not read$/u)
     await assert.rejects(run(on), /^LockfileError: .*the lockfile resolves no "gone", which the members' features turn on: is it out of date\?$/u)
     await assert.rejects(run({ 'crates/lib/Cargo.toml': optional('crates/lib/Cargo.toml') }), missing('crates/lib'))
   })

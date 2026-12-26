@@ -84,6 +84,16 @@ function workspaceOf({ raw, workspace }, dir) {
 // The packages the lockfile has a path package depend on, by name: none that no feature in use turns on
 const resolvedOf = (lock, { name, version }) => new Set(lock.packages[`${name} ${version}`]?.dependencies.map((key) => lock.packages[key].name))
 
+// What `read` gives, or undefined where it is refused and `unused`: what cargo does not read may be anything
+function unlessUnused(unused, read) {
+  try {
+    return read()
+  } catch (error) {
+    if (!(unused && error instanceof DeptreeError)) throw error
+    return undefined
+  }
+}
+
 // Dev-dependencies are a member's alone; an inherited one's path is from the root of the workspace it is
 // inherited from. Cargo reads each manifest a member's lead to, but another package's only to resolve them:
 // one the lockfile does not have resolved is `unused`
@@ -99,7 +109,9 @@ function load(context, dir, member, where) {
   for (const [index, dep] of (manifest.package?.dependencies ?? []).entries()) {
     if (dep.source.type !== 'path' || (!member && dep.kind === 'dev')) continue
     const here = depWhere(dir, dep)
-    links.push({ index, dir: resolvePath(dep.inherited && inherits === 'root' ? '.' : dir, dep.source.path, here), where: here, unused: resolved !== undefined && !resolved.has(dep.package) })
+    const unused = resolved !== undefined && !resolved.has(dep.package)
+    const to = unlessUnused(unused, () => resolvePath(dep.inherited && inherits === 'root' ? '.' : dir, dep.source.path, here))
+    if (to !== undefined) links.push({ index, dir: to, where: here, unused })
   }
   packages.set(dir, { manifest, member, links })
   return links
@@ -136,13 +148,9 @@ function loadMembers(context) {
 // An unused one is passed over where it is not there or cannot be read; where it can, its manifest may be given
 function loadOther(context, { dir, where, unused }) {
   if (context.packages.has(dir) || (unused && context.unread.has(dir))) return []
-  try {
-    return load(context, dir, false, where)
-  } catch (error) {
-    if (!(unused && error instanceof DeptreeError)) throw error
-    context.unread.add(dir)
-    return []
-  }
+  const links = unlessUnused(unused, () => load(context, dir, false, where))
+  if (links === undefined) context.unread.add(dir)
+  return links ?? []
 }
 
 // The config's [patch] paths are from the directory its .cargo is in, which is the root too
