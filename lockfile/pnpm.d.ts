@@ -55,11 +55,14 @@ export interface PnpmImporter {
   devDependencies: Record<string, Target>;
   optionalDependencies: Record<string, Target>;
   /**
-   * `injected`: copied rather than linked; `node`: the Node its bins run on; `optional`: from pnpm 12.29, taken as an
-   * optional dependency; `built`: Yarn's, which pnpm only copies
+   * `injected`: copied rather than linked; `node`: the Node its bins run on; `optional`: taken as an
+   * optional dependency, from pnpm 12.29; `built`: Yarn's, which pnpm only copies
    */
   dependenciesMeta: Record<string, { injected: boolean; node: string | undefined; optional: boolean; built: boolean | undefined }>;
-  /** The subdirectory linked in its place, unless `linkDirectory` is false; as the manifest has it, so maybe `./dist` */
+  /**
+   * The subdirectory linked in its place, unless `linkDirectory` is false: as the manifest has it, `./dist`
+   * or `dist/` too
+   */
   publishDirectory: string | undefined;
   linkDirectory: boolean;
 }
@@ -131,7 +134,7 @@ export interface PnpmLockfile {
   overrides: Record<string, string>;
   /**
    * By selector, `foo@1.0.0` or `foo` (a range is refused): `path` from the lockfile's directory, absent
-   * from pnpm 11. One may patch no package here, with `allowUnusedPatches` or in a current lockfile.
+   * from pnpm 11. With `allowUnusedPatches`, or in a current lockfile, one may patch no package.
    */
   patchedDependencies: Record<string, { hash: string; path: string | undefined }>;
   /** Set where packageExtensions rewrote manifests: then a package's dependencies may not be what it publishes */
@@ -143,8 +146,10 @@ export interface PnpmLockfile {
   time: Record<string, string>;
   /** By directory from the lockfile's, `.` for its own */
   importers: Record<string, PnpmImporter>;
-  /** By snapshot key: a package with two sets of peers is two entries. One that nothing leads to, which pnpm does not
-   * install, is left out. */
+  /**
+   * By snapshot key: a package with two sets of peers is two entries; one that nothing leads to, which pnpm
+   * does not install, is left out
+   */
   packages: Record<string, PnpmPackage>;
 }
 
