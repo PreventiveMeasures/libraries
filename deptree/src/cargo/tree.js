@@ -95,7 +95,7 @@ export async function buildCargoTree(options) {
   if (into !== undefined) checkNoVendor(into, folded)
   const lock = parseCargoLock(inputs.lockfile)
   const config = configOf(inputs.config)
-  const { root, packages, read } = findWorkspace(inputs.project, config, folded)
+  const { root, packages, read } = findWorkspace(inputs.project, lock, config, folded)
   for (const dir of inputs.given ?? []) {
     if (read.get(dir) === undefined) throw new DeptreeError('given, but no manifest cargo reads', `manifests[${quote(dir)}]`)
   }

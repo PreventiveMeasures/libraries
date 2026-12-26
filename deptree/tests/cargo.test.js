@@ -237,6 +237,26 @@ describe('a workspace', () => {
     await refused(lockOf(swapped), { 'Cargo.toml': app, 'other/Cargo.toml': '[package]\nname = "inner"\nversion = "0.0.2"\nedition = "2021"\n' }, /^DeptreeError: crates\/lib\/Cargo\.toml: dependencies\.inner: the lockfile resolves it to "inner 0\.0\.2", not "inner 0\.0\.1", which its path leads to$/u)
   })
 
+  it('takes a path dependency that is not there or cannot be read where cargo does not read it: one of a package that is no member, which no feature turns on', async () => {
+    const { crates, files, packages, lockfile } = await workspace()
+    const optional = (path) => files[path].replace('[dependencies]\n', '[dependencies]\ngone = { path = "gone", optional = true }\n')
+    const extra = { 'crates/extra/Cargo.toml': optional('crates/extra/Cargo.toml') }
+    const run = (changed, lock = lockfile) => read(crates, { ...files, ...changed, 'Cargo.lock': lock })
+    assert.equal((await run(extra)).stats.vendored, 2)
+    assert.equal((await run({ ...extra, 'crates/extra/gone/Cargo.toml': 'x = \n' })).stats.vendored, 2)
+    // One there may be given, and what it depends on is not read either.
+    const there = { ...extra, 'crates/extra/gone/Cargo.toml': '[package]\nname = "gone"\nversion = "1.0.0"\n\n[dependencies]\nfar = { path = "../far" }\n' }
+    stubCrates(crates)
+    assert.equal((await buildCargoTree({ lockfile, manifests: manifestsOf({ ...files, ...there }), host: HOST })).stats.vendored, 2)
+    // Turned on by a feature, whether the lockfile has it or is out of date, or a member's, cargo reads it.
+    const missing = (path) => new RegExp(`^DeptreeError: ${path}/Cargo\\.toml: dependencies\\.gone: "${path}/gone/Cargo\\.toml" is not there, which cargo fails on$`, 'u')
+    const on = { ...extra, 'crates/lib/Cargo.toml': files['crates/lib/Cargo.toml'].replace('"../extra"', '"../extra", features = ["gone"]') }
+    const resolved = lockOf([...packages.filter(({ name }) => name !== 'extra'), { name: 'extra', version: '0.3.0', deps: ['gone', 'leaf'] }, { name: 'gone', version: '1.0.0' }])
+    await assert.rejects(run(on, resolved), missing('crates/extra'))
+    await assert.rejects(run(on), /^LockfileError: .*the lockfile resolves no "gone", which the members' features turn on: is it out of date\?$/u)
+    await assert.rejects(run({ 'crates/lib/Cargo.toml': optional('crates/lib/Cargo.toml') }), missing('crates/lib'))
+  })
+
   it('refuses what cargo refuses of one, and what it reads otherwise than this', async () => {
     const { crates, files, lockfile } = await workspace()
     const refused = (changed, message) => assert.rejects(read(crates, { ...files, ...changed, 'Cargo.lock': lockfile }), message)

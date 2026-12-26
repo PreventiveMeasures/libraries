@@ -81,8 +81,12 @@ function workspaceOf({ raw, workspace }, dir) {
   return inRoot(workspace, dir) ? 'root' : 'none'
 }
 
+// The packages the lockfile has a path package depend on, by name: none that no feature in use turns on
+const resolvedOf = (lock, { name, version }) => new Set(lock.packages[`${name} ${version}`]?.dependencies.map((key) => lock.packages[key].name))
+
 // Dev-dependencies are a member's alone; an inherited one's path is from the root of the workspace it is
-// inherited from
+// inherited from. Cargo reads each manifest a member's lead to, but another package's only to resolve them:
+// one the lockfile does not have resolved is `unused`
 function load(context, dir, member, where) {
   const { raw, root, packages } = context
   if (raw(dir) === undefined) throw new DeptreeError(`${quote(fileOf(dir))} is not there, which cargo fails on`, where)
@@ -90,11 +94,12 @@ function load(context, dir, member, where) {
   if (member && dir !== '.' && inherits !== 'root') throw new DeptreeError('a member with a [workspace] of its own, which cargo refuses', fileOf(dir))
   const manifest = dir === '.' ? root : parseAs(fileOf(dir), () => parseCargoManifest(raw(dir).text, inherits === 'root' ? root : undefined))
   if (manifest.package === undefined && dir !== '.') throw new DeptreeError('a manifest with no [package], which cargo fails on as a path dependency', fileOf(dir))
+  const resolved = member ? undefined : resolvedOf(context.lock, manifest.package)
   const links = []
   for (const [index, dep] of (manifest.package?.dependencies ?? []).entries()) {
     if (dep.source.type !== 'path' || (!member && dep.kind === 'dev')) continue
     const here = depWhere(dir, dep)
-    links.push({ index, dir: resolvePath(dep.inherited && inherits === 'root' ? '.' : dir, dep.source.path, here), where: here })
+    links.push({ index, dir: resolvePath(dep.inherited && inherits === 'root' ? '.' : dir, dep.source.path, here), where: here, unused: resolved !== undefined && !resolved.has(dep.package) })
   }
   packages.set(dir, { manifest, member, links })
   return links
@@ -128,6 +133,18 @@ function loadMembers(context) {
   return others
 }
 
+// An unused one is passed over where it is not there or cannot be read; where it can, its manifest may be given
+function loadOther(context, { dir, where, unused }) {
+  if (context.packages.has(dir) || (unused && context.unread.has(dir))) return []
+  try {
+    return load(context, dir, false, where)
+  } catch (error) {
+    if (!(unused && error instanceof DeptreeError)) throw error
+    context.unread.add(dir)
+    return []
+  }
+}
+
 // The config's [patch] paths are from the directory its .cargo is in, which is the root too
 function patchesOf(root, config) {
   const files = [[root.patch, 'Cargo.toml'], [config.patch, config.file]]
@@ -138,14 +155,13 @@ function patchesOf(root, config) {
 }
 
 // `config` is parseCargoConfig's, with its `file`; `read` each Cargo.toml read by directory, undefined for none
-export function findWorkspace(project, config, folded) {
-  const context = contextOf(project, folded)
+export function findWorkspace(project, lock, config, folded) {
+  const context = { ...contextOf(project, folded), lock, unread: new Set() }
   const others = loadMembers(context)
   const patches = patchesOf(context.root, config)
   others.push(...patches)
   while (others.length > 0) {
-    const { dir, where } = others.shift()
-    if (!context.packages.has(dir)) others.push(...load(context, dir, false, where))
+    others.push(...loadOther(context, others.shift()))
   }
   for (const { dir, name, where } of patches) {
     const found = context.packages.get(dir).manifest.package?.name
