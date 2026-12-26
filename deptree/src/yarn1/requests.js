@@ -31,10 +31,12 @@ export function workspacesOf(manifests) {
   return workspaces
 }
 
+// yarn resolves its dependencies by a manifest without peers, then reads the root's package.json for it.
 export function aggregatorOf(root, workspaces) {
   const dependencies = { ...root.dependencies }
   for (const workspace of workspaces.values()) dependencies[workspace.name] = workspace.version
-  const manifest = { name: AGGREGATOR, version: '1.0.0', dependencies, devDependencies: { ...root.devDependencies }, optionalDependencies: { ...root.optionalDependencies } }
+  const { peerDependencies } = root
+  const manifest = { name: AGGREGATOR, version: '1.0.0', dependencies, devDependencies: { ...root.devDependencies }, optionalDependencies: { ...root.optionalDependencies }, peerDependencies }
   return { name: AGGREGATOR, dir: '.', version: '1.0.0', manifest: cleanDependencies(manifest), aggregator: true }
 }
 

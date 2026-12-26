@@ -348,4 +348,14 @@ describe('buildYarn1Tree with production', () => {
     assert.deepEqual(layout(vfs), ['node_modules/a -> ../packages/a', 'node_modules/b -> ../packages/b', 'node_modules/is-number/', 'node_modules/is-odd/'])
     assert.equal(JSON.parse(vfs.readText('/node_modules/is-number/package.json')).version, '6.0.0')
   })
+
+  // As a component library has react, with a workspace for its website.
+  it('installs a devDependency of a root with workspaces that is a peer of it too', async () => {
+    const lock = lockfile(entry('is-number@7.0.0', 'is-number@7.0.0'))
+    const manifest = { name: 'root', version: '1.0.0', devDependencies: { 'is-number': '7.0.0' }, peerDependencies: { 'is-number': '>=6' } }
+    const w = { 'packages/w': JSON.stringify({ name: 'w', version: '1.0.0' }) }
+    const { vfs } = await build({ '.': JSON.stringify({ ...manifest, private: true, workspaces: ['packages/*'] }), ...w }, lock)
+    assert.deepEqual(layout(vfs), ['node_modules/is-number/', 'node_modules/w -> ../packages/w'])
+    assert.deepEqual(layout((await build({ '.': JSON.stringify(manifest) }, lock)).vfs), ['node_modules/ (empty)'], 'yarn makes no aggregator without workspaces')
+  })
 })
