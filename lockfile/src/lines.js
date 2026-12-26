@@ -20,8 +20,8 @@ export function checkConflict(text, tool, markers = CONFLICT) {
 
 // What `tool` writes the file again with, as npm's json-parse-even-better-errors and Composer's
 // JsonFile::detectIndenting find it.
-export function jsonLayout(text, tool) {
-  const format = /^\{(\r?\n)([\t ]+)"/u.exec(text)
+export function jsonLayout(text, tool, layout = /^\{(\r?\n)([\t ]+)"/u) {
+  const format = layout.exec(text)
   if (format === null) throw fail(`expected "{" alone on the first line and an indented key on the next, as ${tool} writes the file`, 0)
   return format.slice(1)
 }

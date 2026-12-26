@@ -106,6 +106,13 @@ describe('the base lockfile', () => {
     }
   })
 
+  // As npm 10 to 12 write it where package.json has an empty line after its "{".
+  it('with an empty line after every line', () => {
+    for (const eol of ['\n\n', '\r\n\r\n']) assert.deepEqual(plain(parse(write(BASE).replaceAll('\n', eol))), plain(lock))
+    refuses(write(BASE).replace('\n', '\n\n'), 'expected a blank line, as npm writes it, found "  \\"version\\": \\"1.0.0\\"," at line 4')
+    refuses(write(BASE).replace('\n', '\n\n\n'), 'expected "{" alone on the first line and an indented key on the next, as npm writes the file at line 1')
+  })
+
   it('without semver, versions unchecked', () => {
     assert.deepEqual(plain(parse(write(BASE), { checkVersions: false })), plain(lock))
   })

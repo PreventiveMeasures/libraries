@@ -10,6 +10,10 @@ import { checkConflict, checkWritten, jsonLayout, parseJson } from '../lines.js'
 // enough to walk.
 const DEPTH = 64
 
+// npm takes all line ends after the "{" of package.json as one, so with an empty line there it writes one after every
+// line. A longer run is not read, as the text to compare grows by it for each line.
+const LAYOUT = /^\{((?:\r?\n){1,2})([\t ]+)"/u
+
 // Objects as mappings with a null prototype, so a key is only ever a key.
 function toRecords(value, depth) {
   if (typeof value !== 'object' || value === null) return value
@@ -23,7 +27,7 @@ function toRecords(value, depth) {
 // npm reads the lockfile with parse-conflict-json.
 export function readJson(text) {
   checkConflict(text, 'npm')
-  const [eol, indent] = jsonLayout(text, 'npm')
+  const [eol, indent] = jsonLayout(text, 'npm', LAYOUT)
   const value = parseJson(text)
   const records = toRecords(value, 0)
   const written = `${JSON.stringify(value, null, indent)}\n`.replaceAll('\n', eol)
