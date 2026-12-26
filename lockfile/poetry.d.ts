@@ -23,7 +23,7 @@ export type PoetryDependency = {
 } & (
   /** A Poetry constraint, `^1.2`, as written */
   | { type: 'version'; version: string }
-  /** From the lockfile's directory */
+  /** From the directory of the package it is a dependency of, where that is of a `directory` source, else the lockfile's */
   | { type: 'path'; path: string; develop: boolean }
   | { type: 'url'; url: string }
   | {
