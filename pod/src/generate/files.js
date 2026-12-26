@@ -1,9 +1,10 @@
 // What a spec's FileAccessor makes of a pod's files, as pathlist.js lists them. Paths are from the pod's directory.
 
-import { existsSync } from 'node:fs'
-import { extname, join, posix } from 'node:path'
+import { statSync } from 'node:fs'
+import { extname, posix, resolve } from 'node:path'
 
 import { glob } from '../pathlist.js'
+import { pathFrom } from './project.js'
 
 // Xcodeproj's header extensions, and FileAccessor's source extensions.
 const HEADERS = ['.h', '.hh', '.hpp', '.ipp', '.tpp', '.hxx', '.def', '.inl', '.inc']
@@ -49,7 +50,9 @@ export function accessorOf(list, consumer) {
 // monorepo.
 export function specLicense(target) {
   const { file } = target.root.license
-  return typeof file === 'string' && existsSync(join(target.dir, file)) ? posix.normalize(file) : undefined
+  if (typeof file !== 'string') return undefined
+  const path = resolve(target.dir, file)
+  return statSync(path, { throwIfNoEntry: false })?.isFile() ? pathFrom(target.dir, path) : undefined
 }
 // FileAccessor#license: that, else the first `licen{c,s}e{*,.*}`.
 export const licenseOf = (target) => specLicense(target) ?? glob(target.list, ['licen{c,s}e{*,.*}'])[0]

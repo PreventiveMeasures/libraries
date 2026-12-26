@@ -536,6 +536,12 @@ describe('generate, of a podspec\'s licence file', () => {
       const named = (group, name) => group.children.find((child) => (child.name ?? child.path) === name)
       const developed = ['Development Pods', 'Local', 'Pod'].reduce(named, projectOf(files).mainGroup)
       assert.equal(named(developed, 'LICENSE').path, '../LICENSE')
+      // A whole path is not one from the pod's directory, and a directory is no licence.
+      attributesOf(input, 'Local').license.file = join(root, 'local/LICENSE')
+      attributesOf(input, 'Overlap').license.file = '/LICENSE'
+      attributesOf(input, 'Core').license = { type: 'MIT', file: '.' }
+      const again = Buffer.from(generate(input).files.get('Target Support Files/Pods-App/Pods-App-acknowledgements.markdown')).toString('utf8')
+      assert.deepEqual(['Local', 'Overlap', 'Core'].map((name) => again.includes(`\n## ${name}\n`)), [true, false, false])
     })
   })
 })
