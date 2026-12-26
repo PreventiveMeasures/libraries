@@ -73,7 +73,7 @@ describe('arguments, before any request', () => {
 
   it('refuses a repo that is not `owner/name` by GitHub rules', async () => {
     const calls = forbidRequests()
-    const bad = ['octocat', 'a/b/c', '../x', 'a/..', 'a/.', 'git.hub/x', '-acme/x', '_acme/x', 'ac_me/x', 'a_acme_corp/x', '\u212Aelvin/x', `${'a'.repeat(40)}/x`, `a/${'x'.repeat(101)}`, 'a/b?c', 'a/b#c', 'a/b c', '', undefined, ['acme/app']]
+    const bad = ['octocat', 'a/b/c', '../x', 'a/..', 'a/.', 'git.hub/x', '-acme/x', '_acme/x', 'ac_me/x', 'a_acme_corp/x', '\u212Aelvin/x', 'a\u212A/x', 'a\u017F/x', `${'a'.repeat(40)}/x`, `a/${'x'.repeat(101)}`, 'a/b?c', 'a/b#c', 'a/b c', '', undefined, ['acme/app']]
     for (const repo of bad) {
       await assert.rejects(client().getRepo({ repo }), /getRepo: repo must be "owner\/name"/u, String(repo))
     }

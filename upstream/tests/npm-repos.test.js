@@ -237,7 +237,7 @@ describe('the npm → GitHub repo cache', () => {
 
   it('misses on an entry older than the TTL, and hits on one inside it', async () => {
     await mkdir(REPOS, { recursive: true })
-    const entry = (age) => JSON.stringify({ at: Date.now() - age, v: 4, name: 'lodash', github: 'lodash/lodash', directory: '' })
+    const entry = (age) => JSON.stringify({ at: Date.now() - age, v: 5, name: 'lodash', github: 'lodash/lodash', directory: '' })
     await writeFile(join(REPOS, 'lodash.json'), entry(31 * DAY))
     assert.equal(await readPackageRepoCache('lodash'), null)
     await writeFile(join(REPOS, 'lodash.json'), entry(29 * DAY))
@@ -253,6 +253,9 @@ describe('the npm → GitHub repo cache', () => {
     // v3 wrote `''` for a package that declared no directory as for one at the root.
     await writeFile(join(REPOS, 'lodash.json'), JSON.stringify({ at: Date.now(), v: 3, name: 'lodash', github: 'lodash/lodash', directory: '' }))
     assert.equal(await readPackageRepoCache('lodash'), null, 'v3')
+    // v4 passed over an owner like `Qix-`, for the repo a later field named.
+    await writeFile(join(REPOS, 'color.json'), JSON.stringify({ at: Date.now(), v: 4, name: 'color', github: 'acme/color' }))
+    assert.equal(await readPackageRepoCache('color'), null, 'v4')
   })
 
   it('misses on a half-written file, an unstamped entry, or a slug that is not a string', async () => {
@@ -262,9 +265,9 @@ describe('the npm → GitHub repo cache', () => {
     assert.equal(await readPackageRepoCache('lodash'), null)
     await write(JSON.stringify({ github: 'lodash/lodash' }))
     assert.equal(await readPackageRepoCache('lodash'), null)
-    await write(JSON.stringify({ at: Date.now(), v: 4, name: 'lodash', github: { repo: 'lodash/lodash' }, directory: '' }))
+    await write(JSON.stringify({ at: Date.now(), v: 5, name: 'lodash', github: { repo: 'lodash/lodash' }, directory: '' }))
     assert.equal(await readPackageRepoCache('lodash'), null)
-    await write(JSON.stringify({ at: Date.now(), v: 4, name: 'lodash', github: '', directory: '' }))
+    await write(JSON.stringify({ at: Date.now(), v: 5, name: 'lodash', github: '', directory: '' }))
     assert.equal(await readPackageRepoCache('lodash'), null)
   })
 })
@@ -400,6 +403,13 @@ describe('getGitHub — the sources it reads, and what it holds them to', () => 
     for (const repository of ['acme/..', 'acme/.', 'https://github.com/acme/..', '-acme/app', 'ac_me/app', `${'a'.repeat(40)}/app`]) {
       await assert.rejects(resolveOne({ repository }), /no GitHub repo/u, repository)
     }
+    // Case-insensitive matching must not take the Kelvin sign for `k`, nor the long s for `s`.
+    for (const owner of ['\u212Aubernetes', 'acme\u017F']) await assert.rejects(resolveOne({ homepage: `https://github.com/${owner}/app` }), /no GitHub repo/u, owner)
+    for (const repo of ['Qix-/color', 'Rob--W/proxy-from-env']) {
+      for (const link of [{ repository: repo }, { repository: `git+https://github.com/${repo}.git` }, { repository: `git@github.com:${repo}.git` }, tracked(repo), { homepage: `https://github.com/${repo}#readme` }]) {
+        assert.equal((await resolveOne(link)).github, repo, JSON.stringify(link))
+      }
+    }
     // A bad one falls through to the next source rather than winning.
     assert.equal((await resolveOne({ repository: 'acme/..', homepage: 'https://github.com/acme/app' })).github, 'acme/app')
   })
@@ -428,7 +438,7 @@ describe('the npm → GitHub repo cache, held to the same formats', () => {
 
   it('misses on an entry for another name, or with a repo or directory a lookup would not give', async () => {
     await mkdir(REPOS, { recursive: true })
-    const write = (entry) => writeFile(join(REPOS, 'lodash.json'), JSON.stringify({ at: Date.now(), v: 4, name: 'lodash', github: 'lodash/lodash', directory: '', ...entry }))
+    const write = (entry) => writeFile(join(REPOS, 'lodash.json'), JSON.stringify({ at: Date.now(), v: 5, name: 'lodash', github: 'lodash/lodash', directory: '', ...entry }))
     await write({})
     assert.deepEqual(await readPackageRepoCache('lodash'), { github: 'lodash/lodash', directory: '' })
     await write({ directory: undefined })

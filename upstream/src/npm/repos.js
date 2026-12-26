@@ -10,7 +10,7 @@ import { getDocument } from './registry.js'
 const DIR = 'npm/repos'
 const CONCURRENCY = 8
 // Stamped on each entry, raised when getRepo would answer differently.
-const VERSION = 4
+const VERSION = 5
 
 // getRepo answers no repo ending in `.git` (withoutDotGit); `.GIT` it keeps, and so does this.
 const isLookedUpRepo = (github) => isRepo(github) && !github.endsWith('.git')
