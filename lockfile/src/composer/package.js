@@ -265,6 +265,10 @@ const readScripts = (value, where) => mapping(value, where, (listeners, here) =>
   return arrayOf(string)(listeners, here)
 })
 
+// bower.json's and package.json's old `{ type, url }`, or a sequence of them, which
+// Composer passes on as asset-packagist.org's packages have it.
+const readLicense = (value, where) => (isMapping(value) ? [value] : strings(value, where, (item, here) => (isMapping(item) ? item : string(item, here))))
+
 function readKeywords(value, where) {
   const keywords = strings(value, where)
   for (let i = 1; i < keywords.length; i++) {
@@ -352,7 +356,7 @@ export function readPackage(value, where, dev) {
     phpExt: free('php-ext'),
     archive: field(value, 'archive', where, readArchive) ?? { name: undefined, exclude: [] },
     scripts: field(value, 'scripts', where, readScripts) ?? Object.create(null),
-    license: field(value, 'license', where, strings) ?? [],
+    license: field(value, 'license', where, readLicense) ?? [],
     authors: free('authors'),
     description: field(value, 'description', where, filled),
     homepage: field(value, 'homepage', where, filled),

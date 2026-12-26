@@ -361,6 +361,8 @@ describe('a package', () => {
     refuses(edit((doc) => (doc['packages-dev'][0].keywords = ['10', '9'])), 'out of the order Composer sorts keywords in, after "10"', 'packages-dev[0].keywords[1]')
     refuses(edit((doc) => (doc['packages-dev'][0].abandoned = '')), '"", which Composer reads as no value and does not write', 'packages-dev[0].abandoned')
     refuses(edit((doc) => put(doc.packages[0], 'license', 'MIT')), 'expected a sequence, found the string "MIT"', at(0, '.license'))
+    refuses(edit((doc) => put(doc.packages[0], 'license', ['MIT', 1])), 'expected a string, found the number 1', at(0, '.license[1]'))
+    refuses(edit((doc) => put(doc.packages[0], 'license', [])), 'an empty sequence, which Composer does not write', at(0, '.license'))
     refuses(edit((doc) => put(doc.packages[0], 'extra', [])), 'expected a non-empty mapping or sequence, found a sequence', at(0, '.extra'))
     refuses(edit((doc) => put(doc.packages[0], 'scripts', { test: 'phpunit' })), 'expected a sequence, as Composer writes even one listener, found the string "phpunit"', at(0, '.scripts.test'))
     refuses(edit((doc) => put(doc.packages[0], 'notification-url', 'x')), '"x" is not an http(s) URL, which Composer posts installs to', at(0, '["notification-url"]'))
@@ -376,6 +378,13 @@ describe('a package', () => {
     refuses(edit((doc) => put(doc.packages[0], 'target-dir', 'x\\..\\y')), '"x\\\\..\\\\y" is not written as Composer writes a target-dir, "x/y"', at(0, '["target-dir"]'))
     refuses(edit((doc) => put(doc.packages[0], 'target-dir', '\\x')), '"\\\\x" is of the drive\'s root on Windows, and not under the package\'s directory', at(0, '["target-dir"]'))
     refuses(edit((doc) => put(doc.packages[0], 'target-dir', 'C:\\x')), '"C:/x" is an absolute path, of the machine the lockfile was written on', at(0, '["target-dir"]'))
+  })
+
+  // As asset-packagist.org has npm-asset/bootstrap 3.3.4, and bower-asset/chosen 1.5.1.
+  it('a license of a type and a URL, as Composer passes it on', () => {
+    const mit = { type: 'MIT', url: 'https://example.com/LICENSE' }
+    const licenses = [['MIT', 'GPL-2.0'], mit, [mit], ['MIT', mit]].map((license) => plain(parseComposerLock(edit((doc) => put(doc.packages[0], 'license', license))).packages['a/app'].license))
+    assert.deepEqual(licenses, [['MIT', 'GPL-2.0'], [mit], [mit], ['MIT', mit]])
   })
 
   it('a time as DATE_RFC3339 writes it, of a real date', () => {

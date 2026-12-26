@@ -115,7 +115,8 @@ export interface ComposerPackage {
   archive: { name: string | undefined; exclude: string[] };
   /** By event: what the package runs on it, which Composer does of the root's alone */
   scripts: Record<string, string[]>;
-  license: string[];
+  /** By name; asset-packagist.org's packages may have one as a mapping instead, of a `type` and a `url` */
+  license: (string | Record<string, unknown>)[];
   authors: ComposerJson | undefined;
   description: string | undefined;
   homepage: string | undefined;
