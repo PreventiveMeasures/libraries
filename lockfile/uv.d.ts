@@ -134,7 +134,10 @@ export interface UvPackage {
    * `dev`, and of a revision before 5, which does not say
    */
   defaultGroups: string[] | 'all' | undefined;
-  /** By group with a requires-python of its own, that, as specifiers; none of a revision before 5 */
+  /**
+   * By group, the Python it needs, as specifiers: its own requires-python and those of the groups it includes;
+   * without a group that has neither, and none of a revision before 5
+   */
   groupRequiresPython: Record<string, string>;
   sdist: UvSdist | undefined;
   /** A name may be listed more than once, where the index lists it so */
