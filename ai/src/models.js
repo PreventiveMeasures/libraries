@@ -280,10 +280,12 @@ export function canEffort(model) {
   return MODELS.get(model).efforts?.length !== 0
 }
 
-// The defaults are folded in here so every cache key reflects what hits the wire.
+// The defaults are folded in here so every cache key reflects what hits the wire. A level off the
+// row's ladder, which ask() would throw on, gives way to the default, which is on every ladder.
 export function normalizeThinkEffort(model, think, effort) {
   const useThink = Boolean(think) && canThink(model)
-  const useEffort = useThink && canEffort(model) ? (effort ?? 'high') : undefined
+  const level = effortsFor(model)?.includes(effort) ? effort : 'high'
+  const useEffort = useThink && canEffort(model) ? level : undefined
   return { useThink, useEffort }
 }
 
@@ -295,12 +297,11 @@ export function resolveThinkEffort(model, think, effort) {
   if (useThink !== Boolean(think)) {
     throw new Error(known ? '--think is not supported by model' : unknownModelMessage(model, '--think'))
   }
-  if (effort && useEffort !== effort) {
+  if (effort && !useEffort) {
     throw new Error(known ? '--effort is not supported by model or --think is not enabled' : unknownModelMessage(model, '--effort'))
   }
-  const allowed = effortsFor(model)
-  if (useEffort && allowed && !allowed.includes(useEffort)) {
-    throw new Error(`--effort ${useEffort} is not supported by model. Use: ${allowed.join(', ')}`)
+  if (effort && useEffort !== effort) {
+    throw new Error(`--effort ${effort} is not supported by model. Use: ${effortsFor(model).join(', ')}`)
   }
   return { useThink, useEffort }
 }

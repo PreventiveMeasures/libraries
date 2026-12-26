@@ -97,6 +97,16 @@ describe('normalizeThinkEffort', () => {
     assert.deepEqual(normalizeThinkEffort('anthropic/claude-opus-4.7', true, 'low'), { useThink: true, useEffort: 'low' })
   })
 
+  it('think=true with an effort the model does not take: the default, not a level ask() would throw on', () => {
+    for (const [model, effort] of [['moonshotai/kimi-k3', 'medium'], ['anthropic/claude-opus-4.6', 'xhigh'], ['openai/gpt-5.5-pro', 'low'], ['anthropic/claude-opus-4.7', 'manual']]) {
+      assert.deepEqual(normalizeThinkEffort(model, true, effort), { useThink: true, useEffort: 'high' }, model)
+    }
+    // Whatever it gives is on the ladder.
+    for (const model of KNOWN_MODELS.filter(canEffort)) {
+      for (const effort of [undefined, ...EFFORT_LEVELS]) assert.ok(effortsFor(model).includes(normalizeThinkEffort(model, true, effort).useEffort), `${model} ${effort}`)
+    }
+  })
+
   it('think=true on a non-Anthropic thinking model: think=true, effort defaults to "high"', () => {
     assert.deepEqual(normalizeThinkEffort('openai/gpt-5.5', true), { useThink: true, useEffort: 'high' })
   })

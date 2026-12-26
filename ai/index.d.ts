@@ -215,8 +215,8 @@ export declare function isRecognizedModel(model: unknown): boolean;
 /**
  * The thinking and effort a request to the model goes out with
  *
- * Thinking only where the model can, an effort only where it takes one (default: `'high'`); what it can't
- * take is dropped silently, where `resolveThinkEffort` throws.
+ * Thinking only where the model can, an effort only where it takes one (default: `'high'`, also for a level
+ * it doesn't take); what it can't take is dropped silently, where `resolveThinkEffort` throws.
  */
 export declare function normalizeThinkEffort(
   model: string,
