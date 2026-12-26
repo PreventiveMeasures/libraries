@@ -13,6 +13,7 @@ import { describe, it } from 'node:test'
 
 import { writeMarkdown } from '../index.js'
 import { anchorSlug, cell, code, formatTimestamp, indentUnder, link, prose, unescapeHeadings } from '../src/md-text.js'
+import { tableCells } from '../src/md-structure.js'
 import { DOCUMENT_MARKER } from '../src/write-md.js'
 import { parseCodexCsvToScans } from '../index.js'
 import { parseDeepsecFindings } from '../src/parse-deepsec.js'
@@ -666,6 +667,8 @@ describe('writeMarkdown — every format the library reads', () => {
 describe('md-text helpers', () => {
   it('escapes a table cell and quotes code', () => {
     assert.equal(cell('a | b\n  c'), 'a \\| b c')
+    // cmark-gfm takes one backslash off before a pipe, so the cell renders as the heading does.
+    assert.deepEqual(tableCells(`| ${cell('`a \\| b` c')} | d |`), ['`a \\| b` c', 'd'])
     assert.equal(code('src/a.js'), '`src/a.js`')
     assert.equal(code('a `b` c'), '``a `b` c``')
     assert.equal(code('`tick'), '`` `tick ``')

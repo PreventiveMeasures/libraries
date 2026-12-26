@@ -493,6 +493,19 @@ describe('parsePioliumFindings — summary-of-findings index', () => {
     assert.equal(f.parent, 'C1')
   })
 
+  // cmark-gfm renders the cell so too: `<code>A \| B</code>`.
+  it('reads a pipe behind two backslashes as the cell\'s, behind one', () => {
+    const index = [
+      '| ID | Title | Severity | PoC Status | Parent |',
+      '|----|-------|----------|------------|--------|',
+      '| [M1] | Pattern `A \\\\| B` ignored | HIGH | theoretical | C1 |',
+    ].join('\n')
+    const [f] = parsePioliumFindings(build({ index })).findings
+    assert.equal(f.description, 'Pattern `A \\| B` ignored')
+    assert.equal(f.severity, 'high')
+    assert.equal(f.parent, 'C1')
+  })
+
   it('keeps the Status column from the older four-column table', () => {
     const index = [
       '| ID | Title | Severity | Status |',

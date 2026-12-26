@@ -49,9 +49,10 @@ export function splitHeadingLine(block) {
   return { title: block.slice(0, nl).trim(), body: block.slice(nl + 1) }
 }
 
-// A pipe is a cell's own behind a backslash, in a code span too (GFM), unless that backslash is escaped itself.
+// A pipe is a cell's own behind a backslash, in a code span too (GFM), and behind an escaped backslash as well, by
+// GitHub's renderer, cmark-gfm: `\\|` is how a cell holds the `\|` of a title.
 export function tableCells(row) {
-  const cells = row.trim().replace(/^\|/u, '').split(/\|(?<=(?<!\\)(?:\\\\)*\|)/u)
+  const cells = row.trim().replace(/^\|/u, '').split(/(?<!\\)\|/u)
   if (cells.length > 1 && cells.at(-1) === '') cells.pop()
   return cells.map((c) => c.replaceAll('\\|', '|').trim())
 }
