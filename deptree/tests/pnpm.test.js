@@ -1844,6 +1844,11 @@ describe('buildPnpmTree into a given Vfs', () => {
           await assert.rejects(linked(pnpm, './vendor/p'), refused(pnpm, 'dependencies.p is linked to "vendor/p", and pnpm 11 holds "../p", which is neither link: nor file:, to a package the lockfile resolves, refusing even the lockfile it writes'), pnpm)
           assert.equal(linkOf(await linked(pnpm, 'link:./vendor/p')), '../../../../vendor/p', pnpm)
         }
+        // One of its own is read from the directory.
+        const own = await locked('    dependencies:\n      p: link:vendor/p\n', { withP: false })
+        for (const pnpm of ['12.22.0', '12.31.0']) {
+          await assert.rejects(built(pnpm, { dependencies: { p: './vendor/p' } }, { lockfile: own, more: { 'vendor/p/package.json': '{"name":"p","version":"3.0.0"}' } }), refused(pnpm, 'dependencies.p is linked to "vendor/p", which is not where "./vendor/p" leads'), pnpm)
+        }
       })
 
       // By real installs: pnpm refuses the lockfile it writes for this from 11.28.7 and in 12, and from 11.29.0 and

@@ -79,13 +79,14 @@ function childrenOf(ctx, read, scope, where) {
 }
 
 // A path alone an override gives, which pnpm 10 reads from the lockfile's
-// directory, or a project linkWorkspacePackages: deep links a range to.
+// directory, as pnpm 12 before 12.22.0 may one of the directory's own, or a
+// project linkWorkspacePackages: deep links a range to.
 function linkedChild(ctx, { kind, alias }, spec, to, { dir, where }) {
   const target = to.slice('link:'.length)
   const linked = `${kind}.${alias} is linked to ${quote(target)}`
   const isPath = BARE_PATH.test(spec)
   if (!(isPath ? ctx.takesPaths : ctx.takesProjects)) throw outdated(`${linked}, and pnpm ${ctx.major} holds ${quote(spec)}, which is neither link: nor file:, to a package the lockfile resolves, refusing even the lockfile it writes`, { pnpm: ctx.pnpm }, where)
-  if (isPath) return (ctx.strict ? [dir, '.'] : [dir]).some((base) => specPath(base, spec, where) === target) ? undefined : `${linked}, which is not where ${quote(spec)} leads`
+  if (isPath) return (ctx.strict && compareVersions(ctx.pnpm, '12.22.0') < 0 ? [dir, '.'] : [dir]).some((base) => specPath(base, spec, where) === target) ? undefined : `${linked}, which is not where ${quote(spec)} leads`
   const project = ctx.projects.get(target)
   if (project === undefined) return `${linked}, which is no project`
   const { name, range } = parseSpec(spec, alias)
