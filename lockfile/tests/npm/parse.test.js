@@ -327,8 +327,10 @@ describe('what else npm writes is read', () => {
     assert.equal(parse(edit(own('base', (l) => delete l.packages[''].name))).importers['.'].edges.base.target, 'link:.')
     refuses(edit((l) => (l.packages[''].workspaces = ['.', 'packages/*'])), '"file:." is met by nothing where npm looks for "base", so npm would install it', `${P('')}.workspaces`)
     refuses(edit(own('base', (l) => (l.packages['packages/ws'].name = 'base'))), 'the name of the workspace "." too, of which npm keeps one', P('packages/ws'))
-    // npm takes the root of the disk by "./", and no "." by a wildcard.
-    refuses(edit(own('base', (l) => (l.packages[''].workspaces[0] = './'))), '"" is a glob not read here', `${P('')}.workspaces[0]`)
+    // By "./" too, but where it is the one glob, by which npm 9 links the project, and npm 10 and later do not.
+    for (const glob of ['./', '/', './/']) assert.deepEqual(plain(parse(edit(own('base', (l) => (l.packages[''].workspaces[0] = glob)))).importers['.'].edges), plain(lock.importers['.'].edges))
+    refuses(edit(own('base', (l) => (l.packages[''].workspaces = ['./']))), '"" is a glob not read here', `${P('')}.workspaces[0]`)
+    // npm 10 and later take no "." by a wildcard.
     refuses(edit(own('base', (l) => (l.packages[''].workspaces[0] = '**'))), 'nothing installed leads to it, so npm takes it as extraneous, and prunes it', P('node_modules/base'))
   })
 })

@@ -118,13 +118,16 @@ export function readNodes(packages) {
 
 // @npmcli/map-workspaces, as npm maps the root's workspaces from the
 // lockfile: each directory of the tree a glob matches, by its name, and by
-// a `.` alone the project, `projectName` the one above the packages.
+// a `.` alone the project, `projectName` the one above the packages. A `./`
+// is the project too, but to npm 10 and later beside another glob alone.
 export function readWorkspaces(nodes, projectName) {
   const root = nodes.get('')
   const where = at(root.where, 'workspaces')
   const found = new Map()
-  for (const [index, written] of (root.workspaces ?? []).entries()) {
-    const glob = written.replace(/^\.?\/+/u, '').replace(/(?<!\/)\/+$/u, '')
+  const globs = (root.workspaces ?? []).map((glob) => glob.replace(/^\.?\/+/u, '').replace(/(?<!\/)\/+$/u, ''))
+  const own = globs.some((glob) => glob !== '') ? '.' : ''
+  for (const [index, stripped] of globs.entries()) {
+    const glob = stripped || own
     const tests = compile(glob, `${where}[${index}]`)
     for (const node of nodes.values()) {
       if (node.kind === 'root' ? glob !== '.' : node.kind !== 'importer' || !matches(tests, node.location)) continue
