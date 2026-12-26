@@ -10,7 +10,8 @@ function segments(version) {
   return letters === -1 ? parts : [...parts.slice(0, end), ...parts.slice(letters)]
 }
 
-// Gem::Version's order, which is Pod::Version's: letters, as of a prerelease, come before any number.
+// Gem::Version's order: letters, as of a prerelease, come before any number. Of versions that have none it is
+// Pod::Version's too.
 export function compareVersions(a, b) {
   const x = segments(a)
   const y = segments(b)
