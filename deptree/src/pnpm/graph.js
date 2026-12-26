@@ -7,8 +7,14 @@ import { depPathToFilename } from './filename.js'
 
 const VIRTUAL_STORE = 'node_modules/.pnpm'
 
+// Where pnpm 10 and 11 link a `file:` package they do not install, as the host cannot run it: to the path
+// of its reference, any peers it is resolved with included, which an alias of another name has not.
+const referencedDir = (alias, target) => (target.startsWith(`${alias}@file:`) ? target.slice(alias.length + '@file:'.length) || '.' : undefined)
+
 // Every target but a `link:` is a snapshot, as the lockfile reader ensures.
-const childrenOf = (targets, nodes) => new Map(Object.entries(targets).map(([alias, target]) => [alias, target.startsWith('link:') ? target.slice(5) : nodes.get(target)?.dir]).filter(([, dir]) => dir !== undefined))
+const childrenOf = (targets, nodes, missing = () => undefined) => new Map(Object.entries(targets)
+  .map(([alias, target]) => [alias, target.startsWith('link:') ? target.slice(5) : nodes.get(target)?.dir ?? missing(alias, target)])
+  .filter(([, dir]) => dir !== undefined))
 
 // The graph pnpm 12 hoists from, of every snapshot, skipped or not.
 function hoistingOf(lockfile, all) {
@@ -36,9 +42,10 @@ export async function buildGraph(lockfile, skipped, maxLength, pnpm) {
     all.set(key, { key, pkg, name: pkg.name, dir, modules: `${store}/node_modules` })
   }
   const nodes = new Map(all.entries().filter(([key]) => !skipped.has(key)))
+  const missing = major < 12 ? referencedDir : undefined
   for (const node of nodes.values()) {
-    node.children = childrenOf({ ...node.pkg.dependencies, ...node.pkg.optionalDependencies }, nodes)
+    node.children = childrenOf({ ...node.pkg.dependencies, ...node.pkg.optionalDependencies }, nodes, missing)
   }
-  const direct = new Map(Object.entries(lockfile.importers).map(([id, importer]) => [id, childrenOf({ ...importer.devDependencies, ...importer.dependencies, ...importer.optionalDependencies }, nodes)]))
+  const direct = new Map(Object.entries(lockfile.importers).map(([id, importer]) => [id, childrenOf({ ...importer.devDependencies, ...importer.dependencies, ...importer.optionalDependencies }, nodes, missing)]))
   return { nodes, direct, hoisting: major >= 12 ? hoistingOf(lockfile, all) : undefined }
 }
