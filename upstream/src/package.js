@@ -10,8 +10,8 @@ const bugsRegex = /^(?i:https?:\/\/github\.com)(?::\d{1,5})?\/(?<repo>[\w-]+\/[\
 const shorthandRegex = /^(?:github:)?(?<repo>[\w-]+\/[\w.-]+)$/u
 // The ref is one segment: a branch with a `/` reads as part of the directory.
 const homepageRegex = /^(?:https?:\/\/)?(?:www\.)?github\.com(?::\d{1,5})?\/(?<repo>[\w-]+\/[\w.-]+?)(?:\.git)?(?:\/(?:tree\/[^/]+(?:\/(?<directory>.*))?)?)?$/iu
-// A directory's page as a `repository`, which npm reads the repo of too.
-const treeRegex = /^(?i:(?:git\+)?https?:\/\/github\.com)(?::\d{1,5})?\/(?<repo>[\w-]+\/[\w.-]+)\/tree\/[^/]+(?:\/(?<directory>.*))?$/u
+// A directory's page as a `repository`, which npm reads the repo of too, by any URL a repo itself is named by.
+const treeRegex = /^(?<url>[^/]+\/\/[^/]+\/[^/]+\/[^/]+)\/tree\/[^/]+(?:\/(?<directory>.*))?$/u
 const str = (value) => (typeof value === 'string' ? value : '')
 // Read past the whitespace around it, as `homepage` is.
 const urlOf = (field) => str(field?.url ?? field).trim()
@@ -54,7 +54,7 @@ export function getRepo(pkg) {
   assert.ok(pkg && typeof pkg === 'object' && !Array.isArray(pkg), 'getRepo: expected a package.json object')
   const { bugs, repository } = pkg
   const tree = treeRegex.exec(pageUrl(urlOf(repository)))?.groups
-  const declared = tree ? withoutDotGit(tree.repo) : repositoryRepo(urlOf(repository))
+  const declared = repositoryRepo(tree?.url ?? urlOf(repository))
   const homepage = homepageRegex.exec(pageUrl(pkg.homepage))?.groups
   const homepageRepo = withoutDotGit(homepage?.repo)
   // `repository` first: it is the field a publisher maintains, where a
