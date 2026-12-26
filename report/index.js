@@ -56,7 +56,8 @@ export function detectFormat(content, filename) {
 export function readReport(content) {
   let jsonError
   try {
-    const data = JSON.parse(content)
+    // A byte order mark is no JSON, and a file saved on Windows may start with one.
+    const data = JSON.parse(String(content).replace(/^\uFEFF/u, ''))
     if (reportEntries(data)) {
       for (const finding of flattenFindings(reportEntries(data))) normalizeFindingSeverity(finding)
       return { data, format: 'json', reason: null }

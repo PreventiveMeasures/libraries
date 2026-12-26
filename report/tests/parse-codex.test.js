@@ -77,6 +77,11 @@ describe('parseCodexCsvToScans — header validation', () => {
 })
 
 describe('parseCodexCsvToScans — basic row → finding mapping', () => {
+  it('reads past a byte order mark', () => {
+    assert.deepEqual(parseCodexCsvToScans(`\uFEFF${csv(row())}`), parseCodexCsvToScans(csv(row())))
+    assert.deepEqual(parseCodexCsvToScans(`\uFEFF"finding_url"${csv(row()).slice('finding_url'.length)}`), parseCodexCsvToScans(csv(row())))
+  })
+
   it('emits one scan with one finding under the correct displayName', () => {
     const scans = parseCodexCsvToScans(csv(row()))
     assert.equal(scans.length, 1)

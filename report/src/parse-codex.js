@@ -50,8 +50,9 @@ function csvRecords(header, rows) {
   })
 }
 
+// A byte order mark, as Excel's "CSV UTF-8" starts with, would be part of the first column's name.
 export function parseCodexCsvToScans(text) {
-  const rows = parseCsvRows(text)
+  const rows = parseCsvRows(text.replace(/^\uFEFF/u, ''))
   if (rows.length < 2) throw new Error('Codex CSV: empty or missing header row')
   const [header, ...body] = rows
   for (const required of REQUIRED_COLUMNS) {

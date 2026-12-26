@@ -61,6 +61,13 @@ const PIOLIUM = [
 ].join('\n')
 
 describe('readReport — dispatch', () => {
+  it('reads a report behind a byte order mark', () => {
+    const { data, format } = readReport(`\uFEFF${JSON_REPORT}`)
+    assert.equal(format, 'json')
+    assert.deepEqual(data, readReport(JSON_REPORT).data)
+    for (const md of [DEEPSEC, PIOLIUM]) assert.deepEqual(readReport(`\uFEFF${md}`), readReport(md))
+  })
+
   it('takes JSON first, with no reason to give', () => {
     const { data, format, reason } = readReport(JSON_REPORT)
     assert.equal(format, 'json')
