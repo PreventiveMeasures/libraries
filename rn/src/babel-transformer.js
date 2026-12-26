@@ -45,14 +45,14 @@ export function transformerOf({ corePath, options, profile, fingerprintOf = null
   const sourceOf = (filename) => sourceUrl(basename(filename)).replaceAll(':', '%3A')
   const configOf = (filename) => loadOptions({ ...given, filename, ...(given.sourceMaps && { sourceFileName: sourceOf(filename) }), ...(finds?.(filename) === false && { babelrc: false }), plugins: filename.includes('node_modules') ? dependencyPlugins : projectPlugins })
   // Of a file the config ignores (`ignore`, `only`, a .babelignore): none of the config's plugins, but Metro's own, as
-  // there. Its let and const are still lowered as a file's at the root: the bundle may have none (bundle.js).
+  // there. Its let and const are still lowered as the entry's: the bundle may have none (bundle.js's loweredOf()).
   const ignoredOf = (filename) => core.loadOptionsSync({ ...given, filename, ...(given.sourceMaps && { sourceFileName: sourceOf(filename) }), babelrc: false, configFile: false, extends: undefined, presets: [], plugins: IGNORED_PLUGINS })
   const profiler = profile ? profilerOf(corePath) : null
   // keepPlugins (--self-test's second build) runs every plugin in full.
   const gate = keepPlugins ? () => {} : resolverGate(core, cwd, () => profiler?.skip())
   const quiet = keepPlugins ? () => false : workletsGate({ cwd, envName: given.envName })
   const listOf = lister()
-  const run = (source, filename, without) => {
+  const run = (source, filename, without, entry) => {
     const switched = switchedOf()
     if (switched.errors.length > 0) throw new Error(switched.errors[0])
     const start = performance.now()
@@ -79,18 +79,18 @@ export function transformerOf({ corePath, options, profile, fingerprintOf = null
     // No metadata where a plugin before IMPORTS stops the traversal.
     const { imports, namesCommonJs, module = null, optional = [] } = result.metadata.rnBundle ?? { imports: [], namesCommonJs: false }
     // An ES module built without CommonJS (--esm) that uses `module` or `exports` unbound is rebuilt with it.
-    if (namesCommonJs && without.includes(COMMONJS) && !switched.on.has(COMMONJS)) return run(source, filename, without.filter((key) => key !== COMMONJS))
+    if (namesCommonJs && without.includes(COMMONJS) && !switched.on.has(COMMONJS)) return run(source, filename, without.filter((key) => key !== COMMONJS), entry)
     // The block-scoping plugin run, else the config's (skipped where it had nothing to do), unless switched off.
-    const scoping = ignored ? (configOf(atRoot)?.plugins ?? []) : [...plugins, ...config.plugins]
+    const scoping = ignored ? (configOf(entry)?.plugins ?? []) : [...plugins, ...config.plugins]
     const blockScoping = switched.off.has(BLOCK_SCOPING) ? null : (scoping.find(({ key }) => key === BLOCK_SCOPING) ?? null)
     // An ES module that names `module` or `exports` is CommonJS too: its exports aren't only those it declares.
     const esModule = module === null ? {} : { module: { ...module, ...(namesCommonJs && { commonJs: true }) } }
     return { code: lowered(core, config, result, given.sourceMaps, blockScoping), imports: [...imports], ...(optional.length > 0 && { optional }), ...esModule, ...((external.has(config) || result.externalDependencies?.size > 0) && { uncacheable: true }) }
   }
-  const transform = ({ source, filename, without }) => {
+  const transform = ({ source, filename, without, entry = atRoot }) => {
     const start = profiler?.start()
     try {
-      return { ...run(source, filename, without), ...(profiler && { spent: profiler.spent(start) }) }
+      return { ...run(source, filename, without, entry), ...(profiler && { spent: profiler.spent(start) }) }
     } catch (error) {
       return { error: error.message, ...(error.loc && { loc: { line: error.loc.line, column: error.loc.column } }) }
     }

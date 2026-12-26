@@ -62,7 +62,7 @@ export function withDefaults(options) {
   return {
     host: diskHost,
     stripFlow: null,
-    // babel(source, path, without) runs the project's Babel config; babelPlugins(path) maps its plugins to options.
+    // babel(source, path, without, entry) runs the project's Babel config; babelPlugins(path) maps its plugins to options.
     babel: null,
     babelPlugins: null,
     keepPlugins: false,

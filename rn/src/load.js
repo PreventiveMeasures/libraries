@@ -1,7 +1,7 @@
 // options.esm: false, or the Set of files kept CommonJS, esbuild linking the rest.
 
 import { Buffer } from 'node:buffer'
-import { extname, relative } from 'node:path'
+import { extname, relative, resolve } from 'node:path'
 
 import { FORCED } from './babel-switches.js'
 import { TOP_LEVEL_THIS, posixRelative } from './build-host.js'
@@ -96,7 +96,7 @@ async function forBabel(options, path, contents, loader) {
 }
 
 async function throughBabel(options, path, contents, loader) {
-  const { projectRoot, babel, esm = false, keepPlugins } = options
+  const { projectRoot, babel, entry, esm = false, keepPlugins } = options
   let source
   try {
     source = await forBabel(options, path, contents, loader)
@@ -107,7 +107,7 @@ async function throughBabel(options, path, contents, loader) {
   try {
     const commonJs = esm !== false && !esm.has(path) ? [COMMONJS] : []
     const without = keepPlugins ? [...source.without.filter((key) => LOWERS.has(key)), ...commonJs] : [...source.without, ...commonJs, ...idle(source.code)]
-    const transformed = await babel(source.code, path, without)
+    const transformed = await babel(source.code, path, without, entry === undefined ? entry : resolve(projectRoot, entry))
     const { code, imports = [], optional = [], module = null, uncacheable = false } = typeof transformed === 'string' ? { code: transformed } : transformed
     // pluginData: the import specifiers, those of optional import()s and module-resolver's aliases, for the bundle to
     // map requires by, and an ES module's imports and exports, for esm-imports.js to check.

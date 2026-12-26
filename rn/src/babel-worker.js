@@ -91,8 +91,8 @@ export function babelWorkers(corePath, options, profile = null, max = null, { wa
     inBand ??= Promise.try(() => transformerOf({ corePath, options, profile: profile !== null }))
     return (await inBand).transform(message)
   }
-  const transform = async (source, filename, without = []) => {
-    const { error, loc, spent, ...result } = await ask({ source, filename, without })
+  const transform = async (source, filename, without = [], entry = undefined) => {
+    const { error, loc, spent, ...result } = await ask({ source, filename, without, entry })
     if (error !== undefined) throw Object.assign(new Error(error), loc && { loc })
     if (spent !== undefined) addSpent(profile, spent)
     return result

@@ -234,13 +234,29 @@ describe('rn-bundle, with Babel, of files its config ignores', () => {
     'legacy/lib.js': 'const mark = typeof __MARK__\nmodule.exports = mark\n',
     'node_modules/@babel/core': linked('@babel/core'),
   })
-  after(cleanup)
+  const only = writeTree({
+    'babel.config.js': "module.exports = { plugins: [() => ({ name: 'transform-block-scoping', visitor: { VariableDeclaration(path) { path.node.kind = 'var' } } })], only: ['./src'] }\n",
+    'package.json': { name: 'app' },
+    'src/index.js': "console.log(require('dep'))\n",
+    'node_modules/dep/index.js': "const name = 'dep'\nmodule.exports = name\n",
+    'node_modules/@babel/core': linked('@babel/core'),
+  })
+  after(() => {
+    cleanup()
+    only.cleanup()
+  })
 
   it("runs none of its plugins over them, as Metro's transformer doesn't, but the one that lowers let and const", async () => {
     const r = await runBundle(['--platform=ios', '--output=out.js', 'index.js'], { cwd: root })
     assert.equal(r.status, 0, r.stderr)
     assert.deepEqual(JSON.parse(printed(join(root, 'out.js'))), ['string', 'undefined', 'undefined'])
     assert.ok(!/\b(?:let|const)\b/u.test(readFileSync(join(root, 'out.js'), 'utf8')))
+  })
+
+  it("lowers them as its entry's, where a file at the root is ignored too", async () => {
+    const r = await runBundle(['--platform=ios', '--output=out.js', 'src/index.js'], { cwd: only.root })
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(printed(join(only.root, 'out.js')), 'dep\n')
   })
 })
 
