@@ -6,12 +6,15 @@ import { setImmediate as tick } from 'node:timers/promises'
 import { createDevToolsOpener } from '../src/devtools.js'
 
 // An inspector socket, as dev-middleware's `ws` server has it, of its
-// request: `url`, its path.
+// request: `url`, its path. close() closes its connection.
 const connect = (listener, url) => {
   // eslint-disable-next-line unicorn/prefer-event-target -- as `ws` has it, an EventEmitter
+  const ws = new EventEmitter()
+  // eslint-disable-next-line unicorn/prefer-event-target -- a net.Socket's
   const socket = new EventEmitter()
-  listener(socket, { url })
-  return socket
+  socket.once('close', () => ws.emit('close'))
+  listener(ws, { url, socket })
+  return Object.assign(ws, { close: () => socket.emit('close') })
 }
 const pages = (...list) => JSON.stringify({ event: 'getPages', payload: list })
 const MODERN = { id: '1', title: 'App (iPhone)', app: 'com.app', capabilities: { nativePageReloads: true } }
@@ -58,7 +61,9 @@ describe('createDevToolsOpener', () => {
     connect(opener.deviceConnected, '/inspector/device?device=phone').emit('message', pages(MODERN))
     await tick()
     assert.deepEqual(opened, [])
-    debug.emit('close')
+    // As dev-middleware does of one it keeps.
+    debug.removeAllListeners()
+    debug.close()
     connect(opener.deviceConnected, '/inspector/device?device=phone').emit('message', pages(MODERN))
     await tick()
     assert.deepEqual(opened, ['phone'])

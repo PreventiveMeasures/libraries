@@ -15,10 +15,11 @@ const deviceOf = (request) => URL.parse(request.url, 'http://localhost')?.search
 export function createDevToolsOpener(open) {
   const debuggers = []
   return {
-    debuggerConnected(socket, request) {
+    debuggerConnected(ws, request) {
       const device = deviceOf(request)
       debuggers.push(device)
-      socket.once('close', () => debuggers.splice(debuggers.indexOf(device), 1))
+      // The connection's own close: dev-middleware removes the listeners of a `ws` socket it keeps as the device connects anew.
+      request.socket.once('close', () => debuggers.splice(debuggers.indexOf(device), 1))
     },
     deviceConnected(socket, request) {
       const device = deviceOf(request)

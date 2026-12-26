@@ -42,7 +42,7 @@ const served = (network, { id, has = 'r1' } = {}) => {
   return devtools
 }
 
-// A DevTools' socket of /inspector/debug, as ws has one: closed with close().
+// The connection of a DevTools' /inspector/debug: closed with close().
 const socketOf = () => {
   const listeners = []
   return { once: (type, listener) => listeners.push(listener), close: () => listeners.forEach((listener) => listener()) }
@@ -146,7 +146,7 @@ describe('network: React Native DevTools\' Network panel', () => {
     assert.equal(devtools.fromDebugger({ id: 5, method: 'Network.disable' }), true)
     assert.deepEqual(devtools.toDebugger, [{ id: 5, result: {} }])
     const socket = socketOf()
-    network.debuggerConnected(socket)
+    network.debuggerConnected(null, { socket })
     served(network, { id: 'phone' })
     await sleep(0)
     socket.close()
@@ -177,13 +177,35 @@ describe('network: React Native DevTools\' Network panel', () => {
   it('takes a socket for the DevTools it is connecting alone, not for one connected later', async () => {
     const network = inspector()
     const earlier = socketOf()
-    network.debuggerConnected(earlier)
+    network.debuggerConnected(null, { socket: earlier })
     await sleep(0)
     const { told } = report(network)
     served(network)
     await sleep(0)
     earlier.close()
     assert.deepEqual(told, ['disable', 'enable'])
+  })
+
+  it('goes on with the DevTools dev-middleware keeps as the device connects anew, till each closes', async () => {
+    const network = inspector()
+    const sockets = ['phone', 'tablet'].map((id) => {
+      const socket = socketOf()
+      network.debuggerConnected(null, { socket })
+      served(network, { id })
+      return socket
+    })
+    const { told, say } = report(network)
+    await sleep(0)
+    // Its handler made anew, no DevTools connecting, for the app relaunched.
+    const kept = connect(network, { has: 'r2' })
+    say({ type: 'request', id: 1, url: 'https://api.example/', method: 'GET', headers: {}, time: 1, wallTime: 1 })
+    const relaunched = report(network, 'r2')
+    await sleep(0)
+    assert.deepEqual([kept.events('Network.requestWillBeSent').length, relaunched.told], [1, ['enable']])
+    sockets[0].close()
+    assert.deepEqual([told, relaunched.told], [['enable'], ['enable', 'disable']])
+    sockets[1].close()
+    assert.deepEqual(told, ['enable', 'disable'])
   })
 
   it('tells a reporter at once where no DevTools may come, and lets it keep the requests of its start while one may, a while', async () => {
@@ -208,7 +230,7 @@ describe('network: React Native DevTools\' Network panel', () => {
   it('keeps no body once no DevTools is served, nor fails what a reporter told to stop left going', async () => {
     const network = inspector()
     const socket = socketOf()
-    network.debuggerConnected(socket)
+    network.debuggerConnected(null, { socket })
     served(network)
     const { say, close } = report(network)
     await sleep(0)
