@@ -137,6 +137,14 @@ describe('what it reads', () => {
     assert.equal((await unzip(archive([entry('a', utf8('x'))])))[0].mtime, T)
     assert.equal((await unzip(archive([entry('a', utf8('x'), { extra: ut(-1) })])))[0].mtime, -1)
   })
+  it('an extended timestamp whose local copy holds more times than the mtime, or that one header alone has', async () => {
+    const times = record([[2, 0x5455], [2, 13], [1, 7], [4, T + 1], [4, T + 2], [4, T + 3]])
+    const central = record([[2, 0x5455], [2, 5], [1, 7], [4, T + 1]])
+    const none = new Uint8Array(0)
+    for (const [extra, centralExtra, mtime] of [[times, central, T + 1], [none, central, T + 1], [times, none, T]]) {
+      assert.equal((await unzip(archive([entry('a', utf8('x'), { extra, centralExtra })])))[0].mtime, mtime)
+    }
+  })
   it('a symlink by its Unix mode, with its target as its data', async () => {
     const [l] = await unzip(archive([entry('l', utf8('a/b'), { attributes: 0o120777 * 0x10000 })]))
     assert.deepEqual([l.type, l.linkname, l.data.length], ['symlink', 'a/b', 0])
@@ -253,6 +261,7 @@ describe('what it refuses', () => {
     ['a local header with other flags', () => archive([entry('a', utf8('x'), { localFlags: 1 })]), /the local header has different flags at byte 0/u],
     ['a local header with a descriptor bit the central directory lacks', () => archive([entry('a', utf8('x'), { localFlags: 8, localCrc: 0, localCsize: 0, localUsize: 0, descriptor: record([[4, crc32(utf8('x'))], [4, 1], [4, 1]]) })]), /the local header has different flags/u],
     ['a local header with another time', () => archive([entry('a', utf8('x'), { localTime: 1 })]), /the local header has a different time/u],
+    ['a local header with another extended timestamp, which unzip sets', () => archive([entry('a', utf8('x'), { extra: ut(T + 1), centralExtra: ut(T) })]), /the local header has a different extended timestamp at byte 0/u],
     ['a compression method it does not have', () => archive([entry('a', utf8('x'), { method: 12, localMethod: 12 })]), /compression method 12 is not stored or deflate/u],
     ['a local header naming another entry', () => archive([entry('a', utf8('x'), { localName: utf8('b') })]), /the local header names a different entry/u],
     ['a local header with another method', () => archive([entry('a', utf8('x'), { localMethod: 8 })]), /the local header has a different compression method/u],

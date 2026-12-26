@@ -98,6 +98,14 @@ function extras(raw, at) {
   return fields
 }
 
+// The mtime of the extended timestamp among `fields`, if they hold one
+function stampOf(fields, at) {
+  const stamp = fields.find((field) => field.id === TIMESTAMP_EXTRA)?.data
+  if (stamp === undefined || !(stamp[0] & 1)) return undefined
+  if (stamp.length < 5) throw new ArchiveError('an extended timestamp is cut short', at)
+  return view(stamp).getInt32(1, true)
+}
+
 async function readCentral(read, at) {
   let r = await read(at, 46)
   if (r.u32(at) !== CENTRAL) throw new ArchiveError('no central directory entry where one is counted', at)
@@ -125,13 +133,10 @@ async function readCentral(read, at) {
   if (entry.flags & ENCRYPTED) throw new ArchiveError('an entry is encrypted', at)
   if (entry.method !== 0 && entry.method !== 8) throw new ArchiveError(`compression method ${entry.method} is not stored or deflate`, at)
   if (entry.csize === 0xffffffff || entry.usize === 0xffffffff || entry.offset === 0xffffffff) throw new ArchiveError('zip64 is not supported', at)
-  entry.mtime = fromDos(entry.date, entry.time, at) // a valid DOS time even where the extended one is kept
+  const dosTime = fromDos(entry.date, entry.time, at) // a valid DOS time even where the extended one is kept
   entry.extra = extras(r.range(at + 46 + nameLength, extraLength), at)
-  const stamp = entry.extra.find((field) => field.id === TIMESTAMP_EXTRA)?.data
-  if (stamp !== undefined && stamp[0] & 1) {
-    if (stamp.length < 5) throw new ArchiveError('an extended timestamp is cut short', at)
-    entry.mtime = view(stamp).getInt32(1, true)
-  }
+  entry.stamp = stampOf(entry.extra, at)
+  entry.mtime = entry.stamp ?? dosTime
   return entry
 }
 
@@ -148,7 +153,9 @@ async function readLocal(read, entry) {
   for (const [field, key, what] of SHARED) {
     if (r.u16(at + field) !== entry[key]) throw new ArchiveError(`the local header has ${what}`, at)
   }
-  extras(r.range(at + 30 + nameLength, extraLength), at)
+  // The one unzip sets; either may be left out
+  const stamp = stampOf(extras(r.range(at + 30 + nameLength, extraLength), at), at)
+  if (stamp !== undefined && entry.stamp !== undefined && stamp !== entry.stamp) throw new ArchiveError('the local header has a different extended timestamp', at)
   const described = entry.flags & DESCRIBED
   const agrees = (field, value) => r.u32(at + field) === value || (described && r.u32(at + field) === 0)
   if (!agrees(14, entry.crc) || !agrees(18, entry.csize) || !agrees(22, entry.usize)) throw new ArchiveError('the local header disagrees with the central directory', at)
