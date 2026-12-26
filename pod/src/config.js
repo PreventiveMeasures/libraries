@@ -18,7 +18,7 @@ const OPTIONS = {
   // The app's project, where its directory has more than one.
   project: [isName, 'the path of an .xcodeproj'],
   // `platform :ios, '<target>'`.
-  platform: [(value) => isObject(value) && Object.keys(value).length === 1 && value.ios !== undefined && /^\d+(?:\.\d+)*$/u.test(value.ios), 'the platform and its deployment target, { "ios": "16.4" }'],
+  platform: [(value) => isObject(value) && Object.keys(value).length === 1 && typeof value.ios === 'string' && /^\d+(?:\.\d+)*$/u.test(value.ios), 'the platform and its deployment target, { "ios": "16.4" }'],
   // `use_frameworks!`, false for static libraries.
   frameworks: [(value) => value === 'static' || value === 'dynamic' || value === false, '"static", "dynamic" or false'],
   // `use_modular_headers!` and `inhibit_all_warnings!`.

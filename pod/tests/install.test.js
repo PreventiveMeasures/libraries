@@ -81,6 +81,13 @@ describe('install', () => {
     assert.equal(existsSync(join(dir, 'Pods/Target Support Files/Alpha/stale.txt')), false)
   })
 
+  it('refuses a deployment target that is no text, as { "ios": 16.10 } is 16.1', async () => {
+    for (const ios of [16.4, ['16.4'], '16.x']) {
+      const { dir } = await project((spec) => spec, { platform: { ios } })
+      await assert.rejects(install(dir, GITHUB), /pod\.config\.json: platform must be the platform and its deployment target, \{ "ios": "16\.4" \}/u)
+    }
+  })
+
   it('refuses a podspec that is not the one the lockfile has the checksum of', async () => {
     const { dir } = await project()
     writeFileSync(join(dir, 'Podspecs/Alpha.podspec.json'), readFileSync(join(dir, 'Podspecs/Alpha.podspec.json'), 'utf8').replace('"summary": "Alpha"', '"summary": "Changed"'))
