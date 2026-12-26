@@ -35,7 +35,7 @@ export interface RustComparator {
 /**
  * Read a version, as `Version::parse`
  *
- * @returns The version; undefined where the crate's parse fails
+ * @returns The version; undefined where the crate's parse fails, or past 2^20 characters
  * @throws TypeError for anything but a string
  */
 export function parseVersion(text: string): RustVersion | undefined;
@@ -43,7 +43,8 @@ export function parseVersion(text: string): RustVersion | undefined;
 /**
  * Read a requirement, as `VersionReq::parse`: comparators a comma apart, at most 32
  *
- * @returns The comparators, none for `*`, `x` or `X` alone; undefined where the crate's parse fails
+ * @returns The comparators, none for `*`, `x` or `X` alone; undefined where the crate's parse fails, or one
+ *   is past 2^20 characters
  * @throws TypeError for anything but a string
  */
 export function parseVersionReq(text: string): RustComparator[] | undefined;

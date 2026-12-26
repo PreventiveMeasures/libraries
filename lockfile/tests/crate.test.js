@@ -72,6 +72,14 @@ describe('rust-semver.js, as the semver crate reads and matches', () => {
     }
   })
 
+  // Some 2^22 characters on, V8's regex engine would run out of stack, a RangeError.
+  it('nothing past 2^20 characters', () => {
+    const [most, longer] = [2 ** 20, 2 ** 23].map((length) => `1.0.0-${'a.'.repeat(length / 2)}`.slice(0, length - 1) + 'a')
+    assert.equal(parseVersion(most).pre.length, 2 ** 20 - 6)
+    assert.deepEqual([parseVersion(longer), parseVersionReq(longer), parseVersion(`${most}a`)], [undefined, undefined, undefined])
+    assert.throws(() => matches([], { ...parseVersion('1.0.0'), pre: longer }), { name: 'TypeError', message: 'expected a version, as parseVersion makes' })
+  })
+
   it('a TypeError for what is not a string, or not as the parsers make', () => {
     for (const value of [undefined, null, 1, {}, ['1.0.0']]) {
       assert.throws(() => parseVersion(value), { name: 'TypeError', message: 'expected a string' })

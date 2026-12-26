@@ -111,6 +111,14 @@ describe('parseCargoChecksum', () => {
     assert.equal(parseCargoChecksum(JSON.stringify({ $comment: 'x', files: {}, package: null })).checksum, undefined)
   })
 
+  it('counts no key within a string, however long', () => {
+    // Some 2^23 characters on, V8's regex engine would run out of stack, a
+    // RangeError.
+    for (const $comment of ['"files":{"a":', '\\', '\\"a":', ':'.repeat(2 ** 23 + 2 ** 10)]) {
+      assert.deepEqual(Object.keys(parseCargoChecksum(JSON.stringify({ $comment, files: { 'a"b': SUM }, package: null }, null, 1)).files), ['a"b'])
+    }
+  })
+
   // JSON.parse would take the second "a.rs", and a check of the file
   // against a sum that is not a string would pass it.
   const refused = [

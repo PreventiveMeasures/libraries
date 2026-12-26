@@ -353,6 +353,25 @@ describe('what it costs', () => {
   })
 })
 
+describe('what V8\'s regex engine would run out of stack on, a RangeError', () => {
+  const long = 2 ** 23 + 2 ** 10
+  const run = 'x'.repeat(long)
+
+  it('a comment and a string of millions of characters are read', () => {
+    for (const quote of ['"', "'"]) assert.equal(parseToml(`# ${run}\na = ${quote}${run}${quote}\n`).a.length, long)
+  })
+
+  it('millions of line breaks after a backslash are read, and counted', () => {
+    assert.equal(parseToml(`a = """\\${'\n'.repeat(long)}b"""\n`).a, 'b')
+    refuses(`a = """\\${' \r\n'.repeat(long / 2)}"""x\n`, 'expected the end of the line, found "x"', long / 2)
+  })
+
+  it('a number of millions of digits is refused', () => {
+    refuses(`a = 0x${'0'.repeat(long)}\n`, `expected a value, found "0x${'0'.repeat(62)}"...`, 0)
+    assert.throws(() => new TomlFloat(`1.${'0'.repeat(long)}`), TypeError)
+  })
+})
+
 describe('a table is written once', () => {
   it('a key once', () => {
     refuses('a = 1\na = 2\n', 'duplicate key "a"', 1)

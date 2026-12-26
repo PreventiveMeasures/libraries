@@ -15,9 +15,16 @@ function identify(text, where) {
   return { name, version: field(pkg, 'version', here, readVersion) ?? '0.0.0' }
 }
 
+// Of a text that is JSON, by its quotes: a loop over a string runs V8's regex engine out of stack, a RangeError, some
+// 2^23 characters on.
 function keysWritten(text) {
   let written = 0
-  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?/gsu)) if (match[1] !== undefined) written++
+  let inside = false
+  for (const [found, colon] of text.matchAll(/\\.|"(\s*:)?/gsu)) {
+    if (found.startsWith('\\')) continue
+    inside = !inside
+    if (!inside && colon !== undefined) written++
+  }
   return written
 }
 

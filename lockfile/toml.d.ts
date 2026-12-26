@@ -46,8 +46,8 @@ export class TomlFloat {
 /**
  * Read a TOML document
  *
- * Refused: local dates and times, TOML 1.1 (inline tables across lines among it), numbers past 64 bits
- * or a double, nesting past 64 levels.
+ * Refused: local dates and times, TOML 1.1 (inline tables across lines among it), numbers past 64 bits,
+ * a double or 2^20 characters, nesting past 64 levels.
  *
  * @param text - Decoded strictly, a byte order mark kept for this to refuse:
  *   `new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })`

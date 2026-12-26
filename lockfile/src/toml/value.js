@@ -27,12 +27,27 @@ function refuseControl(src, char, where) {
 
 const atLineEnd = (src) => src.pos >= src.text.length || src.text[src.pos] === '\n' || src.text.startsWith('\r\n', src.pos)
 
-// TOML forbids C0 controls but tab, and DEL, in comments and strings: that is
-// \p{Cc} less tab and C1, as this and RUN spell it.
-const COMMENT = /#[^[\p{Cc}--[\t\u0080-\u009F]]]*/vy
+// What ends a run in a comment, in a string by its quote, and of the whitespace a backslash trims. TOML forbids C0
+// controls but tab, and DEL, in comments and strings: that is \p{Cc} less tab and C1. Each is searched for, as a loop
+// over what may come before it runs V8's regex engine out of stack, a RangeError, some 2^22 characters on.
+const STOP = {
+  __proto__: null,
+  '#': /[\p{Cc}--[\t\u0080-\u009F]]/gv,
+  '"': /["\\[\p{Cc}--[\t\u0080-\u009F]]]/gv,
+  "'": /['[\p{Cc}--[\t\u0080-\u009F]]]/gv,
+  '\\': /[^\t\n\r ]|\r(?!\n)/gv,
+}
+function takeRun(src, kind) {
+  STOP[kind].lastIndex = src.pos
+  const end = STOP[kind].exec(src.text)?.index ?? src.text.length
+  const run = src.text.slice(src.pos, end)
+  src.pos = end
+  return run
+}
+
 function skipComment(src) {
   if (src.text[src.pos] !== '#') return
-  take(src, COMMENT)
+  takeRun(src, '#')
   if (!atLineEnd(src)) refuseControl(src, src.text[src.pos], 'a comment')
 }
 
@@ -52,11 +67,6 @@ function skipBlank(src) {
 }
 
 const ESCAPES = { __proto__: null, b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', '"': '"', '\\': '\\' }
-const RUN = {
-  __proto__: null,
-  '"': /[^"\\[\p{Cc}--[\t\u0080-\u009F]]]*/vy,
-  "'": /[^'[\p{Cc}--[\t\u0080-\u009F]]]*/vy,
-}
 const UNICODE = /u([\dA-Fa-f]{4})|U([\dA-Fa-f]{8})/uy
 
 function readEscape(src) {
@@ -71,11 +81,10 @@ function readEscape(src) {
 
 // A backslash that ends a line trims the whitespace after it, line breaks
 // and all; any other is an escape.
-const CONTINUATION = /[\t ]*\r?\n(?:[\t ]|\r?\n)*/uy
+const CONTINUATION = /[\t ]*(?=\r?\n)/uy
 function readMultilineEscape(src) {
-  const m = take(src, CONTINUATION)
-  if (m === null) return readEscape(src)
-  src.line += m[0].split('\n').length - 1
+  if (take(src, CONTINUATION) === null) return readEscape(src)
+  src.line += takeRun(src, '\\').split('\n').length - 1
   return ''
 }
 
@@ -91,7 +100,7 @@ function readString(src, quote) {
   if (multiline) takeNewline(src)
   let value = ''
   for (;;) {
-    value += take(src, RUN[quote])[0]
+    value += takeRun(src, quote)
     if (multiline && takeNewline(src)) {
       value += '\n'
       continue

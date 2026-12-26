@@ -1,6 +1,8 @@
 // The Rust semver crate, 1.0: Version::parse, VersionReq::parse and
 // VersionReq::matches. Numbers are u64, read as bigints.
 
+import { MAX_LINE } from '../lines.js'
+
 const MAX = 2n ** 64n - 1n
 
 const NUMBER = '0|[1-9]\\d*'
@@ -16,6 +18,9 @@ const LONE_WILD = new RegExp(`^ *${WILD} *$`, 'u')
 // One comparator, each run of spaces read one way alone, as backtracking
 // would otherwise be quadratic; a prerelease comes only after a patch.
 const COMPARATOR = new RegExp(`^ *(?:(>=|<=|=|>|<|~|\\^) *)?(${NUMBER})(?:\\.(?:(${WILD})(?:\\.${WILD})?|(${NUMBER})(?:\\.(?:(${WILD})|(${NUMBER})(?:-(${PRE}))?(?:\\+${BUILD})?))?))? *$`, 'u')
+
+// Past lines.js's MAX_LINE, a prerelease or build metadata could run V8's regex engine out of stack, a RangeError.
+const exec = (re, source) => (source.length > MAX_LINE ? null : re.exec(source))
 
 // Null past a u64, read without a bigint of every digit.
 function u64(digits) {
@@ -33,7 +38,7 @@ export function text(value) {
 }
 
 export function parseVersion(source) {
-  const match = VERSION.exec(text(source))
+  const match = exec(VERSION, text(source))
   if (match === null) return undefined
   const [major, minor, patch] = match.slice(1, 4).map(u64)
   if ([major, minor, patch].includes(null)) return undefined
@@ -41,7 +46,7 @@ export function parseVersion(source) {
 }
 
 function comparator(source) {
-  const match = COMPARATOR.exec(source)
+  const match = exec(COMPARATOR, source)
   if (match === null) return undefined
   const [, op, majorText, minorStar, minorText, patchStar, patchText, pre = ''] = match
   const [major, minor, patch] = [majorText, minorText, patchText].map(u64)
@@ -108,16 +113,18 @@ const MATCH = new Map([
   ['^', caret],
 ])
 
+const isTag = (re, value) => typeof value === 'string' && exec(re, value) !== null
+
 // Each field read once, so that what is matched is what was checked.
 function versionOf(value) {
   const { major, minor, patch, pre, build } = value ?? {}
-  const valid = isU64(major) && isU64(minor) && isU64(patch) && typeof pre === 'string' && PRERELEASE.test(pre) && typeof build === 'string' && METADATA.test(build)
+  const valid = isU64(major) && isU64(minor) && isU64(patch) && isTag(PRERELEASE, pre) && isTag(METADATA, build)
   return valid ? { major, minor, patch, pre } : undefined
 }
 
 function comparatorOf(value) {
   const { op, major, minor, patch, pre } = value ?? {}
-  const valid = MATCH.has(op) && isU64(major) && (minor === undefined || isU64(minor)) && (patch === undefined || (minor !== undefined && op !== '*' && isU64(patch))) && typeof pre === 'string' && PRERELEASE.test(pre) && (pre === '' || patch !== undefined)
+  const valid = MATCH.has(op) && isU64(major) && (minor === undefined || isU64(minor)) && (patch === undefined || (minor !== undefined && op !== '*' && isU64(patch))) && isTag(PRERELEASE, pre) && (pre === '' || patch !== undefined)
   return valid ? { op, major, minor, patch, pre } : undefined
 }
 
