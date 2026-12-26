@@ -1,15 +1,14 @@
 // In the layout of Metro's serializer: the prelude, the polyfills, the modules run before the entry, then
 // the entry.
 
-import { Buffer } from 'node:buffer'
 import { dirname, relative, resolve } from 'node:path'
 
 import { ASSET, EMPTY, TOP_LEVEL_THIS, newState, posixRelative, realOf } from './build-host.js'
 import { defaults, diskHost } from './defaults.js'
+import { esbuildPath, realMessage, realPath, realSources } from './esbuild-names.js'
 import { unmatchedImports } from './esm-imports.js'
 import { jsval } from './jsval.js'
 import { loadFile } from './load.js'
-import { REQUIRED } from './metro-calls.js'
 import { GLOBAL } from './serializer.js'
 
 // Syntax Babel leaves, for esbuild to lower.
@@ -152,30 +151,6 @@ export async function settled(run, graph, build) {
   }
 }
 
-// esbuild treats .mjs/.mts as Node's ES modules whatever their code (a default import of CommonJS is all of
-// module.exports, not Babel's exports.default), so they're renamed for it and mapped back in messages and maps.
-export const esbuildPath = (path) => path.replace(/\.m([jt])s$/u, '.m$1s.rn.$1s')
-export const realPath = (path) => path.replace(/(\.m[jt]s)\.rn\.[jt]s$/u, '$1')
-const unmarked = (text) => text.replaceAll(REQUIRED, '')
-const realText = (text) => unmarked(text.replaceAll(/(\.m[jt]s)\.rn\.[jt]s\b/gu, '$1'))
-// Its column and length, in bytes, are those of the line without the suffixes: another require's may come before it.
-const realLocation = (location) => {
-  if (!location.lineText?.includes(REQUIRED)) return location
-  const line = Buffer.from(location.lineText)
-  const lengthOf = (start, end) => Buffer.byteLength(unmarked(line.toString('utf8', start, end)))
-  return { ...location, column: lengthOf(0, location.column), length: lengthOf(location.column, location.column + location.length), lineText: unmarked(location.lineText) }
-}
-const realNote = ({ location, ...note }) => ({ ...note, text: realText(note.text), location: location?.file === undefined ? location : { ...realLocation(location), file: realPath(location.file) } })
-export const realMessage = (message) => ({ ...realNote(message), ...(message.notes && { notes: message.notes.map(realNote) }) })
-const encoder = new TextEncoder()
-const realSources = (file) => {
-  if (!file.path.endsWith('.map')) return file
-  const map = JSON.parse(file.text)
-  if (!map.sources.some((source) => realPath(source) !== source)) return file
-  const text = JSON.stringify({ ...map, sources: map.sources.map(realPath) })
-  return { path: file.path, text, contents: encoder.encode(text) }
-}
-
 // Kept in `store` to spare a later run loading the config. A missing entry is left to the build to report.
 export async function loweredOf({ babel, babelPlugins, host = diskHost, projectRoot, entry, store }) {
   if (babel === null) return {}
@@ -266,9 +241,7 @@ export function metroGraph(run, first = null) {
       }
       if (namespace === MAIN && specifier === ENTRY) return file(importer)
       const found = namespace === MAIN ? state.resolveBefore(importer, specifier) : state.resolveImport(importer, specifier, kind, pluginData)
-      const imported = { path: specifier, kind, pluginData }
-      if (found === null && !isOptional(imported)) return unresolved(build, projectRoot, specifier, { importer: from, namespace, resolveDir, kind })
-      return taken(state, found, () => resolvedAs(projectRoot, found, file, imported))
+      return found === null ? unresolved(build, projectRoot, { path: specifier, kind, pluginData }, { importer: from, namespace, resolveDir }) : taken(state, found, () => resolvedAs(projectRoot, found, file))
     })
     build.onLoad({ filter: ANY, namespace: 'file' }, async ({ path: esbuilt }) => {
       const path = realPath(esbuilt)
@@ -343,9 +316,10 @@ function taken(state, found, as) {
 // Whether esbuild fails too: it may find a file by its own rules (x.ts of './x.js', tsconfig's paths). Asked at each
 // import, as it loads a file once, for whichever import it came to first. It loads none of require.resolve()'s.
 const ESBUILD_OWN = Symbol('esbuild-own')
-async function unresolved(build, projectRoot, specifier, from) {
-  if (from.kind === 'require-resolve') return undefined
-  const found = await build.resolve(specifier, { ...from, pluginData: ESBUILD_OWN })
+async function unresolved(build, projectRoot, imported, from) {
+  const { path, kind } = imported
+  if (kind === 'require-resolve' || isOptional(imported)) return resolvedAs(projectRoot, null, null, imported)
+  const found = await build.resolve(path, { ...from, kind, pluginData: ESBUILD_OWN })
   return found.errors.length === 0 && !found.external && found.namespace === 'file' ? notResolved(projectRoot, found.path) : undefined
 }
 

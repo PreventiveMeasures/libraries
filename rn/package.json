@@ -56,6 +56,9 @@
     "./src/defaults.js": {
       "default": "./src/defaults.js"
     },
+    "./src/esbuild-names.js": {
+      "default": "./src/esbuild-names.js"
+    },
     "./src/jsval.js": {
       "default": "./src/jsval.js"
     },
@@ -112,6 +115,7 @@
     "src/cli.js",
     "src/defaults.js",
     "src/es-module.js",
+    "src/esbuild-names.js",
     "src/esm-imports.js",
     "src/exports.js",
     "src/image-size.js",

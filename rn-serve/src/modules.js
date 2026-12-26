@@ -3,7 +3,8 @@
 import { dirname, resolve } from 'node:path'
 
 import { EMPTY, TOP_LEVEL_THIS, newState, posixRelative } from '@preventive/rn/src/build-host.js'
-import { ANY, TS_AS_JS, importWarnings, isOptional, loadCached, loweredOf, notResolved, realMessage, supportedOf, withDefaults } from '@preventive/rn/src/bundle.js'
+import { ANY, TS_AS_JS, importWarnings, isOptional, loadCached, loweredOf, notResolved, supportedOf, withDefaults } from '@preventive/rn/src/bundle.js'
+import { realMessage } from '@preventive/rn/src/esbuild-names.js'
 import { jsval } from '@preventive/rn/src/jsval.js'
 import { GLOBAL } from '@preventive/rn/src/serializer.js'
 import { sourcePath, sourceUrl } from '@preventive/rn/src/source-map.js'
