@@ -1,7 +1,8 @@
 // Package-relative coordinates keep this inventory independent of installation
 // roots, pnpm layouts, display-prefix stripping, and graph package grouping.
 const babelConfig = { package: '@babel/core', path: /^lib\/config\//u }
-const babelPlugins = { package: '@babel/core', path: /^lib\/config\/files\/(?:module-types|plugins)\.js$/u }
+// Babel 8 has both in files/index.js, which in Babel 7 loads neither a plugin nor a preset.
+const babelPlugins = { package: '@babel/core', path: /^lib\/config\/files\/(?:index|module-types|plugins)\.js$/u }
 
 export const weakEdges = Object.freeze([
   {

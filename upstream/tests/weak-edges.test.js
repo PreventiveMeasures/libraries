@@ -10,6 +10,7 @@ const config = file('react-native', 'react-native.config.js')
 const release = file('@react-native-community/cli-tools', 'build/releaseChecker/index.js')
 const babel = file('@babel/core', 'lib/config/files/module-types.js')
 const plugins = file('@babel/core', 'lib/config/files/plugins.js')
+const babel8 = file('@babel/core', 'lib/config/files/index.js')
 const cosmiconfig = file('cosmiconfig', 'dist/loaders.js')
 const fresh = file('import-fresh', 'index.js')
 
@@ -29,13 +30,16 @@ const observed = [
   ['babel-project-config', file('@babel/core', 'lib/config/index.js'), file('plugin', 'tools/babel.config.js')],
   ['babel-typescript-preset', babel, file('@babel/preset-typescript', 'lib/index.js')],
   ['babel-typescript-preset', plugins, file('@babel/preset-typescript', 'lib/index.js')],
+  ['babel-typescript-preset', babel8, file('@babel/preset-typescript', 'lib/index.js')],
   ['babel-typescript-preset', file('@babel/core', 'lib/config/helpers/deep.js'), file('@babel/preset-typescript', 'lib/helpers.js')],
   ['babel-react-native-preset', babel, file('@react-native/babel-preset', 'index.js')],
   ['babel-react-native-preset', plugins, file('@react-native/babel-preset', 'src/index.js')],
+  ['babel-react-native-preset', babel8, file('@react-native/babel-preset', 'src/index.js')],
   ['babel-reanimated-plugin', babel, file('react-native-reanimated', 'plugin/index.js')],
+  ['babel-reanimated-plugin', babel8, file('react-native-reanimated', 'plugin/index.js')],
   ['babel-reanimated-plugin', plugins, file('@org/react-native-reanimated', 'plugin/index.js')],
   ...['template-literals', 'shorthand-properties', 'nullish-coalescing-operator', 'export-namespace-from', 'typescript']
-    .flatMap(name => [babel, plugins].map(from => ['babel-transform-plugin', from, file(`@babel/plugin-transform-${name}`, 'lib/index.js')])),
+    .flatMap(name => [babel, plugins, babel8].map(from => ['babel-transform-plugin', from, file(`@babel/plugin-transform-${name}`, 'lib/index.js')])),
   ['cosmiconfig-config', cosmiconfig, file(undefined, 'metro.config.js', true)],
   ['cosmiconfig-config', cosmiconfig, file('react-native', 'react-native.config.js', false)],
   ['cosmiconfig-config', cosmiconfig, file('workspace-tool', 'tools/lint.config.js', false)],
