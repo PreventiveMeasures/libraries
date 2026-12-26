@@ -285,6 +285,24 @@ describe('buildYarn1Tree', () => {
     await assert.rejects(buildYarn1Tree({ project: bins, host: HOST }), { name: 'DeptreeError', message: /yarn fails on finding no copy of "a" at "packages\/d\/node_modules\/a" to link the bins of$/u })
   })
 
+  // From the place of `d`, a link too, yarn goes up to the root by both its paths, and finds a workspace beneath
+  // neither but by its own directory, where that has its name.
+  it('refuses a workspace yarn fails to find to link its bins', async () => {
+    stubRegistry(TARBALLS)
+    const bins = (dir, bin) => buildYarn1Tree({
+      project: projectOf({
+        'yarn.lock': lockfile(entry('b@1.0.0', 'b@1.0.0'), entry('d@1.0.0', 'd@1.0.0')),
+        'package.json': { name: 'root', version: '1.0.0', private: true, workspaces: ['packages/*'], dependencies: { b: '1.0.0', d: '1.0.0' } },
+        [`packages/${dir}/package.json`]: { name: 'b', version: '2.0.0', bin },
+        'packages/d/package.json': { name: 'd', version: '2.0.0', dependencies: { b: '^2.0.0' } },
+        'packages/u/package.json': { name: 'u', version: '1.0.0', dependencies: { b: '^2.0.0', d: '^2.0.0' } },
+      }),
+      host: HOST,
+    })
+    for (const bin of ['cli.js', { x: './cli.js' }]) await assert.rejects(bins('lib', bin), { name: 'DeptreeError', message: '"node_modules/u/node_modules/d": yarn finds no copy of "b" to link the bins of' })
+    for (const [dir, bin] of [['b', 'cli.js'], ['lib', {}], ['lib', { b: '../cli.js' }], ['lib', undefined]]) assert.equal((await bins(dir, bin)).vfs.readlink('/packages/u/node_modules/b'), `../../${dir}`)
+  })
+
   // yarn 1.22.22 deletes a package's node_modules with links alone in most installs, and keeps it in some.
   it('refuses a workspace linked in a package\'s node_modules, unless a package is copied there too', async () => {
     const more = await Promise.all([

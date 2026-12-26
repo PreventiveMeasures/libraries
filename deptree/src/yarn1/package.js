@@ -208,3 +208,6 @@ function binsOf(manifest, { files, dirs }) {
   }
   return bins
 }
+
+// Of a workspace, whose `directories.bin` goes unread, as what is in it may not be given.
+export const listsBins = ({ name, bin }) => binsOf({ name, bin }, {}).size > 0

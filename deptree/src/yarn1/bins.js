@@ -20,11 +20,13 @@ export function checkBinLinks({ placed, patterns, locations, copies, realOf }) {
     const realBinLoc = realOf(binLoc)
     for (const pattern of info.ref.dependencies) {
       const dep = patterns.get(pattern)
-      if (dep.kind === 'workspace' || !locations.has(dep) || !dep.hasBins) continue
+      if (!locations.has(dep) || !dep.hasBins) continue
+      // A workspace is at its links and, as their path resolves, where it is itself.
+      const places = dep.kind === 'workspace' ? [...locations.get(dep), dep.workspace.dir] : locations.get(dep)
       // One it has deleted since to make a workspace's link there, whose path it cannot resolve.
-      const gone = locations.get(dep).find((at) => !copies.has(at))
+      const gone = dep.kind === 'workspace' ? undefined : places.find((at) => !copies.has(at))
       if (gone !== undefined) throw new DeptreeError(`yarn fails on finding no copy of ${quote(dep.name)} at ${quote(gone)} to link the bins of`, quote(loc))
-      const found = locations.get(dep).some((at) => finds(dep.name, at, binLoc) || finds(dep.name, at, realBinLoc))
+      const found = places.some((at) => finds(dep.name, at, binLoc) || finds(dep.name, at, realBinLoc))
       if (!found) throw new DeptreeError(`yarn finds no copy of ${quote(dep.name)} to link the bins of`, quote(loc))
     }
   }
