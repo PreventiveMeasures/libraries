@@ -92,7 +92,7 @@ async function fetchNodes(nodes, checks, project, host, fetching) {
   for (const node of nodes.values()) {
     const got = fetched.get(packageKeyOf(node.key))
     if (got !== undefined) checkFetched(node, got, checks)
-    byDir.set(node.dir, { ...node, files: got?.files, manifest: got?.manifest, about: got?.about ?? NO_ABOUT, size: got?.size })
+    byDir.set(node.dir, { ...node, files: got?.files, manifest: got?.manifest, about: got?.about ?? NO_ABOUT, size: got?.size, folded: host.os === 'darwin' })
   }
   return { byDir, tarballs: [...fetched.values()].filter((got) => !got.local).length }
 }

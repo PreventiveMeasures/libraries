@@ -67,7 +67,7 @@ function commandReader(nodes, projects, major) {
   return (dir, { normalize = false } = {}) => {
     const node = nodes.get(dir)
     if (node !== undefined) {
-      if (!cache.has(dir)) cache.set(dir, commandsOf(dir, node.manifest, node.files, dir, quote(node.key), major))
+      if (!cache.has(dir)) cache.set(dir, commandsOf(dir, node.manifest, node.files, dir, quote(node.key), major, node.folded))
       return cache.get(dir)
     }
     const manifest = projects.get(dir)

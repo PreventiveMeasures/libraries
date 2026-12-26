@@ -415,6 +415,26 @@ ${['c@2.0.0', 'c@2.1.0', 'x@1.0.0', 'y@1.0.0'].map((id) => `  ${id}:\n    resolu
     assert.equal(vfs.readText('/node_modules/.pnpm/u@1.0.0/node_modules/u/u.js'), '#!/usr/bin/env node\r\n')
   })
 
+  // As pnpm 10.34.10 and 11.29.1 leave them where a path is found whatever its case, as on macOS.
+  it('fixes a bin named in another case than its file, which pnpm finds on macOS', async () => {
+    const cased = await Promise.all([
+      tarball('a', '1.0.0', { 'bin/a.js': '#!a\n' }, { manifest: { bin: { a: 'Bin/A.js' } } }),
+      tarball('b', '1.0.0', { 'tools/b.js': '#!b\n' }, { manifest: { directories: { bin: 'Tools' } } }),
+    ])
+    const bundling = await tarball('c', '1.0.0', { 'node_modules/q/package.json': '{"name":"q","version":"1.0.0","bin":"Q.js"}', 'node_modules/q/q.js': '#!q\n' }, { manifest: { bundleDependencies: ['q'] } })
+    for (const given of [HOST, HOST_11, HOST_12]) {
+      const modes = async (os) => {
+        const host = { ...given, os, libc: os === 'darwin' ? 'unknown' : given.libc }
+        const { vfs } = await only(cased, { ...BIN, host })
+        const { vfs: bundled } = await only([bundling], { fields: '    bundledDependencies: [q]\n', host })
+        const mode = (tree, path) => tree.stat(`/node_modules/${path}`).mode
+        return [mode(vfs, 'a/bin/a.js'), mode(vfs, 'b/tools/b.js'), mode(bundled, 'c/node_modules/q/q.js')]
+      }
+      assert.deepEqual(await modes('darwin'), [0o755, 0o755, 0o755], given.pnpm)
+      assert.deepEqual(await modes('linux'), [0o644, 0o644, 0o644], given.pnpm)
+    }
+  })
+
   // pnpm 11 and 12 link `node` with no fix of its file but where they link it again, for a dependency patched.
   it('makes the file a dependency\'s `node` runs executable where pnpm 12 links it again, and refuses it for pnpm 11', async () => {
     const p = TARBALLS.find((t) => t.name === 'p')
