@@ -25,7 +25,7 @@ async function askCrates(method, names) {
   return found
 }
 
-export async function lookUpCrateRepos(method, names, { soft = false, cachedOnly = false, cache } = {}) {
+export async function lookUpCrateRepos(method, names, { soft, cachedOnly, cache }) {
   const repos = await readRepos(DIR, names, cache)
   if (cachedOnly) return repos
   for (const [i, chunk] of chunks(names.filter((name) => !repos.has(name)), PER_REQUEST).entries()) {

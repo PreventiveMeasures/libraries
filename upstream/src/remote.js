@@ -3,8 +3,8 @@ import { isRepo } from './args.js'
 // `user:token@` is skipped, never returned, and held to RFC 3986's characters: a `#`, `?` or `\` before the `@`
 // ends the authority early (`https://evil.example#@github.com/a/b` goes to evil.example). URL parsing has to
 // agree the host is github.com.
-const gitUrlRegex = /^(?i:(?:git\+)?(?:https?|git|ssh)):\/\/(?:[\w.~%!$&'()*+,;=:-]*@)?(?i:github\.com)(?::\d{1,5})?\/(?<repo>[\w-]+\/[\w.-]+?)(?:\.git)?\/?$/u
-const scpRegex = /^(?i:git\+ssh:\/\/)?git@(?i:github\.com):(?<repo>[\w-]+\/[\w.-]+?)(?:\.git)?$/u
+const gitUrlRegex = /^(?i:(?:git\+)?(?:https?|git|ssh)):\/\/(?:[\w.~%!$&'()*+,;=:-]*@)?(?i:github\.com)(?::\d{1,5})?\/(?<repo>[\w-]+\/[\w.-]+)\/?$/u
+const scpRegex = /^(?i:git\+ssh:\/\/)?git@(?i:github\.com):(?<repo>[\w-]+\/[\w.-]+)$/u
 
 // In a loop, as a regex would backtrack over a long run of `.git` in a crafted URL.
 export function withoutDotGit(repo) {

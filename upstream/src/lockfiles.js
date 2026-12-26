@@ -91,15 +91,16 @@ const NAMES = new Set(KNOWN.filter((known) => typeof known === 'string'))
 const PATTERN = new RegExp(KNOWN.filter((known) => typeof known !== 'string').map(({ source }) => `(?:${source})`).join('|'), 'u')
 const isKnown = (name) => NAMES.has(name) || PATTERN.test(name)
 
-const isOf = (names, name) => names.some((known) => (typeof known === 'string' ? known === name : known.test(name)))
+// A name's match with a known pattern, or `{}` where it is a known name; falsy where it is neither.
+const matchOf = (known, name) => (typeof known === 'string' ? known === name && {} : known.exec(name))
 
 export function lockfileOf(name) {
   for (const [format, { lockfiles }] of isKnown(name) ? TOOLS : []) {
     for (const known of lockfiles) {
-      const match = typeof known === 'string' ? known === name && {} : known.exec(name)
+      const match = matchOf(known, name)
       if (match) return { format, locks: match.groups?.locks }
     }
   }
 }
 
-export const projectFormats = (name) => (isKnown(name) ? TOOLS.filter(([, { projects }]) => isOf(projects, name)).map(([format]) => format) : [])
+export const projectFormats = (name) => (isKnown(name) ? TOOLS.filter(([, { projects }]) => projects.some((known) => matchOf(known, name))).map(([format]) => format) : [])

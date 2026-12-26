@@ -43,7 +43,7 @@ function declaredDirectory(value) {
   return parts.length === 0 ? '' : repoSubdirectory(parts.join('/'))
 }
 
-export const isRepoDirectory = (value) => typeof value === 'string' && (value === '' || repoSubdirectory(value) === value)
+export const isRepoDirectory = (value) => value === '' || isRepoPath(value)
 export const assertRepoDirectory = assertion('a path inside the repository', isRepoDirectory)
 
 export function getRepo(pkg) {

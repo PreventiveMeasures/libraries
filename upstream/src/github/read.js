@@ -211,11 +211,12 @@ async function listRepoDir(headers, options) {
   return await listTree('listRepoDir', headers, options.repo, tree)
 }
 
+// A tree's entries and those of the trees under it (`whole`), or its own alone where GitHub cuts that listing short.
 // An entry is filed under the path before its last `/`, a tree's own with a `/` after it, so `/x` or `a//x` is in
 // no tree.
 async function listTreeDeep(method, headers, repo, tree) {
   const listing = await call(headers, repoApi(repo, ['git', 'trees', tree], { recursive: 1 }))
-  if (listing?.truncated === true) return null
+  if (listing?.truncated === true) return { entries: await listTree(method, headers, repo, tree), whole: false }
   const entries = Array.isArray(listing?.tree) && listing.tree.every((entry) => typeof entry?.path === 'string') ? listing.tree : []
   const dirs = new Map([['', { sha: tree, listed: [] }], ...entries.filter((entry) => entry.type === 'tree').map((entry) => [`${entry.path}/`, { sha: entry.sha, listed: [] }])])
   const filed = entries.every(({ path, mode, type, sha }) => {
@@ -225,16 +226,16 @@ async function listTreeDeep(method, headers, repo, tree) {
     return dir !== undefined
   })
   assert.ok(filed && [...dirs.values()].every(({ sha, listed }) => gitTreeOfListing(listed) === sha), `${method}: GitHub's listing of tree ${tree} in ${repo}, with the trees under it, is not that tree`)
-  return entries
+  return { entries, whole: true }
 }
 
 async function* filesIn(method, headers, repo, tree, base) {
-  const deep = await listTreeDeep(method, headers, repo, tree)
-  for (const { path, mode, type, sha } of deep ?? await listTree(method, headers, repo, tree)) {
+  const { entries, whole } = await listTreeDeep(method, headers, repo, tree)
+  for (const { path, mode, type, sha } of entries) {
     const names = path.split('/')
     if (names.includes('node_modules')) continue
     if (type === 'blob' && mode !== '120000') yield { path: `${base}${path}`, name: names.at(-1), sha }
-    else if (deep === null && type === 'tree') yield* filesIn(method, headers, repo, sha, `${base}${path}/`)
+    else if (!whole && type === 'tree') yield* filesIn(method, headers, repo, sha, `${base}${path}/`)
   }
 }
 
@@ -253,15 +254,12 @@ async function listRepoTree(headers, options) {
     const asked = round.slice(0, maxTrees - listed)
     cut ||= asked.length < round.length
     listed += asked.length
-    const answers = await pool(asked, TREES_AT_ONCE, async ({ tree, base }) => {
-      const deep = await listTreeDeep('listRepoTree', headers, repo, tree)
-      return { base, deep, own: deep ?? await listTree('listRepoTree', headers, repo, tree) }
-    })
+    const answers = await pool(asked, TREES_AT_ONCE, async ({ tree, base }) => ({ base, ...await listTreeDeep('listRepoTree', headers, repo, tree) }))
     round = []
-    for (const { base, deep, own } of answers) {
+    for (const { base, entries: own, whole } of answers) {
       const found = at(base, own)
       entries.push(...found)
-      if (deep === null) round.push(...found.filter(({ path, type }) => type === 'tree' && (dirs?.has(path) ?? true)).map(({ path, sha: tree }) => ({ tree, base: `${path}/` })))
+      if (!whole) round.push(...found.filter(({ path, type }) => type === 'tree' && (dirs?.has(path) ?? true)).map(({ path, sha: tree }) => ({ tree, base: `${path}/` })))
     }
   }
   return { entries, cut }
