@@ -125,7 +125,11 @@ function checkPath(value, where) {
 // option.
 function notOption(value, where) {
   if (/^\s*-/u.test(plain(value, where))) throw new LockfileError(`${quote(value)} starts with "-", which a tool would read as an option and Composer refuses`, where)
-  if (value === '') throw new LockfileError('an empty string, of which Composer fetches nothing', where)
+  return value
+}
+
+function fetched(value, where) {
+  if (notOption(value, where) === '') throw new LockfileError('an empty string, of which Composer fetches nothing', where)
   return value
 }
 
@@ -145,7 +149,7 @@ const P4PORT = /^(?:(?:tcp|ssl)(?:4|6|46|64)?:)?(?:\[[0-9a-f:.]+\]|[a-z0-9._][a-
 const SCP = /^([\w.-]+@)?([\w.-]+):[^\s]/u
 
 function checkSourceUrl(value, where, type) {
-  const url = notOption(value, where)
+  const url = fetched(value, where)
   if (type === 'perforce') {
     const port = lower(url)
     if (!P4PORT.test(port) || /^\s*(?:rsh|jsh)\s*:/u.test(port)) throw new LockfileError(`${quote(url)} is not a Perforce port, [tcp|ssl:][host:]port, as Composer takes one`, where)
@@ -166,7 +170,7 @@ function checkSourceUrl(value, where, type) {
 }
 
 function checkReference(value, where, type) {
-  const reference = notOption(value, where)
+  const reference = fetched(value, where)
   if (type === 'git' && !isCommit(reference)) checkRefName(reference, where)
   return reference
 }
@@ -200,12 +204,13 @@ const ARCHIVES = ['zip', 'tar', 'gzip', 'xz', 'rar', 'phar', 'file']
 
 // HttpDownloader fetches an http(s) URL of its scheme in any case.
 function checkDistUrl(value, where, type) {
-  const url = notOption(value, where)
+  const url = fetched(value, where)
   if (type === 'path' || !isHttpUrlAnyCase(url)) checkPath(url, where)
   return url
 }
 
-// FileDownloader holds what it fetches to the sha1 where one is given.
+// FileDownloader holds what it fetches to the sha1 where one is given, and needs
+// no reference: `""`, as a package defined inline may have, is written as it is.
 function readDist(value, where) {
   ordered(value, where, ['type', 'url', 'reference', 'shasum', 'mirrors'])
   const type = string(value.type, at(where, 'type'))

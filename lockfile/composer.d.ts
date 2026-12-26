@@ -51,6 +51,10 @@ export interface ComposerDist {
   type: 'zip' | 'tar' | 'gzip' | 'xz' | 'rar' | 'phar' | 'file' | 'path';
   /** A path is from the lockfile's directory */
   url: string;
+  /**
+   * Composer puts it in the place of the one in a URL of an archive of GitHub's, GitLab's or Bitbucket's;
+   * empty where a package defined inline has it so, which is of GitHub's the default branch
+   */
   reference: string | undefined;
   /** The sha1 Composer holds the archive to, in lowercase hex; undefined where none, as of GitHub's */
   shasum: string | undefined;

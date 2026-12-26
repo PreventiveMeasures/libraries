@@ -302,6 +302,11 @@ describe('a package', () => {
     refuses(edit((doc) => (doc.packages[0].source.reference = 'main..x')), '"main..x" is not a branch or tag name git takes', at(0, '.source.reference'))
     refuses(edit((doc) => (doc.packages[0].source.type = 'perforce')), '"https://example.com/a/app.git" is not a Perforce port, [tcp|ssl:][host:]port, as Composer takes one', at(0, '.source.url'))
     refuses(edit((doc) => (doc.packages[0].dist.shasum = 'A'.repeat(40))), `"${'A'.repeat(40)}" is not a sha1 in lowercase hex, which Composer compares the download's with`, at(0, '.dist.shasum'))
+    // Of a package defined inline Composer writes and installs a dist whose reference is empty, but clones no source.
+    assert.equal(parseComposerLock(edit((doc) => (doc.packages[0].dist.reference = ''))).packages['a/app'].dist.reference, '')
+    refuses(edit((doc) => (doc.packages[0].dist.reference = '-x')), '"-x" starts with "-", which a tool would read as an option and Composer refuses', at(0, '.dist.reference'))
+    refuses(edit((doc) => (doc.packages[0].source.reference = '')), 'an empty string, of which Composer fetches nothing', at(0, '.source.reference'))
+    refuses(edit((doc) => (doc.packages[0].dist.url = '')), 'an empty string, of which Composer fetches nothing', at(0, '.dist.url'))
     refuses(edit((doc) => (doc.packages[0].dist.type = 'git')), 'expected path or one of zip, tar, gzip, xz, rar, phar, file, which Composer installs from', at(0, '.dist.type'))
     refuses(edit((doc) => (doc.packages[2].dist.url = 'https://example.com/c')), '"https://example.com/c" is a URL, of https:, and not a path', at(2, '.dist.url'))
     // Of a scheme, which FileDownloader opens by PHP's stream wrappers.
