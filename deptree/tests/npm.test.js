@@ -215,6 +215,16 @@ describe('read from a project', () => {
     assert.equal(vfs.readText('/packages/w/package.json'), json(WORKSPACE))
   })
 
+  it('with a workspace glob that ends in a "/", which npm takes as without', async () => {
+    stubRegistry(TARBALLS)
+    const workspaces = ['packages/*/']
+    const lock = LOCK()
+    lock.packages[''].workspaces = workspaces
+    const vfs = project({ 'package.json': json({ ...ROOT, workspaces }), 'package-lock.json': write(lock) })
+    assert.deepEqual(findNpmWorkspaces({ project: vfs }), ['.', 'packages/w'])
+    assert.deepEqual(listing((await buildNpmTree({ project: vfs, host: HOST })).vfs), NPM_11)
+  })
+
   it('refused: a shrinkwrap, no lockfile, a workspace the lockfile lacks, a link the globs reach', async () => {
     await refuses({ project: project({ 'npm-shrinkwrap.json': '{}' }), host: HOST }, 'an npm-shrinkwrap.json, which npm reads in place of package-lock.json, is not supported', 'npm-shrinkwrap.json')
     await refuses({ project: project({ 'package-lock.json': undefined }), host: HOST }, 'the project has no package-lock.json, which npm ci cannot do without')
@@ -502,6 +512,10 @@ describe('the packages', () => {
     self.packages[''].dependencies = { ...ROOT.dependencies, proj: 'file:.' }
     self.packages['node_modules/proj'] = { resolved: '', link: true }
     await refuses(given({ lock: self, root: { ...ROOT, dependencies: self.packages[''].dependencies } }), 'a link to the project is not supported', 'packages["node_modules/proj"]')
+    const own = LOCK()
+    own.packages[''].workspaces = ['.', 'packages/*']
+    own.packages['node_modules/proj'] = { resolved: '', link: true }
+    await refuses(given({ lock: own, root: { ...ROOT, workspaces: ['.', 'packages/*'] } }), 'the project as a workspace of its own, which npm links in its node_modules, is not supported', 'manifests["."].workspaces')
   })
 
   const one = async (files, manifest = {}, top = 'package') => {
@@ -750,6 +764,12 @@ describe('the root\'s lists', () => {
       assert.deepEqual(await installed(HOST, 'c', 'a'), ['a', 'b', 'c'])
       await assert.rejects(installed(NPM10, 'c', 'a'), { name: 'LockfileError', message: 'packages["node_modules/c"].dev: expected true, as npm 10.9.9 sets it from what depends on it' })
     }
+  })
+
+  // As npm 10.9.11's loadVirtual has it, whose map-workspaces matches the lockfile's locations by no such glob.
+  it('to the letter but where a workspace glob ends in a "/"', () => {
+    const edges = new Map([['w', { type: 'workspace', spec: 'file:packages/w' }]])
+    assert.deepEqual([['packages/*'], ['packages/*/'], { packages: ['packages/w/'] }, null].map((workspaces) => recalculates({ workspaces }, edges)), [false, true, true, false])
   })
 })
 
