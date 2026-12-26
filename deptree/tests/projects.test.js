@@ -284,6 +284,21 @@ describe('checkProjects for pnpm 12', () => {
 
   const at = (pnpm) => ({ ...HOST_12, pnpm })
 
+  // As pnpm 12.14.0, 12.19.0 and 12.31.0 refuse the lockfile each has just written, and 11.29.1 and 10.34.10 do not.
+  it('refuses a peer the importer records that is an ignored optional dependency too', () => {
+    const hook = createHook({ overrides: [], ignored: ['q'] })
+    const both = (fields) => ({ ...MANIFEST, dependencies: { r: 'npm:q@1.2.0' }, peerDependencies: { q: '^1.0.0' }, ...fields })
+    const ignoring = (manifest, host) => check(manifest, { hook, host, ignoredOptionalDependencies: ['q'] })
+    const refused = /^DeptreeError: manifests\["\."\]: the lockfile is not up to date with this package\.json, which a frozen install refuses: the specifiers differ: "q" is "\^1\.0\.0" in the lockfile and nothing in package\.json$/u
+    for (const fields of [{}, { dependencies: MANIFEST.dependencies }, { peerDependenciesMeta: { q: { optional: true } } }]) {
+      const manifest = both({ optionalDependencies: { q: '1.2.0' }, ...fields })
+      for (const pnpm of ['12.0.0', '12.31.0']) assert.throws(() => ignoring(manifest, at(pnpm)), refused, pnpm)
+      for (const [pnpm, major] of [['10.33.4', 10], ['11.28.2', 11]]) ignoring(manifest, { ...HOST, pnpm, major })
+    }
+    ignoring(both({}), HOST_12)
+    ignoring(MANIFEST, HOST_12)
+  })
+
   // From 12.30.0 only a lockfile that records resolvePlatforms may lack one, and the lockfile reader refuses that.
   it('refuses an optional dependency the importer lacks, as pnpm does from 12.30.0', async () => {
     const manifest = { ...MANIFEST, optionalDependencies: { gone: '1.0.0' } }
