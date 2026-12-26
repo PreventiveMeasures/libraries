@@ -13,6 +13,7 @@ import {
   countCompactions,
   extractResponseText,
   extractToolCalls,
+  isMaxTokensTruncation,
   normalizeOneUsage,
   setProvider,
   turnCost,
@@ -275,6 +276,14 @@ describe('checkResponse', () => {
     })
   })
 
+  it('anthropic: a reply that filled the context window is truncated, but not by a cap a retry could help', () => {
+    withProvider('anthropic', 'ANTHROPIC_API_KEY', () => {
+      const error = checkResponse({ content: [{ type: 'text', text: 'half' }], stop_reason: 'model_context_window_exceeded' })
+      assert.match(error, /truncated.*context window/u)
+      assert.equal(isMaxTokensTruncation(error), false)
+    })
+  })
+
   it('openai (Responses): returns null on a healthy response', () => {
     withProvider('openai', 'OPENAI_API_KEY', () => {
       assert.equal(checkResponse({ output: [], status: 'completed' }), null)
@@ -296,6 +305,17 @@ describe('checkResponse', () => {
       assert.equal(checkResponse({ choices: [{ finish_reason: 'stop' }] }), null)
       assert.match(checkResponse({ choices: [{ finish_reason: 'length' }] }), /truncated.*max_completion_tokens/u)
       assert.match(checkResponse({ error: { message: 'oops' } }), /API error.*oops/u)
+    })
+  })
+
+  it('openrouter: surfaces a provider error left on the choice, beside the text so far', () => {
+    withProvider('openrouter', 'OPENROUTER_API_KEY', () => {
+      const choice = { message: { role: 'assistant', content: 'partial output...' }, finish_reason: 'error' }
+      const error = { code: 502, message: 'Provider disconnected mid-stream', metadata: { error_type: 'provider_unavailable' } }
+      assert.equal(checkResponse({ choices: [{ ...choice, error }] }), 'API error: Provider disconnected mid-stream')
+      assert.equal(checkResponse({ choices: [choice] }), 'API error: unknown')
+      // A healthy response may carry the field as null.
+      assert.equal(checkResponse({ error: null, choices: [{ finish_reason: 'stop', error: null }] }), null)
     })
   })
 })

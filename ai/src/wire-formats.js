@@ -88,6 +88,9 @@ export function anthropicShape(modelId) {
     checkResponse(json) {
       if (json.type === 'error') return `API error: ${json.error?.message ?? 'unknown'}`
       if (json.stop_reason === 'max_tokens') return truncationError('max_tokens')
+      // Not a truncationError: what is full is the window, so neither a task budget nor a higher
+      // `max_tokens` would leave the reply more room.
+      if (json.stop_reason === 'model_context_window_exceeded') return 'Response truncated: the context window is full'
       return null
     },
 
@@ -123,8 +126,12 @@ export function anthropicShape(modelId) {
 export function chatCompletionsBase(maxTokensField) {
   return {
     checkResponse(json) {
-      if (json.error) return `API error: ${json.error.message ?? 'unknown'}`
-      if (json.choices?.[0]?.finish_reason === 'length') return truncationError(maxTokensField)
+      const choice = json.choices?.[0]
+      // OpenRouter puts a provider's failure partway through the reply on the choice, beside the text
+      // so far.
+      const error = json.error ?? choice?.error
+      if (error || choice?.finish_reason === 'error') return `API error: ${error?.message ?? 'unknown'}`
+      if (choice?.finish_reason === 'length') return truncationError(maxTokensField)
       return null
     },
 
