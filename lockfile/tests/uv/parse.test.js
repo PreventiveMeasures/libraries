@@ -170,6 +170,27 @@ describe('sources', () => {
     }
   })
 
+  it('a repository by ssh with the user `git`, whom uv keeps, and refuses another or a password', () => {
+    const git = (url) => edit([`source = { git = "https://github.com/o/b?tag=v2#${C}" }`, `source = { git = "${url}?tag=v2#${C}" }`], ['{ name = "a", extras = ["x"] }', `{ name = "b", git = "${url}?tag=v2" }`])
+    const lock = parseUvLock(git('ssh://git@github.com/o/b'))
+    const { source } = lock.packages[`b==2.0.0 @ git+ssh://git@github.com/o/b?tag=v2#${C}`]
+    assert.deepEqual([source.repository, source.commit], ['ssh://git@github.com/o/b', C])
+    assert.equal(lock.packages[PROJECT].metadata.requiresDist[0].source.repository, 'ssh://git@github.com/o/b')
+    for (const url of ['ssh://me@github.com/o/b', 'ssh://git:pw@github.com/o/b', 'https://git@github.com/o/b']) {
+      refuses(git(url), `"${url}?tag=v2#${C}" has credentials in it, which uv does not write`, 'package[1].source.git')
+    }
+  })
+
+  it('an archive and a registry\'s file by the URL uv was given, with its credentials', () => {
+    const url = 'https://user:pw@files.example.com/a-1.0.0-py3-none-any.whl'
+    const wheel = 'url = "https://files.example.com/a-1.0.0-py3-none-any.whl"'
+    assert.equal(parseUvLock(edit([wheel, `url = "${url}"`])).packages[A].wheels[0].url, url)
+    const direct = edit([`source = { ${PYPI} }\ndependencies`, `source = { url = "${url}" }\ndependencies`], [`${wheel}, hash = "sha256:${H}", size = 10, upload-time = "2026-01-01T00:00:00.5Z"`, `url = "${url}", hash = "sha256:${H}"`], ['{ name = "a", extras = ["x"] }', `{ name = "a", extras = ["x"], url = "${url}" }`]).replace(/^sdist = .*\n/mu, '')
+    const lock = parseUvLock(direct)
+    assert.equal(lock.packages[`a==1.0.0 @ direct+${url}`].source.url, url)
+    assert.equal(lock.packages[PROJECT].metadata.requiresDist[0].source.url, url)
+  })
+
   it('a local registry by its path, its files by path or URL, and not both', () => {
     const local = (wheel) => edit([`name = "c"\nversion = "2.0"\nsource = { ${PYPI} }`, `name = "c"\nversion = "2.0"\nsource = { registry = "../wheels" }\nwheels = [${wheel}]`], [`version = "2.0", source = { ${PYPI} }`, 'version = "2.0", source = { registry = "../wheels" }'])
     const lock = parseUvLock(local('{ path = "c-2.0-py3-none-any.whl" }'))

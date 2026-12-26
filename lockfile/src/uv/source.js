@@ -6,7 +6,7 @@ import { checkRepo, checkWithin, isCommit } from '../names.js'
 import { checkPath, checkSubdirectory } from '../python/files.js'
 import { field, repeated } from '../shape.js'
 import { oneOf, string, table } from '../toml/shape.js'
-import { checkUrl } from './shape.js'
+import { checkBareUrl, checkUrl } from './shape.js'
 
 const KINDS = ['registry', 'git', 'url', 'path', 'directory', 'editable', 'virtual']
 const TREES = new Set(['directory', 'editable', 'virtual'])
@@ -20,7 +20,7 @@ const NO_COMMIT = 'expected "#" and the full commit it resolved to'
 // A requirement's URL may not have the `#` and commit yet. `path=` is of an
 // archive in the repository.
 export function readGit(value, where) {
-  const url = checkUrl(checkRepo(value, where), where, ['https:', 'http:', 'ssh:', 'file:'])
+  const url = checkBareUrl(checkRepo(value, where), where, ['https:', 'http:', 'ssh:', 'file:'])
   const pairs = [...url.searchParams]
   const unknown = pairs.find(([key]) => !QUERY.has(key))
   if (unknown !== undefined) throw notGit(value, `uv does not read ${quote(unknown[0])}`, where)
@@ -51,7 +51,7 @@ export function readGit(value, where) {
 // A scheme as uv's split_scheme finds one, of two characters or more, as one is a
 // drive's. A URL not in normal form, `https:/x`, is refused, not read as a path.
 function readRegistry(value, where) {
-  if (/^[A-Za-z][\dA-Za-z+.-]+:/u.test(string(value, where))) return { type: 'registry', url: checkUrl(value, where) && value, path: undefined }
+  if (/^[A-Za-z][\dA-Za-z+.-]+:/u.test(string(value, where))) return { type: 'registry', url: checkBareUrl(value, where) && value, path: undefined }
   return { type: 'registry', url: undefined, path: checkPath(value, where) }
 }
 

@@ -5,7 +5,7 @@ import { checkNormalVersion, checkSpecifiers } from '../python/pep440.js'
 import { field } from '../shape.js'
 import { arrayOf, checker, string, stringsOf, table } from '../toml/shape.js'
 import { isTable } from '../toml/value.js'
-import { byName, checkTime, checkUrl, names } from './shape.js'
+import { byName, checkBareUrl, checkTime, checkUrl, names } from './shape.js'
 import { readGit } from './source.js'
 
 // `package` alone, uv writes for workspace members that conflict.
@@ -30,7 +30,7 @@ function readRequirementSource(value, where) {
     return {
       type,
       specifier: field(value, 'specifier', where, checkSpecifiers),
-      index: field(value, 'index', where, checkUrl) && value.index,
+      index: field(value, 'index', where, checkBareUrl) && value.index,
       conflict: field(value, 'conflict', where, readConflictItem),
     }
   }

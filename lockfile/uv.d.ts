@@ -43,7 +43,7 @@ export type UvSource =
     lfs: boolean;
     id: string;
   }
-  /** An archive, an sdist or a wheel, by URL */
+  /** An archive, an sdist or a wheel, by URL, with any credentials it was given: uv leaves them out of an index's and a repository's alone */
   | { type: 'url'; url: string; subdirectory: string | undefined; id: string }
   /** An archive by path */
   | { type: 'path'; path: string; id: string }
@@ -92,8 +92,8 @@ export interface UvDependency {
 }
 
 /**
- * A registry's file by `url`, a local registry's by `path` from its directory; a URL's, a path's or a git
- * archive's by neither
+ * A registry's file by `url`, with any credentials the index has in it, a local registry's by `path` from
+ * its directory; a URL's, a path's or a git archive's by neither
  */
 export interface UvSdist {
   url: string | undefined;
