@@ -98,6 +98,11 @@ for (const name of ['esbuild', 'esbuild-0.25']) {
         throw Object.assign(new Error('Missing semicolon.'), { loc: { line: 2, column: 26 } })
       }
       for (const options of [{ babel: null }, { babel: failing }]) assert.deepEqual((await load(source, options)).result.errors.map(({ location }) => location), [located])
+      // Of a plugin's, of other text it parsed.
+      const elsewhere = () => {
+        throw Object.assign(new Error('Syntax Error.'), { loc: { line: 9, column: 3 } })
+      }
+      assert.deepEqual((await load(source, { babel: elsewhere })).result.errors, [{ text: 'Babel: Syntax Error.', location: { file: 'index.js', line: 9, column: 3 } }])
     })
 
     it('leaves executable Flow and its pragma to the Babel config', async () => {

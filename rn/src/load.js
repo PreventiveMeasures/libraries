@@ -79,9 +79,10 @@ export async function loadFile(options, path, contents) {
   return { contents: stripped, loader }
 }
 
-// esbuild's columns are in bytes.
+// esbuild's columns are in bytes. A plugin's error may be of other text it parsed, of more lines.
 const lineOf = ({ loc: { line, column } }, contents) => {
   const lineText = contents.split(/\r\n|[\n\r\u2028\u2029]/u)[line - 1]
+  if (lineText === undefined) return { line, column }
   return { line, column: Buffer.byteLength(lineText.slice(0, column)), lineText }
 }
 
@@ -221,8 +222,8 @@ const decorated = (code) => code.includes('__decoratorStart(')
 
 // Declared with a name ending in a digit.
 const NUMBERED = /\b(?:function\*?|class|const|let|var) ([^\s({[][^\s(=,;]*\d)(?=[\s(,;])/gu
-
 const WORDS = /[\p{ID_Continue}$]+/gu
+
 // esbuild numbers a name that shadows one around it (`const Row = memo(function Row() {})`: Row2), and so the
 // function's `name`: as `contents` has it again, each column kept. Only where the code then is the same to esbuild,
 // numbered anew: its own variables may be named so too.

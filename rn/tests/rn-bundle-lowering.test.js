@@ -313,6 +313,8 @@ describe('rn-bundle --esm, with a Babel config that makes modules CommonJS', () 
     // What isn't installed, as Babel leaves `await import()` in a try block, and in a promise's chain.
     'optional.js': "function* load() {\n  try {\n    yield import('nowhere')\n  } catch {}\n}\nglobalThis.settled = Promise.all([load().next().value.catch(() => 'rejected'), import('elsewhere').then(() => 'there').catch(() => 'handled')])\n",
     'gone.js': "import gone from 'nowhere'\nimport { absent } from './lib/node.mjs'\nconsole.log(gone, require('nowhere'), absent)\n",
+    // On a line of a require of the file's own, of what it imports too.
+    'beside.js': "import cond from 'cond'\nconsole.log(cond, 'é', require('cond'), require('nowhere'), require('cond'))\n",
     'unlinked.js': "import { absent } from './lib/node.mjs'\nconsole.log(absent)\n",
     'unhandled.js': "import('nowhere').then(() => {})\nfunction* load() {\n  try {\n    if (load) while (load) yield import('elsewhere')\n  } catch {}\n}\nload()\n",
     // A name two modules declare, which esbuild renames in one, joining them.
@@ -404,6 +406,9 @@ describe('rn-bundle --esm, with a Babel config that makes modules CommonJS', () 
     assert.equal(status, 1)
     assert.deepEqual(stderr.match(/(?<=\[ERROR\] ).*/gu), ['Could not resolve "nowhere"', 'Could not resolve "nowhere"'])
     assert.match(stderr, /require\("nowhere"\), .*\n *╵ *~{9}\n/u)
+    const [, line, marks] = /│ (.*)\n *╵ (.*)\n/u.exec((await built('beside.js')).stderr)
+    assert.ok(!line.includes('metro-require'), line)
+    assert.equal(line.slice(marks.indexOf('~'), marks.length), '"nowhere"')
   })
 
   it("keeps a function's name where esbuild renames it, but where it minifies", async () => {

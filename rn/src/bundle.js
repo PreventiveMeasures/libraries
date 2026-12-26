@@ -1,6 +1,7 @@
 // In the layout of Metro's serializer: the prelude, the polyfills, the modules run before the entry, then
 // the entry.
 
+import { Buffer } from 'node:buffer'
 import { dirname, relative, resolve } from 'node:path'
 
 import { ASSET, EMPTY, TOP_LEVEL_THIS, newState, posixRelative, realOf } from './build-host.js'
@@ -155,11 +156,16 @@ export async function settled(run, graph, build) {
 // module.exports, not Babel's exports.default), so they're renamed for it and mapped back in messages and maps.
 export const esbuildPath = (path) => path.replace(/\.m([jt])s$/u, '.m$1s.rn.$1s')
 export const realPath = (path) => path.replace(/(\.m[jt]s)\.rn\.[jt]s$/u, '$1')
-const realText = (text) => text.replaceAll(/(\.m[jt]s)\.rn\.[jt]s\b/gu, '$1').replaceAll(REQUIRED, '')
-const realNote = ({ location, ...note }) => {
-  const own = location?.lineText?.includes(REQUIRED) ? { lineText: location.lineText.replaceAll(REQUIRED, ''), length: location.length - REQUIRED.length } : {}
-  return { ...note, text: realText(note.text), location: location?.file === undefined ? location : { ...location, file: realPath(location.file), ...own } }
+const unmarked = (text) => text.replaceAll(REQUIRED, '')
+const realText = (text) => unmarked(text.replaceAll(/(\.m[jt]s)\.rn\.[jt]s\b/gu, '$1'))
+// Its column and length, in bytes, are those of the line without the suffixes: another require's may come before it.
+const realLocation = (location) => {
+  if (!location.lineText?.includes(REQUIRED)) return location
+  const line = Buffer.from(location.lineText)
+  const lengthOf = (start, end) => Buffer.byteLength(unmarked(line.toString('utf8', start, end)))
+  return { ...location, column: lengthOf(0, location.column), length: lengthOf(location.column, location.column + location.length), lineText: unmarked(location.lineText) }
 }
+const realNote = ({ location, ...note }) => ({ ...note, text: realText(note.text), location: location?.file === undefined ? location : { ...realLocation(location), file: realPath(location.file) } })
 export const realMessage = (message) => ({ ...realNote(message), ...(message.notes && { notes: message.notes.map(realNote) }) })
 const encoder = new TextEncoder()
 const realSources = (file) => {
