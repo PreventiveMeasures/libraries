@@ -216,6 +216,23 @@ describe('packages', () => {
     refuses(edit(['socks = ["PySocks (>=1.5.6,!=1.5.7)"]', 'socks = ["PySocks (>=1.5.6"]']), '"PySocks (>=1.5.6" is not a requirement', 'package[0].extras.socks[0]')
   })
 
+  it('an extra\'s requirement with a union of versions, as Poetry writes `!=6.0.*` beside others, in brackets alone', () => {
+    const extra = (requirement) => edit(['"PySocks (>=1.5.6,!=1.5.7)"', JSON.stringify(requirement)])
+    for (const requirement of ['coverage[toml] (>=5.0,<6.0.dev0 || >=6.2.dev0)', 'attrs (<20.dev0 || ==21.* || >=23.dev0) ; sys_platform == "win32"', 'a (>=1.0,<2.0 || >=3.0,<4.0,<3.5)']) {
+      assert.deepEqual(parsePoetryLock(extra(requirement)).packages[0].extras.socks, [requirement])
+    }
+    for (const requirement of ['a (>=1 || )', 'a (>=1 | >=2)', 'a (^1.0 || ^3.0)', 'a >=1 || >=3']) refuses(extra(requirement), `"${requirement}" is not a requirement`, 'package[0].extras.socks[0]')
+  })
+
+  it('the marker `<empty>`, as Poetry writes one no environment meets', () => {
+    const own = 'markers = {dev = "sys_platform == \\"win32\\""}'
+    assert.deepEqual({ ...parsePoetryLock(edit([own, 'markers = "<empty>"'])).packages[1].markers }, { main: '<empty>', dev: '<empty>' })
+    assert.deepEqual({ ...parsePoetryLock(edit([own, 'markers = {dev = "<empty>"}'])).packages[1].markers }, { main: undefined, dev: '<empty>' })
+    const { PySocks } = parsePoetryLock(edit(['markers = "extra == \\"socks\\""', 'markers = "<empty>"'])).packages[0].dependencies
+    assert.equal(PySocks[0].markers, '<empty>')
+    refuses(edit([own, 'markers = "<empty> or os_name == \\"nt\\""']), '"<empty> or os_name == \\"nt\\"" is not an environment marker', 'package[1].markers')
+  })
+
   it('a root extra of a package Poetry left unlocked, as no Python the project takes meets its markers', () => {
     assert.deepEqual(plain(parsePoetryLock(edit(['git = ["b"]', 'git = ["b", "futures"]'])).extras), { git: ['b', 'futures'] })
     refuses(edit(['git = ["b"]', 'git = ["e e"]']), '"e e" is not a package name', 'extras.git[0]')

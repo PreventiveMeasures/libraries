@@ -18,6 +18,7 @@ export type PoetryDependency = {
   extras: string[];
   /** Asked for only for an extra of the package */
   optional: boolean;
+  /** `<empty>`, which is not PEP 508's, for one no environment meets */
   markers: string | undefined;
 } & (
   /** A Poetry constraint, `^1.2`, as written */
@@ -62,13 +63,19 @@ export interface PoetryPackage {
   pythonVersions: string;
   /** Of lock-version 2.1, the groups that need it, in normal form as Poetry 2.2 and later write them; undefined of 2.0 */
   groups: string[] | undefined;
-  /** Of lock-version 2.1, by group in normal form, the marker it is needed under, undefined for always; undefined of 2.0 */
+  /**
+   * Of lock-version 2.1, by group in normal form, the marker it is needed under, undefined for always; undefined of 2.0.
+   * `<empty>`, which is not PEP 508's, is one no environment meets: the package is locked, but not installed for the group.
+   */
   markers: Record<string, string | undefined> | undefined;
   /** The files Poetry may install it from, hashes as `algorithm:hex`; none for a directory or a repository */
   files: { file: string; hash: string }[];
   /** By name as written, so one the metadata spells two ways is two keys: one entry for each marker it is asked for under */
   dependencies: Record<string, PoetryDependency[]>;
-  /** By extra: what it adds, in PEP 508's text, as the package has it */
+  /**
+   * By extra: what it adds, in PEP 508's text, but for versions Poetry writes as a union, with a `||` PEP 508 has
+   * none of: `coverage[toml] (>=5.0,<6.0.dev0 || >=6.2.dev0)` for `>=5.0,!=6.0.*,!=6.1.*`
+   */
   extras: Record<string, string[]>;
   /** Undefined for PyPI */
   source: PoetrySource | undefined;

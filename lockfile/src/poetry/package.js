@@ -4,7 +4,7 @@
 import { LockfileError, at, quote } from '../error.js'
 import { checkRepo, isCommit, isWithin } from '../names.js'
 import { DIGESTS, checkHash, checkHttpUrl, checkPath, checkSubdirectory } from '../python/files.js'
-import { checkMarker, checkName, checkNormalName, checkRequirementText } from '../python/pep508.js'
+import { checkName, checkNormalName, checkPoetryMarker, checkPoetryRequirement } from '../python/pep508.js'
 import { field } from '../shape.js'
 import { arrayOf, boolean, checker, entries, oneOf, string, stringsOf, table, tableOf, text } from '../toml/shape.js'
 
@@ -47,7 +47,7 @@ function readConstraint(value, where) {
     ...readKind(type, value, where),
     extras: field(value, 'extras', where, stringsOf(checkNormalName)) ?? [],
     optional: field(value, 'optional', where, boolean) ?? false,
-    markers: field(value, 'markers', where, checkMarker),
+    markers: field(value, 'markers', where, checkPoetryMarker),
   }
 }
 
@@ -75,9 +75,9 @@ export function readFiles(value, where) {
   })(value, where)
 }
 
-// PEP 508, not the nearly anything Poetry's fallback reads. A name in normal
+// PEP 508 but for a union of versions, not the nearly anything Poetry's fallback reads. A name in normal
 // form, as Poetry writes it; of two it reads as one, it keeps the last.
-export const readExtras = (value, where) => tableOf(value, where, checkNormalName, stringsOf(checkRequirementText))
+export const readExtras = (value, where) => tableOf(value, where, checkNormalName, stringsOf(checkPoetryRequirement))
 
 const SOURCES = {
   legacy: ['url', 'reference'],

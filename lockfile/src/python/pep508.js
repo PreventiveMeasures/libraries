@@ -74,10 +74,14 @@ function isMarker(text) {
 
 export const checkMarker = checker(isMarker, 'an environment marker')
 
+// Poetry writes the marker no environment meets as `<empty>`, and reads it back as that.
+export const checkPoetryMarker = (value, where) => (value === '<empty>' ? value : checkMarker(value, where))
+
 // After a URL, PEP 508 wants a space before the `;`.
 const REQUIREMENT = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?[ \t]*(?:\[([^\]]*)\])?[ \t]*(.*)$/su
 
-function isRequirement(text) {
+// `isBracketed` is for the versions of a requirement that has them in brackets.
+function isRequirement(text, isBracketed = isSpecifiers) {
   const [, extras, tail] = REQUIREMENT.exec(text) ?? []
   if (tail === undefined) return false
   if (extras !== undefined && trimBlanks(extras) !== '' && !extras.split(',').every((extra) => isName(trimBlanks(extra)))) return false
@@ -88,11 +92,15 @@ function isRequirement(text) {
   }
   const sep = tail.indexOf(';')
   let specifiers = trimBlanks(sep === -1 ? tail : tail.slice(0, sep))
-  if (specifiers.startsWith('(')) {
+  const bracketed = specifiers.startsWith('(')
+  if (bracketed) {
     if (!specifiers.endsWith(')')) return false
     specifiers = specifiers.slice(1, -1)
   }
-  return (specifiers === '' || isSpecifiers(specifiers)) && (sep === -1 || isMarker(trimBlanks(tail.slice(sep + 1))))
+  return (specifiers === '' || (bracketed ? isBracketed : isSpecifiers)(specifiers)) && (sep === -1 || isMarker(trimBlanks(tail.slice(sep + 1))))
 }
 
-export const checkRequirementText = checker(isRequirement, 'a requirement')
+export const checkRequirementText = checker((text) => isRequirement(text), 'a requirement')
+
+// As Poetry writes one: `>=5.0,!=6.0.*,!=6.1.*` may be the ranges it comes to, `>=5.0,<6.0.dev0 || >=6.2.dev0`.
+export const checkPoetryRequirement = checker((text) => isRequirement(text, (versions) => versions.split('||').every(isSpecifiers)), 'a requirement')

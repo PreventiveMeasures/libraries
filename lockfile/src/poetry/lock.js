@@ -4,7 +4,7 @@
 import { LockfileError, at, quote } from '../error.js'
 import { isHexSha256 } from '../names.js'
 import { checkVersion, versionKeyOf } from '../python/pep440.js'
-import { checkMarker, checkName, checkNormalName, normalName } from '../python/pep508.js'
+import { checkName, checkNormalName, checkPoetryMarker, normalName } from '../python/pep508.js'
 import { field, repeated } from '../shape.js'
 import { array, boolean, checkListedOnce, checker, entries, kind, string, strings, stringsOf, table, tableOf, text } from '../toml/shape.js'
 import { parseToml } from '../toml/parse.js'
@@ -34,7 +34,7 @@ function readMetadata(value) {
 
 // By group in normal form, as readGroups hands them back.
 function readMarkers(value, groups, where) {
-  const every = typeof value === 'string' ? checkMarker(value, where) : undefined
+  const every = typeof value === 'string' ? checkPoetryMarker(value, where) : undefined
   const markers = Object.create(null)
   for (const group of groups) markers[group] = every
   if (value === undefined || every !== undefined) return markers
@@ -44,7 +44,7 @@ function readMarkers(value, groups, where) {
     if (!Object.hasOwn(markers, normal)) throw new LockfileError(`${quote(group)} is not one of the package's groups`, here)
     if (seen.has(normal)) throw new LockfileError(`${quote(group)} is a group given a marker already`, here)
     seen.add(normal)
-    markers[normal] = checkMarker(marker, here)
+    markers[normal] = checkPoetryMarker(marker, here)
   }
   return markers
 }
