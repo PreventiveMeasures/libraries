@@ -97,6 +97,14 @@ describe('isResumableHistory', () => {
     assert.equal(isResumableHistory(ok, { provider: 'openrouter' }), false)
   })
 
+  it('rejects a history that used every turn on tool calls, unless there are turns left now', () => {
+    const turn = { request: {}, response: {}, messages: [{ role: 'user' }], toolCalls: [{ id: 't1', name: 'probe', args: {} }], results: ['ok'] }
+    assert.equal(isResumableHistory([turn, turn], { maxToolTurns: 2 }), false)
+    assert.equal(isResumableHistory([turn, turn], { maxToolTurns: 3 }), true)
+    // The answer, in the last turn there was.
+    assert.equal(isResumableHistory([turn, { ...turn, toolCalls: [], results: [] }], { maxToolTurns: 2 }), true)
+  })
+
   it('rejects legacy partials with no provider stamp when provider is required', () => {
     // Pre-PR partials predate the stamp; safer to clear and re-run
     // than to risk shape mismatch.

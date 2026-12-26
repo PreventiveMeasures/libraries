@@ -65,7 +65,7 @@ export async function ask({ model, maxTokens, systemPrompt, userContent, think =
     }
   }
 
-  const previous = await resumeFrom(keyContent, partial, stamp, { debug, label })
+  const previous = await resumeFrom(keyContent, partial, stamp, { maxToolTurns, debug, label })
   await onStart?.(previous ?? [])
 
   let messages
@@ -150,12 +150,12 @@ export async function ask({ model, maxTokens, systemPrompt, userContent, think =
 
 // Read here rather than taken from the caller, so the shape check, the provider check and the
 // disposal of a bad partial are in one place, where no caller can skip them.
-async function resumeFrom(keyContent, partial, stamp, { debug, label }) {
+async function resumeFrom(keyContent, partial, stamp, { maxToolTurns, debug, label }) {
   if (!partial) return null
   const history = await takePartial(keyContent, partial)
   if (!history) return null
-  if (!isResumableHistory(history, { provider: stamp })) {
-    if (debug) console.warn(`[chat] partial for ${label} is malformed or cross-provider; starting fresh`)
+  if (!isResumableHistory(history, { provider: stamp, maxToolTurns })) {
+    if (debug) console.warn(`[chat] partial for ${label} is malformed, cross-provider or out of turns; starting fresh`)
     // Out of service, so the next process doesn't load it under a wrong shape too.
     await invalidateCacheEntry(keyContent, partial)
     return null
@@ -165,8 +165,10 @@ async function resumeFrom(keyContent, partial, stamp, { debug, label }) {
 }
 
 // Blocks are adapter-shaped, hence `provider`. The last entry needs no `error` and a result per
-// tool call, or a resume re-surfaces, or masks, the failure.
-export function isResumableHistory(history, { provider } = {}) {
+// tool call, or a resume re-surfaces, or masks, the failure. A run that stopped at the cap left no
+// `error`, but is not resumed under the same cap either: with no turn left to send its results in, it
+// could only stop there again.
+export function isResumableHistory(history, { provider, maxToolTurns = Infinity } = {}) {
   if (!Array.isArray(history) || history.length === 0) return false
   if (!history.every((e) => e && typeof e === 'object' && e.response && typeof e.response === 'object' && Array.isArray(e.messages))) return false
   if (provider !== undefined && !history.every((e) => e.provider === provider)) return false
@@ -174,7 +176,7 @@ export function isResumableHistory(history, { provider } = {}) {
   if (last.error) return false
   const tc = Array.isArray(last.toolCalls) ? last.toolCalls : []
   const rs = Array.isArray(last.results) ? last.results : []
-  return tc.length === 0 || tc.length === rs.length
+  return tc.length === 0 || (tc.length === rs.length && history.length < maxToolTurns)
 }
 
 // `usage.cost` is set by OpenRouter or by ask()'s pricing. `pass` tells several passes over one

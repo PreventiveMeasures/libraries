@@ -378,6 +378,31 @@ suite('chat: resuming a partial', () => {
     assert.equal(retry.history.length, 2)
   })
 
+  it('starts over after a run that stopped at the cap, rather than stop there again', async () => {
+    const cacheOpts = opts('_test-chat-resume-capped')
+    const capped = await run('resume-G', { partial: cacheOpts, maxToolTurns: 2 }, [TOOL_CALL, TOOL_CALL])
+    assert.equal(capped.error, 'Max tool call turns reached')
+    // The next process, as one resumes a partial once: the same turns, under a key it has not taken.
+    const saved = await getPartial('resume-G', cacheOpts)
+    assert.equal(saved.length, 2)
+    await setPartial('resume-H', saved, cacheOpts)
+    const sentBefore = requests.length
+    const result = await run('resume-H', { partial: cacheOpts, maxToolTurns: 2 })
+    assert.equal(requests.length - sentBefore, 2)
+    assert.equal(result.text, 'done')
+    assert.equal(result.history.length, 2)
+  })
+
+  it('goes on from a run that stopped at the cap where the cap is higher now', async () => {
+    const cacheOpts = opts('_test-chat-resume-cap-raised')
+    await setPartial('resume-I', [toolTurn('resume-I'), toolTurn('resume-I')], cacheOpts)
+    const sentBefore = requests.length
+    const result = await run('resume-I', { partial: cacheOpts, maxToolTurns: 3 }, [])
+    assert.equal(requests.length - sentBefore, 1)
+    assert.equal(result.text, 'done')
+    assert.equal(result.history.length, 3)
+  })
+
   it('drops a partial another provider wrote instead of replaying its shapes', async () => {
     const cacheOpts = opts('_test-chat-resume-alien')
     await setPartial('resume-D', [{ ...toolTurn('resume-D'), provider: 'anthropic' }], cacheOpts)
