@@ -148,8 +148,8 @@ export function createPack(dir) {
       asked.add(key)
       fresh.push(Buffer.concat([head, json]))
     },
-    // `full`: a bundle's first build, or one of all its files anew, which may have none in memory: load() reads again
-    // what a build of another bundle let go of.
+    // `full`: a bundle's build with none good before it, or one of all its files anew, which may have none in memory:
+    // load() reads again what a build of another bundle let go of.
     start: (full = false) => {
       building++
       if (full && done) [loading, done] = [null, false]

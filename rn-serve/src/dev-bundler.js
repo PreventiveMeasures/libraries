@@ -217,7 +217,7 @@ function open({ projectRoot, esbuild, targetOptions, host, metro, runtime, injec
 async function run({ projectRoot, onBuild }, build, at) {
   const bundler = await build.bundler
   const start = performance.now()
-  build.store?.start(build.changes === null)
+  build.store?.start(build.changes === null || build.good === null)
   // Those seen since: a change seen as it builds is the next build's.
   const { changes } = build
   build.changes = []

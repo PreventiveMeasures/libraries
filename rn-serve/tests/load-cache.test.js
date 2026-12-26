@@ -217,12 +217,13 @@ describe('a dev bundler, with a store', () => {
     const counts = []
     const bundler = createDevBundler({ projectRoot: root, esbuild, targetOptions: () => ({ define: {}, store: loadCache(null) }), onBuild: ({ cached: { hits, misses } }) => counts.push([hits, misses]) })
     try {
-      for (const { entryFile = './index', edited = null } of steps) {
+      for (const { entryFile = './index', platform = 'ios', edited = null } of steps) {
         if (edited !== null) {
           writeFileSync(join(root, 'app.js'), edited)
           bundler.changed(join(root, 'app.js'), 'change')
         }
-        await bundler.get({ entryFile, platform: 'ios', dev: true, minify: false })
+        // An edit is built of each bundle asked for so far, one after the other.
+        await (edited === null ? bundler.get({ entryFile, platform, dev: true, minify: false }) : bundler.refresh())
         await loadCache.settled()
       }
     } finally {
@@ -235,7 +236,8 @@ describe('a dev bundler, with a store', () => {
     const both = [{ entryFile: './index' }, { entryFile: './other' }]
     assert.deepEqual(await run(both), [[0, 4], [0, 2]])
     assert.deepEqual(await run(both), [[4, 0], [2, 0]])
-    assert.deepEqual(await run([{ edited: 'const = 1\n' }, { edited: app }]), [[1, 1], [3, 0]])
+    writeFileSync(join(root, 'app.js'), 'const = 1\n')
+    assert.deepEqual(await run([{}, { platform: 'android' }, { edited: app }]), [[1, 1], [1, 1], [3, 0], [3, 0]])
   })
 })
 
