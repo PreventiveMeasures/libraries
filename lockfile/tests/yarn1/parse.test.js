@@ -779,6 +779,46 @@ describe('a resolution to a source, where it applies to every request', () => {
     refuses(text, '0.0.0 does not satisfy "1.0.0", which the root asks for before the resolution "b" applies, so yarn takes it as outdated', '["b@1.0.0"]', resolving({ b: 'link:./stub' }, { dependencies: { ...MANIFESTS['.'].dependencies, b: '1.0.0' } }))
   })
 
+  // As yarn 1.22.22 writes `"b": "1.0.0"` where d asks for b by git, by URL or
+  // by an alias, which it asks no host for.
+  it('a version of the registry, given to what asks for a source or an alias', () => {
+    const asked = (range) => edit(['b@1.0.0:', ['b@1.0.0', `b@${range}`].map(keyed).join(', ').concat(':')], ['  version "0.1.0"\n  dependencies:\n    b "1.0.0"', `  version "0.1.0"\n  dependencies:\n    b ${/^[a-z][^:]*$/u.test(range) ? range : `"${range}"`}`])
+    const ranges = {
+      'git+https://example.com/b.git': '["b@1.0.0"].resolved: "b@git+https://example.com/b.git" resolves to another source than it names',
+      [URL]: `["b@1.0.0"].resolved: "b@${URL}" resolves to another source than it names`,
+      'u/b#v2': '["b@1.0.0"].resolved: "b@u/b#v2" resolves to another source than it names',
+      'file:./b': '["b@1.0.0"].resolved: "b@file:./b" resolves to another source than it names',
+      'npm:c@^2.0.0': '["b@1.0.0"].resolved: "https://registry.yarnpkg.com/b/-/b-1.0.0.tgz" is not the registry\'s tarball of c@1.0.0',
+    }
+    for (const [range, refusal] of Object.entries(ranges)) {
+      const text = asked(range)
+      for (const path of ['b', '**/d/b']) {
+        const packages = resolved({ [path]: '1.0.0' }, text)
+        assert.equal(packages['d@file:./d'].dependencies.b, `b@${range}`)
+        assert.equal(packages[`b@${range}`], packages['b@1.0.0'])
+      }
+      for (const manifests of [undefined, resolving(undefined), resolving({ a: '^1.0.0' })]) assert.throws(() => parse(text, manifests), { name: 'LockfileError', message: refusal })
+      refuses(text, `"b@${range}" is given what the resolution "a/b" resolves to, ${applies}`, '["d@file:./d"].dependencies.b', resolving({ 'a/b': '1.0.0' }))
+    }
+    refuses(asked('npm:B!@1.0.0'), '"B!" is not a package name', '["b@1.0.0"]', resolving({ b: '1.0.0' }))
+    const root = { dependencies: { ...MANIFESTS['.'].dependencies, b: URL }, workspaces: undefined }
+    delete root.dependencies.w
+    refuses(asked(URL).replace(', a@^1.1.0', ''), `"b@${URL}" is given what the resolution "b" resolves to, which yarn applies to no dependency of the root's own`, 'manifests["."].dependencies.b', { '.': resolving({ b: '1.0.0' }, root)['.'] })
+  })
+
+  it('another source, or a link:, given to what asks for a source', () => {
+    const git = 'git+https://example.com/b.git'
+    const asked = (entry) => edit([`b@1.0.0:\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/b/-/b-1.0.0.tgz#${H}"\n  integrity ${H1}`, entry], ['  version "0.1.0"\n  dependencies:\n    b "1.0.0"', `  version "0.1.0"\n  dependencies:\n    b "${git}"`])
+    const both = asked(`b@1.0.0, "b@${git}", "b@${URL}":\n  version "1.0.0"\n  resolved "${URL}#${H}"`)
+    assert.equal(resolved({ b: URL }, both)[`b@${git}`].resolution.tarball, URL)
+    refuses(both, `"b@${git}" is given what the resolution "**/a/b" resolves to, ${applies}`, '["d@file:./d"].dependencies.b', resolving({ '**/a/b': URL }))
+    const none = 'version "0.0.0"\n  uid ""'
+    const link = asked(`b@1.0.0:\n  ${none}\n\n"b@${git}":\n  ${none}\n\n"b@link:./stub":\n  ${none}`)
+    const packages = resolved({ b: 'link:./stub' }, link)
+    assert.equal(packages['d@file:./d'].dependencies.b, 'b@link:./stub')
+    assert.equal(`b@${git}` in packages, false)
+  })
+
   it('refuses a source no resolution names, and a glob not read here', () => {
     const text = RESOLVED
     refuses(text, `"b@1.0.0" asks for the registry, and is given what "b@${URL}" names, which no resolution does`, '["b@1.0.0"]', resolving(undefined, { dependencies: { ...MANIFESTS['.'].dependencies, b: URL } }))

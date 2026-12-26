@@ -161,17 +161,17 @@ function standsIn(pkg, packages, project, where) {
 
 export function checkResolutions({ packages, patterns, mixed }, project, semver) {
   const explained = new Map()
-  for (const { pkg, registry, sources } of mixed) {
+  for (const { pkg, registry, sources, refusal } of mixed) {
     const where = at('', pkg.patterns[0])
     if (sources.length === 0) {
       const rule = standsIn(pkg, packages, project, where)
-      if (rule === undefined) throw new LockfileError(`${quote(registry)} asks for the registry, and resolves to nothing, ${project === undefined ? 'which only a resolution to a workspace or a link: may, as the manifests would say' : 'as for a directory'}`, where)
+      if (rule === undefined) throw refusal ?? new LockfileError(`${quote(registry)} asks for the registry, and resolves to nothing, ${project === undefined ? 'which only a resolution to a workspace or a link: may, as the manifests would say' : 'as for a directory'}`, where)
       explained.set(pkg, { sources: [rule.target], rule, apart: true })
       continue
     }
-    if (project === undefined) throw new LockfileError(`${quote(registry)} asks for the registry, and is given what ${quote(sources[0])} names, which only a resolution may, as the manifests would say`, where)
+    if (project === undefined) throw refusal ?? new LockfileError(`${quote(registry)} asks for the registry, and is given what ${quote(sources[0])} names, which only a resolution may, as the manifests would say`, where)
     const rule = project.rules.find((item) => sources.includes(item.pattern))
-    if (rule === undefined) throw new LockfileError(`${quote(registry)} asks for the registry, and is given what ${quote(sources[0])} names, which no resolution does`, where)
+    if (rule === undefined) throw refusal ?? new LockfileError(`${quote(registry)} asks for the registry, and is given what ${quote(sources[0])} names, which no resolution does`, where)
     explained.set(pkg, { sources, rule })
   }
   const applied = project !== undefined && project.rules.length > 0 ? checkApplied(packages, patterns, project, explained, semver) : undefined
