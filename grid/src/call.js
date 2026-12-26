@@ -10,12 +10,33 @@ export function newTally() {
 
 const NUDGE = '\n\nReturn only the JSON asked for, with no other text before or after it.'
 
+// The calls being answered. The same call made meanwhile waits, then reads the answer from the cache: asked at
+// once, both would miss and be paid for, and only one of the two answers be kept.
+const underway = new Map()
+
 // The cache directory is the caller's to set, through ai's setCacheDir. `parse` throws on text it cannot
 // use, and judges a cached entry the same way, so one written under a laxer reader reads as a miss.
-export async function call({ type, model, systemPrompt, userContent, parse = extractJSON, think = false, effort, label = type, retries, tally, ask = askModel }) {
+export async function call({ think = false, effort, ...rest }) {
+  const { type, model, systemPrompt, userContent } = rest
   const { useThink, useEffort } = normalizeThinkEffort(model, think, effort)
   const opts = buildCacheOpts(type, { model, systemPrompt, useThink, useEffort })
   const key = Array.isArray(userContent) ? userContent.join('') : userContent
+  const id = JSON.stringify([opts, key])
+  const same = underway.get(id)
+  if (same) {
+    await same
+    return await answer({ ...rest, opts, key })
+  }
+  const first = answer({ ...rest, opts, key })
+  underway.set(id, first)
+  try {
+    return await first
+  } finally {
+    underway.delete(id)
+  }
+}
+
+async function answer({ type, model, systemPrompt, userContent, opts, key, parse = extractJSON, label = type, retries, tally, ask = askModel }) {
   const read = (text) => {
     try {
       return { value: parse(text) }
@@ -31,7 +52,7 @@ export async function call({ type, model, systemPrompt, userContent, parse = ext
   }
   tally.misses += 1
 
-  const request = { model, maxTokens: getMaxTokens(model), systemPrompt, think: useThink, effort: useEffort, label, retries }
+  const request = { model, maxTokens: getMaxTokens(model), systemPrompt, think: opts.think, effort: opts.effort, label, retries }
   const first = await issue(ask, { ...request, userContent }, tally)
   const parsed = read(first.text)
   if (!parsed.error) {

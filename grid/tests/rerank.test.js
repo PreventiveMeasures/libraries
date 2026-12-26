@@ -50,6 +50,21 @@ describe('rerank', () => {
     assert.deepEqual(second.results, first.results)
   })
 
+  it('gives a re-run the same ranking where rounds draw the same order and the model answers each its own way', async () => {
+    // Two finalists have two orders, so three rounds ask one of them again
+    const texts = ['{"order":[1,2]}', '{"order":[2,1]}', '{"order":[1,2]}']
+    const asked = []
+    const ask = (request) => {
+      asked.push(request.userContent[1])
+      return Promise.resolve({ text: texts.shift(), usage: USAGE, history: [] })
+    }
+    const options = { request: { id: 'rr4', text: 'two finalists' }, window: 2, rounds: 3 }
+    const first = await rerank({ ...common(), ...options, ask })
+    assert.equal(new Set(asked).size, asked.length, 'no list is asked twice')
+    const second = await rerank({ ...common(), ...options, ask: () => Promise.reject(new Error('not cached')) })
+    assert.deepEqual(second.results, first.results)
+  })
+
   it('places the rows an order left out after the ones it named, in their pointwise order', async () => {
     // The model names one row only, the one carrying the word once, with noise around it that is
     // dropped: a repeat, an ordinal off the list, and one that is not a number.

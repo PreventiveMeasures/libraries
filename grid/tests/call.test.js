@@ -77,6 +77,22 @@ describe('call', () => {
     assert.equal((await invalidEntries()).length, 1)
   })
 
+  it('asks once for the same call made twice at once, and gives both the answer the cache keeps', async () => {
+    const tally = newTally()
+    const ask = scripted('{"n":1}', '{"n":2}')
+    assert.deepEqual(await Promise.all([call({ ...base('at once'), ask, tally }), call({ ...base('at once'), ask, tally })]), [{ n: 1 }, { n: 1 }])
+    assert.deepEqual({ ...tally, usage: undefined }, { calls: 1, hits: 1, misses: 1, usage: undefined })
+    assert.deepEqual(await call({ ...base('at once'), ask: never, tally }), { n: 1 })
+  })
+
+  it('fails the same call made twice at once together, and asks anew the next time', async () => {
+    const tally = newTally()
+    const failing = () => call({ ...base('fail at once'), ask: () => Promise.resolve({ text: null, error: 'API error: 500', usage, history: [] }), tally })
+    assert.deepEqual((await Promise.allSettled([failing(), failing()])).map((r) => r.reason?.message), ['grid.test: API error: 500', 'grid.test: API error: 500'])
+    assert.equal(tally.calls, 1)
+    assert.deepEqual(await call({ ...base('fail at once'), ask: scripted('{"n":3}'), tally }), { n: 3 })
+  })
+
   it('judges a cached entry with the parse it was given, so a stricter reader misses', async () => {
     const tally = newTally()
     await call({ ...base('strict'), ask: scripted('{"n":"x"}'), tally })
