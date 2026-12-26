@@ -5,7 +5,7 @@ import { assertCrateName, assertNames, show } from '../args.js'
 import { addRepos, readRepos } from '../cache.js'
 import { CRATES_API, buildUrl, recover, request } from '../http.js'
 import { chunks } from '../pool.js'
-import { githubRepoOfUrl } from '../remote.js'
+import { githubRepoOfLink } from '../remote.js'
 
 const DIR = 'cargo/repos'
 const PER_REQUEST = 100
@@ -20,7 +20,7 @@ async function askCrates(method, names) {
   const found = new Map(names.map((name) => [name, null]))
   for (const crate of answer.crates) {
     assert.ok(names.includes(crate?.id), `${method}: crates.io answered for ${show(crate?.id)}, which was not asked`)
-    found.set(crate.id, githubRepoOfUrl(crate.repository) ?? null)
+    found.set(crate.id, githubRepoOfLink(crate.repository) ?? null)
   }
   return found
 }

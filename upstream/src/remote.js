@@ -18,3 +18,8 @@ export function githubRepoOfUrl(url) {
   const repo = withoutDotGit(scpRegex.exec(url)?.groups.repo ?? (onGitHub ? gitUrlRegex.exec(url)?.groups.repo : undefined))
   return isRepo(repo) ? repo : undefined
 }
+
+// Rails' gems and many crates link a page in the repo's tree, and a pod's
+// :http source a tag's archive or a release's asset.
+const REPO_PAGE = /^(?<repo>(?i:https?:\/\/github\.com)\/[\w-]+\/[\w.-]+)\/(?:tree|blob|archive|releases\/download)\//u
+export const githubRepoOfLink = (url) => githubRepoOfUrl(url) ?? githubRepoOfUrl(REPO_PAGE.exec(typeof url === 'string' ? url : '')?.groups.repo)

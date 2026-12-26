@@ -193,6 +193,17 @@ describe('resolveCrateRepos', () => {
     assert.deepEqual(calls, [['serde', 'local', 'gitlab', 'missing']])
   })
 
+  it("reads the repo off a page in its tree, as a workspace's crates give it", async () => {
+    stubCratesApi({
+      'curve25519-dalek': 'https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek',
+      'google-cloud-gax': 'https://github.com/googleapis/google-cloud-rust/tree/main',
+      issues: 'https://github.com/a/b/issues', elsewhere: 'https://evil.example/https://github.com/a/b/tree/main/c',
+    })
+    assert.deepEqual([...await resolveCrateRepos(['curve25519-dalek', 'google-cloud-gax', 'issues', 'elsewhere'])], [
+      ['curve25519-dalek', { github: 'dalek-cryptography/curve25519-dalek' }], ['google-cloud-gax', { github: 'googleapis/google-cloud-rust' }],
+    ])
+  })
+
   it('caches a repo found, and with cachedOnly answers from the cache alone', async () => {
     stubCratesApi({ serde: 'https://github.com/serde-rs/serde', local: null })
     await resolveCrateRepos(['serde', 'local'])

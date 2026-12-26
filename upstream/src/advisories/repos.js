@@ -10,7 +10,7 @@ import { getVersionDocument } from '../npm/versions.js'
 import { getRepo } from '../package.js'
 import { pool } from '../pool.js'
 import { normalName } from '../pypi/version.js'
-import { githubRepoOfUrl } from '../remote.js'
+import { githubRepoOfLink, githubRepoOfUrl } from '../remote.js'
 
 const PACKAGES_AT_ONCE = 8
 
@@ -63,11 +63,7 @@ async function pacedForGems() {
   if (at > now) await sleep(at - now)
 }
 
-// Rails' gems link a page in the repo's tree, and a pod's :http source a
-// tag's archive or a release's asset.
-const TREE_PAGE = /^(?<repo>(?i:https?:\/\/github\.com)\/[\w-]+\/[\w.-]+)\/(?:tree|blob|archive|releases\/download)\//u
-const repoOfLink = (url) => githubRepoOfUrl(url) ?? githubRepoOfUrl(TREE_PAGE.exec(typeof url === 'string' ? url : '')?.groups.repo)
-const firstRepo = (links) => links.map(repoOfLink).find((repo) => repo !== undefined) ?? null
+const firstRepo = (links) => links.map(githubRepoOfLink).find((repo) => repo !== undefined) ?? null
 
 async function fetchGemRepo(name) {
   await pacedForGems()
