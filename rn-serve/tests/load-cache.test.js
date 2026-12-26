@@ -558,6 +558,54 @@ describe('configKeyOf', () => {
     }
   })
 
+  it('is of all that a plugin or preset of a package comes to, and of its version, and the same for a target asked after another', () => {
+    const { root, cleanup } = writeTree({
+      'package.json': { name: 'app' },
+      'node_modules/@babel/core': linked('@babel/core'),
+      'babel.config.js': "module.exports = { overrides: [{ test: './a', plugins: ['a'] }, { test: './b', presets: ['b'] }] }\n",
+      'node_modules/babel-plugin-a/package.json': { name: 'babel-plugin-a', version: '1.0.0', type: 'module', main: 'index.js' },
+      'node_modules/babel-plugin-a/index.js': "import { name } from './name.js'\nexport default () => ({ name, visitor: {} })\n",
+      'node_modules/babel-plugin-a/name.js': "export const name = 'a'\n",
+      'node_modules/babel-preset-b/package.json': { name: 'babel-preset-b', version: '1.0.0', dependencies: { dep: '1' } },
+      // `dep` is loaded once: the second time, it requires nothing.
+      'node_modules/babel-preset-b/index.js': "module.exports = () => ({ plugins: [require('dep')] })\n",
+      'node_modules/dep/package.json': { name: 'dep', version: '1.0.0' },
+      'node_modules/dep/index.js': "const name = require('./name')\nmodule.exports = () => ({ name, visitor: {} })\n",
+      'node_modules/dep/name.js': "module.exports = 'b'\n",
+    })
+    try {
+      const keysOf = () => ['a/1.js', 'b/1.js', 'c/1.js'].map(keyer(root))
+      let before = keysOf()
+      const changed = () => {
+        const [was, now] = [before, (before = keysOf())]
+        return now.map((key, i) => key !== was[i])
+      }
+      assert.deepEqual(changed(), [false, false, false])
+      writeFileSync(join(root, 'node_modules/babel-plugin-a/name.js'), "export const name = 'edited'\n")
+      assert.deepEqual(changed(), [true, false, false])
+      writeFileSync(join(root, 'node_modules/dep/name.js'), "module.exports = 'edited'\n")
+      assert.deepEqual(changed(), [false, true, false])
+      writeFileSync(join(root, 'node_modules/dep/package.json'), JSON.stringify({ name: 'dep', version: '1.0.1' }))
+      assert.deepEqual(changed(), [false, true, false])
+    } finally {
+      cleanup()
+    }
+  })
+
+  it('makes no plugin an override switches off, which may fail with no options', () => {
+    const { root, cleanup } = writeTree({
+      'package.json': { name: 'app' },
+      'node_modules/@babel/core': linked('@babel/core'),
+      'babel.config.js': "module.exports = { plugins: [['./own.cjs', { name: 'own' }]], overrides: [{ test: './src', plugins: [['./own.cjs', false]] }] }\n",
+      'own.cjs': "module.exports = (_, { name }) => ({ name: name.trim(), visitor: {} })\n",
+    })
+    try {
+      assert.match(String(keyer(root)('src/a.js')), /^[\da-f]{64}$/u)
+    } finally {
+      cleanup()
+    }
+  })
+
   it("is of a file's .babelrc and .babelignore as each build starts: made, edited or gone since the one before", () => {
     const { root, cleanup } = writeTree({ 'package.json': { name: 'app' }, 'node_modules/@babel/core': linked('@babel/core'), 'babel.config.js': 'module.exports = {}\n', 'sub/a.js': '' })
     try {
