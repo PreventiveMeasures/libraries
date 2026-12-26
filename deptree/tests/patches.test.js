@@ -32,17 +32,26 @@ describe('checkPeerPatches', () => {
   const b = hashes({ 'b@2.0.0': 'h' })
 
   it('takes a patched peer that names the hash of its patch', () => {
-    checkPeerPatches(keys(['a@1.0.0(b@2.0.0(patch_hash=h))', 'b@2.0.0(patch_hash=h)', 'c@1.0.0(d@1.0.0)']), b)
-    checkPeerPatches(keys(['a@1.0.0(b@2.0.0)'], true), b)
+    for (const pnpm of ['11.28.2', '11.29.1', '12.31.0']) {
+      checkPeerPatches(keys(['a@1.0.0(b@2.0.0(patch_hash=h))', 'b@2.0.0(patch_hash=h)', 'c@1.0.0(d@1.0.0)']), b, pnpm)
+      checkPeerPatches(keys(['a@1.0.0(b@2.0.0)'], true), b, pnpm)
+    }
+  })
+
+  // b and a are each a peer of the other, which pnpm writes as a version alone in one. As real installs have it.
+  it('takes a patched peer that is a version alone, but for the versions of pnpm that refuse it', () => {
+    const cycle = keys(['a@1.0.0(b@2.0.0)', 'b@2.0.0(patch_hash=h)(a@1.0.0)'])
+    for (const pnpm of ['11.28.0', '11.28.3', '11.29.1', '12.7.0', '12.9.0', '12.31.0']) checkPeerPatches(cycle, b, pnpm)
+    for (const pnpm of ['11.28.1', '11.28.2', '12.8.0', '12.8.2']) assert.throws(() => checkPeerPatches(cycle, b, pnpm), /^DeptreeError: "a@1\.0\.0\(b@2\.0\.0\)": the patch hash "b@2\.0\.0" names is not the one of the patch pnpm picks/u, pnpm)
   })
 
   const refused = [
-    ['a patched peer that names no hash', ['a@1.0.0(b@2.0.0)'], /the patch hash "b@2\.0\.0" names is not the one of the patch pnpm picks/u],
+    ['a patched peer that names no hash', ['a@1.0.0(b@2.0.0(d@1.0.0))'], /the patch hash "b@2\.0\.0\(d@1\.0\.0\)" names is not the one of the patch pnpm picks/u],
     ['a patched peer that names another hash', ['a@1.0.0(b@2.0.0(patch_hash=x))'], /"b@2\.0\.0\(patch_hash=x\)" names is not the one/u],
     ['a peer that names a hash no patch picks', ['a@1.0.0(c@1.0.0(patch_hash=h))'], /"c@1\.0\.0\(patch_hash=h\)" names is not the one/u],
     ['a peer whose hash is not where pnpm reads it', ['a@1.0.0(b@2.0.0(d@1.0.0)(patch_hash=h))'], /is patched in a way pnpm 11 cannot check/u],
   ]
   for (const [what, list, pattern] of refused) {
-    it(`refuses ${what}`, () => assert.throws(() => checkPeerPatches(keys(list), b), pattern))
+    it(`refuses ${what}`, () => assert.throws(() => checkPeerPatches(keys(list), b, '11.29.1'), pattern))
   }
 })

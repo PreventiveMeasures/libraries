@@ -3,7 +3,7 @@
 // snapshot's, which pnpm checks only when resolving
 
 import { packageKeyOf } from '@preventive/lockfile/pnpm.js'
-import { isExactVersion, satisfies, valid, validRange } from '@preventive/upstream/semver.js'
+import { compareVersions, isExactVersion, satisfies, valid, validRange } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
 
 // dependency-path's parse of a selector.
@@ -95,10 +95,13 @@ function parseKey(key) {
 
 // pnpm 11's checkPatchedDepPaths (@pnpm/lockfile.fs) checks hashes down through
 // a key's peers too: a peer that names one, or, unless dedupePeers leaves
-// versions out, a version of a patched package.
-export function checkPeerPatches(lockfile, hashes) {
+// versions out, a version of a patched package with peers of its own. A
+// version alone names no hash where pnpm breaks a cycle of peers at it, which
+// 11.28.1, 11.28.2 and 12.8 refuse, though they write it.
+export function checkPeerPatches(lockfile, hashes, pnpm) {
   const groups = group(Object.keys(hashes))
   const carried = lockfile.settings.dedupePeers !== true
+  const holdsAlone = [['11.28.1', '11.28.3'], ['12.8.0', '12.9.0']].some(([from, to]) => compareVersions(pnpm, from) >= 0 && compareVersions(pnpm, to) < 0)
   const uncheckable = (key, where) => new DeptreeError(`${quote(key)} is patched in a way pnpm 11 cannot check against patchedDependencies, which a frozen install refuses`, where)
   const seen = new Set()
   const judge = (key, where) => {
@@ -118,7 +121,7 @@ export function checkPeerPatches(lockfile, hashes) {
       if (segment.startsWith(PATCH)) continue
       const peer = segment.slice(1, -1)
       const parsed = parseKey(peer)
-      if (segment.includes(PATCH) || (carried && version !== undefined && parsed.version !== undefined && groups.has(parsed.name))) peers.push(peer)
+      if (segment.includes(PATCH) || (carried && version !== undefined && parsed.version !== undefined && groups.has(parsed.name) && (holdsAlone || packageKeyOf(peer) !== peer))) peers.push(peer)
     }
     return peers
   }

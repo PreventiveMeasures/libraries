@@ -95,6 +95,6 @@ export async function checkUpToDate(lockfile, settings, { overrides, extensions 
     if (locked[name] !== value) throw outdated(`settings.${name}`, `${name} is ${locked[name] ?? 'not recorded'} in the lockfile`)
   }
   checkPatchUse(lockfile, hashes)
-  if (major >= 11) checkPeerPatches(lockfile, hashes)
+  if (major >= 11) checkPeerPatches(lockfile, hashes, host.pnpm)
   return byHash
 }
