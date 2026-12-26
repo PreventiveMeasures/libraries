@@ -5,7 +5,7 @@ import { extname, relative } from 'node:path'
 
 import { FORCED } from './babel-switches.js'
 import { posixRelative } from './build-host.js'
-import { RESOLVER, resolverOf } from './module-resolver.js'
+import { GAP, RESOLVER, resolverOf } from './module-resolver.js'
 import { sourceUrl } from './source-map.js'
 
 // Any other file is read as JSX, as @react-native/babel-preset reads JS: react-native's own .js files contain JSX.
@@ -41,7 +41,7 @@ const INERT = [
 // Also skipped for TS, which esbuild turns into JS with fields without a value dropped.
 const INERT_TS = ['transform-typescript', 'syntax-typescript', 'transform-flow-strip-types']
 // A call with type arguments: `>`, then only whitespace or comments, then `(` or a backtick.
-const MAYBE_TYPE_ARGUMENTS = /(?<!=)>(?:\s|\/\/.*|\/\*[\s\S]*?\*\/)*[(`]/u
+const MAYBE_TYPE_ARGUMENTS = new RegExp(`(?<!=)>${GAP}[(\`]`, 'u')
 // Options of Babel's TS plugin that change which fields and imports it keeps, plus `instances`
 // (cli.js's pluginsByKey() for a plugin configured more than once).
 const TS_OPTIONS = ['onlyRemoveTypeImports', 'allowDeclareFields', 'jsxPragma', 'jsxPragmaFrag', 'instances']

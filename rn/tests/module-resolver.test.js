@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
+import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
@@ -76,5 +77,24 @@ describe('resolverOf, of babel-plugin-module-resolver', () => {
     assert.notEqual(of({ alias: { '@babel/runtime': './runtime' } }, "var h = require('@babel/runtime/helpers/custom')\n"), 'babel')
     // react-native's deep imports, warned of by their specifier.
     assert.equal(of({ alias: { 'react-native': './shim' } }, "import 'react-native/Libraries/x'\n", [['warn-on-deep-imports', {}]]), 'babel')
+  })
+
+  it('reads a banner of slashes and a row of comments in linear time', () => {
+    // From short, for a regexp that backtracks exponentially to fail there and not hang.
+    for (const length of [...Array.from({ length: 25 }, (_, i) => 16 + i), 80, 40_000]) {
+      const banner = '/'.repeat(length)
+      for (const text of [`${banner}\n// The main class\n${banner}\n`, `// function\n${banner}\n`, `export const jest${'/**/'.repeat(length)} = 1\n`, `// It has a require\n${banner}\n(0, a)()\n`, `function\n${banner}\n* require() {}\n`]) {
+        const start = cpuUsage()
+        assert.equal(of({ alias }, `${source}${text}`) === 'babel', text.endsWith('{}\n'), text)
+        const { user, system } = cpuUsage(start)
+        assert.ok(user + system < 1_000_000, `${(user + system) / 1000} ms at ${length}`)
+      }
+    }
+  })
+
+  it('reads a string of megabytes', () => {
+    const embedded = `export default "${'QUJD'.repeat(3_000_000)}"\n`
+    assert.equal(of({ alias }, embedded), null)
+    assert.deepEqual(of({ alias }, `${embedded}${source}`), { alias, cwd: process.cwd() })
   })
 })

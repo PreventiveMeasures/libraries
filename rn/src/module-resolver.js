@@ -23,17 +23,16 @@ const READS_NONE = new Set([
 ])
 // @react-native/babel-preset's own plugins, which have no name and are keyed by path.
 const PRESET_OWN = /[\\/]@react-native[\\/]babel-preset[\\/.]/u
-// Whitespace or comments between two JS tokens.
-const GAP = String.raw`(?:\s|\/\/[^\n\r\u2028\u2029]*|\/\*[\s\S]*?\*\/)*`
+// Whitespace or comments between two JS tokens. Each comment matches only as a whole, so a failing match takes
+// linear time.
+export const GAP = String.raw`(?:\s|\/\/.*(?!.)|\/\*(?:[^*]|\*(?!\/))*\*\/)*`
 // `require` other than called or accessed, or declared as a function or class (in comments and
 // strings too): the file may bind its own, whose calls module-resolver maps but esbuild won't resolve.
-const BINDS_REQUIRE = new RegExp(String.raw`(?<![\w$.])require(?![\w$]|${GAP}[(.])|\b(?:function|class)${GAP}\*?${GAP}require\b`, 'u')
+const BINDS_REQUIRE = new RegExp(String.raw`(?<![\w$.])require(?![\w$]|${GAP}[(.])|\b(?:function|class)${GAP}(?:\*${GAP})?require\b`, 'u')
 // Single-character string escapes; a line continuation is nothing.
 const ESCAPED = { b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '\n': '', '\r': '', '\r\n': '', '\u2028': '', '\u2029': '' }
-// A string's body after its opening quote, through the closing one: on one line for quotes, or a
-// template without `${` for a backtick. An escape is a backslash and one character (CRLF counts
-// as one), so a failing match takes linear time.
-const BODIES = { "'": /(?:\\(?:\r\n|[^])|[^\\\n\r'])*'/uy, '"': /(?:\\(?:\r\n|[^])|[^\\\n\r"])*"/uy, '`': /(?:\\[^]|[^\\`$]|\$(?!\{))*`/uy }
+// What ends a string's body, or escapes in it: on one line for quotes, or a template without `${` for a backtick.
+const STOPS = { "'": /[\\\n\r']/gu, '"': /[\\\n\r"]/gu, '`': /\\|`|\$\{/gu }
 
 const PREPARED = new WeakMap()
 const HELPERS = new Map()
@@ -102,6 +101,19 @@ function callsOf(transformFunctions) {
   return new RegExp(String.raw`(?<![\w$.])(?:${forms.join('|')})`, 'u')
 }
 
+// The body after an opening quote, or null where no such quote closes it. No one regexp matches it whole, as V8 throws
+// on one that repeats some millions of times.
+function bodyOf(contents, quote, start) {
+  const stops = STOPS[quote]
+  stops.lastIndex = start
+  for (let stop = stops.exec(contents); stop !== null; stop = stops.exec(contents)) {
+    if (stop[0] !== '\\') return stop[0] === quote ? contents.slice(start, stop.index) : null
+    // An escape is a backslash and one character, CRLF as one.
+    stops.lastIndex += contents.startsWith('\r\n', stops.lastIndex) ? 2 : 1
+  }
+  return null
+}
+
 // One from each unescaped quote, or a template, which transform-template-literals makes a string.
 function stringsIn(contents) {
   const strings = new Set()
@@ -109,9 +121,7 @@ function stringsIn(contents) {
     let backslashes = 0
     while (contents[index - 1 - backslashes] === '\\') backslashes++
     if (backslashes % 2 === 1) continue
-    const body = BODIES[quote]
-    body.lastIndex = index + 1
-    const value = body.exec(contents)?.[0].slice(0, -1).replaceAll(/\\(\r\n|.)|\r\n?/gsu, (_, escaped) => (escaped === undefined ? '\n' : (ESCAPED[escaped] ?? escaped)))
+    const value = bodyOf(contents, quote, index + 1)?.replaceAll(/\\(\r\n|.)|\r\n?/gsu, (_, escaped) => (escaped === undefined ? '\n' : (ESCAPED[escaped] ?? escaped)))
     if (value !== undefined) strings.add(value)
   }
   return [...strings]

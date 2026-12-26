@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { createRequire } from 'node:module'
+import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 
 import { loadFile } from '../src/load.js'
@@ -91,6 +92,20 @@ for (const name of ['esbuild', 'esbuild-0.25']) {
         const { input } = await load(source, options)
         assert.equal(input.code, source)
         assert.ok(!input.without.includes('syntax-flow'))
+      }
+    })
+
+    it('looks for a call with type arguments past a banner of slashes in linear time', async () => {
+      // From short, for a regexp that backtracks exponentially to fail there and not hang.
+      for (const length of [...Array.from({ length: 25 }, (_, i) => 16 + i), 80]) {
+        const banner = '/'.repeat(length)
+        const source = `// @flow\ntype Names = Array<string>\n${banner}\n// Constants\n${banner}\n`
+        const start = cpuUsage()
+        await load(source, { stripFlow: null })
+        const { user, system } = cpuUsage(start)
+        assert.ok(user + system < 1_000_000, `${(user + system) / 1000} ms at ${length}`)
+        const call = `${source}f<T>\n${banner}\n(x)\n`
+        assert.equal((await load(call, { stripFlow: null })).input.code, call)
       }
     })
 
