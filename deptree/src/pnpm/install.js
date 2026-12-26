@@ -56,19 +56,26 @@ const current = (value, supported) => (supported ?? ['current']).map((item) => (
 const takesPlatform = (pkg, host, supported) => ['os', 'cpu', 'libc'].every((key) => (key === 'libc' && host.libc === 'unknown')
   || checkList(current(host[key], supported?.[key]), pkg[key] ?? ['any'], host))
 
-// A range as pnpm's semver reads it: npm's, or for pnpm 12 its own, which reads as npm's from 12.30.
-export const rangeFor = (range, { pnpm, major }) => readRange(range, { ordered: compareVersions(pnpm, major >= 12 ? '12.30.0' : '11.7.0') >= 0 })
+// A range as pnpm's semver reads it: npm's, or for pnpm 12 its own, which reads as npm's from 12.30, and before it
+// `>=24.x.5` as `>=24.0.5`.
+export function rangeFor(range, { pnpm, major }) {
+  const ordered = compareVersions(pnpm, major >= 12 ? '12.30.0' : '11.7.0') >= 0
+  return readRange(major >= 12 && !ordered && typeof range === 'string' ? range.replaceAll(/(?<=>=\s*v?\d+\.)[*xX](?=\.\d)/gu, '0') : range, { ordered })
+}
 const inRange = (version, range, host) => satisfies(version, rangeFor(range, host), { includePrerelease: true })
 
 // A Node unknown (host.node left out, and none in the settings) takes any.
 const takesEngine = (engines, node, host) => !engines.node || node === undefined || inRange(node, engines.node, host)
 
 // pnpm 12 before 12.30 drops what of a range it cannot parse, where npm's semver takes none of it, reads a `-`
-// range with an `x` as taking nothing, and reads otherwise, or fails on, a wildcard some operators come before.
-const OTHERWISE = /(?:\^|~>?|>(?!=)|<=|(?<![<>])=)\s*v?(?:[*xX]|\d+\.[*xX]\.\d)/u
-export function checkSure12(range, where, { pnpm }, what = 'its engines.node') {
-  if (typeof range !== 'string' || compareVersions(pnpm, '12.30.0') >= 0) return
-  if (validRange(range) !== null && !OTHERWISE.test(range) && !(/\s-\s/u.test(range) && /[*xX]/u.test(range))) return
+// range with an `x` as taking nothing, and reads otherwise, or fails on, a wildcard some operators come before,
+// from 12.28 only one a number follows after `>` and `<=`.
+const OTHERWISE = /(?:\^|~>?|>(?!=)|<=|(?<![<>])=)\s*v?[*xX]|(?:\^|~>?|>(?!=)|<=)\s*v?\d+\.[*xX]\.\d/u
+const OTHERWISE_LATER = /(?:>(?!=)|<=)\s*v?\d+\.[*xX]\.\d/u
+export function checkSure12(range, where, host, what = 'its engines.node') {
+  if (typeof range !== 'string' || compareVersions(host.pnpm, '12.30.0') >= 0) return
+  const otherwise = compareVersions(host.pnpm, '12.28.0') >= 0 ? OTHERWISE_LATER : OTHERWISE
+  if (validRange(rangeFor(range, host)) !== null && !otherwise.test(range) && !(/\s-\s/u.test(range) && /[*xX]/u.test(range))) return
   throw new DeptreeError(`${what}, ${quote(range)}, pnpm 12 reads otherwise than npm's semver, which is not supported`, where)
 }
 

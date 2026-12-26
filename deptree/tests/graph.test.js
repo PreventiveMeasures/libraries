@@ -134,19 +134,24 @@ describe('skippedSnapshots for pnpm 12', () => {
     assert.deepEqual([...skippedSnapshots(required, on12()).incompatible], ['e@1.0.0'], 'it only warns of one installed anyway')
   })
 
-  // As pnpm 10.34.10, 11.6.0, 11.7.0, 11.29.1, 12.17.0, 12.29.0 and 12.30.0 install.
+  // As pnpm 10.34.10, 11.6.0, 11.7.0, 11.29.1, 12.17.0, 12.27.0, 12.28.0, 12.29.0 and 12.30.0 install.
   it('reads a wildcard in engines.node as each pnpm does', async () => {
-    const skips = async (pnpm, range) => {
+    const skips = async (pnpm, range, node = HOST.node) => {
       const lock = await lockfile({ root: { optionalDependencies: ['e'] }, graph: { 'e@1.0.0': {} }, meta: { 'e@1.0.0': `    engines: {node: '${range}'}\n` }, snapshotMeta: { 'e@1.0.0': '    optional: true\n' } })
-      return skippedSnapshots(lock, { host: { ...HOST, pnpm, major: Number(pnpm.split('.')[0]) }, settings: {} }).skipped.size === 1
+      return skippedSnapshots(lock, { host: { ...HOST, node, pnpm, major: Number(pnpm.split('.')[0]) }, settings: {} }).skipped.size === 1
     }
-    for (const range of ['>=10.x.0', 'x.1', '24.x.0']) {
+    for (const range of ['>=10.x.0', 'x.1', '24.x.0', '=24.x.0']) {
       for (const pnpm of ['10.34.10', '11.6.0', '12.17.0', '12.29.0']) assert.equal(await skips(pnpm, range), false, `${pnpm} ${range}`)
       for (const pnpm of ['11.7.0', '11.29.1', '12.30.0']) assert.equal(await skips(pnpm, range), true, `${pnpm} ${range}`)
     }
-    for (const range of ['^24.x.0', '~x.1', '>*', '20 - 24.x', '<9 || <=24.x.0']) {
-      await assert.rejects(skips('12.17.0', range), /reads otherwise than npm's semver, which is not supported$/u, range)
-      assert.equal(await skips('12.30.0', range), range === '>*' || range.endsWith('<=24.x.0'), range)
+    for (const range of ['^24.x.0', '~x.1', '>*', '20 - 24.x', '>24.x.0', '<9 || <=24.x.0']) {
+      for (const pnpm of ['12.17.0', '12.27.0']) await assert.rejects(skips(pnpm, range), /reads otherwise than npm's semver, which is not supported$/u, range)
+      const taken = ['^24.x.0', '~x.1', '>*'].includes(range)
+      for (const pnpm of ['12.28.0', '12.29.0']) await (taken ? skips(pnpm, range).then((skipped) => assert.equal(skipped, range === '>*', range)) : assert.rejects(skips(pnpm, range), /reads otherwise/u, range))
+      assert.equal(await skips('12.30.0', range), ['>*', '>24.x.0'].includes(range) || range.endsWith('<=24.x.0'), range)
+    }
+    for (const [pnpm, node, skipped] of [['12.17.0', '24.0.4', true], ['12.29.0', '24.0.4', true], ['12.17.0', '24.0.5', false], ['12.17.0', '24.1.0', false], ['11.6.0', '24.0.4', false], ['12.30.0', '24.0.5', true]]) {
+      assert.equal(await skips(pnpm, '>=24.x.5', node), skipped, `${pnpm} on ${node}`)
     }
     for (const range of ['^24.15.x', '^24.x.x', '>=20.x', '*', '<25.x || ~24']) for (const pnpm of ['10.34.10', '11.7.0', '12.0.0', '12.30.0']) assert.equal(await skips(pnpm, range), false, `${pnpm} ${range}`)
     assert.equal(await skips('12.30.0', 'node >= 0.8'), true)
