@@ -9,6 +9,8 @@ export const END = 0x06054b50
 export const TYPE_MASK = 0o170000
 export const TYPE_BITS = { file: 0o100000, directory: 0o40000, symlink: 0o120000 }
 
+export const DOS_EPOCH = 315532800 // 1980-01-01T00:00:00Z
+
 export const view = (bytes) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
 
 // Little-endian [width, value] pairs; a value that does not fit is a bug, not a field to truncate
@@ -52,8 +54,10 @@ export function toDos(seconds) {
   }
 }
 
-// Fields that do not come back as themselves name no date
+// Fields that do not come back as themselves name no date. Both 0 is no time recorded, as Go's
+// archive/zip writes an entry given none, and is read as the default zip() writes, as .NET does.
 export function fromDos(date, time, at) {
+  if (date === 0 && time === 0) return DOS_EPOCH
   const seconds = Date.UTC(1980 + (date >> 9), ((date >> 5) & 15) - 1, date & 31, time >> 11, (time >> 5) & 63, (time & 31) * 2) / 1000
   const fields = toDos(seconds)
   if (fields === null || fields.time !== time || fields.date !== date) throw new ArchiveError('an entry has an invalid DOS time', at)

@@ -137,6 +137,11 @@ describe('what it reads', () => {
     assert.equal((await unzip(archive([entry('a', utf8('x'))])))[0].mtime, T)
     assert.equal((await unzip(archive([entry('a', utf8('x'), { extra: ut(-1) })])))[0].mtime, -1)
   })
+  it('no DOS time at all, both fields 0, as Go writes an entry given none', async () => {
+    const none = { time: 0, date: 0 }
+    assert.equal((await unzip(archive([entry('a', utf8('x'), none)])))[0].mtime, Date.UTC(1980, 0, 1) / 1000)
+    assert.equal((await unzip(archive([entry('a', utf8('x'), { ...none, extra: ut(T) })])))[0].mtime, T)
+  })
   it('an extended timestamp whose local copy holds more times than the mtime, or that one header alone has', async () => {
     const times = record([[2, 0x5455], [2, 13], [1, 7], [4, T + 1], [4, T + 2], [4, T + 3]])
     const central = record([[2, 0x5455], [2, 5], [1, 7], [4, T + 1]])
@@ -287,6 +292,7 @@ describe('what it refuses', () => {
     ['a name twice as a different entry', () => archive([x(), entry('a', utf8('y'))]), /duplicate entry "a" differs in data/u],
     ['an entry inside a file', () => archive([x(), entry('a/b', utf8('y'))]), /"a\/b" is inside "a", which is not a directory/u],
     ['an invalid DOS time', () => archive([entry('a', utf8('x'), { date: (40 << 9) | (13 << 5) | 1 })]), /an entry has an invalid DOS time/u],
+    ['a DOS time without a date', () => archive([entry('a', utf8('x'), { date: 0, time: 1 })]), /an entry has an invalid DOS time/u],
     ['an extra field past its room', () => archive([entry('a', utf8('x'), { extra: record([[2, 0x5455], [2, 9], [1, 1]]) })]), /an extra field runs past its room/u],
     ['an extended timestamp cut short', () => archive([entry('a', utf8('x'), { extra: record([[2, 0x5455], [2, 1], [1, 1]]) })]), /an extended timestamp is cut short/u],
     // unzip takes the name in this field over the one in the header when its

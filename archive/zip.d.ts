@@ -72,7 +72,10 @@ export interface Entry {
   type: EntryType;
   /** Permission bits, or the default where the maker recorded none */
   mode: number;
-  /** Whole seconds since the epoch: exact from an extended timestamp, else DOS time read as UTC */
+  /**
+   * Whole seconds since the epoch: exact from an extended timestamp, else DOS time read as UTC, or
+   * 1980-01-01 where the maker recorded none
+   */
   mtime: number;
   /** A symlink's target, as stored, else `''` */
   linkname: string;
