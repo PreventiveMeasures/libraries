@@ -224,6 +224,17 @@ describe('read from a project', () => {
     await refuses({ project: linked, host: HOST }, 'a link where npm looks for workspaces is not supported', '"packages/u"')
   })
 
+  it('refused for a glob buildNpmTree refuses', async () => {
+    for (const glob of ['!packages/x', 'packages/{w,x}', 'packages/*/', 'packages/[xy]', 'packages//x', 'packages/+(x)', '#x']) {
+      const root = { ...ROOT, workspaces: ['packages/w', glob] }
+      const lock = LOCK()
+      lock.packages[''].workspaces = root.workspaces
+      const vfs = project({ 'package.json': json(root), 'packages/x/package.json': json({ name: 'x', version: '1.0.0' }) })
+      assert.throws(() => findNpmWorkspaces({ project: vfs }), { name: 'DeptreeError', message: `manifests["."].workspaces: ${JSON.stringify(glob)} is a glob not read here` })
+      await assert.rejects(buildNpmTree(given({ lock, root })), { name: 'LockfileError', message: `packages[""].workspaces[1]: ${JSON.stringify(glob)} is a glob not read here` })
+    }
+  })
+
   it('found whatever the case on macOS, as glob finds them there', () => {
     const vfs = project({ 'packages/w/package.json': undefined, 'Packages/W/package.json': json(WORKSPACE) })
     assert.deepEqual(findNpmWorkspaces({ project: vfs }), ['.'])

@@ -18,7 +18,7 @@ export function checkHost(host) {
   return { ...profileOf(host.npm), node: host.node, os: host.os, cpu: host.cpu, libc: host.libc }
 }
 
-// As @npmcli/map-workspaces reads them; the lockfile reader refuses one that negates.
+// As @npmcli/map-workspaces reads them.
 function globsOf(root) {
   const { workspaces = [] } = root
   const globs = Array.isArray(workspaces?.packages) ? workspaces.packages : workspaces

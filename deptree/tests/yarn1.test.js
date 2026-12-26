@@ -269,6 +269,13 @@ describe('buildYarn1Tree', () => {
     assert.deepEqual(findYarn1Workspaces({ project: files }), ['.', '.packages/w', 'x/.packages/v'])
   })
 
+  it('refuses a glob buildYarn1Tree refuses', () => {
+    for (const glob of ['!packages/w', 'packages/{v,w}', 'packages/[vw]', 'packages//w', '#w']) {
+      const files = projectOf({ 'package.json': { private: true, workspaces: ['packages/v', glob] }, 'packages/v/package.json': '{}', 'packages/w/package.json': '{}' })
+      assert.throws(() => findYarn1Workspaces({ project: files }), { name: 'DeptreeError', message: `manifests["."].workspaces: ${JSON.stringify(glob)} is a glob not read here` })
+    }
+  })
+
   it('refuses workspaces.packages that is no sequence', () => {
     const root = { name: 'root', version: '1.0.0', private: true, workspaces: { packages: 'packages/*' } }
     const files = projectOf({ 'yarn.lock': lockfile(), 'package.json': root, 'packages/w/package.json': '{}' })

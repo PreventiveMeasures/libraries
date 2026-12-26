@@ -6,6 +6,16 @@ import { DeptreeError, quote } from './error.js'
 import { reach, wildcard } from './matcher.js'
 import { typeOf } from './project.js'
 
+// Both lockfile readers refuse these, but a project's own globs are walked before its lockfile is read, or without it.
+function checkGlobs(globs) {
+  for (const glob of globs) {
+    const segments = glob.split('/')
+    if (segments.length > 30 || segments.some((segment) => segment === '' || /[[\]{}()!+#\\]/u.test(segment))) {
+      throw new DeptreeError(`${quote(glob)} is a glob not read here`, 'manifests["."].workspaces')
+    }
+  }
+}
+
 const compiled = new Map()
 
 function compile(glob) {
@@ -28,6 +38,7 @@ const reachesBelow = (glob, dir) => placesOf(glob, dir).slice(0, -1).some(Boolea
 
 // As yarn and npm walk for workspaces; a link the globs reach is refused, as glob follows one or not by where it is.
 export function walkWorkspaces(project, globs, { manager, fold = (path) => path, skip = () => false, enter = () => true }) {
+  checkGlobs(globs)
   const folded = globs.map(fold)
   const found = []
   const pending = globs.length === 0 ? [] : ['']
