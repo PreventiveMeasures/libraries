@@ -841,11 +841,22 @@ describe('chrome tool schema helpers', () => {
     const schemas = toolConstraint(tools).properties.tool_calls.items.anyOf.map((b) => b.properties.arguments)
     assert.deepEqual(schemas[0], TOOLS[0].input_schema)
     assert.deepEqual(schemas.slice(1), [
-      { $id: 'tool:1', ...withRef },
-      { $id: 'tool:2', ...withRef },
+      { $id: 'tool:///1', ...withRef },
+      { $id: 'tool:///2', ...withRef },
       { $id: 'https://example.com/t', ...withRef },
     ])
     assert.equal('$id' in withRef, false, 'the caller\'s schema is theirs')
+  })
+
+  it('reads an embedded schema\'s $id by the constraint\'s draft, not by its own', () => {
+    // Draft-07 ignores what stands beside a `$ref`, an $id too, and draft-04
+    // has `id` in its place, so under either the references led nowhere still.
+    const Range = { type: 'object', properties: { from: { type: 'integer' } } }
+    const input_schema = { $schema: 'http://json-schema.org/draft-07/schema#', $ref: '#/definitions/Range', definitions: { Range } }
+    const [branch] = toolConstraint([{ name: 'ranged', description: 'd', input_schema }]).properties.tool_calls.items.anyOf
+    const { $schema, ...rest } = input_schema
+    assert.ok($schema)
+    assert.deepEqual(branch.properties.arguments, { $id: 'tool:///0', ...rest })
   })
 
   it('cannot be satisfied by an empty object', () => {

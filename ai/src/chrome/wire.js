@@ -8,8 +8,14 @@ import { chatCompletionsBase } from '../wire-formats.js'
 
 // A `#/...` reference is read from the root of its document, which here would be the constraint, and
 // Chrome refuses one that leads nowhere. An `$id` makes the tool's schema a document of its own again;
-// one it came with does that already.
-const embeddedSchema = (schema, i) => (JSON.stringify(schema).includes('"$ref"') ? { $id: `tool:${i}`, ...schema } : schema)
+// one it came with does that already. With a path, for a relative `$id` further in to resolve against.
+// Without `$schema`: an older draft's ignores an `$id` beside a `$ref`, or spells it `id`, and Chrome
+// reads the rest by the constraint's draft either way.
+function embeddedSchema(schema, i) {
+  if (!JSON.stringify(schema).includes('"$ref"')) return schema
+  const { $schema: _, ...rest } = schema
+  return { $id: `tool:///${i}`, ...rest }
+}
 
 export function toolConstraint(tools) {
   return {
