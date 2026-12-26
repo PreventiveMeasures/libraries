@@ -42,10 +42,15 @@ function peersOf(read, others = []) {
   return peers
 }
 
-// recordedPeersMatch.
-function peersDiffer(read, pkg, catalogs) {
+// The peers a dependency of the same name is left to: those pnpm installs or one above provides.
+const providedPeers = (ctx, read, scope) => new Set(keysOf(read.peerDependencies).filter((peer) => (ctx.autoInstallPeers && read.peerDependenciesMeta?.[peer]?.optional !== true) || scope.has(peer)))
+
+// recordedPeersMatch. pnpm 12 records, from 12.12.0, a peer a dependency is left to.
+function peersDiffer(ctx, read, pkg, scope) {
+  const { catalogs } = ctx
   const declared = peersOf(read)
-  const unrecorded = [...peersOf(read, keysOf(read.dependencies)).keys()].find((name) => !Object.hasOwn(pkg.peerDependencies, name))
+  const provided = ctx.recordsProvided ? providedPeers(ctx, read, scope) : new Set()
+  const unrecorded = [...peersOf(read, keysOf(read.dependencies).filter((name) => !provided.has(name))).keys()].find((name) => !Object.hasOwn(pkg.peerDependencies, name))
   if (unrecorded !== undefined) return `its peer ${quote(unrecorded)} is not in the lockfile`
   for (const [name, recorded] of Object.entries(pkg.peerDependencies)) {
     const peer = declared.get(name)
@@ -57,12 +62,11 @@ function peersDiffer(read, pkg, catalogs) {
   return undefined
 }
 
-// getNonDevWantedDependencies of prepareDependencyManifest: a dependency that
-// is a peer pnpm installs or one above provides is left to the peer.
+// getNonDevWantedDependencies of prepareDependencyManifest.
 function childrenOf(ctx, read, scope, where) {
   let deps = read.dependencies
   if (deps && read.peerDependencies) {
-    const shadowed = new Set(keysOf(read.peerDependencies).filter((peer) => (ctx.autoInstallPeers && read.peerDependenciesMeta?.[peer]?.optional !== true) || scope.has(peer)))
+    const shadowed = providedPeers(ctx, read, scope)
     deps = Object.fromEntries(Object.entries(deps).filter(([name]) => !shadowed.has(name)))
   }
   const runtime = [read.engines?.runtime ?? []].flat().find((item) => RUNTIMES.has(item?.name) && item.onFail === 'download' && typeof item.version === 'string' && !own(deps, item.name))
@@ -71,7 +75,7 @@ function childrenOf(ctx, read, scope, where) {
   let bundled = read.bundledDependencies ?? read.bundleDependencies
   if (bundled === true) bundled = keysOf(deps)
   const left = new Set(Array.isArray(bundled) ? bundled : [])
-  return Object.entries({ ...optional, ...deps }).filter(([alias]) => !left.has(alias)).map(([alias, spec]) => ({ alias, spec, optional: Boolean(own(optional, alias)) }))
+  return Object.entries({ ...optional, ...deps }).filter(([alias]) => !left.has(alias)).map(([alias, spec]) => ({ alias, spec, optional: ctx.strict ? own(optional, alias) !== undefined : Boolean(own(optional, alias)) }))
 }
 
 // lockedVersionSatisfies, which checks only a range strict semver reads; the
@@ -163,7 +167,7 @@ function walk(ctx, key, scope, visited) {
   const scopes = visited.get(key) ?? new Set()
   if (scopes.has(taken)) return
   visited.set(key, scopes.add(taken))
-  const why = peersDiffer(read, pkg, ctx.catalogs)
+  const why = peersDiffer(ctx, read, pkg, scope)
   if (why !== undefined) throw outdated(why, ctx, quote(key))
   walkChildren(ctx, { key, pkg, dir, read }, scope, visited)
 }
@@ -231,7 +235,7 @@ export function createDirectoryCheck(lockfile, { host, hook, project, installed,
   let everyPeer, nested
   const everyPeerOf = () => (everyPeer ??= [...recorded, ...directories.flatMap(([key, pkg]) => keysOf(readOf(ctx, key, pkg.resolution.directory).peerDependencies))])
   const pnpmWalk = { ...ctx, keyOf: (read, scope) => among(scope, [...keysOf(read.peerDependencies), ...recorded]) }
-  const strictWalk = { ...ctx, strict: true, keyOf: (read, scope) => among(scope, everyPeerOf()) }
+  const strictWalk = { ...ctx, strict: true, recordsProvided: since('12.12.0'), keyOf: (read, scope) => among(scope, everyPeerOf()) }
   return (manifest, importer) => {
     nested ??= nestedOf(packages)
     const starts = startsOf(manifest, importer, nested)

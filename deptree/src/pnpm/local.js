@@ -1,6 +1,6 @@
 import { compareVersions, satisfies, valid, validRange } from '@preventive/upstream/semver.js'
 import { DeptreeError, difference, quote } from '../error.js'
-import { readManifest } from '../manifest.js'
+import { own, readManifest } from '../manifest.js'
 import { readText, typeOf } from '../project.js'
 import { extensionsOf } from './extensions.js'
 import { isRemoteSpec, parseSpec } from './frozen.js'
@@ -108,13 +108,25 @@ function resolvesTo(name, spec, target, packages) {
 }
 
 const partition = (items, test) => [items.filter(test), items.filter((item) => !test(item))]
+const outdated = (why, where) => new DeptreeError(`the lockfile is not up to date with its package.json, which a frozen install of pnpm 12 refuses: ${why}`, where)
+
+// Whether `spec`, the dependency `name`, may be held to the version it is locked to; one of a local path, held to
+// where it is linked, may not. pnpm 12 refuses the lockfile it writes for a path alone, as an override gives it.
+function isHeld(kind, name, spec, where) {
+  if (spec.startsWith('file:') || spec.startsWith('link:')) return false
+  if (spec.startsWith('workspace:')) throw new DeptreeError(`a workspace: dependency, ${quote(name)}, of a directory pnpm 12 holds to the lockfile is not supported`, where)
+  // pnpm 12 holds one at a full commit or a tarball URL to the source the lockfile locks it to.
+  if (isRemoteSpec(spec)) throw new DeptreeError(`a git or URL dependency, ${quote(name)}, of a directory pnpm 12 holds to the lockfile is not supported`, where)
+  if (localOf(spec, where) !== undefined) throw outdated(`${kind}.${name} is not resolved as it asks`, where)
+  return true
+}
+
 const optionalPeers = (meta) => Object.entries(meta ?? {}).filter(([, item]) => item?.optional === true).map(([name]) => name).sort()
 
 // `read` is the hooked package.json. A peer only in peerDependenciesMeta is one
 // at `*`, and an optional peer may be among the optional dependencies too; one
 // in both lists is optional, at the dependency's range.
 function checkFresh(read, pkg, { packages, autoInstallPeers }, where) {
-  const outdated = (why) => new DeptreeError(`the lockfile is not up to date with its package.json, which a frozen install of pnpm 12 refuses: ${why}`, where)
   const optional = read.optionalDependencies ?? {}
   const [both, deps] = partition(Object.entries(read.dependencies ?? {}), ([name]) => Object.hasOwn(optional, name))
   const wanted = { dependencies: Object.fromEntries(deps), optionalDependencies: { ...optional, ...Object.fromEntries(both) } }
@@ -123,27 +135,32 @@ function checkFresh(read, pkg, { packages, autoInstallPeers }, where) {
   const others = { dependencies: read.peerDependencies ?? {}, optionalDependencies: Object.fromEntries(optionalNames.map((name) => [name, peers[name]])) }
   for (const kind of ['dependencies', 'optionalDependencies']) {
     for (const name of Object.keys(pkg[kind])) {
-      if (!Object.hasOwn(wanted[kind], name) && !Object.hasOwn(others[kind], name)) throw outdated(`${kind}.${name} is not one it asks for`)
+      if (!Object.hasOwn(wanted[kind], name) && !Object.hasOwn(others[kind], name)) throw outdated(`${kind}.${name} is not one it asks for`, where)
     }
     for (const [name, spec] of Object.entries(wanted[kind])) {
       const target = pkg[kind][name]
       if (target === undefined) {
         if (kind === 'optionalDependencies') continue
-        throw outdated(`${kind}.${name} is not in the lockfile`)
+        throw outdated(`${kind}.${name} is not in the lockfile`, where)
       }
-      if (spec.startsWith('file:') || spec.startsWith('link:')) continue
-      if (spec.startsWith('workspace:')) throw new DeptreeError(`a workspace: dependency, ${quote(name)}, of a directory pnpm 12 holds to the lockfile is not supported`, where)
-      // pnpm 12 holds one at a full commit or a tarball URL to the source the lockfile locks it to.
-      if (isRemoteSpec(spec)) throw new DeptreeError(`a git or URL dependency, ${quote(name)}, of a directory pnpm 12 holds to the lockfile is not supported`, where)
-      if (localOf(spec, where) !== undefined || !resolvesTo(name, spec, target, packages)) throw outdated(`${kind}.${name} is not resolved as it asks`)
+      if (isHeld(kind, name, spec, where) && !resolvesTo(name, spec, target, packages)) throw outdated(`${kind}.${name} is not resolved as it asks`, where)
     }
   }
   // A peer that is its own dependency too may go unrecorded, but where pnpm installs it.
   const unrecorded = (name) => !Object.hasOwn(pkg.peerDependencies, name) && Object.hasOwn(read.dependencies ?? {}, name) && !(autoInstallPeers && !optionalNames.includes(name))
   const recorded = Object.fromEntries(Object.entries(peers).filter(([name]) => !unrecorded(name)))
   const peersDiffer = difference(recorded, pkg.peerDependencies, ['its package.json', 'the lockfile'])
-  if (peersDiffer !== undefined) throw outdated(`its peerDependencies are not the lockfile's: ${peersDiffer}`)
-  if (JSON.stringify(optionalNames.filter((name) => Object.hasOwn(recorded, name))) !== JSON.stringify(optionalPeers(pkg.peerDependenciesMeta))) throw outdated('which of its peers are optional is not the lockfile\'s')
+  if (peersDiffer !== undefined) throw outdated(`its peerDependencies are not the lockfile's: ${peersDiffer}`, where)
+  if (JSON.stringify(optionalNames.filter((name) => Object.hasOwn(recorded, name))) !== JSON.stringify(optionalPeers(pkg.peerDependenciesMeta))) throw outdated('which of its peers are optional is not the lockfile\'s', where)
+}
+
+// From 12.12.0, where pnpm leaves a dependency that is a peer too to the peer, the walk of directories.js holds the rest.
+function checkSpecs(read, pkg, where) {
+  for (const kind of ['dependencies', 'optionalDependencies']) {
+    for (const [name, spec] of Object.entries(read[kind] ?? {})) {
+      if (own(pkg.dependencies, name) !== undefined || own(pkg.optionalDependencies, name) !== undefined) isHeld(kind, name, spec, where)
+    }
+  }
 }
 
 // pnpm 12's check, before it installs, of each snapshot a project depends on by
@@ -152,6 +169,7 @@ function checkFresh(read, pkg, { packages, autoInstallPeers }, where) {
 export function createFreshnessCheck(lockfile, { pnpm, major }, extensions, autoInstallPeers) {
   if (major < 12) return undefined
   const unextended = compareVersions(pnpm, '12.17.0') < 0
+  const walked = compareVersions(pnpm, '12.12.0') >= 0
   const direct = new Set()
   for (const importer of Object.values(lockfile.importers)) {
     for (const [name, target] of Object.entries({ ...importer.dependencies, ...importer.devDependencies, ...importer.optionalDependencies })) {
@@ -164,6 +182,7 @@ export function createFreshnessCheck(lockfile, { pnpm, major }, extensions, auto
     if (!direct.has(node.key)) return
     const where = quote(node.key)
     if (unextended && extensionsOf(extensions, read, where).length > 0) throw new DeptreeError('a package extension names it, and pnpm 12 before 12.17.0 holds a directory to its package.json without one, which is not supported', where)
-    checkFresh(read, lockfile.packages[node.key], { packages: lockfile.packages, autoInstallPeers }, where)
+    if (walked) checkSpecs(read, lockfile.packages[node.key], where)
+    else checkFresh(read, lockfile.packages[node.key], { packages: lockfile.packages, autoInstallPeers }, where)
   }
 }

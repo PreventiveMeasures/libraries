@@ -1742,6 +1742,36 @@ describe('buildPnpmTree into a given Vfs', () => {
         await assert.rejects(built('12.8.1', { dependencies: { p: '1.0.0' }, optionalDependencies: { p: '1.0.0' } }), refused('12.8.1', 'dependencies.p is not one it asks for', { by: 12 }))
       })
 
+      // Before 12.12.0 pnpm 12 refuses these lockfiles, each of which it writes.
+      it('leaves a dependency that is a peer too to the peer for pnpm 12, from 12.12.0', async () => {
+        const [, p1] = await served()
+        const fooAlone = { dependencies: { foo: '^1.0.0' } }
+        const alone = (peers, snapshot, suffix = '') => small(dep('foo', `file:vendor/foo${suffix}`, 'file:vendor/foo'), `${DIRECTORY}    hasBin: true\n${peers}\n${entry(p1)}\n`, `  foo@file:vendor/foo${suffix}:\n${snapshot}\n  p@1.0.0:${snapshot.includes('optional') ? '\n    optional: true' : ' {}'}\n`, '  foo: file:./vendor/foo\n')
+        const inOptional = alone('', '    optionalDependencies:\n      p: 1.0.0\n')
+        const provided = alone("    peerDependencies:\n      p: '1'\n", '    dependencies:\n      p: 1.0.0\n', '(p@1.0.0)')
+        const written = [
+          [{ optionalDependencies: { p: '1.0.0' }, peerDependencies: { p: '1' } }, inOptional, 'its peerDependencies are not the lockfile\'s: "p" is "1" in its package.json and nothing in the lockfile'],
+          [{ optionalDependencies: { p: '1.0.0' }, peerDependenciesMeta: { p: { optional: true } } }, inOptional, 'its peerDependencies are not the lockfile\'s: "p" is "*" in its package.json and nothing in the lockfile'],
+          [{ dependencies: { p: '^2.0.0' }, peerDependencies: { p: '1' } }, provided, 'dependencies.p is not resolved as it asks'],
+        ]
+        for (const [fields, given, why] of written) {
+          await assert.rejects(built('12.11.0', fields, { lockfile: given, fields: fooAlone }), refused('12.11.0', why, { key: given === provided ? 'foo@file:vendor/foo(p@1.0.0)' : undefined, by: 12 }))
+          for (const pnpm of ['10.33.4', '11.28.11', '12.12.0', '12.31.0']) await built(pnpm, fields, { lockfile: given, fields: fooAlone })
+        }
+        // The peer pnpm installs is one the lockfile has.
+        for (const autoInstallPeers of [true, false]) {
+          const taken = built('12.12.0', { dependencies: { p: '1.0.0' }, peerDependencies: { p: '*' } }, { autoInstallPeers })
+          await (autoInstallPeers ? assert.rejects(taken, refused('12.12.0', 'its peer "p" is not in the lockfile')) : taken)
+        }
+      })
+
+      // pnpm 11's own check reads an optional dependency at "" as one of the dependencies.
+      it('takes an optional dependency at an empty range, which pnpm 11 refuses from 11.28.7', async () => {
+        const given = (await locked()).replace('    dependencies:\n      p: 1.0.0\n', '    optionalDependencies:\n      p: 1.0.0\n').replace('  p@1.0.0: {}', '  p@1.0.0:\n    optional: true')
+        for (const pnpm of [...STRICT, '12.8.1', '12.31.0']) await built(pnpm, { optionalDependencies: { p: '' } }, { lockfile: given })
+        for (const pnpm of PNPM_11) await assert.rejects(built(pnpm, { optionalDependencies: { p: '' } }, { lockfile: given }), refused(pnpm, 'dependencies.p is among the lockfile\'s optionalDependencies'), pnpm)
+      })
+
       it('walks into a directory a directory asks for by file:', async () => {
         const two = small(dep('app') + dep('foo', 'file:vendor/foo'), `${await pkgs()}\n  bar@file:vendor/bar:\n    resolution: {directory: vendor/bar, type: directory}\n`, '  app@1.0.0:\n    dependencies:\n      foo: file:vendor/foo\n\n  bar@file:vendor/bar:\n    dependencies:\n      p: 1.0.0\n\n  foo@file:vendor/foo:\n    dependencies:\n      bar: file:vendor/bar\n\n  p@1.0.0: {}\n', '  foo: file:./vendor/foo\n  bar: file:./vendor/bar\n')
         const bar = (fields) => ({ lockfile: two, overrides: { bar: 'file:./vendor/bar' }, more: { 'vendor/bar/package.json': JSON.stringify({ name: 'bar', version: '1.0.0', ...fields }) } })
