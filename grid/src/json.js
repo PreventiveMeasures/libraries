@@ -66,7 +66,7 @@ export function numberOf(value) {
 // By numberOf's rules, so `true` or `[1]` is never the first row
 function ordinalOf(value, size) {
   const n = numberOf(value)
-  return n !== undefined && Number.isInteger(n) && n >= 1 && n <= size ? n : undefined
+  return Number.isInteger(n) && n >= 1 && n <= size ? n : undefined
 }
 
 export function distinctOrdinals(list, size, ordinal = (member) => member) {

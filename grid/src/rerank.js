@@ -15,7 +15,7 @@ function readOrder(size) {
     if (!Array.isArray(json.order)) throw new TypeError('expected {"order":[...]}')
     const order = distinctOrdinals(json.order, size).map(([n]) => n)
     if (order.length === 0) throw new TypeError('expected the order to name at least one candidate')
-    return { order }
+    return order
   }
 }
 
@@ -41,7 +41,7 @@ export async function rerank({ task, request, results, rows, model, window = 20,
   const sums = new Map(head.map((result) => [result.id, 0]))
   await mapLimit(Array.from({ length: rounds }, (_, round) => round), concurrency, async (round) => {
     const listed = shuffle(head, random(hashSeed(`${task.id}\u0000${request.id}\u0000rerank\u0000${round}`)))
-    const { order } = await call({
+    const order = await call({
       type: 'grid.rerank', model, systemPrompt,
       userContent: blocks(requestBlock(request), listBlock(listed.map((result) => byId.get(result.id)))),
       parse: readOrder(listed.length), think, effort, tally, ask, label: `rerank ${request.id} round ${round}`,
