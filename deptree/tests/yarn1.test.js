@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { cpuUsage } from 'node:process'
 import { afterEach, describe, it } from 'node:test'
 import { compress, decompress } from '@preventive/archive/compression.js'
 import { createVfs } from '@preventive/vfs'
@@ -12,6 +13,8 @@ import { memoryStore, paths, rawTar, sri, stubFailingRegistry, stubRegistry, tar
 
 const realFetch = globalThis.fetch
 afterEach(() => { globalThis.fetch = realFetch })
+
+const cpuMs = (start) => { const { user, system } = cpuUsage(start); return (user + system) / 1000 }
 
 const HOST = Object.freeze({ yarn: '1.22.22', node: '24.15.0', os: 'linux', cpu: 'x64' })
 
@@ -513,6 +516,27 @@ describe('buildYarn1Tree', () => {
     }
     await buildYarn1Tree({ project: project(files), host: HOST })
   })
+
+  // rails' .yarnrc has the first of these, and webpack's, a project with no workspaces, the third.
+  it('passes over an option at the value it has where not set', async () => {
+    stubRegistry(TARBALLS)
+    for (const [files, root] of [
+      [{ '.yarnrc': 'workspaces-experimental true\n--add.prefer-offline true' }, { private: true, workspaces: ['packages/*'] }],
+      [{ '.yarnrc': 'production false\nbin-links: true\nignore-optional false\n', '.npmrc': 'production=false\n' }],
+      [{ '.yarnrc': 'workspaces-experimental false\n', '.npmrc': 'workspaces-experimental=false\n' }],
+    ]) await buildYarn1Tree({ project: project({ 'package.json': { ...ROOT, ...root }, ...files }), host: HOST })
+  })
+
+  // Each read by yarn 1.22.22's own parser too: a `:` after a key, more than one setting to a line, a comment
+  // after one, and a byte order mark.
+  it('reads a .yarnrc as yarn\'s parser does', async () => {
+    stubRegistry(TARBALLS)
+    const files = (yarnrc) => projectOf({ 'yarn.lock': lockfile(entry('eng@1.0.0', 'eng@1.0.0')), 'package.json': { name: 'root', version: '1.0.0', dependencies: { eng: '1.0.0' } }, '.yarnrc': yarnrc })
+    for (const yarnrc of ['ignore-engines: true\n', '"ignore-engines":true # why\n', 'registry "https://registry.npmjs.org" ignore-engines true\r\n', '\uFEFFignore-engines true\n', 'registry=https://registry.npmjs.org\nignore-engines true\n']) {
+      const { vfs } = await buildYarn1Tree({ project: files(yarnrc), host: HOST })
+      assert.equal(vfs.isDirectory('/node_modules/eng'), true, yarnrc)
+    }
+  })
 })
 
 describe('buildYarn1Tree refuses', () => {
@@ -750,6 +774,27 @@ describe('buildYarn1Tree refuses', () => {
       await refuses({ project: project({ '.yarnrc': `${key} true\n` }) }, new RegExp(`^DeptreeError: \\.yarnrc:1: "${key.replace('.', '\\.')}" is a setting not supported here`, 'u'))
     }
     await refuses({ project: project({ '.yarnrc': 'global-folder "."\n' }) }, /^DeptreeError: \.yarnrc:1: "global-folder" is a setting not supported here/u)
+    for (const line of ['production: true', 'production:true', '"production" : true', 'registry "x" production true', 'production: yes?', 'production']) {
+      await refuses({ project: project({ '.yarnrc': `${line}\n` }) }, /^DeptreeError: \.yarnrc:1: "production" is a setting not supported here/u)
+    }
+    await refuses({ project: project({ '.yarnrc': '{production: true}\n' }) }, /^DeptreeError: \.yarnrc:1: expected a setting and its value$/u)
+    await refuses({ project: project({ '.yarnrc': 'workspaces-experimental false\n', 'package.json': { ...ROOT, private: true, workspaces: ['packages/*'] } }) }, /^DeptreeError: \.yarnrc:1: "workspaces-experimental" is a setting not supported here/u)
+  })
+
+  // yarn's parser takes `https:` for a value and a colon after it, and fails: the file read as YAML is one
+  // string, or a key's value one, so that yarn ignores no engines by the first, and does by the second.
+  it('ignore-engines in a .yarnrc yarn reads as YAML', async () => {
+    for (const [yarnrc, line] of [['registry https://registry.npmjs.org\nignore-engines true\n', 1], ['ignore-engines: false\nregistry: https://registry.npmjs.org\n', 2], ['ignore-engines true\n \n', 2]]) {
+      await refuses({ project: project({ '.yarnrc': yarnrc }) }, new RegExp(`^DeptreeError: \\.yarnrc:${line}: yarn's parser stops at this line, and yarn may read the file as YAML, where "ignore-engines" is not supported$`, 'u'))
+    }
+    stubRegistry(TARBALLS)
+    await build({ project: project({ '.yarnrc': 'registry https://registry.npmjs.org\n' }) })
+  })
+
+  it('an unclosed quote in a .yarnrc, in linear time', async () => {
+    const start = cpuUsage()
+    await refuses({ project: project({ '.yarnrc': `"${'\\"'.repeat(80_000)}\n` }) }, /^DeptreeError: \.yarnrc:1: expected a setting and its value$/u)
+    assert.ok(cpuMs(start) < 500)
   })
 
   it('a yarn this does not build for, or another than the project pins', async () => {
