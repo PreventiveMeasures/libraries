@@ -129,7 +129,7 @@ function lazyUnpacker({ vfs, kept, tarballOf, settings, host, fetching, stats, f
     const tree = new Vfs()
     const written = { files: 0, bytes: 0, links: 0 }
     try {
-      const fixed = claimed.has(node) ? fixClaimed(node.location, claimed.get(node), got) : new Map()
+      const fixed = claimed.has(node) ? fixClaimed(node.location, claimed.get(node), got, folded) : new Map()
       writeFiles(tree, node.location, { dirs: got.dirs, files: withFixed(got.files, fixed) }, written)
       writeInto(vfs, tree, folded)
     } catch (error) {
@@ -181,7 +181,7 @@ export async function buildNpmTree(options) {
   const kept = nodes.values().filter((node) => node.kind === 'package' && !skipped.has(node) && !omitted.has(node)).toArray()
   const tarballs = tarballsOf(kept)
   const fetched = fetching.lazy ? new Map() : await fetchAll(tarballs, host, fetching)
-  const changed = settings.binLinks && !fetching.sizeEstimateOnly && !fetching.lazy ? fixBins(kept, fetched) : new Map()
+  const changed = settings.binLinks && !fetching.sizeEstimateOnly && !fetching.lazy ? fixBins(kept, fetched, folded) : new Map()
   const residue = host.reuse ? residueOf(nodes, [...skipped, ...omitted]) : new Set()
   const { vfs, stats: written } = writeTree({ lockfile, kept, fetched, changed, residue, sizeEstimateOnly: fetching.sizeEstimateOnly, lazy: fetching.lazy })
   const packages = Object.keys(lockfile.packages).length

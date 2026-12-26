@@ -645,6 +645,20 @@ describe('the packages', () => {
     await refuses(await one({ 'b.js': { data: new Uint8Array([0x23, 0x21, 0x78, 0x0d, 0x0a, 0xff]) } }, { bin: { b: 'b.js' } }), 'a bin with a CRLF shebang that is not UTF-8, which npm rewrites with replacement characters, is not supported', 'packages["node_modules/b"].bin')
   })
 
+  // As bin-links of npm 11.12.1 leaves it where a path is found whatever its case, as on macOS.
+  it('a bin in another case than its file, which npm finds on macOS', async () => {
+    const darwin = { ...HOST, os: 'darwin', libc: undefined }
+    const options = { ...await one({ 'bin/b.js': '#!/usr/bin/env node\r\nb' }, { bin: { b: 'Bin/b.js' } }), host: darwin }
+    const fixed = ['node_modules/b/bin/b.js 755 "#!/usr/bin/env node\\nb"']
+    const bin = (vfs) => listing(vfs).filter((line) => line.startsWith('node_modules/b/bin/b.js'))
+    assert.deepEqual(bin((await buildNpmTree(options)).vfs), fixed)
+    const lazy = await buildNpmTree({ ...options, lazy: true })
+    await lazy.unpack(['node_modules/b'])
+    assert.deepEqual(bin(lazy.vfs), fixed)
+    assert.deepEqual(bin((await buildNpmTree({ ...options, host: HOST })).vfs), ['node_modules/b/bin/b.js 644 "#!/usr/bin/env node\\r\\nb"'])
+    await refuses({ ...await one({ 'b.js': 'x' }, { bin: { b: 'B.js/x' } }), host: darwin }, '"B.js/x" runs through a file, which npm fails on', 'packages["node_modules/b"].bin')
+  })
+
   // npm finds a child whatever the case of its name: b's optional peer W is
   // the link w, walked to as such.
   it('a peer met in another case', async () => {
