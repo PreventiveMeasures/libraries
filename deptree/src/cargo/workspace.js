@@ -117,7 +117,8 @@ function load(context, dir, member, where) {
   return links
 }
 
-// The members are the root, those `members` takes, and each path dependency of one in the root and not excluded
+// The members are the root, those `members` takes, and each path dependency of one in the root and not excluded; or
+// the root alone where `exclude` takes that itself, as cargo looks for its workspace then and finds none
 function loadMembers(context) {
   const { project, folded, workspace } = context
   const members = new Set()
@@ -128,20 +129,18 @@ function loadMembers(context) {
     members.add(dir)
     pending.push({ dir, where })
   }
-  const listed = workspace === undefined ? [] : explicitMembers(project, workspace, folded)
-  if (workspace !== undefined) {
-    for (const dir of listed) if (inRoot(workspace, dir)) join({ dir, where: 'Cargo.toml: workspace.members' })
-    if (isExcluded(workspace, ['Cargo.toml'])) throw new DeptreeError('the root is excluded from its own workspace, which cargo refuses', 'Cargo.toml: workspace.exclude')
-  }
+  const alone = !inRoot(workspace, '.')
+  const listed = alone ? [] : explicitMembers(project, workspace, folded)
+  for (const dir of listed) if (inRoot(workspace, dir)) join({ dir, where: 'Cargo.toml: workspace.members' })
   join({ dir: '.', where: 'Cargo.toml' })
   while (pending.length > 0) {
     const { dir, where } = pending.shift()
     for (const link of load(context, dir, true, where)) {
-      if (inRoot(workspace, link.dir)) join(link)
+      if (!alone && inRoot(workspace, link.dir)) join(link)
       else others.push(link)
     }
   }
-  if (workspace !== undefined) checkDefaultMembers(project, workspace, members, new Set(listed), folded)
+  if (!alone) checkDefaultMembers(project, workspace, members, new Set(listed), folded)
   return others
 }
 

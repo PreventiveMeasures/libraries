@@ -273,7 +273,7 @@ describe('a workspace', () => {
     await refused({ 'crates/Cargo.toml': '[workspace]\n' }, /^DeptreeError: crates\/Cargo\.toml: a \[workspace\] between a package and the root, one workspace in another, is not supported$/u)
     await refused({ 'patched/Cargo.toml': `${files['patched/Cargo.toml'].replace('[package]\n', '[package]\nworkspace = "../crates"\n')}` }, /^DeptreeError: patched\/Cargo\.toml: package\.workspace: a package\.workspace pointing elsewhere than the root is not supported$/u)
     await refused({ 'Cargo.toml': root.replace('[package]\n', '[package]\nworkspace = ".."\n') }, /^DeptreeError: Cargo\.toml: package\.workspace: a root that points to a workspace above it/u)
-    await refused({ 'Cargo.toml': root.replace('exclude = [', 'exclude = ["", ') }, /^DeptreeError: Cargo\.toml: workspace\.exclude: the root is excluded from its own workspace, which cargo refuses$/u)
+    await refused({ 'Cargo.toml': root.replace('exclude = [', 'exclude = ["", ') }, /^DeptreeError: crates\/lib\/Cargo\.toml: package\.edition: inherits from a workspace, and no workspace root is given$/u)
     await refused({ 'Cargo.toml': root.replace('[workspace.package]', 'default-members = ["crates/extra", "patched"]\n\n[workspace.package]') }, /^DeptreeError: Cargo\.toml: workspace\.default-members: "patched" is no member, which cargo refuses$/u)
     await refused({ 'Cargo.toml': root.replace('crates/lib', '../lib') }, /^DeptreeError: Cargo\.toml: dependencies\.lib: "\.\.\/lib" leads out of the project, which is not read$/u)
     await refused({ 'Cargo.toml': root.replace('"crates/lib"', '"crates/extra/../lib"') }, /^DeptreeError: Cargo\.toml: dependencies\.lib: "crates\/extra\/\.\.\/lib" has a `\.\.` after a name, which is not supported$/u)
@@ -289,6 +289,22 @@ describe('a workspace', () => {
     // The default member excluded but taken by `members` is one cargo takes.
     const defaults = root.replace('[workspace.package]', 'default-members = ["crates/extra", "crates/lib"]\n\n[workspace.package]')
     assert.equal((await read(crates, { ...files, 'Cargo.toml': defaults, 'Cargo.lock': lockfile })).stats.vendored, 2)
+  })
+
+  // Cargo 1.100.1 locks and vendors app alone so: no dev-dependency of lib's, though it still inherits from the root
+  // that `members` names it in.
+  it('is the root alone where `exclude` takes the root itself', async () => {
+    const dup = await crate('dup', '0.2.0')
+    const files = (exclude) => ({
+      'Cargo.toml': `[package]\nname = "app"\nversion.workspace = true\nedition = "2021"\n\n[workspace]\nmembers = ["lib"]\nexclude = ["${exclude}"]\n\n[workspace.package]\nversion = "0.2.0"\n\n[dependencies]\nlib = { path = "lib" }\n`,
+      'lib/Cargo.toml': '[package]\nname = "lib"\nversion.workspace = true\nedition = "2021"\n\n[dev-dependencies]\ndup = "0.2"\n',
+      'Cargo.lock': lockOf([{ name: 'app', version: '0.2.0', deps: ['lib'] }, { name: 'lib', version: '0.2.0' }]),
+    })
+    for (const exclude of ['.', '', './']) {
+      assert.deepEqual((await read([dup], files(exclude))).installed, [], exclude)
+      assert.deepEqual(findCargoMembers({ project: createVfs(files(exclude)) }), ['.'], exclude)
+    }
+    await assert.rejects(read([dup], files('other')), LockfileError)
   })
 
   // Cargo 1.94 to 1.98 say it "cannot override workspace's `default-features`".

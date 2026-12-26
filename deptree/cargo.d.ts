@@ -148,7 +148,8 @@ export function buildCargoTree(options: CargoTreeOptions): Promise<CargoTree>;
  * root; refused as buildCargoTree refuses them, as is a root with no Cargo.toml
  *
  * @returns Each member with a [package], `.` first where the root has one, then in code point order: each
- * directory `workspace.members` takes that `exclude` doesn't, and each path dependency of a member it doesn't
+ * directory `workspace.members` takes that `exclude` doesn't, and each path dependency of a member it doesn't;
+ * the root alone where `exclude` takes that itself
  * @throws DeptreeError saying where; TypeError for a `project` of the wrong type
  */
 export function findCargoMembers(options: CargoMembersOptions): string[];
