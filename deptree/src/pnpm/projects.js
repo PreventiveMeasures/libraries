@@ -144,7 +144,7 @@ export function pinnedPnpm(packageManager) {
 function wantedPackageManager(manifest) {
   const declared = manifest.devEngines?.packageManager
   const list = Array.isArray(declared) ? declared : declared == null ? [] : [declared]
-  const index = Array.isArray(declared) ? Math.max(list.findIndex((entry) => entry?.name === 'pnpm'), 0) : 0
+  const index = Math.max(list.findIndex((entry) => entry?.name === 'pnpm'), 0)
   const entry = list[index]
   if (typeof entry?.name === 'string') {
     const onFail = typeof entry.onFail === 'string' ? entry.onFail : Array.isArray(declared) ? (index === list.length - 1 ? 'error' : 'ignore') : undefined
@@ -153,7 +153,7 @@ function wantedPackageManager(manifest) {
   }
   if (typeof manifest.packageManager !== 'string') return undefined
   const [, name, version] = /^(@?[^@]*)(?:@(.*))?$/su.exec(manifest.packageManager)
-  const exact = version === undefined ? undefined : version.replace(/\+.*$/u, '')
+  const exact = version?.replace(/\+.*$/u, '')
   return { name, version: isExactVersion(exact) && valid(exact) === exact ? exact : undefined, devEngines: false, onFail: undefined }
 }
 

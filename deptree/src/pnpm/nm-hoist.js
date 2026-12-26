@@ -3,7 +3,7 @@
 // checks left out; pnpm sets no limits, priorities or external links, so only the root is a border.
 
 import { DeptreeError } from '../error.js'
-import { REGULAR, WORKSPACE, buildPreferenceMap, depthFirst, getHoistIdentMap, getUsedDependencies, getZeroRoundUsedDependencies, hoistGraph, regularDependencies, walk } from './nm-hoist-graph.js'
+import { buildPreferenceMap, depthFirst, getHoistIdentMap, getUsedDependencies, getZeroRoundUsedDependencies, hoistGraph, regularDependencies, walk } from './nm-hoist-graph.js'
 
 export { REGULAR, WORKSPACE, depthFirst, reachable } from './nm-hoist-graph.js'
 
@@ -38,7 +38,7 @@ function hoistToNode(rootNodePath, options, step) {
   let changed = false
   let wasStateChanged
   do {
-    const state = { rootNode, rootNodePath, usedDependencies, hoistIdentMap, options, step, seenNodes: new Set(), isGraphChanged: false }
+    const state = { rootNode, rootNodePath, usedDependencies, hoistIdentMap, options, step, isGraphChanged: false }
     hoistGraph(state)
     changed ||= state.isGraphChanged
     wasStateChanged = false
@@ -76,7 +76,7 @@ function hoistTo(tree, options, step) {
 // coupled then, so that hoisting copies it before it changes it. A node's `identity`, where it has one, is its
 // ident and locator, as pnpm 12 has its peer variants one package by it
 function cloneTree(tree, step) {
-  const workNodeOf = (node, dependencyKind) => ({
+  const workNodeOf = (node) => ({
     name: node.name,
     references: new Set([node.reference]),
     locator: makeLocator(node.identName, node.identity ?? node.reference),
@@ -86,9 +86,9 @@ function cloneTree(tree, step) {
     hoistedDependencies: new Map(),
     peerNames: new Set(node.peerNames),
     decoupled: true,
-    dependencyKind,
+    dependencyKind: node.dependencyKind,
   })
-  const treeCopy = workNodeOf(tree, WORKSPACE)
+  const treeCopy = workNodeOf(tree)
   const seenNodes = new Map([[tree, treeCopy]])
   // A finished node has all its dependencies. Where marking from a node reaches only such, marking from it
   // again would do the same and change nothing: the steps it took are kept, and counted instead.
@@ -111,7 +111,7 @@ function cloneTree(tree, step) {
   depthFirst({ workNode: treeCopy, items: tree.dependencies.values() }, (node, { workNode: parentNode }) => {
     step()
     const isSeen = seenNodes.has(node)
-    if (!isSeen) seenNodes.set(node, workNodeOf(node, node.dependencyKind || REGULAR))
+    if (!isSeen) seenNodes.set(node, workNodeOf(node))
     const workNode = seenNodes.get(node)
     parentNode.dependencies.set(node.name, workNode)
     parentNode.originalDependencies.set(node.name, workNode)
@@ -136,7 +136,7 @@ function shrinkTree(tree, maxNodes, pnpm12) {
     if (onPath.has(node)) return undefined
     onPath.add(node)
     return { node, result: resultNode, items: regularDependencies(node) }
-  }, ({ node }) => node !== tree && onPath.delete(node))
+  }, ({ node }) => onPath.delete(node))
   return treeCopy
 }
 
@@ -150,10 +150,6 @@ export function hoist(tree, { maxSteps = MAX_STEPS, maxNodes = MAX_NODES, pnpm12
   // Another round follows any that changed the graph. Yarn's asks for one too where a package moves under a name
   // that hoisting to the root above found shadowed, which it records for that, but such a move changes the graph
   // as well, so the record is left out.
-  let anotherRoundNeeded
-  do {
-    anotherRoundNeeded = hoistTo(treeCopy, options, step)
-    options.fastLookupPossible = false
-  } while (anotherRoundNeeded)
+  while (hoistTo(treeCopy, options, step)) options.fastLookupPossible = false
   return shrinkTree(treeCopy, maxNodes, pnpm12)
 }

@@ -173,15 +173,15 @@ function settle(layers, manifest) {
 }
 
 // Overrides that name nothing are none, and leave those below them.
-export function readSettings({ workspace, npmrc, manifest, major = 10, pinned = false }) {
+export function readSettings({ workspace, npmrc = '', manifest, major = 10, pinned = false }) {
   const fromYaml = () => (workspace === undefined ? new Map() : fromWorkspace(workspace, major, pinned))
   if (major >= 11) {
-    if (npmrc !== undefined) checkNpmrcRegistries(npmrc)
+    checkNpmrcRegistries(npmrc)
     const settings = settle([fromYaml()], manifest)
     settings.runtimeNodeVersion = runtimeNode(manifest, settings.runtimeOnFail)
     return settings
   }
-  const rc = npmrc === undefined ? { settings: new Map(), environment: false } : fromNpmrc(npmrc)
+  const rc = fromNpmrc(npmrc)
   const rest = [fromYaml(), fromManifest(manifest)]
   const settings = settle([rc.settings, ...rest], manifest)
   if (rc.environment && JSON.stringify(settings) !== JSON.stringify(settle(rest, manifest))) {

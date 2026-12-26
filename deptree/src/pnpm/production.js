@@ -16,12 +16,12 @@ function ruleOf(pnpm, major) {
   return { bound: since(major === 11 ? '11.28.7' : '12.15.0') }
 }
 
-const edgesOf = (deps) => Object.values(deps).filter((target) => !target.startsWith('link:'))
+export const edgesOf = (deps) => Object.values(deps).filter((target) => !target.startsWith('link:'))
 const prodEdgesOf = ({ dependencies, optionalDependencies }) => edgesOf({ ...dependencies, ...optionalDependencies })
 
 // The patch hash's group is first where the key has one; a key the lockfile reader takes has its
 // parentheses balanced.
-export function groupsOf(key) {
+function groupsOf(key) {
   const groups = []
   let open = 0
   let start = 0
@@ -35,6 +35,8 @@ export function groupsOf(key) {
 
 const PATCH = 'patch_hash='
 
+export const peerGroupsOf = (key) => groupsOf(key).filter((group) => !group.startsWith(PATCH))
+
 // pnpm's removePeersSuffix: a key with its patch hash and without its peers.
 function withoutPeers(key) {
   const [first] = groupsOf(key)
@@ -44,7 +46,7 @@ function withoutPeers(key) {
 // pnpm's getBoundPeerProviders: null where the key has no peers, undefined
 // where it has a hash in their place, else each peer it binds.
 function boundOf(key) {
-  const peers = groupsOf(key).filter((group) => !group.startsWith(PATCH))
+  const peers = peerGroupsOf(key)
   if (peers.length === 0) return null
   if (peers.length === 1 && /^[\da-f]{32}$/u.test(peers[0])) return undefined
   return new Set(peers.filter((peer) => peer.indexOf('@', 1) !== -1).map(withoutPeers))
@@ -107,6 +109,13 @@ function without(packages, edges, drop) {
     kept[parent] = { ...pkg, dependencies: keep(pkg.dependencies), optionalDependencies: keep(pkg.optionalDependencies) }
   }
   return kept
+}
+
+// The snapshots `--prod` would install by the edges it walks, all but those of `unwalked`, less those of
+// `skipped` and what only they reach: any other is dev-only.
+export function reachedInProd({ importers, packages }, skipped, unwalked) {
+  const walked = without(packages, unwalked, () => true)
+  return reachable(Object.values(importers).flatMap(prodEdgesOf), (key) => prodEdgesOf(walked[key]), (key) => skipped.has(key))
 }
 
 const same = (a, b) => a.size === b.size && a.isSubsetOf(b)

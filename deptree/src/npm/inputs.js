@@ -12,9 +12,8 @@ export function checkHost(host) {
   checkHostKeys(host, ['npm', 'os', 'cpu'], 'npm, os and cpu, node where it is known, and libc on Linux')
   if (nodeGiven(host.node) && !isExactVersion(host.node)) throw new DeptreeError(`${quote(host.node)} is not an exact version`, 'host.node')
   if (host.os === 'win32') throw new DeptreeError('Windows is not supported: npm links bins there with shims, and workspaces with junctions', 'host.os')
-  if (host.os === 'linux' ? !LIBCS.has(host.libc) : host.libc !== undefined) {
-    throw new TypeError(host.os === 'linux' ? 'host.libc must be glibc or musl on Linux' : 'host.libc must be left out but on Linux')
-  }
+  if (host.os === 'linux' && !LIBCS.has(host.libc)) throw new TypeError('host.libc must be glibc or musl on Linux')
+  if (host.os !== 'linux' && host.libc !== undefined) throw new TypeError('host.libc must be left out but on Linux')
   return { ...profileOf(host.npm), node: host.node, os: host.os, cpu: host.cpu, libc: host.libc }
 }
 

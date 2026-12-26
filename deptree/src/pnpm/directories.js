@@ -8,6 +8,7 @@ import { DeptreeError, quote } from '../error.js'
 import { own } from '../manifest.js'
 import { KINDS, specPath } from './frozen.js'
 import { manifestAt } from './local.js'
+import { reachable } from './nm-hoist.js'
 import { catalogEntry, catalogOf } from './overrides.js'
 
 const TARBALL = /\.(?:tgz|tar\.gz|tar|tar\.bz2|tbz2|tbz)$/u
@@ -111,7 +112,7 @@ function localChild(ctx, { kind, alias }, spec, to, { dir, where }) {
 // A frozen install lets an optional one go unresolved, and `ctx.drops` says
 // where pnpm leaves out one that is an optional peer too (package.js).
 function missing(ctx, { kind, alias, optional }, pkg, read) {
-  if (optional ? own(pkg.dependencies, alias) === undefined : ctx.drops?.(read, alias)) return undefined
+  if (optional ? own(pkg.dependencies, alias) === undefined : ctx.drops(read, alias)) return undefined
   const other = optional ? 'dependencies' : 'optionalDependencies'
   return own(pkg[other], alias) === undefined ? `${kind}.${alias} is not in the lockfile` : `${kind}.${alias} is among the lockfile's ${other}`
 }
@@ -181,21 +182,14 @@ function nestedOf(packages) {
   const parents = new Map()
   for (const [key, pkg] of Object.entries(packages)) {
     for (const [, to] of edges(pkg)) {
-      if (!isDirectory(key) && to.includes('file:') && isDirectory(to)) nested.add(to)
+      if (!isDirectory(key) && isDirectory(to)) nested.add(to)
       if (!parents.has(to)) parents.set(to, [])
       parents.get(to).push(key)
     }
   }
+  const parentsOf = (key) => parents.get(key) ?? []
   return [...nested].map((key) => {
-    const above = new Set()
-    const queue = [key]
-    while (queue.length > 0) {
-      for (const parent of parents.get(queue.pop()) ?? []) {
-        if (parent === key || above.has(parent)) continue
-        above.add(parent)
-        queue.push(parent)
-      }
-    }
+    const above = reachable(parentsOf(key), parentsOf, (parent) => parent === key)
     return { key, above, aliases: [...above].flatMap((parent) => edges(packages[parent]).map(([alias]) => alias)) }
   })
 }
@@ -225,7 +219,7 @@ export function createDirectoryCheck(lockfile, { host, hook, project, installed,
   const since = (version) => compareVersions(host.pnpm, version) >= 0
   const { packages } = lockfile
   if (!Object.values(packages).some((pkg) => pkg.resolution.type === 'directory')) return undefined
-  const ctx = { packages, hook, project, installed, drops, pnpm: host.pnpm, autoInstallPeers: settings.autoInstallPeers, catalogs: settings.catalogs ?? {}, reads: new Map(), plain: new Map() }
+  const ctx = { packages, hook, project, installed, drops, pnpm: host.pnpm, autoInstallPeers: settings.autoInstallPeers, catalogs: settings.catalogs, reads: new Map(), plain: new Map() }
   const recorded = [...new Set(Object.values(packages).flatMap((pkg) => keysOf(pkg.peerDependencies)))]
   const directories = Object.entries(packages).filter(([, pkg]) => pkg.resolution.type === 'directory' && installed.has(pkg.resolution.directory))
   let everyPeer, nested

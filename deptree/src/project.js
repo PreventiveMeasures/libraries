@@ -52,11 +52,14 @@ export function nodeGiven(node) {
   return true
 }
 export function productionOf({ production = false }) {
-  if (typeof production !== 'boolean') throw new TypeError('production must be a boolean, or left out')
+  checkFlags({ production })
   return production
 }
 export function checkLeftOut(values, all = 'both') {
   for (const [name, value] of Object.entries(values)) if (value !== undefined) throw new TypeError(`${name} must be left out where lockfile is: ${all} are read from project`)
+}
+export function checkFlags(values) {
+  for (const [name, value] of Object.entries(values)) if (typeof value !== 'boolean') throw new TypeError(`${name} must be a boolean, or left out`)
 }
 export function checkTexts(values) {
   for (const [name, value] of Object.entries(values)) if (value !== undefined && typeof value !== 'string') throw new TypeError(`${name} must be a string, or left out`)

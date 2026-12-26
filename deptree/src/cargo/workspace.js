@@ -66,8 +66,9 @@ function contextOf(project, folded) {
   return { project, folded, read, raw, root, workspace: root.workspace, packages: new Map() }
 }
 
-function workspaceOf({ raw, workspace }, dir) {
-  if (raw(dir).doc.workspace !== undefined) return 'own'
+// Whether the root's [workspace] is the package's
+function isInWorkspace({ raw, workspace }, dir) {
+  if (raw(dir).doc.workspace !== undefined) return false
   for (let here = dir; here !== '.'; here = dirname(here)) {
     const doc = raw(here)?.doc
     if (doc === undefined) continue
@@ -76,9 +77,9 @@ function workspaceOf({ raw, workspace }, dir) {
     if (pointer === undefined) continue
     const where = `${fileOf(here)}: package.workspace`
     if (typeof pointer !== 'string' || resolvePath(here, pointer, where) !== '.' || workspace === undefined) throw new DeptreeError('a package.workspace pointing elsewhere than the root is not supported', where)
-    return 'root'
+    return true
   }
-  return inRoot(workspace, dir) ? 'root' : 'none'
+  return inRoot(workspace, dir)
 }
 
 // Dev-dependencies are a member's alone; an inherited one's path is from the root of the workspace it is
@@ -86,15 +87,15 @@ function workspaceOf({ raw, workspace }, dir) {
 function load(context, dir, member, where) {
   const { raw, root, packages } = context
   if (raw(dir) === undefined) throw new DeptreeError(`${quote(fileOf(dir))} is not there, which cargo fails on`, where)
-  const inherits = dir === '.' ? 'own' : workspaceOf(context, dir)
-  if (member && dir !== '.' && inherits !== 'root') throw new DeptreeError('a member with a [workspace] of its own, which cargo refuses', fileOf(dir))
-  const manifest = dir === '.' ? root : parseAs(fileOf(dir), () => parseCargoManifest(raw(dir).text, inherits === 'root' ? root : undefined))
+  const inherits = dir === '.' || isInWorkspace(context, dir)
+  if (member && !inherits) throw new DeptreeError('a member with a [workspace] of its own, which cargo refuses', fileOf(dir))
+  const manifest = dir === '.' ? root : parseAs(fileOf(dir), () => parseCargoManifest(raw(dir).text, inherits ? root : undefined))
   if (manifest.package === undefined && dir !== '.') throw new DeptreeError('a manifest with no [package], which cargo fails on as a path dependency', fileOf(dir))
   const links = []
   for (const [index, dep] of (manifest.package?.dependencies ?? []).entries()) {
     if (dep.source.type !== 'path' || (!member && dep.kind === 'dev')) continue
     const here = depWhere(dir, dep)
-    links.push({ index, dir: resolvePath(dep.inherited && inherits === 'root' ? '.' : dir, dep.source.path, here), where: here })
+    links.push({ index, dir: resolvePath(dep.inherited && inherits ? '.' : dir, dep.source.path, here), where: here })
   }
   packages.set(dir, { manifest, member, links })
   return links
@@ -160,6 +161,6 @@ export function findCargoMembers(options) {
   checkProject(project)
   const context = contextOf(project, os === 'darwin')
   loadMembers(context)
-  const members = context.packages.entries().filter(([, { member, manifest }]) => member && manifest.package !== undefined).map(([dir]) => dir)
+  const members = context.packages.entries().filter(([, { manifest }]) => manifest.package !== undefined).map(([dir]) => dir)
   return members.toArray().sort((a, b) => (a === '.' ? -1 : b === '.' ? 1 : compareNames(a, b)))
 }

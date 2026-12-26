@@ -187,7 +187,7 @@ const IGNORED_11 = new Set([
   // a patch that does not apply is always an error in pnpm 11
   'ignorePatchFailures',
   // passed over in a project's pnpm-workspace.yaml
-  'configDir', 'globalBinDir', 'globalDir', 'globalPkgDir', 'pnpmHomeDir', 'stateDir', 'userconfig', 'bin', 'dir',
+  'configDir', 'globalBinDir', 'globalDir', 'globalPkgDir', 'pnpmHomeDir', 'userconfig', 'bin', 'dir',
   'rootProjectManifestDir', 'workspaceDir', 'authConfig', 'userConfig', 'configByUri', 'packageManagerNetworkConfig',
   'packageManagerRegistries', 'scope', 'hooks', 'finders', 'allProjects', 'selectedProjectsGraph', 'allProjectsGraph',
   'prodAllProjectsGraph', 'prodOnlySelectedProjectDirs', 'rootProjectManifest', 'enginePinManifest',

@@ -147,11 +147,9 @@ export function binTargets({ nodes, projects, direct, links, publicHoist, buildi
       // pnpm 12 comes to them in the order of a map, which varies.
       linked = link(dirs.flatMap((dir) => commandsOfDir(dir)), { ordered: major < 12, where, fixNode: relink })
     }
-    if (major >= 11 && peers) {
-      // Where the names linked are not all known, neither are those left.
-      const commands = peerDirs.flatMap((dir) => commandsOfDir(dir))
-      link([...commands.filter(({ name }) => !linked.names.has(name)), ...linked.unknown ? [UNKNOWN] : []], { ordered: true, where })
-    }
+    // Where the names linked are not all known, neither are those left.
+    const commands = peerDirs.flatMap((dir) => commandsOfDir(dir))
+    link([...commands.filter(({ name }) => !linked.names.has(name)), ...linked.unknown ? [UNKNOWN] : []], { ordered: true, where })
   }
 
   return fixedFiles(nodes, fixed, contested, major)
@@ -182,9 +180,11 @@ export function binReads({ nodes, projects, direct, links, publicHoist, peers, m
 }
 
 // pnpm's build pass hardlinks one built copy into the others (hoisted.js), so what is fixed in any copy
-// is in all, and where the copies it may build differ in what is fixed before, so may the outcome. A
-// phase's marks are `before` or not, or say per build; from 11.25 files under a node_modules stay apart.
-function linkCopies(builds, phases, fixed, contested, { keepsModules, major }) {
+// is in all, and where the copies it may build differ in what is fixed before, so may the outcome. A phase's
+// `before` says whether its marks come before a build; from 11.25 files under a node_modules stay apart.
+function linkCopies(builds, phases, { keepsModules, major }) {
+  const fixed = new Map()
+  const contested = new Map()
   const ownerOf = new Map()
   for (const build of builds) {
     if (build.copies.length > 1) for (const copy of build.copies) ownerOf.set(copy, build)
@@ -198,7 +198,7 @@ function linkCopies(builds, phases, fixed, contested, { keepsModules, major }) {
       return
     }
     if (!groups.has(build)) groups.set(build, [])
-    groups.get(build).push({ rel: target.slice(owner.length + 1), owner, before: typeof before === 'function' ? before(build) : before, why })
+    groups.get(build).push({ rel: target.slice(owner.length + 1), owner, before: before(build), why })
   }
   for (const { fixed: phaseFixed, contested: phaseContested, before } of phases) {
     for (const [target, owner] of phaseFixed) mark(target, owner, before, undefined)
@@ -212,7 +212,7 @@ function linkCopies(builds, phases, fixed, contested, { keepsModules, major }) {
       const beforeFixed = new Set(before.filter((item) => item.why === undefined).map(({ owner }) => owner))
       let why
       if (!after.some((item) => item.why === undefined)) {
-        why = after.find((item) => item.why !== undefined)?.why ?? before.find((item) => item.why !== undefined)?.why
+        why = after[0]?.why ?? before.find((item) => item.why !== undefined)?.why
         if (why === undefined && beforeFixed.size === 0) continue
         if (why === undefined && beforeFixed.size < build.candidates.length) why = `which of its copies pnpm ${major} builds, which turns on its build order and is not followed here`
       }
@@ -222,6 +222,7 @@ function linkCopies(builds, phases, fixed, contested, { keepsModules, major }) {
       }
     }
   }
+  return { fixed, contested }
 }
 
 // The packages whose files hoistedBinTargets reads, but those the lockfile says have no bins and whose
@@ -270,9 +271,7 @@ export function hoistedBinTargets({ nodes, projects, modules, builds, hardlinks,
     }
     return { fixed, contested, before: (other) => other !== build && reachable(edges(idOf(other.key)), edges).has(idOf(build.key)) }
   })
-  const fixed = new Map()
-  const contested = new Map()
-  linkCopies(hardlinks ? builds : [], [{ ...filling, before: true }, ...building, { ...projectsAgain, before: false }], fixed, contested, { keepsModules, major })
+  const { fixed, contested } = linkCopies(hardlinks ? builds : [], [{ ...filling, before: () => true }, ...building, { ...projectsAgain, before: () => false }], { keepsModules, major })
   return fixedFiles(nodes, fixed, contested, major)
 }
 

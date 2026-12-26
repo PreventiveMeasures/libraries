@@ -38,11 +38,11 @@ function check(key, where) {
 // bare value but true or false, or none, is undefined.
 const TOKEN = /"(?:[^"\\]|\\.)*"|[^\s"]+/gu
 
-function unquote(token, what, where) {
+function unquote(token, where) {
   try {
     return JSON.parse(token)
   } catch {
-    throw new DeptreeError(`${what} is not a string as JSON writes it`, where)
+    throw new DeptreeError('a setting is not a string as JSON writes it', where)
   }
 }
 
@@ -57,7 +57,7 @@ function readYarnrc(text) {
     if (/^\s/u.test(raw)) throw new DeptreeError('an indented line, which yarn reads into the setting above it, is not supported', where)
     const tokens = line.match(TOKEN) ?? []
     if (tokens.join(' ') !== line.replace(/\s+/gu, ' ') || tokens.length > 2) throw new DeptreeError('expected a setting and its value', where)
-    const [key, value] = tokens.map((token) => (token.startsWith('"') ? unquote(token, 'a setting', where) : token))
+    const [key, value] = tokens.map((token) => (token.startsWith('"') ? unquote(token, where) : token))
     settings.set(key, { value: tokens[1]?.startsWith('"') === false ? BARE.get(value) : value, where })
   }
   return settings

@@ -17,7 +17,8 @@ function compileName(name, dot) {
 }
 
 // A glob normalized as tinyglobby does, as `**` or a pattern per name.
-function compile(glob, where, dot) {
+function compile(glob, dot) {
+  const where = 'pnpm-workspace.yaml: packages'
   const path = normalize(`./${glob}/package.json`)
   if (path.startsWith('../')) throw new DeptreeError(`${quote(glob)} reaches outside the workspace's directory, which is not supported`, where)
   const names = path.split('/')
@@ -50,7 +51,7 @@ function compileAll(packages, major) {
   const exclude = []
   for (const glob of packages ?? []) {
     const negative = glob.startsWith('!')
-    const compiled = compile(negative ? glob.slice(1) : glob, 'pnpm-workspace.yaml: packages', negative && major >= 11)
+    const compiled = compile(negative ? glob.slice(1) : glob, negative && major >= 11)
     ;(negative ? exclude : include).push({ ...compiled, wild: twelve && glob.includes('*') })
   }
   return {

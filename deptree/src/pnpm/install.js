@@ -42,12 +42,11 @@ function inferPlatform(name) {
 // pnpm 11's effectivePlatform, for a package checked as optional: one that declares no platform takes
 // one from its name only where an os is named with a cpu or libc, as from 11.28.12 and 12.19.
 function effectivePlatform(pkg) {
-  if (pkg.os !== undefined && pkg.cpu !== undefined && pkg.libc !== undefined) return pkg
   const inferred = inferPlatform(pkg.name)
   const declares = pkg.os !== undefined || pkg.cpu !== undefined || pkg.libc !== undefined
   const target = inferred.os !== undefined && (inferred.cpu !== undefined || inferred.libc !== undefined)
-  if (declares ? Object.values(inferred).every((value) => value === undefined) : !target) return pkg
-  return { ...pkg, os: pkg.os ?? inferred.os, cpu: pkg.cpu ?? inferred.cpu, libc: pkg.libc ?? inferred.libc }
+  if (!declares && !target) return pkg
+  return { os: pkg.os ?? inferred.os, cpu: pkg.cpu ?? inferred.cpu, libc: pkg.libc ?? inferred.libc }
 }
 
 const current = (value, supported) => (supported ?? ['current']).map((item) => (item === 'current' ? value : item))

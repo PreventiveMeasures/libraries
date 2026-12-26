@@ -6,7 +6,7 @@ import { eachConcurrently } from '../concurrent.js'
 import { DeptreeError, quote } from '../error.js'
 import { checkCloned, checkoutOf } from '../github.js'
 import { sha1Hex } from '../hash.js'
-import { checkNoDir, fold, makeDirs, mount, writeFiles } from '../mount.js'
+import { checkNoDir, checkTarget, fold, makeDirs, mount, writeFiles } from '../mount.js'
 import { archiveOf } from './archive.js'
 import { checkHost, flagsOf, inputsOf, onlyOf, platformsOf } from './inputs.js'
 import { installPod, planPod } from './install.js'
@@ -144,7 +144,7 @@ function writeManifest(vfs, lockfile, stats) {
 export async function buildCocoaPodsTree(options) {
   const all = options ?? {}
   const { vfs: into, github } = all
-  if (into !== undefined && !(into instanceof Vfs)) throw new TypeError('vfs must be a Vfs, or left out')
+  checkTarget(into)
   if (github !== undefined && GITHUB_METHODS.some((name) => typeof github?.[name] !== 'function')) throw new TypeError(GITHUB)
   const inputs = inputsOf(all)
   const platforms = platformsOf(all.platforms)

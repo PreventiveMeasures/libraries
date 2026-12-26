@@ -4,7 +4,7 @@ import { getZip } from '@preventive/upstream/soldeer.js'
 import { Vfs } from '@preventive/vfs'
 import { eachConcurrently } from '../concurrent.js'
 import { DeptreeError, quote } from '../error.js'
-import { checkNoDir, fold, makeDirs, mount, writeFiles } from '../mount.js'
+import { checkNoDir, checkTarget, fold, makeDirs, mount, writeFiles } from '../mount.js'
 import { configOf } from './config.js'
 import { checkoutOf, githubRepoOf } from '../github.js'
 import { checkHost, inputsOf } from './inputs.js'
@@ -57,7 +57,7 @@ async function fetchAll(dependencies, github) {
 
 export async function buildSoldeerTree(options) {
   const { host: given, vfs: into, github } = options ?? {}
-  if (into !== undefined && !(into instanceof Vfs)) throw new TypeError('vfs must be a Vfs, or left out')
+  checkTarget(into)
   if (github !== undefined && ['getCommitTree', 'getRepoTreeTarball', 'getRepo'].some((method) => typeof github?.[method] !== 'function')) throw new TypeError(GITHUB)
   const inputs = inputsOf(options ?? {})
   const folded = checkHost(given).os === 'darwin'

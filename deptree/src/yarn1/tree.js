@@ -4,7 +4,7 @@ import { compareNames, dirname, relative } from '@preventive/vfs/path.js'
 import { clean, satisfies, valid, validRange } from '@preventive/upstream/semver.js'
 import { eachConcurrently } from '../concurrent.js'
 import { DeptreeError, quote } from '../error.js'
-import { checkNoModules, isInside, makeDirs, mount, writeFiles, writeLink } from '../mount.js'
+import { checkNoModules, checkTarget, isInside, makeDirs, mount, writeFiles, writeLink } from '../mount.js'
 import { productionOf, typeOf } from '../project.js'
 import { fetchingOf } from '../tarball.js'
 import { checkBinLinks } from './bins.js'
@@ -180,7 +180,7 @@ function listInstalled(copies, fetched, asked, hoister) {
 export async function buildYarn1Tree(options) {
   const given = options ?? {}
   const into = given.vfs
-  if (into !== undefined && !(into instanceof Vfs)) throw new TypeError('vfs must be a Vfs, or left out')
+  checkTarget(into)
   const fetching = fetchingOf(given)
   for (const option of ['sizeEstimateOnly', 'lazy']) {
     if (fetching[option]) throw new TypeError(`${option} is not taken for yarn 1, which hoists and leaves out packages by what their package.json says, which only their tarballs hold`)

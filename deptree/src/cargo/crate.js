@@ -9,6 +9,7 @@ import { compareNames } from '@preventive/vfs/path.js'
 import { DeptreeError, quote, readable } from '../error.js'
 import { bytesSha256Hex } from '../hash.js'
 import { own } from '../manifest.js'
+import { parentsOf } from '../mount.js'
 
 // Cargo's bound on what a .crate unpacks to: 512 MiB, or twenty times the .crate where that is more
 const unpackLimit = (bytes) => Math.max(512 * 1024 * 1024, bytes.length * 20)
@@ -90,13 +91,11 @@ function vendorEntries(entries, prefix, where) {
     if (last === '.cargo-ok') continue
     if (segments.length === 0 && entry.type !== 'directory') throw new DeptreeError('the package\'s directory is not a directory', here)
     if (segments[0] === '.cargo-checksum.json') throw new DeptreeError('a .cargo-checksum.json of its own, which cargo vendor lists and then writes over, so that cargo cannot build from it', here)
-    let dir = ''
-    for (let i = 0; i < segments.length; i++) {
-      if (given.has(dir)) given.get(dir).after = true
-      if (i > 0 && !dirs.has(dir)) dirs.set(dir, 0o755)
-      dir = i === 0 ? segments[0] : `${dir}/${segments[i]}`
-    }
     const path = segments.join('/')
+    for (const dir of parentsOf(path)) {
+      if (given.has(dir)) given.get(dir).after = true
+      if (!dirs.has(dir)) dirs.set(dir, 0o755)
+    }
     if (entry.type === 'file') files.set(path, { data: entry.data, mode: fileMode(entry, here) })
     else if (!given.has(path)) given.set(path, { entry, here, after: path === '' })
   }

@@ -5,6 +5,7 @@ import { valid } from '@preventive/upstream/semver.js'
 import { join } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { own } from '../manifest.js'
+import { within } from '../mount.js'
 
 // From validate-npm-package-name 5, by which pnpm reads a selector's name.
 const SCOPED = /^(?:@([^/]+?)\/)?([^/]+?)$/u
@@ -71,7 +72,7 @@ export function localOf(spec, where) {
   if (protocol === undefined) return undefined
   const path = spec.slice(protocol.length).replace(/\/+$/u, '')
   const dir = /^(?:[/\\]|~[/\\]|[A-Za-z]:)/u.test(path) || path.includes('\\') ? '..' : join('.', path)
-  if (dir === '..' || dir.startsWith('../')) throw new DeptreeError(`${quote(spec)} is not a directory under the lockfile's, which is not supported`, where)
+  if (!within('.', dir)) throw new DeptreeError(`${quote(spec)} is not a directory under the lockfile's, which is not supported`, where)
   return { protocol, dir }
 }
 
