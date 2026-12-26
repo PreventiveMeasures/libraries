@@ -25,7 +25,7 @@ const READS_NONE = new Set([
 const PRESET_OWN = /[\\/]@react-native[\\/]babel-preset[\\/.]/u
 // Whitespace or comments between two JS tokens. Each comment matches only as a whole, so a failing match takes
 // linear time.
-export const GAP = String.raw`(?:\s|\/\/.*(?!.)|\/\*(?:[^*]|\*(?!\/))*\*\/)*`
+export const GAP = String.raw`(?:\s|\/\/.*(?!.)|\/\*[^*]*\*+(?:[^*/][^*]*\*+)*\/)*`
 // `require` other than called or accessed, or declared as a function or class (in comments and
 // strings too): the file may bind its own, whose calls module-resolver maps but esbuild won't resolve.
 const BINDS_REQUIRE = new RegExp(String.raw`(?<![\w$.])require(?![\w$]|${GAP}[(.])|\b(?:function|class)${GAP}(?:\*${GAP})?require\b`, 'u')

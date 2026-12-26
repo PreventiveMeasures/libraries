@@ -92,9 +92,12 @@ describe('resolverOf, of babel-plugin-module-resolver', () => {
     }
   })
 
-  it('reads a string of megabytes', () => {
-    const embedded = `export default "${'QUJD'.repeat(3_000_000)}"\n`
+  it('reads a string, and a comment after a token, of megabytes', () => {
+    const text = 'QUJD'.repeat(3_000_000)
+    const embedded = `export default "${text}"\n`
     assert.equal(of({ alias }, embedded), null)
     assert.deepEqual(of({ alias }, `${embedded}${source}`), { alias, cwd: process.cwd() })
+    assert.deepEqual(of({ alias }, `${source}class /* ${text} */ A {}\n`), { alias, cwd: process.cwd() })
+    assert.equal(of({ alias }, `${source}class /* ${text} */ require {}\n`), 'babel')
   })
 })
