@@ -3,7 +3,7 @@
 import { dirname, resolve } from 'node:path'
 
 import { EMPTY, newState, posixRelative } from '@preventive/rn/src/build-host.js'
-import { ANY, importWarnings, loadCached, loweredOf, notResolved, supportedOf, withDefaults } from '@preventive/rn/src/bundle.js'
+import { ANY, TS_AS_JS, importWarnings, loadCached, loweredOf, notResolved, supportedOf, withDefaults } from '@preventive/rn/src/bundle.js'
 import { jsval } from '@preventive/rn/src/jsval.js'
 import { GLOBAL } from '@preventive/rn/src/serializer.js'
 import { sourcePath, sourceUrl } from '@preventive/rn/src/source-map.js'
@@ -206,13 +206,13 @@ async function buildOf(run, key, source, resolvable = null) {
   return built
 }
 
-async function buildAnew({ esbuild, projectRoot, define, minify, supported }, key, source, resolvable) {
+async function buildAnew({ esbuild, projectRoot, define, minify, supported, babel }, key, source, resolvable) {
   // Absolute, as esbuild takes stdin's file from its resolveDir. Not .mjs or .mts: esbuild takes those for
   // Node's ES modules, an import of one getting the whole module.exports, not Babel's (Metro's) exports.default.
   const sourcefile = key === EMPTY ? EMPTY : key.replace(/\.m([jt])s$/u, '.m$1s.$1s')
   // A JSON file wrapped as Metro does, `module.exports =` it: esbuild would build it as an entry with no exports.
   const { contents, loader } = source.loader === 'json' ? { contents: (await esbuild.transform(source.contents, { loader: 'json', format: 'cjs', sourcefile, logLevel: 'silent' })).code, loader: 'js' } : source
-  const options = { bundle: true, write: false, format: 'cjs', platform: 'neutral', absWorkingDir: projectRoot, outfile: resolve(projectRoot, OUTFILE), metafile: true, sourcemap: 'external', define, minify, supported, logLevel: 'silent' }
+  const options = { bundle: true, write: false, format: 'cjs', platform: 'neutral', absWorkingDir: projectRoot, outfile: resolve(projectRoot, OUTFILE), metafile: true, sourcemap: 'external', define, minify, supported, logLevel: 'silent', ...(babel !== null && { tsconfigRaw: TS_AS_JS }) }
   const stdin = { contents, loader, sourcefile, resolveDir: key === EMPTY ? projectRoot : dirname(key) }
   // Its messages and map name the file as it is named, where esbuild named it `sourcefile` (with no map before it).
   const isSourcefile = (file) => resolve(projectRoot, file) === sourcefile
@@ -221,7 +221,10 @@ async function buildAnew({ esbuild, projectRoot, define, minify, supported }, ke
     throw error
   })
   const text = (ext) => result.outputFiles.find(({ path }) => path.endsWith(ext)).text
-  const imports = Object.values(result.metafile.inputs).flatMap((input) => input.imports).filter((imported) => imported.external).map(({ path, kind }) => ({ specifier: path, kind }))
+  const importsOf = (files) => Object.values(files).flatMap(({ imports }) => imports).filter(({ external }) => external)
+  // An input lists each import TypeScript drops, of types alone, which esbuild leaves unresolved; the output, none.
+  const kept = new Set(importsOf(result.metafile.outputs).map(({ path }) => path))
+  const imports = importsOf(result.metafile.inputs).filter(({ path, kind }) => kind !== 'import-statement' || kept.has(path)).map(({ path, kind }) => ({ specifier: path, kind }))
   const code = text('.js')
   const map = JSON.parse(text('.map'))
   if (sourcefile !== key) map.sources = map.sources.map((each) => (isSourcefile(sourcePath(each)) ? each.slice(0, key.length - sourcefile.length) : each))

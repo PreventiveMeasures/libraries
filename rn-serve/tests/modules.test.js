@@ -409,6 +409,31 @@ describe("the module format, of the project's Babel output, its imports require 
   })
 })
 
+describe("the module format, of a TypeScript file's imports", () => {
+  const { root, cleanup } = writeTree({
+    'index.ts': "import { registered } from './register'\nimport { Config } from './config'\nconst config = { port: 1 } as Config\nglobalThis.app = { config, registered: globalThis.registered }\n",
+    'register.ts': 'globalThis.registered = 1\nexport const registered = true\n',
+    // Buildable in no app.
+    'config.ts': "import { readFileSync } from 'fs'\nexport interface Config { port: number }\nexport const read = () => readFileSync('config.json')\n",
+  })
+  after(cleanup)
+  const rebuild = (options = {}) => createModuleBundler({ entry: 'index.ts', platform: 'ios', esbuild, projectRoot: root, runtime: RUNTIME, prelude: prelude('true', 'development'), ...options }).rebuild()
+  const names = ({ modules }) => [...modules.values()].map(({ name }) => name)
+
+  it('leaves out those of names used as types alone, or not at all, as TypeScript does', async () => {
+    const built = await rebuild()
+    assert.deepEqual([names(built), value(run(built.js).context, 'app')], [['index.ts'], { config: { port: 1 } }])
+  })
+
+  it('keeps each Babel left to esbuild, its names used or not', async () => {
+    // Its TypeScript plugin with onlyRemoveTypeImports, as if Config's import were an `import type`.
+    const babel = (code) => Promise.resolve(code.replace(/^.*\bConfig\b.*from.*$/mu, '').replace(' as Config', ''))
+    const babelPlugins = () => Promise.resolve(new Map([['transform-typescript', { onlyRemoveTypeImports: true }]]))
+    const built = await rebuild({ babel, babelPlugins, esm: true })
+    assert.deepEqual([names(built), value(run(built.js).context, 'app')], [['index.ts', 'register.ts'], { config: { port: 1 }, registered: 1 }])
+  })
+})
+
 describe("the module format, of babel-plugin-module-resolver's aliases", () => {
   const { root, cleanup } = writeTree({
     ...APP,
