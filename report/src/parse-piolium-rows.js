@@ -71,7 +71,7 @@ const NOTHING_RE = /^(?:none\b|n\/a\b|no (?:(?!(?:on|in|of|for|to|from|against)\
 export function listFindings(body, sev, index) {
   const out = []
   for (const line of body.split('\n')) {
-    const m = /^\s{0,3}(?:[-*+]|\d{1,3}[.)])\s+(.+)$/u.exec(line)
+    const m = /^\s{0,3}(?:[-*+]|\d{1,3}[.)])\s(.+)$/u.exec(line)
     if (!m) continue
     let text = m[1].trim()
     if (/^\*\*[^:*]+:\*\*/u.test(text)) continue
@@ -81,7 +81,7 @@ export function listFindings(body, sev, index) {
     if (linked) {
       text = linked.text
     } else {
-      const bold = /^\*\*([^*]+)\*\*\s*[:\u2014\u2013-]*\s*(.*)$/u.exec(text)
+      const bold = /^\*\*([^*]+)\*\*(?:\s*[:\u2014\u2013-]+)?\s*(\S.*)?$/u.exec(text)
       if (bold) text = bold[2] ? `${bold[1].trim()} ${bold[2].trim()}` : bold[1].trim()
     }
     if (!linked && NOTHING_RE.test(text)) continue

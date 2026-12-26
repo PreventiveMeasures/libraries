@@ -18,11 +18,18 @@ export function isRepoSlug(s) {
   return SLUG_RE.test(s)
 }
 
+// Not by `/\/+$/u`, which reads a run of slashes again from each of them.
+function trimSlashes(s) {
+  let end = s.length
+  while (s[end - 1] === '/') end--
+  return s.slice(0, end)
+}
+
 // Findings don't inherit it: theirs names the repo of the file they sit in, a dependency's under `node_modules/`.
 export function reportRepoGithub(data) {
   const raw = data?.repo?.github
   if (typeof raw !== 'string') return null
-  const trimmed = raw.trim().replace(/\/+$/u, '')
+  const trimmed = trimSlashes(raw.trim())
   if (!trimmed) return null
   const url = GITHUB_URL_RE.exec(trimmed)
   const slug = (url ? `${url[1]}/${url[2]}` : trimmed).replace(/\.git$/u, '')
@@ -33,7 +40,7 @@ export function reportRepoGithub(data) {
 // for anything a link would break on.
 export function repoDirectory(repo) {
   const raw = typeof repo?.directory === 'string' ? repo.directory.trim() : ''
-  const path = raw.replace(/^(?:\.\/)+/u, '').replaceAll(/^\/+|\/+$/gu, '').replaceAll(/\/{2,}/gu, '/')
+  const path = trimSlashes(raw.replace(/^(?:\.\/)+/u, '').replace(/^\/+/u, '')).replaceAll(/\/{2,}/gu, '/')
   if (!path || path === '.') return ''
   if (/[?#]/u.test(path) || path.split('/').includes('..')) return ''
   return path

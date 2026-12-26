@@ -63,17 +63,23 @@ function parseSections(sectionsText) {
   return sections
 }
 
+// The matches of `/\*\*([^:]+):\*\*\s*(.+)/gu`, which read on to the next colon from every `**` before it.
 function parseMeta(metaText) {
   const meta = {}
-  for (const m of metaText.matchAll(/\*\*([^:]+):\*\*\s*(.+)/gu)) {
-    meta[m[1].trim().toLowerCase()] = m[2].trim()
+  for (const m of metaText.matchAll(/\*\*([^:]+)(?::(?:\*\*\s*(.+))?|$)/gu)) {
+    if (m[2] !== undefined) meta[m[1].trim().toLowerCase()] = m[2].trim()
   }
   return meta
 }
 
+// The first match of `/\[([^\]]+)\]\(([^)]+)\)/u`, which read the rest again from every bracket of a link not closed.
+function frozenLink(text) {
+  return [...text.matchAll(/\[([^\]]+)(?:\](?:\(([^)]+)(\)|$))?|$)/gu)].find((m) => m[3])
+}
+
 function parseLocation(loc) {
   let file = '', line = '?', locationLink = ''
-  const linkMatch = loc.match(/\[([^\]]+)\]\(([^)]+)\)/u)
+  const linkMatch = frozenLink(loc)
   if (linkMatch) {
     file = linkMatch[1].trim()
     locationLink = linkMatch[2]

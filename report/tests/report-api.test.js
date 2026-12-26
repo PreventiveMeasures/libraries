@@ -308,3 +308,32 @@ describe('reportEntries — the entries, either way a report names them', () => 
     assert.equal(analyzeReport(md).count, 1, 'one entry, two cases')
   })
 })
+
+// Report text is untrusted. Each run below was read again from every
+// character of it, which took 2s to 12s. The bound is CPU time, and
+// loose, as findMdLink's are (parse-md.test.js): each takes a few ms.
+describe('readReport — a run of markup is read once', () => {
+  const RUN = 65_536
+  const deepview = (tier, fact) => `<!-- DeepView findings export -->\n\n## ${tier}\n\n### 1. T\n\n- **Location:** ${fact}\n`
+  const piolium = (preamble, heading, ref) => `# Security Audit Report: x\n${preamble}\n\n## Technical Findings Detail\n\n### ${heading}\n\n- **File:** ${ref}\n`
+  for (const [name, format, md] of [
+    ['asterisks in a Claude Security finding\'s metadata', 'claude-security', `# T\n\n---\n${'*'.repeat(RUN)}`],
+    ['brackets in its location', 'claude-security', `# T\n\n## Location\n${'['.repeat(RUN)}\n\n---\n**Severity:** high`],
+    ['backticks in a DeepView location', 'deepview-md', deepview('High (1)', `${'`'.repeat(RUN)}x`)],
+    ['dots and backticks there', 'deepview-md', deepview('High (1)', `${` \u00B7 ${'`'.repeat(160)}`.repeat(96)}x`)],
+    ['spaces in a DeepView tier', 'deepview-md', deepview(`a${' '.repeat(RUN)}x`, '`a.js:1`')],
+    ['blank lines in a Piolium preamble', 'piolium', piolium(`${'\n'.repeat(RUN)}x`, '[H1] T', '`a.js:1`')],
+    ['dashes in a Piolium heading', 'piolium', piolium('', `${'-'.repeat(RUN)}x`, '`a.js:1`')],
+    ['brackets in a Piolium reference', 'piolium', piolium('', '[H1] T', '['.repeat(RUN))],
+  ]) {
+    it(name, () => {
+      const started = process.cpuUsage()
+      const report = readReport(md)
+      const { user, system } = process.cpuUsage(started)
+      const took = (user + system) / 1000
+      assert.equal(report.format, format)
+      assert.equal(report.data.findings.length, 1)
+      assert.ok(took < 1000, `${md.length} characters took ${took.toFixed(0)}ms of CPU`)
+    })
+  }
+})

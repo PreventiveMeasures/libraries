@@ -182,6 +182,15 @@ describe('repoDirectory', () => {
     assert.equal(dir('packages..core'), 'packages..core', 'only a whole `..` segment climbs')
   })
 
+  it('reads a run of slashes once', () => {
+    const slashes = '/'.repeat(100_000)
+    const started = process.cpuUsage()
+    assert.equal(dir(`.${slashes}packages/x${slashes}y${slashes}`), 'packages/x/y')
+    assert.equal(reportRepoGithub({ repo: { github: `babel${slashes}babel` } }), null)
+    const { user, system } = process.cpuUsage(started)
+    assert.ok(user + system < 1_000_000, 'quadratic would be ~20s of CPU')
+  })
+
   it('returns no directory when nothing usable is declared', () => {
     assert.equal(repoDirectory(undefined), '')
     assert.equal(repoDirectory(null), '')

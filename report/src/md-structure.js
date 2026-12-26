@@ -113,11 +113,11 @@ export function parseLabelledFields(body, fenced = fencedLines(body)) {
       else proseLines.push(line)
       continue
     }
-    const label = /^\s*(?:[-*] +)?\*\*([^:*]+):\*\*\s*(.*)$/u.exec(line)
+    const label = /^\s*(?:[-*] +)?\*\*([^:*]+):\*\*\s*(\S.*)?$/u.exec(line)
     if (label) {
       flush()
       let k = label[1].trim()
-      let rest = label[2]
+      let rest = label[2] ?? ''
       let seg
       while ((seg = /(?<=\s)[\u00B7\u2022]\s+\*\*([^:*]+):\*\*\s*/u.exec(rest)) !== null) {
         setField(k, rest.slice(0, seg.index))
@@ -203,7 +203,8 @@ function balancedLabelEnds(text, spans) {
   return ends
 }
 
-// Each backtick run that opens a code span, with the last backtick of the next run of its length, which closes it.
+// Each backtick run that opens a code span, with the last backtick of the next run of its length, which closes it. The
+// last run comes first, as they are read in that order.
 // Read backwards, keeping the nearest run of each length, so unmatched runs of growing lengths cost one pass.
 export function codeSpanEnds(text) {
   const runs = []

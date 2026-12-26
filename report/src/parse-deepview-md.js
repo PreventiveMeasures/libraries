@@ -26,8 +26,7 @@ export function parseDeepviewMarkdown(content) {
 
 // A section named after no tier passes its name through; the fact line under each finding is authoritative.
 function sectionTier(heading) {
-  const m = /^(.*?)\s*\(\d+\)\s*$/u.exec(heading.trim())
-  return tierOf(m ? m[1] : heading)
+  return tierOf(heading.trim().replace(/\(\d+\)$/u, ''))
 }
 
 function readHeader(head) {

@@ -2,24 +2,29 @@
 
 import { REVALIDATE_KINDS, firstLine, labelledParagraph } from './finding.js'
 import { SEVERITY_LABELS, SOURCE_LABELS } from './labels.js'
-import { FILE_LINE_RE, fenceRanges, findMdLink, inFence, isCommitHash } from './md-structure.js'
+import { FILE_LINE_RE, codeSpanEnds, fenceRanges, findMdLink, inFence, isCommitHash } from './md-structure.js'
 import { isHttpUrl, unescapeHeadings } from './md-text.js'
 import { CODE_FIELDS, PLAIN_FIELDS, NARRATIVE as WRITTEN_NARRATIVE, cutHeading } from './write-md-finding.js'
 
 const SEVERITY_KEYS = new Map(Object.entries(SEVERITY_LABELS).map(([k, v]) => [v.toLowerCase(), k]))
 const SOURCE_KEYS = new Map(Object.entries(SOURCE_LABELS).map(([k, v]) => [v.toLowerCase(), k]))
 
-// Less the padding md-text.js `code` adds by a backtick. Its fence outruns any run inside, so the first run of its
-// length closes it.
-function codeSpan(s) {
-  const m = /(`+)(.+?)\1(?!`)/u.exec(String(s ?? ''))
-  if (!m) return null
-  const inner = m[2]
+// Less the padding md-text.js `code` adds by a backtick.
+function spanText(text, [start, end]) {
+  let fence = 0
+  while (text[start + fence] === '`') fence++
+  const inner = text.slice(start + fence, end + 1 - fence)
   if (inner.length > 2 && inner.startsWith(' ') && inner.endsWith(' ')) {
     const unpadded = inner.slice(1, -1)
     if (unpadded.startsWith('`') || unpadded.endsWith('`')) return unpadded
   }
   return inner
+}
+
+function codeSpan(s) {
+  const text = String(s ?? '')
+  const first = [...codeSpanEnds(text)].at(-1)
+  return first ? spanText(text, first) : null
 }
 
 // Only a link `s` opens with: one further along belongs to something else in the value.
@@ -53,10 +58,10 @@ export function tierOf(label) {
 function readLocation(value) {
   const out = {}
   let s = value
-  const named = / \u00B7 (`+)(.+?)\1$/u.exec(s)
+  const named = [...codeSpanEnds(s)].find(([start, end]) => end === s.length - 1 && s.startsWith(' \u00B7 ', start - 3))
   if (named) {
-    Object.assign(out, exportNames(codeSpan(named[0])))
-    s = s.slice(0, named.index)
+    Object.assign(out, exportNames(spanText(s, named)))
+    s = s.slice(0, named[0] - 3)
   }
   const link = readLink(s)
   const label = codeSpan(link ? link.label : s)

@@ -3,10 +3,15 @@
 // change nothing, share nothing; tests/finding-id-piolium.test.js pins it. Severity and description are read live,
 // but with the frozen parts below, in place of what now reads an escaped pipe, an emphasized id and a fence.
 
+// The first match of `/\[([^\]]+)\]\(([^)]+)\)/u`, which read the rest again from every bracket of a link not closed.
+function frozenLink(text) {
+  return [...text.matchAll(/\[([^\]]+)(?:\](?:\(([^)]+)(\)|$))?|$)/gu)].find((m) => m[3])
+}
+
 function frozenCodeRef(raw) {
   let text = (raw || '').trim()
   let locationLink = ''
-  const link = /\[([^\]]+)\]\(([^)]+)\)/u.exec(text)
+  const link = frozenLink(text)
   if (link) {
     text = link[1].trim()
     locationLink = link[2].trim()

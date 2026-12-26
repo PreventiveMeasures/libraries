@@ -57,15 +57,16 @@ export function idCell(s) {
 }
 
 export function leadingLink(value) {
-  const m = /^\[([^\]]+)\]\(([^)]+)\)\s*[:\u2014\u2013-]*\s*(.*)$/u.exec(value)
+  const m = /^\[([^\]]+)\]\(([^)]+)\)(?:\s*[:\u2014\u2013-]+)?\s*(\S.*)?$/u.exec(value)
   if (!m) return null
   return { text: m[3] ? `${m[1].trim()} ${m[3].trim()}` : m[1].trim(), link: m[2].trim() }
 }
 
 export function leadingId(text) {
   const space = text.search(/\s/u)
-  const first = (space === -1 ? text : text.slice(0, space)).replace(/[:.,\u2014\u2013-]+$/u, '')
-  const tok = idFromToken(first)
+  let end = space === -1 ? text.length : space
+  while (end > 0 && ':.,\u2014\u2013-'.includes(text[end - 1])) end--
+  const tok = idFromToken(text.slice(0, end))
   if (!tok) return null
   const rest = (space === -1 ? '' : text.slice(space + 1)).replace(/^[:\u2014\u2013-]+\s*/u, '').trim()
   return { id: tok.id, slug: tok.slug, rest }
@@ -73,7 +74,7 @@ export function leadingId(text) {
 
 export function parseHeading(headingText) {
   const { text, link } = leadingLink(headingText) ?? { text: headingText, link: '' }
-  const bracket = /^\[([^\]]+)\] *(.*)$/u.exec(text)
+  const bracket = /^\[([^\]]+)\](.*)$/u.exec(text)
   if (bracket) {
     const tok = idFromToken(bracket[1].trim())
     if (tok) return { id: tok.id, title: bracket[2].trim() || slugTitle(tok.slug) || tok.id, link }
@@ -91,9 +92,9 @@ export function preambleMeta(head) {
     const rest = re.exec(head || '')?.[1]
     return rest === undefined ? '' : (/`([^`]+)`/u.exec(rest)?.[1] ?? rest.split(/\s+/u)[0] ?? '').trim()
   }
-  const repo = value(/^\s*(?:[-*] +)?\*\*Target:?\*\*\s*(.*)$/imu)
+  const repo = value(/^[ \t]*(?:[-*] +)?\*\*Target:?\*\*\s*(.*)$/imu)
   if (isRepoSlug(repo)) meta.repo = repo
-  const commit = value(/^\s*(?:[-*] +)?\*\*Commit[^:*]*:?\*\*\s*(.*)$/imu)
+  const commit = value(/^[ \t]*(?:[-*] +)?\*\*Commit[^:*]*:?\*\*\s*(.*)$/imu)
   if (isCommitHash(commit)) meta.commitHash = commit
   return meta
 }
