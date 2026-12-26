@@ -466,8 +466,10 @@ describe('where a package comes from', () => {
     for (const [name, version, file] of [
       ['esprima-fb', '3001.1.0-dev-harmony-fb', 'esprima-fb-3001.0001.0000-dev-harmony-fb.tgz'],
       ['express', '3.0.0-rc5', 'express-3.0.0rc5.tgz'],
+      ['atropa-toolbox', '2013.8.11-518', 'atropa-toolbox-2013.08.11-0518.tgz'],
+      ['watch', '0.3.0', 'watch@0.3.0.tgz'],
     ]) assert.equal(parse(named(name, version, file)).packages[`node_modules/${name}`].version, version)
-    for (const [version, file] of [['1.0.0-1', 'z-1.0.01.tgz'], ['1.0.1', 'z-1.0.10.tgz'], ['1.0.0-rc.1', 'z-1.0.0-rc.01.tgz'], ['1.0.0', 'z-1.0.0'], ['1.0.0', 'zz-1.0.0.tgz']]) {
+    for (const [version, file] of [['1.0.0-1', 'z-1.0.01.tgz'], ['1.0.1', 'z-1.0.10.tgz'], ['1.0.0-rc.1', 'z-1.0.0-rc.10.tgz'], ['1.0.0', 'z-1.0.0'], ['1.0.0', 'zz-1.0.0.tgz']]) {
       refuses(named('z', version, file), `"https://registry.npmjs.org/z/-/${file}" is not the registry's tarball of z@${version}`, `${P('node_modules/z')}.resolved`)
     }
   })
