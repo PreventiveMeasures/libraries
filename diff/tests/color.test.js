@@ -82,6 +82,8 @@ describe('what is not a diff is left alone', () => {
     ['command output', 'a.txt\nsub/b.js\n'],
     ['an empty string', ''],
     ['a lone dash rule', '---\n'],
+    ['a banner of stars', '***************\n* Section 2  *\n***************\n'],
+    ['a word like a change command', '1a2\nfoo\n'],
   ]) {
     it(label, () => {
       assert.equal(diffFormat(text), null)
@@ -90,6 +92,10 @@ describe('what is not a diff is left alone', () => {
       assert.equal(diffLineStyles(text), null)
     })
   }
+
+  it('takes a unified diff under a banner of stars for a unified one', () => {
+    assert.equal(diffFormat(`***************\n* Section 2  *\n***************\n${UNIFIED}`), 'unified')
+  })
 
   it('styles only the diff lines when other output surrounds them', () => {
     const mixed = `listing\n${UNIFIED}done\n`

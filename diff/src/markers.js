@@ -8,3 +8,12 @@ export const CONTEXT_FENCE = /^\*{15,}(?: ([^\n]*))?(?<!\r)\n?$/u
 export const CONTEXT_OLD = /^\*{3} (\d+)(?:,(\d+))? \*{4}\n?$/u
 export const CONTEXT_NEW = /^--- (\d+)(?:,(\d+))? ----\n?$/u
 export const NORMAL_COMMAND = /^(\d+)(?:,(\d+))?([acd])(\d+)(?:,(\d+))?[ \t]*\n?$/u
+
+// A row of stars or a word such as `1a2` is found in prose too, so either opens a hunk only above a line one
+// goes on with, as patch has it. diff -T puts a tab after a `<` or `>`.
+const OPENERS = {
+  context: [CONTEXT_FENCE, /^\*{3} /u],
+  unified: [UNIFIED_HUNK],
+  normal: [NORMAL_COMMAND, /^[<>](?:[ \t]|\n?$)/u],
+}
+export const opensHunk = (format, lines, i) => OPENERS[format].every((pattern, n) => pattern.test(lines[i + n] ?? ''))

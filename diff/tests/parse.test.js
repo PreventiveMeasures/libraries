@@ -287,6 +287,15 @@ describe('what cannot be read is refused, and says where', () => {
     assert.equal(thrown.line, 4)
     assert.match(thrown.message, /line 5$/u)
   })
+  it('passes over a row of stars or a word like a change command in the text around a patch, as patch does', () => {
+    const banner = '***************\n* Section 2  *\n***************\n\n1a2\nfoo\n\n'
+    for (const format of ['unified', 'context', 'normal']) {
+      const patch = diff('a\n', 'b\n', { format })
+      assert.deepEqual(parseDiff(`${banner}${patch}\n${banner}`), parseDiff(patch), format)
+    }
+    assert.deepEqual(parseDiff(banner), [])
+    assert.throws(() => parseDiff('***************\n*** 1,x ****\n! a\n--- 1 ----\n! b\n'), PatchError)
+  })
   it('says nothing about text that is not a diff', () => {
     assert.deepEqual(parseDiff('just some prose\nand more of it\n'), [])
     assert.deepEqual(parseDiff(''), [])
@@ -294,6 +303,9 @@ describe('what cannot be read is refused, and says where', () => {
 })
 
 describe('applying a change set', () => {
+  it('reads what diff -T writes, a tab after each mark', () => {
+    assert.equal(applyChangeSet('a\n', parseDiff('1c1\n<\ta\n---\n>\tb\n')[0].blocks), 'b\n')
+  })
   const a = splitRecords('a\nb\nc\n'), b = splitRecords('a\nX\nc\n')
   it('takes the lines each block carries', () => {
     assert.deepEqual(applyRecords(a, parseDiff('2c2\n< b\n---\n> X\n')[0].blocks), b)

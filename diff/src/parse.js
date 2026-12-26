@@ -1,5 +1,5 @@
 import { splitRecords } from './compare.js'
-import { CONTEXT_FENCE, CONTEXT_NEW, CONTEXT_OLD, NORMAL_COMMAND, UNIFIED_HUNK } from './markers.js'
+import { CONTEXT_FENCE, CONTEXT_NEW, CONTEXT_OLD, NORMAL_COMMAND, UNIFIED_HUNK, opensHunk } from './markers.js'
 
 export class PatchError extends Error {
   constructor(detail, line) {
@@ -35,8 +35,8 @@ export function parseDiff(text) {
       i++
       continue
     }
-    const format = UNIFIED_HUNK.test(line) ? 'unified' : CONTEXT_FENCE.test(line) ? 'context' : NORMAL_COMMAND.test(line) ? 'normal' : null
-    if (format === null) { i++; continue }
+    const format = FORMATS.find((name) => opensHunk(name, lines, i))
+    if (format === undefined) { i++; continue }
     const hunks = []
     const read = READERS[format]
     for (let hunk = read(lines, i); hunk !== null; hunk = read(lines, i)) {
@@ -204,3 +204,4 @@ function interleave(lhs, rhs) {
 }
 
 const READERS = { unified: parseUnified, context: parseContext, normal: parseNormal }
+const FORMATS = Object.keys(READERS)

@@ -1,6 +1,6 @@
 // Read from the markers alone, so a patch shown by `cat` reads as a diff that ran.
 
-import { CONTEXT_FENCE, NORMAL_COMMAND, UNIFIED_HUNK } from './markers.js'
+import { CONTEXT_FENCE, NORMAL_COMMAND, UNIFIED_HUNK, opensHunk } from './markers.js'
 
 // Longest prefix first, so `---` is a file header rather than a removed line. --suppress-blank-empty leaves a mark
 // alone on its line where the line it marks is empty.
@@ -20,8 +20,8 @@ const RULES = {
 }
 
 // Context diffs carry `---` headers too, so the fence is looked for first
-const MARKERS = [['context', CONTEXT_FENCE], ['unified', UNIFIED_HUNK], ['normal', NORMAL_COMMAND]]
-const formatOf = (lines) => MARKERS.find(([, marker]) => lines.some((line) => marker.test(line)))?.[0] ?? null
+const FORMATS = ['context', 'unified', 'normal']
+const formatOf = (lines) => FORMATS.find((format) => lines.some((_, i) => opensHunk(format, lines, i))) ?? null
 
 export const diffFormat = (text) => formatOf(text.split('\n'))
 
