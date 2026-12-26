@@ -40,6 +40,7 @@ const LIMITS = {
   bytes: { bytes: MAX_BYTES, ms: 300_000 },
 }
 const decoder = new TextDecoder('utf-8', { fatal: true })
+const wholeDecoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 
 export class HttpError extends Error {
   constructor(status, message, headers) {
@@ -56,9 +57,10 @@ export const recover = (expected, value) => (err) => {
   return value
 }
 
-export function decode(bytes, from) {
+// A byte order mark is dropped, as `.text()` drops it, but with `whole`, for text that must encode to the same bytes.
+export function decode(bytes, from, { whole = false } = {}) {
   try {
-    return decoder.decode(bytes)
+    return (whole ? wholeDecoder : decoder).decode(bytes)
   } catch (cause) {
     throw new Error(`Malformed UTF-8 from ${from}`, { cause })
   }

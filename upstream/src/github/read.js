@@ -150,7 +150,7 @@ async function getRepoFile(headers, options) {
     : Buffer.from(file.content, 'base64')
   const blob = objectId('blob', bytes).toString('hex')
   assert.ok(bytes.length === file.size && blob === file.sha, `getRepoFile: ${show(path)} came back as blob ${blob}, not ${file.sha}`)
-  return decode(bytes, url)
+  return decode(bytes, url, { whole: true })
 }
 
 // Follows the redirect to codeload.github.com. Trees are listed a directory at a time, as a recursive listing of

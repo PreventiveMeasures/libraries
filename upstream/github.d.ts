@@ -133,6 +133,7 @@ export interface Client {
   /**
    * A file's text at `ref`, or on the default branch, held to the blob GitHub names for it
    *
+   * With its byte order mark where it has one, which `JSON.parse()` refuses, so that it encodes to the same bytes.
    * Refused for a directory, a symlink or a submodule, and for anything but UTF-8.
    */
   getRepoFile(options: { repo: RepoName; path: string; ref?: string }): Promise<string>;

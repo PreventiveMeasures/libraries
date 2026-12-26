@@ -424,6 +424,14 @@ describe('getRepoFile', () => {
     ])
   })
 
+  it('keeps a byte order mark, so the text is the blob whole', async () => {
+    const text = '\uFEFF<Project Sdk="Microsoft.NET.Sdk" />\r\n'
+    stubGitHub(() => fileAt('a.csproj', text))
+    assert.equal(await client().getRepoFile({ repo: 'acme/app', path: 'a.csproj' }), text)
+    stubGitHub(({ headers }) => (headers.Accept === 'application/vnd.github.raw' ? new Response(Buffer.from(text)) : bigFile(Buffer.from(text))))
+    assert.equal(await client().getRepoFile({ repo: 'acme/app', path: 'big.txt' }), text)
+  })
+
   it('refuses a blob that does not hash to what the object named', async () => {
     const bytes = Buffer.from('big')
     for (const served of [Buffer.from('bag'), Buffer.from('bigger'), Buffer.from('[{"type":"dir"}]')]) {
