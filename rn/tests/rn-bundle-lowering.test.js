@@ -308,9 +308,11 @@ describe('rn-bundle --esm, with a Babel config that makes modules CommonJS', () 
     'node_modules/cond/esm.js': "export default 'import'\n",
     'node_modules/cond/cjs.js': "module.exports = 'require'\n",
     // A name two modules declare, which esbuild renames in one, joining them.
-    'names.js': "import { Button as A } from './lib/button-a'\nimport { Button as B } from './lib/button-b'\nconsole.log(JSON.stringify([A.name, B.name]))\n",
+    'names.js': "import { Button as A } from './lib/button-a'\nimport { Button as B } from './lib/button-b'\nimport { Row, Failed } from './lib/shadowing'\nconsole.log(JSON.stringify([A.name, B.name, Row.name, new Failed().constructor.name]))\n",
     'lib/button-a.js': 'export function Button() {}\n',
     'lib/button-b.js': 'export function Button() {}\n',
+    // One that shadows its variable's, the second as Babel lowers a class.
+    'lib/shadowing.js': "const memo = (type) => type\nexport const Row = memo(function Row() {})\nexport const Failed = (function (_Error) {\n  function Failed() {}\n  return Failed\n})(Error)\n",
     'node_modules/@babel/core': linked('@babel/core'),
     'node_modules/@babel/plugin-transform-modules-commonjs': linked('@babel/plugin-transform-modules-commonjs'),
   })
@@ -365,15 +367,15 @@ describe('rn-bundle --esm, with a Babel config that makes modules CommonJS', () 
     assert.match(stderr, /▲ \[WARNING\] No matching export in "lib\/present\.js" for import "absent": left CommonJS, as Metro has it, the import undefined\n\n {4}lib\/partial\.js:1:18:/u)
   })
 
-  it("keeps a function's name where esbuild renames it, as Babel's CommonJS keeps it, but where it minifies", async () => {
+  it("keeps a function's name where esbuild renames it, but where it minifies", async () => {
     const names = async (...args) => {
       const r = await runBundle(['--platform=ios', ...args, '--output=out.js', 'names.js'], { cwd: root })
       assert.equal(r.status, 0, r.stderr)
       return JSON.parse(printed(join(root, 'out.js')))
     }
-    assert.deepEqual(await names('--esm'), ['Button', 'Button'])
-    assert.deepEqual(await names(), ['Button', 'Button'])
-    // Minified, of neither its name, as Metro's minifier has it.
+    assert.deepEqual(await names('--esm'), ['Button', 'Button', 'Row', 'Failed'])
+    assert.deepEqual(await names(), ['Button', 'Button', 'Row', 'Failed'])
+    // Minified, of none its name, as Metro's minifier has it.
     for (const minified of [await names('--esm', '--minify'), await names('--minify')]) assert.ok(!minified.includes('Button'), String(minified))
   })
 

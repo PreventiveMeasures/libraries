@@ -81,6 +81,20 @@ describe('the module format, of names JSON and JavaScript read otherwise', () =>
   })
 })
 
+describe("the module format, of a function's name and a module's `this`", () => {
+  const { root, cleanup } = writeTree({
+    // Failed: as Babel lowers a class.
+    'index.js': "require('./umd')\nconst Failed = (function (_Error) {\n  function Failed() {}\n  return Failed\n})(Error)\nglobalThis.out = [new Failed().constructor.name, typeof globalThis.lib]\n",
+    'umd.js': '(function (root) {\n  root.lib = {}\n})(this)\n',
+  })
+  after(cleanup)
+
+  it("keeps the name where esbuild renames the function, and `this` the global object, as in Metro's", async () => {
+    const { js } = await createModuleBundler({ entry: 'index.js', platform: 'ios', esbuild, projectRoot: root, runtime: RUNTIME, prelude: prelude('true', 'development'), define: { __DEV__: 'true' }, ids: new Map(), builds: new Map(), cache: new Map() }).rebuild()
+    assert.deepEqual(value(run(js).context, 'globalThis.out'), ['Failed', 'object'])
+  })
+})
+
 describe('the module format, of a deep graph with shared dependencies and a cycle', () => {
   const count = 96
   const { root, cleanup } = writeTree({

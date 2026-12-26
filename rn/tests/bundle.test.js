@@ -124,6 +124,22 @@ describe('bundle, of an import Metro resolves nothing for', () => {
     assert.deepEqual(run(js(await build('others.js'))), ['x', 'none'])
   })
 })
+
+describe("bundle, of a module's top-level `this`", () => {
+  const { root, cleanup } = writeTree({
+    'package.json': { name: 'app' },
+    'index.js': "import { top } from './esm'\nconst own = require('./umd')\nglobalThis.result = [typeof globalThis.lib, Object.keys(own), top === globalThis]\n",
+    'umd.js': '(function (root) {\n  root.lib = {}\n})(this)\n',
+    'esm.js': 'export const top = this\n',
+  })
+  after(cleanup)
+
+  it('is the global object, as Metro calls a module with none', async () => {
+    const options = { entry: 'index.js', platform: 'ios', outfile: 'out.js', projectRoot: root }
+    for (const name of ['esbuild', 'esbuild-0.25']) assert.deepEqual(run(js(await bundle({ ...options, esbuild: require(name) }))), ['object', [], true], name)
+  })
+})
+
 describe("buildHost, a build's host", () => {
   it('asks the host of each path once: a file, a directory, a real path; and notes each file it looks for or reads', () => {
     const asked = []

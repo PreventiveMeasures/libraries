@@ -8,6 +8,9 @@ import { reactNativeOf } from './serializer.js'
 
 export const EMPTY = 'metro-empty'
 export const ASSET = 'metro-asset'
+// esbuild's define: Metro calls a module's function with no `this`, so it is the global object at a module's top
+// level, where esbuild has a CommonJS module's `exports`, and undefined in an ES module.
+export const TOP_LEVEL_THIS = { this: 'globalThis' }
 
 export const posixRelative = (from, to) => relative(from, to).replaceAll('\\', '/')
 

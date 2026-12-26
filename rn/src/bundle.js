@@ -3,7 +3,7 @@
 
 import { dirname, relative, resolve } from 'node:path'
 
-import { ASSET, EMPTY, newState, posixRelative, realOf } from './build-host.js'
+import { ASSET, EMPTY, TOP_LEVEL_THIS, newState, posixRelative, realOf } from './build-host.js'
 import { defaults, diskHost } from './defaults.js'
 import { unmatchedImports } from './esm-imports.js'
 import { jsval } from './jsval.js'
@@ -177,9 +177,10 @@ export async function loweredAt(babelPlugins, path) {
   return Object.assign({}, ...Object.entries(BABEL_LOWERS).flatMap(([key, features]) => (plugins.has(key) ? [features] : [])))
 }
 
-// keepNames: with `esm`, esbuild joins the ES modules in one scope, renaming clashes (`Text3`) and so
-// their functions' `name`, which React shows; Babel's CommonJS keeps it. Not when minifying, as in Metro.
-export function buildOptions({ entry, outfile, projectRoot, define, minify, babel, prelude, sourcemap, esm }, plugin, main, lowered) {
+// keepNames: esbuild renames what shadows a name of a scope around it (`Text2`: a class Babel lowers to a function
+// in one of its name) or clashes with one of the ES modules it joins (`esm`), and so the function's `name`, which
+// errors and React show. Not when minifying, as in Metro.
+export function buildOptions({ entry, outfile, projectRoot, define, minify, babel, prelude, sourcemap }, plugin, main, lowered) {
   return {
     entryPoints: [main ? MAIN : entry],
     absWorkingDir: projectRoot,
@@ -189,9 +190,9 @@ export function buildOptions({ entry, outfile, projectRoot, define, minify, babe
     format: 'iife',
     platform: 'neutral',
     logLevel: 'silent',
-    define,
+    define: { ...TOP_LEVEL_THIS, ...define },
     minify,
-    ...(esm !== false && !minify && { keepNames: true }),
+    keepNames: !minify,
     supported: supportedOf(babel, lowered),
     plugins: [plugin],
     ...(babel !== null && { tsconfigRaw: TS_AS_JS }),

@@ -37,6 +37,21 @@ for (const name of ['esbuild', 'esbuild-0.25']) {
       }
     })
 
+    it("keeps an ES module's top-level `this` the global object, but where the config's CommonJS makes it undefined", async () => {
+      const loaded = async (file, options) => (await load('export const top = this\n', { babelPlugins: () => new Map([['transform-modules-commonjs', options]]) }, file)).input.code
+      for (const file of ['/app/index.js', '/app/index.ts']) {
+        assert.equal(await loaded(file, { allowTopLevelThis: true }), 'export const top = globalThis;\n')
+        assert.equal(await loaded(file, {}), 'export const top = void 0;\n')
+      }
+    })
+
+    it('has each name as the source has it where esbuild numbers one that shadows another, at the same columns', async () => {
+      const loaded = async (file, source) => (await load(source, {}, file)).input.code
+      assert.equal(await loaded('/app/index.js', 'const Row = memo(function Row() { return Row })\nconst a = () => { const Row = () => <Row />; return Row }\n'), 'const Row = memo(function Row () {\n  return Row ;\n});\nconst a = () => {\n  const Row  = () => <Row  />;\n  return Row ;\n};\n')
+      // A namespace's own variable is numbered too, and would then be the N of g.
+      assert.match(await loaded('/app/index.ts', 'namespace N { export const v = 1; export function g() { const N = 2; return [N, v] } }\nfunction h() { const N = 3 }\n'), /\(\(N2\) => \{\n {2}N2\.v = 1;\n {2}function g\(\) \{\n {4}const N3 = 2;\n {4}return \[N3, N2\.v\];/u)
+    })
+
     it('still detects and strips Flow without a pragma', async () => {
       const { input } = await load('export const value: number = 42\n')
       assert.match(input.code, /export const value = 42/u)

@@ -4,7 +4,7 @@ import { Buffer } from 'node:buffer'
 import { extname, relative } from 'node:path'
 
 import { FORCED } from './babel-switches.js'
-import { posixRelative } from './build-host.js'
+import { TOP_LEVEL_THIS, posixRelative } from './build-host.js'
 import { GAP, RESOLVER, resolverOf } from './module-resolver.js'
 import { sourceUrl } from './source-map.js'
 
@@ -138,12 +138,12 @@ async function withoutFlow({ esbuild, stripFlow }, contents, path) {
 }
 
 async function javascript(options, plugins, contents, path) {
-  const { supported, without } = lowering(plugins, INERT)
+  const { without, ...lowers } = lowering(plugins, INERT)
   // Successful lowering also proves this is JavaScript: don't parse it separately just to decide
   // whether it needs Flow stripping. On failure, keep the Flow and Babel fallbacks below.
   if (options.stripFlow !== null && !isFlow(contents) && !contents.includes('@jsx')) {
     try {
-      const lowered = await lower(options, contents, 'jsx', path, { supported })
+      const lowered = await lower(options, contents, 'jsx', path, lowers)
       return decorated(lowered) ? { code: contents, without: [] } : { code: lowered, without }
     } catch {
       // May be Flow, or syntax that only the Babel config can read.
@@ -165,7 +165,7 @@ async function javascript(options, plugins, contents, path) {
   if ((isFlow(code) && MAYBE_TYPE_ARGUMENTS.test(code)) || code.includes('@jsx')) return fallback()
   let lowered
   try {
-    lowered = await lower(options, code, 'jsx', path, { supported })
+    lowered = await lower(options, code, 'jsx', path, lowers)
   } catch (error) {
     // Parse errors have a location; errors in options don't.
     if (!Array.isArray(error?.errors) || !error.errors.every(({ location }) => location)) throw error
@@ -180,11 +180,11 @@ async function typescript(options, plugins, contents, loader, path) {
   const plugin = plugins.get('transform-typescript')
   if (contents.includes('@jsx') || TS_OPTIONS.some((option) => plugin?.[option] !== undefined)) return null
   const tsconfigRaw = (useDefineForClassFields) => ({ compilerOptions: { useDefineForClassFields } })
-  const { supported, without } = lowering(plugins, [...INERT, ...INERT_TS])
-  const code = await lower(options, contents, loader, path, { supported, tsconfigRaw: tsconfigRaw(false) })
+  const { without, define, supported } = lowering(plugins, [...INERT, ...INERT_TS])
+  const code = await lower(options, contents, loader, path, { define, supported, tsconfigRaw: tsconfigRaw(false) })
   if (!decorated(code)) return { code, without }
   // Decorated: strip types only, and leave the classes to the Babel config.
-  return { code: await lower(options, contents, loader, path, { tsconfigRaw: tsconfigRaw(true) }), without: [] }
+  return { code: await lower(options, contents, loader, path, { define, tsconfigRaw: tsconfigRaw(true) }), without: [] }
 }
 
 // None switched on in rn.config.json is skipped: Babel runs it on the syntax as it is.
@@ -197,7 +197,9 @@ function lowering(plugins, inert) {
     Object.assign(supported, features)
     without.push(key)
   }
-  return { supported, without }
+  // esbuild makes an ES module's top-level `this` undefined, as Babel's CommonJS does, but not where told to keep it
+  // (@react-native/babel-preset's).
+  return { supported, without, define: plugins.has(COMMONJS) && !plugins.get(COMMONJS).allowTopLevelThis ? {} : TOP_LEVEL_THIS }
 }
 
 // The plugins with nothing to do in `code` (the worker re-lowers what other plugins add). Block scoping
@@ -213,9 +215,32 @@ function idle(code) {
 // esbuild emits this helper only when it lowers decorators.
 const decorated = (code) => code.includes('__decoratorStart(')
 
+// Declared with a name ending in a digit.
+const NUMBERED = /\b(?:function\*?|class|const|let|var) ([^\s({[][^\s(=,;]*\d)(?=[\s(,;])/gu
+
+// esbuild numbers a name that shadows one around it (`const Row = memo(function Row() {})`: Row2), and so the
+// function's `name`: as `contents` has it again, each column kept. Only where the code then is the same to esbuild,
+// numbered anew: its own variables may be named so too.
+async function unnumbered(esbuild, code, contents) {
+  const names = new Set([...code.matchAll(NUMBERED)].map(([, name]) => name).filter((name) => !contents.includes(name) && contents.includes(name.slice(0, -1))))
+  if (names.size === 0) return code
+  const words = new RegExp(String.raw`(?<![\p{ID_Continue}$])(?:${[...names].map((name) => RegExp.escape(name)).join('|')})(?![\p{ID_Continue}$])`, 'gu')
+  const named = code.replace(words, (name) => name.slice(0, -1).padEnd(name.length))
+  const numbered = (source) => esbuild.transform(source, { loader: 'jsx', jsx: 'preserve', logLevel: 'silent', charset: 'utf8' })
+  try {
+    const [before, after] = await Promise.all([numbered(code), numbered(named)])
+    return before.code === after.code ? named : code
+  } catch {
+    return code
+  }
+}
+
 // With `sourcemap`, the code ends with its map to `contents` as an inline comment, which Babel reads.
 async function lower({ esbuild, sourcemap }, contents, loader, path, options) {
-  const transform = (source) => esbuild.transform(source, { loader, jsx: 'preserve', sourcefile: path, logLevel: 'silent', charset: 'utf8', ...options, ...(sourcemap && { sourcemap: 'external' }) })
+  const transform = async (source) => {
+    const lowered = await esbuild.transform(source, { loader, jsx: 'preserve', sourcefile: path, logLevel: 'silent', charset: 'utf8', ...options, ...(sourcemap && { sourcemap: 'external' }) })
+    return { ...lowered, code: await unnumbered(esbuild, lowered.code, contents) }
+  }
   const url = sourceUrl(path)
   const named = (map) => ({ ...map, sources: map.sources.map((each) => (each === path ? url : each)) })
   const mapOf = (map) => (url === path ? map : JSON.stringify(named(JSON.parse(map))))

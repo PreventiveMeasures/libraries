@@ -249,7 +249,8 @@ export const reactNativeApp = (modern) => ({
         'node_modules/react-native/package.json': { name: 'react-native', version: '0.88.1', exports: { './asset-registry': './src/asset-registry.js', './setup-env': './src/setup-env.js', './Libraries/*': './Libraries/*' } },
         // Its setup in the app's graph, as its renderer has it: Metro runs before the entry only what is there.
         'node_modules/react-native/src/asset-registry.js': `require('./setup-env')\n${REGISTRY}`,
-        'node_modules/react-native/src/setup-env.js': "(globalThis.order ??= []).push('setup-env')\n",
+        // CommonJS, which the main module requires: esbuild prints nothing of that one where each it imports is a script.
+        'node_modules/react-native/src/setup-env.js': "exports.order = (globalThis.order ??= []).push('setup-env')\n",
         // Kept, delegating, but no longer what runs before the entry.
         'node_modules/react-native/Libraries/Core/InitializeCore.js': "require('../../src/setup-env')\n;(globalThis.order ??= []).push('InitializeCore')\n",
       }

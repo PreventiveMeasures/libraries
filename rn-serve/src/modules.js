@@ -2,7 +2,7 @@
 
 import { dirname, resolve } from 'node:path'
 
-import { EMPTY, newState, posixRelative } from '@preventive/rn/src/build-host.js'
+import { EMPTY, TOP_LEVEL_THIS, newState, posixRelative } from '@preventive/rn/src/build-host.js'
 import { ANY, TS_AS_JS, importWarnings, loadCached, loweredOf, notResolved, supportedOf, withDefaults } from '@preventive/rn/src/bundle.js'
 import { jsval } from '@preventive/rn/src/jsval.js'
 import { GLOBAL } from '@preventive/rn/src/serializer.js'
@@ -217,7 +217,7 @@ async function buildAnew({ esbuild, projectRoot, define, minify, supported, babe
   const sourcefile = key === EMPTY ? EMPTY : key.replace(/\.m([jt])s$/u, '.m$1s.$1s')
   // A JSON file wrapped as Metro does, `module.exports =` it: esbuild would build it as an entry with no exports.
   const { contents, loader } = source.loader === 'json' ? { contents: (await esbuild.transform(source.contents, { loader: 'json', format: 'cjs', sourcefile, logLevel: 'silent' })).code, loader: 'js' } : source
-  const options = { bundle: true, write: false, format: 'cjs', platform: 'neutral', absWorkingDir: projectRoot, outfile: resolve(projectRoot, OUTFILE), metafile: true, sourcemap: 'external', define, minify, supported, logLevel: 'silent', ...(babel !== null && { tsconfigRaw: TS_AS_JS }) }
+  const options = { bundle: true, write: false, format: 'cjs', platform: 'neutral', absWorkingDir: projectRoot, outfile: resolve(projectRoot, OUTFILE), metafile: true, sourcemap: 'external', define: { ...TOP_LEVEL_THIS, ...define }, minify, keepNames: !minify, supported, logLevel: 'silent', ...(babel !== null && { tsconfigRaw: TS_AS_JS }) }
   const stdin = { contents, loader, sourcefile, resolveDir: key === EMPTY ? projectRoot : dirname(key) }
   // Its messages and map name the file as it is named, where esbuild named it `sourcefile` (with no map before it).
   const isSourcefile = (file) => resolve(projectRoot, file) === sourcefile
