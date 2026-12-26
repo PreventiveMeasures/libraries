@@ -17,6 +17,11 @@ import type { MetroResolverOptions } from './metro-resolver.js';
 
 /** What `resolve()` reads of esbuild's onResolve arguments */
 export interface ResolveArgs {
+  /**
+   * The specifier: `?metro-require` ends a file's own `require()` of a package it also imports, in what `load()` gives
+   *
+   * A filter of the build's own for such a package is to match it too.
+   */
   path: string;
   importer: string;
   namespace: string;
@@ -28,6 +33,9 @@ export interface ResolveArgs {
 /**
  * A file by its path, or an asset or the empty module in a namespace `load()` loads, or, external, an optional
  * `import()` of what isn't installed, which then rejects
+ *
+ * esbuild leaves such an `import()` in its output, which Hermes can't compile, but with `'dynamic-import': false` in
+ * its `supported`.
  */
 export interface ResolveResult {
   path: string;
