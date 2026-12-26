@@ -22,7 +22,7 @@ import { listExtensions } from './extensions.js'
 import { createHook } from './hook.js'
 import { productionLockfile, unwalkedEdges } from './production.js'
 import { listOverrides } from './overrides.js'
-import { checkHost, inputsOf, manifestsOf, patchesOf, readLockfile } from './inputs.js'
+import { checkHost, inReadOrder, inputsOf, manifestsOf, patchesOf, readLockfile } from './inputs.js'
 import { checkProjects, pinsPnpm, workspaceNames } from './projects.js'
 import { readSettings } from './settings.js'
 import { checkUpToDate } from './uptodate.js'
@@ -310,12 +310,12 @@ export async function buildPnpmTree(options) {
   const names = settings.hoistWorkspacePackages ? workspaceNames(manifests) : new Map()
   const skippedOf = (walked) => skippedSnapshots(walked, { host, settings })
   const peers = { ...host, resolvePeersFromWorkspaceRoot: settings.resolvePeersFromWorkspaceRoot }
-  const { installing, skipped, incompatible, unsure } = production ? productionLockfile(lockfile, peers, skippedOf) : { installing: lockfile, ...skippedOf(lockfile) }
-  const unwalked = production ? new Map() : unwalkedEdges(lockfile, peers)
   const hoisted = settings.nodeLinker === 'hoisted'
+  const ordered = major < 11 && !hoisted ? inReadOrder(lockfile, inputs) : lockfile
+  const { installing, skipped, incompatible, unsure } = production ? productionLockfile(ordered, peers, skippedOf) : { installing: ordered, ...skippedOf(ordered) }
   if (hoisted) checkHoisted(settings, host)
   const checks = { lockfile, hook, fresh, drops, unsure }
-  const { byDir, links, fixes, reads, builds, early, tarballs, dev, left = skipped } = await (hoisted ? (major >= 12 ? buildHoisted12 : buildHoisted) : buildIsolated)({ lockfile: installing, checks, settings, host, project, installed, manifests, names, patched, skipped, unwalked, fetching })
+  const { byDir, links, fixes, reads, builds, early, tarballs, dev, left = skipped } = await (hoisted ? (major >= 12 ? buildHoisted12 : buildHoisted) : buildIsolated)({ lockfile: installing, checks, settings, host, project, installed, manifests, names, patched, skipped, unwalked: production ? new Map() : unwalkedEdges(lockfile, peers), fetching })
   const laidOut = fetching.sizeEstimateOnly || fetching.lazy
   const { targets, executable } = laidOut ? { targets: new Map(), executable: new Map() } : fixes()
 

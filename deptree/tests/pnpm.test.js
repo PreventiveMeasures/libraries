@@ -1201,6 +1201,28 @@ describe('buildPnpmTree with a workspace', () => {
     }
   })
 
+  // As pnpm 10.34.10 installs it. t's optional u is left out where t is first reached through mac, which is.
+  it('takes the projects as pnpm 10 is done reading their .npmrc files, but for the hoisted layout', async () => {
+    const tarballs = await Promise.all([
+      tarball('mac', '1.0.0', {}, { manifest: { os: ['darwin'], dependencies: { t: '1.0.0' } } }),
+      tarball('t', '1.0.0', {}, { manifest: { optionalDependencies: { u: '1.0.0' } } }),
+      tarball('u', '1.0.0'),
+    ])
+    stubRegistry(tarballs)
+    const [mac, t, u] = tarballs.map(({ integrity }) => `resolution: {integrity: ${integrity}}`)
+    const asks = (kind, name) => `    ${kind}:\n      ${name}:\n        specifier: 1.0.0\n        version: 1.0.0\n`
+    const files = {
+      'package.json': '{"name":"root","dependencies":{"t":"1.0.0"}}',
+      'packages/x/package.json': '{"optionalDependencies":{"mac":"1.0.0"}}',
+      'pnpm-lock.yaml': `lockfileVersion: '9.0'\n\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\n\nimporters:\n\n  .:\n${asks('dependencies', 't')}\n  packages/x:\n${asks('optionalDependencies', 'mac')}\npackages:\n\n  mac@1.0.0:\n    ${mac}\n    os: [darwin]\n\n  t@1.0.0:\n    ${t}\n\n  u@1.0.0:\n    ${u}\n\nsnapshots:\n\n  mac@1.0.0:\n    dependencies:\n      t: 1.0.0\n    optional: true\n\n  t@1.0.0:\n    optionalDependencies:\n      u: 1.0.0\n\n  u@1.0.0:\n    optional: true\n`,
+    }
+    const names = async (more, workspace = '') => (await buildPnpmTree({ project: createVfs({ ...files, 'pnpm-workspace.yaml': `${WORKSPACE}${workspace}`, ...more }), host: HOST })).installed.map(({ name }) => name)
+    assert.deepEqual(await names({}), ['t', 'u'])
+    assert.deepEqual(await names({ '.npmrc': '' }), ['t'])
+    assert.deepEqual(await names({ '.npmrc': '', 'packages/x/.npmrc': '' }), ['t', 'u'])
+    assert.deepEqual(await names({ '.npmrc': '' }, 'nodeLinker: hoisted\npackageImportMethod: copy\n'), ['t', 'u'])
+  })
+
   it('refuses a project not up to date with its package.json, or two projects of one name', async () => {
     await assert.rejects(buildTwo({ name: 'x', dependencies: { b: '^1.0.0' } }), /^DeptreeError: manifests\["packages\/x"\]: the lockfile is not up to date/u)
     const three = TWO.replace('importers:\n', 'importers:\n\n  packages/y: {}\n')

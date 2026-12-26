@@ -155,6 +155,15 @@ export function manifestsOf(inputs, lockfile, pnpm) {
   return { manifests: readManifests(readManifestTexts(project, ids), lockfile), ...installs }
 }
 
+// pnpm 10 lists the projects of a workspace as it is done reading the .npmrc of each, and skips and hoists by that
+// list but for the hoisted layout: those that have one come last. Of two that have one, or have none, either may be
+// done first, and the lockfile's order is the likeliest.
+export function inReadOrder(lockfile, { reading, npmrc, project }) {
+  const hasNpmrc = (id) => (id === '.' ? npmrc !== undefined : reading && typeOf(project, `/${id}/.npmrc`) === 'file')
+  const { true: read = [], false: absent = [] } = Object.groupBy(Object.entries(lockfile.importers), ([id]) => hasNpmrc(id))
+  return { ...lockfile, importers: { __proto__: null, ...Object.fromEntries([...absent, ...read]) } }
+}
+
 export function patchesOf(inputs, configured) {
   if (inputs.reading) return readPatches(inputs.project, configured)
   const entries = inputs.patches instanceof Map ? [...inputs.patches] : Object.entries(inputs.patches ?? {})

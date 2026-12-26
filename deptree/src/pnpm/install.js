@@ -1,5 +1,5 @@
 // Which snapshots a frozen install leaves out. pnpm 10 walks depth first (@pnpm/lockfile.filtering),
-// the first reach deciding, the projects in lockfile order; pnpm 11 breadth first by edge kind.
+// the first reach deciding, the projects in inReadOrder; pnpm 11 breadth first by edge kind.
 
 import { compareVersions, satisfies, validRange } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
