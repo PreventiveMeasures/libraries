@@ -138,32 +138,41 @@ function realOf(links, path) {
 }
 
 // A package beneath a workspace's link is copied through it, so two of the
-// hoister's places may be one real path, which `copies` maps to both.
+// hoister's places may be one real path, which `copies` maps to both. yarn
+// looks for that link by the hoister's place for it, `linked`, so misses one
+// beneath another workspace's: what it copies there it deletes to make the link.
 function writeTree(placed, fetched) {
   const vfs = new Vfs()
   makeDirs(vfs, 'node_modules')
+  const linked = new Map()
   const links = new Map()
   const locations = new Map()
   const copies = new Map()
   const counted = { files: 0, bytes: 0 }
+  let installed = 0
   for (const { loc, info } of placed) {
     const { ref } = info
-    const dest = realOf(links, loc)
+    const at = realOf(linked, loc)
+    const dest = realOf(links, at)
     if (!locations.has(ref)) locations.set(ref, [])
     if (!locations.get(ref).includes(dest)) locations.get(ref).push(dest)
     if (ref.kind === 'workspace') {
       // readManifests has each workspace in the project.
       if (!isInside(ref.workspace.dir)) throw new DeptreeError('links out of the project', whereOf(ref))
+      if (at !== dest) throw new DeptreeError(`yarn links it at ${quote(at)}, beneath another link it makes at once, which is not supported`, whereOf(ref))
+      linked.set(loc, ref.workspace.dir)
       links.set(dest, ref.workspace.dir)
       writeLink(vfs, dest, relative(`/${dirname(dest)}`, `/${ref.workspace.dir}`) || '.')
       continue
     }
+    if (at !== dest) continue
+    installed++
     const earlier = copies.get(dest)
     if (earlier?.[0].ref === ref) earlier.push(info)
     else copies.set(dest, [info])
     writeFiles(vfs, dest, fetched.get(ref), counted, skipped)
   }
-  return { vfs, links, locations, copies, ...counted }
+  return { vfs, links, locations, copies, installed, ...counted }
 }
 
 const said = (about) => Object.fromEntries(Object.entries(about).filter(([, value]) => value !== undefined))
@@ -197,16 +206,15 @@ export async function buildYarn1Tree(options) {
   const { workspaces, asked, resolved } = resolveProject(inputs, host, production)
   const { packages, fetched, manifestOf } = await fetchChecked(resolved, host, inputs.settings, inputs.project, fetching)
   const { placed, hoister } = layout({ resolved, manifestOf, asked, workspaces })
-  const { vfs, links, locations, copies, files, bytes } = writeTree(placed, fetched)
-  checkBinLinks({ placed, patterns: resolved.patterns, locations, realOf: (path) => realOf(links, path) })
+  const { vfs, links, locations, copies, installed, files, bytes } = writeTree(placed, fetched)
+  checkBinLinks({ placed, patterns: resolved.patterns, locations, copies, realOf: (path) => realOf(links, path) })
   const stats = {
     packages,
     skipped: manifestOf.keys().filter((ref) => ref.incompatible).toArray().length,
-    installed: placed.filter(({ info }) => info.ref.kind !== 'workspace').length,
+    installed,
     files,
     bytes,
     links: links.size,
   }
-  const installed = listInstalled(copies, fetched, asked, hoister)
-  return { vfs: mount(vfs, into, folded), stats, installed }
+  return { vfs: mount(vfs, into, folded), stats, installed: listInstalled(copies, fetched, asked, hoister) }
 }

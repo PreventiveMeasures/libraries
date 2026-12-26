@@ -264,6 +264,27 @@ describe('buildYarn1Tree', () => {
     assert.equal(stats.links, 1)
   })
 
+  // yarn copies what it hoists beneath a workspace's link to the workspace, but not beneath a link in another
+  // workspace's node_modules: that copy it deletes as it makes the link, and then fails to resolve its path
+  // where it has bins to link.
+  it('leaves out what yarn hoists beneath a workspace linked in another\'s node_modules', async () => {
+    stubRegistry(TARBALLS)
+    const files = (nested, top, lock) => projectOf({
+      'yarn.lock': lockfile(...lock),
+      'package.json': { name: 'root', version: '1.0.0', private: true, workspaces: ['packages/*'], devDependencies: { d: '1.0.0' } },
+      'packages/d/package.json': { name: 'd', version: '2.0.0', dependencies: top },
+      'packages/u/package.json': { name: 'u', version: '1.0.0', dependencies: top },
+      'packages/v/package.json': { name: 'v', version: '1.0.0', dependencies: { ...nested, d: '^2.0.0' } },
+    })
+    const { vfs, stats, installed } = await buildYarn1Tree({ project: files({ b: '^2.0.0' }, { b: '^1.0.0' }, [entry('b@^1.0.0', 'b@1.0.0'), entry('b@^2.0.0', 'b@2.0.0'), entry('d@1.0.0', 'd@1.0.0')]), host: HOST })
+    assert.deepEqual(vfs.readdir('/packages'), ['v'])
+    assert.equal(vfs.readlink('/packages/v/node_modules/d'), '../../d')
+    assert.deepEqual(installed.map(({ path, version }) => `${path}@${version}`), ['node_modules/b@1.0.0', 'node_modules/d@1.0.0', 'packages/v/node_modules/b@2.0.0'])
+    assert.equal(stats.installed, 3)
+    const bins = files({ a: 'npm:b@2.0.0' }, { a: '^1.0.0' }, [A, entry('b@^1.0.0', 'b@1.0.0'), entry('"a@npm:b@2.0.0"', 'b@2.0.0'), entry('d@1.0.0', 'd@1.0.0')])
+    await assert.rejects(buildYarn1Tree({ project: bins, host: HOST }), { name: 'DeptreeError', message: /yarn fails on finding no copy of "a" at "packages\/d\/node_modules\/a" to link the bins of$/u })
+  })
+
   // node-glob's `**` takes no name as well as several, so a glob may spell
   // a dot directory right below where it starts.
   it('finds a workspace in a dot directory a glob spells, as yarn does', () => {
