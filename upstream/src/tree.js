@@ -31,18 +31,32 @@ function emptyDirs(dir, prefix = '') {
   })
 }
 
-// Git sorts a subtree as if its name ended in `/`. `treeMode` is how the tree spells its own subtrees' mode.
-function treeId(dir, treeMode = '40000') {
-  const keyed = [...dir].map(([name, entry]) => {
+// Git sorts a subtree as if its name ended in `/`.
+function entriesOf(dir) {
+  return [...dir].map(([name, entry]) => {
     const own = entry instanceof Map ? { mode: '40000', name, id: treeId(entry) } : { ...entry, name }
-    return own.mode === '40000' ? [`${name}/`, { ...own, mode: treeMode }] : [name, own]
-  }).sort(([a], [b]) => (a < b ? -1 : Number(a > b)))
-  return objectId('tree', Buffer.concat(keyed.flatMap(([, { mode, name, id }]) => [Buffer.from(`${mode} ${name}\0`, 'latin1'), id])))
+    return [own.mode === '40000' ? `${name}/` : name, own]
+  }).sort(([a], [b]) => (a < b ? -1 : Number(a > b))).map(([, own]) => own)
 }
 
-// Git writes a subtree's mode `40000`, and reads `040000` too, as GitHub's own merges wrote it from 2010 to 2012. A
-// tree that has both is rarer still, and not looked for.
-const isTree = (dir, id) => ['40000', '040000'].some((treeMode) => treeId(dir, treeMode).toString('hex') === id)
+const idOf = (entries) => objectId('tree', Buffer.concat(entries.flatMap(({ mode, name, id }) => [Buffer.from(`${mode} ${name}\0`, 'latin1'), id])))
+const treeId = (dir) => idOf(entriesOf(dir))
+
+// Past it, the subtrees times the entries of a tree, one subtree spelled unlike the others is not looked for: each is
+// tried with a hash of the whole tree.
+const MAX_TRIED = 2 ** 16
+
+// Git writes a subtree's mode `40000`, and reads `040000` too. A file edited on GitHub from 2008 to 2010 left its tree
+// with `040000` for every subtree, or for every one but the one the file is in. No other mix is looked for.
+function isTree(dir, id) {
+  const entries = entriesOf(dir)
+  const isIts = (spelled) => idOf(spelled).toString('hex') === id
+  if (isIts(entries)) return true
+  const padded = entries.map((entry) => (entry.mode === '40000' ? { ...entry, mode: '040000' } : entry))
+  if (isIts(padded)) return true
+  const subtrees = [...entries.keys()].filter((i) => entries[i].mode === '40000')
+  return subtrees.length * entries.length <= MAX_TRIED && subtrees.some((i) => isIts(padded.with(i, entries[i])))
+}
 
 const EMPTY_TREE = objectId('tree', Buffer.alloc(0)).toString('hex')
 const isName = matches(/^[^\0/]+$/u)

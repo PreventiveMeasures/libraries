@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { describe, it } from 'node:test'
 
-import { gitTreeOfListing, gitTreeOfTarball } from '../src/tree.js'
+import { gitTreeOfListing, gitTreeOfTarball, objectId } from '../src/tree.js'
 import { COMMIT_TGZ, CRLF, CRLF_ANDROID, CRLF_TGZ, EMPTIES, EMPTIES_D, EMPTIES_N, EMPTIES_TGZ, INJECTED_TGZ, LISTINGS, MIXED, MIXED_TGZ, PADDED, PADDED_LIB, PADDED_TGZ, SUBMODULE, SUBMODULE_COMMIT, SUBMODULE_TGZ, TREE, TREE_LIB, TREE_TGZ } from './tree-fixtures.js'
 
 // A header's checksum, over the header with the field itself read as spaces.
@@ -260,6 +260,14 @@ describe('gitTreeOfTarball', () => {
     }
   })
 
+  // `a`, `b` and `c`, each a directory with one file, in trees `git hash-object --literally` wrote.
+  it("is the id expected of a tree with a zero before each subtree's mode but one's, and of no other mix", async () => {
+    const three = tarball(header('top/', '5', 0, 0o775), ...['a', 'b', 'c'].flatMap((name) => [header(`top/${name}/`, '5', 0, 0o775), header(`top/${name}/h`, '0', 2), body('h\n')]))
+    const [butB, onlyB] = ['b0cc9100bb0bfbbf50991216b0f0ce2ce9544195', 'f6affaa235060385f057dd54599c5acc30b91203']
+    assert.equal(await gitTreeOfTarball(three, { expected: butB }), butB)
+    assert.notEqual(await gitTreeOfTarball(three, { expected: onlyB }), onlyB)
+  })
+
   it('puts back no subtree a file is in, where the tarball has it or not', async () => {
     const EMPTY = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
     const top = header('top/', '5', 0, 0o775)
@@ -344,7 +352,7 @@ describe('gitTreeOfListing', () => {
     assert.equal(gitTreeOfListing(LISTINGS[TREE].toReversed()), TREE)
   })
 
-  // handlebars.js at f0bb7b57, merged on GitHub in 2010, whose tree has both its subtrees as `040000`.
+  // handlebars.js at f0bb7b57, its TODO.markdown edited on GitHub in 2010, whose tree has both its subtrees as `040000`.
   it("is the id expected of a tree with a zero before its subtrees' modes", () => {
     const id = '64241add6b4e3d69a30a20dc2642e7ce3d0ae959'
     const entries = [
@@ -354,6 +362,28 @@ describe('gitTreeOfListing', () => {
     ]
     assert.equal(gitTreeOfListing(entries, id), id)
     for (const changed of [entries.slice(1), at(entries, 1, { sha: 'f'.repeat(40) }), at(entries, 0, { mode: '100755' })]) assert.notEqual(gitTreeOfListing(changed, id), id)
+  })
+
+  // socket.io at 607fe389, a file in `lib` edited on GitHub in 2010, whose tree has `lib` alone as `40000`.
+  it("is the id expected of a tree with a zero before each subtree's mode but one's", () => {
+    const id = '9ea048a7424ff0a4fabf2019279dfe3067eb9a23'
+    const entries = [
+      { path: '.gitmodules', mode: '100644', type: 'blob', sha: 'c81449776c654d0eb8a3b8463dcc6f513b8b46f3' },
+      { path: 'Makefile', mode: '100644', type: 'blob', sha: '34a0062508b7d706d7b6e2e8ff34bf33169468ea' },
+      { path: 'README.md', mode: '100644', type: 'blob', sha: '9377a7a111e7bccd3ecc3ec1201c6ba740d541ab' },
+      { path: 'example', mode: '040000', type: 'tree', sha: '3f3a147eca5b99198eb7768ec6622f5ba9609cf3' },
+      { path: 'index.js', mode: '100644', type: 'blob', sha: '2f44485f984cdf26e9869531d487dfede93bf146' },
+      { path: 'lib', mode: '040000', type: 'tree', sha: '71ce5141a35976ae384fbb55884e09e1f97bdea5' },
+      { path: 'support', mode: '040000', type: 'tree', sha: 'd28305be264ed09de29313a13c34446e1f7e872f' },
+      { path: 'tests', mode: '040000', type: 'tree', sha: 'c7e17150d3aaf87198bb0d02bd25566bf1fee9f8' },
+    ]
+    assert.equal(gitTreeOfListing(entries, id), id)
+    for (const changed of [entries.slice(1), at(entries, 5, { sha: 'f'.repeat(40) }), at(entries, 6, { path: 'supporu' })]) assert.notEqual(gitTreeOfListing(changed, id), id)
+    // Not looked for where it would take a hash of the whole for each of many subtrees.
+    const many = Array.from({ length: 300 }, (_, i) => ({ path: String(1000 + i), mode: '040000', type: 'tree', sha: 'a'.repeat(40) }))
+    const spelled = (list) => objectId('tree', Buffer.concat(list.flatMap(({ path, sha }, i) => [Buffer.from(`${i === 1 ? '' : '0'}40000 ${path}\0`), Buffer.from(sha, 'hex')]))).toString('hex')
+    assert.equal(gitTreeOfListing(many.slice(0, 200), spelled(many.slice(0, 200))), spelled(many.slice(0, 200)))
+    assert.notEqual(gitTreeOfListing(many, spelled(many)), spelled(many))
   })
 
   it('is another id for an entry left out, renamed, pointed elsewhere or with its exec bit dropped', () => {
