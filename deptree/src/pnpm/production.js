@@ -128,16 +128,19 @@ function doubtful(edges, picked, packages) {
 }
 
 // `installing` is the snapshots reached, each less its unwalked edges to snapshots not reached; `skippedOf`
-// is given every snapshot less those edges, to leave out what the host cannot run. No importer keeps its
-// devDependencies.
+// is given every snapshot less those edges, to leave out what the host cannot run, and what pnpm 12 looks for the
+// edges that require one in: before 12.4.2 the whole lockfile, its devDependencies included, and `installing`
+// since. No importer keeps its devDependencies.
 export function productionLockfile(lockfile, peers, skippedOf) {
   const importers = Object.fromEntries(Object.entries(lockfile.importers).map(([id, importer]) => [id, { ...importer, devDependencies: {} }]))
   const starts = Object.values(importers).flatMap(prodEdgesOf)
+  const narrows = compareVersions(peers.pnpm, '12.4.2') >= 0
   const filtered = (edges) => {
     const walked = { ...lockfile, importers, packages: without(lockfile.packages, edges, () => true) }
     const picked = reachable(starts, (key) => prodEdgesOf(walked.packages[key]))
     const packages = Object.fromEntries(Object.entries(lockfile.packages).filter(([key]) => picked.has(key)))
-    return { picked, installing: { ...lockfile, importers, packages: without(packages, edges, (target) => !picked.has(target)) }, ...skippedOf(walked) }
+    const installing = { ...lockfile, importers, packages: without(packages, edges, (target) => !picked.has(target)) }
+    return { picked, installing, ...skippedOf(walked, narrows ? installing : lockfile) }
   }
   const rule = ruleOf(peers.pnpm, peers.major)
   const edges = rule === undefined ? new Map() : satisfactionEdges(lockfile, rule.bound, peers)

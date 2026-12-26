@@ -308,7 +308,7 @@ export async function buildPnpmTree(options) {
   if (major >= 11) checkLocalChildren(lockfile, { overrides, extensions })
   checkLocalPeers(lockfile, host)
   const names = settings.hoistWorkspacePackages ? workspaceNames(manifests) : new Map()
-  const skippedOf = (walked) => skippedSnapshots(walked, { host, settings })
+  const skippedOf = (walked, scanned) => skippedSnapshots(walked, { host, settings }, scanned)
   const peers = { ...host, resolvePeersFromWorkspaceRoot: settings.resolvePeersFromWorkspaceRoot }
   const hoisted = settings.nodeLinker === 'hoisted'
   const ordered = major < 11 && !hoisted ? inReadOrder(lockfile, inputs) : lockfile

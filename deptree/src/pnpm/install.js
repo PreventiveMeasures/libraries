@@ -5,7 +5,7 @@
 import { compareVersions, satisfies, validRange } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
 import { readRange } from '../npm/versions.js'
-import { depthFirst } from './nm-hoist.js'
+import { depthFirst, reachable } from './nm-hoist.js'
 
 // pnpm's checkList. pnpm 10 counts the exclusions over every value the host
 // is taken to be, so a list of them alone takes nothing where there is more
@@ -211,13 +211,15 @@ function checkEach(keys, check, skipped = new Set()) {
   return { skipped, incompatible }
 }
 
-// pnpm 11's filterLockfileByImportersAndEngine from 11.18.0, breadth first by edge kind:
-// an optional edge to a snapshot the host cannot run is not taken, a
-// required one is, with a warning; each reachable one not taken is left out.
-function skippedSnapshots11(lockfile, check) {
-  const edgesOf = (deps, optional) => Object.values(deps).filter((target) => !target.startsWith('link:')).map((key) => ({ key, optional }))
-  const queue = Object.values(lockfile.importers).flatMap((importer) => [...edgesOf(importer.dependencies, false), ...edgesOf(importer.devDependencies, false), ...edgesOf(importer.optionalDependencies, true)])
-  const starts = queue.map(({ key }) => key)
+const edgesOf = (deps, optional) => Object.values(deps).filter((target) => !target.startsWith('link:')).map((key) => ({ key, optional }))
+const childEdges = ({ dependencies, optionalDependencies }) => [...edgesOf(dependencies, false), ...edgesOf(optionalDependencies, true)]
+const directEdges = ({ importers }) => Object.values(importers).flatMap((importer) => [...edgesOf(importer.dependencies, false), ...edgesOf(importer.devDependencies, false), ...edgesOf(importer.optionalDependencies, true)])
+const keysOf = (edges) => edges.map(({ key }) => key)
+
+// Breadth first by edge kind: an optional edge to a snapshot the host cannot run is not taken, a
+// required one is. What is installed, what of it is required, and all that was come to.
+function takenEdges(lockfile, check) {
+  const queue = directEdges(lockfile)
   const installed = new Set()
   const required = new Set()
   const reached = new Map()
@@ -229,22 +231,43 @@ function skippedSnapshots11(lockfile, check) {
     if (!reached.has(key)) reached.set(key, optional && check(key, pkg, true, true) === false)
     if (optional && reached.get(key)) continue
     installed.add(key)
-    queue.push(...edgesOf(pkg.dependencies, false), ...edgesOf(pkg.optionalDependencies, true))
+    queue.push(...childEdges(pkg))
   }
+  return { installed, required, reached }
+}
+
+// pnpm 11's filterLockfileByImportersAndEngine from 11.18.0. Of what only a snapshot left out reaches, one the
+// lockfile has as optional is left out too, or one the host cannot run; with --prod, another may be there, as
+// a devDependency requires it, and is installed.
+function skippedSnapshots11(lockfile, check) {
+  const { installed, required, reached } = takenEdges(lockfile, check)
   const checked = checkEach(reached.keys(), (key) => check(key, lockfile.packages[key], !installed.has(key) || !required.has(key)))
-  const seen = new Set(starts)
+  const seen = new Set(keysOf(directEdges(lockfile)))
   for (const key of seen) {
     const pkg = lockfile.packages[key]
-    if (!installed.has(key) && pkg.optional) checked.skipped.add(key)
-    for (const edge of [...edgesOf(pkg.dependencies), ...edgesOf(pkg.optionalDependencies)]) seen.add(edge.key)
+    if (!installed.has(key) && (pkg.optional || check(key, pkg, true) === false)) checked.skipped.add(key)
+    for (const child of keysOf(childEdges(pkg))) seen.add(child)
   }
   return checked
 }
 
+// pnpm 12's compute_skip_set: all that only a snapshot left out reaches is left out, whatever the lockfile has it
+// as. The edges of `scanned` tell what is required, those of `lockfile` what is reached.
+function skippedSnapshots12(lockfile, scanned, check) {
+  const { installed, required } = takenEdges(scanned, check)
+  const { incompatible } = checkEach(installed, (key) => check(key, scanned.packages[key], !required.has(key)))
+  const walk = (skip) => reachable(keysOf(directEdges(lockfile)), (key) => keysOf(childEdges(lockfile.packages[key])), skip)
+  const kept = walk((key) => !installed.has(key) && check(key, lockfile.packages[key], true) === false)
+  return { skipped: walk().difference(kept), incompatible: incompatible.intersection(kept) }
+}
+
 // The snapshots left out, and those installed that the host cannot run.
-export function skippedSnapshots(lockfile, context) {
+// `scanned` is the lockfile pnpm 12 looks for what is required in, where that is another.
+export function skippedSnapshots(lockfile, context, scanned = lockfile) {
   const check = createCheck(context)
-  if (compareVersions(context.host.pnpm, '11.18.0') >= 0) return skippedSnapshots11(lockfile, check)
+  const { pnpm, major } = context.host
+  if (major >= 12) return skippedSnapshots12(lockfile, scanned, check)
+  if (compareVersions(pnpm, '11.18.0') >= 0) return skippedSnapshots11(lockfile, check)
   const ids = Object.keys(lockfile.importers)
   const walked = new Set(ids)
   const picked = new Set()

@@ -206,6 +206,38 @@ describe('buildPnpmTree with production', () => {
     }
   })
 
+  // As each pnpm here installed: mac, which the host cannot run, requires tool and mac-tool, neither optional in
+  // the lockfile, as devDependencies are them too, and packages/b takes mac-tool where the host can run it.
+  it('leaves out what only an optional package the host cannot run reaches, as each pnpm does', async () => {
+    const manifest = (name, fields) => JSON.stringify({ name, version: '1.0.0', ...fields })
+    const mac = { os: ['darwin'] }
+    const tarballs = await Promise.all([
+      tarball('mac', '1.0.0', {}, { manifest: { ...mac, dependencies: { 'mac-tool': '1.0.0', tool: '1.0.0' } } }),
+      tarball('mac-tool', '1.0.0', {}, { manifest: { ...mac, dependencies: { leaf: '1.0.0' } } }),
+      tarball('tool', '1.0.0', {}, { manifest: { dependencies: { lib: '1.0.0' } } }),
+      tarball('leaf', '1.0.0'),
+      tarball('lib', '1.0.0'),
+    ])
+    const listed = (kind, name) => `    ${kind}:\n      ${name}:\n        specifier: 1.0.0\n        version: 1.0.0\n`
+    const keys = tarballs.map(({ name, integrity }) => `  ${name}@1.0.0:\n    resolution: {integrity: ${integrity}}\n${name.startsWith('mac') ? '    os: [darwin]\n' : ''}`)
+    const lockfile = `${head}  .:\n${listed('devDependencies', 'tool')}${listed('optionalDependencies', 'mac')}\n  packages/a:\n${listed('devDependencies', 'mac-tool')}\n  packages/b:\n${listed('optionalDependencies', 'mac-tool')}\npackages:\n\n${keys.join('\n')}\nsnapshots:\n\n  mac@1.0.0:\n    dependencies:\n      mac-tool: 1.0.0\n      tool: 1.0.0\n    optional: true\n\n  mac-tool@1.0.0:\n    dependencies:\n      leaf: 1.0.0\n\n  tool@1.0.0:\n    dependencies:\n      lib: 1.0.0\n\n  leaf@1.0.0: {}\n\n  lib@1.0.0: {}\n`
+    const manifests = {
+      '.': manifest('root', { devDependencies: { tool: '1.0.0' }, optionalDependencies: { mac: '1.0.0' } }),
+      'packages/a': manifest('a', { devDependencies: { 'mac-tool': '1.0.0' } }),
+      'packages/b': manifest('b', { optionalDependencies: { 'mac-tool': '1.0.0' } }),
+    }
+    const run = (pnpm, settings = '') => {
+      stubRegistry(tarballs)
+      return buildPnpmTree({ lockfile, manifests, workspace: `packages:\n  - packages/*\n${settings}`, host: { ...HOST, pnpm }, production: true })
+    }
+    const all = ['leaf', 'lib', 'mac-tool', 'tool']
+    const installs = { '10.34.10': all, '11.0.0': all, '11.17.0': all, '11.18.0': ['leaf', 'lib', 'tool'], '11.29.1': ['leaf', 'lib', 'tool'], '12.0.0': ['leaf', 'mac-tool'], '12.4.1': ['leaf', 'mac-tool'], '12.4.2': [], '12.31.0': [] }
+    for (const [pnpm, expected] of Object.entries(installs)) assert.deepEqual((await run(pnpm)).installed.map(({ name }) => name).sort(), expected, pnpm)
+    // pnpm 12 before 12.4.2 holds the devDependencies left out to it too.
+    await assert.rejects(run('12.4.1', 'engineStrict: true\n'), /^DeptreeError: "mac-tool@1\.0\.0": the host does not take its os, cpu or libc, which engineStrict refuses$/u)
+    assert.deepEqual((await run('12.4.2', 'engineStrict: true\n')).installed, [])
+  })
+
   it('lays out with sizeEstimateOnly and lazy what it builds', async () => {
     const { vfs } = await build('11.28.9')
     const dirs = (tree) => layout(tree).map((line) => line.replace(/\/ \(empty\)$/u, '/'))
