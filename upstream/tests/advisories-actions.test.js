@@ -160,6 +160,14 @@ describe('github, by its name in any case', () => {
     assert.deepEqual(found.map(({ name, id, range, versions }) => [name, id, range, versions]), [[ASKED, ID, '>= 4.0.0, < 6.0.0', ['v5.3.0']]])
   })
 
+  it('asks OSV in each of its spellings, where its records have more than one', async () => {
+    const OTHER = 'GHSA-aaaa-aaaa-aaaa'
+    const calls = stubAll({ ...answers, records: { ...answers.records, [OTHER]: record(OTHER, ASKED, fixedIn('5.4.0')) }, spelled: [ID, OTHER] })
+    const found = await advisories([repo(ASKED, ['v5.3.0'])], { github })
+    assert.deepEqual(queried(calls), [NAME, ASKED])
+    assert.deepEqual(found.map(({ name, id, versions }) => [name, id, versions]).toSorted(), [[ASKED, ID, ['v5.3.0']], [ASKED, OTHER, ['v5.3.0']]])
+  })
+
   it("keeps OSV's spellings 90 minutes, and reads none for a repository asked of its own advisories alone", async () => {
     const store = mapStore()
     const spellings = (calls) => calls.map(({ url }) => url).filter((url) => url === LIST)

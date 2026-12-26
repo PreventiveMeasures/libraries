@@ -131,11 +131,11 @@ async function osvNames(ecosystem, cache) {
   return Object.values(records).flatMap(({ names }) => names)
 }
 
-// Names asked in any case, each by OSV's spelling of it: OSV matches a Swift package or an Action only as it spells
-// it, case and all.
+// Names asked in any case, by OSV's spelling of each, or spellings where its records differ: OSV matches a Swift package
+// or an Action only as a record spells it, case and all.
 export async function askedAsOsv(ecosystem, asked, cache) {
-  const spelling = new Map((await osvNames(ecosystem, cache)).map((name) => [name.toLowerCase(), name]))
-  return new Map([...asked.keys()].map((name) => [spelling.get(name.toLowerCase()) ?? name, name]))
+  const spellings = Map.groupBy(await osvNames(ecosystem, cache), (name) => name.toLowerCase())
+  return new Map([...asked.keys()].flatMap((name) => (spellings.get(name.toLowerCase()) ?? [name]).map((osvName) => [osvName, name])))
 }
 
 export const SWIFT = {
