@@ -5,6 +5,7 @@ import { memoizeHelpers, quietPaths, resolvedTransform } from './babel-shortcuts
 import { switchesOf } from './babel-switches.js'
 import { esModuleOf } from './es-module.js'
 import { babelrcFinder } from './babelrc.js'
+import { CALLS, locationKey } from './metro-calls.js'
 import { sourceUrl } from './source-map.js'
 import { workletsGate } from './worklets.js'
 
@@ -23,6 +24,7 @@ export function transformerOf({ corePath, options, profile, fingerprintOf = null
   const loadPlugin = (plugin) => core.loadOptionsSync({ babelrc: false, configFile: false, cwd: given.cwd, plugins: [plugin] }).plugins[0]
   // Metro's inline-requires, run after all of the config's plugins, its presets' included.
   const inlining = inlineRequires === null ? null : loadPlugin([gatedInlining(createRequire(inlineRequires.plugin)(inlineRequires.plugin).inlineRequiresPlugin), inlineRequires.options])
+  const calls = loadPlugin(CALLS)
   // rn.config.json's switches, loaded with the config in loadConfig() so the fingerprint covers them.
   let switchedNow = null
   const switchedOf = () => (switchedNow ??= switchesOf(core, switches, { cwd: given.cwd, root: given.root, caller: given.caller, envName: given.envName }, { ...given, filename: atRoot }))
@@ -67,12 +69,13 @@ export function transformerOf({ corePath, options, profile, fingerprintOf = null
       plugins.push(plugin)
     }
     if (inlining !== null && !inlineRequires.blockList.includes(filename)) plugins.push(inlining)
+    plugins.push(calls)
     plugins.forEach(gate)
     // The AST kept for lowered().
     const babelOptions = { ...config, plugins: listOf(plugins), ast: true }
     const result = transformSync(source, profiler?.timing(babelOptions) ?? babelOptions)
     // No metadata where a plugin before IMPORTS stops the traversal.
-    const { imports, namesCommonJs, module = null } = result.metadata.rnBundle ?? { imports: [], namesCommonJs: false }
+    const { imports, namesCommonJs, module = null, optional = [] } = result.metadata.rnBundle ?? { imports: [], namesCommonJs: false }
     // An ES module built without CommonJS (--esm) that uses `module` or `exports` unbound is rebuilt with it.
     if (namesCommonJs && without.includes(COMMONJS) && !switched.on.has(COMMONJS)) return run(source, filename, without.filter((key) => key !== COMMONJS))
     // The block-scoping plugin run, else the config's (skipped where it had nothing to do), unless switched off.
@@ -80,7 +83,7 @@ export function transformerOf({ corePath, options, profile, fingerprintOf = null
     const blockScoping = switched.off.has(BLOCK_SCOPING) ? null : (scoping.find(({ key }) => key === BLOCK_SCOPING) ?? null)
     // An ES module that names `module` or `exports` is CommonJS too: its exports aren't only those it declares.
     const esModule = module === null ? {} : { module: { ...module, ...(namesCommonJs && { commonJs: true }) } }
-    return { code: lowered(core, config, result, given.sourceMaps, blockScoping), imports: [...imports], ...esModule, ...(result.externalDependencies?.size > 0 && { uncacheable: true }) }
+    return { code: lowered(core, config, result, given.sourceMaps, blockScoping), imports: [...imports], ...(optional.length > 0 && { optional }), ...esModule, ...(result.externalDependencies?.size > 0 && { uncacheable: true }) }
   }
   const transform = ({ source, filename, without }) => {
     const start = profiler?.start()
@@ -109,7 +112,7 @@ const IMPORTS = {
   visitor: {
     Program: {
       enter(path, { file }) {
-        file.metadata.rnBundle = { imports: new Set(), namesCommonJs: path.node.sourceType === 'module' && (path.scope.hasGlobal('module') || path.scope.hasGlobal('exports')), module: esModuleOf(path.node) }
+        file.metadata.rnBundle = { imports: new Set(), locations: new Set(), namesCommonJs: path.node.sourceType === 'module' && (path.scope.hasGlobal('module') || path.scope.hasGlobal('exports')), module: esModuleOf(path.node) }
       },
       // Again with types (and Flow enums) stripped, unless an earlier exit made it CommonJS (the config's
       // own CommonJS plugin, before a preset's): then the entry's record stays.
@@ -118,7 +121,9 @@ const IMPORTS = {
       },
     },
     'ImportDeclaration|ExportNamedDeclaration|ExportAllDeclaration'({ node }, { file }) {
-      if (node.source != null && node.loc != null && (node.importKind ?? node.exportKind) !== 'type') file.metadata.rnBundle.imports.add(node.source.value)
+      if (node.source == null || node.loc == null || (node.importKind ?? node.exportKind) === 'type') return
+      file.metadata.rnBundle.imports.add(node.source.value)
+      file.metadata.rnBundle.locations.add(locationKey(node.loc))
     },
   },
 }

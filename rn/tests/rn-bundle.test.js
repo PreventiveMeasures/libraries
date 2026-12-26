@@ -694,6 +694,16 @@ describe("rn-bundle, with Metro's inline requires, as @react-native/metro-config
     assert.deepEqual(await run(inlining.root, ['--dev']), ['react', 'index', 'a', 'b', 'b 19'])
   })
 
+  it("resolves an import it moves as one still, and the file's own require of the same package as a require", async () => {
+    const cond = { 'package.json': { name: 'cond', exports: { import: './esm.js', require: './cjs.js' } }, 'esm.js': "export default 'import'\n", 'cjs.js': "module.exports = 'require'\n" }
+    const { root, cleanup } = writeTree({ ...APP_FILES, ...METRO_CONFIG, 'metro.config.js': RN_DEFAULTS, ...pkg('cond', cond), 'index.js': "import cond from 'cond'\nconst own = require('cond')\nconsole.log(cond, own)\n" })
+    try {
+      assert.deepEqual(await run(root), ['import require'])
+    } finally {
+      cleanup()
+    }
+  })
+
   it("runs each module as it is imported, where Metro's config inlines none", async () => {
     assert.deepEqual(await run(eager.root), ['b', 'c', 'a', 'react', 'index', 'b 19'])
   })

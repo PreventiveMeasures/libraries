@@ -414,7 +414,9 @@ describe('the module format, with metro-runtime 0.81 (react-native 0.78)', () =>
 describe("the module format, of the project's Babel output, its imports require calls", () => {
   const { root, cleanup } = writeTree({
     ...APP,
-    'index.js': "import cond from 'cond'\nglobalThis.app = { cond, required: require('./required') }\n",
+    'index.js': "import cond from 'cond'\nimport { load } from './optional'\nglobalThis.app = { cond, required: require('./required'), own: require('cond') }\nload().next().value.catch((error) => { app.optional = error.code })\n",
+    // As Babel leaves `await import()`, of what isn't installed.
+    'optional.js': "export function* load() {\n  try {\n    yield import('nowhere')\n  } catch {}\n}\n",
     'required.js': "module.exports = require('cond')\n",
     // As the package's exports have it, for an import and for a require call.
     'node_modules/cond/package.json': { name: 'cond', exports: { import: './esm.js', require: './cjs.js' } },
@@ -423,10 +425,12 @@ describe("the module format, of the project's Babel output, its imports require 
   })
   after(cleanup)
 
-  it('resolves an import Babel makes a require call as an ESM import, as Metro does', async () => {
+  it("resolves an import Babel makes a require call as an ESM import, the file's own require of it as a require, and leaves an optional import() to reject, as Metro does", async () => {
     const babel = babelWorkers(fileURLToPath(import.meta.resolve('@babel/core')), { babelrc: false, configFile: false, compact: false, plugins: [fileURLToPath(import.meta.resolve('@babel/plugin-transform-modules-commonjs'))] })
     const { js } = await createModuleBundler({ entry: 'index.js', platform: 'ios', esbuild, projectRoot: root, runtime: RUNTIME, polyfills: [join(root, 'polyfill.js')], prelude: prelude('true', 'development'), define: { __DEV__: 'true' }, babel }).rebuild()
-    assert.deepEqual(value(run(js).context, 'app'), { cond: 'import', required: 'require' })
+    const { context } = run(js)
+    await sleep(1)
+    assert.deepEqual(value(context, 'app'), { cond: 'import', required: 'require', own: 'require', optional: 'MODULE_NOT_FOUND' })
   })
 })
 

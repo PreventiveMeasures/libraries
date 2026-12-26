@@ -104,10 +104,10 @@ async function throughBabel(options, path, contents, loader) {
     const commonJs = esm !== false && !esm.has(path) ? [COMMONJS] : []
     const without = keepPlugins ? [...source.without.filter((key) => LOWERS.has(key)), ...commonJs] : [...source.without, ...commonJs, ...idle(source.code)]
     const transformed = await babel(source.code, path, without)
-    const { code, imports = [], module = null, uncacheable = false } = typeof transformed === 'string' ? { code: transformed } : transformed
-    // pluginData: the import specifiers and module-resolver's aliases, for the bundle to map requires by,
-    // and an ES module's imports and exports, for esm-imports.js to check.
-    const pluginData = { ...(imports.length > 0 && { imports }), ...(source.aliases !== null && { aliases: source.aliases }), ...(module !== null && { module }) }
+    const { code, imports = [], optional = [], module = null, uncacheable = false } = typeof transformed === 'string' ? { code: transformed } : transformed
+    // pluginData: the import specifiers, those of optional import()s and module-resolver's aliases, for the bundle to
+    // map requires by, and an ES module's imports and exports, for esm-imports.js to check.
+    const pluginData = { ...(imports.length > 0 && { imports }), ...(optional.length > 0 && { optional }), ...(source.aliases !== null && { aliases: source.aliases }), ...(module !== null && { module }) }
     // The source's loader: Babel's output for TS still loads as TS, so esbuild takes exports of missing
     // names as types, and syntax a plugin switched off in rn.config.json leaves (JSX) is left to esbuild.
     return { contents: code, loader, ...(Object.keys(pluginData).length > 0 && { pluginData }), ...(uncacheable && { uncacheable }) }

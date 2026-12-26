@@ -61,7 +61,8 @@ export function createMetroLoader(options) {
         }
       }
       const from = namespace === 'file' ? realPath(importer) : namespace === ASSET ? resolve(projectRoot, importer) : join(dir, 'index.js')
-      return resolvedAs(projectRoot, resolvedModule(resolution(from, path, kind, namespace === 'file' ? pluginData : undefined)), file)
+      const imported = { path, kind, pluginData: namespace === 'file' ? pluginData : undefined }
+      return resolvedAs(projectRoot, resolvedModule(resolution(from, path, kind, imported.pluginData)), file, imported)
     },
     async load({ path, namespace = 'file' }) {
       if (namespace === EMPTY) return { contents: '', loader: 'js' }

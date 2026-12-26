@@ -2,6 +2,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 
 import { assetData, assetModule, assetRecord } from './assets.js'
 import { aliasing } from './babel-aliases.js'
+import { REQUIRED } from './metro-calls.js'
 import { createMetroResolver, memo } from './resolve.js'
 import { packagesOf } from './restrictions.js'
 import { reactNativeOf } from './serializer.js'
@@ -72,10 +73,11 @@ export function newState(run, read = new Set(), made = () => {}) {
   return state
 }
 
-// A require Babel made of an ES import (in pluginData.imports) resolves as one.
+// A require Babel made of an ES import (in pluginData.imports) resolves as one, the file's own (REQUIRED) not.
 export function importResolution(resolveModule, { platform, aliases = null }) {
-  return (importer, specifier, kind, { imports = [], aliases: mapped = null } = {}) => {
-    const isESMImport = kind === 'import-statement' || kind === 'dynamic-import' || (kind === 'require-call' && imports.includes(specifier))
+  return (importer, given, kind, { imports = [], aliases: mapped = null } = {}) => {
+    const specifier = given.endsWith(REQUIRED) ? given.slice(0, -REQUIRED.length) : given
+    const isESMImport = kind === 'import-statement' || kind === 'dynamic-import' || (kind === 'require-call' && imports.includes(given))
     const map = mapped === null ? aliases : aliasing(mapped)
     return resolveModule(importer, map?.(importer, specifier) ?? specifier, { platform, isESMImport })
   }

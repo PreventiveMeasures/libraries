@@ -180,6 +180,7 @@ export async function loweredAt(babelPlugins, path) {
 // keepNames: esbuild renames what shadows a name of a scope around it (`Text2`: a class Babel lowers to a function
 // in one of its name) or clashes with one of the ES modules it joins (`esm`), and so the function's `name`, which
 // errors and React show. Not when minifying, as in Metro.
+// dynamic-import: esbuild leaves an import() of what isn't installed, which Hermes can't compile.
 export function buildOptions({ entry, outfile, projectRoot, define, minify, babel, prelude, sourcemap }, plugin, main, lowered) {
   return {
     entryPoints: [main ? MAIN : entry],
@@ -193,7 +194,7 @@ export function buildOptions({ entry, outfile, projectRoot, define, minify, babe
     define: { ...TOP_LEVEL_THIS, ...define },
     minify,
     keepNames: !minify,
-    supported: supportedOf(babel, lowered),
+    supported: { ...supportedOf(babel, lowered), 'dynamic-import': false },
     plugins: [plugin],
     ...(babel !== null && { tsconfigRaw: TS_AS_JS }),
     ...(prelude !== null && { banner: { js: prelude } }),
@@ -253,7 +254,9 @@ export function metroGraph(run, first = null) {
       }
       if (namespace === MAIN && specifier === ENTRY) return file(importer)
       const found = namespace === MAIN ? state.resolveBefore(importer, specifier) : state.resolveImport(importer, specifier, kind, pluginData)
-      return found === null ? unresolved(build, projectRoot, specifier, { importer: from, namespace, resolveDir, kind }) : taken(state, found, () => resolvedAs(projectRoot, found, file))
+      const imported = { path: specifier, kind, pluginData }
+      if (found === null && !isOptional(imported)) return unresolved(build, projectRoot, specifier, { importer: from, namespace, resolveDir, kind })
+      return taken(state, found, () => resolvedAs(projectRoot, found, file, imported))
     })
     build.onLoad({ filter: ANY, namespace: 'file' }, async ({ path: esbuilt }) => {
       const path = realPath(esbuilt)
@@ -308,10 +311,14 @@ export function importWarnings({ checkImports, projectRoot, host }, modules, gra
 // bundle doesn't depend on where the project is.
 const named = (projectRoot, path, namespace) => ({ path: posixRelative(projectRoot, path), namespace })
 
+// An optional dependency of Metro's that esbuild takes for none: it knows `await import()` in a try block, but not the
+// `yield import()` Babel makes of it.
+export const isOptional = ({ path, kind, pluginData }) => kind === 'dynamic-import' && pluginData?.optional?.includes(path) === true
+
 // Where Metro resolves nothing, esbuild fails to as well: an error, unless the import is in a try block, an
 // optional dependency as in Metro.
-export function resolvedAs(projectRoot, found, file) {
-  if (found === null) return undefined
+export function resolvedAs(projectRoot, found, file, imported) {
+  if (found === null) return isOptional(imported) ? { path: imported.path, external: true } : undefined
   if (found.kind === 'empty') return { path: 'empty', namespace: EMPTY }
   return found.kind === 'asset' ? named(projectRoot, found.key, ASSET) : file(found.key)
 }

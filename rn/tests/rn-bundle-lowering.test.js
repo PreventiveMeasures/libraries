@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 import { memoized, printed, writeTree } from './fixtures.js'
 import { linked, runBundle } from './rn-bundle-app.js'
@@ -307,6 +308,11 @@ describe('rn-bundle --esm, with a Babel config that makes modules CommonJS', () 
     'node_modules/cond/package.json': { name: 'cond', exports: { import: './esm.js', require: './cjs.js' } },
     'node_modules/cond/esm.js': "export default 'import'\n",
     'node_modules/cond/cjs.js': "module.exports = 'require'\n",
+    // Both of it, and a require of the file's own, by a parameter's name.
+    'both.js': "import cond from 'cond'\nconst own = (require) => require('cond')\nconsole.log(JSON.stringify([cond, require('cond'), own((name) => name)]))\n",
+    // What isn't installed, as Babel leaves `await import()` in a try block, and in a promise's chain.
+    'optional.js': "function* load() {\n  try {\n    yield import('nowhere')\n  } catch {}\n}\nglobalThis.settled = Promise.all([load().next().value.catch(() => 'rejected'), import('elsewhere').then(() => 'there').catch(() => 'handled')])\n",
+    'unhandled.js': "import('nowhere').then(() => {})\nfunction* load() {\n  try {\n    if (load) while (load) yield import('elsewhere')\n  } catch {}\n}\nload()\n",
     // A name two modules declare, which esbuild renames in one, joining them.
     'names.js': "import { Button as A } from './lib/button-a'\nimport { Button as B } from './lib/button-b'\nimport { Row, Failed } from './lib/shadowing'\nconsole.log(JSON.stringify([A.name, B.name, Row.name, new Failed().constructor.name]))\n",
     'lib/button-a.js': 'export function Button() {}\n',
@@ -328,6 +334,28 @@ describe('rn-bundle --esm, with a Babel config that makes modules CommonJS', () 
   it('resolves an import Babel makes a require call as an ESM import, as Metro does', async () => {
     const { out } = await build()
     assert.deepEqual([out.cond, out.required], ['import', 'require'])
+  })
+
+  it("resolves the file's own require of what it imports too as a require, as Metro does", async () => {
+    for (const args of [[], ['--esm'], ['--minify']]) {
+      const r = await runBundle(['--platform=ios', ...args, '--output=both.out.js', 'both.js'], { cwd: root })
+      assert.equal(r.status, 0, r.stderr)
+      assert.deepEqual(JSON.parse(printed(join(root, 'both.out.js'))), ['import', 'require', 'cond'], args.join(' '))
+    }
+  })
+
+  it('leaves an import() of what is not installed to reject where Metro takes it for optional, with no import() for Hermes to refuse', async () => {
+    const built = (entry) => runBundle(['--platform=ios', '--output=optional.out.js', entry], { cwd: root })
+    const r = await built('optional.js')
+    assert.equal(r.status, 0, r.stderr)
+    const code = readFileSync(join(root, 'optional.out.js'), 'utf8')
+    assert.doesNotMatch(code, /\bimport\(/u)
+    const context = {}
+    runInNewContext(code, context)
+    assert.deepEqual([...(await context.settled)], ['rejected', 'handled'])
+    const unhandled = await built('unhandled.js')
+    assert.equal(unhandled.status, 1)
+    for (const name of ['nowhere', 'elsewhere']) assert.ok(unhandled.stderr.includes(`Could not resolve "${name}"`), unhandled.stderr)
   })
 
   it('leaves import and export to esbuild, which links the modules and drops what is unused of them', async () => {

@@ -25,10 +25,14 @@ export interface ResolveArgs {
   pluginData?: unknown;
 }
 
-/** A file by its path, or an asset or the empty module in a namespace `load()` loads */
+/**
+ * A file by its path, or an asset or the empty module in a namespace `load()` loads, or, external, an optional
+ * `import()` of what isn't installed, which then rejects
+ */
 export interface ResolveResult {
   path: string;
   namespace?: 'metro-asset' | 'metro-empty';
+  external?: true;
 }
 
 /** What `load()` reads of esbuild's onLoad arguments */

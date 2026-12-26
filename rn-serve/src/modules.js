@@ -3,7 +3,7 @@
 import { dirname, resolve } from 'node:path'
 
 import { EMPTY, TOP_LEVEL_THIS, newState, posixRelative } from '@preventive/rn/src/build-host.js'
-import { ANY, TS_AS_JS, importWarnings, loadCached, loweredOf, notResolved, supportedOf, withDefaults } from '@preventive/rn/src/bundle.js'
+import { ANY, TS_AS_JS, importWarnings, isOptional, loadCached, loweredOf, notResolved, supportedOf, withDefaults } from '@preventive/rn/src/bundle.js'
 import { jsval } from '@preventive/rn/src/jsval.js'
 import { GLOBAL } from '@preventive/rn/src/serializer.js'
 import { sourcePath, sourceUrl } from '@preventive/rn/src/source-map.js'
@@ -161,11 +161,11 @@ async function loaded(run, state, path) {
 async function moduleOf(run, state, { key, kind, importer = key }, visit) {
   const { idOf } = run
   const source = kind === 'file' ? await loaded(run, state, key) : { contents: kind === 'asset' ? state.assetSource(key) : '', loader: 'js' }
-  const resolveAll = ({ imports }) => imports.map(({ specifier, kind: how }) => ({ specifier, found: state.resolveImport(importer, specifier, how, source.pluginData) }))
+  const resolveAll = ({ imports }) => imports.map(({ specifier, kind: how }) => ({ specifier, how, found: state.resolveImport(importer, specifier, how, source.pluginData) }))
   let built = await buildOf(run, key, source)
   let resolved = resolveAll(built)
   // An import of nothing, not known to be optional: built again, esbuild telling whether it is.
-  if (resolved.some(({ specifier, found }) => found === null && !built.optional.has(specifier))) {
+  if (resolved.some(({ specifier, how, found }) => found === null && !built.optional.has(specifier) && !isOptional({ path: specifier, kind: how, pluginData: source.pluginData }))) {
     built = await buildOf(run, key, source, new Set(resolved.filter(({ found }) => found !== null).map(({ specifier }) => specifier)))
     resolved = resolveAll(built)
   }
@@ -221,7 +221,7 @@ async function buildAnew({ esbuild, projectRoot, define, minify, supported, babe
   const stdin = { contents, loader, sourcefile, resolveDir: key === EMPTY ? projectRoot : dirname(key) }
   // Its messages and map name the file as it is named, where esbuild named it `sourcefile` (with no map before it).
   const isSourcefile = (file) => resolve(projectRoot, file) === sourcefile
-  const result = await esbuild.build({ ...options, stdin, ...(resolvable === null ? { external: ['*'] } : { plugins: [checking(resolvable, projectRoot)] }) }).catch((error) => {
+  const result = await esbuild.build({ ...options, stdin, ...(resolvable === null ? { external: ['*'] } : { plugins: [checking(resolvable, projectRoot, source.pluginData)] }) }).catch((error) => {
     for (const { location } of sourcefile === key ? [] : (error.errors ?? [])) if (location !== null && isSourcefile(location.file)) location.file = nameOf(projectRoot, key)
     throw error
   })
@@ -236,10 +236,10 @@ async function buildAnew({ esbuild, projectRoot, define, minify, supported, babe
   return { code, piece: pieceOf(map), lines: lineCount(code), imports }
 }
 
-const checking = (resolvable, projectRoot) => ({
+const checking = (resolvable, projectRoot, pluginData) => ({
   name: 'metro-module',
   setup(build) {
-    build.onResolve({ filter: ANY }, ({ path }) => (resolvable.has(path) ? { path, external: true } : undefined))
+    build.onResolve({ filter: ANY }, ({ path, kind }) => (resolvable.has(path) || isOptional({ path, kind, pluginData }) ? { path, external: true } : undefined))
     build.onLoad({ filter: ANY }, ({ path }) => notResolved(projectRoot, path))
   },
 })
