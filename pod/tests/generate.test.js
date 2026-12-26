@@ -325,3 +325,18 @@ describe('generate, of resource bundles', () => {
     assert.deepEqual(targetsOf(input).filter((name) => name.endsWith('-Shared')), ['Delta-Shared', 'Gamma-Shared'])
   })
 })
+
+describe('generate, of a podspec\'s xcconfig with a list for a setting', () => {
+  it('writes its items with a space between them, and a list two subspecs both give once, as CocoaPods does', async () => {
+    // `pod install` 1.16.2 writes these: Ruby joins a list within a list as it does the list.
+    const input = await load(join(FIXTURES, 'libraries/project'))
+    input.pods.find((pod) => pod.name === 'HeaderOnly').root.attributes.pod_target_xcconfig = { HEADER_SEARCH_PATHS: ['"$(PODS_ROOT)/x"', '"$(PODS_ROOT)/y z"'], OTHER_LDFLAGS: ['-ObjC', '-lz'] }
+    for (const spec of input.pods.find((pod) => pod.name === 'Overlap').root.subspecs) spec.attributes.user_target_xcconfig = { OTHER_SWIFT_FLAGS: ['-DA', '-DB'] }
+    const { files } = generate(input)
+    const lineOf = (path, key) => Buffer.from(files.get(`Target Support Files/${path}`)).toString('utf8').split('\n').find((line) => line.startsWith(`${key} = `))
+    assert.ok(lineOf('HeaderOnly/HeaderOnly.debug.xcconfig', 'HEADER_SEARCH_PATHS').endsWith(' "$(PODS_ROOT)/x" "$(PODS_ROOT)/y z"'))
+    assert.equal(lineOf('HeaderOnly/HeaderOnly.debug.xcconfig', 'OTHER_LDFLAGS'), 'OTHER_LDFLAGS = $(inherited) -ObjC -l"z"')
+    assert.match(lineOf('Pods-App/Pods-App.debug.xcconfig', 'OTHER_SWIFT_FLAGS'), /[^,] -DA -DB$/u)
+    assert.equal(lineOf('Pods-App/Pods-App.debug.xcconfig', 'OTHER_SWIFT_FLAGS').split('-DA').length, 2)
+  })
+})
