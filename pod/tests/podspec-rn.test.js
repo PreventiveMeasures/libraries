@@ -2,10 +2,11 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 import { podspecJson } from '../src/podspec/read.js'
 
-const FIXTURES = new URL('fixtures/podspecs/modules/', import.meta.url).pathname
+const FIXTURES = fileURLToPath(new URL('fixtures/podspecs/modules/', import.meta.url))
 const sha1 = (text) => createHash('sha1').update(text).digest('hex')
 const context = ({ env = {}, ...rest } = {}) => ({ env: new Map(Object.entries(env)), prebuilt: {}, ...rest })
 const convert = (source, given) => podspecJson('/pod/Name.podspec', source, { read: () => undefined }, 'pods["Name"]', context(given))

@@ -3,6 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 import { generate } from '../src/generate/generate.js'
 import { load } from '../src/load.js'
@@ -10,7 +11,7 @@ import { parseAscii } from '../src/generate/plist.js'
 
 // Each fixture is a project CocoaPods 1.16.2 itself has installed: `project` what it read, and what pod reads,
 // `expected` what it generated in Pods/. See fixtures/export.mjs.
-const FIXTURES = new URL('fixtures/', import.meta.url).pathname
+const FIXTURES = fileURLToPath(new URL('fixtures/', import.meta.url))
 const walk = (dir, prefix = '') => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(join(dir, entry.name), `${prefix}${entry.name}/`) : [`${prefix}${entry.name}`]))
 
 // A project file as the objects it holds, each in place of its id, so that two with other ids compare; what

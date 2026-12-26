@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 import { podspecJson } from '../src/podspec/read.js'
 
 // Each fixture is a podspec in the form read, with the JSON CocoaPods 1.16.2 itself writes of it beside it,
 // Specification.from_file(...).to_pretty_json, by a Ruby whose json writes an empty list over lines.
-const FIXTURES = new URL('fixtures/podspecs/', import.meta.url).pathname
+const FIXTURES = fileURLToPath(new URL('fixtures/podspecs/', import.meta.url))
 const read = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : undefined)
 const convert = (source, files = {}, context = undefined) => podspecJson('/pod/Name.podspec', source, { read: (path) => files[path] }, 'pods["Name"]', context).forms
 const spec = (body, before = '') => `${before}Pod::Spec.new do |s|\n  s.name = 'Name'\n${body}end\n`

@@ -4,14 +4,15 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 import { compress } from '@preventive/archive/compression.js'
 import { pack } from '@preventive/archive/tar.js'
 
 import { install } from '../src/install.js'
 
-const FIXTURE = new URL('fixtures/frameworks/', import.meta.url).pathname
-const LIBRARIES = new URL('fixtures/libraries/', import.meta.url).pathname
+const FIXTURE = fileURLToPath(new URL('fixtures/frameworks/', import.meta.url))
+const LIBRARIES = fileURLToPath(new URL('fixtures/libraries/', import.meta.url))
 const ARCHIVE = 'https://github.com/acme/gamma/archive/refs/tags/3.0.0.tar.gz'
 const sha = (algorithm, bytes) => createHash(algorithm).update(bytes).digest('hex')
 const walk = (dir, prefix = '') => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(join(dir, entry.name), `${prefix}${entry.name}/`) : [`${prefix}${entry.name}`]))
