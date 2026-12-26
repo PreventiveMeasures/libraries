@@ -204,8 +204,8 @@ export interface UvLockfile {
  *
  * Refuses a field uv would drop, a name, extra, group or version not in the normal form uv writes, an
  * absolute path, a git source without its commit, a file without the hash uv writes of it, a package
- * listed twice, an edge that names no package or could be any of two, and what uv writes only as a preview:
- * revision 4 and `requires-preview-features`.
+ * listed twice, an edge that names no package or could be any of two, an override or an exclusion of one
+ * package's dependencies, and what uv writes only as a preview: revision 4 and `requires-preview-features`.
  *
  * @throws TomlError where the text is not TOML; LockfileError where it is but is not read here, whose
  *   `where` is a path into the lockfile, `package[3].dependencies[1]`; TypeError for anything but a string

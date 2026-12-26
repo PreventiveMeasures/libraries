@@ -379,7 +379,11 @@ dev = [{ name = "b", git = "https://github.com/o/b?tag=v2" }]
     refuses(edit(['requires-python = ">=3.11"\n', 'requires-python = ">=3.11"\n\n[manifest]\nmembers = ["other"]\n']), '"other" is no package of a directory in the lockfile', 'manifest.members[0]')
   })
 
-  it('refuses an override of one package\'s dependencies, and a requirement of two sources', () => {
+  it('refuses an override or an exclusion of one package\'s dependencies, and a requirement of two sources', () => {
+    const excludes = (list) => edit(['requires-python = ">=3.11"\n', `requires-python = ">=3.11"\n\n[manifest]\nexcludes = ${list}\n`])
+    assert.deepEqual(parseUvLock(excludes('["d", "e"]')).manifest.excludes, ['d', 'e'])
+    refuses(excludes('["d", { package = { name = "a", version = "1.0.0" }, dependencies = ["e"] }]'), 'an exclusion of one package\'s dependencies, which is not read here', 'manifest.excludes[1]')
+    refuses(excludes('["D"]'), '"D" is not a name in normal form, "d"', 'manifest.excludes[0]')
     refuses(edit(['requires-python = ">=3.11"\n', 'requires-python = ">=3.11"\n\n[manifest]\noverrides = [{ package = { name = "a" }, dependencies = [] }]\n']), 'an override of one package\'s dependencies, which is not read here', 'manifest.overrides[0]')
     refuses(edit(['{ name = "a", extras = ["x"] }', '{ name = "a", extras = ["x"], specifier = ">=1", path = "a" }']), 'more than one source: path, specifier', 'package[4].metadata["requires-dist"][0]')
   })

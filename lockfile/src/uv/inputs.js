@@ -66,12 +66,14 @@ function readStaticMetadata(value, where) {
   }
 }
 
-// uv 0.12 writes an override of one package's dependencies as a table of
-// `package` and `dependencies`.
-const overrides = arrayOf((item, where) => {
-  if (isTable(item) && Object.hasOwn(item, 'package')) throw new LockfileError('an override of one package\'s dependencies, which is not read here', where)
-  return readRequirement(item, where)
+// uv 0.12 writes an override or an exclusion of one package's dependencies as a
+// table of `package` and `dependencies`.
+const ofEvery = (what, read) => arrayOf((item, where) => {
+  if (isTable(item) && Object.hasOwn(item, 'package')) throw new LockfileError(`${what} of one package's dependencies, which is not read here`, where)
+  return read(item, where)
 })
+const overrides = ofEvery('an override', readRequirement)
+const excludes = ofEvery('an exclusion', checkNormalName)
 
 export const readDefaultGroups = (value, where) => (value === 'all' ? value : names(value, where))
 export const readGroupPythons = (value, where) => byName(value, where, checkSpecifiers)
@@ -87,7 +89,7 @@ export function readManifest(value = Object.create(null)) {
     requirements: list('requirements', requirements),
     constraints: list('constraints', requirements),
     overrides: list('overrides', overrides),
-    excludes: list('excludes', names),
+    excludes: list('excludes', excludes),
     buildConstraints: list('build-constraints', arrayOf(readBuildConstraint)),
     dependencyGroups: groupsOf(value['dependency-groups'], at(where, 'dependency-groups')),
     defaultGroups: field(value, 'default-groups', where, readDefaultGroups),
