@@ -292,6 +292,14 @@ describe('what a key asks for, against what it resolves to', () => {
     refuses(lockfile([ROOT, hard('a@npm:real@file:./x', 'real@file:./x#./x::hash=abcdef&locator=root%40workspace%3A.')]), '["a@npm:real@file:./x"]', /which is not what it asks for/u)
   })
 
+  it('refused where aliases nest deeper than is read', () => {
+    const key = (count) => `a@${'npm:a@'.repeat(count)}npm:^1.0.0`
+    assert.equal(parse(lockfile([ROOT, npm(key(10), 'a', '1.0.0')])).packages[key(10)].version, '1.0.0')
+    refuses(lockfile([ROOT, npm(key(11), 'a', '1.0.0')]), `["${key(11)}"]`, /is an alias of an alias deeper than is read here/u)
+    const long = lockfile([ROOT, npm(key(20000), 'a', '1.0.0').replace(/^(".*"):\n/u, '? $1\n:\n')])
+    assert.throws(() => parse(long), LockfileError)
+  })
+
   it('refused where it resolves to a package of another name', () => {
     refuses(lockfile([ROOT, npm('a@npm:^1.0.0', 'b', '1.0.0')]), '["a@npm:^1.0.0"]', /asks for "a", and resolves to "b"/u)
     const git = `https://github.com/x/a.git#commit=${'f'.repeat(40)}`

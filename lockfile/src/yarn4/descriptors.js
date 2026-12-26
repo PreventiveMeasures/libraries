@@ -33,12 +33,14 @@ export const bindToRoot = (range, { root, semver }, where) => bind(normalizeRang
 
 const refuse = (descriptor, detail, where) => new LockfileError(`${quote(descriptor)} ${detail}`, where)
 
-// yarn's remap resolver passes an alias's target, `npm:name@range`, to every resolver, normalized but not bound.
-function unalias(struct, context) {
+// yarn's remap resolver passes an alias's target, `npm:name@range`, to every resolver, normalized but not bound:
+// an alias of an alias too, taken to a depth, as each reads all the text left and calls itself.
+function unalias(struct, context, left = 10) {
   const alias = struct.range.startsWith('npm:') ? matchStruct(struct.range.slice('npm:'.length)) : undefined
   if (alias === undefined) return struct
+  if (left === 0) throw refuse(struct.range, 'is an alias of an alias deeper than is read here', context.where)
   checkStruct(alias, struct.range.slice('npm:'.length), context.where, 'descriptor')
-  return unalias({ name: alias.name, range: normalizeRange(alias.range, context.semver) }, context)
+  return unalias({ name: alias.name, range: normalizeRange(alias.range, context.semver) }, context, left - 1)
 }
 
 function checkNpm({ descriptor, range: requested }, { source }, { semver, where }) {
