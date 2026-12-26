@@ -499,7 +499,8 @@ describe('with composer.json', () => {
     const parts = root((json) => (json.replace = { 'z/part': 'self.version' }))
     with_(conflict('<=1.12.4'))
     with_(conflict('<=1.12.4'), parts)
-    refuses(conflict('*'), 'conflicts with the root, which composer.json is', 'packages-dev[0].conflict["fixture/root"]', { composerJson: JSON_ })
+    for (const any of ['*', '* || ^1.0', '*, *']) refuses(conflict(any), 'conflicts with the root, which composer.json is', 'packages-dev[0].conflict["fixture/root"]', { composerJson: JSON_ })
+    with_(conflict('*, ^1.0'))
     refuses(conflict('<=1.12.4'), 'conflicts with the root, which composer.json is', 'packages-dev[0].conflict["fixture/root"]', { composerJson: root((json) => (json.version = '1.12.4')) })
     refuses(conflict('<=1.12.4'), 'conflicts with the root, which composer.json is', 'packages-dev[0].conflict["z/part"]', { composerJson: root((json) => Object.assign(json, { version: '6.3.0', replace: { 'z/part': 'self.version' } })) })
     // And the root's own, of a package at another version than its.

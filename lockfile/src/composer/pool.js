@@ -65,11 +65,14 @@ function provides(entry, name, constraint, match) {
   return entry.links.provide.some(meets) || entry.links.replace.some(meets)
 }
 
+// Whether every version meets it: `*`, and `* || ^1.0`.
+const isAny = (c) => c.all === true || (c.multi !== undefined && (c.conjunctive ? c.multi.every(isAny) : c.multi.some(isAny)))
+
 // matches, of a conflict: a version Composer guesses may meet none but `*`, as
 // roave/security-advisories lists an application's older versions.
 function conflicts(constraint, other) {
   if (constraint !== GUESSED && other !== GUESSED) return matches(constraint, other)
-  return constraint.all === true && other.all === true
+  return isAny(constraint) && isAny(other)
 }
 
 function poolOf(entries) {
