@@ -223,6 +223,27 @@ describe('rn-bundle, with Babel, with a .babelrc of a directory of its own', () 
   })
 })
 
+describe('rn-bundle, with Babel, of files its config ignores', () => {
+  const { root, cleanup } = writeTree({
+    'babel.config.js': "module.exports = { plugins: ['./mark.cjs', () => ({ name: 'transform-block-scoping', visitor: { VariableDeclaration(path) { path.node.kind = 'var' } } })], ignore: ['./vendor'] }\n",
+    'mark.cjs': "module.exports = ({ types: t }) => ({ visitor: { Identifier(path) { if (path.node.name === '__MARK__') path.replaceWith(t.stringLiteral('ran')) } } })\n",
+    'package.json': { name: 'app' },
+    '.babelignore': 'legacy\n',
+    'index.js': "console.log(JSON.stringify([typeof __MARK__, require('./vendor/lib'), require('./legacy/lib')]))\n",
+    'vendor/lib.js': 'let mark = typeof __MARK__\nmodule.exports = mark\n',
+    'legacy/lib.js': 'const mark = typeof __MARK__\nmodule.exports = mark\n',
+    'node_modules/@babel/core': linked('@babel/core'),
+  })
+  after(cleanup)
+
+  it("runs none of its plugins over them, as Metro's transformer doesn't, but the one that lowers let and const", async () => {
+    const r = await runBundle(['--platform=ios', '--output=out.js', 'index.js'], { cwd: root })
+    assert.equal(r.status, 0, r.stderr)
+    assert.deepEqual(JSON.parse(printed(join(root, 'out.js'))), ['string', 'undefined', 'undefined'])
+    assert.ok(!/\b(?:let|const)\b/u.test(readFileSync(join(root, 'out.js'), 'utf8')))
+  })
+})
+
 describe("rn-bundle, with Babel, with Reanimated's plugin", () => {
   // As Reanimated 4's (react-native-worklets'), which has each file it runs
   // in say so.

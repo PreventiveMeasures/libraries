@@ -19,12 +19,13 @@ export function transformerOf({ corePath, options, profile, fingerprintOf = null
   quietPaths(corePath)
   const transformSync = resolvedTransform(corePath) ?? core.transformSync
   const cwd = given.cwd ?? process.cwd()
+  const atRoot = join(cwd, 'index.js')
   const loadPlugin = (plugin) => core.loadOptionsSync({ babelrc: false, configFile: false, cwd: given.cwd, plugins: [plugin] }).plugins[0]
   // Metro's inline-requires, run after all of the config's plugins, its presets' included.
   const inlining = inlineRequires === null ? null : loadPlugin([gatedInlining(createRequire(inlineRequires.plugin)(inlineRequires.plugin).inlineRequiresPlugin), inlineRequires.options])
   // rn.config.json's switches, loaded with the config in loadConfig() so the fingerprint covers them.
   let switchedNow = null
-  const switchedOf = () => (switchedNow ??= switchesOf(core, switches, { cwd: given.cwd, root: given.root, caller: given.caller, envName: given.envName }, { ...given, filename: join(cwd, 'index.js') }))
+  const switchedOf = () => (switchedNow ??= switchesOf(core, switches, { cwd: given.cwd, root: given.root, caller: given.caller, envName: given.envName }, { ...given, filename: atRoot }))
   // A plugin switched off keeps only the syntax it enables (its manipulateOptions): no visitor or override.
   const syntaxes = new WeakMap()
   const syntaxOf = (plugin) => {
@@ -39,6 +40,9 @@ export function transformerOf({ corePath, options, profile, fingerprintOf = null
   // The map's source: its name alone, as Babel has it, in which a `:` would end a URL's scheme.
   const sourceOf = (filename) => sourceUrl(basename(filename)).replaceAll(':', '%3A')
   const configOf = (filename) => core.loadOptionsSync({ ...given, filename, ...(given.sourceMaps && { sourceFileName: sourceOf(filename) }), ...(finds?.(filename) === false && { babelrc: false }), plugins: filename.includes('node_modules') ? dependencyPlugins : projectPlugins })
+  // Of a file the config ignores (`ignore`, `only`, a .babelignore): none of the config's plugins, but Metro's own, as
+  // there. Its let and const are still lowered as a file's at the root: the bundle may have none (bundle.js).
+  const ignoredOf = (filename) => core.loadOptionsSync({ ...given, filename, ...(given.sourceMaps && { sourceFileName: sourceOf(filename) }), babelrc: false, configFile: false, extends: undefined, presets: [], plugins: IGNORED_PLUGINS })
   const profiler = profile ? profilerOf(corePath) : null
   // keepPlugins (--self-test's second build) runs every plugin in full.
   const gate = keepPlugins ? () => {} : resolverGate(core, cwd, () => profiler?.skip())
@@ -48,14 +52,16 @@ export function transformerOf({ corePath, options, profile, fingerprintOf = null
     const switched = switchedOf()
     if (switched.errors.length > 0) throw new Error(switched.errors[0])
     const start = performance.now()
-    const config = configOf(filename)
+    const configured = configOf(filename)
+    const ignored = configured === null
+    const config = configured ?? ignoredOf(filename)
     profiler?.time('config', start)
     const plugins = config.plugins.flatMap((plugin) => {
       if (switched.off.has(plugin.key)) return syntaxOf(plugin) ?? []
       return switched.on.has(plugin.key) || (!without.includes(plugin.key) && !quiet(plugin, source)) ? [plugin] : []
     })
     const own = new Set(config.plugins.map(({ key }) => key))
-    for (const { key, name, plugin } of switched.added) {
+    for (const { key, name, plugin } of ignored ? [] : switched.added) {
       if (own.has(key)) continue
       if (plugin === null) throw new Error(`rn.config.json's babel switches on ${name}: the Babel config has no plugin of that key for this file, and Babel finds no plugin of that name`)
       plugins.push(plugin)
@@ -70,7 +76,8 @@ export function transformerOf({ corePath, options, profile, fingerprintOf = null
     // An ES module built without CommonJS (--esm) that uses `module` or `exports` unbound is rebuilt with it.
     if (namesCommonJs && without.includes(COMMONJS) && !switched.on.has(COMMONJS)) return run(source, filename, without.filter((key) => key !== COMMONJS))
     // The block-scoping plugin run, else the config's (skipped where it had nothing to do), unless switched off.
-    const blockScoping = switched.off.has(BLOCK_SCOPING) ? null : ([...plugins, ...config.plugins].find(({ key }) => key === BLOCK_SCOPING) ?? null)
+    const scoping = ignored ? (configOf(atRoot)?.plugins ?? []) : [...plugins, ...config.plugins]
+    const blockScoping = switched.off.has(BLOCK_SCOPING) ? null : (scoping.find(({ key }) => key === BLOCK_SCOPING) ?? null)
     // An ES module that names `module` or `exports` is CommonJS too: its exports aren't only those it declares.
     const esModule = module === null ? {} : { module: { ...module, ...(namesCommonJs && { commonJs: true }) } }
     return { code: lowered(core, config, result, given.sourceMaps, blockScoping), imports: [...imports], ...esModule, ...(result.externalDependencies?.size > 0 && { uncacheable: true }) }
@@ -87,7 +94,7 @@ export function transformerOf({ corePath, options, profile, fingerprintOf = null
   const loadConfig = () => {
     try {
       switchedOf()
-      configOf(join(cwd, 'index.js'))
+      configOf(atRoot)
     } catch {}
   }
   if (fingerprintOf !== null) return { transform, fingerprint: fingerprintOf({ load: loadConfig, corePath, cwd, options }) }
@@ -115,6 +122,9 @@ const IMPORTS = {
     },
   },
 }
+
+// The same array for each file, as Babel caches by it.
+const IGNORED_PLUGINS = [IMPORTS]
 
 // Metro's inline-requires plugin, its Program exit run only where a top-level var is initialized by an
 // inlinable require (or a member of one): elsewhere it would crawl the program's scopes for no change. Nor does it
