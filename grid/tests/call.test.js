@@ -93,6 +93,13 @@ describe('call', () => {
     assert.deepEqual(await call({ ...base('fail at once'), ask: scripted('{"n":3}'), tally }), { n: 3 })
   })
 
+  it('leaves the same call of another run alone, so one that fails there does not fail here', async () => {
+    const failing = call({ ...base('two runs'), ask: () => Promise.resolve({ text: null, error: 'aborted', usage, history: [] }), tally: newTally() })
+    const [theirs, ours] = await Promise.allSettled([failing, call({ ...base('two runs'), ask: scripted('{"n":4}'), tally: newTally() })])
+    assert.equal(theirs.reason?.message, 'grid.test: aborted')
+    assert.deepEqual(ours.value, { n: 4 })
+  })
+
   it('judges a cached entry with the parse it was given, so a stricter reader misses', async () => {
     const tally = newTally()
     await call({ ...base('strict'), ask: scripted('{"n":"x"}'), tally })
