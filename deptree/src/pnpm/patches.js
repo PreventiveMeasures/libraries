@@ -66,7 +66,7 @@ export function checkPatchUse(lockfile, hashes) {
 
 const PATCH = '(patch_hash='
 
-function splitSuffix(key) {
+export function splitSuffix(key) {
   const segments = []
   let end = key.length
   while (end > 0 && key[end - 1] === ')') {

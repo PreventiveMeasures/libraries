@@ -3,7 +3,7 @@ import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { parsePnpmLockfile } from '@preventive/lockfile/pnpm.js'
 import { listExtensions } from '../src/pnpm/extensions.js'
-import { checkLocalChildren } from '../src/pnpm/local.js'
+import { checkLocalChildren, checkLocalPeers } from '../src/pnpm/local.js'
 import { listOverrides, parseSelector, selects } from '../src/pnpm/overrides.js'
 
 // As pnpm 10 parses them (@pnpm/parse-overrides): a parent ends at a `>`
@@ -191,5 +191,29 @@ ${links ? '' : '\n  t@file:vendor/t: {}\n'}`)).lockfile
     assert.throws(() => check(linked, { 'b>t': 'link:vendor/t', t: 'link:vendor/u' }), refused)
     assert.throws(() => check(linked, {}, { 'a@2': { dependencies: { t: 'link:vendor/t' } } }), refused)
     assert.throws(() => check(linked, { 't@^1': 'link:vendor/t' }), /an override with a range for "t" names its directory/u)
+  })
+})
+
+// As pnpm 11.29.1, 12.23.0 and 12.31.0 refuse the lockfile pnpm 11.28.13 writes, or install it, and 12.22.0 installs it.
+describe('checkLocalPeers', () => {
+  const REACT = 'workspace:/w/packages/react'
+  const locked = (suffix, spec = REACT) => {
+    const dom = { resolution: {}, dependencies: { react: 'link:packages/react' }, optionalDependencies: {}, peerDependencies: { react: spec }, peerDependenciesMeta: {} }
+    return { packages: { [`dom@1.0.0${suffix}`]: dom } }
+  }
+  const check = (lockfile, pnpm) => checkLocalPeers(lockfile, { pnpm, major: Number(pnpm.split('.')[0]) })
+
+  it('refuses a peer an override made a path, where it is resolved, for pnpm from 11.29 and 12.23', () => {
+    for (const suffix of ['(react@packages+react)', '(patch_hash=a)(@s/x@1.0.0(y@1.0.0))(react@packages+react)', `(${'a'.repeat(32)})`]) {
+      for (const pnpm of ['11.29.0', '12.23.0', '12.31.0']) assert.throws(() => check(locked(suffix), pnpm), new RegExp(`^DeptreeError: packages\\["dom@1\\.0\\.0"\\]: its peer "react" is a path, "${REACT}", which pnpm ${RegExp.escape(pnpm)} refuses$`, 'u'), suffix)
+      for (const pnpm of ['10.34.10', '11.28.13', '12.22.0']) check(locked(suffix), pnpm)
+    }
+  })
+
+  it('takes one that is a dependency too, and not resolved as a peer, or a range', () => {
+    for (const suffix of ['', '(patch_hash=a)', '(x@1.0.0(react@packages+react))', '(react-dom@1.0.0)']) check(locked(suffix), '12.31.0')
+    for (const spec of ['workspace:*', 'workspace:^1.0.0', '^1.0.0']) check(locked('(react@1.0.0)', spec), '12.31.0')
+    const { packages } = locked('(react@packages+react)')
+    check({ packages: { 'dom@file:dom(react@packages+react)': { ...packages['dom@1.0.0(react@packages+react)'], resolution: { type: 'directory', directory: 'dom' } } } }, '12.31.0')
   })
 })

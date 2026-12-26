@@ -8,6 +8,7 @@ import { isRemoteSpec, parseSpec } from './frozen.js'
 import { localOf, selects } from './overrides.js'
 import { checkManifest } from './package.js'
 import { packDirectory } from './packlist.js'
+import { splitSuffix } from './patches.js'
 
 export function manifestAt(project, dir, where) {
   const text = readText(project, `/${dir}/package.json`, where)
@@ -127,6 +128,22 @@ export function checkLocalChildren(lockfile, { overrides, extensions }) {
   }
   const unfilled = firstUnfilled(filled, importers, packages, gives)
   if (unfilled !== undefined) throw unfilled.refusal
+}
+
+// pnpm refuses from 11.29 and 12.23 a package from the registry whose peer is a `workspace:` path, as it writes one an
+// override gives, where the snapshot has that peer resolved. It takes the package where a directory package has the
+// same peer, but the directory is refused before this: its package.json has the path otherwise than pnpm writes it.
+export function checkLocalPeers({ packages }, { pnpm, major }) {
+  if (compareVersions(pnpm, major === 11 ? '11.29.0' : '12.23.0') < 0) return
+  for (const [key, pkg] of Object.entries(packages)) {
+    if (isDirectory(packages, key)) continue
+    for (const [alias, spec] of Object.entries(pkg.peerDependencies)) {
+      if (!/^workspace:(?:[./]|~\/)/u.test(spec) || !edgesOf(pkg).some(([name]) => name === alias)) continue
+      // A suffix hashed names no peer, and counts for each.
+      if (!splitSuffix(key)?.segments.some((peer) => peer.startsWith(`(${alias}@`) || !/[@=]/u.test(peer))) continue
+      throw new DeptreeError(`its peer ${quote(alias)} is a path, ${quote(spec)}, which pnpm ${pnpm} refuses`, `packages[${quote(packageKeyOf(key))}]`)
+    }
+  }
 }
 
 export function readDirectoryPackage(project, pkg, where, host) {
