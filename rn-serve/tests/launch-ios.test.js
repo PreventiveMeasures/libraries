@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
 import { execFile, execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
 import { chooseSimulator, launchIos, simulatorsOf } from '../src/launch-ios.js'
+import { writeTree } from './fixtures.js'
 
 // `xcrun simctl list devices available --json`, as Xcode 26 lists them: of
 // two iOS runtimes, a watchOS one, and a simulator no longer available.
@@ -89,7 +88,7 @@ describe('launchIos', () => {
   const launched = async (options = {}, exists = (path) => path === `${DEVELOPER}/Applications/Simulator.app`) => {
     const { calls, run } = runner(options)
     const logged = []
-    const result = await launchIos({ appPath: '/app/App.app', simulator: 'iPhone 17', location: '127.0.0.1:8082', log: (line) => logged.push(line), run, exists, ...options.launch })
+    const result = await launchIos({ appPath: '/app/App.app', simulator: 'iPhone 17', location: '127.0.0.1:8082', log: (line) => logged.push(line), run, exists })
     return { calls, logged, result }
   }
 
@@ -138,12 +137,9 @@ describe('launchIos', () => {
 
   // plutil, macOS's alone: of an Info.plist as Xcode writes it, binary.
   it("reads the app's bundle ID and platforms off its Info.plist by plutil", { skip: process.platform !== 'darwin' && "plutil is macOS's" }, async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'launch-ios-'))
+    const { root, cleanup } = writeTree({ 'App.app/Info.plist': '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.real</string><key>CFBundleSupportedPlatforms</key><array><string>iPhoneSimulator</string></array></dict></plist>\n' })
     try {
-      const app = join(dir, 'App.app')
-      mkdirSync(app)
-      const plist = '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.example.real</string><key>CFBundleSupportedPlatforms</key><array><string>iPhoneSimulator</string></array></dict></plist>\n'
-      writeFileSync(join(app, 'Info.plist'), plist)
+      const app = join(root, 'App.app')
       execFileSync('plutil', ['-convert', 'binary1', join(app, 'Info.plist')])
       const { calls, run: fake } = runner()
       const real = (file, args) => (file === 'plutil' ? new Promise((done, failed) => {
@@ -156,7 +152,7 @@ describe('launchIos', () => {
       execFileSync('plutil', ['-replace', 'CFBundleSupportedPlatforms', '-json', '["iPhoneOS"]', join(app, 'Info.plist')])
       await assert.rejects(launchIos({ appPath: app, location: '127.0.0.1:8081', run: real }), { message: /^App\.app is built for iPhoneOS, not a simulator/u })
     } finally {
-      rmSync(dir, { recursive: true, force: true })
+      cleanup()
     }
   })
 
