@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
@@ -106,9 +108,28 @@ describe("a podspec of React Native's own", () => {
     const body = "  s.summary = [File.exist?('a.xcframework'), Dir.exist?('a.xcframework'), File.exist?('a.h'), Dir.exist?('a.h'), File.exist?('none')].join(' ')\n  s.private_header_files = Dir.glob('core/**/*.podspec').sort - Dir.glob('core/*-debug.podspec').sort\n"
     const files = { read: () => undefined, kind: (path) => ({ '/pod/a.xcframework': 'directory', '/pod/a.h': 'file' })[path], glob: (dir, pattern, where) => dirGlob(FIXTURES, pattern, where) }
     assert.deepEqual([parsed(spec(body), {}, files).summary, parsed(spec(body), {}, files).private_header_files], ['true true true false false', ['core/React-RCTFBReactNativeSpec.podspec']])
-    assert.deepEqual(dirGlob(FIXTURES, '{core,modules}/R*.{podspec,md}', 'pods["Name"]'), ['core/README.md', 'core/React-RCTFBReactNativeSpec.podspec', 'core/React-debug.podspec', 'modules/RNCPicker.podspec', 'modules/react-native-slider.podspec'], 'letters are matched in either case, as on the volume of a Mac')
+    assert.deepEqual(dirGlob(FIXTURES, '{core,modules}/R*.{podspec,md}', 'pods["Name"]'), ['core/React-RCTFBReactNativeSpec.podspec', 'core/React-debug.podspec', 'core/README.md', 'modules/RNCPicker.podspec', 'modules/react-native-slider.podspec'], 'letters are matched in either case, as on the volume of a Mac')
     assert.deepEqual(dirGlob(FIXTURES, 'Plain/*', 'pods["Name"]'), ['Plain/ios', 'Plain/package.json'])
     assert.throws(() => dirGlob(FIXTURES, '/etc/*', 'pods["Name"]'), /pods\["Name"\]: a glob of "\/etc\/\*", which is from no directory of the podspec's/u)
     refuses(spec(body), /line 3: the call `File\.exist\?`/u)
+  })
+
+  it('lists files in the order Ruby 3.0 to 3.4 walks them, and none of a directory that is not there', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pod-glob-test-'))
+    const list = (pattern) => dirGlob(dir, pattern, 'pods["Name"]')
+    try {
+      for (const path of ['ios/Foo', 'ios/Foo+A', 'mac']) mkdirSync(join(dir, path), { recursive: true })
+      for (const path of ['ios/Foo.h', 'ios/Foo.m', 'ios/Foo/Bar.h', 'ios/Foo/Bar.m', 'ios/Foo+A/A.h', 'mac/Mac.h', 'mac/Mac.m', 'mac/Nib.h']) writeFileSync(join(dir, path), '')
+      assert.deepEqual(list('ios/**/*.{h,m}'), ['ios/Foo/Bar.h', 'ios/Foo/Bar.m', 'ios/Foo+A/A.h', 'ios/Foo.h', 'ios/Foo.m'])
+      assert.deepEqual(list('ios/*'), ['ios/Foo', 'ios/Foo+A', 'ios/Foo.h', 'ios/Foo.m'])
+      // Braces with no `**` before them are taken in turn, in each directory they come to.
+      assert.deepEqual(list('mac/*.{m,h}'), ['mac/Mac.m', 'mac/Mac.h', 'mac/Nib.h'])
+      assert.deepEqual(list('{mac,ios}/**/*.{m,h}'), ['mac/Mac.m', 'mac/Mac.h', 'mac/Nib.h', 'ios/Foo/Bar.m', 'ios/Foo.m', 'ios/Foo/Bar.h', 'ios/Foo+A/A.h', 'ios/Foo.h'])
+      assert.deepEqual(list('*/*.{m,h}'), ['ios/Foo.m', 'ios/Foo.h', 'mac/Mac.m', 'mac/Mac.h', 'mac/Nib.h'])
+      assert.deepEqual([list('generated/**/*.h'), list('mac/Mac.h/*')], [[], []])
+      for (const pattern of ['ios/*/', 'ios/*/../*.h']) assert.throws(() => list(pattern), /which has no name, a `\.` or a `\.\.` after a `\/` past its first wildcard/u)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

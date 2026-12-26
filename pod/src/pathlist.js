@@ -61,14 +61,32 @@ export function glob(list, patterns, { dirPattern, exclude = [], includeDirs = f
   return found
 }
 
-// Dir.glob from `dir`, for a podspec that lists files itself: files and directories in byte order. Only what is
-// under the pattern's part before its first wildcard is listed, and case is ignored, as on a Mac's volume.
+// The order Dir.glob walks in: by the names in each directory, one with what is in it before the next. Braces with
+// no `**` before them are taken in turn, one alternative after another, as `turn` says of a path.
+function inWalkOrder(paths, at, turn) {
+  const keys = paths.map((path) => [path, turn === undefined ? path.split('/') : path.split('/').toSpliced(at, 0, turn(path))])
+  const compare = (a, b) => {
+    const i = a.findIndex((one, index) => one !== b[index])
+    if (i === -1 || i >= b.length) return a.length - b.length
+    return typeof a[i] === 'number' ? a[i] - b[i] : byBytes(a[i], b[i])
+  }
+  return keys.sort(([, a], [, b]) => compare(a, b)).map(([path]) => path)
+}
+
+// Dir.glob from `dir`, for a podspec that lists files itself: files and directories, in Ruby's order since 3.0,
+// which was the first to sort them. Only what is under the pattern's part before its first wildcard is listed, and
+// case is ignored, as on a Mac's volume.
 export function dirGlob(dir, pattern, where) {
   const segments = pattern.split('/')
   const literal = segments.findIndex((segment) => /[*?[{\\]/u.test(segment))
   if (pattern.startsWith('/') || literal === -1) throw new PodError(`a glob of ${quote(pattern)}, which is from no directory of the podspec's, or has no wildcard`, where)
+  const rest = segments.slice(literal)
+  if (rest.some((segment) => ['', '.', '..'].includes(segment))) throw new PodError(`a glob of ${quote(pattern)}, which has no name, a \`.\` or a \`..\` after a \`/\` past its first wildcard`, where)
   const base = segments.slice(0, literal).join('/')
-  const list = listPod(join(dir, base), where)
-  const found = glob(list, [segments.slice(literal).join('/')], { includeDirs: true })
-  return found.map((path) => (base === '' ? path : `${base}/${path}`)).sort(byBytes)
+  if (statSync(join(dir, base), { throwIfNoEntry: false })?.isDirectory() !== true) return []
+  const found = glob(listPod(join(dir, base), where), [rest.join('/')], { includeDirs: true })
+  const at = rest.findIndex((segment) => segment === '**' || segment.includes('{'))
+  const turns = rest[at]?.includes('{') ? expandBraces(rest.join('/')).map((one) => anyMatcher([one])) : undefined
+  const ordered = inWalkOrder(found, at, turns && ((path) => turns.findIndex((matches) => matches(path))))
+  return ordered.map((path) => (base === '' ? path : `${base}/${path}`))
 }
