@@ -22,7 +22,8 @@ function locateOxc(projectRoot) {
 // Null where only a parser could tell.
 function listedIn(config, source, parser) {
   if (config.endsWith('.json')) {
-    const json = JSON.parse(source)
+    // With no byte order mark, as Node's require has it.
+    const json = JSON.parse(source.replace(/^\uFEFF/u, ''))
     return (basename(config) === 'package.json' ? json.metro : json)?.resolver?.assetExts ?? []
   }
   if (parser === null) return scanMetroAssetExts(source)

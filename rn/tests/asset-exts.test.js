@@ -74,11 +74,13 @@ describe('readMetroAssetExts', () => {
       'package.json': { name: 'app', metro: { resolver: { assetExts: ['glow'] } } },
       'metro.config.json': { resolver: { assetExts: ['riv'] } },
       'none.config.json': {},
+      'marked.config.json': `\uFEFF${JSON.stringify({ resolver: { assetExts: ['riv'] } })}`,
       'bad.config.json': '{ "resolver": ',
     })
     try {
       for (const options of [{}, { oxc: null }]) {
         assert.deepEqual(readMetroAssetExts(own, { file: 'metro.config.json', ...options }), [...defaults.assetExts, 'riv'])
+        assert.deepEqual(readMetroAssetExts(own, { file: 'marked.config.json', ...options }), [...defaults.assetExts, 'riv'])
         assert.deepEqual(readMetroAssetExts(own, { file: 'package.json', ...options }), [...defaults.assetExts, 'glow'])
         assert.deepEqual(readMetroAssetExts(own, { file: 'none.config.json', ...options }), [...defaults.assetExts])
         assert.throws(() => readMetroAssetExts(own, { file: 'bad.config.json', ...options }), /^Error: cannot read the assetExts of bad\.config\.json: /u)
