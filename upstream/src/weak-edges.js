@@ -7,8 +7,9 @@ export const weakEdges = Object.freeze([
   {
     id: 'react-native-codegen-discovery',
     reason: 'Codegen discovers package metadata and React Native configuration.',
-    from: { package: 'react-native', path: /^scripts\/codegen\/generate-artifacts-executor\.js$/u },
-    to: { path: /(?:^|\/)(?:package\.json|react-native\.config\.js)$/u },
+    // One file up to 0.79, a directory of them since.
+    from: { package: 'react-native', path: /^scripts\/codegen\/generate-artifacts-executor(?:\/[^/]+)?\.js$/u },
+    to: { path: /(?:^|\/)(?:package\.json|react-native\.config\.c?js)$/u },
   },
   {
     id: 'react-native-release-version',

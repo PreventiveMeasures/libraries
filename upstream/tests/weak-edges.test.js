@@ -5,6 +5,7 @@ import { getWeakEdge, weakEdges } from '@preventive/upstream/weak-edges.js'
 
 const file = (pkg, path, ownSource) => ({ package: pkg, path, ...(ownSource === undefined ? {} : { ownSource }) })
 const codegen = file('react-native', 'scripts/codegen/generate-artifacts-executor.js')
+const codegenPart = name => file('react-native', `scripts/codegen/generate-artifacts-executor/${name}.js`)
 const config = file('react-native', 'react-native.config.js')
 const release = file('@react-native-community/cli-tools', 'build/releaseChecker/index.js')
 const babel = file('@babel/core', 'lib/config/files/module-types.js')
@@ -16,6 +17,11 @@ const observed = [
   ['react-native-codegen-discovery', codegen, file('react-native-shimmer', 'package.json')],
   ['react-native-codegen-discovery', codegen, file('react-native-shimmer', 'react-native.config.js')],
   ['react-native-codegen-discovery', codegen, file(undefined, 'tools/package.json', true)],
+  // react-native 0.80's, a directory in place of the one file; the .cjs is 0.89's.
+  ['react-native-codegen-discovery', codegenPart('utils'), file(undefined, 'react-native.config.js', true)],
+  ['react-native-codegen-discovery', codegenPart('utils'), file(undefined, 'react-native.config.cjs', true)],
+  ['react-native-codegen-discovery', codegenPart('utils'), file('react-native-shimmer', 'package.json')],
+  ['react-native-codegen-discovery', codegenPart('generateRCTModuleProviders'), file('react-native-shimmer', 'package.json')],
   ['react-native-release-version', release, file('react-native', 'package.json')],
   ['react-native-platform-config', config, file('@react-native-community/cli-platform-android', 'build/index.js')],
   ['react-native-platform-config', config, file('@react-native-community/cli-platform-ios', 'build/index.js')],
@@ -55,7 +61,7 @@ test('the published catalog covers every observed weak-edge family and explains 
 test('other files, package lookalikes, and ordinary plugin imports remain eligible', () => {
   for (const [from, to] of [
     [codegen, file('dep', 'not-package.json')], [codegen, file('dep', 'react-native.config.js.bak')],
-    [file('react-native', 'scripts/codegen/other.js'), file('dep', 'package.json')],
+    [file('react-native', 'scripts/codegen/other.js'), file('dep', 'package.json')], [codegenPart('utils'), codegenPart('constants')],
     [release, file('other', 'package.json')], [release, file('react-native', 'index.js')],
     [file('@react-native-community/cli-tools', 'build/releaseChecker/index.js.bak'), file('react-native', 'package.json')],
     [file(undefined, 'react-native.config.js', true), file('@react-native-community/cli-platform-ios', 'build/index.js')],
