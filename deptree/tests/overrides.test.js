@@ -78,9 +78,22 @@ describe('listOverrides', () => {
 describe('listOverrides for pnpm 11', () => {
   const list = (overrides, catalogs = {}) => listOverrides(overrides, catalogs, 11)
 
-  it('trims each selector, as the lockfile records it', () => {
-    assert.deepEqual(list({ ' foo ': '1.0.0' }).map(({ selector }) => selector), ['foo'])
-    assert.throws(() => list({ foo: '1.0.0', ' foo': '2.0.0' }), /"foo" is another selector's too, once pnpm 11 trims them/u)
+  // As pnpm 11.27.1, 11.28.0, 12.6.0 and 12.7.0 lock each, or fail on it.
+  it('trims each selector and side of it from 11.28.0 and 12.7.0, as the lockfile records it', () => {
+    const at = (pnpm, overrides) => listOverrides(overrides, {}, Number(pnpm.slice(0, 2)), pnpm)
+    const read = (pnpm, override) => at(pnpm, { [override]: '1.0.0' }).map(({ selector, parent, target }) => ({ selector, parent, target }))[0]
+    const [bar, foo] = ['bar', 'foo'].map((name) => ({ name, range: undefined }))
+    for (const pnpm of ['11.28.0', '11.29.1', '12.7.0', '12.31.0']) {
+      assert.deepEqual(read(pnpm, ' foo '), { selector: 'foo', parent: undefined, target: foo }, pnpm)
+      assert.deepEqual(read(pnpm, ' bar>foo '), { selector: 'bar>foo', parent: bar, target: foo }, pnpm)
+      assert.deepEqual(read(pnpm, 'bar> foo'), { selector: 'bar> foo', parent: bar, target: foo }, pnpm)
+      assert.throws(() => at(pnpm, { 'bar >foo': '1.0.0' }), /pnpm cannot parse the selector "bar >foo"/u, pnpm)
+      assert.throws(() => at(pnpm, { foo: '1.0.0', ' foo': '2.0.0' }), /"foo" is another selector's too, once pnpm trims them/u, pnpm)
+    }
+    for (const pnpm of ['10.34.10', '11.0.0', '11.27.1', '12.0.0', '12.6.0']) {
+      for (const selector of [' foo ', ' bar>foo ', 'bar> foo']) assert.throws(() => at(pnpm, { [selector]: '1.0.0' }), /^DeptreeError: overrides\["[^"]*"\]: pnpm cannot parse the selector/u, `${pnpm} ${selector}`)
+      assert.deepEqual(read(pnpm, 'foo@^1.0.0 '), { selector: 'foo@^1.0.0 ', parent: undefined, target: { name: 'foo', range: '^1.0.0 ' } }, pnpm)
+    }
   })
 
   it('takes a workspace: entry of a catalog', () => {

@@ -38,9 +38,9 @@ function parsePattern(raw) {
   return { ...parsed, ...(kind === undefined ? {} : { kind: KINDS[kind] }), ...(parsed.name.includes('*') ? { matches: wildcard(parsed.name) } : {}) }
 }
 
-export function parseSelector(selector, where, patterns = false) {
+export function parseSelector(selector, where, patterns = false, trims = false) {
   const split = selector.search(DELIMITER)
-  const parsed = selector.isWellFormed() ? (split === -1 ? [selector] : [selector.slice(0, split + 1), selector.slice(split + 2)]).map((side) => (patterns ? parsePattern(side) : parseWanted(side))) : [undefined]
+  const parsed = selector.isWellFormed() ? (split === -1 ? [selector] : [selector.slice(0, split + 1), selector.slice(split + 2)]).map((raw) => (trims ? raw.trim() : raw)).map((side) => (patterns ? parsePattern(side) : parseWanted(side))) : [undefined]
   if (parsed.includes(undefined) || (parsed.length === 2 && parsed[0].kind !== undefined)) throw new DeptreeError(`pnpm cannot parse the selector ${quote(selector)}`, where)
   return parsed.length === 1 ? { target: parsed[0] } : { parent: parsed[0], target: parsed[1] }
 }
@@ -103,13 +103,15 @@ function workspacePathOf(spec) {
 export function listOverrides(overrides, catalogs, major = 10, pnpm = `${major}.0.0`) {
   const readsWorkspace = compareVersions(pnpm, major === 11 ? '11.28.7' : '12.15.0') >= 0
   const patterns = compareVersions(pnpm, '12.17.0') >= 0
+  // Each side of the `>` too; the lockfile has the selector as trimmed at its ends alone.
+  const trims = compareVersions(pnpm, major === 11 ? '11.28.0' : '12.7.0') >= 0
   const seen = new Set()
   return Object.entries(overrides ?? {}).map(([raw, given]) => {
     const where = `overrides[${quote(raw)}]`
-    const selector = major >= 11 ? raw.trim() : raw
-    if (seen.has(selector)) throw new DeptreeError(`${quote(selector)} is another selector's too, once pnpm 11 trims them`, where)
+    const selector = trims ? raw.trim() : raw
+    if (seen.has(selector)) throw new DeptreeError(`${quote(selector)} is another selector's too, once pnpm trims them`, where)
     seen.add(selector)
-    const { parent, target } = parseSelector(selector, where, patterns)
+    const { parent, target } = parseSelector(selector, where, patterns, trims)
     // pnpm 12 has since made one override of each entry of the catalog the name takes.
     if (target.matches !== undefined && catalogOf(given) !== undefined) throw new DeptreeError('an override of a wildcard to a catalog is not supported', where)
     const spec = fromCatalog(catalogs, given, target.name, where, major)
