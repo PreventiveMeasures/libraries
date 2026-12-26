@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
-import { appendFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, beforeEach, describe, it } from 'node:test'
@@ -9,6 +9,7 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 
 import { getMeta, getPublishTimes, getTarball, setCacheDir, verifyDist } from '../npm.js'
 import { mapStore } from './cache-store.js'
+import { withNoHome } from './no-home.js'
 
 // A cache directory of this file's own: everything below is a real disk
 // read or write, and it has to land somewhere nothing else reads.
@@ -556,6 +557,22 @@ describe("npm's own cache, for getMeta given a dist", () => {
     }
   })
 
+  it('is not looked for in the cwd where no home is known', async () => {
+    await npmKeeps('pkg', packumentOf())
+    await rename(NPM_CACHE, join(LOCAL, '.npm'))
+    delete process.env.npm_config_cache
+    try {
+      await withNoHome(LOCAL, async () => {
+        await rm(CACHE_DIR, { recursive: true, force: true })
+        const calls = stubRegistry()
+        assert.deepEqual(await getMeta('pkg', '1.0.0', { dist: DIST }), { name: 'pkg', version: '1.0.0', dist: DIST })
+        assert.deepEqual(calls, [DOC])
+      })
+    } finally {
+      process.env.npm_config_cache = NPM_CACHE
+    }
+  })
+
   it('takes the last line the index has for the key', async () => {
     await npmKeeps('pkg', packumentOf(), { entry: { integrity: null } })
     await npmKeeps('pkg', packumentOf())
@@ -633,6 +650,26 @@ describe('the caches of other tools', () => {
     } finally {
       process.env.npm_config_cache = NPM_CACHE
       delete process.env.NPM_CONFIG_CACHE
+    }
+  })
+
+  it('needs no home, and reads nothing in the cwd for want of one', async () => {
+    const audit = join(LOCAL, '.audit', 'cache', 'tgz', 'pkg-1.0.0.tgz')
+    try {
+      for (const configured of [undefined, '~/.npm', NPM_CACHE]) {
+        if (configured === undefined) delete process.env.npm_config_cache
+        else process.env.npm_config_cache = configured
+        await plant(contentPath(configured === NPM_CACHE ? NPM_CACHE : join(LOCAL, '.npm'), BYTES), BYTES)
+        await plant(audit, BYTES)
+        await withNoHome(LOCAL, async () => {
+          await rm(CACHE_DIR, { recursive: true, force: true })
+          const calls = stubRegistry()
+          assert.deepEqual(new Uint8Array(await getTarball('pkg', '1.0.0', DIST)), BYTES)
+          assert.deepEqual(calls, configured === NPM_CACHE ? [] : [DIST.tarball], String(configured))
+        })
+      }
+    } finally {
+      process.env.npm_config_cache = NPM_CACHE
     }
   })
 

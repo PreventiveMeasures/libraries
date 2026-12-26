@@ -7,6 +7,7 @@ import { after, afterEach, beforeEach, describe, it } from 'node:test'
 
 import { HttpError, getPodArchive, getPodspec, isPodArchiveUrl } from '../cocoapods.js'
 import { setCacheDir } from '../npm.js'
+import { withNoHome } from './no-home.js'
 
 const CACHE_DIR = join(tmpdir(), `upstream-cocoapods-test-${process.pid}`)
 setCacheDir(CACHE_DIR)
@@ -223,6 +224,17 @@ describe("CocoaPods' own spec repos", () => {
     const calls = stubCdn()
     assert.deepEqual(new Uint8Array(await getPodspec('Alamofire', '5.8.1', SUM)), PODSPEC)
     assert.deepEqual(calls, [URL_OF])
+  })
+
+  it('needs no home, and reads nothing in the cwd for want of one', async () => {
+    delete process.env.CP_HOME_DIR
+    await plant(join(CP_HOME, '.cocoapods', 'repos'), 'trunk', PODSPEC)
+    await withNoHome(CP_HOME, async () => {
+      await rm(CACHE_DIR, { recursive: true, force: true })
+      const calls = stubCdn()
+      assert.deepEqual(new Uint8Array(await getPodspec('Alamofire', '5.8.1', SUM)), PODSPEC)
+      assert.deepEqual(calls, [URL_OF])
+    })
   })
 
   it('reads nothing but a regular file', async () => {

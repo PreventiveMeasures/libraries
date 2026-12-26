@@ -1,8 +1,7 @@
-import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 import { assertArgs, assertPackage, assertPackageName, isPlainObject, isSha, optional } from '../args.js'
-import { assertCache, assertCacheOptions } from '../cache.js'
+import { assertCache, assertCacheOptions, home, within } from '../cache.js'
 import { verifiedDownload } from '../download.js'
 import { NPM_REGISTRY, decode } from '../http.js'
 import { contentPath, readNpmCached } from './cacache.js'
@@ -13,19 +12,23 @@ const DIR = 'npm/tarballs' // No expiry: the registry never takes a version twic
 
 // Where npm keeps its cache, short of an .npmrc moving it: npm_config_cache,
 // as npm sets it for what it runs, else npm's default. On Windows, npm 4
-// and before defaulted to %APPDATA%, later ones to %LOCALAPPDATA%.
+// and before defaulted to %APPDATA%, later ones to %LOCALAPPDATA%. None
+// under a home that is not known: the cwd is not ours to read.
 function npmCacheDirs() {
   const configured = process.env.npm_config_cache || process.env.NPM_CONFIG_CACHE
-  if (configured) return [resolve(configured.replace(/^~(?=[/\\])/u, homedir()))]
-  if (process.platform !== 'win32') return [join(homedir(), '.npm')]
-  return [process.env.LOCALAPPDATA, process.env.APPDATA].map((dir) => join(dir || homedir(), 'npm-cache'))
+  if (configured && !/^~[/\\]/u.test(configured)) return [resolve(configured)]
+  const dirs = !configured && process.platform === 'win32'
+    ? [process.env.LOCALAPPDATA, process.env.APPDATA].map((dir) => within(dir || home(), 'npm-cache'))
+    : [within(home(), configured ? configured.slice(2) : '.npm')]
+  return dirs.filter((dir) => dir !== undefined)
 }
 
 // npm 5+ (cacache) files a tarball by its sha512, npm 4 and before as
 // <name>/<version>/package.tgz; ~/.audit as <org>:<name>-<version>.tgz.
 function localPaths(name, version, integrity) {
   const npm = npmCacheDirs().flatMap((root) => [contentPath(join(root, '_cacache'), integrity.slice('sha512-'.length)), join(root, name, version, 'package.tgz')])
-  return [...npm, join(homedir(), '.audit/cache/tgz', `${name.replace(/^@/u, '').replace('/', ':')}-${version}.tgz`)]
+  const audit = within(home(), '.audit/cache/tgz', `${name.replace(/^@/u, '').replace('/', ':')}-${version}.tgz`)
+  return audit === undefined ? npm : [...npm, audit]
 }
 
 const own = (object, key) => (Object.hasOwn(object, key) ? object[key] : undefined)

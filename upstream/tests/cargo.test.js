@@ -7,6 +7,7 @@ import { after, beforeEach, describe, it } from 'node:test'
 
 import { getCrate, resolveCrateRepos, verifyChecksum } from '../cargo.js'
 import { setCacheDir } from '../npm.js'
+import { withNoHome } from './no-home.js'
 
 const CACHE_DIR = join(tmpdir(), `upstream-cargo-test-${process.pid}`)
 setCacheDir(CACHE_DIR)
@@ -267,6 +268,23 @@ describe("cargo's own cache", () => {
     const calls = stubCratesIo()
     assert.deepEqual(new Uint8Array(await getCrate('crate', '1.0.0')), BYTES)
     assert.deepEqual(calls, [INDEX, CRATE])
+  })
+
+  it('needs no home, and reads nothing in the cwd for want of one', async () => {
+    delete process.env.CARGO_HOME
+    try {
+      const path = join(CARGO_HOME, '.cargo', 'registry', 'cache', 'index.crates.io-1949cf8c6b5b557f', 'crate-1.0.0.crate')
+      await mkdir(dirname(path), { recursive: true })
+      await writeFile(path, BYTES)
+      await withNoHome(CARGO_HOME, async () => {
+        await rm(CACHE_DIR, { recursive: true, force: true })
+        const calls = stubCratesIo()
+        assert.deepEqual(new Uint8Array(await getCrate('crate', '1.0.0', sha256(BYTES))), BYTES)
+        assert.deepEqual(calls, [CRATE])
+      })
+    } finally {
+      process.env.CARGO_HOME = CARGO_HOME
+    }
   })
 
   it('reads nothing but a regular file', async () => {

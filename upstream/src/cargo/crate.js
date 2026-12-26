@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict'
 import { readdir } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 import { assertArgs, assertCrate, assertCrateName, assertCrateVersion, assertSha256, assertVersions, isIterable, isStrings, optional, printable, show } from '../args.js'
-import { assertCacheOptions, readRecord, writeRecord } from '../cache.js'
+import { assertCacheOptions, home, readRecord, within, writeRecord } from '../cache.js'
 import { verifiedDownload } from '../download.js'
 import { CRATES_INDEX, CRATES_STATIC, buildUrl, encodeSegment, isNotFound, recover, request } from '../http.js'
 import { pool } from '../pool.js'
@@ -43,7 +42,9 @@ async function getChecksum(method, name, version) {
 // Cargo's own downloads, a directory per registry under
 // $CARGO_HOME/registry/cache, each holding <name>-<version>.crate.
 async function localPaths(name, version) {
-  const root = join(resolve(process.env.CARGO_HOME || join(homedir(), '.cargo')), 'registry', 'cache')
+  const cargo = process.env.CARGO_HOME ? resolve(process.env.CARGO_HOME) : within(home(), '.cargo')
+  if (cargo === undefined) return []
+  const root = join(cargo, 'registry', 'cache')
   return (await readdir(root).catch(() => [])).map((registry) => join(root, registry, `${name}-${version}.crate`))
 }
 

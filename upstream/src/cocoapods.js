@@ -1,9 +1,9 @@
 import { hash } from 'node:crypto'
 import { readdir } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 import { assertPod, assertSha1, assertSha256, assertion, isRepo } from './args.js'
+import { home, within } from './cache.js'
 import { verifiedDownload } from './download.js'
 import { COCOAPODS_CDN, GITHUB_WEB, MAVEN_CENTRAL, buildUrl, encodeSegment } from './http.js'
 
@@ -25,15 +25,11 @@ export const podspecUrl = (name, version) => buildUrl(COCOAPODS_CDN, specPath(na
 
 // CocoaPods' spec repos, a directory each under $CP_REPOS_DIR, else $CP_HOME_DIR/repos, else ~/.cocoapods/repos:
 // `trunk` with podspecs as the CDN served them, `master` a clone of CocoaPods/Specs, others a team's own.
-// os.homedir() throws where there is no home directory to be found.
 async function localPaths(name, version) {
   const { CP_REPOS_DIR, CP_HOME_DIR } = process.env
-  let root
-  try {
-    root = resolve(CP_REPOS_DIR || join(CP_HOME_DIR || join(homedir(), '.cocoapods'), 'repos'))
-  } catch {
-    return []
-  }
+  const repos = CP_REPOS_DIR || within(CP_HOME_DIR || within(home(), '.cocoapods'), 'repos')
+  if (repos === undefined) return []
+  const root = resolve(repos)
   return (await readdir(root).catch(() => [])).map((repo) => join(root, repo, ...specPath(name, version)))
 }
 
