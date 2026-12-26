@@ -735,10 +735,29 @@ describe('a resolution to a source, where it applies to every request', () => {
     refuses(RESOLVED, `"b@1.0.0" is given what the resolution "a/b" resolves to, ${applies}`, 'manifests["."].dependencies.b', asking({ 'a/b': URL, 'd/b': URL }))
   })
 
-  it('refuses a dependency on what it resolves to, or another entry of that tarball', () => {
-    refuses(edit(['b@1.0.0:', `b@1.0.0, "b@${URL}":`], [`"https://registry.yarnpkg.com/b/-/b-1.0.0.tgz#${H}"\n  integrity ${H1}\n\n"d`, `"${URL}#${H}"\n  integrity ${H1}\n\n"d`], ['  version "0.1.0"\n  dependencies:\n    b "1.0.0"', `  version "0.1.0"\n  dependencies:\n    b "${URL}"`]), `"b@${URL}" asks for what the resolution "**/b" resolves to, as a dependency of its own`, '["d@file:./d"].dependencies.b', resolving({ '**/b': URL }))
-    const shared = RESOLVED.replace(`"my-b@npm:b@1.0.0":\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/b/-/b-1.0.0.tgz#${H}"`, `"my-b@npm:b@1.0.0":\n  version "1.0.0"\n  resolved "${URL}#${H}"`)
-    refuses(shared, 'asks for what the resolution "**/b" resolves to, as a dependency of its own', '["my-b@npm:b@1.0.0"]', resolving({ '**/b': URL }))
+  // As yarn 1.22.22 installs both, each what its entry says.
+  it('reads a dependency on what it resolves to, or on that tarball under another name', () => {
+    const asked = RESOLVED.replace('  version "0.1.0"\n  dependencies:\n    b "1.0.0"', `  version "0.1.0"\n  dependencies:\n    b "${URL}"`)
+    for (const path of ['**/b', '**/a/b']) {
+      const packages = resolved({ [path]: URL }, asked)
+      assert.equal(packages['d@file:./d'].dependencies.b, `b@${URL}`)
+      assert.equal(packages['b@1.0.0'], packages[`b@${URL}`])
+    }
+    refuses(asked, `"b@1.0.0" is given what the resolution "**/x/b" resolves to, ${applies}`, '["a@^1.0.0"].dependencies.b', resolving({ '**/x/b': URL }))
+    const other = RESOLVED.replace(`"my-b@npm:b@1.0.0":\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/b/-/b-1.0.0.tgz#${H}"`, `"my-b@${URL}":\n  version "1.0.0"\n  resolved "${URL}#${H}"`)
+    const { packages } = parse(other, resolving({ b: URL }, { dependencies: { ...MANIFESTS['.'].dependencies, 'my-b': URL } }))
+    assert.equal(packages[`my-b@${URL}`].resolution.tarball, packages['b@1.0.0'].resolution.tarball)
+  })
+
+  // yarn reads b's dependencies for the resolution's own b, and then again
+  // for d's: @s/c is what it is to the one or to the other, by turns.
+  it('refuses one whose dependencies another resolution rewrites for a dependency on it alone', () => {
+    const text = RESOLVED
+      .replace('  version "0.1.0"\n  dependencies:\n    b "1.0.0"', `  version "0.1.0"\n  dependencies:\n    b "${URL}"`)
+      .replace(`"${URL}#${H}"\n  integrity ${H1}\n`, `"${URL}#${H}"\n  integrity ${H1}\n  dependencies:\n    "@s/c" "^2.0.0"\n`)
+      .replace('"@s/c@^2.0.0":', `"@s/c@2.0.0":\n  version "2.0.0"\n  resolved "https://registry.yarnpkg.com/@s/c/-/c-2.0.0.tgz#${H}"\n\n"@s/c@^2.0.0":`)
+    assert.equal(resolved({ '**/a/b': URL, '**/x/@s/c': '2.0.0' }, text)[`b@${URL}`].dependencies['@s/c'], '@s/c@^2.0.0')
+    refuses(text, '"@s/c@^2.0.0" is not given "@s/c@2.0.0", which the resolution "**/d/b/@s/c" resolves it to', '["b@1.0.0"].dependencies["@s/c"]', resolving({ '**/a/b': URL, '**/d/b/@s/c': '2.0.0' }))
   })
 
   it('refuses a source no resolution names, and a glob not read here', () => {
@@ -809,6 +828,18 @@ describe('with semver, each request resolved as yarn resolves it', () => {
     }
     refuses(edit(['"my-b@npm:b@1.0.0":', '"my-b@npm:b@^2.0.0":']), '1.0.0 does not satisfy "^2.0.0", which only a resolution may excuse, as the manifests would say', '["my-b@npm:b@^2.0.0"]')
     assert.ok(parseYarn1Lockfile(b2, { checkVersions: false }).packages['b@1.0.0'])
+  })
+
+  // b@^1.0.0 of a, d and the root, and the resolution's own b@1.x.
+  it('one entry for a request a resolution rewrites and one it does not, of a version both ask for', () => {
+    const text = edit(['b@1.0.0:', 'b@1.x, b@^1.0.0:'], ['    b "1.0.0"\n\nb@', '    b "^1.0.0"\n\nb@'], ['    b "1.0.0"\n\n"e', '    b "^1.0.0"\n\n"e'])
+    for (const path of ['d/b', 'a/b', '**/a/b']) assert.equal(parse(text, resolving({ [path]: '1.x' })).packages['b@^1.0.0'].version, '1.0.0')
+    const root = { ...MANIFESTS['.'], workspaces: undefined, dependencies: { ...MANIFESTS['.'].dependencies, b: '^1.0.0', w: undefined }, resolutions: { b: '1.x' } }
+    delete root.dependencies.w
+    assert.equal(parse(text.replace('a@^1.0.0, a@^1.1.0:', 'a@^1.0.0:'), { '.': root }).importers['.'].dependencies.b, 'b@^1.0.0')
+    // Without semver, a version is known to satisfy a range that is it alone.
+    refuses(text, '"b@^1.0.0" is asked for both where the resolution "d/b" applies and where none does, and yarn writes one entry for both', '["a@^1.0.0"].dependencies.b', resolving({ 'd/b': '1.x' }), { checkVersions: false })
+    assert.ok(parseYarn1Lockfile(edit(['b@1.0.0:', 'b@1.0.0, b@1.x:']), { manifests: resolving({ 'd/b': '1.x' }), checkVersions: false }))
   })
 
   it('a workspace linked where its version satisfies the range, and otherwise refused', () => {

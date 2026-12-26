@@ -62,11 +62,12 @@
 // Resolutions to a tarball are read where yarn applies them to every
 // request of what they resolve: a URL for is-even's is-odd, and a local
 // tarball for is-number wherever it is asked for, a workspace's own among
-// them. They are refused where yarn gives the tarball to a request they do
-// not apply to: to a regular dependency on the tarball itself, and to a
-// workspace's is-number, which a resolution of `ws-a/is-number` does not
-// reach, as yarn requests a workspace's dependencies through its
-// aggregator, but which yarn gives the tarball all the same.
+// them; and where a dependency asks for the tarball itself, as num, which
+// yarn writes apart. They are refused where yarn gives the tarball to a
+// request they do not apply to: to a workspace's is-number, which a
+// resolution of `ws-a/is-number` does not reach, as yarn requests a
+// workspace's dependencies through its aggregator, but which yarn gives
+// the tarball all the same.
 
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'

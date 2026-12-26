@@ -242,8 +242,7 @@ function checkSame(pkg, other, where) {
   }
 }
 
-// `mixed`: entries with a registry pattern beside a source, or none, and
-// `other`, one of the same source.
+// `mixed`: entries with a registry pattern beside a source, or none.
 export function readPackages(list, semver) {
   const packages = Object.create(null)
   const patterns = []
@@ -268,9 +267,8 @@ export function readPackages(list, semver) {
     if (same !== undefined) merged.set(same, key)
     const source = fetchedFrom(pkg.resolution)
     if (source !== undefined) {
-      const group = fetched.get(source) ?? fetched.set(source, []).get(source)
-      if (group.length > 0) checkSame(pkg, group[0], where)
-      group.push(pkg)
+      if (fetched.has(source)) checkSame(pkg, fetched.get(source), where)
+      else fetched.set(source, pkg)
     }
     // yarn resolves no request to what stands in for a workspace.
     if (read.handed?.sources.length === 0) continue
@@ -279,6 +277,5 @@ export function readPackages(list, semver) {
     if (prior === undefined) versions.set(id, { key, patterns: read.patterns })
     else checkRace(pkg, read.patterns, prior, semver, where)
   }
-  for (const item of mixed) item.other = fetched.get(fetchedFrom(item.pkg.resolution))?.find((pkg) => pkg !== item.pkg)
   return { packages, patterns, requests, mixed }
 }
