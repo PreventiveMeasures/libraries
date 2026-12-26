@@ -90,13 +90,15 @@ describe('skippedSnapshots for pnpm 11', () => {
     assert.deepEqual([...skippedSnapshots(lock, on11).incompatible], ['c@1.0.0'])
   })
 
-  // As pnpm 11.29.0 and 12.25.1 install: an os named alone is no platform,
-  // as from 11.28.12 and 12.19, but for a package that declares one.
+  // As each pnpm here installs: 11 infers one from 11.6.0, and an os named
+  // alone is one before 11.28.12 and 12.19, and for a package that declares one.
   it('infers an optional package\'s platform from its name', async () => {
     const names = ['bin-win32-x64', 'bin-linux-x64', 'bin-x64', 'get-windows', 'arm64-tool-darwin']
     const meta = { 'arm64-tool-darwin@1.0.0': '    libc: [glibc]\n' }
     const lock = await lockfile({ root: { optionalDependencies: names }, graph: Object.fromEntries(names.map((name) => [`${name}@1.0.0`, {}])), meta, snapshotMeta: Object.fromEntries(names.map((name) => [`${name}@1.0.0`, '    optional: true\n'])) })
-    assert.deepEqual(skipped11(lock), ['bin-win32-x64@1.0.0', 'arm64-tool-darwin@1.0.0'])
+    const later = ['arm64-tool-darwin@1.0.0', 'bin-win32-x64@1.0.0']
+    const left = { '11.5.3': [], '11.6.0': [...later, 'get-windows@1.0.0'], '11.28.11': [...later, 'get-windows@1.0.0'], '11.28.12': later, '12.0.0': [...later, 'get-windows@1.0.0'], '12.18.0': [...later, 'get-windows@1.0.0'], '12.19.0': later }
+    for (const [pnpm, expected] of Object.entries(left)) assert.deepEqual(skipped11(lock, { host: { ...HOST, pnpm, major: Number(pnpm.slice(0, 2)) }, settings: {} }).sort(), expected, pnpm)
     assert.deepEqual([...skippedSnapshots(lock, on10).skipped], [], 'pnpm 10 infers nothing')
   })
 

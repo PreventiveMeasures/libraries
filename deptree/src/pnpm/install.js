@@ -41,13 +41,14 @@ function inferPlatform(name) {
   return { os: pick(OS_WORDS), cpu: pick(CPU_WORDS), libc: pick(LIBC_WORDS) }
 }
 
-// pnpm 11's effectivePlatform, for a package checked as optional: one that declares no platform takes
-// one from its name only where an os is named with a cpu or libc, as from 11.28.12 and 12.19.
-function effectivePlatform(pkg) {
-  if (pkg.os !== undefined && pkg.cpu !== undefined && pkg.libc !== undefined) return pkg
+// pnpm 11's effectivePlatform, from 11.6.0, for a package checked as optional: one that declares no platform
+// takes one from its name only where an os is named, from 11.28.12 and 12.19 with a cpu or libc.
+function effectivePlatform(pkg, { pnpm, major }) {
+  const since = (version) => compareVersions(pnpm, version) >= 0
+  if (!since('11.6.0') || (pkg.os !== undefined && pkg.cpu !== undefined && pkg.libc !== undefined)) return pkg
   const inferred = inferPlatform(pkg.name)
   const declares = pkg.os !== undefined || pkg.cpu !== undefined || pkg.libc !== undefined
-  const target = inferred.os !== undefined && (inferred.cpu !== undefined || inferred.libc !== undefined)
+  const target = inferred.os !== undefined && (!since(major >= 12 ? '12.19.0' : '11.28.12') || inferred.cpu !== undefined || inferred.libc !== undefined)
   if (declares ? Object.values(inferred).every((value) => value === undefined) : !target) return pkg
   return { ...pkg, os: pkg.os ?? inferred.os, cpu: pkg.cpu ?? inferred.cpu, libc: pkg.libc ?? inferred.libc }
 }
@@ -127,14 +128,14 @@ export function checkProject(manifest, where, { host, settings }) {
 }
 
 // True where the host can run a snapshot, false where it is optional and cannot, null where it is
-// installed anyway. pnpm 11 and 12 take `optional` from the edge; a patched one's engines are checked
-// later (patchedLater), but for its published ones when pnpm 12 is `walking` the lockfile.
+// installed anyway. pnpm 11 from 11.18.0 and 12 take `optional` from the edge; a patched one's engines are
+// checked later (patchedLater), but for its published ones when pnpm 12 is `walking` the lockfile.
 function createCheck(context) {
   const { host, settings } = context
   const node = nodeOf(context)
   const later = patchedLater(context)
   return (key, pkg, optional = pkg.optional, walking = false) => {
-    const platform = takesPlatform(host.major >= 11 && optional ? effectivePlatform(pkg) : pkg, host, settings.supportedArchitectures)
+    const platform = takesPlatform(optional ? effectivePlatform(pkg, host) : pkg, host, settings.supportedArchitectures)
     const engines = later && !(walking && host.major >= 12) && pkg.patchHash !== undefined ? {} : pkg.engines
     if (host.major >= 12 && platform && (optional || settings.engineStrict)) checkSure12(engines.node, quote(key), host)
     if (platform && takesEngine(engines, node, host)) return true
@@ -155,7 +156,7 @@ export function createWalkerCheck(context) {
     if (!pkg.optional) return false
     const engines = later && pkg.patchHash !== undefined ? {} : pkg.engines
     checkSure12(engines.node, quote(key), host)
-    return !(takesPlatform(effectivePlatform(pkg), host, settings.supportedArchitectures) && takesEngine(engines, node, host))
+    return !(takesPlatform(effectivePlatform(pkg, host), host, settings.supportedArchitectures) && takesEngine(engines, node, host))
   }
 }
 
