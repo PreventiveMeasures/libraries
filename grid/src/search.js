@@ -20,7 +20,7 @@ function readPicks(size, cap) {
     if (!Array.isArray(json.picks)) throw new TypeError('expected {"picks":[...]}')
     const picks = distinctOrdinals(json.picks, size, (pick) => pick?.n).map(([n, pick]) => ({ n, score: clampScore(pick.score) }))
     picks.sort((a, b) => b.score - a.score)
-    return { picks: picks.slice(0, cap) }
+    return picks.slice(0, cap)
   }
 }
 
@@ -44,7 +44,7 @@ export async function search({ task, request, rows, columns = [], model, mode = 
     pages += paged.length
     await mapLimit(paged, concurrency, async (page, index) => {
       const cap = Math.max(1, Math.ceil(page.length * pick))
-      const { picks } = await call({
+      const picks = await call({
         type: 'grid.search', model, systemPrompt, userContent: layout(pageBlock({ page, columns, mode, cap }), request, requestFirst),
         parse: readPicks(page.length, cap), think, effort, tally, ask, label: `${label} round ${round} page ${index}`,
       })

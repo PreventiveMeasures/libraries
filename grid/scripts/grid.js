@@ -49,18 +49,12 @@ recall, precision and reciprocal rank at the cut. All read the response cache, s
 
 const PROVIDER_FOR = { anthropic: 'anthropic', chrome: 'chrome', moonshotai: 'moonshot', openai: 'openai' }
 
-// Whether a provider serves a model, by the layer's own listing: a namespace's adapter reaches
-// most of its rows but not all (a row marked OpenRouter-only), OpenRouter reaches every hosted row
-// of every namespace and, with --free, the free endpoints, and Ollama the local builds its tag
-// table maps. Listed once per provider and mode asked about. The providers the layer can list;
-// a gateway is not one, since what it routes is the operator's to know.
+// Whether a provider serves a model is read off the layer's own listing: a namespace's adapter
+// reaches most of its rows but not all (a row marked OpenRouter-only), OpenRouter reaches every
+// hosted row of every namespace and, with --free, the free endpoints, and Ollama the local builds
+// its tag table maps. These are the providers the layer can list; a gateway is not one, since what
+// it routes is the operator's to know.
 const LISTED = new Set(['anthropic', 'openai', 'openrouter', 'ollama', 'chrome', 'moonshot'])
-const served = new Map()
-function serves(provider, id, free) {
-  const key = `${provider}\u0000${free}`
-  if (!served.has(key)) served.set(key, new Set(supportedModels({ provider, free }).map((row) => row.id)))
-  return served.get(key).has(id)
-}
 
 // Thrown rather than exited: main() is the one place the process ends, after the provider has been
 // closed on the way out. An exit from inside a command skips that finally, and the chrome provider
@@ -129,7 +123,7 @@ async function build(values, common) {
   const started = Date.now()
   let last = 0
   const { focus, questions, rows, tally } = await buildTable({
-    ...common, task, entries, model: common.model, dedupe: values['no-dedupe'] ? false : {},
+    ...common, task, entries, dedupe: values['no-dedupe'] ? false : {},
     onRow: (row, done, total) => {
       if (done - last >= 100 || done === total) { last = done; note(`compacted ${done}/${total}`) }
     },
@@ -156,8 +150,7 @@ async function selectOne(values, common) {
   const options = selectOptions(values)
   const request = { id: values.id ?? values.request, text: readFileSync(values.request, 'utf8').trim() }
   const started = Date.now()
-  const result = await select({ ...common, ...options, request })
-  const { results, reranked, gate, stages, fullStages, tally } = result
+  const { results, reranked, gate, stages, fullStages, tally } = await select({ ...common, ...options, request })
   if (gate.reason) note(`gate: ${gate.reason}${gate.extraQuestions.length ? ` (+${gate.extraQuestions.length} columns)` : ''}${gate.fullScan ? ' (full scan)' : ''}`)
   for (const s of [...stages, ...fullStages]) note(`stage ${s.stage}: ${s.rows} rows -> ${s.survivors} over ${s.pages} pages`)
   if (reranked) note(`top ${reranked} ordered listwise`)
@@ -235,12 +228,17 @@ async function cli(argv) {
   // id that is both a hosted row and an Ollama tag is the hosted one, so ollama has to be named for
   // it, as ai's own script says. Nothing serving them all is refused rather than guessed.
   const candidates = [...new Set([...used.map((id) => PROVIDER_FOR[id.split('/')[0]]).filter(Boolean), 'openrouter', 'ollama'])]
-  const provider = values.provider ?? candidates.find((name) => used.every((id) => serves(name, id, free)))
+  // The run's models that a provider's listing lacks.
+  const unservedBy = (name) => {
+    const listed = new Set(supportedModels({ provider: name, free }).map((row) => row.id))
+    return used.filter((id) => !listed.has(id))
+  }
+  const provider = values.provider ?? candidates.find((name) => unservedBy(name).length === 0)
   if (!provider) fail(`no one provider serves ${used.join(', ')}; name --provider`)
   // A provider named by hand is held to the same listing, where the layer has one: a pair it would
   // refuse on the wire is refused here, by the model's name, before anything is sent.
   if (values.provider !== undefined && LISTED.has(provider)) {
-    const unserved = used.filter((id) => !serves(provider, id, free))
+    const unserved = unservedBy(provider)
     if (unserved.length > 0) fail(`--provider ${provider} does not serve ${unserved.join(', ')}`)
   }
   // Whole and at least one, since it sizes the transport queue too: a queue of zero capacity hands

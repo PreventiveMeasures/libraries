@@ -12,7 +12,7 @@ const NUDGE = '\n\nReturn only the JSON asked for, with no other text before or 
 
 // The cache directory is the caller's to set, through ai's setCacheDir. `parse` throws on text it cannot
 // use, and judges a cached entry the same way, so one written under a laxer reader reads as a miss.
-export async function call({ type, model, systemPrompt, userContent, parse = extractJSON, think = false, effort, label = type, retries, tally, ask = askModel }) {
+export async function call({ type, model, systemPrompt, userContent, parse = extractJSON, think = false, effort, label = type, tally, ask = askModel }) {
   const { useThink, useEffort } = normalizeThinkEffort(model, think, effort)
   const opts = buildCacheOpts(type, { model, systemPrompt, useThink, useEffort })
   const key = Array.isArray(userContent) ? userContent.join('') : userContent
@@ -31,7 +31,7 @@ export async function call({ type, model, systemPrompt, userContent, parse = ext
   }
   tally.misses += 1
 
-  const request = { model, maxTokens: getMaxTokens(model), systemPrompt, think: useThink, effort: useEffort, label, retries }
+  const request = { model, maxTokens: getMaxTokens(model), systemPrompt, think: useThink, effort: useEffort, label }
   const first = await issue(ask, { ...request, userContent }, tally)
   const parsed = read(first.text)
   if (!parsed.error) {
