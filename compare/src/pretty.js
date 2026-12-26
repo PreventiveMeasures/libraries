@@ -1,6 +1,6 @@
 import { getOxc } from '#oxc'
 import { bracesAside, brokenBare, conciseArrow, unbrace, unbraced } from './braces.js'
-import { blanksFrom, comments, empty, emptyComments, unempty } from './comments.js'
+import { blanksFrom, comments, emptyComments, keptComments, unempty } from './comments.js'
 import { indentless, sameCss } from './css.js'
 import { NUMBER, numberSpelling, scriptForm } from './form.js'
 import { loadCssTree, loadFormatter } from './peers.js'
@@ -29,7 +29,9 @@ const jsonForm = (text) => text.split(LITERAL).map((part, i) => (i % 2 ? (part.s
 
 const sameList = (a, b) => a.length === b.length && a.every((item, i) => item === b[i])
 
+// null for a text that is no script's, or does not parse.
 export function parsed(text, extension) {
+  if (!SCRIPTS.has(extension)) return null
   const lang = extension === 'tsx' ? 'tsx' : /^[cm]?ts$/u.test(extension) ? 'ts' : 'jsx'
   const sourceType = extension.startsWith('m') ? 'module' : extension.startsWith('c') ? 'commonjs' : 'unambiguous'
   const result = getOxc().parseSync(`file.${extension}`, text, { lang, sourceType, preserveParens: false })
@@ -51,7 +53,6 @@ function chain(node, operator) {
 // types `!0` as `boolean` and `true` as `true`, and refuses `!0 as const`.
 const typed = (extension) => /^[cm]?tsx?$/u.test(extension)
 const BOOLEANS = new Map([['0', true], ['1', false]])
-const BOOLEAN_LITERALS = new Map([...BOOLEANS].map(([raw, value]) => [raw, { type: 'Literal', value }]))
 const booleanRaw = (node) => (node?.type === 'UnaryExpression' && node.operator === '!' && node.argument?.type === 'Literal'
   && typeof node.argument.value === 'number' && BOOLEANS.has(node.argument.raw) ? node.argument.raw : null)
 // As a minifier may write a string (`\`div\``). A double-quoted string needs no escape of a backtick, a `$` or a
@@ -68,7 +69,7 @@ function templateString(node) {
 const heldIn = (node) => (node.type === 'TaggedTemplateExpression' ? node.quasi : node.type === 'ExpressionStatement' ? node.expression : null)
 function literal(node, reads, held) {
   const raw = reads.booleans ? booleanRaw(node) : null
-  if (raw !== null) return BOOLEAN_LITERALS.get(raw)
+  if (raw !== null) return { type: 'Literal', value: BOOLEANS.get(raw) }
   return reads.templates && !held && plainTemplate(node) ? { type: 'Literal', value: node.quasis[0].value.cooked } : node
 }
 // A property keyed `__proto__`, which written out in full in an object sets its prototype, and as a shorthand
@@ -90,7 +91,7 @@ function longhand(text, node) {
 // Braces put around a statement an `if` holds bare where oxfmt broke it over lines (brokenBare), to print again;
 // null where none is.
 function rebraced(code, extension, parse) {
-  const result = SCRIPTS.has(extension) && /\bif\b/u.test(code) ? parse(code, extension) : null
+  const result = /\bif\b/u.test(code) ? parse(code, extension) : null
   const edits = result === null ? [] : picked(result.program, (node) => brokenBare(code, node, result.comments)).flatMap(({ start, end }) => [[start, start, '{'], [end, end, '}']])
   return edits.length > 0 ? edited(code, edits) : null
 }
@@ -99,13 +100,12 @@ function sameTree(a, b, reads) {
   const work = [[a, b, false]]
   while (work.length > 0) {
     let [x, y, held] = work.pop()
-    if (x?.type && x.type === y?.type) [x, y] = [unbraced(x), unbraced(y)]
-    if ((reads.booleans || reads.templates) && x?.type !== y?.type) {
+    if (x.type && x.type === y?.type) [x, y] = [unbraced(x), unbraced(y)]
+    if ((reads.booleans || reads.templates) && x.type !== y?.type) {
       x = literal(x, reads, held)
       y = literal(y, reads, held)
     }
-    if (x === y) continue
-    if (typeof x !== 'object' || typeof y !== 'object' || x === null || y === null || Array.isArray(x) !== Array.isArray(y)) return false
+    if (typeof y !== 'object' || y === null || Array.isArray(x) !== Array.isArray(y)) return false
     let pairs
     if (Array.isArray(x)) pairs = [x, y].map((list) => list.filter((node) => node?.type !== 'EmptyStatement'))
     else if (x.type === 'LogicalExpression' && y.type === 'LogicalExpression' && x.operator === y.operator) pairs = [chain(x, x.operator), chain(y, y.operator)]
@@ -213,19 +213,19 @@ function droppedBraces(text, code, program, copy) {
   return dropped
 }
 
+// `!0` and `!1`, and templates, read as literals only where the text writes one so: format() writes
+// literals for them nowhere else, so a copy of any other has none.
+const readsOf = (text, extension) => ({ booleans: !typed(extension) && /![01]/u.test(text), templates: !typed(extension) && text.includes('`') })
+
 // A safeguard on oxfmt's own output, not a comparison of any two texts: not
 // exported by the package.
 export function sameCode(text, formatted, extension = 'js', csstree = null, tree = parsed(text, extension), parse = parsed) {
   if (extension === 'css') return csstree !== null && sameCss(csstree, text, formatted)
   if (extension === 'json') return sameList(jsonForm(text), jsonForm(formatted))
-  if (!SCRIPTS.has(extension)) return false
   const [before, after] = [tree, parse(formatted, extension)]
   if (before === null || after === null) return false
-  // `!0` and `!1`, and templates, read as literals only where the text writes one so: format() writes
-  // literals for them nowhere else, so a copy of any other has none.
-  const types = typed(extension)
-  const reads = { booleans: !types && /![01]/u.test(text), templates: !types && text.includes('`') }
-  const form = (code, { program }, extra) => scriptForm(respelled(code, program, types, reads, extra))
+  const reads = readsOf(text, extension)
+  const form = (code, { program }, extra) => scriptForm(respelled(code, program, typed(extension), reads, extra))
   const dropped = [...droppedBraces(text, formatted, before.program, after.program), ...emptyComments(text, before)]
   return form(text, before, dropped) === form(formatted, after, emptyComments(formatted, after)) && sameList(comments(before), comments(after)) && sameTree(before.program, after.program, reads)
 }
@@ -252,7 +252,7 @@ function names(text, program) {
 // name's escapes (`\u{61}`), so a copy shows no character the file only escapes (a joiner, a lookalike); a block
 // comment oxfmt moves before the operator, `,`, `?` or `:` it followed (`a &&/* c */\nb`), where it may matter.
 function asWritten(text, code, extension, tree, parse) {
-  if (!SCRIPTS.has(extension) || !/\\u|\/\*/u.test(text)) return code
+  if (!/\\u|\/\*/u.test(text)) return code
   const [before, after] = [tree, parse(code, extension)]
   if (before === null || after === null) return code
   const edits = []
@@ -263,7 +263,7 @@ function asWritten(text, code, extension, tree, parse) {
       if (written !== spelled && written.includes('\\') && name === read) edits.push([at, at + spelled.length, written])
     })
   }
-  const [was, now] = [before.comments.filter((comment) => !empty(comment)), after.comments]
+  const [was, now] = [keptComments(before), after.comments]
   for (let i = 0; was.length === now.length && i < now.length; i++) {
     // A run of comments on one line moves as one.
     const first = i
@@ -283,8 +283,8 @@ function asWritten(text, code, extension, tree, parse) {
 }
 
 // A literal is set apart from a word it follows, as a minifier writes `return!0`.
-function asLiterals(text, tree, extra) {
-  const reads = { booleans: /![01]/u.test(text), templates: text.includes('`') }
+function asLiterals(text, extension, tree, extra) {
+  const reads = readsOf(text, extension)
   if (tree === null || !(reads.booleans || reads.templates)) return edited(text, extra)
   const edits = [...extra]
   for (const [node, put] of readings(tree.program, reads)) {
@@ -298,7 +298,7 @@ function asLiterals(text, tree, extra) {
 // (`*/ class A {`) goes to the next, indented as its first line. A comment holding a line break ends a line to the
 // parser already (`return /*\n*/ 1` returns), so this changes nothing it reads; the check after says so.
 function breakAfterComments(code, extension, parse) {
-  if (!SCRIPTS.has(extension) || !/\*\/[\t ]*\S/u.test(code)) return code
+  if (!/\*\/[\t ]*\S/u.test(code)) return code
   const result = parse(code, extension)
   if (!result) return code
   let from = 0, out = ''
@@ -335,7 +335,7 @@ export async function format(text, extension) {
   // A check that fails in itself, its stack say, refuses the copy as one that finds it changed would.
   let tree
   try {
-    tree = SCRIPTS.has(extension) ? parsed(text, extension) : null
+    tree = parsed(text, extension)
   } catch {
     return { error: 'pretty-mismatch' }
   }
@@ -348,7 +348,7 @@ export async function format(text, extension) {
   // that fails.
   const edits = []
   if (tree !== null) {
-    const kept = tree.comments.filter((comment) => !empty(comment))
+    const kept = keptComments(tree)
     visit(tree.program, (node) => {
       const short = longhand(text, node)
       if (short) edits.push(short)
@@ -374,8 +374,7 @@ export async function format(text, extension) {
     }
     return attempt(() => checked(copy) ?? checked(asWritten(text, copy, extension, tree, parse))) ?? { error: 'pretty-mismatch' }
   }
-  const literals = typed(extension) ? null : tree
   const dropped = tree === null ? [] : emptyComments(text, tree)
-  const result = await printed(asLiterals(text, literals, [...edits, ...dropped]), true)
-  return 'code' in result || !normalized ? result : printed(asLiterals(text, literals, dropped), false)
+  const result = await printed(asLiterals(text, extension, tree, [...edits, ...dropped]), true)
+  return 'code' in result || !normalized ? result : printed(asLiterals(text, extension, tree, dropped), false)
 }

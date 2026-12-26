@@ -65,11 +65,12 @@ function parsed(parseSync, text) {
 }
 
 // Where stripping and oxc's tree disagree, or -1: stripping blanks what it erases, keeping line breaks, and what
-// it keeps that is no blank lies in a comment, the hashbang or a statement it leaves to run, not in one oxc finds
-// erased (a comment within goes with it). A type-only specifier within a kept import is a character blanked.
-function disagreement(text, code, { comments, program }, erased, runtime) {
+// it keeps that is no blank lies in a span of `standing` (a comment, the hashbang or a statement it leaves to run),
+// not in a statement oxc finds erased (a comment within goes with it). A type-only specifier within a kept import
+// is a character blanked.
+function disagreement(text, code, erased, standing) {
   const kept = new Uint8Array(text.length)
-  for (const { start, end } of [...comments, ...runtime, ...(program.hashbang ? [program.hashbang] : [])]) kept.fill(1, start, end)
+  for (const { start, end } of standing) kept.fill(1, start, end)
   for (const { start, end } of erased) kept.fill(0, start, end)
   // A character stripping changed must become a blank, not a line break written over one; one it kept
   // must be a blank, or lie in a span.
@@ -151,14 +152,14 @@ export function proveWith(text, stripTypeScriptTypes) {
     ;(kind === ERASED ? erased : runtime).push(statement)
   }
   if ('error' in stripped || stripped.code.length !== body.length) return refused('disagree', null)
-  const at = disagreement(body, stripped.code, tree, erased, runtime)
+  const hashbang = tree.program.hashbang ? [tree.program.hashbang] : []
+  const at = disagreement(body, stripped.code, erased, [...tree.comments, ...hashbang, ...runtime])
   if (at !== -1) return refused('disagree', shift + at)
   const left = leftover(blankedOutside(stripped.code, runtime))
   if (left !== -1) return refused('disagree', shift + left)
   // No directive or pragma lies within an erased statement, which stripping blanks; an enum is read from the
   // text, not blanked.
   const prologue = tree.program.body[0]?.start ?? stripped.code.length
-  const hashbang = tree.program.hashbang ? [tree.program.hashbang] : []
   const steering = tree.comments.filter(({ start, end }) => steers(stripped.code.slice(start, end), start < prologue))
   const verbatim = ({ start, end }) => ({ start, text: stripped.code.slice(start, end) })
   const parts = [

@@ -1,12 +1,13 @@
 import { indentless } from './css.js'
 
-export const empty = ({ type, value }) => type === 'Line' && value.trim() === ''
+const empty = ({ type, value }) => type === 'Line' && value.trim() === ''
 // Each empty `//` in a stretch of a script between its tokens, as format() drops it: blanks left alone.
 export const unempty = (text) => text.replaceAll(/(?<!\/)\/\/[^\S\n\r\u2028\u2029]*(?![^\n\r\u2028\u2029])/gu, '')
 
-// A comment as written, but for its indentation and the blanks ending it, which formatting trims; an empty `//`,
-// which format() drops, none.
-export const comments = ({ comments: list }) => list.filter((comment) => !empty(comment)).map(({ type, value }) => `${type} ${indentless(value).replace(/[\t ]+$/u, '')}`)
+// A script's comments but the empty `//`, which format() drops.
+export const keptComments = ({ comments: list }) => list.filter((comment) => !empty(comment))
+// Each as written, but for its indentation and the blanks ending it, which formatting trims.
+export const comments = (tree) => keptComments(tree).map(({ type, value }) => `${type} ${indentless(value).replace(/[\t ]+$/u, '')}`)
 
 export function blanksFrom(text, at) {
   let from = at

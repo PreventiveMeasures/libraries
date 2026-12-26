@@ -24,9 +24,11 @@ function givenNames(a, b, { map, support, weak }) {
     const wrong = [...misread(a, given)]
     if (wrong.length === 0) return given
     const paired = wrong.filter((variable) => map.has(variable))
+    if (paired.length === 0) return null
+    const unsure = paired.filter((variable) => weak.has(variable))
     const least = paired.reduce((n, variable) => Math.min(n, support.get(variable)), Infinity)
-    const yielding = paired.some((variable) => weak.has(variable)) ? paired.filter((variable) => weak.has(variable)) : paired.filter((variable) => support.get(variable) === least)
-    if (yielding.filter((variable) => map.delete(variable)).length === 0) return null
+    const yielding = unsure.length > 0 ? unsure : paired.filter((variable) => support.get(variable) === least)
+    for (const variable of yielding) map.delete(variable)
   }
 }
 

@@ -6,7 +6,7 @@ import { unempty } from './comments.js'
 // An arrow whose block holds its `return` alone, as `x => { return y }`: the return, which reads as the arrow's
 // concise body (`x => y`); else null.
 function lonelyReturn(node) {
-  if (node?.type !== 'ArrowFunctionExpression' || node.body?.type !== 'BlockStatement') return null
+  if (node.type !== 'ArrowFunctionExpression' || node.body.type !== 'BlockStatement') return null
   const statements = node.body.body.filter((statement) => statement.type !== 'EmptyStatement')
   return statements.length === 1 && statements[0].type === 'ReturnStatement' && statements[0].argument ? statements[0] : null
 }
