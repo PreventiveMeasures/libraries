@@ -131,6 +131,7 @@ export interface NpmLockfile {
   lockfileVersion: 2 | 3;
   /** The project's, or, where its package.json has none, its directory's */
   name: string;
+  /** The project's; one npm leaves above `packages` of a project that has none anymore is passed over */
   version: string | undefined;
   /** By directory from the lockfile's, `.` for its own: the project, and each directory a link leads to */
   importers: Record<string, NpmImporter>;

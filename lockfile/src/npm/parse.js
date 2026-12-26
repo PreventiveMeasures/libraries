@@ -1,5 +1,5 @@
 import { LockfileError, quote } from '../error.js'
-import { checkOptions, checkSemver, flag, kind, record, refuse, text } from '../shape.js'
+import { checkOptions, checkSemver, field, flag, kind, record, refuse, text } from '../shape.js'
 import { checkBundles } from './bundles.js'
 import { FLAGS, withDevOptional } from './entries.js'
 import { checkFlags } from './flags.js'
@@ -38,15 +38,16 @@ function readVersion(doc) {
 
 // The name, version and flags npm writes above the packages are the
 // project's: its directory's name where its package.json has none, and the
-// flags a link to it gives it in npm 11.6.3 to 11.17.
+// flags a link to it gives it in npm 11.6.3 to 11.17. npm writes them over
+// the lockfile it read, whose version and flags stay where the project has
+// them no longer.
 function readHeader(doc, root) {
   const name = text(doc.name, 'name')
   if (root.name !== undefined && root.name !== name) throw new LockfileError(`expected the project's, ${quote(root.name)}`, 'name')
-  if (doc.version !== root.version) {
-    throw new LockfileError(root.version === undefined ? 'a version, where the project has none' : `expected the project's, ${quote(root.version)}`, 'version')
-  }
-  const other = FLAGS.find((key) => flag(doc[key], key) !== root.flags[key])
-  if (other !== undefined) throw new LockfileError(`expected ${root.flags[other] ? 'true' : 'none'}, as the project's in packages`, other)
+  const version = field(doc, 'version', '', text)
+  if (root.version !== undefined && root.version !== version) throw new LockfileError(`expected the project's, ${quote(root.version)}`, 'version')
+  const missing = FLAGS.find((key) => !flag(doc[key], key) && root.flags[key])
+  if (missing !== undefined) throw new LockfileError('expected true, as the project\'s in packages', missing)
   return { name, version: root.version }
 }
 

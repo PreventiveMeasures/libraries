@@ -215,7 +215,15 @@ describe('what else npm writes is read', () => {
     assert.equal(parse(self('devDependencies', { dev: true })).importers['.'].dev, true)
     refuses(self('dependencies', { dev: true }), 'expected none, as npm sets it from what depends on it', `${P('')}.dev`)
     refuses(self('devDependencies', { dev: true }, {}), 'expected true, as the project\'s in packages', 'dev')
-    refuses(self('devDependencies', {}, { dev: true }), 'expected none, as the project\'s in packages', 'dev')
+    // A later npm takes the flag out of packages alone.
+    assert.equal(parse(self('devDependencies', {}, { dev: true })).importers['.'].dev, false)
+    refuses(self('devDependencies', {}, { dev: false }), 'expected true, found the boolean false', 'dev')
+  })
+
+  it('the version of the lockfile before, which npm leaves above the packages of a project with none anymore', () => {
+    const lock = parse(edit((l) => delete l.packages[''].version))
+    assert.deepEqual([lock.version, lock.importers['.'].version], [undefined, undefined])
+    refuses(edit((l) => (delete l.packages[''].version, l.version = 1)), 'expected a string, found the number 1', 'version')
   })
 
   // As npm 7 to 12 write a new link's directory; an install after leaves the name out.
@@ -344,7 +352,7 @@ describe('the lockfile npm writes, and no other', () => {
   it('the project\'s name and version above', () => {
     refuses(edit((l) => (l.name = 'other')), 'expected the project\'s, "base"', 'name')
     refuses(edit((l) => (l.version = '2.0.0')), 'expected the project\'s, "1.0.0"', 'version')
-    refuses(edit((l) => delete l.packages[''].version), 'a version, where the project has none', 'version')
+    refuses(edit((l) => delete l.version), 'expected the project\'s, "1.0.0"', 'version')
   })
 
   it('a package with a shrinkwrap of its own', () => {
