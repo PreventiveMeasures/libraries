@@ -99,7 +99,7 @@ function encodeEntry(e, format) {
   if (name.length > NAME_SIZE) {
     if (gnu) chunks.push(...longLink(name, EXTENDED_TYPEFLAGS.longname))
     else if (format === 'ustar') ({ prefix, name } = splitName(name, e.name))
-    if (name.length > NAME_SIZE) name = name.subarray(0, NAME_SIZE)
+    name = name.subarray(0, NAME_SIZE)
   }
   const number = (what, value, size) => {
     if (gnu || fitsOctal(value, size)) return value
