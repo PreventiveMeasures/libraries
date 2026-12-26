@@ -1,4 +1,5 @@
 import { indentless } from './css.js'
+import { LINE_END } from './form.js'
 
 export const empty = ({ type, value }) => type === 'Line' && value.trim() === ''
 // Each empty `//` in a stretch of a script between its tokens, as format() drops it: blanks left alone.
@@ -6,15 +7,13 @@ export const unempty = (text) => text.replaceAll(/(?<!\/)\/\/[^\S\n\r\u2028\u202
 
 // A comment as written, but for its indentation and the blanks ending it, which formatting trims; an empty `//`,
 // which format() drops, none.
-export const comments = ({ comments: list }) => list.filter((comment) => !empty(comment)).map(({ type, value }) => `${type} ${indentless(value).replace(/[\t ]+$/u, '')}`)
+export const comments = ({ comments: list }) => list.filter((comment) => !empty(comment)).map(({ type, value }) => `${type} ${indentless(value).replace(/(?<![\t ])[\t ]+$/u, '')}`)
 
 export function blanksFrom(text, at) {
   let from = at
   while (from > 0 && (text[from - 1] === ' ' || text[from - 1] === '\t')) from--
   return from
 }
-
-const LINE_END = /[\n\r\u2028\u2029]/u
 
 // Each empty `//` dropped, with its line where it is alone there: oxfmt keeps one, and a list or object holding it
 // stays broken over lines.

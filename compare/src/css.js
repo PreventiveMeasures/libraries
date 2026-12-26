@@ -1,3 +1,5 @@
+import { unpadded } from './form.js'
+
 // A comment but for its lines' indentation, which formatting changes.
 export const indentless = (text) => text.replaceAll(/(?<![ \t])[ \t]*\r?\n[ \t]*/gu, '\n')
 
@@ -6,7 +8,7 @@ const NUMBERS = new Set(['Number', 'Dimension', 'Percentage'])
 
 // A number as written but for the zeros formatting adds before its point and drops after its last
 // digit (`.50` as `0.5`), one digit kept after the point (`1.00` as `1.0`), as `1` is an integer.
-const numberForm = (number) => number.replace(/^(?<sign>[+-]?)\./u, '$<sign>0.').replace(/^(?<kept>[+-]?\d*\.\d+?)0+(?!\d)/u, '$<kept>')
+const numberForm = (number) => unpadded(number.replace(/^(?<sign>[+-]?)\./u, '$<sign>0.'))
 const lower = (text) => text.replaceAll(/[A-Z]+/gu, (upper) => upper.toLowerCase())
 
 function raw(csstree, value) {
@@ -17,7 +19,7 @@ function raw(csstree, value) {
     form += value.slice(at, start) + numberForm(value.slice(start, end))
     at = end
   })
-  return (form + value.slice(at)).replaceAll(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/gu, '')
+  return (form + value.slice(at)).replaceAll(/^[\t\n\f\r ]+|(?<![\t\n\f\r ])[\t\n\f\r ]+$/gu, '')
 }
 
 // Matched only where a hash holds a capital, the one case folding changes, as matching is slow.
