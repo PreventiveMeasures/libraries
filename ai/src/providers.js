@@ -34,7 +34,7 @@ function resolveEffort({ think, effort, model }) {
 // `max_completion_tokens`, as OpenAI deprecated `max_tokens` and OpenRouter followed; the flat
 // `reasoning_effort`, as any backend reads it.
 function chatCompletionsBody(wireModel, system, model, maxTokens, messages, { think = false, effort, tools } = {}) {
-  const body = { model: wireModel, max_completion_tokens: maxTokens, messages: [system, ...messages] }
+  const body = { model: wireModel, max_completion_tokens: maxTokens, messages: system ? [system, ...messages] : [...messages] }
   if (tools) body.tools = tools.map((tool) => ({ type: 'function', function: functionTool(tool) }))
   const level = resolveEffort({ think, effort, model })
   if (level) body.reasoning_effort = level

@@ -578,6 +578,23 @@ describe('buildRequestBody — provider-specific shapes', () => {
     })
   })
 
+  it('sends no system prompt where an empty one would be a marked block', () => {
+    // "cache_control cannot be set for empty text blocks" is the API's 400 for
+    // it, and '' is how a caller says there is none.
+    withProvider('anthropic', 'ANTHROPIC_API_KEY', () => {
+      const body = buildRequestBody('anthropic/claude-opus-4.7', 1000, '', messages)
+      assert.equal('system' in body, false)
+      assert.deepEqual(body.messages, messages)
+    })
+    withProvider('openrouter', 'OPENROUTER_API_KEY', () => {
+      for (const model of ['anthropic/claude-opus-4.7', 'qwen/qwen3-coder:free', 'openai/gpt-5.6-sol']) {
+        assert.deepEqual(buildRequestBody(model, 1000, '', messages).messages, messages, model)
+      }
+      // Unmarked, it is a string, which can be empty.
+      assert.deepEqual(buildRequestBody('openai/gpt-5.5', 1000, '', messages).messages[0], { role: 'system', content: '' })
+    })
+  })
+
   it('openai (Responses): no breakpoint reaches the request, even on gpt-5.6', () => {
     // Breakpoints attach to content blocks, and Responses carries the system
     // prompt as top-level `instructions` — there is nowhere to hang one. Moving

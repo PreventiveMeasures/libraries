@@ -34,8 +34,9 @@ const COMPACTION_BETA = 'compact-2026-01-12'
 export function anthropicShape(modelId) {
   return {
     buildRequestBody(model, maxTokens, systemPrompt, messages, { think = false, effort, tools, taskBudget = false, turn = 0 } = {}) {
-      const systemContent = [{ type: 'text', text: systemPrompt, cache_control: ANTHROPIC_SYSTEM_CACHE }]
-      const body = { model: modelId(model), max_tokens: maxTokens, system: systemContent, messages: [...messages] }
+      // Left out when empty: the API refuses an empty text block, and a cache marker on one.
+      const system = systemPrompt ? { system: [{ type: 'text', text: systemPrompt, cache_control: ANTHROPIC_SYSTEM_CACHE }] } : null
+      const body = { model: modelId(model), max_tokens: maxTokens, ...system, messages: [...messages] }
       if (tools) body.tools = tools
       // Compaction for a session with tools, from its first turn on, as on the Responses route. Once
       // the input reaches the trigger, the API summarises the conversation into a `compaction` block
