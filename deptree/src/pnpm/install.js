@@ -1,14 +1,14 @@
 // Which snapshots a frozen install leaves out. pnpm 10 walks depth first (@pnpm/lockfile.filtering),
 // the first reach deciding, the projects in lockfile order; pnpm 11 breadth first by edge kind.
 
-import { satisfies, validRange } from '@preventive/upstream/semver.js'
+import { compareVersions, satisfies, validRange } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
 import { depthFirst } from './nm-hoist.js'
 
 // pnpm's checkList. pnpm 10 counts the exclusions over every value the host
 // is taken to be, so a list of them alone takes nothing where there is more
-// than one. pnpm 12 takes, of each value, the first item that names it.
-function checkList(values, list, major) {
+// than one. pnpm 12 before 12.30 takes, of each value, the first item that names it.
+function checkList(values, list, { pnpm, major }) {
   if (list.length === 1 && list[0] === 'any') return true
   let match = false
   let excluded = 0
@@ -19,7 +19,7 @@ function checkList(values, list, major) {
         excluded++
       } else if (item === value) {
         match = true
-        if (major >= 12) break
+        if (major >= 12 && compareVersions(pnpm, '12.30.0') < 0) break
       }
     }
   }
@@ -53,7 +53,7 @@ function effectivePlatform(pkg) {
 const current = (value, supported) => (supported ?? ['current']).map((item) => (item === 'current' ? value : item))
 
 const takesPlatform = (pkg, host, supported) => ['os', 'cpu', 'libc'].every((key) => (key === 'libc' && host.libc === 'unknown')
-  || checkList(current(host[key], supported?.[key]), pkg[key] ?? ['any'], host.major))
+  || checkList(current(host[key], supported?.[key]), pkg[key] ?? ['any'], host))
 
 // A Node unknown (host.node left out, and none in the settings) takes any.
 const takesEngine = (engines, node) => !engines.node || node === undefined || satisfies(node, engines.node, { includePrerelease: true })

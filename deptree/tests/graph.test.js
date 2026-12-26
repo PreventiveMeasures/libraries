@@ -114,9 +114,12 @@ describe('skippedSnapshots for pnpm 12', () => {
     assert.deepEqual([...skippedSnapshots(lock, on12()).incompatible], ['bad@1.0.0'])
   })
 
-  it('takes the first entry of a list that names the host\'s', async () => {
+  // As pnpm 12.29.0 and 12.30.0 install.
+  it('takes the first entry of a list that names the host\'s, before 12.30', async () => {
     const lock = await lockfile({ root: { optionalDependencies: ['c'] }, graph: { 'c@1.0.0': {} }, meta: { 'c@1.0.0': "    cpu: [x64, '!x64']\n" }, snapshotMeta: { 'c@1.0.0': '    optional: true\n' } })
-    assert.deepEqual([...skippedSnapshots(lock, on12()).skipped], [])
+    const by = (pnpm) => [...skippedSnapshots(lock, { host: { ...HOST, pnpm, major: 12 }, settings: {} }).skipped]
+    assert.deepEqual(by('12.29.0'), [])
+    assert.deepEqual(by('12.30.0'), ['c@1.0.0'])
     assert.deepEqual([...skippedSnapshots(lock, on11()).skipped], ['c@1.0.0'])
   })
 
