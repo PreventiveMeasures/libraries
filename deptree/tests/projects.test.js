@@ -211,6 +211,8 @@ describe('checkProjects for pnpm 11', () => {
     check11(runtime('<24'), { runtimeOnFail: 'ignore' })
     check11(runtime('<24'), { host: { ...HOST_11, node: undefined } })
     check(runtime('<24'))
+    check11(runtime('>=20.x.0'), { host: { ...HOST_11, pnpm: '11.6.0' } })
+    assert.throws(() => check11(runtime('>=20.x.0'), { host: { ...HOST_11, pnpm: '11.7.0' } }), /">=20\.x\.0" is not a range for Node, which pnpm 11 refuses/u)
     assert.throws(() => check11({ ...MANIFEST, devEngines: { runtime: { name: 'bun', version: '1', onFail: 'error' } } }), /the bun it runs on is checked by pnpm 11/u)
   })
 
@@ -272,6 +274,8 @@ describe('checkProjects for pnpm 12', () => {
     assert.throws(() => check({ ...MANIFEST, os: ['win32'], engines: { pnpm: '>=12' } }, { host }), /^DeptreeError: manifests\["\."\]: its engines\.pnpm, ">=12", does not take pnpm 11\.28\.0, which pnpm refuses$/u)
     assert.throws(() => check({ ...MANIFEST, cpu: ['s390x'], engines: { node: '<10' } }, { host, engineStrict: true }), /^DeptreeError: manifests\["\."\]: its engines\.node, "<10"/u)
     check({ ...MANIFEST, os: ['win32'], engines: { pnpm: '>=12' } })
+    check({ ...MANIFEST, engines: { pnpm: '>=10.x.0' } })
+    assert.throws(() => check({ ...MANIFEST, engines: { pnpm: '>=10.x.0' } }, { host }), /its engines\.pnpm, ">=10\.x\.0", does not take pnpm 11\.28\.0/u)
   })
 
   // As pnpm 12.14.0, 12.15.0, 12.18.0, 12.19.0 and 12.31.0 installed each, or refused it as an outdated local dependency.

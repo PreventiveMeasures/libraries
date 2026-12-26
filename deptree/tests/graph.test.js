@@ -132,6 +132,24 @@ describe('skippedSnapshots for pnpm 12', () => {
     const required = await lockfile({ root: { dependencies: ['e'] }, graph: { 'e@1.0.0': {} }, meta: { 'e@1.0.0': "    engines: {node: 'node >= 0.8'}\n" } })
     assert.deepEqual([...skippedSnapshots(required, on12()).incompatible], ['e@1.0.0'], 'it only warns of one installed anyway')
   })
+
+  // As pnpm 10.34.10, 11.6.0, 11.7.0, 11.29.1, 12.17.0, 12.29.0 and 12.30.0 install.
+  it('reads a wildcard in engines.node as each pnpm does', async () => {
+    const skips = async (pnpm, range) => {
+      const lock = await lockfile({ root: { optionalDependencies: ['e'] }, graph: { 'e@1.0.0': {} }, meta: { 'e@1.0.0': `    engines: {node: '${range}'}\n` }, snapshotMeta: { 'e@1.0.0': '    optional: true\n' } })
+      return skippedSnapshots(lock, { host: { ...HOST, pnpm, major: Number(pnpm.split('.')[0]) }, settings: {} }).skipped.size === 1
+    }
+    for (const range of ['>=10.x.0', 'x.1', '24.x.0']) {
+      for (const pnpm of ['10.34.10', '11.6.0', '12.17.0', '12.29.0']) assert.equal(await skips(pnpm, range), false, `${pnpm} ${range}`)
+      for (const pnpm of ['11.7.0', '11.29.1', '12.30.0']) assert.equal(await skips(pnpm, range), true, `${pnpm} ${range}`)
+    }
+    for (const range of ['^24.x.0', '~x.1', '>*', '20 - 24.x', '<9 || <=24.x.0']) {
+      await assert.rejects(skips('12.17.0', range), /reads otherwise than npm's semver, which is not supported$/u, range)
+      assert.equal(await skips('12.30.0', range), range === '>*' || range.endsWith('<=24.x.0'), range)
+    }
+    for (const range of ['^24.15.x', '^24.x.x', '>=20.x', '*', '<25.x || ~24']) for (const pnpm of ['10.34.10', '11.7.0', '12.0.0', '12.30.0']) assert.equal(await skips(pnpm, range), false, `${pnpm} ${range}`)
+    assert.equal(await skips('12.30.0', 'node >= 0.8'), true)
+  })
 })
 
 // `file:a:b` and `file:a?b` are one directory, `:` and `?` both made `+`,

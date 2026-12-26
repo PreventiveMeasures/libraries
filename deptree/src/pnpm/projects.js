@@ -7,7 +7,7 @@ import { isMapping, own, readManifest } from '../manifest.js'
 import { createMatcher } from '../matcher.js'
 import { extensionsOf } from './extensions.js'
 import { KINDS, checkCatalogResolutions, checkLinkTargets, checkLinkedPackages, checkLinkedProjects, indexProjects, projectsByDir, resolvedOf, sameSpecifier } from './frozen.js'
-import { checkProject } from './install.js'
+import { checkProject, checkSure12, rangeFor } from './install.js'
 import { validForOldPackages } from './overrides.js'
 import { checkProjectId } from './workspace.js'
 
@@ -231,8 +231,10 @@ function checkRuntimes(manifest, where, { host, root, onFail }) {
       checked.add(item.name)
       if ((onFail ?? item.onFail) !== 'error') continue
       if (item.name !== 'node') throw new DeptreeError(`the ${item.name} it runs on is checked by pnpm 11, and is not known here`, here)
-      if (!item.version || validRange(item.version) === null) throw new DeptreeError(`${quote(String(item.version))} is not a range for Node, which pnpm 11 refuses`, here)
-      if (host.node !== undefined && !satisfies(host.node, item.version, { includePrerelease: true })) throw new DeptreeError(`Node ${host.node} is not in ${quote(item.version)}, which pnpm 11 refuses to install with`, here)
+      if (host.major >= 12) checkSure12(item.version, here, host, 'its version')
+      const range = rangeFor(item.version, host)
+      if (!range || validRange(range) === null) throw new DeptreeError(`${quote(String(item.version))} is not a range for Node, which pnpm 11 refuses`, here)
+      if (host.node !== undefined && !satisfies(host.node, range, { includePrerelease: true })) throw new DeptreeError(`Node ${host.node} is not in ${quote(item.version)}, which pnpm 11 refuses to install with`, here)
     }
   }
 }

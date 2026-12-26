@@ -3,6 +3,7 @@
 
 import { compareVersions, satisfies, validRange } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
+import { readRange } from '../npm/versions.js'
 import { depthFirst } from './nm-hoist.js'
 
 // pnpm's checkList. pnpm 10 counts the exclusions over every value the host
@@ -55,13 +56,19 @@ const current = (value, supported) => (supported ?? ['current']).map((item) => (
 const takesPlatform = (pkg, host, supported) => ['os', 'cpu', 'libc'].every((key) => (key === 'libc' && host.libc === 'unknown')
   || checkList(current(host[key], supported?.[key]), pkg[key] ?? ['any'], host))
 
-// A Node unknown (host.node left out, and none in the settings) takes any.
-const takesEngine = (engines, node) => !engines.node || node === undefined || satisfies(node, engines.node, { includePrerelease: true })
+// A range as pnpm's semver reads it: npm's, or for pnpm 12 its own, which reads as npm's from 12.30.
+export const rangeFor = (range, { pnpm, major }) => readRange(range, { ordered: compareVersions(pnpm, major >= 12 ? '12.30.0' : '11.7.0') >= 0 })
+const inRange = (version, range, host) => satisfies(version, rangeFor(range, host), { includePrerelease: true })
 
-// pnpm 12 drops what of a range it cannot parse, where npm's semver takes
-// none of it, and reads a `-` range with an `x` as taking nothing.
-function checkSure12(range, where, what = 'its engines.node') {
-  if (typeof range !== 'string' || (validRange(range) !== null && !(/\s-\s/u.test(range) && /[*xX]/u.test(range)))) return
+// A Node unknown (host.node left out, and none in the settings) takes any.
+const takesEngine = (engines, node, host) => !engines.node || node === undefined || inRange(node, engines.node, host)
+
+// pnpm 12 before 12.30 drops what of a range it cannot parse, where npm's semver takes none of it, reads a `-`
+// range with an `x` as taking nothing, and reads otherwise, or fails on, a wildcard some operators come before.
+const OTHERWISE = /(?:\^|~>?|>(?!=)|<=|(?<![<>])=)\s*v?(?:[*xX]|\d+\.[*xX]\.\d)/u
+export function checkSure12(range, where, { pnpm }, what = 'its engines.node') {
+  if (typeof range !== 'string' || compareVersions(pnpm, '12.30.0') >= 0) return
+  if (validRange(range) !== null && !OTHERWISE.test(range) && !(/\s-\s/u.test(range) && /[*xX]/u.test(range))) return
   throw new DeptreeError(`${what}, ${quote(range)}, pnpm 12 reads otherwise than npm's semver, which is not supported`, where)
 }
 
@@ -83,13 +90,13 @@ export function platformList(value, where) {
 function checkEngines12(manifest, where, context) {
   const { pnpm, node: range } = manifest.engines ?? {}
   if (typeof pnpm === 'string' && pnpm !== '') {
-    checkSure12(pnpm, where, 'its engines.pnpm')
-    if (!satisfies(context.host.pnpm, pnpm, { includePrerelease: true })) throw new DeptreeError(`its engines.pnpm, ${quote(pnpm)}, does not take pnpm ${context.host.pnpm}, which pnpm refuses`, where)
+    checkSure12(pnpm, where, context.host, 'its engines.pnpm')
+    if (!inRange(context.host.pnpm, pnpm, context.host)) throw new DeptreeError(`its engines.pnpm, ${quote(pnpm)}, does not take pnpm ${context.host.pnpm}, which pnpm refuses`, where)
   }
   if (!context.settings.engineStrict || typeof range !== 'string' || range === '') return
   const node = nodeOf(context)
-  checkSure12(range, where)
-  if (!takesEngine({ node: range }, node)) throw new DeptreeError(`its engines.node, ${quote(range)}, does not take Node ${node}, which engineStrict refuses`, where)
+  checkSure12(range, where, context.host)
+  if (!takesEngine({ node: range }, node, context.host)) throw new DeptreeError(`its engines.node, ${quote(range)}, does not take Node ${node}, which engineStrict refuses`, where)
 }
 
 // As pnpm's packageIsInstallable: a platform the host is not only warns, and
@@ -105,10 +112,10 @@ export function checkProject(manifest, where, { host, settings }) {
   const { engines } = manifest
   if (engines == null) return
   const node = nodeOf({ host, settings })
-  if (engines.pnpm && !satisfies(host.pnpm, engines.pnpm, { includePrerelease: true })) {
+  if (engines.pnpm && !inRange(host.pnpm, engines.pnpm, host)) {
     throw new DeptreeError(`its engines.pnpm, ${quote(String(engines.pnpm))}, does not take pnpm ${host.pnpm}, which pnpm refuses`, where)
   }
-  if (settings.engineStrict && !takesEngine(engines, node)) throw new DeptreeError(`its engines.node, ${quote(String(engines.node))}, does not take Node ${node}, which engineStrict refuses`, where)
+  if (settings.engineStrict && !takesEngine(engines, node, host)) throw new DeptreeError(`its engines.node, ${quote(String(engines.node))}, does not take Node ${node}, which engineStrict refuses`, where)
 }
 
 // True where the host can run a snapshot, false where it is optional and cannot, null where it is
@@ -121,8 +128,8 @@ function createCheck(context) {
   return (key, pkg, optional = pkg.optional, walking = false) => {
     const platform = takesPlatform(host.major >= 11 && optional ? effectivePlatform(pkg) : pkg, host, settings.supportedArchitectures)
     const engines = later && !(walking && host.major >= 12) && pkg.patchHash !== undefined ? {} : pkg.engines
-    if (host.major >= 12 && platform && (optional || settings.engineStrict)) checkSure12(engines.node, quote(key))
-    if (platform && takesEngine(engines, node)) return true
+    if (host.major >= 12 && platform && (optional || settings.engineStrict)) checkSure12(engines.node, quote(key), host)
+    if (platform && takesEngine(engines, node, host)) return true
     if (optional) return false
     if (settings.engineStrict && (host.major >= 12 || !pkg.optional)) throw new DeptreeError(`the host does not take its ${platform ? 'engines.node' : 'os, cpu or libc'}, which engineStrict refuses`, quote(key))
     return null
@@ -139,8 +146,8 @@ export function createWalkerCheck(context) {
   return (key, pkg) => {
     if (!pkg.optional) return false
     const engines = later && pkg.patchHash !== undefined ? {} : pkg.engines
-    checkSure12(engines.node, quote(key))
-    return !(takesPlatform(pkg, host, settings.supportedArchitectures) && takesEngine(engines, node))
+    checkSure12(engines.node, quote(key), host)
+    return !(takesPlatform(pkg, host, settings.supportedArchitectures) && takesEngine(engines, node, host))
   }
 }
 
@@ -152,8 +159,8 @@ export function createPatchedCheck(context) {
   const node = host.major >= 12 ? settings.nodeVersion ?? host.node : nodeOf(context)
   return (manifest, where) => {
     if (manifest.engines == null) return
-    if (host.major >= 12) checkSure12(manifest.engines.node, where, 'the engines.node of its package.json, patched')
-    if (takesEngine(manifest.engines, node)) return
+    if (host.major >= 12) checkSure12(manifest.engines.node, where, host, 'the engines.node of its package.json, patched')
+    if (takesEngine(manifest.engines, node, host)) return
     throw new DeptreeError(`its package.json, patched, has an engines.node, ${quote(String(manifest.engines.node))}, that does not take Node ${node}, which pnpm ${host.major} refuses with engineStrict, or removes the package for where it is optional`, where)
   }
 }
