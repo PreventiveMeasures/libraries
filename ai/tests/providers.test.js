@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { calculateCost, emptyUsage } from '../src/models.js'
+import { calculateCost, emptyUsage, ollamaModels } from '../src/models.js'
 import {
   appendToolResults,
   buildInitialUserMessage,
@@ -1803,6 +1803,17 @@ describe('ollama adapter — local builds, addressed by tag', () => {
       assert.deepEqual(body.messages[0], { role: 'system', content: 'sys' })
       assert.deepEqual(body.messages[1], messages[0])
       assert.equal(body.reasoning_effort, 'high')
+    })
+  })
+
+  it('turns thinking off by name, as a build left to its default may think', () => {
+    withOllama(() => {
+      for (const model of ollamaModels()) {
+        assert.equal(buildRequestBody(model, 1000, 'sys', messages).reasoning_effort, 'none', model)
+        assert.equal(buildRequestBody(model, 1000, 'sys', messages, { think: false }).reasoning_effort, 'none', model)
+        assert.equal(buildRequestBody(model, 1000, 'sys', messages, { think: true, effort: 'low' }).reasoning_effort, 'low', model)
+      }
+      assert.throws(() => buildRequestBody(MODEL, 1000, 'sys', messages, { think: false, effort: 'low' }), /Thinking not enabled/u)
     })
   })
 

@@ -283,7 +283,12 @@ const ADAPTERS = {
     buildRequestBody(model, maxTokens, systemPrompt, messages, opts) {
       const tag = ollamaTagFor(model)
       assert(tag, `Provider \`ollama\` has no local build for ${model}. Use one of: ${ollamaModels().join(', ')}`)
-      return chatCompletionsBody(tag, { role: 'system', content: systemPrompt }, model, maxTokens, messages, opts)
+      const body = chatCompletionsBody(tag, { role: 'system', content: systemPrompt }, model, maxTokens, messages, opts)
+      // Named on every row, whatever its `noThink`, which is of the hosted route: with no effort
+      // sent, Ollama goes by the build's own default, and qwen's and nemotron's is to think. All take
+      // `none`.
+      if (!opts?.think) body.reasoning_effort = 'none'
+      return body
     },
 
     // Some tags have a twin that is the same model with speculative decoding switched on, and
