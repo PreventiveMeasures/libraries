@@ -1,4 +1,4 @@
-import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 
 import { assetData, assetModule, assetRecord } from './assets.js'
 import { aliasing } from './babel-aliases.js'
@@ -102,9 +102,22 @@ function assetUrlPath(roots, path) {
 
 export const assetDataOf = ({ projectRoot, watchFolders = [], platform, host }, path) => assetData(path, { urlPath: assetUrlPath([realOf(host, projectRoot), ...watchFolders], path), platform, host })
 
-// Metro's file map has no file `blockList` matches.
+// Metro's file map has no file `blockList` matches, by its real path, nor a link (pnpm's or a workspace's, to a
+// package) it matches, by the link's own.
+function unblocked(blockList, host) {
+  const matches = (path) => blockList.some((pattern) => pattern.test(path))
+  const known = new Map()
+  const throughBlocked = (path) => memo(known, path, () => {
+    const dir = dirname(path)
+    if (dir === path) return false
+    const own = join(host.realpath(dir), basename(path))
+    return throughBlocked(dir) || (host.realpath(path) !== own && matches(own))
+  })
+  return (path) => host.isFile(path) && !matches(host.realpath(path)) && !throughBlocked(path)
+}
+
 export function metroResolverOf({ host, assetExts, resolver = {}, blockList = null }) {
-  const seen = blockList === null ? host : { ...host, isFile: (path) => !blockList.some((pattern) => pattern.test(path)) && host.isFile(path) }
+  const seen = blockList === null ? host : { ...host, isFile: unblocked(blockList, host) }
   return createMetroResolver({ ...resolver, host: seen, assetExts })
 }
 

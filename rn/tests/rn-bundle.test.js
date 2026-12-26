@@ -353,6 +353,40 @@ describe('rn-bundle, of an app in a workspace, with a Metro config', () => {
   })
 })
 
+describe("rn-bundle, of packages that are links, with a Metro config's blockList", () => {
+  const { root, cleanup } = writeTree({
+    ...METRO_CONFIG,
+    'index.js': "console.log(JSON.stringify(require('ui')))\n",
+    'node_modules/ui': { link: '../packages/ui' },
+    'packages/ui/package.json': { name: 'ui' },
+    'packages/ui/index.js': "module.exports = require('dep')\n",
+    'packages/ui/node_modules/dep': { link: '../../../node_modules/.pnpm/dep@1.0.0/node_modules/dep' },
+    'node_modules/.pnpm/dep@1.0.0/node_modules/dep/index.js': "module.exports = 'stored'\n",
+    'node_modules/dep/index.js': "module.exports = 'hoisted'\n",
+  })
+  after(cleanup)
+
+  it('hides a file by its real path, and a link by its own, as Metro does', async () => {
+    for (const [pattern, expected] of [
+      [String.raw`/[/\\]\.pnpm[/\\]dep@1/`, 'hoisted'],
+      // Of a path the file is imported by, which is no file's.
+      [String.raw`/[/\\]packages[/\\]ui[/\\]node_modules[/\\]dep[/\\]/`, 'stored'],
+      [String.raw`/[/\\]packages[/\\]ui[/\\]node_modules[/\\]dep$/`, 'hoisted'],
+      [String.raw`/[/\\]packages[/\\]ui[/\\]/`, null],
+      [String.raw`/[/\\]node_modules[/\\]ui$/`, null],
+    ]) {
+      writeFileSync(join(root, 'metro.config.js'), `module.exports = { resolver: { blockList: [${pattern}] } }\n`)
+      const r = await runBundle(['--platform=ios', '--output=out.js', 'index.js'], { cwd: root })
+      if (expected === null) {
+        assert.match(r.stderr, /esbuild resolved packages\/ui\/index\.js where Metro resolves nothing/u, pattern)
+      } else {
+        assert.equal(r.status, 0, r.stderr)
+        assert.equal(JSON.parse(printed(join(root, 'out.js'))), expected, pattern)
+      }
+    }
+  })
+})
+
 describe('rn-bundle with a Metro config, but no metro-config', () => {
   const { root, cleanup } = writeTree({ ...APP, 'metro.config.js': 'module.exports = {}\n' })
   after(cleanup)
