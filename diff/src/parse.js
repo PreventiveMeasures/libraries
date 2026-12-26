@@ -52,7 +52,7 @@ function fileHeader(line, starred) {
   const git = /^diff --git (\S+) (\S+)\n?$/u.exec(line)
   if (git) return { names: { old: git[1], new: git[2] } }
   if (CONTEXT_OLD.test(line) || CONTEXT_NEW.test(line)) return null
-  const m = /^(\*\*\* |--- |\+\+\+ )(.*?)(?:\t.*)?\n?$/u.exec(line)
+  const m = /^(\*\*\* |--- |\+\+\+ )([^\t\n]*)(?:\t[^\n]*)?(?<!\r)\n?$/u.exec(line)
   if (!m) return null
   return { slot: m[1] === '*** ' || (m[1] === '--- ' && !starred) ? 'old' : 'new', name: m[2] }
 }

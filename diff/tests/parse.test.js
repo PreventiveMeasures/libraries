@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { applyChangeSet, applyRecords } from '../src/apply.js'
 import { splitRecords } from '../src/compare.js'
@@ -174,6 +175,38 @@ describe('a CR in a line is its content', () => {
       }
     })
   }
+})
+
+// diff and git name a hunk after a line of the file, cut short, so the name holds
+// whatever that line does. A header passed over for it took the hunk with it,
+// and the rest of the file's hunks.
+describe('a name is read to the end of its line, whatever is in it', () => {
+  for (const [what, name] of [['a U+2028', "const LS = '\u2028'"], ['a U+2029', "const PS = '\u2029'"], ['a CR', 'f() {\r  return 1']]) {
+    it(`${what} in a function's name`, () => {
+      const a = 'x\n1\n2\n3\n4\n5\n6\n7\ny\n', b = 'X\n1\n2\n3\n4\n5\n6\n7\nY\n'
+      for (const format of ['unified', 'context']) {
+        const [file] = parseDiff(diff(a, b, { format, label: () => name }))
+        assert.deepEqual(file.hunks.map((hunk) => hunk.label), [name, name], format)
+        assert.equal(applyChangeSet(a, file.blocks), b, format)
+      }
+    })
+    it(`${what} in a file's name`, () => {
+      const [file] = parseDiff(`--- ${name}\t2026\n+++ ${name}\n@@ -1 +1 @@\n-a\n+b\n`)
+      assert.deepEqual([file.old, file.new], [name, name])
+    })
+  }
+  it('but not one ending in a CR, as a converted patch has it', () => {
+    const [file] = parseDiff('--- a\r\n+++ b\t2026\r\n@@ -1 +1 @@\n-a\n+b\n')
+    assert.deepEqual([file.old, file.new], [null, null])
+    assert.deepEqual(parseDiff('@@ -1 +1 @@ f() {\r\n-a\n+b\n'), [])
+    assert.deepEqual(parseDiff('*************** f() {\r\n*** 1 ****\n! a\n--- 1 ----\n! b\n'), [])
+  })
+  it('in time linear in the line', () => {
+    const start = cpuUsage()
+    for (const mark of ['--- ', '@@ -1 +1 @@', '***************']) assert.deepEqual(parseDiff(`${mark}${'\t'.repeat(80_000)}\r\n`), [])
+    const { user, system } = cpuUsage(start)
+    assert.ok(user + system < 500_000, `${(user + system) / 1000} ms`)
+  })
 })
 
 describe('the header names the files, when it is there to', () => {
