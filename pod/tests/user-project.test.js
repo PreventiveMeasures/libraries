@@ -112,6 +112,17 @@ describe('readUserProject, of a target\'s settings', () => {
   })
 })
 
+describe('readUserProject, of the settings its pods are given', () => {
+  it('has the architectures as they are written, and whether it is built for distribution', () => {
+    const { App, Plain } = projectWith({
+      App: alike({ ARCHS: ['x86_64', 'arm64'], BUILD_LIBRARY_FOR_DISTRIBUTION: '$(DISTRIBUTED)', DISTRIBUTED: 'YES' }),
+      Project: alike({ ARCHS: '$(ARCHS_STANDARD)' }),
+    })
+    assert.deepEqual([App.archs, App.forDistribution, Plain.archs, Plain.forDistribution], [['arm64', 'x86_64'], true, ['$(ARCHS_STANDARD)'], false])
+    assert.deepEqual(projectWith({}).App.archs, [])
+  })
+})
+
 describe('readUserProject, of a target based on an .xcconfig of the app\'s own', () => {
   it('takes it for one of the Pods target whose .xcconfig that includes, written yet or not', () => {
     // As `pod install` says to where a base configuration is set already.

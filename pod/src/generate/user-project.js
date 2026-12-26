@@ -4,6 +4,7 @@
 import { join } from 'node:path'
 
 import { PodError, quote } from '../error.js'
+import { byBytes } from '../order.js'
 import { parseAscii } from './plist.js'
 import { readXcconfig, resolveSetting } from './user-settings.js'
 
@@ -88,7 +89,10 @@ export function readUserProject(text, where, dir = '.') {
       productType: PRODUCT_TYPES[target.productType] ?? target.productType,
       get swiftVersion() { return common(configurations.map(({ levels }) => resolveSetting(levels, 'SWIFT_VERSION')), 'SWIFT_VERSION', at) },
       get deploymentTarget() { return raw('IPHONEOS_DEPLOYMENT_TARGET') },
+      // TargetInspector#compute_archs.
+      get archs() { return [...new Set([raw('ARCHS') ?? []].flat())].sort(byBytes) },
       get extensionApiOnly() { return resolved('APPLICATION_EXTENSION_API_ONLY') === 'YES' },
+      get forDistribution() { return resolved('BUILD_LIBRARY_FOR_DISTRIBUTION') === 'YES' },
     }
   })
   return { targets, objectVersion }

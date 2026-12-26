@@ -560,3 +560,41 @@ describe('generate, of a pod that links XCTest', () => {
     assert.deepEqual(pathsOf(), [imported])
   })
 })
+
+describe('generate, of what a pod has of the app\'s targets that take it', () => {
+  // The frameworks fixture's project, with Local App's, Beta Ext's and Delta of both, and with these settings.
+  const withSettings = async (settings) => {
+    const input = await load(join(FIXTURES, 'frameworks/project'))
+    input.config.targets = { App: { pods: ['Local', 'Delta'] }, Ext: { pods: ['Beta'] } }
+    for (const target of input.user.targets) for (const [key, value] of Object.entries(settings[target.name])) Object.defineProperty(target, key, { value })
+    return input
+  }
+
+  it('is built for their architectures, as CocoaPods has it', async () => {
+    const input = await withSettings({ App: { archs: ['arm64', 'x86_64'] }, Ext: { archs: ['arm64e'] } })
+    input.user.objectVersion = '56'
+    const archs = () => {
+      const { files } = generate(input)
+      return ['Local', 'Beta', 'Delta', 'Pods-defaults-App', 'Pods-defaults-Ext'].map((name) => settingOf(files, name, 'ARCHS')[0])
+    }
+    assert.deepEqual(archs(), [['arm64', 'x86_64'], 'arm64e', ['arm64', 'arm64e', 'x86_64'], ['arm64', 'x86_64'], 'arm64e'])
+    // In a project of a format before Xcode 9.3's, for 64 bits where they are of iOS 11 on, not where the pod is.
+    input.user.objectVersion = '46'
+    attributesOf(input, 'Beta').platforms = { ios: '9.0' }
+    assert.deepEqual(archs(), Array.from({ length: 5 }, () => '$(ARCHS_STANDARD_64_BIT)'))
+  })
+
+  it('is built for distribution where one of them is, as CocoaPods has it', async () => {
+    const { files } = generate(await withSettings({ App: {}, Ext: { forDistribution: true } }))
+    const configs = ['Local', 'Beta', 'Delta'].map((name) => Buffer.from(files.get(`Target Support Files/${name}/${name}.debug.xcconfig`)).toString('utf8'))
+    assert.deepEqual(configs.map((text) => text.includes('\nBUILD_LIBRARY_FOR_DISTRIBUTION = YES\n')), [false, true, true])
+  })
+
+  it('is of their Swift version where its podspec names none, and refused where they differ, as CocoaPods has it', async () => {
+    const input = await withSettings({ App: { swiftVersion: '5.0' }, Ext: { swiftVersion: '4.2' } })
+    for (const key of ['swift_version', 'swift_versions']) delete attributesOf(input, 'Beta')[key]
+    assert.equal(settingOf(generate(input).files, 'Beta', 'SWIFT_VERSION')[0], '4.2')
+    input.config.targets.App.pods.push('Beta')
+    assert.throws(() => generate(input), /^PodError: pods\["Beta"\]: its podspec names no Swift version, and the targets that take it are of more than one: "App" of "5\.0", "Ext" of "4\.2"$/u)
+  })
+})

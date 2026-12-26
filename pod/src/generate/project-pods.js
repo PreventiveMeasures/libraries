@@ -127,9 +127,9 @@ function addSources(project, native, target) {
 }
 
 // The settings CocoaPods gives a pod's target over Xcodeproj's.
-function targetSettings(target, objectVersion) {
+function targetSettings(target) {
   return {
-    ...targetDefaults(target.platform.target, objectVersion),
+    ...targetDefaults(target.archs),
     ...(target.framework ? {} : { OTHER_LDFLAGS: '', OTHER_LIBTOOLFLAGS: '', PRIVATE_HEADERS_FOLDER_PATH: '', PUBLIC_HEADERS_FOLDER_PATH: '' }),
     ...(target.framework && target.static ? { MACH_O_TYPE: 'staticlib' } : {}),
     PRODUCT_NAME: target.productBasename,
@@ -271,7 +271,7 @@ export function addPodTarget(project, target, write) {
     const from = `\${PODS_ROOT}/Target Support Files/${target.label}/${base}`
     return { inputFileListPaths: [`${from}-input-files.xcfilelist`], outputFileListPaths: [`${from}-output-files.xcfilelist`] }
   }
-  const settings = targetSettings(target, project.objectVersion)
+  const settings = targetSettings(target)
   if (!target.shouldBuild) {
     const placeholder = newAggregateTarget(project, target.label, { ENABLE_USER_SCRIPT_SANDBOXING: 'NO', ...(settings.ARCHS === undefined ? {} : { ARCHS: settings.ARCHS }) }, target.platform.target)
     // A pod with nothing to build still has its resource bundles built.

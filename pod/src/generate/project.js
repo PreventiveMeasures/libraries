@@ -3,8 +3,6 @@
 
 import { basename, extname, isAbsolute, posix, relative, sep } from 'node:path'
 
-import { compareVersions } from '../order.js'
-
 const FILE_TYPES = {
   a: 'archive.ar', apns: 'text', app: 'wrapper.application', appex: 'wrapper.app-extension', bundle: 'wrapper.plug-in', cpp: 'sourcecode.cpp.cpp',
   dylib: 'compiled.mach-o.dylib', entitlements: 'text.plist.entitlements', framework: 'wrapper.framework', gif: 'image.gif', gpx: 'text.xml',
@@ -148,12 +146,9 @@ function commonSettings(type, productType, deploymentTarget) {
   return settings
 }
 
-// CocoaPods builds for 64 bits alone from iOS 11 on, in a project of a format before Xcode 9.3's.
-const only64Bit = (deploymentTarget, objectVersion) => compareVersions(deploymentTarget, '11.0') >= 0 && Number(objectVersion) < 50
-
 // What CocoaPods sets on every target it adds, over Xcodeproj's settings.
-export const targetDefaults = (deploymentTarget, objectVersion) => ({
-  ...(only64Bit(deploymentTarget, objectVersion) ? { ARCHS: '$(ARCHS_STANDARD_64_BIT)' } : {}),
+export const targetDefaults = (archs) => ({
+  ...(archs.length > 0 ? { ARCHS: archs } : {}),
   ENABLE_USER_SCRIPT_SANDBOXING: 'NO',
   ENABLE_MODULE_VERIFIER: 'NO',
   'CODE_SIGN_IDENTITY[sdk=appletvos*]': '',

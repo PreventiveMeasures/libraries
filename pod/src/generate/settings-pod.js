@@ -162,5 +162,6 @@ function settingsOf(target, my) {
     PRODUCT_BUNDLE_IDENTIFIER: 'org.cocoapods.${PRODUCT_NAME:rfc1034identifier}',
     CONFIGURATION_BUILD_DIR: ownBuildDir,
     APPLICATION_EXTENSION_API_ONLY: target.extensionApiOnly ? 'YES' : undefined,
+    BUILD_LIBRARY_FOR_DISTRIBUTION: target.forDistribution ? 'YES' : undefined,
   }
 }

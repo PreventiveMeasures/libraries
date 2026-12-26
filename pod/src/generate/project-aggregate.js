@@ -48,7 +48,7 @@ function resourceOutputs(resources) {
 // `write` writes a file of the target's support files; `aggregate.configText` is its .xcconfig.
 export function addAggregateTarget(project, aggregate, write) {
   const settings = {
-    ...targetDefaults(aggregate.platform.target, project.objectVersion),
+    ...targetDefaults(aggregate.archs),
     MACH_O_TYPE: 'staticlib',
     OTHER_LDFLAGS: '',
     OTHER_LIBTOOLFLAGS: '',
