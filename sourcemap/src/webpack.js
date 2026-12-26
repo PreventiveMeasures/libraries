@@ -31,13 +31,16 @@ function arrayTable(node, first) {
 // A minifier takes the quotes off an id that needs none, as a hashed one, `RnhZ`, or an external's, `react`.
 const isBare = ({ key, computed }) => key?.type === 'Identifier' && !computed
 
+// What webpack writes around the whole of a bundle for System with no externals, `{ execute: function() { ... } }`.
+const isSystem = ({ properties: [{ key, value }, next] }) => !next && key.name === 'execute' && value.params.length === 0
+
 // An object by id (webpack 5, and 4 by path), or an array by index, one
 // that starts later put after a hole, `Array(31).concat([...])`, of nothing
 // but factories. By bare names, one the map gives a file, `at` it, is a
 // module's own, `{ get() { ... } }`.
 function tableOf(node, at) {
   if (node.type === 'ObjectExpression' && node.properties.length > 0 && node.properties.every((p) => isFunction(p.value) && (isBare(p) || idOf(p.key) !== undefined))) {
-    if (node.properties.some(isBare) && at(node)) return []
+    if (node.properties.some(isBare) && (at(node) || isSystem(node))) return []
     return node.properties.map((property) => [isBare(property) ? property.key.name : idOf(property.key), property.value])
   }
   if (node.type !== 'CallExpression') return arrayTable(node, 0)

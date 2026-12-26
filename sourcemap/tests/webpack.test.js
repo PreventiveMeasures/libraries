@@ -99,6 +99,15 @@ describe('every shape webpack writes its table in', () => {
     ]), ['a.js -> (ext, package ext) [dependency]', 'a.js -> b.js [dependency]', 'main.js -> a.js [dependency]'])
   })
 
+  it('in a bundle for System, whose own object of one function around it all is no table', () => {
+    assert.deepEqual(generated([
+      [null, 'System.register([],function(e,t){return{execute:function(){e((()=>{var e={'],
+      ['webpack://p/./a.js', '1(e,t,o){o(2)},'],
+      ['webpack://p/./b.js', '2(e,t,o){}};'],
+      [RUNTIME, 'return{}})())}}});'],
+    ]), ['a.js -> b.js [dependency]'])
+  })
+
   it('and the require calls of concatenated modules, written ahead of their own code', () => {
     // webpack maps no file to a concatenated module's require of a table
     // entry, and an inlined external's to its stand-in.
