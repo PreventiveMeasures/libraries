@@ -656,18 +656,28 @@ describe('generate, of what a pod has of the app\'s targets that take it', () =>
     assert.deepEqual(configs.map((text) => text.includes('\nBUILD_LIBRARY_FOR_DISTRIBUTION = YES\n')), [false, true, true])
   })
 
-  it('is of their Swift version where its podspec names none, and refused where they differ, as CocoaPods has it', async () => {
+  it('is of their Swift version where its podspec names none, and refused where they differ or have none, as CocoaPods has it', async () => {
     const input = await withSettings({ App: { swiftVersion: '5.0' }, Ext: { swiftVersion: '4.2' } })
     for (const key of ['swift_version', 'swift_versions']) delete attributesOf(input, 'Beta')[key]
     assert.equal(settingOf(generate(input).files, 'Beta', 'SWIFT_VERSION')[0], '4.2')
     input.config.targets.App.pods.push('Beta')
     assert.throws(() => generate(input), /^PodError: pods\["Beta"\]: its podspec names no Swift version, and the targets that take it are of more than one: "App" of "5\.0", "Ext" of "4\.2"$/u)
+    const set = (name, value) => Object.defineProperty(input.user.targets.find((target) => target.name === name), 'swiftVersion', { value })
     // One that is empty is none to differ from.
-    Object.defineProperty(input.user.targets.find((target) => target.name === 'Ext'), 'swiftVersion', { value: '' })
+    set('Ext', '')
     assert.equal(settingOf(generate(input).files, 'Beta', 'SWIFT_VERSION')[0], '5.0')
     // It is given where the first of them has it, all the same.
-    Object.defineProperty(input.user.targets.find((target) => target.name === 'App'), 'swiftVersion', { value: '' })
+    set('App', '')
+    set('Ext', '4.2')
     assert.equal(settingOf(generate(input).files, 'Beta', 'SWIFT_VERSION')[0], '')
+    for (const none of ['', undefined]) {
+      set('Ext', none)
+      assert.throws(() => generate(input), /^PodError: pods\["Beta"\]: its podspec names no Swift version, and no target that takes it sets SWIFT_VERSION: "App", "Ext"$/u)
+    }
+    // One without Swift needs none, nor does one that no target is said to take.
+    input.config.targets.App.pods.pop()
+    input.config.targets.Ext.pods = ['Alpha']
+    assert.equal(settingOf(generate(input).files, 'Beta', 'SWIFT_VERSION')[0], undefined)
   })
 })
 
