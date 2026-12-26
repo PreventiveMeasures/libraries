@@ -75,7 +75,7 @@ describe('a source\'s module requests, read with no parser', () => {
   })
 
   it('past a JSX closing tag\'s `/`, and `/>` after a spread attribute, which start no regular expression', () => {
-    assert.deepEqual(scanned("const a = <View><Text>Hi</Text><Image source={require('a')} /></View>\nconst b = c ? <View {...props} /> : <Image source={require('b')} />"), ['require a', 'require b'])
+    assert.deepEqual(scanned("const a = <View><Text>Hi</Text><Image source={require('a')} /></View>\nconst b = c ? <View {...props} /> : <Image source={require('b')} />\nconst d = <View { /* all */ ...props} />; require('d')"), ['require a', 'require b', 'require d'])
   })
 
   it('`export A from`, which React Native\'s Babel presets compile', () => {
@@ -87,11 +87,11 @@ describe('a source\'s module requests, read with no parser', () => {
   })
 
   it('TypeScript\'s types of a module as none, but what is read off an import()', () => {
-    assert.deepEqual(scanned("let a: typeof import('a') | undefined, b = {} as import('b').B<string>\nimport('c').then(d); const e = (await import('e')).default"), ['dynamic-import c', 'dynamic-import e'])
+    assert.deepEqual(scanned("let a: typeof import('a') | undefined, b = {} as import('b').B<string>\nimport('c').then(d); const e = (await import('e')).default, f = await import('f').g"), ['dynamic-import c', 'dynamic-import e', 'dynamic-import f'])
   })
 
   it('a method named require or import as none, but a call a class extends or one with a block on the next line', () => {
-    assert.deepEqual(scanned("class A { require(id) { return this[id] }\n  static async import(a, b = {}) {} }\nclass B extends require('b') {}\nclass C extends require(c) {}\nrequire(d)\n{ e() }"), ['require b', 'require null', 'require null'])
+    assert.deepEqual(scanned("class A { require(id) { return this[id] }\n  static async import(a, b = {}) {} }\ninterface I { require(id: string): any; import(id?: string): void }\nclass B extends require('b') {}\nclass C extends require(c) {}\nrequire(d)\n{ e() }"), ['require b', 'require null', 'require null'])
   })
 
   it('a computed specifier as null, as the parser reads one, and one cut off too', () => {

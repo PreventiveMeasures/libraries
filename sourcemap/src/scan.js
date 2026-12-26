@@ -21,8 +21,6 @@ const ENDING = new Set(['break', 'continue', 'debugger'])
 // A `{` after these opens an object, where an expression goes; after
 // anything else (`)`, `=>`, a statement's end, `else`), a block.
 const EXPRESSION_BEFORE = new Set(['(', '[', '${', '...', ',', '=', ':', '?', '!', '~', '+', '-', '*', '/', '%', '&', '|', '^', '<', '>'])
-// `{...a}`: an object wherever it stands, or a JSX tag's attributes, which the `/` of `/>` may follow.
-const SPREAD = /\{\s*\.{3}/uy
 
 function opensObject(previous, lineBefore) {
   if (previous?.type !== 'word') return EXPRESSION_BEFORE.has(previous?.value)
@@ -148,8 +146,7 @@ function lex(text) {
       const token = { type: 'punctuator', value: PUNCTUATOR.exec(text)[0] }
       if (c === '{') {
         token.lineBefore = LINE_BREAK.test(text.slice(lastEnd, i))
-        SPREAD.lastIndex = i
-        braces.push(SPREAD.test(text) || opensObject(tokens.at(-1), token.lineBefore) ? 'object' : 'block')
+        braces.push(opensObject(tokens.at(-1), token.lineBefore) ? 'object' : 'block')
       } else if (c === '}') {
         token.object = braces.pop() === 'object'
       } else if (c === '(') {
@@ -159,6 +156,9 @@ function lex(text) {
         const open = parens.pop()
         token.control = open?.control === true
         if (open) open.close = tokens.length
+      } else if (token.value === '...' && tokens.at(-1)?.value === '{') {
+        // `{...a}`: an object wherever it stands, or a JSX tag's attributes, which the `/` of `/>` may follow.
+        braces[braces.length - 1] = 'object'
       }
       tokens.push(token)
       i += token.value.length
@@ -213,8 +213,11 @@ function declared(tokens, k) {
   return specifier === null ? null : { kind, specifier }
 }
 
-// `require(id) {`, a method of that name: but for a class's `extends`, no block follows a call on its line.
+// `require(id) {`, a method of that name: but for a class's `extends`, no block follows a call on its line. Or one
+// by its parameter's type, `require(id: string)`, `require(id?: string)`.
 function isMethod(tokens, k) {
+  const [after, next] = [tokens[k + 3], tokens[k + 4]]
+  if (tokens[k + 2]?.type === 'word' && (after?.value === ':' || (after?.value === '?' && next?.value === ':'))) return true
   const body = tokens[tokens[k + 1].close + 1]
   return body?.value === '{' && !body.lineBefore && tokens[k - 1]?.value !== 'extends'
 }
@@ -229,11 +232,12 @@ function argumentOf(tokens, k) {
 }
 
 // TypeScript's `typeof import(...)` and `import(...).B`, types both: a promise has only its methods, and a `default`
-// is read off one by mistake.
+// is read off one by mistake; and no type is awaited.
 function isType(tokens, k) {
-  if (tokens[k - 1]?.value === 'typeof') return true
+  const before = tokens[k - 1]?.value
+  if (before === 'typeof') return true
   const { close } = tokens[k + 1]
-  return tokens[close + 1]?.value === '.' && !['then', 'catch', 'finally', 'default'].includes(tokens[close + 2]?.value)
+  return before !== 'await' && tokens[close + 1]?.value === '.' && !['then', 'catch', 'finally', 'default'].includes(tokens[close + 2]?.value)
 }
 
 export function scanSpecifiers(text, callees = new Set()) {
