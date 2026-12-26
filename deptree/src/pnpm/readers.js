@@ -161,6 +161,7 @@ const SINCE_10 = {
   packages: '9.0.0',
   catalog: '9.5.0',
   catalogs: '9.5.0',
+  configDependencies: '10.5.0',
   ignoredOptionalDependencies: '10.5.0',
   packageExtensions: '10.5.0',
   patchedDependencies: '10.5.0',

@@ -87,6 +87,10 @@ describe('readSettings', () => {
     const others = (pnpm) => read({ workspace: 'packages: [x]\nmodulesDir: nm\nzork: 1\n', pnpm })
     assert.deepEqual(others('10.5.2'), { ...DEFAULTS, packages: ['x'] })
     assert.throws(() => others('10.6.0'), /^DeptreeError: pnpm-workspace\.yaml: zork: unsupported setting$/u)
+    // 10.5 installs these, into node_modules/.pnpm-config.
+    const configured = (pnpm) => read({ workspace: 'packages: [x]\nconfigDependencies:\n  c: 1.0.0+sha512-abc\n', pnpm })
+    assert.deepEqual(configured('10.4.1'), { ...DEFAULTS, packages: ['x'] })
+    for (const pnpm of ['10.5.0', '10.5.2', '10.6.0']) assert.throws(() => configured(pnpm), /^DeptreeError: pnpm-workspace\.yaml: configDependencies: unsupported setting$/u, pnpm)
     for (const pnpm of ['10.0.0', '10.4.1']) assert.throws(() => read({ workspace: 'nodeLinker: hoisted\n', pnpm }), /^DeptreeError: pnpm-workspace\.yaml: it lists no packages, which pnpm 10 fails on before 10\.5\.0$/u)
     assert.deepEqual(read({ workspace: 'nodeLinker: hoisted\n', pnpm: '10.5.0' }), DEFAULTS)
   })
