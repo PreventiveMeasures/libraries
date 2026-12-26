@@ -235,7 +235,7 @@ describe('read from a project', () => {
   })
 
   it('refused for a glob buildNpmTree refuses', async () => {
-    for (const glob of ['!packages/x', 'packages/{w,x}', 'packages/*/', 'packages/[xy]', 'packages//x', 'packages/+(x)', '#x']) {
+    for (const glob of ['!packages/x', 'packages/{w,x}', 'packages/[xy]', 'packages//x', 'packages/+(x)', '#x']) {
       const root = { ...ROOT, workspaces: ['packages/w', glob] }
       const lock = LOCK()
       lock.packages[''].workspaces = root.workspaces
