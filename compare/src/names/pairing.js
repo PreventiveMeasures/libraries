@@ -151,7 +151,8 @@ function tallied(ka, kb) {
   let i = 0, j = 0
   for (const block of [...blocks, { a0: ka.lines.length, a1: ka.lines.length, b0: kb.lines.length, b1: kb.lines.length }]) {
     const counts = block.a0 - i >= ANCHORED_RUN ? unchanged : changed
-    for (; i < block.a0; i++, j++) if (!looseA[i] && !looseB[j]) alike(counts, ka.lines[i], kb.lines[j])
+    // The last stretch ends with the shorter side: a text ending in a newline has an empty line past those diff counts.
+    for (; i < block.a0 && j < block.b0; i++, j++) if (!looseA[i] && !looseB[j]) alike(counts, ka.lines[i], kb.lines[j])
     const [olds, news] = [block.a1 - block.a0, block.b1 - block.b0]
     if (olds > 0 && news > 0) {
       if (olds === news) for (let k = 0; k < olds; k++) alike(changed, ka.lines[block.a0 + k], kb.lines[block.b0 + k])
