@@ -260,10 +260,10 @@ function referenceEdges(program, map, starts) {
     if (from) add(from, `${kind}\0${JSON.stringify(specifier)}`, externalEdge(from, kind, specifier))
   }
   const shared = { scopes: new Map(), declared: new Map(), shims: new Set(), statements: [] }
-  const names = isWebpack(map) ? { of: new Map(), uses: new Map(), at } : null
   const walk = (pass) => children(program, scopeFor(program, null, true, pass), pass)
   walk({ ...shared, declaring: true })
   shared.within = openness(shared.statements)
+  const names = isWebpack(map) ? { of: new Map(), uses: new Map(), at, within: shared.within } : null
   walk({ ...shared, at, fileOf, link, addExternal, names })
   if (!names) return edges
   const dependencies = webpackEdges(program, map, starts, names, link)

@@ -209,6 +209,26 @@ describe('several modules in one scope, whose requires webpack writes itself, ma
     ])).edges), ['a.js -> b.js [dependency]'])
   })
 
+  it('nor is a call in one the external\'s before it, nor one at the table\'s end the module\'s before it', () => {
+    assert.deepEqual(shown(bundleEdges(...minified([
+      [RUNTIME, '(()=>{var e={1(e,t,o){'],
+      ['webpack://p/./a.js', 'o(2);o(3);o(4)'],
+      [null, '},2(e){'],
+      [EXT, 'e.exports=require("ext")'],
+      [null, '},3(e,t,o){o.d(t,{x:()=>n});'],
+      ['webpack://p/./b.js', 'const n=7'],
+      [null, '}};})();'],
+    ])).edges), ['a.js -> (ext, package ext) [dependency]', 'a.js -> b.js [dependency]'])
+    // One that only re-exports, `export { x as y } from './b.js'`, last in a chunk.
+    assert.deepEqual(shown(bundleEdges(...minified([
+      [null, 'exports.ids=[1],exports.modules={1(e,t,o){'],
+      ['webpack://p/./a.js', 'o(3)'],
+      [null, '},2(e,t,o){o.d(t,{x:()=>n});'],
+      ['webpack://p/./b.js', 'const n=7'],
+      [null, '},3(e,t,o){o.d(t,{y:()=>n.x});var n=o(2)}};'],
+    ])).edges), [])
+  })
+
   it('in a module of the table too, which others require as the last of them', () => {
     assert.deepEqual(generated([
       [RUNTIME, '(()=>{var e={'],

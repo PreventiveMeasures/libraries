@@ -222,14 +222,9 @@ function segmentAt(segments, [line, column]) {
   return found < from ? -1 : found
 }
 
-export function fileAt(map, starts, offset) {
-  const segments = segmentsOf(map)
-  const found = segmentAt(segments, positionOf(starts, offset))
-  return found < 0 || segments.sources[found] < 0 ? null : map.files[segments.sources[found]]
-}
-
-// fileAt, but null for code between two files on a line that is no longer `within` the statement the last segment before
-// it is in: the map says nothing about it, as esbuild leaves the wrapper it writes around a module.
+// The file of the segment an offset falls under, but null for code between two files on a line that is no longer
+// `within` the statement that segment is in: the map says nothing about it, as esbuild leaves the wrapper it writes
+// around a module.
 export function fileOfName(map, starts, offset, within) {
   const { columns, sources, starts: lines } = segmentsOf(map)
   const [line, column] = positionOf(starts, offset)

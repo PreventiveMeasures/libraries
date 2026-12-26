@@ -1,5 +1,5 @@
 import { WEBPACK, edgeList, externalEdge, isEscaped, unescapedSource } from './files.js'
-import { fileAt, fileBefore, fileOfName, filesAfter, soleFileWithin } from './map.js'
+import { fileBefore, fileOfName, filesAfter, soleFileWithin } from './map.js'
 import { forEachChild } from './parser.js'
 
 // webpack keeps each module apart, as a factory in a table keyed by its id (a path in development, a number in
@@ -22,10 +22,10 @@ const isFunction = (node) => node?.type === 'FunctionExpression' || node?.type =
 const idOf = (node) => (node?.type === 'Literal' && ['number', 'string'].includes(typeof node.value) ? String(node.value) : undefined)
 const isMember = (node, name) => node.type === 'MemberExpression' && !node.computed && node.property.name === name
 
-// An array's factories by index (webpack 4, and 5 with natural ids), from `first` on, and where each starts.
+// An array's factories by index (webpack 4, and 5 with natural ids), from `first` on.
 function arrayTable(node, first) {
   if (node?.type !== 'ArrayExpression' || !node.elements.some(Boolean) || !node.elements.every((e) => e === null || isFunction(e))) return []
-  return node.elements.flatMap((element, i) => (element ? [[String(first + i), element, element.start]] : []))
+  return node.elements.flatMap((element, i) => (element ? [[String(first + i), element]] : []))
 }
 
 // An object by id (webpack 5, and 4 by path), or an array by index, one
@@ -33,7 +33,7 @@ function arrayTable(node, first) {
 // but factories.
 function tableOf(node) {
   if (node.type === 'ObjectExpression' && node.properties.length > 0 && node.properties.every((p) => isFunction(p.value) && idOf(p.key) !== undefined)) {
-    return node.properties.map((property) => [idOf(property.key), property.value, property.start])
+    return node.properties.map((property) => [idOf(property.key), property.value])
   }
   if (node.type !== 'CallExpression') return arrayTable(node, 0)
   const hole = isMember(node.callee, 'concat') ? node.callee.object : null
@@ -68,10 +68,14 @@ function read(program, names, rootOf) {
   const wrapped = new Map()
   const dropped = new Set()
   const visit = (node, factory, holder) => {
-    for (const [id, fn, start] of factory ? [] : tableOf(node)) {
-      if (ids.has(id) || factories.has(fn)) continue
-      ids.set(id, fn)
-      factories.set(fn, start)
+    // Each is written from where the one before it ends.
+    let entry = node.start
+    for (const [id, fn] of factory ? [] : tableOf(node)) {
+      if (!ids.has(id) && !factories.has(fn)) {
+        ids.set(id, fn)
+        factories.set(fn, entry)
+      }
+      entry = fn.end
     }
     if (holder && (node.type === 'Identifier' || node.type === 'CallExpression')) held.set(node, holder)
     if (node.type === 'CallExpression') {
@@ -120,12 +124,12 @@ function usersOf(declarations, uses, placeOf) {
   return users
 }
 
-// `names`: each name's declaration (`of`), each declaration's `uses`, and the file a name is in, null for webpack's
-// own code (`at`), as the scope-hoisted reading has them; `link`, which adds to its edges.
+// `names`: each name's declaration (`of`), each declaration's `uses`, the file a name is in, null for webpack's own code
+// (`at`), and fileOfName's `within`, as the scope-hoisted reading has them; `link`, which adds to its edges.
 export function webpackEdges(program, map, starts, names, link) {
   // The file a function written from `entry` on is, or where webpack concatenated several modules in it, their
-  // root's, which it writes last.
-  const rootOf = ({ body: { start, end } }, entry) => fileBefore(map, starts, start, end) ?? fileOfName(map, starts, start, (from) => from >= entry)
+  // root's, which it writes last. One the map says nothing of, as one that only re-exports, is none's.
+  const rootOf = ({ body: { end } }, entry) => fileBefore(map, starts, entry, end)
   const { ids, factories, calls, requires, held, wrapped, dropped } = read(program, names, rootOf)
   const roots = new Map([...factories].map(([factory, entry]) => [factory, rootOf(factory, entry)]))
   const soles = new Map([...roots].map(([factory, root]) => {
@@ -154,7 +158,7 @@ export function webpackEdges(program, map, starts, names, link) {
     const declaration = names.of.get(require)
     const isRequire = factory ? declaration !== undefined && declaration === factory.params[2] : require.name === '__webpack_require__' || requires.has(declaration)
     // An external's inlined require webpack maps to its stand-in.
-    const at = isRequire ? null : fileAt(map, starts, call.start)
+    const at = isRequire ? null : fileOfName(map, starts, call.start, names.within)
     const to = isRequire && ids.has(id) ? roots.get(ids.get(id)) : at
     // A module of another chunk is no file here, and what one the map says nothing of requires is no file's.
     if (!to || (!isRequire && !externalOf(at)) || (factory && !roots.get(factory))) continue

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { SourceMapError, readSourceMap } from '@preventive/sourcemap'
-import { fileAt, lineStarts, segmentsOf } from '../src/map.js'
+import { fileOfName, lineStarts, segmentsOf } from '../src/map.js'
 import { vlq } from './helpers.js'
 
 // Reading a map: the mappings decoded as the format writes them, the
@@ -125,7 +125,7 @@ describe('an index map is its sections laid over one another', () => {
     const map = readSourceMap(indexed)
     const code = 'aaaa\naaaa bbbb aaaa'
     const starts = lineStarts(code)
-    assert.deepEqual([0, 5, 9, 10, 14, 15].map((offset) => fileAt(map, starts, offset)?.path), ['a.js', 'a.js', 'a.js', 'b.js', 'a.js', 'a.js'])
+    assert.deepEqual([0, 5, 9, 10, 14, 15].map((offset) => fileOfName(map, starts, offset, () => true)?.path), ['a.js', 'a.js', 'a.js', 'b.js', 'a.js', 'a.js'])
   })
 
   it('refuses sections out of order, nested, or without an offset', () => {
