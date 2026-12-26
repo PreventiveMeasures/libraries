@@ -134,6 +134,8 @@ describe('sameCode', () => {
       ['a{b:c}/* x */d{e:f}', 'a {\n  b: c;\n} /* x */\nd {\n  e: f;\n}\n'], ['a{b:url( x )}', 'a {\n  b: url(x);\n}\n'],
       ['a{background:linear-gradient(#ABC,#DEF)}', 'a {\n  background: linear-gradient(#abc, #def);\n}\n'],
       ['/**\n     * a  b\n     */\na{b:c}', '/**\n * a  b\n */\na {\n  b: c;\n}\n'],
+      ["a{width:var(--w,var(--s,8PX));font-family:VAR(--f,'A b' , c);margin:var(--m,)}", 'a {\n  width: var(--w, var(--s, 8px));\n  font-family: VAR(--f, "A b", c);\n  margin: var(--m,);\n}\n'],
+      ['a{border-color:var(--c,#DDD);box-shadow:0 0 var(--b) #FFF}', 'a {\n  border-color: var(--c, #ddd);\n  box-shadow: 0 0 var(--b) #fff;\n}\n'],
       ['a{;b:c;;/* x */ ;d:e;;}@font-face{;}', 'a {\n  b: c; /* x */\n  d: e;\n}\n@font-face {\n}\n'],
     ]) assert.equal(sameCss(before, after), true, before)
   })
@@ -162,6 +164,9 @@ describe('sameCode', () => {
       ['a{x:calc(1px + 2px)}', 'a {\n  x: calc(1px +2px);\n}\n', 'the spaces calc() needs'], [':root{--x:# fff}', ':root {\n  --x: #fff;\n}\n', 'two tokens made one'], ['a{--x:5 %}', 'a {\n  --x: 5%;\n}\n', 'and with `%`'],
       ['[a*=x]{}', '[a^="x"] {\n}\n', 'an attribute\'s matcher'], ['[a=x i]{}', '[a="x" s] {\n}\n', 'its flag'], ['[a=\\41]{}', '[a="\\\\41"] {\n}\n', 'an escape quoted'],
       ['a{background:-moz-element(#ABC)}', 'a {\n  background: -moz-element(#abc);\n}\n', 'an element\'s id, as Prettier lowers it'],
+      ['a{background:-moz-element(#ABC) var(--b)}', 'a {\n  background: -moz-element(#abc) var(--b);\n}\n', 'and beside a `var()`'], ['a{color:var(--c,#Foo)}', 'a {\n  color: var(--c, #foo);\n}\n', 'a hash that is no color'],
+      ['a{width:var(--w,1px +2px)}', 'a {\n  width: var(--w, 1px + 2px);\n}\n', 'two values made a sum in a fallback'], ['a{b:var(--c,D)}', 'a {\n  b: var(--c, d);\n}\n', 'its case'], ['a{b:var(--C)}', 'a {\n  b: var(--c);\n}\n', 'the custom property\'s'],
+      ['a{b:var(--c,)}', 'a {\n  b: var(--c);\n}\n', 'an empty fallback dropped'], ['a{--x:var(--w,var(--s,8px))}', 'a {\n  --x: var(--w, var(--s, 8px));\n}\n', 'a `var()` in a custom property'],
       [':root{--token:#ABC}', ':root {\n  --token: #abc;\n}\n', 'a custom property\'s value, as Prettier lowers it'],
       ['a{--x:{foo}}', 'a {\n  --x: {\n    foo;\n  };\n}\n', 'a `;` added in a custom property\'s block, as Prettier adds it'],
       ['a{b:"x\n}', 'a {\n  b: "x\n}\n', 'text css-tree finds an error in']]) assert.equal(sameCss(before, after), false, what)

@@ -22,6 +22,28 @@ function raw(csstree, value) {
   return (form + value.slice(at)).replaceAll(/^[\t\n\f\r ]+|(?<![\t\n\f\r ])[\t\n\f\r ]+$/gu, '')
 }
 
+// A var()'s fallback, which css-tree leaves as written, as the value it is; one it can't read stays.
+function readFallbacks(csstree, tree) {
+  csstree.walk(tree, { visit: 'Function', enter({ name, children }) {
+    if (lower(name) !== 'var' || children.last?.type !== 'Raw') return
+    try {
+      children.tail.data = csstree.parse(children.last.value, { context: 'value', positions: false, parseCustomProperty: true })
+    } catch {
+      // As written.
+    }
+  } })
+}
+
+const HEX_COLOR = /^(?:[\dA-F]{3,4}|[\dA-F]{6}|[\dA-F]{8})$/iu
+
+// css-tree matches no value holding a var(): each hash of one that may be a color is, but an element()'s, an id.
+function unmatchedColors(csstree, value, hashes) {
+  const functions = csstree.findAll(value, ({ type }) => type === 'Function')
+  if (!functions.some(({ name }) => lower(name) === 'var')) return []
+  const ids = new Set(functions.filter(({ name }) => /element$/iu.test(name)).flatMap((element) => csstree.findAll(element, ({ type }) => type === 'Hash')))
+  return hashes.filter((hash) => HEX_COLOR.test(hash.value) && !ids.has(hash))
+}
+
 // Matched only where a hash holds a capital, the one case folding changes, as matching is slow.
 function colorsOf(csstree, tree) {
   const colors = new Set()
@@ -31,7 +53,7 @@ function colorsOf(csstree, tree) {
     csstree.walk(declaration.value, { visit: 'Hash', enter: (hash) => /[A-Z]/u.test(hash.value) && hashes.push(hash) })
     if (hashes.length === 0) return
     const match = csstree.lexer.matchProperty(declaration.property, declaration.value)
-    if (match.matched) for (const hash of hashes) if (match.isType(hash, 'hex-color')) colors.add(hash)
+    for (const hash of match.matched ? hashes.filter((node) => match.isType(node, 'hex-color')) : unmatchedColors(csstree, declaration.value, hashes)) colors.add(hash)
   } })
   return colors
 }
@@ -41,6 +63,7 @@ function read(csstree, text) {
   let failed = false
   const tree = csstree.parse(text, { positions: false, parseCustomProperty: false, onComment: (value) => comments.push(indentless(value)), onParseError: () => { failed = true } })
   if (failed) return null
+  readFallbacks(csstree, tree)
   const colors = colorsOf(csstree, tree)
   return JSON.stringify([tree, comments], function form(key, value) {
     if (key === 'loc') return undefined
