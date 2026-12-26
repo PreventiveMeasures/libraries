@@ -91,6 +91,13 @@ describe('podspecJson', () => {
     assert.throws(() => convert(spec('  s.summary = "a \\\n b"\n  use_helper(s)\n')), /line 5: `use_helper`/u)
   })
 
+  it('has the name of a specification by its block alone, and in a subspec the whole name and the version of the root', () => {
+    const body = "  s.version = '1.0'\n  s.subspec 'Core' do |s|\n    s.subspec :Deep do |s|\n      s.source_files = \"#{s.name}/#{s.version}\"\n    end\n    s.source_files = s.name\n  end\n  s.summary = s.name\n"
+    const { summary, subspecs: [core] } = JSON.parse(convert(spec(body))[1])
+    assert.deepEqual([summary, core], ['Name', { name: 'Core', source_files: 'Name/Core', subspecs: [{ name: 'Deep', source_files: 'Name/Core/Deep/1.0' }] }])
+    assert.throws(() => convert(spec("  s.info_plist = { 'A' => text }\n  s.subspec 'Core' do |s|\n    text << 'b'\n  end\n", "text = 'a'\n")), /line 6: a `<<` to a text/u)
+  })
+
   it('refuses what is not in the form, by its line', () => {
     for (const [source, message] of [
       [spec("  while ENV['X']\n  end\n"), /line 3: `while`/u],

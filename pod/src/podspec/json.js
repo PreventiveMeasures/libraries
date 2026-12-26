@@ -21,6 +21,7 @@ export const SYMBOL = '\u{F0000}'
 export const plain = (value) => (typeof value === 'string' && value.startsWith(SYMBOL) ? value.slice(SYMBOL.length) : value)
 
 export const newSpec = (parent, name, kind = 'library') => ({ attributes: new Map([['name', name], ...(kind === 'test' ? [['test_type', 'unit']] : [])]), subspecs: [], parent, kind })
+export const rootOf = (spec) => (spec.parent === undefined ? spec : rootOf(spec.parent))
 
 // JSON.parse puts integer keys first, losing their order, so `refuse`, where given, is called on one.
 export function toMaps(value, refuse) {

@@ -1,7 +1,7 @@
 // Both sides of a `&&`, a `||` and a `?:` are read, so one that is refused refuses the podspec.
 
 import { call, defined, environment, global, helper, isHelper } from './calls.js'
-import { PLATFORMS, SYMBOL } from './json.js'
+import { PLATFORMS, SYMBOL, plain, rootOf } from './json.js'
 import { METHODS, ordered, plus } from './methods.js'
 import { accept, expect, fail, is, next, peek, skipLines, text, truthy, untaken } from './parse.js'
 import { tokenize } from './tokens.js'
@@ -47,7 +47,13 @@ export function interpolate(p, parts) {
   }).join('')
 }
 
-// `s.name`, `s.version` and `s.respond_to?(:platform)`.
+// `A/B` of the subspec B of A.
+function fullName(spec) {
+  const name = plain(spec.attributes.get('name'))
+  return spec.parent === undefined ? name : `${fullName(spec.parent) ?? ''}/${name}`
+}
+
+// `s.name`, `s.version`, which a subspec has of its root, and `s.respond_to?(:platform)`.
 function ofSpec(p, token) {
   expect(p, '.')
   const attribute = expect(p, 'name').value
@@ -57,8 +63,9 @@ function ofSpec(p, token) {
     expect(p, ')')
     return PROXIES.has(platform) ? true : fail(p, `\`respond_to?\` of \`${platform}\``, token)
   }
-  const value = p.specs.get(token.value).attributes.get(attribute)
-  return (attribute === 'name' || attribute === 'version') && typeof value === 'string' ? value : fail(p, `\`${token.value}.${attribute}\` read`, token)
+  const spec = p.specs.get(token.value)
+  const value = attribute === 'name' ? fullName(spec) : attribute === 'version' ? rootOf(spec).attributes.get('version') : undefined
+  return typeof value === 'string' ? value : fail(p, `\`${token.value}.${attribute}\` read`, token)
 }
 
 // `Pod::VERSION`, the lockfile's CocoaPods; and `Gem::Version.new(text)`.

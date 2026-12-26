@@ -6,7 +6,7 @@ import { dirname } from 'node:path'
 
 import { PodError } from '../error.js'
 import { PROXIES, expression, interpolate, list, sum } from './expr.js'
-import { addDependency, newSpec, setAttribute, specJson } from './json.js'
+import { addDependency, newSpec, rootOf, setAttribute, specJson } from './json.js'
 import { plus } from './methods.js'
 import { accept, changed, expect, fail, is, next, peek, skipLines, text, truthy } from './parse.js'
 import { tokenize } from './tokens.js'
@@ -48,10 +48,11 @@ const one = (items) => (items.length === 1 ? items[0] : items)
 const endStatement = (p) => (is(p, 'newline') || is(p, ';') ? next(p) : (is(p, '}') && p.state.braces > 0) || fail(p, `\`${peek(p).value ?? peek(p).type}\` after a statement`))
 const branchEnds = (p) => is(p, 'name', 'end') || is(p, 'name', 'else') || is(p, 'name', 'elsif')
 
-// `do |name| ... end` of a specification, which its statements have by that name.
+// `do |name| ... end` of a specification, which its statements have by that name, and those after it no more.
 function block(p, spec) {
   expect(p, 'name', 'do')
   const name = is(p, '|') ? p.tokens[p.at + 1].value : undefined
+  const outer = p.specs.get(name)
   if (name !== undefined) {
     next(p)
     expect(p, 'name')
@@ -60,7 +61,8 @@ function block(p, spec) {
   }
   for (skipLines(p); !is(p, 'name', 'end'); skipLines(p)) statement(p)
   next(p)
-  p.specs.delete(name)
+  if (outer === undefined) p.specs.delete(name)
+  else p.specs.set(name, outer)
 }
 
 // `s.attribute = ...`, `s.dependency ...` and `s.subspec ... do`.
@@ -125,7 +127,7 @@ const hasIn = (spec, wanted) => has(spec.attributes, wanted) || spec.subspecs.so
 function append(p, token, refuse) {
   let local = p.locals.get(token.value)
   const others = [...[...p.locals].filter(([name]) => name !== token.value).map(([, value]) => value), ...p.globals.values()]
-  if (typeof local === 'string' && (p.frozen || others.some((value) => has(value, local)) || [...p.specs.values()].some((spec) => hasIn(spec, local)))) refuse('a `<<` to a text that may not be added to, or that something else may have')
+  if (typeof local === 'string' && (p.frozen || others.some((value) => has(value, local)) || [...p.specs.values()].some((spec) => hasIn(rootOf(spec), local)))) refuse('a `<<` to a text that may not be added to, or that something else may have')
   while (is(p, '<<')) {
     next(p)
     const added = sum(p)
