@@ -165,6 +165,25 @@ describe('buildPnpmTree with production', () => {
     }
   })
 
+  // As pnpm 10.34.10, 11.29.1, 12.4.1, 12.4.2 and 12.31.0 left .pnpm, but for the lock.yaml most keep in it.
+  it('makes no .pnpm where pnpm leaves none, as it installs nothing', async () => {
+    const lockfile = (importer, rest) => `lockfileVersion: '9.0'\n\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\n\nimporters:\n\n  .:${importer}\n${rest}`
+    const none = { lockfile: lockfile(' {}', ''), manifests: { '.': '{"name":"root","version":"1.0.0"}' } }
+    const dev = {
+      lockfile: lockfile('\n    devDependencies:\n      ms:\n        specifier: 2.1.3\n        version: 2.1.3', `\npackages:\n\n  ms@2.1.3:\n    resolution: {integrity: ${I['ms@2.1.3']}}\n\nsnapshots:\n\n  ms@2.1.3: {}\n`),
+      manifests: { '.': '{"name":"root","version":"1.0.0","devDependencies":{"ms":"2.1.3"}}' },
+    }
+    const made = ['node_modules/.pnpm/ (empty)']
+    for (const [pnpm, forDev] of [['10.34.10', made], ['11.29.1', made], ['12.4.1', made], ['12.4.2', []], ['12.31.0', []]]) {
+      stubRegistry(PNPM_TARBALLS)
+      const host = { ...HOST, pnpm }
+      for (const production of [false, true]) assert.deepEqual(layout((await buildPnpmTree({ ...none, host, production })).vfs), [], pnpm)
+      assert.deepEqual(layout((await buildPnpmTree({ ...dev, host, production: true })).vfs), forDev, pnpm)
+      const skipped = { lockfile: dev.lockfile.replace('devDep', 'optionalDep').replace(/(integrity: .*\}\n)/u, '$1    os: [darwin]\n').replace('ms@2.1.3: {}', 'ms@2.1.3:\n    optional: true'), manifests: { '.': dev.manifests['.'].replace('devDep', 'optionalDep') } }
+      assert.deepEqual(layout((await buildPnpmTree({ ...skipped, host, production: true })).vfs), made, pnpm)
+    }
+  })
+
   it('lays out with sizeEstimateOnly and lazy what it builds', async () => {
     const { vfs } = await build('11.28.9')
     const dirs = (tree) => layout(tree).map((line) => line.replace(/\/ \(empty\)$/u, '/'))

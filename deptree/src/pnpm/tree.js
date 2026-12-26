@@ -257,6 +257,15 @@ async function buildIsolated({ lockfile, checks, settings, host, project, instal
   return { byDir, links, fixes, reads: () => binReads(linking), tarballs, dev }
 }
 
+// Whether pnpm makes node_modules/.pnpm though no package or link goes there: for the lock.yaml it keeps in it
+// where a project has a dependency, of those --prod installs alone in pnpm 12, which before 12.4.2 makes it for
+// any package of the lockfile too.
+function makesVirtualStore(lockfile, installing, { pnpm, major }) {
+  const { importers } = major >= 12 ? installing : lockfile
+  if (Object.values(importers).some((importer) => [importer.dependencies, importer.devDependencies, importer.optionalDependencies].some((deps) => Object.keys(deps).length > 0))) return true
+  return major >= 12 && compareVersions(pnpm, '12.4.2') < 0 && Object.keys(lockfile.packages).length > 0
+}
+
 export async function buildPnpmTree(options) {
   const opts = options ?? {}
   const { project, host: given, vfs: into } = opts
@@ -311,7 +320,7 @@ export async function buildPnpmTree(options) {
   const { targets, executable } = laidOut ? { targets: new Map(), executable: new Map() } : fixes()
 
   const vfs = new Vfs()
-  if (!hoisted) makeDirs(vfs, 'node_modules/.pnpm')
+  if (!hoisted && makesVirtualStore(lockfile, installing, host)) makeDirs(vfs, 'node_modules/.pnpm')
   const stats = { projects: manifests.size, snapshots: Object.keys(lockfile.packages).length, installed: byDir.size, skipped: left.size, incompatible: incompatible.difference(left).size, tarballs, patched: [...byDir.values()].filter((node) => node.pkg.patchHash !== undefined).length, files: 0, bytes: 0, links: links.size }
   const listed = []
   const since = (version) => compareVersions(host.pnpm, version) >= 0
