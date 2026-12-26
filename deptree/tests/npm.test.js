@@ -236,7 +236,7 @@ describe('read from a project', () => {
   })
 
   // npm's map-workspaces, on macOS, finds packages/W for the first glob, Packages/w for the next two, Packages/W for
-  // the two after, and nothing for the last.
+  // the two after, nothing for the one after, and Packages/W for the last, as a `**` takes what is past it.
   it('refused on macOS in another case than a glob has it, but where a wildcard would take it', () => {
     const vfs = project({ 'packages/w/package.json': undefined, 'Packages/W/package.json': json(WORKSPACE) })
     const found = (workspaces, os) => {
@@ -249,6 +249,8 @@ describe('read from a project', () => {
     assert.throws(() => found(['Packages/*', 'Packages/w'], 'darwin'), respelled('Packages/w'))
     assert.deepEqual(found(['Packages/*', '*/W'], 'darwin'), ['.', 'Packages/W'])
     assert.deepEqual(found(['packages/w*'], 'darwin'), ['.'])
+    assert.deepEqual(found(['**/w*'], 'darwin'), ['.', 'Packages/W'])
+    assert.deepEqual(found(['**/w*']), ['.'])
   })
 
   it('not given with it', async () => {
