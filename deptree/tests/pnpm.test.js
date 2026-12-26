@@ -717,6 +717,22 @@ describe('buildPnpmTree refuses', () => {
     assert.equal((await buildResult({ lockfile: await other({ name: 'b', version: 'v1.0.0' }) })).stats.installed, 8)
   })
 
+  // As pnpm 10.34.10, 11.29.1 and 12.31.0 lock and install express@3.0.0-rc5 and watch@0.3.0; pnpm 12 takes a
+  // package.json's version so written from its store too, by a `v` or not.
+  it('but takes one of an old version, named after it as published', async () => {
+    for (const [version, published, at] of [['1.0.0-rc5', '1.0.0rc5', '-'], ['1.2.3', 'v01.002.0003', '-'], ['0.3.0', '0.3.0', '@']]) {
+      const old = await tarball('b', version, { 'index.js': 'old' }, { manifest: { version: published } })
+      const url = `https://registry.npmjs.org/b/-/b${at}${published.replace('v', '')}.tgz`
+      const locked = small(dep('b', version), `  b@${version}:\n    resolution: {integrity: ${old.integrity}, tarball: ${url}}\n`, `  b@${version}: {}\n`)
+      for (const host of [HOST, HOST_11, HOST_12]) {
+        const calls = stubRegistry([{ ...old, dist: { tarball: url } }], () => url)
+        const { vfs } = await buildPnpmTree({ lockfile: locked, manifests: { '.': JSON.stringify({ name: 'root', dependencies: { b: version } }) }, host })
+        assert.equal(vfs.readText('/node_modules/b/index.js'), 'old')
+        assert.deepEqual(calls.toSorted(), [url, `https://registry.npmjs.org/b/${version}`])
+      }
+    }
+  })
+
   // pnpm passes over a symlink, and npm packs none: a tarball with one was
   // not packed by npm, and is refused as a hard link or a device is.
   it('a link of either kind in a tarball', async () => {

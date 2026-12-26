@@ -59,7 +59,7 @@ function tarballsOf(nodes) {
 
 async function fetchAll(tarballs, host, fetching) {
   const fetched = new Map()
-  const fetch = (tarball, where) => (fetching.sizeEstimateOnly ? fetchSize(tarball.name, tarball.version, tarball.integrity, where, fetching) : fetchNpmPackage(tarball, where, host.ratio, fetching))
+  const fetch = (tarball, where) => (fetching.sizeEstimateOnly ? fetchSize(tarball.name, tarball.version, tarball.integrity, where, fetching, tarball.tarball) : fetchNpmPackage(tarball, where, host.ratio, fetching))
   await eachConcurrently(tarballs.values(), async ({ tarball, where, nodes: copies }) => {
     const pkg = await fetch(tarball, where)
     for (const node of copies) fetched.set(node, pkg)

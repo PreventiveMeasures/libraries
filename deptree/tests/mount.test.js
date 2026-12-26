@@ -81,7 +81,18 @@ describe('the registry\'s tarball', () => {
     for (const [name, version] of [['../x', '1.0.0'], ['a/b/c', '1.0.0'], ['@s/..', '1.0.0'], ['.a', '1.0.0'], ['a%2f..', '1.0.0'], ['a', '1.0.0/../../x'], ['a', '1.0.0?x'], ['a', '1.0.0#x'], ['a', ''], ['kKoa', '1.0.0']]) {
       refused(() => ownTarball(tarballUrl(name, version), name, version, I, 'w'), `w: ${JSON.stringify(`${name}@${version}`)} is no package the registry's URL names as it is`)
     }
-    assert.deepEqual(ownTarball(tarballUrl('@s/a', '1.0.0-rc.1+b'), '@s/a', '1.0.0-rc.1+b', I, 'w'), { name: '@s/a', version: '1.0.0-rc.1+b', integrity: I })
+    assert.deepEqual(ownTarball(tarballUrl('@s/a', '1.0.0-rc.1+b'), '@s/a', '1.0.0-rc.1+b', I, 'w'), { name: '@s/a', version: '1.0.0-rc.1+b', integrity: I, tarball: tarballUrl('@s/a', '1.0.0-rc.1+b') })
+  })
+
+  // As esprima-fb@3001.1.0-dev-harmony-fb, express@3.0.0-rc5 and watch@0.3.0 have theirs.
+  it('of an old version named after it as published, and of no other', () => {
+    for (const [version, name] of [['1.2.0-dev-x', 'a-001.0002.0000-dev-x.tgz'], ['1.0.0-rc5', 'a-1.0.0rc5.tgz'], ['1.0.0-rc.1', 'a-1.0.0-rc.01.tgz'], ['1.0.0', 'a@1.0.0.tgz']]) {
+      const url = `https://registry.npmjs.org/@s/a/-/${name}`
+      assert.deepEqual(ownTarball(url, '@s/a', version, I, 'w'), { name: '@s/a', version, integrity: I, tarball: url })
+    }
+    for (const name of ['a-1.0.0rc6.tgz', 'a-1.0.0rc5', 'a-1.0.0rc5.tgz?x', 'a-1.0.0rc5.tgz#.tgz', 'a-=1.0.0rc5.tgz', 'a-v1.0.0rc5.tgz', 'a--1.0.0rc5.tgz', 'a-x/../a-1.0.0rc5.tgz', 'b-1.0.0rc5.tgz']) {
+      refused(() => ownTarball(`https://registry.npmjs.org/a/-/${name}`, 'a', '1.0.0-rc5', I, 'w'), 'w: only the registry\'s own tarball of a@1.0.0-rc5, https://registry.npmjs.org/a/-/a-1.0.0-rc5.tgz, is supported')
+    }
   })
 
   it('fetched by its name and version as such, and its sha512 alone, before anything is fetched', async () => {

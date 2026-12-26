@@ -72,7 +72,7 @@ function unpack(entries, where) {
 }
 
 export async function fetchNpmPackage(tarball, where, ratio, fetching) {
-  const { bytes, entries, inflated, integrity, about } = await fetchTarball(tarball.name, tarball.version, tarball.integrity, where, fetching)
+  const { bytes, entries, inflated, integrity, about } = await fetchTarball(tarball.name, tarball.version, tarball.integrity, where, fetching, tarball.tarball)
   await (ratio && checkRatio(bytes, inflated, where))
   checkPaxSizes(entries, where)
   return { ...unpack(entries, where), integrity, about }

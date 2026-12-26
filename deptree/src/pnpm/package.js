@@ -7,7 +7,7 @@ import { normalize } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { checkNesting, isMapping } from '../manifest.js'
 import { isInside } from '../mount.js'
-import { fetchTarball, sameFile } from '../tarball.js'
+import { fetchTarball, isPublishedAs, sameFile } from '../tarball.js'
 import { parseSpec } from './frozen.js'
 import { platformList } from './install.js'
 import { localOf } from './overrides.js'
@@ -63,10 +63,11 @@ function hasBin({ bin, directories }, major) {
 }
 
 // As pnpm holds a package in its store to the lockfile, a leading `v` is
-// taken: redlock@5.0.0-beta.2's package.json says `v5.0.0-beta.2`. pnpm 10's
+// taken: redlock@5.0.0-beta.2's package.json says `v5.0.0-beta.2`; and so is
+// an old version as published: express@3.0.0-rc5's says `3.0.0rc5`. pnpm 10's
 // and 11's equalOrSemverEqual takes `=1.0.0` and ` 1.0.0 ` too, which pnpm 12
 // refuses, and `1.0.0+build`, which is not supported.
-const sameVersion = (version, wanted) => version === wanted || version === `v${wanted}`
+const sameVersion = (version, wanted) => typeof version === 'string' && isPublishedAs(version.replace(/^v/u, ''), wanted)
 
 function readManifest(files, pkg, where) {
   const file = files.get('package.json')
@@ -160,7 +161,7 @@ export function checkFetched(node, got, { lockfile, hook, fresh, drops, unsure }
 }
 
 export async function fetchPackage(pkg, where, major, fetching) {
-  const { entries, about } = await fetchTarball(pkg.name, pkg.version, pkg.resolution.integrity, where, fetching)
+  const { entries, about } = await fetchTarball(pkg.name, pkg.version, pkg.resolution.integrity, where, fetching, pkg.resolution.tarball)
   const files = filesOf(entries, where, major)
   const manifest = readManifest(files, pkg, where)
   checkManifest(manifest, pkg, where, major, true)

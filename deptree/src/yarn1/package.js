@@ -105,9 +105,9 @@ export async function checkShared({ name, version, integrity, sha1: pinned }, he
 
 // One the lockfile gives no sha512 is fetched by the registry's, as
 // fetchTarball takes it unpinned.
-export async function fetchYarnPackage({ name, version, integrity, sha1: pinned }, where, times, fetching, folded) {
+export async function fetchYarnPackage({ name, version, integrity, tarball, sha1: pinned }, where, times, fetching, folded) {
   if (pinned !== undefined) await checkPublished({ name, version }, where, times)
-  const fetched = await fetchTarball(name, version, integrity, where, fetching)
+  const fetched = await fetchTarball(name, version, integrity, where, fetching, tarball)
   const sha1 = await sha1Hex(fetched.bytes)
   checkSha1(pinned, sha1, where)
   const { files, dirs } = entriesOf(fetched.entries, where)

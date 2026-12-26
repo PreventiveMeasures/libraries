@@ -6,7 +6,7 @@ import { eachConcurrently } from '../concurrent.js'
 import { DeptreeError, quote, refusalOf } from '../error.js'
 import { checkNoModules, fold, makeDirs, mount, writeLink } from '../mount.js'
 import { checkProject, productionOf } from '../project.js'
-import { NO_ABOUT, REGISTRY, fetchSize, fetchingOf, tarballUrl } from '../tarball.js'
+import { NO_ABOUT, REGISTRY, fetchSize, fetchingOf, isOwnUrl } from '../tarball.js'
 import { binReads, binTargets, hoistedBinReads, hoistedBinTargets, hoistedBinTargets12, requiresBuild } from './bins.js'
 import { buildGraph } from './graph.js'
 import { hoist } from './hoist.js'
@@ -59,7 +59,7 @@ function checkSource(node, installed) {
     return
   }
   const fromRegistry = pkg.version !== undefined && packageKeyOf(key) === `${pkg.name}@${pkg.version}` && resolution.type === 'tarball'
-    && resolution.path === undefined && !resolution.gitHosted && (resolution.tarball ?? tarballUrl(pkg.name, pkg.version)) === tarballUrl(pkg.name, pkg.version)
+    && resolution.path === undefined && !resolution.gitHosted && (resolution.tarball === undefined || isOwnUrl(resolution.tarball, pkg.name, pkg.version))
   if (!fromRegistry) throw new DeptreeError(`only packages from ${REGISTRY} are supported`, quote(key))
   if (!resolution.integrity?.startsWith('sha512-')) throw new DeptreeError('expected a sha512 integrity', quote(key))
 }
@@ -70,7 +70,7 @@ const bytesOf = (files) => files.values().reduce((sum, file) => sum + file.data.
 async function fetchAll(nodes, project, host, fetching) {
   const packages = new Map([...nodes.values()].map(({ key, pkg }) => [packageKeyOf(key), pkg]))
   const fetched = new Map()
-  const fetch = (pkg, where) => (fetching.sizeEstimateOnly ? fetchSize(pkg.name, pkg.version, pkg.resolution.integrity, where, fetching) : fetchPackage(pkg, where, host.major, fetching))
+  const fetch = (pkg, where) => (fetching.sizeEstimateOnly ? fetchSize(pkg.name, pkg.version, pkg.resolution.integrity, where, fetching, pkg.resolution.tarball) : fetchPackage(pkg, where, host.major, fetching))
   const read = (pkg, where) => {
     const got = readDirectoryPackage(project, pkg, where, host)
     return fetching.sizeEstimateOnly ? { ...got, size: bytesOf(got.files) } : got

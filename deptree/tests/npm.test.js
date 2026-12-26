@@ -504,6 +504,17 @@ describe('the packages', () => {
     assert.deepEqual(listing((await buildNpmTree(mirrored)).vfs), NPM_11)
   })
 
+  // As npm 11.12.1 locks and installs express@3.0.0-rc5.
+  it('from the registry by the version as it was published', async () => {
+    const old = await tarball('b', '2.0.0-rc5', { 'index.js': 'old' }, { manifest: { version: '2.0.0rc5' } })
+    const resolved = 'https://registry.npmjs.org/b/-/b-2.0.0rc5.tgz'
+    const lock = { name: 'proj', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'proj', version: '1.0.0', dependencies: { b: old.version } }, 'node_modules/b': { version: old.version, resolved, integrity: old.integrity } } }
+    const calls = stubRegistry([{ ...old, dist: { tarball: resolved } }], () => resolved)
+    const { vfs } = await buildNpmTree({ lockfile: write(lock), manifests: { '.': json(lock.packages['']) }, host: HOST })
+    assert.equal(vfs.readText('/node_modules/b/index.js'), 'old')
+    assert.deepEqual(calls.toSorted(), [resolved, 'https://registry.npmjs.org/b/2.0.0-rc5'])
+  })
+
   it('refused: a link but to a workspace, one elsewhere', async () => {
     const lock = LOCK()
     lock.packages['node_modules/b'] = { resolved: 'node_modules/x', link: true }

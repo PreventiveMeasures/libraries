@@ -481,6 +481,12 @@ describe('buildYarn1Tree', () => {
     await assert.rejects(served('1.0.1'), /^DeptreeError: "b@\^1\.0\.0": package\.json is for "b@1\.0\.1"$/u)
     const local = projectOf({ 'yarn.lock': lockfile('"b@file:./local/b":\n  version "1.5.0"\n'), 'package.json': root({ b: 'file:./local/b' }), 'local/b/package.json': { name: 'b', version: 'v1.5.0' } })
     assert.equal((await buildYarn1Tree({ project: local, host: HOST })).installed[0].version, '1.5.0')
+    // As express@3.0.0-rc5 has it, the registry's tarball named after it too.
+    const old = await tarball('b', '1.0.0-rc5', { 'index.js': 'old' }, { manifest: { version: '1.0.0rc5' } })
+    stubRegistry([{ ...old, dist: { tarball: 'https://registry.npmjs.org/b/-/b-1.0.0rc5.tgz' } }], () => 'https://registry.npmjs.org/b/-/b-1.0.0rc5.tgz')
+    const lock = lockfile(`b@1.0.0-rc5:\n  version "1.0.0-rc5"\n  resolved "https://registry.yarnpkg.com/b/-/b-1.0.0rc5.tgz#${sha1(old.bytes)}"\n  integrity ${old.integrity}\n`)
+    const { vfs } = await buildYarn1Tree({ project: projectOf({ 'yarn.lock': lock, 'package.json': root({ b: '1.0.0-rc5' }) }), host: HOST })
+    assert.equal(vfs.readText('/node_modules/b/index.js'), 'old')
   })
 
   // yarn's workspace aggregator asks again for what the root does: for a

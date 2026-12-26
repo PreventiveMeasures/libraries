@@ -1,6 +1,7 @@
 import { decompress } from '@preventive/archive/compression.js'
 import { unpack } from '@preventive/archive/tar.js'
 import { getMeta, getTarball } from '@preventive/upstream/npm.js'
+import { clean } from '@preventive/upstream/semver.js'
 import { settled } from './concurrent.js'
 import { DeptreeError, quote } from './error.js'
 import { matchesIntegrity } from './hash.js'
@@ -15,6 +16,16 @@ export const REGISTRY = 'https://registry.npmjs.org/'
 // The registry's own URL for a version's tarball, as npm and pnpm spell it.
 export const tarballUrl = (name, version) => `${REGISTRY}${name}/-/${name.split('/').at(-1)}-${version}.tgz`
 
+// Whether a version is so written as it was published, before the registry read it as semver does: with zeros
+// leading a number, or no `-` ahead of a prerelease, as 3.0.0rc5 is 3.0.0-rc5.
+export const isPublishedAs = (published, version) => published === version || (/^\d[\dA-Za-z.-]*$/u.test(published) && clean(published, { loose: true }) === version)
+
+// An old version's URL has it as published, and some of the oldest have an `@` before it (watch@0.3.0.tgz).
+export function isOwnUrl(url, name, version) {
+  const base = tarballUrl(name, version).slice(0, -`-${version}.tgz`.length)
+  return url.startsWith(base) && /^[-@].*\.tgz$/u.test(url.slice(base.length)) && isPublishedAs(url.slice(base.length + 1, -4), version)
+}
+
 // A name and version the URL holds as they are: unescaped ASCII, no part `.` or `..`, nothing that ends
 // the path. The lockfile reader holds both to more; the URL fetched is held to this whatever got here.
 const NAME = /^(?:@[\w~-][\w.~-]*\/)?[\w~-][\w.~-]*$/u
@@ -27,11 +38,10 @@ function checkId(name, version, where) {
 // With `unpinned`, no integrity where the lockfile records none, for fetchTarball to take the registry's.
 export function ownTarball(url, name, version, integrity, where, unpinned = false) {
   checkId(name, version, where)
-  const expected = tarballUrl(name, version)
-  if (url !== expected) throw new DeptreeError(`only the registry's own tarball of ${name}@${version}, ${expected}, is supported`, where)
+  if (!isOwnUrl(url, name, version)) throw new DeptreeError(`only the registry's own tarball of ${name}@${version}, ${tarballUrl(name, version)}, is supported`, where)
   const sha512 = integrity?.split(' ').find((part) => part.startsWith('sha512-'))
   if (sha512 === undefined && !(unpinned && integrity === undefined)) throw new DeptreeError('a tarball with no sha512 integrity is not supported', where)
-  return { name, version, integrity: sha512 }
+  return { name, version, integrity: sha512, tarball: url }
 }
 
 // yarn's mirror of npm's registry serves the same tarballs at the same paths.
@@ -89,12 +99,12 @@ const SHA512 = /^sha512-[\d+/A-Za-z]{86}==$/u
 // With `metadata`, getMeta holds the document to the dist the tarball is fetched by, so nothing is hashed again.
 // An empty segment in a name, as in `package/src//x.js`, is folded in `name` as every manager's extractor
 // folds a later one; each reader holds `storedName` to what its manager does with one.
-export async function fetchTarball(name, version, given, where, { metadata, cache }) {
+export async function fetchTarball(name, version, given, where, { metadata, cache }, tarball = tarballUrl(name, version)) {
   checkId(name, version, where)
   const meta = given === undefined ? await getMeta(name, version, { cache }) : undefined
   const integrity = given ?? meta.dist.integrity
   if (!SHA512.test(integrity)) throw new DeptreeError('a tarball with no sha512 integrity is not supported', where)
-  const dist = { tarball: tarballUrl(name, version), integrity }
+  const dist = { tarball, integrity }
   const about = meta === undefined ? (metadata ? getMeta(name, version, { dist, cache }).then(aboutOf) : NO_ABOUT) : aboutOf(meta)
   const [bytes, said] = await settled([getTarball(name, version, dist, { cache }), about])
   if (!await matchesIntegrity(bytes, integrity)) throw new DeptreeError(`the tarball is not ${integrity}`, where)
@@ -104,9 +114,9 @@ export async function fetchTarball(name, version, given, where, { metadata, cach
 }
 
 // unpackedSize is the bytes of the files as the registry counted them, or undefined
-export async function fetchSize(name, version, integrity, where, { cache }) {
+export async function fetchSize(name, version, integrity, where, { cache }, tarball = tarballUrl(name, version)) {
   checkId(name, version, where)
   if (!SHA512.test(integrity)) throw new DeptreeError('a tarball with no sha512 integrity is not supported', where)
-  const meta = await getMeta(name, version, { dist: { tarball: tarballUrl(name, version), integrity }, cache })
+  const meta = await getMeta(name, version, { dist: { tarball, integrity }, cache })
   return { size: meta.unpackedSize, about: aboutOf(meta), integrity }
 }
