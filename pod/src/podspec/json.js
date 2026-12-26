@@ -2,6 +2,7 @@
 // Podfile.lock has the sha1 of. A hash is a Map, so that its keys keep their order.
 
 import { PodError, quote } from '../error.js'
+import { stripHeredoc } from '../heredoc.js'
 import { compareVersions, maxVersion } from '../order.js'
 
 // The attribute each singular writer sets.
@@ -34,14 +35,6 @@ export function toMaps(value, refuse) {
 // String#strip, which takes NULs too off the end.
 export const strip = (text) => text.replace(/^[\t\n\v\f\r ]+/u, '').replace(/[\t\n\v\f\r \0]+$/u, '')
 
-// Specification#store_attribute's strip_heredoc and strip of a string. Ruby's \S is any character but
-// these six, and its ^ is after a \n alone.
-function stripped(text) {
-  const indents = [...text.matchAll(/(?<![^\n])[ \t]*(?=[^ \t\n\v\f\r])/gu)].map((match) => match[0]).sort()
-  const dedented = indents.length === 0 || indents[0] === '' ? text : text.replaceAll(new RegExp(`(?<![^\\n])${indents[0]}`, 'gu'), '')
-  return strip(dedented)
-}
-
 // Specification.convert_keys_to_string: a hash is stored as a copy, of the hashes in it too, but not of its lists.
 const copied = (value) => (value instanceof Map ? new Map([...value].map(([key, item]) => [key, copied(item)])) : value)
 
@@ -58,7 +51,8 @@ export function setAttribute(spec, writer, value, platform, fail) {
   }
   const name = SINGULAR[writer] ?? writer
   if (!ROOT.has(name) && !PER_PLATFORM.has(name)) fail(`the attribute ${quote(writer)}`)
-  const stored = typeof value === 'string' ? stripped(value) : copied(value)
+  // Specification#store_attribute's strip_heredoc and strip of a string.
+  const stored = typeof value === 'string' ? strip(stripHeredoc(value)) : copied(value)
   if (platform === undefined) return void spec.attributes.set(name, stored)
   if (!PER_PLATFORM.has(name)) fail(`${quote(writer)} set for a platform`)
   if (!spec.attributes.has(platform)) spec.attributes.set(platform, new Map())

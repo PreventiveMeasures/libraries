@@ -633,3 +633,16 @@ describe('generate, of an app whose configurations are named otherwise', () => {
     assert.deepEqual(settingOf(files, 'Alpha-Alpha_privacy', 'VALIDATE_PRODUCT'), [undefined, 'YES', 'YES', undefined])
   })
 })
+
+describe('generate, of an indented text in a podspec', () => {
+  it('takes the indentation of a heredoc off a license and the contents of a prefix header, as CocoaPods does', async () => {
+    // `:text => <<-LICENSE` keeps its indentation in the podspec's JSON. An ideographic space is none of it.
+    const input = await load(join(FIXTURES, 'libraries/project'))
+    Object.assign(input.pods.find((pod) => pod.name === 'Core').root.attributes, { license: { type: 'MIT', text: '    \u3000Copyright\n\n      Granted\n' }, prefix_header_contents: ['  #import <A/A.h>', '  #import <B/B.h>'] })
+    const { files } = generate(input)
+    const textOf = (path) => Buffer.from(files.get(`Target Support Files/${path}`)).toString('utf8')
+    assert.ok(textOf('Pods-App/Pods-App-acknowledgements.markdown').includes('\n## Core\n\n\u3000Copyright\n\n  Granted\n\n'))
+    assert.ok(textOf('Pods-App/Pods-App-acknowledgements.plist').includes('<string>\u3000Copyright\n\n  Granted\n</string>'))
+    assert.ok(textOf('Core/Core-prefix.pch').endsWith('\n#import <A/A.h>\n#import <B/B.h>\n'))
+  })
+})

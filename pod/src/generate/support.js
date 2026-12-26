@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { basename, join, posix } from 'node:path'
 
+import { stripHeredoc } from '../heredoc.js'
 import { byBytes, compareVersions } from '../order.js'
 import { licenseOf, specLicense } from './files.js'
 
@@ -66,7 +67,7 @@ export function infoPlist(version, type, extra = {}) {
 
 function licenseText(target) {
   const { license } = target.root
-  if (typeof license.text === 'string') return license.text
+  if (typeof license.text === 'string') return stripHeredoc(license.text)
   const file = typeof license.file === 'string' ? specLicense(target) : licenseOf(target)
   return file === undefined ? undefined : readFileSync(join(target.dir, file), 'utf8')
 }

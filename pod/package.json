@@ -12,6 +12,7 @@
     "bin/pod-install.js",
     "src/config.js",
     "src/error.js",
+    "src/heredoc.js",
     "src/install.js",
     "src/load.js",
     "src/order.js",
