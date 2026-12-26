@@ -101,7 +101,7 @@ function readResolutions(value, where, semver) {
 // before a resolution rewrites it, until it installs with no node_modules.
 function checkReached(importers, packages, rules) {
   const starts = Object.values(importers).flatMap((importer) => KINDS.map((kind) => importer[kind]))
-  const stray = unreached([rules.map((rule) => rule.pattern).filter((pattern) => pattern in packages), ...starts], packages)
+  const [stray] = unreached([rules.map((rule) => rule.pattern).filter((pattern) => pattern in packages), ...starts], packages)
   if (stray !== undefined) throw new LockfileError('nothing asks for it: no manifest, no package and no resolution', at('', stray))
 }
 

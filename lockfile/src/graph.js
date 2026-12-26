@@ -19,7 +19,7 @@ export function unreached(starts, packages) {
     visit(packages[key].dependencies)
     visit(packages[key].optionalDependencies)
   }
-  return Object.keys(packages).find((key) => !reached.has(key))
+  return Object.keys(packages).filter((key) => !reached.has(key))
 }
 
 // The flags npm writes. A `link:` is no package, its importer reached as one; by package, so that its keys

@@ -87,11 +87,11 @@ const readTime = (value, where, packages) => mapping(orEmpty(value), where, (ite
   return stamp
 })
 
-// Every snapshot is reached from an importer, as pnpm prunes the rest: one
-// that is not would be listed as installed when nothing installs it.
-function checkReached(importers, packages, where, kinds) {
-  const stray = unreached(Object.values(importers).flatMap((importer) => kinds.map((list) => importer[list])), packages)
-  if (stray !== undefined) throw new LockfileError('no importer depends on it, directly or not', at(at(where, 'snapshots'), stray))
+// A snapshot no importer leads to is left out, as pnpm installs from the importers down. pnpm prunes most, but 12.0
+// to 12.12 leave one of @vitest/browser-preview beside vitest and vite-plus even in a new lockfile.
+function dropUnreached(importers, packages, kinds) {
+  const starts = Object.values(importers).flatMap((importer) => kinds.map((list) => importer[list]))
+  for (const key of unreached(starts, packages)) delete packages[key]
 }
 
 // `dev` and `devOptional`, which pnpm does not write, as the graph has them; `optional` as pnpm writes it, which
@@ -113,7 +113,7 @@ function readDocument(doc, prefix, env, current) {
   const patchedDependencies = readPatches(doc.patchedDependencies, at(prefix, 'patchedDependencies'))
   const { packages, snapshots } = readPackages(doc, prefix, new Map(Object.entries(patchedDependencies)), current)
   const importers = readImporters(doc.importers, at(prefix, 'importers'), snapshots, env)
-  checkReached(importers, packages, prefix, env ? ENV_KINDS : KINDS)
+  dropUnreached(importers, packages, env ? ENV_KINDS : KINDS)
   setFlags(importers, packages, env)
   if (env) return { lockfileVersion: version, importers, packages }
   return {

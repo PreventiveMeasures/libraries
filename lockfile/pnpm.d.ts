@@ -143,7 +143,8 @@ export interface PnpmLockfile {
   time: Record<string, string>;
   /** By directory from the lockfile's, `.` for its own */
   importers: Record<string, PnpmImporter>;
-  /** By snapshot key: a package with two sets of peers is two entries */
+  /** By snapshot key: a package with two sets of peers is two entries. One that nothing leads to, which pnpm does not
+   * install, is left out. */
   packages: Record<string, PnpmPackage>;
 }
 

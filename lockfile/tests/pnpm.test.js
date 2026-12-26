@@ -466,6 +466,22 @@ snapshots:
     }
   })
 
+  // pnpm 12.0.0, 12.6.0 and 12.12.0 lock {"vite-plus":"1.12.0","vitest":"5.1.2","msw":"2.15.0"} with two snapshots
+  // nothing leads to, and install neither.
+  it('no snapshot an importer does not lead to', async () => {
+    const all = Object.keys((await read()).packages)
+    const without = async (...edits) => Object.keys((await read(...edits)).packages)
+    const b = `b@1.0.0(patch_hash=${P})`
+    assert.deepEqual(await without([`      b: 1.0.0(patch_hash=${P})\n`, '']), all.filter((key) => key !== b))
+    // Nor what only such a one leads to, each in a cycle too.
+    const a = ['      a:\n        specifier: ^1.0.0\n        version: 1.0.0(c@2.0.0)\n', '']
+    const left = await without(a)
+    assert.ok(all.includes(b) && !left.includes('a@1.0.0(c@2.0.0)') && !left.includes(b), String(left))
+    assert.deepEqual(await without(a, [`  ${b}: {}`, `  ${b}:\n    dependencies:\n      a: 1.0.0(c@2.0.0)`]), left)
+    // It is held to what pnpm writes still.
+    await refuses(edit([`      b: 1.0.0(patch_hash=${P})\n`, ''], [`  ${b}: {}`, `  ${b}:\n    dependencies:\n      z: 1.0.0`]), `snapshots["${b}"].dependencies.z: "1.0.0" leads to "z@1.0.0", which is not in snapshots`)
+  })
+
   // As pnpm 9 to 12 copy publishConfig.directory.
   it('an importer\'s publishDirectory, in any form', async () => {
     for (const directory of ['./dist', 'dist/', './/a/./b', '.', './', '../dist']) {
@@ -841,11 +857,6 @@ describe('snapshots and the graph are held together', () => {
     // An importer's is a directory named `<root>`, as pnpm writes `link:./<root>/l`.
     const literal = await parse(edit(['        specifier: link:../l\n        version: link:../l\n', '        specifier: link:./<root>/l\n        version: link:<root>/l\n']))
     assert.equal(literal.importers['.'].dependencies.l, 'link:<root>/l')
-  })
-
-  it('every snapshot is reached from an importer', async () => {
-    await refuses(edit(['      a:\n        specifier: ^1.0.0\n        version: 1.0.0(c@2.0.0)\n', '']), 'snapshots["a@1.0.0(c@2.0.0)"]: no importer depends on it, directly or not')
-    await refuses(edit([`      b: 1.0.0(patch_hash=${P})\n`, '']), `snapshots["b@1.0.0(patch_hash=${P})"]: no importer depends on it, directly or not`)
   })
 })
 
