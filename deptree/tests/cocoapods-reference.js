@@ -3,9 +3,9 @@
 // pattern's braces to, what of a download PodDirCleaner keeps, in its
 // cache for every spec and then in Pods/ for those installed, its source
 // files made read-only as lock_files! makes them, and what RemoteFile makes
-// of an archive by :http, extracted with `tar xf` and flattened; all in one
-// Ruby process. As root, GNU tar is told to extract as any other user does,
-// by TAR_OPTIONS, which bsdtar does not read.
+// of an archive by :http, extracted with `tar xf` and flattened; every case
+// of one kind in one Ruby process. As root, GNU tar is told to extract as
+// any other user does, by TAR_OPTIONS, which bsdtar does not read.
 // RUBY names the interpreter, ruby by default, which finds the gem where
 // gem does, by GEM_PATH among others; undefined comes back where either is
 // missing.
@@ -55,13 +55,7 @@ def install(c)
     Sandbox::PodDirCleaner.new(pod, installed).clean!
     accessors = installed.flat_map { |p, specs| specs.map { |s| Sandbox::FileAccessor.new(Sandbox::PathList.new(pod), s.consumer(p)) } }
     FileUtils.chmod('u-w', accessors.flat_map(&:source_files).reject { |f| (File.stat(f).mode & 0o200).zero? })
-    entries = Dir.glob('**/*', File::FNM_DOTMATCH, base: pod.to_s).reject { |x| x == '.' || x.end_with?('/.') }.map do |x|
-      st = File.lstat(pod + x)
-      if st.symlink? then [x, 'symlink', File.readlink(pod + x)]
-      elsif st.directory? then [x, 'directory']
-      else [x, 'file', st.mode & 0o7777] end
-    end
-    { 'entries' => entries }
+    { 'entries' => listing(pod) }
   end
 rescue StandardError => e
   { 'error' => e.class.name }
@@ -95,25 +89,20 @@ rescue StandardError => e
   { 'error' => e.class.name }
 end
 
-input = JSON.parse(STDIN.read)
-puts JSON.generate({
-  'fnmatch' => input['fnmatch'].map { |pair| fnmatch(pair) },
-  'expand' => input['expand'].map { |pattern| expand(pattern) },
-  'install' => input['install'].map { |c| install(c) },
-  'extract' => (input['extract'] || []).map { |c| extract(c) },
-})
+kind, cases = JSON.parse(STDIN.read)
+puts JSON.generate(cases.map { |c| send(kind, c) })
 `
 
 const asUser = process.getuid?.() === 0 ? { TAR_OPTIONS: '--no-same-permissions --no-same-owner' } : {}
-const run = (input) => spawnSync(process.env.RUBY ?? 'ruby', ['-e', SCRIPT], { input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, LANG: 'C.UTF-8', ...asUser }, maxBuffer: 1 << 28 })
 
 export function cocoapodsVersion() {
   const r = spawnSync(process.env.RUBY ?? 'ruby', ['-e', "require 'cocoapods'; print Pod::VERSION"], { encoding: 'utf8' })
   return r.status === 0 && r.error === undefined ? r.stdout : undefined
 }
 
-export function cocoapods(input) {
-  const r = run(input)
+// What CocoaPods makes of each case, by the function of the script's named `kind`.
+export function cocoapods(kind, cases) {
+  const r = spawnSync(process.env.RUBY ?? 'ruby', ['-e', SCRIPT], { input: JSON.stringify([kind, cases]), encoding: 'utf8', env: { ...process.env, LANG: 'C.UTF-8', ...asUser }, maxBuffer: 1 << 28 })
   if (r.status !== 0) throw new Error(r.stderr)
   return JSON.parse(r.stdout)
 }

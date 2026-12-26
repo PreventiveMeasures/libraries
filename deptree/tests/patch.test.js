@@ -94,13 +94,14 @@ const deletion = (path) => DELETE.replaceAll('gone.js', path)
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
-const pkg = () => new Map(Object.entries({ 'lib/x.js': FILE, 'gone.js': 'a\nb\n', 'package.json': '{}' }).map(([path, text]) => [path, { data: encoder.encode(text), mode: 0o644 }]))
+const filesOf = (texts) => new Map(Object.entries(texts).map(([path, data]) => [path, { data: typeof data === 'string' ? encoder.encode(data) : data, mode: 0o644 }]))
+const pkg = (more = {}) => filesOf({ 'lib/x.js': FILE, 'gone.js': 'a\nb\n', 'package.json': '{}', ...more })
+const crlf = () => pkg({ 'lib/x.js': FILE.replaceAll('\n', '\r\n') })
 // `a` holds a directory alone, and `d` a file beside one.
-const nested = () => new Map(['package.json', 'a/b/c.js', 'd/e.js', 'd/f/g.js'].map((path) => [path, { data: encoder.encode('{}'), mode: 0o644 }]))
+const nested = () => filesOf({ 'package.json': '{}', 'a/b/c.js': '{}', 'd/e.js': '{}', 'd/f/g.js': '{}' })
 const apply = (files, text, major = 11) => applyPatch(files, parsePatch(text, 'x.patch'), major < 12)
 const directories = (files) => [...files].filter(([, file]) => file.directory).map(([path]) => path).sort()
 const text = (files, path) => decoder.decode(files.get(path).data)
-const crlf = () => new Map([...pkg(), ['lib/x.js', { data: encoder.encode(FILE.replaceAll('\n', '\r\n')), mode: 0o644 }]])
 
 // The refusal of a path a file system blind to case and Unicode normalization takes for `other`.
 const respelling = (verb, other) => new RegExp(`: ${verb} a file to a path that a file system blind to case and Unicode normalization, as macOS's, takes for "${RegExp.escape(other)}", which is not supported$`, 'u')
@@ -149,8 +150,7 @@ describe('applyPatch', () => {
 
   // As pnpm 10.34.9, 11.29.0 and 12.23.0 apply them, from a cold store and a warm one.
   it('reads an empty line within a hunk\'s count as one git writes with a space', () => {
-    const files = pkg()
-    files.set('lib/e.js', { data: encoder.encode(BLANKS), mode: 0o644 })
+    const files = pkg({ 'lib/e.js': BLANKS })
     const patched = BLANKS.replace('b', 'B').replace('f', 'F')
     assert.equal(text(apply(files, MODIFY_BLANKS), 'lib/e.js'), patched)
     const both = apply(files, `${MODIFY_BLANKS}${MODIFY}`)
@@ -165,14 +165,13 @@ describe('applyPatch', () => {
 
   it('keeps a changed file\'s mode', () => {
     const files = pkg()
-    files.set('lib/x.js', { ...files.get('lib/x.js'), mode: 0o755 })
+    files.get('lib/x.js').mode = 0o755
     assert.equal(apply(files, MODIFY).get('lib/x.js').mode, 0o755)
   })
 
   it('renames files, applying hunks to the old lines, keeping the mode, and leaves what it is given', () => {
-    const before = pkg()
-    before.set('lib/x.js', { ...before.get('lib/x.js'), mode: 0o755 })
-    before.set('lib/z.js', { data: encoder.encode('z\n'), mode: 0o644 })
+    const before = pkg({ 'lib/z.js': 'z\n' })
+    before.get('lib/x.js').mode = 0o755
     const files = apply(before, `${RENAME}${MOVE}`)
     assert.equal(text(files, 'lib/y.js'), FILE.replace('four', 'FOUR'))
     assert.equal(files.get('lib/y.js').mode, 0o755)
@@ -184,8 +183,7 @@ describe('applyPatch', () => {
 
   // git ends a name holding a space with a tab on its --- and +++ lines, which every pnpm reads past.
   it('reads a name holding a space with the tab git ends it with, or none', () => {
-    const files = pkg()
-    files.set('sp ace.js', { data: encoder.encode('a\n'), mode: 0o644 })
+    const files = pkg({ 'sp ace.js': 'a\n' })
     for (const tab of ['\t', '']) {
       assert.equal(text(apply(files, `diff --git a/sp ace.js b/sp ace.js\n--- a/sp ace.js${tab}\n+++ b/sp ace.js${tab}\n@@ -1 +1 @@\n-a\n+b\n`), 'sp ace.js'), 'b\n')
       assert.equal(text(apply(pkg(), CREATE.replaceAll('new.js', 'new file.js').replace('+++ b/new file.js', `+++ b/new file.js${tab}`)), 'new file.js'), '#!/usr/bin/env node\nx')
@@ -194,23 +192,15 @@ describe('applyPatch', () => {
   })
 
   it('renames a file that is not UTF-8 where no hunk changes it', () => {
-    const files = pkg()
-    files.set('gone.js', { data: new Uint8Array([0xFF, 0xFE]), mode: 0o644 })
+    const files = pkg({ 'gone.js': new Uint8Array([0xFF, 0xFE]) })
     assert.deepEqual(apply(files, MOVE).get('docs/gone b.js').data, new Uint8Array([0xFF, 0xFE]))
   })
 
-  it('refuses a rename to a path macOS takes for one there, spelled in another Unicode normalization', () => {
-    const files = pkg()
-    files.set('café.js', { data: encoder.encode('x\n'), mode: 0o644 })
-    assert.throws(() => apply(files, MOVE.replaceAll('docs/gone b.js', 'café.js')), /: renames a file to a path that a file system blind to case and Unicode normalization, as macOS's, takes for "café\.js", which is not supported$/u)
-  })
-
-  // Unicode's case folding, as macOS's: `ẞ` lower is `ß`, whose upper is `SS`; `µ` and `ς` upper are `Μ` and `Σ`.
-  it('refuses a rename to a path macOS takes for one there by case folding', () => {
-    for (const [there, path] of [['ß.js', 'ẞ.js'], ['µ.js', 'μ.js'], ['σ.js', 'ς.js'], ['s.js', 'ſ.js']]) {
-      const files = pkg()
-      files.set(there, { data: encoder.encode('x\n'), mode: 0o644 })
-      assert.throws(() => apply(files, MOVE.replaceAll('docs/gone b.js', path)), respelling('renames', there), path)
+  // One name in another Unicode normalization, or by Unicode's case folding, as macOS's: `ẞ` lower is `ß`,
+  // whose upper is `SS`; `µ` and `ς` upper are `Μ` and `Σ`.
+  it('refuses a rename to a path macOS takes for one there', () => {
+    for (const [there, path] of [['caf\u00E9.js', 'cafe\u0301.js'], ['ß.js', 'ẞ.js'], ['µ.js', 'μ.js'], ['σ.js', 'ς.js'], ['s.js', 'ſ.js']]) {
+      assert.throws(() => apply(pkg({ [there]: 'x\n' }), MOVE.replaceAll('docs/gone b.js', path)), respelling('renames', there), path)
     }
   })
 
@@ -235,14 +225,11 @@ describe('applyPatch', () => {
     assert.equal(applyPatch(alone, parsePatch(modeOnly.replace('100644\nnew mode 100755', '100755\nnew mode 100644'), 'x.patch'), true).get('lib/x.js').mode, 0o644)
     const renamed = apply(pkg(), MOVE.replace('similarity', 'old mode 100644\nnew mode 100755\nsimilarity'))
     assert.deepEqual(renamed.get('docs/gone b.js'), { ...pkg().get('gone.js'), mode: 0o755 })
-    const binary = pkg()
-    binary.set('lib/x.js', { data: new Uint8Array([0xFF]), mode: 0o644 })
-    assert.deepEqual(apply(binary, modeOnly).get('lib/x.js').data, new Uint8Array([0xFF]))
+    assert.deepEqual(apply(pkg({ 'lib/x.js': new Uint8Array([0xFF]) }), modeOnly).get('lib/x.js').data, new Uint8Array([0xFF]))
   })
 
   it('renames alike on every pnpm, and refuses one leaving a directory with no file on each', () => {
-    const files = pkg()
-    files.set('lib/z.js', { data: encoder.encode('z\n'), mode: 0o644 })
+    const files = pkg({ 'lib/z.js': 'z\n' })
     const [ten, ...rest] = [10, 11, 12].map((major) => apply(files, `${RENAME}${MOVE}`, major))
     for (const other of rest) assert.deepEqual(other, ten)
     for (const major of [10, 11, 12]) assert.throws(() => apply(pkg(), RENAME.replaceAll('lib/y.js', 'y.js'), major), /: leaves "lib" with no file, which pnpm 11 keeps/u)
@@ -331,36 +318,35 @@ describe('applyPatch', () => {
 })
 
 describe('compose', () => {
+  const nodeOf = (files) => ({ key: 'p@1.0.0', name: 'p', dir: 'node_modules/.pnpm/p@1.0.0/node_modules/p', files, manifest: { name: 'p', version: '1.0.0' }, pkg: { patchHash: 'h' } })
+  const patchesOf = (patch) => new Map([['h', { text: patch, path: 'patches/p.patch' }]])
+  const composed = (node, patches, options) => compose(node, patches, { targets: new Set(), executable: new Set() }, options)
+
   it('applies a patch once for each package\'s files and pnpm major, whose deletions differ', () => {
-    const node = { key: 'p@1.0.0', name: 'p', dir: 'node_modules/.pnpm/p@1.0.0/node_modules/p', files: nested(), manifest: { name: 'p', version: '1.0.0' }, pkg: { patchHash: 'h' } }
-    const patches = new Map([['h', { text: deletion('a/b/c.js'), path: 'patches/p.patch' }]])
-    const composed = (major) => compose(node, patches, { targets: new Set(), executable: new Set() }, { major })
-    const eleven = composed(11)
-    const twelve = composed(12)
+    const node = nodeOf(nested())
+    const patches = patchesOf(deletion('a/b/c.js'))
+    const eleven = composed(node, patches, { major: 11 })
+    const twelve = composed(node, patches, { major: 12 })
     assert.deepEqual(directories(eleven), ['a', 'a/b'])
     assert.deepEqual(directories(twelve), [])
-    assert.equal(composed(11), eleven)
-    assert.equal(composed(12), twelve)
-    assert.notEqual(compose({ ...node, files: nested() }, patches, { targets: new Set(), executable: new Set() }, { major: 12 }), twelve)
+    assert.equal(composed(node, patches, { major: 11 }), eleven)
+    assert.equal(composed(node, patches, { major: 12 }), twelve)
+    assert.notEqual(composed(nodeOf(nested()), patches, { major: 12 }), twelve)
     // pnpm 10 before 10.2.1 drops them from its side-effects cache too.
-    const early = compose(node, patches, { targets: new Set(), executable: new Set() }, { major: 10, keepsEmptied: false })
-    assert.deepEqual(directories(early), [])
-    assert.equal(early, twelve)
+    assert.equal(composed(node, patches, { major: 10, keepsEmptied: false }), twelve)
   })
 
   it('refuses a patch that sets a mode where pnpm 12 before 12.11 does not: a mode change, or an executable created', () => {
-    const node = { key: 'p@1.0.0', name: 'p', dir: 'node_modules/.pnpm/p@1.0.0/node_modules/p', files: pkg(), manifest: { name: 'p', version: '1.0.0' }, pkg: { patchHash: 'h' } }
-    const composed = (patch, modes) => compose(node, new Map([['h', { text: patch, path: 'patches/p.patch' }]]), { targets: new Set(), executable: new Set() }, { major: 12, modes })
+    const patched = (patch, modes) => composed(nodeOf(pkg()), patchesOf(patch), { major: 12, modes })
     const change = 'diff --git a/lib/x.js b/lib/x.js\nold mode 100644\nnew mode 100755\n'
-    assert.equal(composed(change, true).get('lib/x.js').mode, 0o755)
-    for (const patch of [change, CREATE]) assert.throws(() => composed(patch, false), /^DeptreeError: "p@1\.0\.0": the patch "patches\/p\.patch" sets a file's mode, which pnpm 12 before 12\.11 does not, which is not supported$/u)
-    assert.equal(composed(CREATE.replace('100755', '100644'), false).get('new.js').mode, 0o644)
+    assert.equal(patched(change, true).get('lib/x.js').mode, 0o755)
+    for (const patch of [change, CREATE]) assert.throws(() => patched(patch, false), /^DeptreeError: "p@1\.0\.0": the patch "patches\/p\.patch" sets a file's mode, which pnpm 12 before 12\.11 does not, which is not supported$/u)
+    assert.equal(patched(CREATE.replace('100755', '100644'), false).get('new.js').mode, 0o644)
   })
 
   it('refuses a rename where pnpm 12 before 12.15 fails one', () => {
-    const node = { key: 'p@1.0.0', name: 'p', dir: 'node_modules/.pnpm/p@1.0.0/node_modules/p', files: pkg(), manifest: { name: 'p', version: '1.0.0' }, pkg: { patchHash: 'h' } }
-    const composed = (renames) => compose(node, new Map([['h', { text: MOVE, path: 'patches/p.patch' }]]), { targets: new Set(), executable: new Set() }, { major: 12, renames })
-    assert.equal(text(composed(true), 'docs/gone b.js'), 'a\nb\n')
-    assert.throws(() => composed(false), /^DeptreeError: "p@1\.0\.0": the patch "patches\/p\.patch" renames a file, which pnpm 12 before 12\.15 fails, which is not supported$/u)
+    const patched = (renames) => composed(nodeOf(pkg()), patchesOf(MOVE), { major: 12, renames })
+    assert.equal(text(patched(true), 'docs/gone b.js'), 'a\nb\n')
+    assert.throws(() => patched(false), /^DeptreeError: "p@1\.0\.0": the patch "patches\/p\.patch" renames a file, which pnpm 12 before 12\.15 fails, which is not supported$/u)
   })
 })

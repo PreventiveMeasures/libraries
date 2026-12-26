@@ -7,23 +7,26 @@ import { createVfs } from '@preventive/vfs'
 import { DeptreeError, LockfileError, buildSoldeerTree } from '../soldeer.js'
 import { githubRepoOf } from '../src/github.js'
 import { extractZip } from '../src/soldeer/zip.js'
+import { listing } from './listing.js'
 import { commitOf, gathered, rawZip, sha256, slowed, stubGitHub, stubSoldeer } from './registry.js'
 
 const HOST = Object.freeze({ soldeer: '0.12.0', os: 'linux' })
 const ZERO = '0'.repeat(64)
 
 const dependency = (name, version, entries) => ({ name, version, bytes: rawZip(entries) })
+const FORGE_STD = dependency('forge-std', '1.9.4', [{ name: 'a', data: 'a' }])
 
 // `git archive --prefix=acme-lib-9d9c452/ <tree> | gzip -9n` of LIB.tree, at
 // LIB.commit: README.md, run.sh executable, `link` to README.md, src/A.sol,
 // and a submodule at lib/sub, which the tarball shows as an empty directory
 // and GitHub's listings of the tree and its `lib` name.
+const LIB_TREE = '9d9c4527d22ae8801778f9b63350c15bda4a2ac7'
 const LIB = {
-  commit: commitOf('9d9c4527d22ae8801778f9b63350c15bda4a2ac7').id,
-  tree: '9d9c4527d22ae8801778f9b63350c15bda4a2ac7',
+  commit: commitOf(LIB_TREE).id,
+  tree: LIB_TREE,
   tarball: Buffer.from('H4sIAAAAAAACA+3XzY6CMBQF4K59Cieuhf43LknG5Wx8A6yTQBRIWlgZ392OS0g0Gigz4/k2bYCEkNPeXnJbfa9P5X69OWysVDwl46OBMeo2Bv3xNmeKa2qoYUKG60wooYgiEXS+zV14pWua9t5zj+73P+6PyPv577bZ59c2qQ7j5q+1vJO/6OevKA3rBflPrigXBN7XYP+H+dhnwAv1X4pQE1D/Z8rfd6OugRfyV9RI5D9P/vVxkv1vnspfa0P4BL0I8n+Qv+vqxBdx6z/jg/qvDUP/F8HqI92XdeoLtIHo/372v3f2V/R/HOf/bPlniW9OEf//mR6c/5xT1P8IbFO3LrftMlueLzgDAAAAAAAAAAAA/pUrriSacQAoAAA=', 'base64'),
   listings: {
-    '9d9c4527d22ae8801778f9b63350c15bda4a2ac7': [
+    [LIB_TREE]: [
       { path: 'README.md', mode: '100644', type: 'blob', sha: '45b983be36b73c0788dc9cbcb76cbb80fc7bb057' },
       { path: 'lib', mode: '040000', type: 'tree', sha: 'd625e5ace9bb6b5c7334bfff5f73cd33fc7db87f' },
       { path: 'link', mode: '120000', type: 'blob', sha: '42061c01a1c70097d1e4579f29a5adf40abdec95' },
@@ -53,22 +56,11 @@ function lockOf(zips, extra = []) {
 
 const configOf = (zips) => `[dependencies]\n${zips.map((z) => `${z.name} = "${z.version}"`).join('\n')}\n`
 
-function listing(vfs) {
-  const out = {}
-  for (const { path, type } of vfs.walk('/')) {
-    if (path === '/') continue
-    const { mode } = vfs.lstat(path)
-    out[path.slice(1)] = type === 'symlink' ? `link ${vfs.readlink(path)}` : type === 'directory' ? `dir ${mode.toString(8)}` : `${mode.toString(8)} ${vfs.readText(path)}`
-  }
-  return out
-}
+const givenOf = (zips) => ({ lockfile: lockOf(zips), soldeer: configOf(zips), host: HOST })
 
-// soldeer.toml is the zips' config unless `foundry` or `soldeer` is given,
-// which is left out where it is undefined.
-async function build(zips, { foundry, lockfile = lockOf(zips), host = HOST, vfs, github, ...rest } = {}) {
+async function build(zips, options = {}) {
   stubSoldeer(zips)
-  const soldeer = 'soldeer' in rest || foundry !== undefined ? rest.soldeer : configOf(zips)
-  return await buildSoldeerTree({ lockfile, foundry, soldeer, host, vfs, github })
+  return await buildSoldeerTree({ ...givenOf(zips), ...options })
 }
 
 describe('buildSoldeerTree', () => {
@@ -140,16 +132,19 @@ describe('buildSoldeerTree', () => {
 
   it('reads foundry.toml where it has a [dependencies] table, else soldeer.toml', async () => {
     const zip = dependency('solady', '0.0.238', [{ name: 'src/A.sol', data: 'a' }])
-    const installed = async (options) => Object.keys(listing((await build([zip], options)).vfs)).length
-    assert.equal(await installed({ foundry: `[profile.default]\nlibs = ["lib", { a = 1 }]\n\n${configOf([zip])}` }), 4)
-    assert.equal(await installed({ foundry: `dependencies.solady = "0.0.238"\n` }), 4)
-    assert.equal(await installed({ foundry: `[dependencies.solady]\nversion = "0.0.238"\n` }), 4)
-    assert.equal(await installed({}), 4)
-    const refused = (options, message) => assert.rejects(build([zip], options), message)
+    const tree = { dependencies: 'dir 755', 'dependencies/solady-0.0.238': 'dir 755', 'dependencies/solady-0.0.238/src': 'dir 755', 'dependencies/solady-0.0.238/src/A.sol': '644 a' }
+    const by = (files) => build([zip], { soldeer: undefined, ...files })
+    for (const files of [
+      { foundry: `[profile.default]\nlibs = ["lib", { a = 1 }]\n\n${configOf([zip])}` },
+      { foundry: 'dependencies.solady = "0.0.238"\n' },
+      { foundry: '[dependencies.solady]\nversion = "0.0.238"\n' },
+      { soldeer: configOf([zip]) },
+    ]) assert.deepEqual(listing((await by(files)).vfs), tree, JSON.stringify(files))
+    const refused = (files, message) => assert.rejects(by(files), message)
     await refused({ foundry: 'dependencies = { solady = "0.0.238" }\n' }, /^DeptreeError: foundry\.toml: no \[dependencies\] table, so Soldeer asks which file to make its config, which is not supported$/u)
     await refused({ foundry: '[profile.default]\n' }, /^DeptreeError: foundry\.toml: no \[dependencies\] table/u)
     await refused({ soldeer: 'dependencies = { solady = "0.0.238" }\n' }, /^DeptreeError: soldeer\.toml: dependencies: not a table, which Soldeer reads no dependencies from, is not supported$/u)
-    await refused({ soldeer: undefined }, /^DeptreeError: neither foundry\.toml nor soldeer\.toml is there, so Soldeer asks which file to make its config, which is not supported$/u)
+    await refused({}, /^DeptreeError: neither foundry\.toml nor soldeer\.toml is there, so Soldeer asks which file to make its config, which is not supported$/u)
     await refused({ foundry: `profile = 1\n${configOf([zip])}` }, /^DeptreeError: foundry\.toml: profile: not a table, which Soldeer fails on$/u)
     await refused({ foundry: `[profile]\ndefault = { libs = [] }\n${configOf([zip])}` }, /^DeptreeError: foundry\.toml: profile\.default: not a table, which Soldeer fails on$/u)
     await refused({ foundry: `[profile.default]\nlibs = "lib"\n${configOf([zip])}` }, /^DeptreeError: foundry\.toml: profile\.default\.libs: not an array, which Soldeer fails on$/u)
@@ -190,20 +185,18 @@ describe('buildSoldeerTree', () => {
   })
 
   it('refuses a dependency from anywhere but the registry or GitHub', async () => {
-    const zip = dependency('forge-std', '1.9.4', [{ name: 'a', data: 'a' }])
     const gitlab = 'https://gitlab.com/juliangruber/isarray.git'
-    await assert.rejects(build([zip], withGit([zip], 'isarray', '2.0.5', gitlab)), /^DeptreeError: dependencies\["isarray"\]: a git dependency from "https:\/\/gitlab\.com\/juliangruber\/isarray\.git", not a GitHub repository over https or ssh, is not supported$/u)
+    await assert.rejects(build([FORGE_STD], withGit([FORGE_STD], 'isarray', '2.0.5', gitlab)), /^DeptreeError: dependencies\["isarray"\]: a git dependency from "https:\/\/gitlab\.com\/juliangruber\/isarray\.git", not a GitHub repository over https or ssh, is not supported$/u)
     const priv = { name: 'secret', text: `name = "secret"\nversion = "1.0.0"\nchecksum = "${ZERO}"\nintegrity = "${ZERO}"` }
-    await assert.rejects(build([zip], { lockfile: lockOf([zip], [priv]), soldeer: `${configOf([zip])}secret = "1.0.0"\n` }), /^DeptreeError: dependencies\["secret"\]: a private dependency, which the registry hands out to those signed in alone, is not supported$/u)
-    await assert.rejects(build([zip], { soldeer: '[dependencies]\nforge-std = { version = "1.9.4", url = "https://soldeer-revisions.s3.amazonaws.com/forge-std/x.zip" }\n' }), /^DeptreeError: dependencies\["forge-std"\]: a dependency from a URL of its own, rather than the registry, is not supported$/u)
+    await assert.rejects(build([FORGE_STD], { lockfile: lockOf([FORGE_STD], [priv]), soldeer: `${configOf([FORGE_STD])}secret = "1.0.0"\n` }), /^DeptreeError: dependencies\["secret"\]: a private dependency, which the registry hands out to those signed in alone, is not supported$/u)
+    await assert.rejects(build([FORGE_STD], { soldeer: '[dependencies]\nforge-std = { version = "1.9.4", url = "https://soldeer-revisions.s3.amazonaws.com/forge-std/x.zip" }\n' }), /^DeptreeError: dependencies\["forge-std"\]: a dependency from a URL of its own, rather than the registry, is not supported$/u)
   })
 
   it('checks a git dependency out from GitHub\'s tarball of its commit, as Soldeer\'s git checks it out', async () => {
-    const zip = dependency('forge-std', '1.9.4', [{ name: 'a', data: 'a' }])
     const git = 'https://github.com/acme/lib.git'
-    stubSoldeer([zip])
+    stubSoldeer([FORGE_STD])
     const calls = stubGitHub({ 'acme/lib': LIB })
-    const { vfs, stats, installed } = await buildSoldeerTree({ ...withGit([zip], 'acme-lib', '1.0.0', git), host: HOST, github: createClient({ token: null }) })
+    const { vfs, stats, installed } = await buildSoldeerTree({ ...withGit([FORGE_STD], 'acme-lib', '1.0.0', git), host: HOST, github: createClient({ token: null }) })
     // No .git: Soldeer's clone has one, which is not built. The submodule
     // is an empty directory, as Soldeer leaves it without recursive_deps.
     assert.deepEqual(listing(vfs), {
@@ -222,7 +215,7 @@ describe('buildSoldeerTree', () => {
     assert.deepEqual(stats, { dependencies: 2, files: 4, bytes: 28, links: 1 })
     assert.deepEqual(installed, [
       { path: 'dependencies/acme-lib-1.0.0', name: 'acme-lib', version: '1.0.0', git, rev: LIB.commit, commit: LIB.commit },
-      { path: 'dependencies/forge-std-1.9.4', name: 'forge-std', version: '1.9.4', checksum: sha256(zip.bytes) },
+      { path: 'dependencies/forge-std-1.9.4', name: 'forge-std', version: '1.9.4', checksum: sha256(FORGE_STD.bytes) },
     ])
     assert.deepEqual(calls.slice(0, 2), ['acme/lib.git/git-upload-pack', `acme/lib/tarball/${LIB.tree}`], 'the tree read off the commit\'s own object')
   })
@@ -270,8 +263,7 @@ describe('buildSoldeerTree', () => {
     await assert.rejects(buildSoldeerTree({ ...options('release/1'), host: HOST }), /^DeptreeError: dependencies\["acme-lib"\]: its folder, "acme-lib-release\/1", is one Soldeer names otherwise, which is not supported$/u)
     assert.deepEqual(calls, [])
     // A registry dependency's build asks for no client.
-    const zip = dependency('forge-std', '1.9.4', [{ name: 'a', data: 'a' }])
-    assert.equal((await build([zip])).stats.dependencies, 1)
+    assert.equal((await build([FORGE_STD])).stats.dependencies, 1)
   })
 
   it('refuses a git dependency GitHub does not answer for, a tarball that cannot be read, and a .git in one', async () => {
@@ -288,15 +280,14 @@ describe('buildSoldeerTree', () => {
   })
 
   it('holds each zip to the lockfile\'s checksum, and the lockfile to the config', async () => {
-    const zip = dependency('forge-std', '1.9.4', [{ name: 'a', data: 'a' }])
-    await assert.rejects(build([{ ...zip, bytes: rawZip([{ name: 'a', data: 'b' }]) }], { lockfile: lockOf([zip]) }), /integrity mismatch/u)
-    await assert.rejects(build([zip], { soldeer: '[dependencies]\nforge-std = "1.9.5"\n' }), LockfileError)
+    await assert.rejects(build([{ ...FORGE_STD, bytes: rawZip([{ name: 'a', data: 'b' }]) }], { lockfile: lockOf([FORGE_STD]) }), /integrity mismatch/u)
+    await assert.rejects(build([FORGE_STD], { soldeer: '[dependencies]\nforge-std = "1.9.5"\n' }), LockfileError)
   })
 
   it('refuses a folder another dependency\'s zip is downloaded as', async () => {
     const zips = [dependency('foo', '1-0', [{ name: 'a', data: 'a' }]), dependency('foo-1', '0.zip', [{ name: 'a', data: 'a' }])]
     const calls = stubSoldeer(zips)
-    await assert.rejects(buildSoldeerTree({ lockfile: lockOf(zips), soldeer: configOf(zips), host: HOST }), /^DeptreeError: dependencies\["foo"\]: its zip is downloaded as "foo-1-0\.zip", a folder Soldeer installs another dependency in$/u)
+    await assert.rejects(buildSoldeerTree(givenOf(zips)), /^DeptreeError: dependencies\["foo"\]: its zip is downloaded as "foo-1-0\.zip", a folder Soldeer installs another dependency in$/u)
     assert.deepEqual(calls, [])
     // On macOS, a folder of another case is the zip's too.
     const cased = [zips[0], dependency('foo-1', '0.ZIP', [{ name: 'a', data: 'a' }])]
@@ -312,17 +303,17 @@ describe('buildSoldeerTree', () => {
   it('refuses once every fetch started has ended', async () => {
     const zips = [dependency('aaa-pkg', '1.0.0', [{ name: 'a', data: 'a' }]), dependency('bbb-pkg', '1.0.0', [{ name: 'b', data: 'b' }])]
     stubSoldeer(zips)
-    const count = slowed(20, (input) => (input.includes('aaa-pkg') ? Response.json({ status: 'success', data: [] }) : undefined))
-    await assert.rejects(buildSoldeerTree({ lockfile: lockOf(zips), soldeer: configOf(zips), host: HOST }), /^DeptreeError: dependencies\["aaa-pkg"\]: /u)
-    assert.equal(count.open, 0)
+    const open = slowed(20, (input) => (input.includes('aaa-pkg') ? Response.json({ status: 'success', data: [] }) : undefined))
+    await assert.rejects(buildSoldeerTree(givenOf(zips)), /^DeptreeError: dependencies\["aaa-pkg"\]: /u)
+    assert.equal(open(), 0)
   })
 
   it('fetches sixteen zips at a time', async () => {
     const zips = Array.from({ length: 20 }, (_, i) => dependency(`pkg-${String.fromCodePoint(122 - i)}`, '1.0.0', [{ name: 'a', data: String(i) }]))
     stubSoldeer(zips)
-    const count = gathered(16)
-    const { vfs, stats } = await buildSoldeerTree({ lockfile: lockOf(zips), soldeer: configOf(zips), host: HOST })
-    assert.equal(count.most, 16)
+    const most = gathered(16)
+    const { vfs, stats } = await buildSoldeerTree(givenOf(zips))
+    assert.equal(most(), 16)
     assert.equal(stats.dependencies, 20)
     assert.deepEqual(vfs.readdir('/dependencies'), zips.map((z) => `${z.name}-1.0.0`).sort())
   })
@@ -334,21 +325,20 @@ describe('buildSoldeerTree', () => {
   })
 
   it('takes the host, the files and the Vfs it is given, and nothing else', async () => {
-    const zip = dependency('forge-std', '1.9.4', [{ name: 'a', data: 'a' }])
-    await assert.rejects(build([zip], { host: { ...HOST, soldeer: '0.11.0' } }), /^DeptreeError: host\.soldeer: Soldeer "0\.11\.0" is not supported: only Soldeer 0\.12\.0 is$/u)
-    await assert.rejects(build([zip], { host: { ...HOST, os: 'win32' } }), /^DeptreeError: host\.os: Windows is not supported/u)
+    await assert.rejects(build([FORGE_STD], { host: { ...HOST, soldeer: '0.11.0' } }), /^DeptreeError: host\.soldeer: Soldeer "0\.11\.0" is not supported: only Soldeer 0\.12\.0 is$/u)
+    await assert.rejects(build([FORGE_STD], { host: { ...HOST, os: 'win32' } }), /^DeptreeError: host\.os: Windows is not supported/u)
     await assert.rejects(buildSoldeerTree({ host: HOST }), TypeError)
-    await assert.rejects(buildSoldeerTree({ lockfile: lockOf([zip]), soldeer: 1, host: HOST }), TypeError)
+    await assert.rejects(build([FORGE_STD], { soldeer: 1 }), TypeError)
 
-    const project = createVfs({ 'soldeer.toml': configOf([zip]), 'soldeer.lock': lockOf([zip]), node_modules: { type: 'directory' } })
-    stubSoldeer([zip])
+    const project = createVfs({ 'soldeer.toml': configOf([FORGE_STD]), 'soldeer.lock': lockOf([FORGE_STD]), node_modules: { type: 'directory' } })
+    stubSoldeer([FORGE_STD])
     const { vfs } = await buildSoldeerTree({ project, host: HOST, vfs: project })
     assert.equal(vfs, project)
     assert.deepEqual(project.readdir('/').sort(), ['dependencies', 'node_modules', 'soldeer.lock', 'soldeer.toml'])
     assert.equal(project.readText('/dependencies/forge-std-1.9.4/a'), 'a')
     await assert.rejects(buildSoldeerTree({ project, host: HOST, vfs: project }), /^DeptreeError: vfs\["\/dependencies"\]: a dependencies folder is there already, which is neither kept beside the tree nor removed$/u)
     // soldeer.toml is not read where foundry.toml is, whatever it is.
-    const foundry = createVfs({ 'foundry.toml': configOf([zip]), 'soldeer.lock': lockOf([zip]), 'soldeer.toml': { type: 'directory' } })
+    const foundry = createVfs({ 'foundry.toml': configOf([FORGE_STD]), 'soldeer.lock': lockOf([FORGE_STD]), 'soldeer.toml': { type: 'directory' } })
     assert.equal((await buildSoldeerTree({ project: foundry, host: HOST })).stats.dependencies, 1)
     project.unlink('/soldeer.lock')
     await assert.rejects(buildSoldeerTree({ project, host: HOST }), /^DeptreeError: the project has no soldeer\.lock, without which Soldeer resolves each dependency anew$/u)

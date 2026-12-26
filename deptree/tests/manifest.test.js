@@ -7,10 +7,7 @@ import { createMatcher } from '../src/matcher.js'
 import { matchesGlob } from '../src/glob.js'
 import { checkWorkspace } from '../src/pnpm/workspace.js'
 import { Hoister } from '../src/yarn1/hoist.js'
-
-// Milliseconds of CPU spent since `start`: what the work cost, which a
-// machine busy with other tests stretches on the clock and not here.
-const cpuMs = (start) => { const { user, system } = cpuUsage(start); return (user + system) / 1000 }
+import { cpuMs } from './helpers.js'
 
 // What a project's own files may make of a builder, held to bounds: no
 // path out of the project, no nesting or chain that runs a recursion out of
@@ -53,7 +50,7 @@ describe('a glob or a name pattern', () => {
     assert.ok(cpuMs(start) < 1000)
   })
 
-  it('matched as before', () => {
+  it('matched as pnpm matches a name, and npm and yarn a path', () => {
     const name = createMatcher(['@s/*', 'a*b', '!a-b'])
     assert.deepEqual(['@s/x', '@s/', 'axb', 'a-b', 'ab', 'a\nb', 'a?b'].map(name), [true, true, true, false, true, false, true])
     assert.equal(createMatcher(['a?b'])('axb'), false)

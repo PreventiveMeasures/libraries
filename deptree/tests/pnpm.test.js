@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
 import { afterEach, describe, it } from 'node:test'
 import { compress } from '@preventive/archive/compression.js'
 import { pack } from '@preventive/archive/tar.js'
 import { createVfs } from '@preventive/vfs'
 import { DeptreeError, LockfileError, YamlError, buildPnpmTree, findPnpmProjects } from '../pnpm.js'
-import { ABOUT, HOST, memoryStore, paths, rawTar, sri, stubFailingRegistry, stubRegistry, tarball, url as tgz, withEmptySegments } from './registry.js'
+import { PATCH, contents, dep, entry, layoutOf, lockfileOf, tgzs } from './helpers.js'
+import { ABOUT, HOST, memoryStore, paths, rawTar, sha256, sri, stubFailingRegistry, stubRegistry, tarball, url as tgz, withEmptySegments } from './registry.js'
 
 // A lockfile with a package of every kind this builds, from tarballs made
 // here; then one change at a time, each refused with where and why.
@@ -13,16 +13,7 @@ import { ABOUT, HOST, memoryStore, paths, rawTar, sri, stubFailingRegistry, stub
 const realFetch = globalThis.fetch
 afterEach(() => { globalThis.fetch = realFetch })
 
-const hex = (text) => createHash('sha256').update(text).digest('hex')
-const PATCH = `diff --git a/index.js b/index.js
-index 0000000..1111111 100644
---- a/index.js
-+++ b/index.js
-@@ -1 +1 @@
--module.exports = 1
-+module.exports = 2
-`
-const H = hex(PATCH)
+const H = sha256(PATCH)
 
 const TARBALLS = await Promise.all([
   tarball('Up', '1.0.0'),
@@ -147,48 +138,54 @@ const root = ({ pnpm = {}, ...fields } = {}) => JSON.stringify({
 
 const buildResult = ({ manifest = root(), ...options } = {}) => buildPnpmTree({ lockfile: lockfile(), manifests: { '.': manifest }, patches: { 'patches/p.patch': PATCH }, host: HOST, ...options })
 const build = async (options) => (await buildResult(options)).vfs
-// Each path the tree has, with its mode, a file's bytes and a link's target,
-// in order, as a lazy tree's are written in another.
-const contents = (vfs, under = '/') => [...vfs.walk('/')].filter(({ path }) => path.startsWith(under)).map(({ path, type }) => {
-  const { mode } = vfs.lstat(path)
-  if (type === 'symlink') return `${path} -> ${vfs.readlink(path)}`
-  return `${path} ${type} ${mode.toString(8)}${type === 'file' ? ` ${hex(vfs.readFile(path))}` : ''}`
-}).toSorted()
-const tgzs = (calls) => calls.filter((called) => called.endsWith('.tgz'))
+
 const HOST_11 = { ...HOST, pnpm: '11.28.2' }
 const HOST_12 = { ...HOST, pnpm: '12.8.1' }
-const UP = `Up@1.0.0_${hex('Up@1.0.0').slice(0, 32)}`
+const UP = `Up@1.0.0_${sha256('Up@1.0.0').slice(0, 32)}`
 const P = `p@1.0.0_patch_hash=${H}`
 
-const small = (importer, packages, snapshots, overrides = '') => `lockfileVersion: '9.0'
+// The lockfile as pnpm 11 and 12 write it, each patch's hash alone, and what
+// they read of the project instead: the patches from pnpm-workspace.yaml.
+const flatLockfile = ({ patchHash = H } = {}) => lockfile({ patchHash }).replace(`  p@1.0.0:\n    hash: ${patchHash}\n    path: patches/p.patch\n`, `  p@1.0.0: ${patchHash}\n`)
+const PATCHED_IN_YAML = 'patchedDependencies:\n  p@1.0.0: patches/p.patch\n'
+const UNPATCHED = root({ pnpm: { patchedDependencies: undefined } })
+const LATER = { lockfile: flatLockfile(), manifest: UNPATCHED, workspace: PATCHED_IN_YAML }
 
-settings:
-  autoInstallPeers: true
-  excludeLinksFromLockfile: false
-${overrides && `\noverrides:\n${overrides}`}
-importers:
+// The lockfile with a project more, of these dependencies.
+const withImporter = (id, deps = [], locked = lockfile()) => locked.replace('importers:\n', `importers:\n\n  ${id}:${deps.length === 0 ? ' {}' : '\n    dependencies:'}\n${deps.join('')}`)
+const TWO = withImporter('packages/x', [dep('b')])
+const X = JSON.stringify({ name: 'x', dependencies: { b: '1.0.0' } })
+const WORKSPACE = 'packages:\n  - packages/*\n'
 
-  .:
-    dependencies:
-${importer}
-packages:
-${packages}
-snapshots:
-${snapshots}`
-const dep = (name, version = '1.0.0', specifier = version) => `      ${name}:\n        specifier: ${specifier}\n        version: ${version}\n`
-const entry = (t, fields = '') => `  ${t.name}@${t.version}:\n    resolution: {integrity: ${t.integrity}}\n${fields}`
+const tarballOf = (name) => TARBALLS.find((t) => t.name === name)
+// `tarballs`, the one of `name` changed.
+const changed = (name, change, tarballs = TARBALLS) => tarballs.map((t) => (t.name === name ? { ...t, ...change } : t))
+const HAS_BIN = '    hasBin: true\n'
+const rootOf = (dependencies, fields) => JSON.stringify({ name: 'root', dependencies, ...fields })
 // The tree of a root that depends on each tarball's package alone.
-const only = (tarballs, { fields = '', ...options } = {}) => {
+const only = (tarballs, { fields, ...options } = {}) => {
   stubRegistry(tarballs)
-  const locked = small(tarballs.map((t) => dep(t.name, t.version)).join(''), `${tarballs.map((t) => entry(t, fields)).join('\n')}\n`, tarballs.map((t) => `  ${t.name}@${t.version}: {}\n`).join('\n'))
-  return buildPnpmTree({ lockfile: locked, manifests: { '.': JSON.stringify({ name: 'root', dependencies: Object.fromEntries(tarballs.map((t) => [t.name, t.version])) }) }, host: HOST, ...options })
+  return buildPnpmTree({
+    lockfile: lockfileOf(tarballs.map((t) => dep(t.name, t.version)), tarballs.map((t) => entry(t, fields)), Object.fromEntries(tarballs.map((t) => [`${t.name}@${t.version}`, {}]))),
+    manifests: { '.': rootOf(Object.fromEntries(tarballs.map((t) => [t.name, t.version]))) },
+    host: HOST,
+    ...options,
+  })
+}
+// b's tarball is another than its integrity says.
+const TAMPERED = changed('b', { served: new Uint8Array([...tarballOf('b').bytes, 0]) })
+// b@1.0.0 of a tarball with these entries as they are, not as npm packs one.
+const B_JSON = { name: 'package/package.json', data: '{"name":"b","version":"1.0.0"}' }
+const rawB = async (entries) => {
+  const bytes = await compress(rawTar(entries), 'gzip')
+  return { name: 'b', version: '1.0.0', bytes, integrity: sri(bytes) }
 }
 
 describe('buildPnpmTree', () => {
   it('builds the tree pnpm 10 installs', async () => {
     const calls = stubRegistry(TARBALLS)
     const vfs = await build()
-    assert.equal(calls.filter((url) => url.endsWith('.tgz')).length, 8, 'every package but the optional one the host cannot run')
+    assert.equal(tgzs(calls).length, 8, 'every package but the optional one the host cannot run')
     assert.equal(calls.length, 16, 'and the version document of each')
     assert.deepEqual(vfs.readdir('/node_modules'), ['.pnpm', 'Up', 'a', 'e', 'l', 'my-lodash', 'p'])
     assert.deepEqual(vfs.readdir('/node_modules/.pnpm'), [UP, 'a@1.0.0_c@2.0.0', 'b@1.0.0', 'c@2.0.0', 'd@1.0.0', 'e@1.0.0', 'lodash@4.17.21', 'node_modules', P])
@@ -200,6 +197,7 @@ describe('buildPnpmTree', () => {
     assert.equal(vfs.readlink('/node_modules/.pnpm/b@1.0.0/node_modules/d'), '../../d@1.0.0/node_modules/d')
     assert.equal(vfs.readText('/node_modules/a/index.js'), 'a')
     assert.equal(vfs.readText('/node_modules/my-lodash/lodash.js'), 'lodash')
+    assert.equal(vfs.readText('/node_modules/p/index.js'), 'module.exports = 2\n', 'patched')
     assert.equal(vfs.realpath('/node_modules/a/../b/../d/bin/d.js'), '/node_modules/.pnpm/d@1.0.0/node_modules/d/bin/d.js')
     assert.equal(vfs.stat('/node_modules/.pnpm/d@1.0.0/node_modules/d/bin/d.js').mode, 0o755)
     assert.equal(vfs.stat('/node_modules/.pnpm/d@1.0.0/node_modules/d/package.json').mode, 0o644)
@@ -223,9 +221,9 @@ describe('buildPnpmTree', () => {
     assert.deepEqual(flat.readdir('/node_modules').filter((name) => ['b', 'c', 'd'].includes(name)), ['b', 'c', 'd'])
   })
 
-  it('applies the patch', async () => {
+  it('reads the patch where pnpm-workspace.yaml names it instead', async () => {
     stubRegistry(TARBALLS)
-    const vfs = await build()
+    const vfs = await build({ manifest: UNPATCHED, workspace: 'patchedDependencies:\n  p@1.0.0: ./patches/p.patch\n' })
     assert.equal(vfs.readText('/node_modules/p/index.js'), 'module.exports = 2\n')
   })
 
@@ -278,7 +276,7 @@ describe('buildPnpmTree', () => {
 
   it('lists what it installs, as an SBOM would take it', async () => {
     const lodash = { gitHead: 'a'.repeat(40), repository: { type: 'git', url: 'git+https://github.com/lodash/lodash.git' }, homepage: 'https://lodash.com/' }
-    stubRegistry(TARBALLS.map((t) => (t.name === 'lodash' ? { ...t, document: lodash } : t)))
+    stubRegistry(changed('lodash', { document: lodash }))
     const listed = (name, version, { key = `${name}@${version}`, dir = key, dev = false, optional = false, patch, about = {} } = {}) => ({
       path: `node_modules/.pnpm/${dir}/node_modules/${name}`, key, name, version, integrity: I[name], directory: undefined, ...ABOUT, ...about, dev, optional, patch,
     })
@@ -296,7 +294,7 @@ describe('buildPnpmTree', () => {
     assert.equal(installed.length, stats.installed)
     const tarballsOnly = stubRegistry(TARBALLS)
     const { installed: without } = await buildResult({ metadata: false })
-    assert.ok(tarballsOnly.every((url) => url.endsWith('.tgz')), tarballsOnly.join(', '))
+    assert.deepEqual(tgzs(tarballsOnly), tarballsOnly)
     assert.deepEqual(without, installed.map((copy) => ({ ...copy, ...ABOUT })))
     const { installed: wider } = await buildResult({ workspace: 'supportedArchitectures:\n  os: [current, darwin]\n' })
     assert.deepEqual(wider.find(({ name }) => name === 'mac'), listed('mac', '1.0.0', { optional: true }))
@@ -313,72 +311,56 @@ describe('buildPnpmTree', () => {
     ])
     stubRegistry(more)
     const { installed } = await buildPnpmTree({
-      lockfile: small(`${dep('x')}    devDependencies:\n${dep('y')}`, `${more.map((t) => entry(t)).join('\n')}\n`, `  w@1.0.0: {}
-
-  x@1.0.0:
-    dependencies:
-      z: 1.0.0
-
-  y@1.0.0:
-    dependencies:
-      w: 1.0.0
-      z: 1.0.0
-
-  z@1.0.0: {}
-`),
-      manifests: { '.': JSON.stringify({ name: 'root', dependencies: { x: '1.0.0' }, devDependencies: { y: '1.0.0' } }) },
+      lockfile: lockfileOf({ '.': { dependencies: [dep('x')], devDependencies: [dep('y')] } }, more.map((t) => entry(t)), {
+        'w@1.0.0': {},
+        'x@1.0.0': { z: '1.0.0' },
+        'y@1.0.0': { w: '1.0.0', z: '1.0.0' },
+        'z@1.0.0': {},
+      }),
+      manifests: { '.': rootOf({ x: '1.0.0' }, { devDependencies: { y: '1.0.0' } }) },
       host: HOST,
     })
     assert.deepEqual(installed.map(({ name, dev }) => [name, dev]), [['w', true], ['x', false], ['y', true], ['z', false]])
   })
 
+  // pnpm 10 from 10.2.1 keeps a directory a patch's deletion empties in its side-effects cache, as pnpm 11 does;
+  // 10.0 to 10.2.0 drop it there, as pnpm 12 does.
+  it('keeps a directory a patch\'s deletion empties on pnpm 10 from 10.2.1 alone', async () => {
+    const nested = await tarball('p', '1.0.0', { 'index.js': 'module.exports = 1\n', 'lib/x.js': 'x\n' })
+    stubRegistry(changed('p', nested))
+    const patch = 'diff --git a/lib/x.js b/lib/x.js\ndeleted file mode 100644\nindex 1111111..0000000\n'
+    const listing = async (pnpm) => (await build({ lockfile: lockfile({ patchHash: sha256(patch) }).replace(I.p, nested.integrity), patches: { 'patches/p.patch': patch }, host: { ...HOST, pnpm } })).readdir('/node_modules/p')
+    assert.deepEqual(await listing('10.2.0'), ['index.js', 'package.json'])
+    assert.deepEqual(await listing('10.2.1'), ['index.js', 'lib', 'package.json'])
+  })
+
   it('names long directories as pnpm 10 does', async () => {
     stubRegistry(TARBALLS)
     const vfs = await build({ workspace: 'virtualStoreDirMaxLength: 40\n' })
-    assert.ok(vfs.isDirectory(`/node_modules/.pnpm/a@1.0.0_c@2.0.0/node_modules/a`))
-    assert.ok(vfs.isDirectory(`/node_modules/.pnpm/p@1.0.0_${hex(`p@1.0.0_patch_hash=${H}`).slice(0, 32)}/node_modules/p`))
+    assert.ok(vfs.isDirectory('/node_modules/.pnpm/a@1.0.0_c@2.0.0/node_modules/a'))
+    assert.ok(vfs.isDirectory(`/node_modules/.pnpm/p@1.0.0_${sha256(P).slice(0, 32)}/node_modules/p`))
   })
 })
 
 describe('buildPnpmTree packages', () => {
-  const BIN = { fields: '    hasBin: true\n' }
-  const manifest = (dependencies) => JSON.stringify({ name: 'root', dependencies })
+  // The mode of a file of a package, `dir` its directory in node_modules/.pnpm.
+  const modeOf = (vfs, dir, file) => vfs.stat(`/node_modules/.pnpm/${dir}/node_modules/${dir.split('@')[0]}/${file}`).mode
 
   it('fetches a package resolved under two sets of peers once', async () => {
+    const [a, c] = ['a', 'c'].map(tarballOf)
     const more = await Promise.all([tarball('c', '2.1.0'), tarball('x', '1.0.0'), tarball('y', '1.0.0')])
-    const calls = stubRegistry([...TARBALLS, ...more])
-    const integrity = Object.fromEntries([...TARBALLS, ...more].map((t) => [`${t.name}@${t.version}`, t.integrity]))
-    const peers = small(dep('x') + dep('y'), `  a@1.0.0:
-    resolution: {integrity: ${integrity['a@1.0.0']}}
-    peerDependencies:
-      c: ^2.0.0
-
-${['c@2.0.0', 'c@2.1.0', 'x@1.0.0', 'y@1.0.0'].map((id) => `  ${id}:\n    resolution: {integrity: ${integrity[id]}}\n`).join('\n')}
-`, `  a@1.0.0(c@2.0.0):
-    dependencies:
-      c: 2.0.0
-
-  a@1.0.0(c@2.1.0):
-    dependencies:
-      c: 2.1.0
-
-  c@2.0.0: {}
-
-  c@2.1.0: {}
-
-  x@1.0.0:
-    dependencies:
-      a: 1.0.0(c@2.0.0)
-      c: 2.0.0
-
-  y@1.0.0:
-    dependencies:
-      a: 1.0.0(c@2.1.0)
-      c: 2.1.0
-`)
-    const { vfs, stats } = await buildPnpmTree({ lockfile: peers, manifests: { '.': manifest({ x: '1.0.0', y: '1.0.0' }) }, host: HOST })
+    const calls = stubRegistry([a, c, ...more])
+    const peers = lockfileOf([dep('x'), dep('y')], [entry(a, '    peerDependencies:\n      c: ^2.0.0\n'), ...[c, ...more].map((t) => entry(t))], {
+      'a@1.0.0(c@2.0.0)': { c: '2.0.0' },
+      'a@1.0.0(c@2.1.0)': { c: '2.1.0' },
+      'c@2.0.0': {},
+      'c@2.1.0': {},
+      'x@1.0.0': { a: '1.0.0(c@2.0.0)', c: '2.0.0' },
+      'y@1.0.0': { a: '1.0.0(c@2.1.0)', c: '2.1.0' },
+    })
+    const { vfs, stats } = await buildPnpmTree({ lockfile: peers, manifests: { '.': rootOf({ x: '1.0.0', y: '1.0.0' }) }, host: HOST })
     assert.equal(calls.filter((url) => url.endsWith('/a-1.0.0.tgz')).length, 1)
-    assert.equal(calls.filter((url) => url.endsWith('.tgz')).length, 5)
+    assert.equal(tgzs(calls).length, 5)
     assert.equal(calls.length, 10, 'and the version document of each')
     assert.equal(stats.tarballs, 5)
     assert.equal(stats.installed, 6)
@@ -398,6 +380,18 @@ ${['c@2.0.0', 'c@2.1.0', 'x@1.0.0', 'y@1.0.0'].map((id) => `  ${id}:\n    resolu
     }
   })
 
+  // As real installs of each pnpm put them (registry.js): no directory but where a file is, no .gitignore renamed.
+  it('takes names with an empty segment past the package\'s directory, `//` folded', async () => {
+    const b = await rawB(withEmptySegments(B_JSON.data))
+    const dir = '/node_modules/.pnpm/b@1.0.0/node_modules/b'
+    for (const host of [HOST, HOST_11, HOST_12]) {
+      const { vfs } = await only([b], { host })
+      const files = [...vfs.walk(dir)].filter(({ type }) => type !== 'directory').map(({ path }) => `${path.slice(dir.length + 1)} ${(vfs.lstat(path).mode & 0o777).toString(8)} ${vfs.readText(path)}`)
+      assert.deepEqual(files.toSorted(), ['a/b.js 644 ab', 'f/g/h.js 644 fgh', 'g/.gitignore 644 G-g', 'g/.npmignore 644 N-g', 'h/.gitignore 644 G-h', 'h/.npmignore 644 N-h', 'k/l.js 644 kl', 'package.json 644 {"name":"b","version":"1.0.0"}'], host.pnpm)
+      assert.equal(vfs.readdir(dir).includes('m'), false, host.pnpm)
+    }
+  })
+
   // pnpm links `t` of t, whose name it is, over u's, and fixes only the
   // file it links: made executable, and its `#!` line ending in LF.
   it('leaves the files bins run as linking them leaves them', async () => {
@@ -405,14 +399,13 @@ ${['c@2.0.0', 'c@2.1.0', 'x@1.0.0', 'y@1.0.0'].map((id) => `  ${id}:\n    resolu
       tarball('t', '1.0.0', { 'cli.js': '#!/usr/bin/env node\r\nrun()\r\n', 'other.js': '#!/x\r\n' }, { manifest: { bin: { t: 'cli.js' } } }),
       tarball('u', '1.0.0', { 'u.js': '#!/usr/bin/env node\r\n' }, { manifest: { bin: { t: 'u.js' } } }),
     ])
-    const { vfs } = await only(bins, BIN)
-    const t = '/node_modules/.pnpm/t@1.0.0/node_modules/t'
-    assert.equal(vfs.stat(`${t}/cli.js`).mode, 0o755)
-    assert.equal(vfs.readText(`${t}/cli.js`), '#!/usr/bin/env node\nrun()\r\n')
-    assert.equal(vfs.stat(`${t}/other.js`).mode, 0o644)
-    assert.equal(vfs.readText(`${t}/other.js`), '#!/x\r\n')
-    assert.equal(vfs.stat('/node_modules/.pnpm/u@1.0.0/node_modules/u/u.js').mode, 0o644)
-    assert.equal(vfs.readText('/node_modules/.pnpm/u@1.0.0/node_modules/u/u.js'), '#!/usr/bin/env node\r\n')
+    const { vfs } = await only(bins, { fields: HAS_BIN })
+    const [t, u] = ['t', 'u'].map((name) => `/node_modules/.pnpm/${name}@1.0.0/node_modules/${name}`)
+    assert.deepEqual([`${t}/cli.js`, `${t}/other.js`, `${u}/u.js`].map((path) => [vfs.stat(path).mode, vfs.readText(path)]), [
+      [0o755, '#!/usr/bin/env node\nrun()\r\n'],
+      [0o644, '#!/x\r\n'],
+      [0o644, '#!/usr/bin/env node\r\n'],
+    ])
   })
 
   // pnpm reads a `bin` list as any object, by its keys: `["bin/foo"]`'s
@@ -422,9 +415,9 @@ ${['c@2.0.0', 'c@2.1.0', 'x@1.0.0', 'y@1.0.0'].map((id) => `  ${id}:\n    resolu
       tarball('arr', '1.0.0', { 'bin/foo': '#!/usr/bin/env node\n' }, { manifest: { bin: ['bin/foo'] } }),
       tarball('foo', '1.0.0', { 'f.js': '#!/usr/bin/env node\n' }, { manifest: { bin: { foo: 'f.js' } } }),
     ])
-    const { vfs } = await only(bins, BIN)
-    assert.equal(vfs.stat('/node_modules/.pnpm/arr@1.0.0/node_modules/arr/bin/foo').mode, 0o755)
-    assert.equal(vfs.stat('/node_modules/.pnpm/foo@1.0.0/node_modules/foo/f.js').mode, 0o755)
+    const { vfs } = await only(bins, { fields: HAS_BIN })
+    assert.equal(modeOf(vfs, 'arr@1.0.0', 'bin/foo'), 0o755)
+    assert.equal(modeOf(vfs, 'foo@1.0.0', 'f.js'), 0o755)
   })
 
   // pnpm looks for a Node to run a package's bins with where the first
@@ -440,7 +433,7 @@ ${['c@2.0.0', 'c@2.1.0', 'x@1.0.0', 'y@1.0.0'].map((id) => `  ${id}:\n    resolu
     ]
     for (const [runtime, builds] of runtimes) {
       const r = await tarball('r', '1.0.0', { 'r.js': '#!/usr/bin/env node\n' }, { manifest: { bin: { r: 'r.js' }, engines: { runtime } } })
-      const built = only([r], BIN)
+      const built = only([r], { fields: HAS_BIN })
       if (builds) assert.equal((await built).vfs.stat('/node_modules/r/r.js').mode, 0o755, JSON.stringify(runtime))
       else await assert.rejects(built, /^DeptreeError: "r@1\.0\.0": its engines\.runtime (?:has pnpm look for a Node|lists nothing where pnpm reads a runtime)/u, JSON.stringify(runtime))
     }
@@ -458,13 +451,19 @@ ${['c@2.0.0', 'c@2.1.0', 'x@1.0.0', 'y@1.0.0'].map((id) => `  ${id}:\n    resolu
       tarball('z', '1.0.0', { 'z.js': '#!z\n' }, { manifest: { bin: { cmd: 'z.js' } } }),
     ])
     stubRegistry(bins)
-    const lock = small(dep('npm') + dep('zz') + dep('h', '1.0.0(p@1.0.0)', '1.0.0'), `${bins.map((t) => entry(t, t.name === 'h' ? '    peerDependencies:\n      p: 1.0.0\n' : '    hasBin: true\n')).join('\n')}\n`, '  h@1.0.0(p@1.0.0):\n    dependencies:\n      p: 1.0.0\n      z: 1.0.0\n\n  npm@1.0.0: {}\n\n  p@1.0.0: {}\n\n  z@1.0.0: {}\n\n  zz@1.0.0: {}\n')
-    const mode = (vfs, key, file) => vfs.stat(`/node_modules/.pnpm/${key}/node_modules/${key.split('@')[0]}/${file}`).mode
-    const options = { lockfile: lock, manifests: { '.': manifest({ npm: '1.0.0', zz: '1.0.0', h: '1.0.0' }) }, workspace: 'hoist: false\n' }
-    const v11 = (await buildPnpmTree({ ...options, host: HOST_11 })).vfs
-    assert.deepEqual([mode(v11, 'npm@1.0.0', 'n.js'), mode(v11, 'zz@1.0.0', 'z.js'), mode(v11, 'p@1.0.0', 'p.js')], [0o755, 0o644, 0o755])
-    const v10 = (await buildPnpmTree({ ...options, host: HOST })).vfs
-    assert.deepEqual([mode(v10, 'npm@1.0.0', 'n.js'), mode(v10, 'zz@1.0.0', 'z.js'), mode(v10, 'p@1.0.0', 'p.js')], [0o644, 0o755, 0o644])
+    const lock = lockfileOf([dep('npm'), dep('zz'), dep('h', '1.0.0(p@1.0.0)', '1.0.0')], bins.map((t) => entry(t, t.name === 'h' ? '    peerDependencies:\n      p: 1.0.0\n' : HAS_BIN)), {
+      'h@1.0.0(p@1.0.0)': { p: '1.0.0', z: '1.0.0' },
+      'npm@1.0.0': {},
+      'p@1.0.0': {},
+      'z@1.0.0': {},
+      'zz@1.0.0': {},
+    })
+    const modes = async (host) => {
+      const { vfs } = await buildPnpmTree({ lockfile: lock, manifests: { '.': rootOf({ npm: '1.0.0', zz: '1.0.0', h: '1.0.0' }) }, workspace: 'hoist: false\n', host })
+      return [modeOf(vfs, 'npm@1.0.0', 'n.js'), modeOf(vfs, 'zz@1.0.0', 'z.js'), modeOf(vfs, 'p@1.0.0', 'p.js')]
+    }
+    assert.deepEqual(await modes(HOST_11), [0o755, 0o644, 0o755])
+    assert.deepEqual(await modes(HOST), [0o644, 0o755, 0o644])
   })
 
   // pnpm 12 links p's own bins beside a's in p's .bin, where a's `x` wins,
@@ -479,21 +478,25 @@ ${['c@2.0.0', 'c@2.1.0', 'x@1.0.0', 'y@1.0.0'].map((id) => `  ${id}:\n    resolu
       tarball('q', '1.0.0', {}, { manifest: { dependencies: { p: '1.0.0', a: '1.0.0' } } }),
     ])
     stubRegistry(bins)
-    const lock = small(dep('q'), `${bins.map((t) => entry(t, t.name === 'q' ? '' : '    hasBin: true\n')).join('\n')}\n`, '  a@1.0.0: {}\n\n  p@1.0.0:\n    dependencies:\n      a: 1.0.0\n\n  q@1.0.0:\n    dependencies:\n      a: 1.0.0\n      p: 1.0.0\n')
-    const mode = (vfs, name, file) => vfs.stat(`/node_modules/.pnpm/${name}@1.0.0/node_modules/${name}/${file}`).mode
-    const options = { lockfile: lock, manifests: { '.': manifest({ q: '1.0.0' }) }, workspace: 'hoist: false\n' }
-    const modes = (vfs) => [mode(vfs, 'a', 'ax.js'), mode(vfs, 'p', 'x.js')]
-    assert.deepEqual(modes((await buildPnpmTree({ ...options, host: HOST_12 })).vfs), [0o755, 0o644])
-    assert.deepEqual(modes((await buildPnpmTree({ ...options, host: HOST_11 })).vfs), [0o755, 0o755])
+    const lock = lockfileOf([dep('q')], bins.map((t) => entry(t, t.name === 'q' ? '' : HAS_BIN)), {
+      'a@1.0.0': {},
+      'p@1.0.0': { a: '1.0.0' },
+      'q@1.0.0': { a: '1.0.0', p: '1.0.0' },
+    })
+    const modes = async (host) => {
+      const { vfs } = await buildPnpmTree({ lockfile: lock, manifests: { '.': rootOf({ q: '1.0.0' }) }, workspace: 'hoist: false\n', host })
+      return [modeOf(vfs, 'a@1.0.0', 'ax.js'), modeOf(vfs, 'p@1.0.0', 'x.js')]
+    }
+    assert.deepEqual(await modes(HOST_12), [0o755, 0o644])
+    assert.deepEqual(await modes(HOST_11), [0o755, 0o755])
 
     const nul = await tarball('nul', '1.0.0', { 'bin/n.js': '#!nul\n' }, { manifest: { bin: null, directories: { bin: 'bin' } } })
-    await assert.rejects(only([nul], { ...BIN, host: HOST_12 }), /^DeptreeError: "nul@1\.0\.0": its bin is null beside a directories\.bin, which pnpm 12 links as its store has the package or not$/u)
-    assert.equal(mode((await only([nul], { ...BIN, host: HOST_11 })).vfs, 'nul', 'bin/n.js'), 0o755)
+    await assert.rejects(only([nul], { fields: HAS_BIN, host: HOST_12 }), /^DeptreeError: "nul@1\.0\.0": its bin is null beside a directories\.bin, which pnpm 12 links as its store has the package or not$/u)
+    assert.equal(modeOf((await only([nul], { fields: HAS_BIN, host: HOST_11 })).vfs, 'nul@1.0.0', 'bin/n.js'), 0o755)
 
     const dir = await tarball('d', '1.0.0', { 'dir/f.js': '' }, { manifest: { bin: { d: 'dir' } } })
-    await assert.rejects(only([dir], { ...BIN, host: HOST_12 }), /^DeptreeError: "d@1\.0\.0": its bin "dir" is a directory, which pnpm 12 fails on$/u)
+    await assert.rejects(only([dir], { fields: HAS_BIN, host: HOST_12 }), /^DeptreeError: "d@1\.0\.0": its bin "dir" is a directory, which pnpm 12 fails on$/u)
   })
-
 })
 
 // For a `bin` naming none beside a directories.bin, pnpm resolves hasBin
@@ -504,7 +507,7 @@ describe('buildPnpmTree reads a package.json as pnpm writes the lockfile', () =>
   it('takes either hasBin for a bin that names none beside a directories.bin', async () => {
     for (const bin of [{}, '', true]) {
       const k = await tarball('k', '1.0.0', { 'bin/k.js': '#!k\n' }, { manifest: { bin, directories: { bin: 'bin' } } })
-      for (const fields of ['', '    hasBin: true\n']) {
+      for (const fields of ['', HAS_BIN]) {
         const { vfs } = await only([k], { fields })
         assert.equal(vfs.stat('/node_modules/k/bin/k.js').mode, bin === '' ? 0o755 : 0o644, JSON.stringify([bin, fields]))
       }
@@ -558,7 +561,7 @@ describe('buildPnpmTree reads a package.json as pnpm writes the lockfile', () =>
 // a .bin it is linked into, so a bin beside it that linking would fix is
 // refused. t's bin is `cmd`, and so is v's, which sorts after and wins it.
 describe('buildPnpmTree beside the bins of a directory outside the tree', () => {
-  const lock = (importer, t) => small(importer, `${entry(t, '    hasBin: true\n')}\n`, '  t@1.0.0: {}\n')
+  const lock = (importers, t) => lockfileOf(importers, [entry(t, HAS_BIN)], { 't@1.0.0': {} })
   const bin = async (mode) => {
     const t = await tarball('t', '1.0.0', { 't.js': { data: '#!t\n', mode } }, { manifest: { bin: { cmd: 't.js' } } })
     stubRegistry([t])
@@ -568,10 +571,9 @@ describe('buildPnpmTree beside the bins of a directory outside the tree', () => 
   const UNKNOWN = /^DeptreeError: "t@1\.0\.0": whether pnpm makes "t\.js" executable turns on the bins of a directory outside the tree, which are not known here$/u
 
   describe('a link: that is no project', () => {
-    const importers = (to) => `${dep('t')}${dep('v', `link:${to}`)}`
-    const rootOf = (to) => JSON.stringify({ name: 'root', dependencies: { t: '1.0.0', v: `link:${to}` } })
-    const linkedTo = async (mode, { to = 'vendor/v', project } = {}) => buildPnpmTree({ lockfile: lock(importers(to), await bin(mode)), manifests: { '.': rootOf(to) }, host: HOST, project })
-    const given = (v) => createVfs({ 'package.json': rootOf('vendor/v'), 'vendor/v/package.json': JSON.stringify({ name: 'v', version: '1.0.0', bin: v }), 'vendor/v/v.js': '' })
+    const linking = (to) => rootOf({ t: '1.0.0', v: `link:${to}` })
+    const linkedTo = async (mode, { to = 'vendor/v', project } = {}) => buildPnpmTree({ lockfile: lock([dep('t'), dep('v', `link:${to}`)], await bin(mode)), manifests: { '.': linking(to) }, host: HOST, project })
+    const given = (v) => createVfs({ 'package.json': linking('vendor/v'), 'vendor/v/package.json': JSON.stringify({ name: 'v', version: '1.0.0', bin: v }), 'vendor/v/v.js': '' })
 
     it('refuses a bin beside it that linking would fix, and takes one it would leave as it is', async () => {
       await assert.rejects(linkedTo(0o644), UNKNOWN)
@@ -587,16 +589,15 @@ describe('buildPnpmTree beside the bins of a directory outside the tree', () => 
     // pnpm links to a directory that is not there all the same: pnpm 10 and
     // 11 warn as they resolve, and none does as a frozen install.
     it('refuses a directory the project does not hold, or holds with no package.json', async () => {
-      const bare = (files = {}) => createVfs({ 'package.json': rootOf('vendor/v'), ...files })
+      const bare = (files = {}) => createVfs({ 'package.json': linking('vendor/v'), ...files })
       await assert.rejects(linkedTo(0o755, { project: bare() }), /^DeptreeError: "node_modules\/v": "vendor\/v" is not in the project given$/u)
       await assert.rejects(linkedTo(0o755, { project: bare({ 'vendor/v/v.js': '' }) }), /^DeptreeError: "node_modules\/v": "vendor\/v" holds no package\.json in the project given$/u)
     })
   })
 
   describe('a project', () => {
-    const importers = (to) => `${dep('t')}${dep('v', `link:${to}`)}\n  packages/b: {}\n`
     const inWorkspace = async (mode, { to, top = {}, b = {} }) => buildPnpmTree({
-      lockfile: lock(importers(to), await bin(mode)).replace('  .:\n', '  .: {}\n\n  packages/a:\n'),
+      lockfile: lock({ '.': {}, 'packages/a': { dependencies: [dep('t'), dep('v', `link:${to}`)] }, 'packages/b': {} }, await bin(mode)),
       manifests: { '.': JSON.stringify({ name: 'v', ...top }), 'packages/a': JSON.stringify({ name: 'a', dependencies: { t: '1.0.0', v: `link:${to}` } }), 'packages/b': JSON.stringify({ name: 'b', ...b }) },
       workspace: `${WORKSPACE}hoist: false\n`,
       host: HOST,
@@ -619,23 +620,22 @@ describe('buildPnpmTree beside the bins of a directory outside the tree', () => 
 })
 
 describe('buildPnpmTree refuses', () => {
-  const refuses = async (options, pattern, ErrorType = DeptreeError) => {
-    await assert.rejects(build(options), (error) => error instanceof ErrorType && pattern.test(error.message))
-  }
+  const refuses = (options, pattern) => assert.rejects(build(options), (error) => error instanceof DeptreeError && pattern.test(error.message))
+  const MAC = { ...HOST, os: 'darwin', libc: 'unknown' }
   // `packed` is a tarball of entries as they are, not as npm packs one.
   const serving = (served) => {
-    stubRegistry([...TARBALLS.filter((t) => t.name !== served.name), { ...served, integrity: sri(served.bytes) }])
+    stubRegistry(changed(served.name, { ...served, integrity: sri(served.bytes) }))
     return lockfile().replace(I[served.name], sri(served.bytes))
   }
   const packed = async (name, version, entries, gzip = true) => ({ name, version, bytes: gzip ? await compress(pack(entries), 'gzip') : pack(entries) })
 
   it('a tarball that is not the one the lockfile pins', async () => {
-    stubRegistry(TARBALLS.map((t) => (t.name === 'b' ? { ...t, served: new Uint8Array([...t.bytes, 0]) } : t)))
+    stubRegistry(TAMPERED)
     await refuses({}, /^"b@1\.0\.0": getTarball: integrity mismatch/u)
   })
 
   it('a version document whose dist is not the lockfile\'s, unless none is fetched', async () => {
-    stubRegistry(TARBALLS.map((t) => (t.name === 'b' ? { ...t, dist: { integrity: I.c } } : t)))
+    stubRegistry(changed('b', { dist: { integrity: I.c } }))
     await refuses({}, new RegExp(`^"b@1\\.0\\.0": getMeta: b@1\\.0\\.0 is ${RegExp.escape(I.c)} on the registry, not ${RegExp.escape(I.b)}$`, 'u'))
     assert.equal((await buildResult({ metadata: false })).stats.installed, 8)
   })
@@ -666,51 +666,36 @@ describe('buildPnpmTree refuses', () => {
   // first, and package.js would after it.
   it('a name with a backslash, which pnpm may take for a separator', async () => {
     for (const name of ['package/a\\..\\b', 'package/x.\\y', 'package/c\\d', 'pkg\\sub/w']) {
-      const bytes = await compress(rawTar([{ name: 'package/package.json', data: '{"name":"b","version":"1.0.0"}' }, { name, data: '' }]), 'gzip')
+      const b = await rawB([B_JSON, { name, data: '' }])
       const pattern = new RegExp(`^DeptreeError: "b@1\\.0\\.0": .*${RegExp.escape(JSON.stringify(name))}.* backslash`, 'u')
-      for (const host of [HOST, HOST_11, HOST_12]) await assert.rejects(only([{ name: 'b', version: '1.0.0', bytes, integrity: sri(bytes) }], { host }), pattern)
+      for (const host of [HOST, HOST_11, HOST_12]) await assert.rejects(only([b], { host }), pattern)
     }
   })
 
   // Real installs of pnpm 12.17.0 and 12.25.1 fail on a `:` in a file's
   // path, but in its top directory's or a directory entry's; 11.29.0 takes it.
   it('a colon in a file\'s path, which pnpm 12 fails on', async () => {
-    const json = { name: 'package/package.json', data: '{"name":"b","version":"1.0.0"}' }
     for (const name of ['package/a:b.js', 'package/C:x.js', 'package/d:x/a.js']) {
-      const bytes = await compress(rawTar([json, { name, data: '' }]), 'gzip')
-      const pattern = new RegExp(`^DeptreeError: "b@1\\.0\\.0": ${RegExp.escape(JSON.stringify(name))} has a colon, which pnpm 12 fails on$`, 'u')
-      await assert.rejects(only([{ name: 'b', version: '1.0.0', bytes, integrity: sri(bytes) }], { host: HOST_12 }), pattern)
-      await only([{ name: 'b', version: '1.0.0', bytes, integrity: sri(bytes) }], { host: HOST_11 })
+      const b = await rawB([B_JSON, { name, data: '' }])
+      await assert.rejects(only([b], { host: HOST_12 }), new RegExp(`^DeptreeError: "b@1\\.0\\.0": ${RegExp.escape(JSON.stringify(name))} has a colon, which pnpm 12 fails on$`, 'u'))
+      await only([b], { host: HOST_11 })
     }
-    const top = await compress(rawTar([{ name: 'pack:age/package.json', data: json.data }, { name: 'pack:age/a.js', data: '' }]), 'gzip')
-    await only([{ name: 'b', version: '1.0.0', bytes: top, integrity: sri(top) }], { host: HOST_12 })
-  })
-
-  // As real installs of each pnpm put them (registry.js): no directory but where a file is, no .gitignore renamed.
-  it('names with an empty segment past the package\'s directory, `//` folded', async () => {
-    const bytes = await compress(rawTar(withEmptySegments('{"name":"b","version":"1.0.0"}')), 'gzip')
-    const dir = '/node_modules/.pnpm/b@1.0.0/node_modules/b'
-    for (const host of [HOST, HOST_11, HOST_12]) {
-      const { vfs } = await only([{ name: 'b', version: '1.0.0', bytes, integrity: sri(bytes) }], { host })
-      const files = [...vfs.walk(dir)].filter(({ type }) => type !== 'directory').map(({ path }) => `${path.slice(dir.length + 1)} ${(vfs.lstat(path).mode & 0o777).toString(8)} ${vfs.readText(path)}`)
-      assert.deepEqual(files.toSorted(), ['a/b.js 644 ab', 'f/g/h.js 644 fgh', 'g/.gitignore 644 G-g', 'g/.npmignore 644 N-g', 'h/.gitignore 644 G-h', 'h/.npmignore 644 N-h', 'k/l.js 644 kl', 'package.json 644 {"name":"b","version":"1.0.0"}'], host.pnpm)
-      assert.equal(vfs.readdir(dir).includes('m'), false, host.pnpm)
-    }
+    await only([await rawB([{ name: 'pack:age/package.json', data: B_JSON.data }, { name: 'pack:age/a.js', data: '' }])], { host: HOST_12 })
   })
 
   // pnpm 10 and 11 file `package//e.js` by `/e.js` and `package/c///d.js` by `c//d.js`, writing each where it
   // resolves; pnpm 12 drops the first and puts the second at `c/d.js`.
   it('a name with an empty segment that folding `//` leaves', async () => {
     for (const name of ['package//e.js', 'package/c///d.js']) {
-      const bytes = await compress(rawTar([{ name: 'package/package.json', data: '{"name":"b","version":"1.0.0"}' }, { name, data: '' }]), 'gzip')
+      const b = await rawB([B_JSON, { name, data: '' }])
       const pattern = new RegExp(`^DeptreeError: "b@1\\.0\\.0": ${RegExp.escape(JSON.stringify(name))} has an empty segment pnpm's releases read otherwise, which is not supported$`, 'u')
-      for (const host of [HOST, HOST_11, HOST_12]) await assert.rejects(only([{ name: 'b', version: '1.0.0', bytes, integrity: sri(bytes) }], { host }), pattern)
+      for (const host of [HOST, HOST_11, HOST_12]) await assert.rejects(only([b], { host }), pattern)
     }
   })
 
   // Stricter than pnpm, which passes over most of these.
   it('a tarball that is not one npm packs, or whose package.json the lockfile does not agree with', async () => {
-    const json = new TextEncoder().encode('{"name":"b","version":"1.0.0"}')
+    const json = new TextEncoder().encode(B_JSON.data)
     const cases = [
       [await tarball('b', '1.0.0', {}, { manifest: { os: ['darwin'] } }), /package\.json's os is not the lockfile's$/u],
       [await tarball('b', '1.0.0', {}, { manifest: { bin: 'x.js' } }), /package\.json has bins, and the lockfile says it has none$/u],
@@ -732,13 +717,10 @@ describe('buildPnpmTree refuses', () => {
   })
 
   it('a project inside node_modules', async () => {
-    const inside = lockfile().replace('importers:\n', 'importers:\n\n  node_modules/x: {}\n')
-    await refuses({ lockfile: inside, manifests: { '.': root(), 'node_modules/x': '{}' } }, /^importers\["node_modules\/x"\]: a project inside node_modules/u)
+    await refuses({ lockfile: withImporter('node_modules/x'), manifests: { '.': root(), 'node_modules/x': '{}' } }, /^importers\["node_modules\/x"\]: a project inside node_modules/u)
     // macOS takes Node_Modules for node_modules.
-    const mac = { ...HOST, os: 'darwin', libc: 'unknown' }
-    const cased = lockfile().replace('importers:\n', 'importers:\n\n  Node_Modules/x: {}\n')
     const workspace = 'packages:\n  - "**"\n'
-    await refuses({ lockfile: cased, manifests: { '.': root(), 'Node_Modules/x': '{}' }, host: mac, workspace }, /^importers\["Node_Modules\/x"\]: a project inside node_modules/u)
+    await refuses({ lockfile: withImporter('Node_Modules/x'), manifests: { '.': root(), 'Node_Modules/x': '{}' }, host: MAC, workspace }, /^importers\["Node_Modules\/x"\]: a project inside node_modules/u)
     // A project given with no importer, as pnpm 12 takes, too.
     await refuses({ manifests: { '.': root(), 'packages/node_modules/x': '{}' }, workspace }, /^importers\["packages\/node_modules\/x"\]: a project inside node_modules/u)
   })
@@ -747,11 +729,11 @@ describe('buildPnpmTree refuses', () => {
     const both = serving(await tarball('b', '1.0.0', { 'Index.js': 'a', 'index.js': 'b' }))
     const vfs = await build({ lockfile: both })
     assert.deepEqual(vfs.readdir('/node_modules/.pnpm/b@1.0.0/node_modules/b'), ['Index.js', 'index.js', 'package.json'])
-    await refuses({ lockfile: both, host: { ...HOST, os: 'darwin', libc: 'unknown' } }, /"Index\.js" and "index\.js" are one name on macOS$/u)
+    await refuses({ lockfile: both, host: MAC }, /"Index\.js" and "index\.js" are one name on macOS$/u)
     // By Unicode's case folding, as macOS's, beyond lower case.
     for (const [a, b] of [['µ.js', 'μ.js'], ['ς.js', 'σ.js'], ['ẞ.js', 'ß.js']]) {
       const folded = serving(await tarball('b', '1.0.0', { [a]: 'a', [b]: 'b' }))
-      await refuses({ lockfile: folded, host: { ...HOST, os: 'darwin', libc: 'unknown' } }, /" are one name on macOS$/u)
+      await refuses({ lockfile: folded, host: MAC }, /" are one name on macOS$/u)
     }
   })
 
@@ -773,11 +755,11 @@ describe('buildPnpmTree refuses', () => {
     await refuses({ patches: { 'patches/p.patch': PATCH.replace('= 2', '= 3') } }, /^patchedDependencies: the patches differ: "p@1\.0\.0" is "[\da-f]{64} patches\/p\.patch" in the lockfile and "[\da-f]{64} patches\/p\.patch" in the settings, which a frozen install refuses$/u)
     await refuses({ patches: { 'patches/p.patch': PATCH, 'patches/q.patch': PATCH } }, /^patches\["patches\/q\.patch"\]: no patchedDependencies setting names this patch/u)
     await refuses({ patches: { 'patches/p.patch': `${PATCH}\uDC00` } }, /^patches\["patches\/p\.patch"\]: expected well-formed text to hash$/u)
-    await refuses({ manifest: root({ pnpm: { patchedDependencies: undefined } }), workspace: 'patchedDependencies:\n  p@1.0.0: other.patch\n', patches: { 'other.patch': PATCH } }, /^patchedDependencies: the patches differ: .* in the lockfile and "[\da-f]{64} other\.patch" in the settings/u)
+    await refuses({ manifest: UNPATCHED, workspace: 'patchedDependencies:\n  p@1.0.0: other.patch\n', patches: { 'other.patch': PATCH } }, /^patchedDependencies: the patches differ: .* in the lockfile and "[\da-f]{64} other\.patch" in the settings/u)
     // The package.json's patches win over pnpm-workspace.yaml's.
     await refuses({ workspace: 'patchedDependencies:\n  p@1.0.0: other.patch\n', patches: { 'patches/p.patch': PATCH, 'other.patch': PATCH } }, /^patches\["other\.patch"\]: no patchedDependencies setting names this patch/u)
-    await refuses({ manifest: root({ pnpm: { patchedDependencies: undefined } }) }, /^patches\["patches\/p\.patch"\]: no patchedDependencies setting names this patch/u)
-    await refuses({ manifest: root({ pnpm: { patchedDependencies: undefined } }), patches: {} }, /^patchedDependencies: the patches differ: "p@1\.0\.0" is .* in the lockfile and nothing in the settings/u)
+    await refuses({ manifest: UNPATCHED }, /^patches\["patches\/p\.patch"\]: no patchedDependencies setting names this patch/u)
+    await refuses({ manifest: UNPATCHED, patches: {} }, /^patchedDependencies: the patches differ: "p@1\.0\.0" is .* in the lockfile and nothing in the settings/u)
   })
 
   // pnpm hashes CRLF as LF and applies each selector's own patch file, so
@@ -785,11 +767,11 @@ describe('buildPnpmTree refuses', () => {
   it('two patches of one hash that differ in line endings', async () => {
     const both = serving(await tarball('e', '1.0.0', { 'index.js': 'module.exports = 1\n' }))
       .replace('    path: patches/p.patch\n', `    path: patches/p.patch\n  e@1.0.0:\n    hash: ${H}\n    path: patches/e.patch\n`)
-      .replace('      e:\n        specifier: 1.0.0\n        version: 1.0.0\n', `      e:\n        specifier: 1.0.0\n        version: 1.0.0(patch_hash=${H})\n`)
+      .replace(dep('e'), dep('e', `1.0.0(patch_hash=${H})`, '1.0.0'))
       .replace('  e@1.0.0: {}\n', `  e@1.0.0(patch_hash=${H}): {}\n`)
     const manifest = root({ pnpm: { patchedDependencies: { 'p@1.0.0': 'patches/p.patch', 'e@1.0.0': 'patches/e.patch' } } })
     const crlf = PATCH.replace('+module.exports = 2\n', '+module.exports = 2\r\n')
-    assert.equal(hex(crlf.replaceAll('\r\n', '\n')), H)
+    assert.equal(sha256(crlf.replaceAll('\r\n', '\n')), H)
     const vfs = await build({ lockfile: both, manifest, patches: { 'patches/p.patch': PATCH, 'patches/e.patch': PATCH } })
     assert.deepEqual(['p', 'e'].map((name) => vfs.readText(`/node_modules/${name}/index.js`)), ['module.exports = 2\n', 'module.exports = 2\n'])
     for (const [p, e] of [[PATCH, crlf], [crlf, PATCH]]) {
@@ -797,20 +779,14 @@ describe('buildPnpmTree refuses', () => {
     }
   })
 
-  it('reads the patch where pnpm-workspace.yaml names it instead', async () => {
-    stubRegistry(TARBALLS)
-    const vfs = await build({ manifest: root({ pnpm: { patchedDependencies: undefined } }), workspace: 'patchedDependencies:\n  p@1.0.0: ./patches/p.patch\n' })
-    assert.equal(vfs.readText('/node_modules/p/index.js'), 'module.exports = 2\n')
-  })
-
   it('a patch that does not apply exactly', async () => {
     stubRegistry(TARBALLS)
     const off = PATCH.replace('-module.exports = 1', '-module.exports = 1 ')
-    await refuses({ lockfile: lockfile({ patchHash: hex(off) }), patches: { 'patches/p.patch': off } }, /"index\.js": the hunk at line 1 does not apply/u)
+    await refuses({ lockfile: lockfile({ patchHash: sha256(off) }), patches: { 'patches/p.patch': off } }, /"index\.js": the hunk at line 1 does not apply/u)
   })
 
   it('a host this does not build for', async () => {
-    await refuses({ host: { ...HOST, pnpm: '9.15.9' } }, /^host\.pnpm: pnpm "9\.15\.9" is not supported: only pnpm 10, 11 and 12 are$/u)
+    for (const pnpm of ['9.15.9', '13.0.0']) await refuses({ host: { ...HOST, pnpm } }, new RegExp(`^host\\.pnpm: pnpm "${RegExp.escape(pnpm)}" is not supported: only pnpm 10, 11 and 12 are$`, 'u'))
     await refuses({ host: { ...HOST, os: 'win32' } }, /^host\.os: Windows is not supported/u)
     await assert.rejects(build({ host: { ...HOST, libc: undefined } }), TypeError)
   })
@@ -845,6 +821,10 @@ describe('buildPnpmTree refuses', () => {
     await refuses({ npmrc: 'peers-suffix-max-length=100\n' }, /^settings\.peersSuffixMaxLength:/u)
     await refuses({ workspace: 'ignoredOptionalDependencies: [mac]\n' }, /^ignoredOptionalDependencies: the optional dependencies left out differ/u)
     await refuses({ workspace: 'packageExtensions:\n  a:\n    dependencies:\n      b: 1.0.0\n' }, /^packageExtensionsChecksum: the package extensions in the settings are not those the lockfile was resolved with, which a frozen install refuses$/u)
+    const deduped = lockfile().replace('  autoInstallPeers: true\n', '  autoInstallPeers: true\n  dedupePeers: true\n')
+    await refuses({ lockfile: deduped }, /^settings\.dedupePeers: dedupePeers is true in the lockfile, which a frozen install refuses$/u)
+    const cataloged = lockfile().replace('\nimporters:\n', '\ncatalogs:\n  default:\n    ms:\n      specifier: 2.1.3\n      version: 2.1.3\n\nimporters:\n')
+    await refuses({ lockfile: cataloged }, /^catalogs: "ms" is "2\.1\.3" in the lockfile's catalog "default", and nothing in the settings, which a frozen install refuses$/u)
   })
 
   // NPM_TOKEN is taken to be set, so the rest of the file is read, and the
@@ -867,8 +847,7 @@ describe('buildPnpmTree refuses', () => {
   // pnpm installs the projects it finds, and holds each to its importer:
   // one without the other is not the lockfile's tree.
   it('a project without its package.json, or one pnpm would not find', async () => {
-    const two = lockfile().replace('importers:\n', 'importers:\n\n  packages/x: {}\n')
-    await refuses({ lockfile: two }, /^importers\["packages\/x"\]: the package\.json of this project is not given$/u)
+    await refuses({ lockfile: withImporter('packages/x') }, /^importers\["packages\/x"\]: the package\.json of this project is not given$/u)
     await refuses({ manifests: { '.': root(), 'packages/y': '{}' } }, /^importers\["packages\/y"\]: pnpm-workspace\.yaml's packages are not set, so pnpm would not install it as a project$/u)
   })
 
@@ -881,29 +860,18 @@ describe('buildPnpmTree refuses', () => {
   })
 })
 
-const TWO = lockfile().replace('importers:\n', 'importers:\n\n  packages/x:\n    dependencies:\n      b:\n        specifier: 1.0.0\n        version: 1.0.0\n')
-const WORKSPACE = 'packages:\n  - packages/*\n'
-
-// The lockfile as pnpm 11 and 12 write it, each patch's hash alone.
-const flatLockfile = ({ patchHash = H } = {}) => lockfile({ patchHash }).replace(`  p@1.0.0:\n    hash: ${patchHash}\n    path: patches/p.patch\n`, `  p@1.0.0: ${patchHash}\n`)
-const PATCHED_IN_YAML = 'patchedDependencies:\n  p@1.0.0: patches/p.patch\n'
-const UNPATCHED = root({ pnpm: { patchedDependencies: undefined } })
-
-describe('buildPnpmTree up to date with the settings', () => {
-  it('holds the lockfile to the catalogs and dedupePeers', async () => {
-    stubRegistry(TARBALLS)
-    const deduped = (locked) => locked.replace('  autoInstallPeers: true\n', '  autoInstallPeers: true\n  dedupePeers: true\n')
-    const cataloged = (locked) => locked.replace('\nimporters:\n', '\ncatalogs:\n  default:\n    ms:\n      specifier: 2.1.3\n      version: 2.1.3\n\nimporters:\n')
-    for (const change of [deduped, cataloged]) await assert.rejects(buildResult({ lockfile: change(lockfile()) }), /^DeptreeError: (?:settings\.dedupePeers|catalogs): /u)
-  })
-})
+// The env document pnpm 11 and 12 write before the lockfile: the pnpm the root
+// pins, by its version, and more of the importer's fields with their packages.
+const env = (version, config = '', packages = []) => {
+  const all = [...packages, { name: 'pnpm', version, integrity: I.p }]
+  return `---\nlockfileVersion: '9.0'\n\nimporters:\n\n  .:\n${config}    packageManagerDependencies:\n${dep('pnpm', version)}\npackages:\n\n${all.map((t) => entry(t)).join('\n')}\nsnapshots:\n\n${all.map((t) => `  ${t.name}@${t.version}: {}\n`).join('\n')}\n---\n`
+}
 
 // pnpm 11 reads its settings from pnpm-workspace.yaml alone.
 describe('buildPnpmTree for pnpm 11', () => {
-
   it('builds from settings in pnpm-workspace.yaml and pnpm 11\'s lockfile', async () => {
     stubRegistry(TARBALLS)
-    const { vfs } = await buildResult({ lockfile: flatLockfile(), manifest: UNPATCHED, workspace: PATCHED_IN_YAML, host: HOST_11 })
+    const { vfs } = await buildResult({ ...LATER, host: HOST_11 })
     assert.equal(vfs.readText('/node_modules/p/index.js'), 'module.exports = 2\n')
   })
 
@@ -914,7 +882,7 @@ describe('buildPnpmTree for pnpm 11', () => {
     const calls = stubRegistry(TARBALLS)
     const elsewhere = flatLockfile().replace(`  mac@1.0.0:\n    resolution: {integrity: ${I.mac}}`, `  mac@1.0.0:\n    resolution: {integrity: ${I.mac}, tarball: https://example.com/mac.tgz}`)
     const workspace = `${PATCHED_IN_YAML}minimumReleaseAge: 100000\nminimumReleaseAgeStrict: true\ntrustLockfile: false\n`
-    const { vfs } = await buildResult({ lockfile: elsewhere, manifest: UNPATCHED, workspace, host: HOST_11 })
+    const { vfs } = await buildResult({ ...LATER, lockfile: elsewhere, workspace, host: HOST_11 })
     assert.equal(vfs.readText('/node_modules/p/index.js'), 'module.exports = 2\n')
     assert.ok(calls.every((url) => url.endsWith('.tgz') || /^https:\/\/registry\.npmjs\.org\/[^/]+\/\d[^/]*$/u.test(url)), calls.join(', '))
   })
@@ -925,17 +893,15 @@ describe('buildPnpmTree for pnpm 11', () => {
   it('holds a patched package to its engines once patched, with engineStrict', async () => {
     const json = (node) => `{"name":"p","version":"1.0.0","engines":{"node":"${node}"}}\n`
     const p = await tarball('p', '1.0.0', { 'index.js': 'module.exports = 1\n', 'package.json': json('>=99') })
-    stubRegistry([...TARBALLS.filter((t) => t.name !== 'p'), p])
+    stubRegistry(changed('p', p))
     const ANY = `diff --git a/package.json b/package.json
 --- a/package.json
 +++ b/package.json
 @@ -1 +1 @@
 -${json('>=99')}+${json('*')}`
-    const locked = (patch, major) => (major < 11 ? lockfile : flatLockfile)({ patchHash: hex(patch) }).replace(`{integrity: ${I.p}}\n`, `{integrity: ${p.integrity}}\n    engines: {node: '>=99'}\n`)
     const built = (patch, { host = HOST_11, workspace = `${PATCHED_IN_YAML}engineStrict: true\n` } = {}) => {
-      const major = Number(host.pnpm.split('.')[0])
-      const manifest = major < 11 ? root({ pnpm: { patchedDependencies: undefined } }) : root()
-      return buildPnpmTree({ lockfile: locked(patch, major), manifests: { '.': manifest }, workspace, patches: { 'patches/p.patch': patch }, host })
+      const locked = (host === HOST ? lockfile : flatLockfile)({ patchHash: sha256(patch) }).replace(`{integrity: ${I.p}}\n`, `{integrity: ${p.integrity}}\n    engines: {node: '>=99'}\n`)
+      return buildResult({ lockfile: locked, manifest: UNPATCHED, workspace, patches: { 'patches/p.patch': patch }, host })
     }
     assert.equal((await built(ANY)).vfs.readText('/node_modules/p/package.json'), json('*'))
     await assert.rejects(built(PATCH), /^DeptreeError: "p@1\.0\.0\(patch_hash=[\da-f]{64}\)": its package\.json, patched, has an engines\.node, ">=99", that does not take Node 24\.15\.0, which pnpm 11 refuses with engineStrict/u)
@@ -948,40 +914,35 @@ describe('buildPnpmTree for pnpm 11', () => {
   // the env document alone.
   it('reads the env document before the lockfile, and refuses it alone', async () => {
     stubRegistry(TARBALLS)
-    const env = (config = '') => `---\nlockfileVersion: '9.0'\n\nimporters:\n\n  .:\n${config}    packageManagerDependencies:\n      pnpm:\n        specifier: 11.28.2\n        version: 11.28.2\n\npackages:\n\n${config && `  c@2.0.0:\n    resolution: {integrity: ${I.c}}\n\n`}  pnpm@11.28.2:\n    resolution: {integrity: ${I.p}}\n\nsnapshots:\n\n${config && '  c@2.0.0: {}\n\n'}  pnpm@11.28.2: {}\n\n---\n`
-    const built = (locked, host = HOST_11) => buildResult({ lockfile: locked, manifest: UNPATCHED, workspace: PATCHED_IN_YAML, host })
-    assert.equal((await built(`${env()}${flatLockfile()}`)).vfs.readText('/node_modules/p/index.js'), 'module.exports = 2\n')
-    await assert.rejects(built(env()), /^DeptreeError: pnpm-lock\.yaml: it holds the env document pnpm 11 writes alone, not the project's lockfile, which a frozen install cannot do without$/u)
-    await assert.rejects(built(env(), HOST), /^DeptreeError: pnpm-lock\.yaml: it holds the env document pnpm 11 writes alone/u)
-    await assert.rejects(built(`${env()}${flatLockfile()}`, HOST), /^DeptreeError: env: the env document pnpm 11 writes is not supported$/u)
-    const config = '    configDependencies:\n      c:\n        specifier: 2.0.0\n        version: 2.0.0\n'
-    await assert.rejects(built(`${env(config)}${flatLockfile()}`), /^DeptreeError: env\.importers\["\."\]\.configDependencies: config dependencies are not supported$/u)
+    const built = (locked, host = HOST_11) => buildResult({ ...LATER, lockfile: locked, host })
+    assert.equal((await built(`${env('11.28.2')}${flatLockfile()}`)).vfs.readText('/node_modules/p/index.js'), 'module.exports = 2\n')
+    await assert.rejects(built(env('11.28.2')), /^DeptreeError: pnpm-lock\.yaml: it holds the env document pnpm 11 writes alone, not the project's lockfile, which a frozen install cannot do without$/u)
+    await assert.rejects(built(env('11.28.2'), HOST), /^DeptreeError: pnpm-lock\.yaml: it holds the env document pnpm 11 writes alone/u)
+    await assert.rejects(built(`${env('11.28.2')}${flatLockfile()}`, HOST), /^DeptreeError: env: the env document pnpm 11 writes is not supported$/u)
+    const configured = env('11.28.2', `    configDependencies:\n${dep('c', '2.0.0')}`, [tarballOf('c')])
+    await assert.rejects(built(`${configured}${flatLockfile()}`), /^DeptreeError: env\.importers\["\."\]\.configDependencies: config dependencies are not supported$/u)
   })
 
   it('reads no setting of the package.json', async () => {
     await assert.rejects(buildResult({ lockfile: flatLockfile(), host: HOST_11 }), /^DeptreeError: patches\["patches\/p\.patch"\]: no patchedDependencies setting names this patch$/u)
   })
-
-  it('refuses a pnpm it is not built for', async () => {
-    await assert.rejects(buildPnpmTree({ lockfile: flatLockfile(), manifests: { '.': root() }, host: { ...HOST, pnpm: '13.0.0' } }), /^DeptreeError: host\.pnpm: pnpm "13\.0\.0" is not supported: only pnpm 10, 11 and 12 are$/u)
-  })
 })
 
 describe('buildPnpmTree for pnpm 12', () => {
-  const env = (version = '12.8.1') => `---\nlockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    configDependencies: {}\n    packageManagerDependencies:\n      pnpm:\n        specifier: ${version}\n        version: ${version}\n\npackages:\n\n  pnpm@${version}:\n    resolution: {integrity: ${I.p}}\n\nsnapshots:\n\n  pnpm@${version}: {}\n\n---\n`
-  const built = ({ locked = flatLockfile(), fields = {}, workspace = PATCHED_IN_YAML, host = HOST_12 } = {}) => buildResult({ lockfile: locked, manifest: root({ pnpm: { patchedDependencies: undefined }, ...fields }), workspace, host })
+  const ENV = env('12.8.1', '    configDependencies: {}\n')
+  const built = ({ fields, ...options } = {}) => buildResult({ ...LATER, manifest: root({ pnpm: { patchedDependencies: undefined }, ...fields }), host: HOST_12, ...options })
   const pinned = { packageManager: 'pnpm@12.8.1' }
 
   // pnpm 12 records a pin of pnpm 12 in the lockfile's env document, and a
   // frozen install fails where it is not there, or is another pnpm.
   it('holds the pnpm the root pins to the lockfile\'s record of it', async () => {
     stubRegistry(TARBALLS)
-    assert.equal((await built({ locked: `${env()}${flatLockfile()}`, fields: pinned })).vfs.readText('/node_modules/p/index.js'), 'module.exports = 2\n')
+    assert.equal((await built({ lockfile: `${ENV}${flatLockfile()}`, fields: pinned })).vfs.readText('/node_modules/p/index.js'), 'module.exports = 2\n')
     await assert.rejects(built({ fields: pinned }), /^DeptreeError: env\.importers\["\."\]\.packageManagerDependencies: the lockfile records no pnpm for manifests\["\."\]\.packageManager, which a frozen install of pnpm 12 fails on$/u)
-    await assert.rejects(built({ locked: `${env('12.8.0')}${flatLockfile()}`, fields: pinned }), /^DeptreeError: env\.importers\["\."\]\.packageManagerDependencies\.pnpm: "pnpm@12\.8\.0" is not pnpm 12\.8\.1, which pnpm 12 would run or fail on$/u)
+    await assert.rejects(built({ lockfile: `${env('12.8.0', '    configDependencies: {}\n')}${flatLockfile()}`, fields: pinned }), /^DeptreeError: env\.importers\["\."\]\.packageManagerDependencies\.pnpm: "pnpm@12\.8\.0" is not pnpm 12\.8\.1, which pnpm 12 would run or fail on$/u)
     const ranged = { devEngines: { packageManager: { name: 'pnpm', version: '^12.0.0' } } }
-    assert.equal((await built({ locked: `${env()}${flatLockfile()}`, fields: ranged })).vfs.readText('/node_modules/p/index.js'), 'module.exports = 2\n')
-    assert.equal((await built({ locked: `${env()}${flatLockfile()}`, fields: ranged, host: { ...HOST_12, pnpm: 'v12.8.1' } })).vfs.readText('/node_modules/p/index.js'), 'module.exports = 2\n')
+    assert.equal((await built({ lockfile: `${ENV}${flatLockfile()}`, fields: ranged })).vfs.readText('/node_modules/p/index.js'), 'module.exports = 2\n')
+    assert.equal((await built({ lockfile: `${ENV}${flatLockfile()}`, fields: ranged, host: { ...HOST_12, pnpm: 'v12.8.1' } })).vfs.readText('/node_modules/p/index.js'), 'module.exports = 2\n')
     await assert.rejects(built({ fields: { devEngines: { packageManager: { name: 'pnpm', version: '^11.0.0', onFail: 'error' } } } }), /^DeptreeError: manifests\["\."\]\.devEngines\.packageManager: pnpm 12\.8\.1 is not in "\^11\.0\.0", which pnpm 12 switches from or refuses$/u)
     await assert.rejects(built({ fields: { devEngines: { packageManager: [{ name: 'yarn' }] } } }), /^DeptreeError: manifests\["\."\]\.devEngines\.packageManager: the project is installed by "yarn", which pnpm 12 refuses$/u)
     await built({ fields: { devEngines: { packageManager: [{ name: 'yarn' }, { name: 'npm' }] } } })
@@ -992,10 +953,10 @@ describe('buildPnpmTree for pnpm 12', () => {
   it('refuses a setting pnpm 12 does not know where the root pins it', async () => {
     stubRegistry(TARBALLS)
     for (const setting of ['shamefullyFlatten: false\n', 'alwaysAuth: true\n', 'foo-bar: 1\n']) {
-      await assert.rejects(built({ locked: `${env()}${flatLockfile()}`, fields: pinned, workspace: `${PATCHED_IN_YAML}${setting}` }), /^DeptreeError: pnpm-workspace\.yaml: [\w-]+: pnpm 12 does not know it, and fails on it where the root package\.json pins the pnpm that runs$/u, setting)
+      await assert.rejects(built({ lockfile: `${ENV}${flatLockfile()}`, fields: pinned, workspace: `${PATCHED_IN_YAML}${setting}` }), /^DeptreeError: pnpm-workspace\.yaml: [\w-]+: pnpm 12 does not know it, and fails on it where the root package\.json pins the pnpm that runs$/u, setting)
       await built({ workspace: `${PATCHED_IN_YAML}${setting}` })
     }
-    await built({ locked: `${env()}${flatLockfile()}`, fields: pinned, workspace: `${PATCHED_IN_YAML}node-linker: isolated\nautoDedupe: true\ncargo:\n  enabled: false\n` })
+    await built({ lockfile: `${ENV}${flatLockfile()}`, fields: pinned, workspace: `${PATCHED_IN_YAML}node-linker: isolated\nautoDedupe: true\ncargo:\n  enabled: false\n` })
     await assert.rejects(built({ workspace: `${PATCHED_IN_YAML}cargo:\n  enabled: true\n` }), /^DeptreeError: pnpm-workspace\.yaml: cargo\.enabled: true is not supported: an install of Cargo or Python packages beside the tree is not supported$/u)
     await assert.rejects(built({ workspace: `${PATCHED_IN_YAML}hoistPattern: '*'\n` }), /^DeptreeError: pnpm-workspace\.yaml: hoistPattern: expected a list of strings, found "\*"$/u)
   })
@@ -1006,22 +967,22 @@ describe('buildPnpmTree for pnpm 12', () => {
     const four = { autoDedupe: false, dedupeInjectedDeps: true, dedupePeerDependents: true, linkWorkspacePackages: false }
     const on = 'lockfile:\n  includeResolutionSettings: true\n'
     const recording = (settings, workspace = '', host = HOST_12) => built({
-      locked: flatLockfile().replace('  autoInstallPeers: true\n', (line) => `${line}${Object.entries(settings).map(([name, value]) => `  ${name}: ${value}\n`).join('')}`),
+      lockfile: flatLockfile().replace('  autoInstallPeers: true\n', (line) => `${line}${Object.entries(settings).map(([name, value]) => `  ${name}: ${value}\n`).join('')}`),
       workspace: `${PATCHED_IN_YAML}${workspace}`,
       host,
     })
-    const refuses = (name, found, ...given) => assert.rejects(recording(...given), new RegExp(`^DeptreeError: settings\\.${name}: ${name} is ${found} in the lockfile, which a frozen install refuses$`, 'u'))
+    const refused = (name, found, ...given) => assert.rejects(recording(...given), new RegExp(`^DeptreeError: settings\\.${name}: ${name} is ${found} in the lockfile, which a frozen install refuses$`, 'u'))
     assert.deepEqual(contents((await recording(four, on)).vfs), contents((await built()).vfs))
     for (const [name, value] of Object.entries(four)) {
-      await refuses(name, 'not recorded', Object.fromEntries(Object.entries(four).filter(([other]) => other !== name)), on)
-      await refuses(name, !value, { ...four, [name]: !value }, on)
+      await refused(name, 'not recorded', Object.fromEntries(Object.entries(four).filter(([other]) => other !== name)), on)
+      await refused(name, !value, { ...four, [name]: !value }, on)
       await recording({ [name]: !value })
     }
-    await refuses('linkWorkspacePackages', true, { ...four, linkWorkspacePackages: true }, `${on}linkWorkspacePackages: deep\n`)
+    await refused('linkWorkspacePackages', true, { ...four, linkWorkspacePackages: true }, `${on}linkWorkspacePackages: deep\n`)
     for (const name of ['addMissingPeerTypes', 'projectScopedOptionalPeers']) {
       await recording({ [name]: true }, `${name}: true\n`)
-      await refuses(name, 'not recorded', {}, `${name}: true\n`)
-      await refuses(name, true, { [name]: true })
+      await refused(name, 'not recorded', {}, `${name}: true\n`)
+      await refused(name, true, { [name]: true })
       await recording({ [name]: true }, '', HOST_11)
     }
   })
@@ -1029,9 +990,8 @@ describe('buildPnpmTree for pnpm 12', () => {
   // pnpm 11 installs the root alone.
   it('takes the root package.json\'s workspaces where there is no pnpm-workspace.yaml', async () => {
     stubRegistry(TARBALLS)
-    const dependency = `    dependencies:\n      b:\n        specifier: 1.0.0\n        version: 1.0.0\n`
-    const locked = `lockfileVersion: '9.0'\n\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\n\nimporters:\n\n  .: {}\n\n  packages/x:\n${dependency}\npackages:\n\n  b@1.0.0:\n    resolution: {integrity: ${I.b}}\n\nsnapshots:\n\n  b@1.0.0: {}\n`
-    const manifests = { '.': JSON.stringify({ name: 'root', workspaces: ['packages/*', ''] }), 'packages/x': JSON.stringify({ name: 'x', dependencies: { b: '1.0.0' } }) }
+    const locked = lockfileOf({ '.': {}, 'packages/x': { dependencies: [dep('b')] } }, [entry(tarballOf('b'))], { 'b@1.0.0': {} })
+    const manifests = { '.': JSON.stringify({ name: 'root', workspaces: ['packages/*', ''] }), 'packages/x': X }
     const { vfs } = await buildPnpmTree({ lockfile: locked, manifests, host: HOST_12 })
     assert.equal(vfs.realpath('/packages/x/node_modules/b'), '/node_modules/.pnpm/b@1.0.0/node_modules/b')
     assert.equal(vfs.realpath('/node_modules/.pnpm/node_modules/x'), '/packages/x')
@@ -1047,17 +1007,6 @@ describe('buildPnpmTree for pnpm 12', () => {
     for (const pnpm of ['12.0.0', '12.6.0', '12.8.0']) assert.equal((await built({ host: { ...HOST, pnpm } })).vfs.readText('/node_modules/p/index.js'), 'module.exports = 2\n', pnpm)
   })
 
-  // pnpm 10 from 10.2.1 keeps a directory a patch's deletion empties in its side-effects cache, as pnpm 11 does;
-  // 10.0 to 10.2.0 drop it there, as pnpm 12 does.
-  it('keeps a directory a patch\'s deletion empties on pnpm 10 from 10.2.1 alone', async () => {
-    const nested = await tarball('p', '1.0.0', { 'index.js': 'module.exports = 1\n', 'lib/x.js': 'x\n' })
-    stubRegistry([...TARBALLS.filter((t) => t.name !== 'p'), nested])
-    const patch = 'diff --git a/lib/x.js b/lib/x.js\ndeleted file mode 100644\nindex 1111111..0000000\n'
-    const listing = async (pnpm) => (await buildPnpmTree({ lockfile: lockfile({ patchHash: hex(patch) }).replaceAll(I.p, nested.integrity), manifests: { '.': root() }, patches: { 'patches/p.patch': patch }, host: { ...HOST, pnpm } })).vfs.readdir('/node_modules/p')
-    assert.deepEqual(await listing('10.2.0'), ['index.js', 'package.json'])
-    assert.deepEqual(await listing('10.2.1'), ['index.js', 'lib', 'package.json'])
-  })
-
   // A file a patch creates has the mode the patch gives it, as pnpm 11.x and
   // 12.21.0 install it; pnpm 12 before 12.11.0 writes it at 0o644, its bug, so
   // an executable created is refused there.
@@ -1065,13 +1014,13 @@ describe('buildPnpmTree for pnpm 12', () => {
     stubRegistry(TARBALLS)
     const created = (path, mode, line) => `diff --git a/${path} b/${path}\nnew file mode ${mode}\nindex 0000000..2222222\n--- /dev/null\n+++ b/${path}\n@@ -0,0 +1 @@\n+${line}\n`
     const patch = `${PATCH}${created('run.sh', '100755', '#!/bin/sh')}${created('plain.txt', '100644', 'plain')}`
-    const options = (host) => ({ lockfile: flatLockfile({ patchHash: hex(patch) }), manifests: { '.': UNPATCHED }, workspace: PATCHED_IN_YAML, patches: { 'patches/p.patch': patch }, host })
+    const patched = (options) => built({ lockfile: flatLockfile({ patchHash: sha256(patch) }), patches: { 'patches/p.patch': patch }, ...options })
     const modes = (vfs) => ['run.sh', 'plain.txt'].map((path) => vfs.stat(`/node_modules/p/${path}`).mode)
-    await assert.rejects(buildPnpmTree(options({ ...HOST, pnpm: '12.10.1' })), /the patch "patches\/p\.patch" sets a file's mode, which pnpm 12 before 12\.11 does not, which is not supported$/u)
+    await assert.rejects(patched({ host: { ...HOST, pnpm: '12.10.1' } }), /the patch "patches\/p\.patch" sets a file's mode, which pnpm 12 before 12\.11 does not, which is not supported$/u)
     for (const pnpm of ['12.11.0', '12.21.0', '11.28.2']) {
       const host = { ...HOST, pnpm }
-      assert.deepEqual(modes((await buildPnpmTree(options(host))).vfs), [0o755, 0o644], pnpm)
-      const lazy = await buildPnpmTree({ ...options(host), lazy: true })
+      assert.deepEqual(modes((await patched({ host })).vfs), [0o755, 0o644], pnpm)
+      const lazy = await patched({ host, lazy: true })
       await lazy.unpack([lazy.installed.find(({ name }) => name === 'p').path])
       assert.deepEqual(modes(lazy.vfs), [0o755, 0o644], `${pnpm} lazy`)
     }
@@ -1097,8 +1046,7 @@ describe('buildPnpmTree with a workspace', () => {
   // installed with --prod would leave it out.
   it('lists as dev only what no project\'s dependencies reach', async () => {
     stubRegistry(TARBALLS)
-    const e = TWO.replace('      b:\n        specifier: 1.0.0\n        version: 1.0.0\n', '      e:\n        specifier: 1.0.0\n        version: 1.0.0\n')
-    const { installed } = await buildResult({ lockfile: e, manifests: manifests({ name: '@w/x', dependencies: { e: '1.0.0' } }), workspace: WORKSPACE })
+    const { installed } = await buildResult({ lockfile: withImporter('packages/x', [dep('e')]), manifests: manifests({ name: '@w/x', dependencies: { e: '1.0.0' } }), workspace: WORKSPACE })
     assert.equal(installed.find(({ name }) => name === 'e').dev, false)
   })
 
@@ -1110,8 +1058,7 @@ describe('buildPnpmTree with a workspace', () => {
 
   it('refuses a project not up to date with its package.json, or two projects of one name', async () => {
     await assert.rejects(buildTwo({ name: 'x', dependencies: { b: '^1.0.0' } }), /^DeptreeError: manifests\["packages\/x"\]: the lockfile is not up to date/u)
-    const three = TWO.replace('importers:\n', 'importers:\n\n  packages/y: {}\n')
-    await assert.rejects(buildResult({ lockfile: three, manifests: { ...manifests({ name: 'x', dependencies: { b: '1.0.0' } }), 'packages/y': '{"name":"x"}' }, workspace: WORKSPACE }), /^DeptreeError: manifests\["packages\/y"\]\.name: "x" is the name of another project too$/u)
+    await assert.rejects(buildResult({ lockfile: withImporter('packages/y', [], TWO), manifests: { '.': root(), 'packages/x': X, 'packages/y': '{"name":"x"}' }, workspace: WORKSPACE }), /^DeptreeError: manifests\["packages\/y"\]\.name: "x" is the name of another project too$/u)
   })
 
   it('takes only the projects pnpm-workspace.yaml\'s packages finds', async () => {
@@ -1131,8 +1078,7 @@ describe('buildPnpmTree with a workspace', () => {
 
   it('holds a project findPnpmProjects finds that the lockfile has no importer for to an empty one', async () => {
     stubRegistry(TARBALLS)
-    const x = JSON.stringify({ name: 'x', dependencies: { b: '1.0.0' } })
-    const project = createVfs({ 'package.json': root(), 'pnpm-workspace.yaml': WORKSPACE, 'packages/x/package.json': x, 'patches/p.patch': PATCH })
+    const project = createVfs({ 'package.json': root(), 'pnpm-workspace.yaml': WORKSPACE, 'packages/x/package.json': X, 'patches/p.patch': PATCH })
     assert.deepEqual(findPnpmProjects({ project, host: HOST }), ['.', 'packages/x'])
     project.mkdir('/packages/y')
     const given = (y) => {
@@ -1153,7 +1099,7 @@ describe('buildPnpmTree with a workspace', () => {
   it('refuses a project the lockfile has no importer for by a path not in normal form', async () => {
     const workspace = 'packages:\n  - packages/**\n  - \'*\'\n'
     for (const id of ['packages//y', './packages/y', 'packages/y/', 'packages/./y', 'packages/x/../y', '/packages/y', 'packages/y\\z', '', 'C:y']) {
-      const given = { '.': root(), 'packages/x': JSON.stringify({ name: 'x', dependencies: { b: '1.0.0' } }), [id]: '{"name":"y"}' }
+      const given = { '.': root(), 'packages/x': X, [id]: '{"name":"y"}' }
       await assert.rejects(buildResult({ lockfile: TWO, manifests: given, workspace }), /^DeptreeError: manifests\[".*"\]: expected a directory under the lockfile's, by its path from there in normal form, as a lockfile can key an importer$/u, JSON.stringify(id))
     }
   })
@@ -1189,7 +1135,7 @@ describe('buildPnpmTree with a workspace', () => {
   // there, where it finds none of its own name first.
   it('refuses a workspace manifest pnpm would refuse by its name', () => {
     for (const name of ['pnpm-workspace.yml', '.pnpm-workspaces.yaml']) {
-      assert.throws(() => findPnpmProjects({ project: createVfs({ 'package.json': '{}', [name]: WORKSPACE }), host: HOST }), new RegExp(`^DeptreeError: "${name.replaceAll('.', '\\.')}": pnpm refuses a workspace manifest not named pnpm-workspace\\.yaml$`, 'u'))
+      assert.throws(() => findPnpmProjects({ project: createVfs({ 'package.json': '{}', [name]: WORKSPACE }), host: HOST }), new RegExp(`^DeptreeError: "${RegExp.escape(name)}": pnpm refuses a workspace manifest not named pnpm-workspace\\.yaml$`, 'u'))
     }
     assert.deepEqual(findPnpmProjects({ project: createVfs({ 'package.json': '{}', 'pnpm-workspace.yaml': WORKSPACE, 'pnpm-workspace.yml': '', 'packages/x/package.json': '{}' }), host: HOST }), ['.', 'packages/x'])
   })
@@ -1223,13 +1169,8 @@ describe('buildPnpmTree with a workspace', () => {
 })
 
 describe('buildPnpmTree into a given Vfs', () => {
-  const x = JSON.stringify({ name: 'x', dependencies: { b: '1.0.0' } })
-  const sources = { 'package.json': root(), 'pnpm-lock.yaml': TWO, 'packages/x/package.json': x, 'packages/x/index.js': 'x' }
-  const into = (vfs, options) => buildResult({ lockfile: TWO, manifests: { '.': root(), 'packages/x': x }, workspace: WORKSPACE, vfs, ...options })
-  const both = (files) => {
-    const vfs = createVfs(files)
-    return { project: vfs, vfs }
-  }
+  const sources = { 'package.json': root(), 'pnpm-lock.yaml': TWO, 'packages/x/package.json': X, 'packages/x/index.js': 'x' }
+  const into = (vfs, options) => buildResult({ lockfile: TWO, manifests: { '.': root(), 'packages/x': X }, workspace: WORKSPACE, vfs, ...options })
 
   it('mounts the tree beside the projects\' own files', async () => {
     stubRegistry(TARBALLS)
@@ -1265,7 +1206,7 @@ describe('buildPnpmTree into a given Vfs', () => {
   it('refuses a link or a file where the tree has a directory, and writes nothing', async () => {
     stubRegistry(TARBALLS)
     const refused = [
-      [{ 'package.json': root(), packages: { type: 'symlink', target: 'elsewhere' }, 'elsewhere/x/package.json': x }, /^DeptreeError: vfs\["\/packages"\]: a symlink is there already, where the tree has a directory$/u],
+      [{ 'package.json': root(), packages: { type: 'symlink', target: 'elsewhere' }, 'elsewhere/x/package.json': X }, /^DeptreeError: vfs\["\/packages"\]: a symlink is there already, where the tree has a directory$/u],
       [{ 'package.json': root(), 'packages/x': 'not a directory' }, /^DeptreeError: vfs\["\/packages\/x"\]: a file is there already, where the tree has a directory$/u],
     ]
     for (const [given, pattern] of refused) {
@@ -1277,7 +1218,7 @@ describe('buildPnpmTree into a given Vfs', () => {
   })
 
   it('writes nothing where the tree is refused as it is built', async () => {
-    stubRegistry(TARBALLS.map((t) => (t.name === 'b' ? { ...t, served: new Uint8Array([...t.bytes, 0]) } : t)))
+    stubRegistry(TAMPERED)
     const target = createVfs(sources)
     const before = paths(target)
     await assert.rejects(into(target), /integrity mismatch/u)
@@ -1288,552 +1229,116 @@ describe('buildPnpmTree into a given Vfs', () => {
     stubRegistry(TARBALLS)
     const mac = { ...HOST, os: 'darwin', cpu: 'arm64' }
     await assert.rejects(into(createVfs({ ...sources, 'lib/Node_Modules/x': '' }), { host: mac }), /^DeptreeError: vfs\["\/lib\/Node_Modules"\]: a node_modules is there already/u)
-    await assert.rejects(into(createVfs({ 'package.json': root(), 'Packages/x/package.json': x }), { host: mac }), /^DeptreeError: vfs\["\/packages"\]: "Packages" is there already, which is one name with "packages" on macOS$/u)
+    await assert.rejects(into(createVfs({ 'package.json': root(), 'Packages/x/package.json': X }), { host: mac }), /^DeptreeError: vfs\["\/packages"\]: "Packages" is there already, which is one name with "packages" on macOS$/u)
     const linux = await into(createVfs({ ...sources, 'lib/Node_Modules/x': '' }))
     assert.equal(linux.vfs.isFile('/lib/Node_Modules/x'), true)
   })
 
-  const app = tarball('app', '1.0.0', { 'index.js': 'app' }, { manifest: { dependencies: { foo: '^1.0.0' } } })
+  it('takes a Vfs and nothing else', async () => {
+    await assert.rejects(into({}), (error) => error instanceof TypeError && error.message === 'vfs must be a Vfs, or left out')
+  })
+})
 
-  describe('with an override to a directory', () => {
-    const linked = async (spec, specifier, { v11 = false, appFoo = 'link:vendor/foo' } = {}) => {
-      const locked = small(dep('app') + dep('foo', 'link:vendor/foo', specifier), `${entry(await app)}\n`, `  app@1.0.0:\n    dependencies:\n      foo: ${appFoo}\n`, `  foo: ${spec}\n`)
-      return { overrides: `overrides:\n  foo: ${spec}\n`, lockfile: locked, manifest: JSON.stringify({ name: 'root', dependencies: { app: '1.0.0', foo: '^1.0.0' }, ...(v11 ? {} : { pnpm: { overrides: { foo: spec } } }) }) }
+const [APP, P1, Q] = await Promise.all([
+  tarball('app', '1.0.0', { 'index.js': 'app' }, { manifest: { dependencies: { foo: '^1.0.0' } } }),
+  tarball('p', '1.0.0'),
+  tarball('q', '1.0.0'),
+])
+// The overrides as the lockfile and pnpm-workspace.yaml have them, which pnpm
+// 10 reads from the package.json here.
+const overridesOf = (overrides) => `overrides:\n${Object.entries(overrides).map(([name, spec]) => `  ${name}: ${spec}\n`).join('')}`
+const inManifest = (host, overrides) => (host.pnpm.startsWith('10.') ? { pnpm: { overrides } } : {})
+const inWorkspace = (host, overrides) => (host.pnpm.startsWith('10.') ? undefined : overridesOf(overrides))
+
+describe('buildPnpmTree with an override to a directory', () => {
+  const vendored = { 'vendor/foo/package.json': '{"name":"foo","version":"1.5.0","bin":{"foo":"cli.js"}}', 'vendor/foo/cli.js': '#!/usr/bin/env node\n' }
+  // foo is overridden by `spec` in the lockfile and `configured` in the
+  // settings, and resolved to `link` for the root and `appFoo` for app. The
+  // project given has `files`, or there is none, and `mount` puts the tree in it.
+  const buildLinked = (spec, { specifier = spec, link = 'link:vendor/foo', appFoo = link, configured = spec, host = HOST, files, mount = false, ...options } = {}) => {
+    stubRegistry([APP])
+    const manifest = rootOf({ app: '1.0.0', foo: '^1.0.0' }, inManifest(host, { foo: configured }))
+    const project = files && createVfs({ 'package.json': manifest, ...files })
+    return buildPnpmTree({
+      lockfile: lockfileOf([dep('app'), dep('foo', link, specifier)], [entry(APP)], { 'app@1.0.0': { foo: appFoo } }, { fields: overridesOf({ foo: spec }) }),
+      manifests: { '.': manifest },
+      workspace: inWorkspace(host, { foo: configured }),
+      host,
+      project,
+      vfs: mount ? project : undefined,
+      ...options,
+    })
+  }
+
+  it('links it where the project holds it, a path alone or by link:', async () => {
+    for (const [spec, specifier, host] of [['./vendor/foo', './vendor/foo', HOST], ['link:./vendor/foo', 'link:vendor/foo', HOST], ['./vendor/foo', './vendor/foo', HOST_11]]) {
+      const { vfs } = await buildLinked(spec, { specifier, host, files: vendored, mount: true })
+      assert.equal(vfs.realpath('/node_modules/foo'), '/vendor/foo', spec)
+      assert.equal(vfs.realpath('/node_modules/.pnpm/app@1.0.0/node_modules/foo'), '/vendor/foo', spec)
+      assert.equal(vfs.stat('/vendor/foo/cli.js').mode, 0o644, 'nothing outside node_modules is written')
     }
-    const vendored = { 'vendor/foo/package.json': '{"name":"foo","version":"1.5.0","bin":{"foo":"cli.js"}}', 'vendor/foo/cli.js': '#!/usr/bin/env node\n' }
-    const buildLinked = ({ lockfile: locked, manifest, overrides }, { host = HOST, ...options } = {}) => buildPnpmTree({ lockfile: locked, manifests: { '.': manifest }, workspace: host === HOST ? undefined : overrides, host, ...options })
-
-    it('links it where the project holds it, a path alone or by link:', async () => {
-      stubRegistry([await app])
-      for (const [spec, specifier, host] of [['./vendor/foo', './vendor/foo', HOST], ['link:./vendor/foo', 'link:vendor/foo', HOST], ['./vendor/foo', './vendor/foo', HOST_11]]) {
-        const given = await linked(spec, specifier, { v11: host !== HOST })
-        const { vfs } = await buildLinked(given, { ...both({ 'package.json': given.manifest, ...vendored }), host })
-        assert.equal(vfs.realpath('/node_modules/foo'), '/vendor/foo', spec)
-        assert.equal(vfs.realpath('/node_modules/.pnpm/app@1.0.0/node_modules/foo'), '/vendor/foo', spec)
-        assert.equal(vfs.stat('/vendor/foo/cli.js').mode, 0o644, 'nothing outside node_modules is written')
-      }
-    })
-
-    // pnpm 12.29 and later take another spelling of the path, lexically normalized, though not of the protocol.
-    it('takes another spelling of its path than the lockfile\'s, as pnpm 12 does from 12.29.0', async () => {
-      stubRegistry([await app])
-      const configuredAs = (locked, configured, pnpm) => buildLinked({ ...locked, overrides: `overrides:\n  foo: ${configured}\n` }, { ...both({ 'package.json': locked.manifest, ...vendored }), host: { ...HOST, pnpm } })
-      const spellings = [
-        ['link:./vendor/foo', 'link:vendor/foo', 'link:./vendor/x/../foo/', /^DeptreeError: overrides: the overrides differ: "foo" is "link:\.\/vendor\/foo" in the lockfile and "link:\.\/vendor\/x\/\.\.\/foo\/" in the settings, which a frozen install refuses$/u],
-        ['./vendor/foo', './vendor/foo', './vendor/./foo', /^DeptreeError: overrides: the overrides differ: "foo" is "\.\/vendor\/foo" in the lockfile and "\.\/vendor\/\.\/foo" in the settings/u],
-      ]
-      for (const [spec, specifier, respelled, refused] of spellings) {
-        const locked = await linked(spec, specifier, { v11: true })
-        await configuredAs(locked, spec, '12.28.0')
-        const { vfs } = await configuredAs(locked, respelled, '12.29.0')
-        assert.equal(vfs.realpath('/node_modules/foo'), '/vendor/foo', respelled)
-        await assert.rejects(configuredAs(locked, respelled, '12.28.0'), refused, respelled)
-      }
-      const locked = await linked('link:./vendor/foo', 'link:vendor/foo', { v11: true })
-      await assert.rejects(configuredAs(locked, 'file:./vendor/foo', '12.29.0'), /^DeptreeError: overrides: the overrides differ: "foo" is "link:\.\/vendor\/foo" in the lockfile and "file:\.\/vendor\/foo" in the settings/u)
-    })
-
-    // What the tree is mounted into is not read: the project is.
-    it('refuses it without a project, or where the project does not hold it', async () => {
-      stubRegistry([await app])
-      const given = await linked('./vendor/foo', './vendor/foo')
-      const unread = /^DeptreeError: overrides\["foo"\]: an override to a directory, "vendor\/foo", is read only from a project given$/u
-      await assert.rejects(buildLinked(given), unread)
-      await assert.rejects(buildLinked(given, { vfs: createVfs({ 'package.json': given.manifest, ...vendored }) }), unread)
-      await assert.rejects(buildLinked(given, { project: createVfs({ 'package.json': given.manifest, 'vendor/foo/cli.js': '' }) }), /^DeptreeError: overrides\["foo"\]: "vendor\/foo" holds no package\.json in the project given$/u)
-      await assert.rejects(buildLinked(await linked('file:./vendor/foo.tgz', 'file:vendor/foo.tgz'), { project: createVfs({ ...vendored, 'vendor/foo.tgz': '' }) }), /^DeptreeError: overrides\["foo"\]: "vendor\/foo\.tgz" is a file in the project given, and an override to a tarball is not supported$/u)
-      const notUtf8 = createVfs({ 'package.json': given.manifest, ...vendored, 'vendor/foo/package.json': new Uint8Array([0xff]) })
-      await assert.rejects(buildLinked(given, { project: notUtf8 }), /^DeptreeError: overrides\["foo"\]: "vendor\/foo\/package\.json" is not UTF-8$/u)
-    })
-
-    it('reads its package.json as pnpm does, one byte order mark dropped', async () => {
-      stubRegistry([await app])
-      const given = await linked('./vendor/foo', './vendor/foo')
-      const marked = (count) => ({ 'package.json': given.manifest, ...vendored, 'vendor/foo/package.json': `${'\uFEFF'.repeat(count)}${vendored['vendor/foo/package.json']}` })
-      assert.equal((await buildLinked(given, both(marked(1)))).vfs.realpath('/node_modules/foo'), '/vendor/foo')
-      await assert.rejects(buildLinked(given, both(marked(2))), /^DeptreeError: overrides\["foo"\]: not JSON/u)
-    })
-
-    // pnpm takes `npm:@scope/name@workspace:^` for a path, for its `/`, which
-    // no other resolver takes, and links to a directory of that name, which
-    // is not there; by `workspace:@scope/name@^` it links the workspace
-    // package.
-    it('refuses an override to a workspace package by npm:, which pnpm links nowhere', async () => {
-      stubRegistry([await app])
-      const spec = 'npm:@repo/abc@workspace:^'
-      const given = {
-        lockfile: small(dep('app') + dep('foo', `link:${spec}`, spec), `${entry(await app)}\n`, `  app@1.0.0:\n    dependencies:\n      foo: link:${spec}\n`, `  foo: ${spec}\n`),
-        manifest: JSON.stringify({ name: 'root', dependencies: { app: '1.0.0', foo: '^1.0.0' }, pnpm: { overrides: { foo: spec } } }),
-      }
-      const refused = (there) => new RegExp(`^DeptreeError: "node_modules/\\.pnpm/app@1\\.0\\.0/node_modules/foo": pnpm takes "npm:@repo/abc@workspace:\\^" for a path, for its "/", and links to "npm:@repo/abc@workspace:\\^"${there}; "workspace:@repo/abc@\\^" is the spec that links the workspace package$`, 'u')
-      await assert.rejects(buildLinked(given, { project: createVfs({ 'package.json': given.manifest }) }), refused(', which is not there'))
-      await assert.rejects(buildLinked(given), refused(''))
-      // A directory of that very name, which pnpm links as any other.
-      const named = await buildLinked(given, { project: createVfs({ 'package.json': given.manifest, [`${spec}/package.json`]: '{"name":"foo","version":"1.0.0"}' }) })
-      assert.equal(named.vfs.readlink('/node_modules/.pnpm/app@1.0.0/node_modules/foo'), `../../../../${spec}`)
-      const fixed = 'workspace:@repo/abc@^'
-      const { vfs } = await buildPnpmTree({
-        lockfile: small(dep('app'), `${entry(await app)}\n`, '  app@1.0.0:\n    dependencies:\n      foo: link:tools/abc\n', `  foo: ${fixed}\n`).replace('\npackages:\n', '\n  tools/abc: {}\n\npackages:\n'),
-        manifests: { '.': JSON.stringify({ name: 'root', dependencies: { app: '1.0.0' }, pnpm: { overrides: { foo: fixed } } }), 'tools/abc': '{"name":"@repo/abc","version":"0.0.0"}' },
-        workspace: 'packages:\n  - tools/*\n',
-        host: HOST,
-      })
-      assert.equal(vfs.readlink('/node_modules/.pnpm/app@1.0.0/node_modules/foo'), '../../../../tools/abc')
-    })
-
-    // pnpm writes a package's dependency overridden to a directory as a link
-    // to it, and links whatever the lockfile says.
-    it('refuses a package\'s link to another directory than its override names', async () => {
-      stubRegistry([await app])
-      const elsewhere = { ...vendored, 'vendor/bar/package.json': '{"name":"foo","version":"1.5.0"}' }
-      const given = await linked('./vendor/foo', './vendor/foo', { appFoo: 'link:vendor/bar' })
-      await assert.rejects(buildLinked(given, { project: createVfs({ 'package.json': given.manifest, ...elsewhere }) }), /^DeptreeError: "app@1\.0\.0": the lockfile gives it "foo" as "link:vendor\/bar", and its package\.json, overridden, names "vendor\/foo"$/u)
-    })
   })
 
-  // pnpm installs a directory a `file:` override names as a package, of
-  // the files npm-packlist picks, hardlinked from it.
-  describe('with a file: override', () => {
-    const DIRECTORY = '  foo@file:vendor/foo:\n    resolution: {directory: vendor/foo, type: directory}\n'
-    const copied = async ({ hasBin = true, override = true } = {}) => small(dep('app') + dep('foo', 'file:vendor/foo'), `${entry(await app)}\n${DIRECTORY}${hasBin ? '    hasBin: true\n' : ''}`, '  app@1.0.0:\n    dependencies:\n      foo: file:vendor/foo\n\n  foo@file:vendor/foo: {}\n', override ? '  foo: file:./vendor/foo\n' : '')
-    const rootWith = (fields) => JSON.stringify({ name: 'root', dependencies: { app: '1.0.0', foo: '^1.0.0' }, ...fields })
-    const v10 = rootWith({ pnpm: { overrides: { foo: 'file:./vendor/foo' } } })
-    const vendored = { 'vendor/foo/package.json': '{"name":"foo","version":"1.5.0","bin":{"foo":"cli.js"}}', 'vendor/foo/cli.js': '#!/usr/bin/env node\r\nrun()\n', 'vendor/foo/index.js': 'foo', 'vendor/foo/.npmrc': 'a=b\n' }
-    const FOO = '/node_modules/.pnpm/foo@file+vendor+foo/node_modules/foo'
-
-    it('installs the files npm-packlist picks, as pnpm 10 and 11 do', async () => {
-      stubRegistry([await app])
-      for (const [host, manifest, workspace] of [[HOST, v10, undefined], [HOST_11, rootWith(), 'overrides:\n  foo: file:./vendor/foo\n']]) {
-        const { vfs, stats } = await buildPnpmTree({ lockfile: await copied(), manifests: { '.': manifest }, workspace, host, ...both({ 'package.json': manifest, ...vendored }) })
-        assert.deepEqual(vfs.readdir(FOO), ['cli.js', 'index.js', 'package.json'], host.pnpm)
-        assert.equal(vfs.realpath('/node_modules/foo'), FOO)
-        assert.equal(vfs.realpath('/node_modules/.pnpm/app@1.0.0/node_modules/foo'), FOO)
-        assert.equal(vfs.readText(`${FOO}/cli.js`), '#!/usr/bin/env node\nrun()\n')
-        assert.equal(vfs.stat(`${FOO}/cli.js`).mode, 0o755)
-        assert.equal(vfs.stat('/vendor/foo/cli.js').mode, 0o644, 'nothing outside node_modules is written')
-        assert.equal(stats.tarballs, 1)
-      }
-    })
-
-    // pnpm writes a directory's lockfile entry from its package.json whole,
-    // so a libc left out is not pnpm's, as it may be for a registry package.
-    it('holds a directory\'s libc to the lockfile', async () => {
-      stubRegistry([await app])
-      const files = { 'package.json': v10, ...vendored, 'vendor/foo/package.json': '{"name":"foo","version":"1.5.0","bin":{"foo":"cli.js"},"libc":["glibc"]}' }
-      await assert.rejects(buildPnpmTree({ lockfile: await copied(), manifests: { '.': v10 }, host: HOST, ...both(files) }), /^DeptreeError: "foo@file:vendor\/foo": package\.json's libc is not the lockfile's$/u)
-      const locked = (await copied()).replace(DIRECTORY, `${DIRECTORY}    libc: [glibc]\n`)
-      const { vfs } = await buildPnpmTree({ lockfile: locked, manifests: { '.': v10 }, host: HOST, ...both(files) })
-      assert.deepEqual(vfs.readdir(FOO), ['cli.js', 'index.js', 'package.json'])
-    })
-
-    // As ExodusOSS/bytes has pnpm install its own directory: `files` beside
-    // a .gitignore at the top, which none reads then, and a browser map.
-    // Real installs of each keep these files.
-    it('installs the files package.json lists, as each pnpm does', async () => {
-      stubRegistry([await app])
-      const fields = { name: 'foo', version: '1.5.0', bin: { foo: 'cli.js' }, browser: { './index.js': './browser.js' }, files: ['/index.js', '/lib/', '!/lib/*.test.js'] }
-      const listed = { ...vendored, 'vendor/foo/package.json': JSON.stringify(fields), 'vendor/foo/lib/a.js': 'a', 'vendor/foo/lib/a.test.js': 't', 'vendor/foo/test/x.js': 'x', 'vendor/foo/README.md': 'r', 'vendor/foo/.gitignore': 'lib\n' }
-      const later = 'overrides:\n  foo: file:./vendor/foo\n'
-      for (const [host, manifest, workspace] of [[HOST, v10], [HOST_11, rootWith(), later], [HOST_12, rootWith(), later]]) {
-        const { vfs } = await buildPnpmTree({ lockfile: await copied(), manifests: { '.': manifest }, workspace, host, project: createVfs({ 'package.json': manifest, ...listed }) })
-        assert.deepEqual(vfs.readdir(FOO), ['README.md', 'cli.js', 'index.js', 'lib', 'package.json'], host.pnpm)
-        assert.deepEqual(vfs.readdir(`${FOO}/lib`), ['a.js'], host.pnpm)
-      }
-    })
-
-    // As real installs of a checkout under umask 002 have it: each file keeps
-    // its mode, and a bin is made 0o755 by pnpm 10, 0o111 added by
-    // pnpm 11 and 12.
-    it('keeps a checkout\'s 664 and 775, and makes a bin executable as each pnpm does', async () => {
-      stubRegistry([await app])
-      const later = 'overrides:\n  foo: file:./vendor/foo\n'
-      const [LF, CRLF] = ['#!/usr/bin/env node\nrun()\n', '#!/usr/bin/env node\r\nrun()\n']
-      for (const [host, manifest, workspace, mode, text] of [[HOST, v10, undefined, 0o755, LF], [HOST_11, rootWith(), later, 0o775, LF], [HOST_12, rootWith(), later, 0o775, CRLF]]) {
-        const project = createVfs({ 'package.json': manifest, ...vendored, 'vendor/foo/tool.sh': '#!/bin/sh\n' })
-        for (const path of ['package.json', 'cli.js', 'index.js']) project.chmod(`/vendor/foo/${path}`, 0o664)
-        project.chmod('/vendor/foo/tool.sh', 0o775)
-        const { vfs } = await buildPnpmTree({ lockfile: await copied(), manifests: { '.': manifest }, workspace, host, project })
-        assert.deepEqual(['cli.js', 'index.js', 'package.json', 'tool.sh'].map((path) => vfs.stat(`${FOO}/${path}`).mode), [mode, 0o664, 0o664, 0o775], host.pnpm)
-        assert.equal(vfs.readText(`${FOO}/cli.js`), text, host.pnpm)
-      }
-    })
-
-    // As real installs have it: pnpm 12.8.1 and 12.16.1 refuse, frozen, the
-    // lockfile they wrote of one, and 12.17.0 and 12.18.0 install it.
-    it('extends a directory, but for pnpm 12 before 12.17.0, which holds it to its package.json without the extension', async () => {
-      stubRegistry([await app])
-      const workspace = 'overrides:\n  foo: file:./vendor/foo\npackageExtensions:\n  foo:\n    dependencies:\n      app: 1.0.0\n'
-      const locked = (await copied()).replace('  foo@file:vendor/foo: {}\n', '  foo@file:vendor/foo:\n    dependencies:\n      app: 1.0.0\n').replace('\nimporters:\n', '\npackageExtensionsChecksum: sha256-U/+Ow0dcju0RusOvTeXCpsV2MEkAumq8ugy5MllMp5I=\n\nimporters:\n')
-      const extended = (host) => buildPnpmTree({ lockfile: locked, manifests: { '.': rootWith() }, workspace, host, project: createVfs({ 'package.json': rootWith(), ...vendored }) })
-      for (const host of [HOST, HOST_11, { ...HOST, pnpm: '12.17.0' }]) {
-        const { vfs } = await extended(host)
-        assert.equal(vfs.realpath('/node_modules/.pnpm/foo@file+vendor+foo/node_modules/app'), '/node_modules/.pnpm/app@1.0.0/node_modules/app', host.pnpm)
-      }
-      for (const pnpm of ['12.8.1', '12.16.1']) {
-        await assert.rejects(extended({ ...HOST, pnpm }), /^DeptreeError: "foo@file:vendor\/foo": a package extension names it, and pnpm 12 before 12\.17\.0 holds a directory to its package\.json without one, which is not supported$/u, pnpm)
-      }
-    })
-
-    it('lists it by its directory, with no version or integrity, as the lockfile has none', async () => {
-      stubRegistry([await app])
-      const { installed } = await buildPnpmTree({ lockfile: await copied(), manifests: { '.': v10 }, host: HOST, ...both({ 'package.json': v10, ...vendored }) })
-      assert.deepEqual(installed.find(({ name }) => name === 'foo'), {
-        path: FOO.slice(1), key: 'foo@file:vendor/foo', name: 'foo', version: undefined, integrity: undefined, directory: 'vendor/foo', ...ABOUT, dev: false, optional: false, patch: undefined,
-      })
-    })
-
-    // Its cli.js is fixed as it is linked, which turns on the bins of the
-    // other packages: app's, which the lockfile says has none, pnpm 10
-    // reads all the same, as the root project depends on it.
-    it('unpacks it with lazy as the full tree has it, fetching for its bin those whose bins pnpm reads', async () => {
-      const later = 'overrides:\n  foo: file:./vendor/foo\n'
-      for (const [host, manifest, workspace] of [[HOST, v10], [HOST_11, rootWith(), later], [HOST_12, rootWith(), later]]) {
-        stubRegistry([await app])
-        const project = createVfs({ 'package.json': manifest, ...vendored })
-        const full = await buildPnpmTree({ lockfile: await copied(), manifests: { '.': manifest }, workspace, host, project })
-        const calls = stubRegistry([await app])
-        const lazy = await buildPnpmTree({ lockfile: await copied(), manifests: { '.': manifest }, workspace, host, project, lazy: true })
-        assert.deepEqual(lazy.vfs.readdir(FOO), [], host.pnpm)
-        assert.deepEqual(await lazy.unpack([FOO.slice(1)]), full.installed.filter(({ name }) => name === 'foo'), host.pnpm)
-        assert.deepEqual(contents(lazy.vfs, FOO), contents(full.vfs, FOO), host.pnpm)
-        assert.deepEqual(tgzs(calls), host === HOST ? [tgz('app', '1.0.0')] : [], host.pnpm)
-      }
-    })
-
-    it('sizes it by the files it installs with sizeEstimateOnly, as read before a bin is fixed', async () => {
-      const calls = stubRegistry([{ ...await app, dist: { unpackedSize: 3 } }])
-      const project = createVfs({ 'package.json': v10, ...vendored })
-      const { vfs, installed, stats } = await buildPnpmTree({ lockfile: await copied(), manifests: { '.': v10 }, host: HOST, project, sizeEstimateOnly: true })
-      assert.deepEqual(vfs.readdir(FOO), [])
-      const picked = ['cli.js', 'index.js', 'package.json'].reduce((sum, path) => sum + vendored[`vendor/foo/${path}`].length, 0)
-      assert.deepEqual(installed.map(({ name, size }) => [name, size]), [['app', 3], ['foo', picked]])
-      assert.deepEqual([calls, stats.tarballs], [['https://registry.npmjs.org/app/1.0.0'], 1])
-    })
-
-    // pnpm 10 records an empty list of bundled dependencies, and pnpm 11
-    // leaves it out; npm-packlist bundles none by it.
-    it('takes an empty list of bundled dependencies', async () => {
-      stubRegistry([await app])
-      const listed = { ...vendored, 'vendor/foo/package.json': '{"name":"foo","version":"1.5.0","bin":{"foo":"cli.js"},"bundleDependencies":[]}' }
-      const lockfile10 = (await copied()).replace('    hasBin: true\n', '    bundledDependencies: []\n    hasBin: true\n')
-      for (const [host, manifest, workspace, written] of [[HOST, v10, undefined, lockfile10], [HOST_11, rootWith(), 'overrides:\n  foo: file:./vendor/foo\n', await copied()]]) {
-        const { vfs } = await buildPnpmTree({ lockfile: written, manifests: { '.': manifest }, workspace, host, project: createVfs({ 'package.json': manifest, ...listed }) })
-        assert.deepEqual(vfs.readdir(FOO), ['cli.js', 'index.js', 'package.json'], host.pnpm)
-      }
-    })
-
-    // foo under two peers, p@1 beside the root and p@2 beside app2: pnpm
-    // links foo's `tool` into the root's .bin, and zz's over it into app2's.
-    const twoSnapshots = async (fields, { host = HOST, workspace, files = {}, mode } = {}) => {
-      const bins = await Promise.all([
-        tarball('app2', '1.0.0', {}, { manifest: { dependencies: { foo: '^1.0.0', zz: '1.0.0', p: '2.0.0' } } }),
-        tarball('p', '1.0.0'),
-        tarball('p', '2.0.0'),
-        tarball('zz', '1.0.0', { 'z.js': '#!z\n' }, { manifest: { bin: { tool: 'z.js' } } }),
-      ])
-      stubRegistry(bins)
-      const manifest = rootWith({ dependencies: { app2: '1.0.0', foo: '^1.0.0', p: '1.0.0' }, ...host.pnpm.startsWith('10.') ? { pnpm: { overrides: { foo: 'file:./vendor/foo' } } } : {} })
-      const foo = { name: 'foo', version: '1.5.0', peerDependencies: { p: '*' }, bin: { tool: 'cli.js' }, ...fields }
-      const source = { 'vendor/foo/package.json': JSON.stringify(foo), 'vendor/foo/cli.js': '#!/usr/bin/env node\r\nrun()\n', ...files }
-      const project = createVfs({ 'package.json': manifest, ...source })
-      if (mode !== undefined) project.chmod('/vendor/foo/cli.js', mode)
-      const { vfs } = await buildPnpmTree({ lockfile: twoPeers(bins), manifests: { '.': manifest }, workspace, host, project })
-      const cli = (peer) => `/node_modules/.pnpm/foo@file+vendor+foo_p@${peer}/node_modules/foo/cli.js`
-      return [1, 2].map((major) => [vfs.stat(cli(`${major}.0.0`)).mode, vfs.readText(cli(`${major}.0.0`))])
+  // pnpm 12.29 and later take another spelling of the path, lexically normalized, though not of the protocol.
+  it('takes another spelling of its path than the lockfile\'s, as pnpm 12 does from 12.29.0', async () => {
+    const spellings = [
+      ['link:./vendor/foo', 'link:vendor/foo', 'link:./vendor/x/../foo/', /^DeptreeError: overrides: the overrides differ: "foo" is "link:\.\/vendor\/foo" in the lockfile and "link:\.\/vendor\/x\/\.\.\/foo\/" in the settings, which a frozen install refuses$/u],
+      ['./vendor/foo', './vendor/foo', './vendor/./foo', /^DeptreeError: overrides: the overrides differ: "foo" is "\.\/vendor\/foo" in the lockfile and "\.\/vendor\/\.\/foo" in the settings/u],
+    ]
+    for (const [spec, specifier, respelled, refused] of spellings) {
+      const configuredAs = (configured, pnpm) => buildLinked(spec, { specifier, configured, host: { ...HOST, pnpm }, files: vendored, mount: true })
+      await configuredAs(spec, '12.28.0')
+      const { vfs } = await configuredAs(respelled, '12.29.0')
+      assert.equal(vfs.realpath('/node_modules/foo'), '/vendor/foo', respelled)
+      await assert.rejects(configuredAs(respelled, '12.28.0'), refused, respelled)
     }
-    const twoPeers = (bins) => small(dep('app2') + dep('foo', 'file:vendor/foo(p@1.0.0)', 'file:vendor/foo') + dep('p'), `${entry(bins[0])}\n${DIRECTORY}    hasBin: true\n    peerDependencies:\n      p: '*'\n\n${entry(bins[1])}\n${entry(bins[2])}\n${entry(bins[3], '    hasBin: true\n')}`, `  app2@1.0.0:
-    dependencies:
-      foo: file:vendor/foo(p@2.0.0)
-      p: 2.0.0
-      zz: 1.0.0
+    await assert.rejects(buildLinked('link:./vendor/foo', { specifier: 'link:vendor/foo', configured: 'file:./vendor/foo', host: { ...HOST, pnpm: '12.29.0' }, files: vendored }), /^DeptreeError: overrides: the overrides differ: "foo" is "link:\.\/vendor\/foo" in the lockfile and "file:\.\/vendor\/foo" in the settings/u)
+  })
 
-  foo@file:vendor/foo(p@1.0.0):
-    dependencies:
-      p: 1.0.0
+  // What the tree is mounted into is not read: the project is.
+  it('refuses it without a project, or where the project does not hold it', async () => {
+    const unread = /^DeptreeError: overrides\["foo"\]: an override to a directory, "vendor\/foo", is read only from a project given$/u
+    await assert.rejects(buildLinked('./vendor/foo'), unread)
+    await assert.rejects(buildLinked('./vendor/foo', { vfs: createVfs(vendored) }), unread)
+    await assert.rejects(buildLinked('./vendor/foo', { files: { 'vendor/foo/cli.js': '' } }), /^DeptreeError: overrides\["foo"\]: "vendor\/foo" holds no package\.json in the project given$/u)
+    await assert.rejects(buildLinked('file:./vendor/foo.tgz', { specifier: 'file:vendor/foo.tgz', files: { ...vendored, 'vendor/foo.tgz': '' } }), /^DeptreeError: overrides\["foo"\]: "vendor\/foo\.tgz" is a file in the project given, and an override to a tarball is not supported$/u)
+    await assert.rejects(buildLinked('./vendor/foo', { files: { 'vendor/foo/package.json': new Uint8Array([0xff]) } }), /^DeptreeError: overrides\["foo"\]: "vendor\/foo\/package\.json" is not UTF-8$/u)
+  })
 
-  foo@file:vendor/foo(p@2.0.0):
-    dependencies:
-      p: 2.0.0
+  it('reads its package.json as pnpm does, one byte order mark dropped', async () => {
+    const marked = (count) => buildLinked('./vendor/foo', { files: { ...vendored, 'vendor/foo/package.json': `${'\uFEFF'.repeat(count)}${vendored['vendor/foo/package.json']}` }, mount: true })
+    assert.equal((await marked(1)).vfs.realpath('/node_modules/foo'), '/vendor/foo')
+    await assert.rejects(marked(2), /^DeptreeError: overrides\["foo"\]: not JSON/u)
+  })
 
-  p@1.0.0: {}
-
-  p@2.0.0: {}
-
-  zz@1.0.0: {}
-`, '  foo: file:./vendor/foo\n')
-
-    // fixBin's chmod reaches foo's file in every snapshot, which are
-    // hardlinks of it, and its CRLF rewrite the one it is run in alone.
-    it('makes a bin executable in every snapshot, and rewrites it in the one linking fixes it in', async () => {
-      assert.deepEqual(await twoSnapshots(), [[0o755, '#!/usr/bin/env node\nrun()\n'], [0o755, '#!/usr/bin/env node\r\nrun()\n']])
-      const v11 = { host: HOST_11, workspace: 'overrides:\n  foo: file:./vendor/foo\n', mode: 0o664 }
-      assert.deepEqual(await twoSnapshots({}, v11), [[0o775, '#!/usr/bin/env node\nrun()\n'], [0o775, '#!/usr/bin/env node\r\nrun()\n']])
-      assert.deepEqual(await twoSnapshots({}, { mode: 0o664 }), [[0o755, '#!/usr/bin/env node\nrun()\n'], [0o755, '#!/usr/bin/env node\r\nrun()\n']])
+  // pnpm takes `npm:@scope/name@workspace:^` for a path, for its `/`, which
+  // no other resolver takes, and links to a directory of that name, which
+  // is not there; by `workspace:@scope/name@^` it links the workspace
+  // package.
+  it('refuses an override to a workspace package by npm:, which pnpm links nowhere', async () => {
+    const spec = 'npm:@repo/abc@workspace:^'
+    const link = `link:${spec}`
+    const refused = (there) => new RegExp(`^DeptreeError: "node_modules/\\.pnpm/app@1\\.0\\.0/node_modules/foo": pnpm takes "npm:@repo/abc@workspace:\\^" for a path, for its "/", and links to "npm:@repo/abc@workspace:\\^"${there}; "workspace:@repo/abc@\\^" is the spec that links the workspace package$`, 'u')
+    await assert.rejects(buildLinked(spec, { link, files: {} }), refused(', which is not there'))
+    await assert.rejects(buildLinked(spec, { link }), refused(''))
+    // A directory of that very name, which pnpm links as any other.
+    const named = await buildLinked(spec, { link, files: { [`${spec}/package.json`]: '{"name":"foo","version":"1.0.0"}' } })
+    assert.equal(named.vfs.readlink('/node_modules/.pnpm/app@1.0.0/node_modules/foo'), `../../../../${spec}`)
+    const fixed = 'workspace:@repo/abc@^'
+    const { vfs } = await buildPnpmTree({
+      lockfile: lockfileOf({ '.': { dependencies: [dep('app')] }, 'tools/abc': {} }, [entry(APP)], { 'app@1.0.0': { foo: 'link:tools/abc' } }, { fields: overridesOf({ foo: fixed }) }),
+      manifests: { '.': rootOf({ app: '1.0.0' }, { pnpm: { overrides: { foo: fixed } } }), 'tools/abc': '{"name":"@repo/abc","version":"0.0.0"}' },
+      workspace: 'packages:\n  - tools/*\n',
+      host: HOST,
     })
+    assert.equal(vfs.readlink('/node_modules/.pnpm/app@1.0.0/node_modules/foo'), '../../../../tools/abc')
+  })
 
-    // Where pnpm builds the package — an install script, or a binding.gyp
-    // that pnpm 11 passes over with gypfile false — or, with pnpm 11,
-    // packageImportMethod asks for copies, each snapshot has its own.
-    it('makes a bin executable in its own snapshot alone where each has a copy of its own', async () => {
-      const own = [[0o755, '#!/usr/bin/env node\nrun()\n'], [0o644, '#!/usr/bin/env node\r\nrun()\n']]
-      const shared = [[0o755, '#!/usr/bin/env node\nrun()\n'], [0o755, '#!/usr/bin/env node\r\nrun()\n']]
-      const v11 = { host: HOST_11, workspace: 'overrides:\n  foo: file:./vendor/foo\n' }
-      assert.deepEqual(await twoSnapshots({ scripts: { postinstall: 'x' } }), own)
-      assert.deepEqual(await twoSnapshots({ scripts: { postinstall: 'x' } }, v11), own)
-      const gyp = { files: { 'vendor/foo/binding.gyp': '{}' } }
-      assert.deepEqual(await twoSnapshots({ gypfile: false }, gyp), own)
-      assert.deepEqual(await twoSnapshots({ gypfile: false }, { ...v11, ...gyp }), shared)
-      assert.deepEqual(await twoSnapshots({}, { ...v11, workspace: `${v11.workspace}packageImportMethod: copy\n` }), own)
-      assert.deepEqual(await twoSnapshots({}, { ...v11, workspace: `${v11.workspace}packageImportMethod: hardlink\n` }), shared)
-      assert.deepEqual(await twoSnapshots({}, { workspace: 'packageImportMethod: copy\n' }), shared)
-    })
-
-    it('refuses a directory the lockfile is not up to date with for pnpm 12', async () => {
-      stubRegistry([await app])
-      const options = { lockfile: await copied(), manifests: { '.': rootWith() }, workspace: 'overrides:\n  foo: file:./vendor/foo\n', host: HOST_12 }
-      const changed = (fields) => createVfs({ 'package.json': rootWith(), ...vendored, 'vendor/foo/package.json': JSON.stringify({ name: 'foo', version: '1.5.0', bin: { foo: 'cli.js' }, ...fields }) })
-      await buildPnpmTree({ ...options, project: changed({}) })
-      await assert.rejects(buildPnpmTree({ ...options, project: changed({ peerDependencies: { p: '*' } }) }), /^DeptreeError: "foo@file:vendor\/foo": the lockfile is not up to date with its package\.json, which a frozen install of pnpm 12 refuses: its peerDependencies are not the lockfile's: "p" is "\*" in its package\.json and nothing in the lockfile$/u)
-    })
-
-    // As real installs have it, 11.28.6 installs a stale directory snapshot and
-    // 11.28.7 to 11.28.11 refuse it. Refused here for any pnpm.
-    describe('held to its package.json', () => {
-      const at = (pnpm) => ({ ...HOST, pnpm })
-      const tarballs = Promise.all([app, tarball('p', '1.0.0'), tarball('q', '1.0.0')])
-      const served = () => tarballs
-      const pkgs = async (fooEntry = '', withP = true) => `${entry(await app)}\n${DIRECTORY}    hasBin: true\n${fooEntry}\n${withP ? `${entry((await tarballs)[1])}\n` : ''}`
-      const locked = async (fooSnapshot = '    dependencies:\n      p: 1.0.0\n', { fooEntry, overrides = '', withP = true } = {}) => small(dep('app') + dep('foo', 'file:vendor/foo'), await pkgs(fooEntry, withP), `  app@1.0.0:\n    dependencies:\n      foo: file:vendor/foo\n\n  foo@file:vendor/foo:\n${fooSnapshot}${withP ? '\n  p@1.0.0: {}\n' : ''}`, `  foo: file:./vendor/foo\n${overrides}`)
-      const foo = (fields, more = {}) => ({ ...vendored, 'vendor/foo/package.json': JSON.stringify({ name: 'foo', version: '1.5.0', bin: { foo: 'cli.js' }, ...fields }), ...more })
-      // pnpm 10 reads its overrides from package.json.
-      const built = async (pnpm, fields, { lockfile: given, overrides = {}, more, fields: rootFields = {}, autoInstallPeers = true } = {}) => {
-        stubRegistry(await served())
-        const all = { foo: 'file:./vendor/foo', ...overrides }
-        const early = pnpm.startsWith('10.')
-        const manifest = rootWith({ ...rootFields, ...early ? { pnpm: { overrides: all, autoInstallPeers } } : {} })
-        const workspace = early ? undefined : `autoInstallPeers: ${autoInstallPeers}\noverrides:\n${Object.entries(all).map(([name, spec]) => `  ${name}: ${spec}\n`).join('')}`
-        const written = (given ?? await locked()).replace('autoInstallPeers: true', `autoInstallPeers: ${autoInstallPeers}`)
-        return buildPnpmTree({ lockfile: written, manifests: { '.': manifest }, workspace, host: at(pnpm), project: createVfs({ 'package.json': manifest, ...foo(fields, more) }) })
-      }
-      const escape = (text) => text.replaceAll(/[.*+?^${}()|[\]\\/]/gu, '\\$&')
-      const PHRASES = {
-        pnpm: (pnpm) => `which a frozen install of pnpm ${pnpm} refuses`,
-        12: () => 'which a frozen install of pnpm 12 refuses',
-        strict: (pnpm) => `as no lockfile pnpm writes is, though a frozen install of pnpm ${pnpm} may take it`,
-      }
-      const PNPM_11 = ['11.28.7', '11.28.9', '11.28.11']
-      const refused = (pnpm, why, { key = 'foo@file:vendor/foo', by = PNPM_11.includes(pnpm) || pnpm === '11.28.10' ? 'pnpm' : 'strict' } = {}) => new RegExp(`^DeptreeError: ${escape(JSON.stringify(key))}: the lockfile is not up to date with its package\\.json, ${escape(PHRASES[by](pnpm))}: ${escape(why)}$`, 'u')
-      const STRICT = ['10.33.4', '11.28.2', '11.28.6']
-
-      it('takes the lockfile each pnpm writes', async () => {
-        for (const pnpm of [...STRICT, ...PNPM_11, '12.8.1']) {
-          const { vfs } = await built(pnpm, { dependencies: { p: '1.0.0' } })
-          assert.equal(vfs.realpath(`${FOO}/../p`), '/node_modules/.pnpm/p@1.0.0/node_modules/p', pnpm)
-        }
-      })
-
-      it('refuses a dependency its package.json no longer asks for, as pnpm does from 11.28.7', async () => {
-        for (const pnpm of [...STRICT, ...PNPM_11]) await assert.rejects(built(pnpm, {}), refused(pnpm, 'dependencies.p is not one it asks for'), pnpm)
-        await assert.rejects(built('12.8.1', {}), refused('12.8.1', 'dependencies.p is not one it asks for', { by: 12 }))
-      })
-
-      it('holds each dependency to what it asks for', async () => {
-        for (const pnpm of ['11.28.6', ...PNPM_11]) {
-          await assert.rejects(built(pnpm, { dependencies: { p: '^2.0.0' } }), refused(pnpm, 'dependencies.p resolved to "p@1.0.0", which is not in "^2.0.0"'), pnpm)
-          await assert.rejects(built(pnpm, { dependencies: { p: 'npm:q@1.0.0' } }), refused(pnpm, 'dependencies.p resolved to "p@1.0.0", which is not "q"'), pnpm)
-          await assert.rejects(built(pnpm, { optionalDependencies: { p: '1.0.0' } }), refused(pnpm, 'optionalDependencies.p is among the lockfile\'s dependencies'), pnpm)
-          for (const spec of ['^1.0.0', 'latest', 'npm:p@1', '^01.0.0']) await built(pnpm, { dependencies: { p: spec } })
-          // pnpm checks only a range strict semver reads.
-          await assert.rejects(built(pnpm, { dependencies: { p: '^02.0.0' } }), refused(pnpm, 'dependencies.p resolved to "p@1.0.0", which is not in "^02.0.0"', { by: 'strict' }), pnpm)
-        }
-        await assert.rejects(built('11.28.7', { dependencies: { p: 'github:p/p' } }), /^DeptreeError: "foo@file:vendor\/foo": dependencies\.p is "github:p\/p", which is no version, range or tag, and a directory's dependency of another sort that pnpm 11 holds to the lockfile is not supported$/u)
-        await built('11.28.6', { dependencies: { p: 'github:p/p' } })
-        await assert.rejects(built('11.28.7', { dependencies: { p: '1.0.0' }, engines: { runtime: { name: 'node', version: '24.0.0', onFail: 'download' } } }), /^DeptreeError: "foo@file:vendor\/foo": a node runtime pnpm 11 would hold it to is not supported$/u)
-      })
-
-      // pnpm 12 holds one at a full commit, a SHA-256 one from 12.30.0, or a tarball URL to the source it is locked to.
-      it('refuses a git or URL dependency for pnpm 12', async () => {
-        const commit = (length) => `#${'a'.repeat(length)}`
-        for (const spec of [`github:p/p${commit(40)}`, `git+https://github.com/p/p.git${commit(64)}`, 'p/p', 'git@github.com:p/p.git', 'https://example.com/p-1.0.0.tgz']) {
-          for (const pnpm of ['12.8.1', '12.30.0']) await assert.rejects(built(pnpm, { dependencies: { p: spec } }), /^DeptreeError: "foo@file:vendor\/foo": a git or URL dependency, "p", of a directory pnpm 12 holds to the lockfile is not supported$/u, `${pnpm} ${spec}`)
-        }
-        await built('12.30.0', { dependencies: { p: 'latest' } })
-      })
-
-      // A peer that is also a dependency may go unrecorded; for pnpm 12, but where it installs the peer.
-      it('holds its peers to the lockfile\'s as pnpm 11 does', async () => {
-        const peered = await locked(undefined, { fooEntry: '    peerDependencies:\n      q: ^1.0.0\n    peerDependenciesMeta:\n      q:\n        optional: true\n' })
-        const optionalQ = { dependencies: { p: '1.0.0' }, peerDependencies: { q: '^1.0.0' }, peerDependenciesMeta: { q: { optional: true } } }
-        for (const pnpm of [...STRICT, ...PNPM_11]) {
-          await built(pnpm, optionalQ, { lockfile: peered })
-          await assert.rejects(built(pnpm, { dependencies: { p: '1.0.0' }, peerDependencies: { q: '^1.0.0' } }, { lockfile: peered }), refused(pnpm, 'its peer "q" is not optional, and optional in the lockfile'), pnpm)
-          await assert.rejects(built(pnpm, { ...optionalQ, peerDependencies: { q: '>=1.0.0' } }, { lockfile: peered }), refused(pnpm, 'its peer "q" is ">=1.0.0", and "^1.0.0" in the lockfile'), pnpm)
-          await assert.rejects(built(pnpm, { dependencies: { p: '1.0.0' }, peerDependencies: { q: '*' } }), refused(pnpm, 'its peer "q" is not in the lockfile'), pnpm)
-          await built(pnpm, { dependencies: { p: '1.0.0' }, peerDependencies: { p: '*' } })
-        }
-        await assert.rejects(built('12.8.1', { dependencies: { p: '1.0.0' }, peerDependencies: { p: '*' } }), refused('12.8.1', 'its peerDependencies are not the lockfile\'s: "p" is "*" in its package.json and nothing in the lockfile', { by: 12 }))
-        await built('12.8.1', { dependencies: { p: '1.0.0' }, peerDependencies: { p: '*' }, peerDependenciesMeta: { p: { optional: true } } })
-        await built('12.8.1', { dependencies: { p: '1.0.0' }, peerDependencies: { p: '*' } }, { autoInstallPeers: false })
-      })
-
-      // pnpm 12 before 12.9.0 and 12.15.0 refuses some of the lockfiles it writes here.
-      it('takes the lockfile pnpm 12 writes of an optional peer, or of a dependency in both lists', async () => {
-        const OPTIONAL_Q = "    peerDependencies:\n      q: '*'\n    peerDependenciesMeta:\n      q:\n        optional: true\n"
-        const metaOnly = await locked(undefined, { fooEntry: OPTIONAL_Q })
-        const meta = { dependencies: { p: '1.0.0' }, peerDependenciesMeta: { q: { optional: true } } }
-        const peers = (why) => refused('12.8.1', `its peerDependencies are not the lockfile's: ${why}`, { by: 12 })
-        await built('12.8.1', meta, { lockfile: metaOnly })
-        await assert.rejects(built('12.8.1', meta, { lockfile: metaOnly.replace("q: '*'", 'q: ^1.0.0') }), peers('"q" is "*" in its package.json and "^1.0.0" in the lockfile'))
-        await assert.rejects(built('12.8.1', meta), peers('"q" is "*" in its package.json and nothing in the lockfile'))
-        // A peer the root provides, among the optional dependencies.
-        const [, p1, q1] = await served()
-        const provided = small(`${dep('foo', 'file:vendor/foo(q@1.0.0)', 'file:vendor/foo')}${dep('q')}`, `${DIRECTORY}    hasBin: true\n${OPTIONAL_Q}\n${entry(q1)}\n`, '  foo@file:vendor/foo(q@1.0.0):\n    optionalDependencies:\n      q: 1.0.0\n\n  q@1.0.0: {}\n', '  foo: file:./vendor/foo\n')
-        for (const pnpm of ['10.33.4', '11.28.11', '12.8.1']) await built(pnpm, { peerDependencies: { q: '*' }, peerDependenciesMeta: { q: { optional: true } } }, { lockfile: provided, fields: { dependencies: { foo: '^1.0.0', q: '1.0.0' } } })
-        // Optional, at the dependency's range.
-        const inBoth = small(dep('app') + dep('foo', 'file:vendor/foo'), `${entry(await app)}\n${DIRECTORY}    hasBin: true\n\n${entry(p1)}\n`, '  app@1.0.0:\n    dependencies:\n      foo: file:vendor/foo\n\n  foo@file:vendor/foo:\n    optionalDependencies:\n      p: 1.0.0\n\n  p@1.0.0:\n    optional: true\n', '  foo: file:./vendor/foo\n')
-        for (const pnpm of ['10.33.4', '11.28.11', '12.8.1']) await built(pnpm, { dependencies: { p: '^1.0.0' }, optionalDependencies: { p: '^2.0.0' } }, { lockfile: inBoth })
-        await assert.rejects(built('12.8.1', { dependencies: { p: '^2.0.0' }, optionalDependencies: { p: '^1.0.0' } }, { lockfile: inBoth }), refused('12.8.1', 'optionalDependencies.p is not resolved as it asks', { by: 12 }))
-        await assert.rejects(built('12.8.1', { dependencies: { p: '1.0.0' }, optionalDependencies: { p: '1.0.0' } }), refused('12.8.1', 'dependencies.p is not one it asks for', { by: 12 }))
-      })
-
-      it('walks into a directory a directory asks for by file:', async () => {
-        const two = small(dep('app') + dep('foo', 'file:vendor/foo'), `${await pkgs()}\n  bar@file:vendor/bar:\n    resolution: {directory: vendor/bar, type: directory}\n`, '  app@1.0.0:\n    dependencies:\n      foo: file:vendor/foo\n\n  bar@file:vendor/bar:\n    dependencies:\n      p: 1.0.0\n\n  foo@file:vendor/foo:\n    dependencies:\n      bar: file:vendor/bar\n\n  p@1.0.0: {}\n', '  foo: file:./vendor/foo\n  bar: file:./vendor/bar\n')
-        const bar = (fields) => ({ lockfile: two, overrides: { bar: 'file:./vendor/bar' }, more: { 'vendor/bar/package.json': JSON.stringify({ name: 'bar', version: '1.0.0', ...fields }) } })
-        for (const pnpm of [...STRICT, ...PNPM_11, '12.8.1']) {
-          await built(pnpm, { dependencies: { bar: '^1.0.0' } }, bar({ dependencies: { p: '1.0.0' } }))
-          await assert.rejects(built(pnpm, { dependencies: { bar: '^1.0.0' } }, bar({})), refused(pnpm, 'dependencies.p is not one it asks for', { key: 'bar@file:vendor/bar' }), pnpm)
-        }
-      })
-
-      it('holds a directory only a registry package depends on, as pnpm does from 11.28.10', async () => {
-        const nested = small(dep('app'), await pkgs(), '  app@1.0.0:\n    dependencies:\n      foo: file:vendor/foo\n\n  foo@file:vendor/foo:\n    dependencies:\n      p: 1.0.0\n\n  p@1.0.0: {}\n', '  foo: file:./vendor/foo\n')
-        const options = { lockfile: nested, fields: { dependencies: { app: '1.0.0' } } }
-        for (const [pnpm, by] of [['11.28.6', 'strict'], ['11.28.9', 'strict'], ['11.28.10', 'pnpm'], ['11.28.11', 'pnpm'], ['12.8.1', 'strict']]) {
-          await built(pnpm, { dependencies: { p: '1.0.0' } }, options)
-          await assert.rejects(built(pnpm, {}, options), refused(pnpm, 'dependencies.p is not one it asks for', { by }), pnpm)
-        }
-      })
-
-      // From 11.28.7 pnpm refuses even the lockfile it writes for this; before,
-      // the link has to be where the path leads.
-      it('refuses a link to a path alone an override gives, as pnpm does from 11.28.7', async () => {
-        const linked = async (pnpm, spec) => {
-          const written = await locked('    dependencies:\n      p: link:vendor/p\n', { overrides: `  p: ${spec}\n`, withP: false })
-          return built(pnpm, { dependencies: { p: '1.0.0' } }, { lockfile: written, overrides: { p: spec }, more: { 'vendor/p/package.json': '{"name":"p","version":"3.0.0"}' } })
-        }
-        const linkOf = (result) => result.vfs.readlink('/node_modules/.pnpm/foo@file+vendor+foo/node_modules/p')
-        for (const pnpm of STRICT) assert.equal(linkOf(await linked(pnpm, './vendor/p')), '../../../../vendor/p', pnpm)
-        for (const pnpm of PNPM_11) {
-          await assert.rejects(linked(pnpm, './vendor/p'), refused(pnpm, 'dependencies.p is linked to "vendor/p", and pnpm 11 holds "../p", which is neither link: nor file:, to a package the lockfile resolves, refusing even the lockfile it writes'), pnpm)
-          assert.equal(linkOf(await linked(pnpm, 'link:./vendor/p')), '../../../../vendor/p', pnpm)
-        }
-      })
-
-      it('holds a directory to what a package extension adds to it', async () => {
-        stubRegistry(await served())
-        const workspace = 'overrides:\n  foo: file:./vendor/foo\npackageExtensions:\n  foo:\n    dependencies:\n      app: 1.0.0\n'
-        const checksummed = (text) => text.replace('\nimporters:\n', '\npackageExtensionsChecksum: sha256-U/+Ow0dcju0RusOvTeXCpsV2MEkAumq8ugy5MllMp5I=\n\nimporters:\n')
-        const extended = async (snapshot, pnpm) => buildPnpmTree({ lockfile: checksummed((await copied()).replace('  foo@file:vendor/foo: {}\n', snapshot)), manifests: { '.': rootWith() }, workspace, host: at(pnpm), project: createVfs({ 'package.json': rootWith(), ...vendored }) })
-        for (const pnpm of PNPM_11) {
-          await extended('  foo@file:vendor/foo:\n    dependencies:\n      app: 1.0.0\n', pnpm)
-          await assert.rejects(extended('  foo@file:vendor/foo: {}\n', pnpm), refused(pnpm, 'dependencies.app is not in the lockfile'), pnpm)
-        }
-      })
-
-      // Where createPeerDrop has it that pnpm leaves such a dependency out.
-      it('takes a dependency that is an optional peer too left out where pnpm may leave it out', async () => {
-        const peered = await locked(undefined, { fooEntry: '    peerDependencies:\n      q: ^1.0.0\n    peerDependenciesMeta:\n      q:\n        optional: true\n' })
-        const fields = { dependencies: { p: '1.0.0', q: '1.0.0' }, peerDependencies: { q: '^1.0.0' }, peerDependenciesMeta: { q: { optional: true } } }
-        for (const pnpm of ['10.33.4', '11.28.2']) await built(pnpm, fields, { lockfile: peered })
-        await assert.rejects(built('11.28.6', fields, { lockfile: peered }), refused('11.28.6', 'dependencies.q is not in the lockfile'))
-        for (const pnpm of PNPM_11) await assert.rejects(built(pnpm, fields, { lockfile: peered }), refused(pnpm, 'dependencies.q is not in the lockfile'), pnpm)
-      })
-
-      // d's `p` is held to its range only by way of b. As real installs have it,
-      // 11.28.8 always walks that way and 11.28.9 does or not by read order.
-      it('refuses what pnpm refuses or not by the order it walks in, as from 11.28.9', async () => {
-        const walked = small(`${dep('a', 'file:vendor/a')}${dep('b', 'file:vendor/b')}`, `${['a', 'b', 'c', 'd'].map((name) => `  ${name}@file:vendor/${name}:\n    resolution: {directory: vendor/${name}, type: directory}\n`).join('\n')}\n${entry((await served())[1])}\n`, `  a@file:vendor/a:
-    dependencies:
-      c: file:vendor/c
-      p: 1.0.0
-
-  b@file:vendor/b:
-    dependencies:
-      c: file:vendor/c
-
-  c@file:vendor/c:
-    dependencies:
-      d: file:vendor/d
-
-  d@file:vendor/d:
-    dependencies:
-      p: 1.0.0
-
-  p@1.0.0: {}
-`, ['a', 'b', 'c', 'd'].map((name) => `  ${name}: file:./vendor/${name}\n`).join('')).replace('autoInstallPeers: true', 'autoInstallPeers: false')
-        const manifest = JSON.stringify({ name: 'root', dependencies: { a: '1.0.0', b: '1.0.0' } })
-        const workspace = `autoInstallPeers: false\noverrides:\n${['a', 'b', 'c', 'd'].map((name) => `  ${name}: file:./vendor/${name}\n`).join('')}`
-        const dirs = (d) => ({
-          'vendor/a/package.json': '{"name":"a","version":"1.0.0","dependencies":{"c":"1.0.0","p":"1.0.0"}}',
-          'vendor/b/package.json': '{"name":"b","version":"1.0.0","dependencies":{"c":"1.0.0"}}',
-          'vendor/c/package.json': '{"name":"c","version":"1.0.0","dependencies":{"d":"1.0.0"}}',
-          'vendor/d/package.json': JSON.stringify({ name: 'd', version: '1.0.0', ...d }),
-        })
-        const walk = async (pnpm, d) => {
-          stubRegistry(await served())
-          return buildPnpmTree({ lockfile: walked, manifests: { '.': manifest }, workspace, host: at(pnpm), project: createVfs({ 'package.json': manifest, ...dirs(d) }) })
-        }
-        for (const pnpm of ['11.28.8', '11.28.9']) await walk(pnpm, { dependencies: { p: '^1.0.0' }, peerDependencies: { p: '*' } })
-        const stale = { dependencies: { p: '^2.0.0' }, peerDependencies: { p: '*' } }
-        const why = 'dependencies.p resolved to "p@1.0.0", which is not in "^2.0.0"'
-        await assert.rejects(walk('11.28.8', stale), refused('11.28.8', why, { key: 'd@file:vendor/d', by: 'pnpm' }))
-        await assert.rejects(walk('11.28.9', stale), refused('11.28.9', why, { key: 'd@file:vendor/d', by: 'strict' }))
-      })
-    })
-
-    it('refuses it without a project, or as the lockfile does not have it', async () => {
-      stubRegistry([await app])
-      await assert.rejects(buildPnpmTree({ lockfile: await copied(), manifests: { '.': v10 }, host: HOST }), /^DeptreeError: overrides\["foo"\]: an override to a directory, "vendor\/foo", is read only from a project given$/u)
-      await assert.rejects(buildPnpmTree({ lockfile: await copied({ hasBin: false }), manifests: { '.': v10 }, host: HOST, project: createVfs({ 'package.json': v10, ...vendored }) }), /^DeptreeError: "foo@file:vendor\/foo": package\.json has bins, and the lockfile says it has none$/u)
-      const other = { ...vendored, 'vendor/foo/package.json': '{"name":"bar","version":"1.5.0","bin":{"foo":"cli.js"}}' }
-      await assert.rejects(buildPnpmTree({ lockfile: await copied(), manifests: { '.': v10 }, host: HOST, project: createVfs({ 'package.json': v10, ...other }) }), /^DeptreeError: "foo@file:vendor\/foo": its package\.json is for "bar"$/u)
-    })
-
-    it('refuses a dependency on a directory no file: override names', async () => {
-      stubRegistry([await app])
-      const direct = rootWith({ dependencies: { app: '1.0.0', foo: 'file:vendor/foo' } })
-      await assert.rejects(buildPnpmTree({ lockfile: await copied({ override: false }), manifests: { '.': direct }, host: HOST, project: createVfs({ 'package.json': direct, ...vendored }) }), /^DeptreeError: "foo@file:vendor\/foo": a dependency on a local directory is supported only where a file: override names it$/u)
-    })
-
-    // pnpm 10 and 11 write the lockfile's own directory, which the root
-    // project's `file:.` names, as an empty path, which pnpm 12 refuses as
-    // broken; all of them take it written as `.`, and pnpm 11 and 12 name
-    // its directory with a hash then. Its snapshot depends on what the root does.
-    it('installs the lockfile\'s own directory as pnpm does, written empty or as `.`', async () => {
-      const served = await app
-      stubRegistry([served])
-      const own = (path) => small(dep('app'), `${entry(served)}\n  'foo@file:${path}':\n    resolution: {directory: '${path}', type: directory}\n`, `  app@1.0.0:\n    dependencies:\n      foo: 'file:${path}'\n\n  'foo@file:${path}':\n    dependencies:\n      app: 1.0.0\n`, '  app>foo: file:.\n')
-      const rootOf = (fields) => JSON.stringify({ name: 'foo', version: '1.5.0', dependencies: { app: '1.0.0' }, ...fields })
-      const early = (host) => [host, rootOf({ pnpm: { overrides: { 'app>foo': 'file:.' } } }), undefined]
-      const later = (host) => [host, rootOf(), 'overrides:\n  app>foo: file:.\n']
-      const hashed = `foo@file++_${hex('foo@file+.').slice(0, 32)}`
-      for (const [path, dir, host, manifest, workspace] of [
-        ['', 'foo@file+', ...early(HOST)], ['', 'foo@file+', ...later(HOST_11)],
-        ['.', 'foo@file+.', ...early(HOST)], ['.', hashed, ...later(HOST_11)], ['.', hashed, ...later(HOST_12)],
-      ]) {
-        const locked = own(path)
-        const { vfs, installed } = await buildPnpmTree({ lockfile: locked, manifests: { '.': manifest }, workspace, host, ...both({ 'package.json': manifest, 'index.js': 'foo', 'pnpm-lock.yaml': locked }) })
-        const self = `/node_modules/.pnpm/${dir}/node_modules/foo`
-        assert.deepEqual(vfs.readdir(self), ['index.js', 'package.json'], `${host.pnpm} ${path}`)
-        assert.equal(vfs.realpath('/node_modules/.pnpm/app@1.0.0/node_modules/foo'), self)
-        assert.equal(vfs.realpath(`/node_modules/.pnpm/${dir}/node_modules/app`), '/node_modules/.pnpm/app@1.0.0/node_modules/app')
-        assert.deepEqual(installed.find(({ name }) => name === 'foo'), {
-          path: self.slice(1), key: `foo@file:${path}`, name: 'foo', version: undefined, integrity: undefined, directory: '.', ...ABOUT, dev: false, optional: false, patch: undefined,
-        })
-      }
-      const v12 = { lockfile: own(''), manifests: { '.': rootOf() }, workspace: 'overrides:\n  app>foo: file:.\n', host: HOST_12, project: createVfs({ 'package.json': rootOf() }) }
-      await assert.rejects(buildPnpmTree(v12), /^DeptreeError: "foo@file:": pnpm 12 refuses as broken a lockfile with `file:` and an empty path$/u)
-    })
+  // pnpm writes a package's dependency overridden to a directory as a link
+  // to it, and links whatever the lockfile says.
+  it('refuses a package\'s link to another directory than its override names', async () => {
+    const files = { ...vendored, 'vendor/bar/package.json': '{"name":"foo","version":"1.5.0"}' }
+    await assert.rejects(buildLinked('./vendor/foo', { appFoo: 'link:vendor/bar', files }), /^DeptreeError: "app@1\.0\.0": the lockfile gives it "foo" as "link:vendor\/bar", and its package\.json, overridden, names "vendor\/foo"$/u)
   })
 
   // pnpm links a package's dependency on its own name inside it only where
@@ -1842,16 +1347,436 @@ describe('buildPnpmTree into a given Vfs', () => {
   it('leaves out a package\'s dependency on its own name overridden to a directory, as pnpm does', async () => {
     const foo = await tarball('foo', '1.0.0', { 'index.js': 'foo' }, { manifest: { dependencies: { foo: '^1.0.0' } } })
     stubRegistry([foo])
-    const manifest = JSON.stringify({ name: 'root', dependencies: { foo: '1.0.0' }, pnpm: { overrides: { 'foo@1>foo': 'link:vendor/foo' } } })
-    const selfLinked = small(dep('foo'), `${entry(foo)}\n`, '  foo@1.0.0:\n    dependencies:\n      foo: link:vendor/foo\n', '  foo@1>foo: link:vendor/foo\n')
-    const { vfs } = await buildPnpmTree({ lockfile: selfLinked, manifests: { '.': manifest }, host: HOST, project: createVfs({ 'package.json': manifest, 'vendor/foo/package.json': '{"name":"foo","version":"2.0.0"}' }) })
+    const overrides = { 'foo@1>foo': 'link:vendor/foo' }
+    const manifest = rootOf({ foo: '1.0.0' }, { pnpm: { overrides } })
+    const locked = lockfileOf([dep('foo')], [entry(foo)], { 'foo@1.0.0': { foo: 'link:vendor/foo' } }, { fields: overridesOf(overrides) })
+    const { vfs } = await buildPnpmTree({ lockfile: locked, manifests: { '.': manifest }, host: HOST, project: createVfs({ 'package.json': manifest, 'vendor/foo/package.json': '{"name":"foo","version":"2.0.0"}' }) })
     assert.deepEqual(vfs.readdir('/node_modules/.pnpm/foo@1.0.0/node_modules'), ['foo'])
     assert.equal(vfs.readdir('/node_modules/.pnpm/foo@1.0.0/node_modules/foo').includes('node_modules'), false)
     assert.equal(vfs.readText('/node_modules/foo/index.js'), 'foo')
   })
+})
 
-  it('takes a Vfs and nothing else', async () => {
-    await assert.rejects(into({}), (error) => error instanceof TypeError && error.message === 'vfs must be a Vfs, or left out')
+// pnpm installs a directory a `file:` override names as a package, of
+// the files npm-packlist picks, hardlinked from it.
+describe('buildPnpmTree with a file: override', () => {
+  const TO_FOO = { foo: 'file:./vendor/foo' }
+  const OVERRIDES = overridesOf(TO_FOO)
+  const DIRECTORY = '  foo@file:vendor/foo:\n    resolution: {directory: vendor/foo, type: directory}\n'
+  const FOO = '/node_modules/.pnpm/foo@file+vendor+foo/node_modules/foo'
+  const MANIFEST = { name: 'foo', version: '1.5.0', bin: { foo: 'cli.js' } }
+  const vendored = { 'vendor/foo/package.json': JSON.stringify(MANIFEST), 'vendor/foo/cli.js': '#!/usr/bin/env node\r\nrun()\n', 'vendor/foo/index.js': 'foo', 'vendor/foo/.npmrc': 'a=b\n' }
+  const rootWith = (fields) => rootOf({ app: '1.0.0', foo: '^1.0.0' }, fields)
+  // foo's entry has `fooFields`, and its snapshot depends on `foo`.
+  const copied = ({ fooFields = HAS_BIN, foo = {}, fields = OVERRIDES } = {}) => lockfileOf([dep('app'), dep('foo', 'file:vendor/foo')], [entry(APP), `${DIRECTORY}${fooFields}`], { 'app@1.0.0': { foo: 'file:vendor/foo' }, 'foo@file:vendor/foo': foo }, { fields })
+  // The tree of a project with `files` beside foo's own or over them, put in
+  // it by `mount`.
+  const buildCopied = ({ host = HOST, manifest = rootWith(inManifest(host, TO_FOO)), workspace = inWorkspace(host, TO_FOO), files, mount = false, ...options } = {}) => {
+    const project = createVfs({ 'package.json': manifest, ...vendored, ...files })
+    return buildPnpmTree({ lockfile: copied(), manifests: { '.': manifest }, workspace, host, project, vfs: mount ? project : undefined, ...options })
+  }
+
+  it('installs the files npm-packlist picks, as pnpm 10 and 11 do', async () => {
+    stubRegistry([APP])
+    for (const host of [HOST, HOST_11]) {
+      const { vfs, stats } = await buildCopied({ host, mount: true })
+      assert.deepEqual(vfs.readdir(FOO), ['cli.js', 'index.js', 'package.json'], host.pnpm)
+      assert.equal(vfs.realpath('/node_modules/foo'), FOO)
+      assert.equal(vfs.realpath('/node_modules/.pnpm/app@1.0.0/node_modules/foo'), FOO)
+      assert.equal(vfs.readText(`${FOO}/cli.js`), '#!/usr/bin/env node\nrun()\n')
+      assert.equal(vfs.stat(`${FOO}/cli.js`).mode, 0o755)
+      assert.equal(vfs.stat('/vendor/foo/cli.js').mode, 0o644, 'nothing outside node_modules is written')
+      assert.equal(stats.tarballs, 1)
+    }
+  })
+
+  // pnpm writes a directory's lockfile entry from its package.json whole,
+  // so a libc left out is not pnpm's, as it may be for a registry package.
+  it('holds a directory\'s libc to the lockfile', async () => {
+    stubRegistry([APP])
+    const files = { 'vendor/foo/package.json': JSON.stringify({ ...MANIFEST, libc: ['glibc'] }) }
+    await assert.rejects(buildCopied({ files }), /^DeptreeError: "foo@file:vendor\/foo": package\.json's libc is not the lockfile's$/u)
+    const { vfs } = await buildCopied({ files, lockfile: copied({ fooFields: `    libc: [glibc]\n${HAS_BIN}` }) })
+    assert.deepEqual(vfs.readdir(FOO), ['cli.js', 'index.js', 'package.json'])
+  })
+
+  // As ExodusOSS/bytes has pnpm install its own directory: `files` beside
+  // a .gitignore at the top, which none reads then, and a browser map.
+  // Real installs of each keep these files.
+  it('installs the files package.json lists, as each pnpm does', async () => {
+    stubRegistry([APP])
+    const listed = { ...MANIFEST, browser: { './index.js': './browser.js' }, files: ['/index.js', '/lib/', '!/lib/*.test.js'] }
+    const files = { 'vendor/foo/package.json': JSON.stringify(listed), 'vendor/foo/lib/a.js': 'a', 'vendor/foo/lib/a.test.js': 't', 'vendor/foo/test/x.js': 'x', 'vendor/foo/README.md': 'r', 'vendor/foo/.gitignore': 'lib\n' }
+    for (const host of [HOST, HOST_11, HOST_12]) {
+      const { vfs } = await buildCopied({ host, files })
+      assert.deepEqual(vfs.readdir(FOO), ['README.md', 'cli.js', 'index.js', 'lib', 'package.json'], host.pnpm)
+      assert.deepEqual(vfs.readdir(`${FOO}/lib`), ['a.js'], host.pnpm)
+    }
+  })
+
+  const [LF, CRLF] = ['#!/usr/bin/env node\nrun()\n', '#!/usr/bin/env node\r\nrun()\n']
+
+  // As real installs of a checkout under umask 002 have it: each file keeps
+  // its mode, and a bin is made 0o755 by pnpm 10, 0o111 added by
+  // pnpm 11 and 12.
+  it('keeps a checkout\'s 664 and 775, and makes a bin executable as each pnpm does', async () => {
+    stubRegistry([APP])
+    const files = { 'vendor/foo/tool.sh': { type: 'file', data: '#!/bin/sh\n', mode: 0o775 } }
+    for (const name of ['package.json', 'cli.js', 'index.js']) files[`vendor/foo/${name}`] = { type: 'file', data: vendored[`vendor/foo/${name}`], mode: 0o664 }
+    for (const [host, mode, text] of [[HOST, 0o755, LF], [HOST_11, 0o775, LF], [HOST_12, 0o775, CRLF]]) {
+      const { vfs } = await buildCopied({ host, files })
+      assert.deepEqual(['cli.js', 'index.js', 'package.json', 'tool.sh'].map((path) => vfs.stat(`${FOO}/${path}`).mode), [mode, 0o664, 0o664, 0o775], host.pnpm)
+      assert.equal(vfs.readText(`${FOO}/cli.js`), text, host.pnpm)
+    }
+  })
+
+  // An extension that adds app to foo, and what the lockfile has of it.
+  const EXTENSION = `${OVERRIDES}packageExtensions:\n  foo:\n    dependencies:\n      app: 1.0.0\n`
+  const EXTENDED = `${OVERRIDES}\npackageExtensionsChecksum: sha256-U/+Ow0dcju0RusOvTeXCpsV2MEkAumq8ugy5MllMp5I=\n`
+
+  // As real installs have it: pnpm 12.8.1 and 12.16.1 refuse, frozen, the
+  // lockfile they wrote of one, and 12.17.0 and 12.18.0 install it.
+  it('extends a directory, but for pnpm 12 before 12.17.0, which holds it to its package.json without the extension', async () => {
+    stubRegistry([APP])
+    const extended = (host) => buildCopied({ host, lockfile: copied({ foo: { app: '1.0.0' }, fields: EXTENDED }), manifest: rootWith(), workspace: EXTENSION })
+    for (const host of [HOST, HOST_11, { ...HOST, pnpm: '12.17.0' }]) {
+      const { vfs } = await extended(host)
+      assert.equal(vfs.realpath('/node_modules/.pnpm/foo@file+vendor+foo/node_modules/app'), '/node_modules/.pnpm/app@1.0.0/node_modules/app', host.pnpm)
+    }
+    for (const pnpm of ['12.8.1', '12.16.1']) {
+      await assert.rejects(extended({ ...HOST, pnpm }), /^DeptreeError: "foo@file:vendor\/foo": a package extension names it, and pnpm 12 before 12\.17\.0 holds a directory to its package\.json without one, which is not supported$/u, pnpm)
+    }
+  })
+
+  it('lists it by its directory, with no version or integrity, as the lockfile has none', async () => {
+    stubRegistry([APP])
+    const { installed } = await buildCopied()
+    assert.deepEqual(installed.find(({ name }) => name === 'foo'), {
+      path: FOO.slice(1), key: 'foo@file:vendor/foo', name: 'foo', version: undefined, integrity: undefined, directory: 'vendor/foo', ...ABOUT, dev: false, optional: false, patch: undefined,
+    })
+  })
+
+  // Its cli.js is fixed as it is linked, which turns on the bins of the
+  // other packages: app's, which the lockfile says has none, pnpm 10
+  // reads all the same, as the root project depends on it.
+  it('unpacks it with lazy as the full tree has it, fetching for its bin those whose bins pnpm reads', async () => {
+    for (const host of [HOST, HOST_11, HOST_12]) {
+      stubRegistry([APP])
+      const full = await buildCopied({ host })
+      const calls = stubRegistry([APP])
+      const lazy = await buildCopied({ host, lazy: true })
+      assert.deepEqual(lazy.vfs.readdir(FOO), [], host.pnpm)
+      assert.deepEqual(await lazy.unpack([FOO.slice(1)]), full.installed.filter(({ name }) => name === 'foo'), host.pnpm)
+      assert.deepEqual(contents(lazy.vfs, FOO), contents(full.vfs, FOO), host.pnpm)
+      assert.deepEqual(tgzs(calls), host === HOST ? [tgz('app', '1.0.0')] : [], host.pnpm)
+    }
+  })
+
+  it('sizes it by the files it installs with sizeEstimateOnly, as read before a bin is fixed', async () => {
+    const calls = stubRegistry([{ ...APP, dist: { unpackedSize: 3 } }])
+    const { vfs, installed, stats } = await buildCopied({ sizeEstimateOnly: true })
+    assert.deepEqual(vfs.readdir(FOO), [])
+    const picked = ['cli.js', 'index.js', 'package.json'].reduce((sum, path) => sum + vendored[`vendor/foo/${path}`].length, 0)
+    assert.deepEqual(installed.map(({ name, size }) => [name, size]), [['app', 3], ['foo', picked]])
+    assert.deepEqual([calls, stats.tarballs], [['https://registry.npmjs.org/app/1.0.0'], 1])
+  })
+
+  // pnpm 10 records an empty list of bundled dependencies, and pnpm 11
+  // leaves it out; npm-packlist bundles none by it.
+  it('takes an empty list of bundled dependencies', async () => {
+    stubRegistry([APP])
+    const files = { 'vendor/foo/package.json': JSON.stringify({ ...MANIFEST, bundleDependencies: [] }) }
+    for (const [host, fooFields] of [[HOST, `    bundledDependencies: []\n${HAS_BIN}`], [HOST_11, HAS_BIN]]) {
+      const { vfs } = await buildCopied({ host, files, lockfile: copied({ fooFields }) })
+      assert.deepEqual(vfs.readdir(FOO), ['cli.js', 'index.js', 'package.json'], host.pnpm)
+    }
+  })
+
+  // foo under two peers, p@1 beside the root and p@2 beside app2: pnpm
+  // links foo's `tool` into the root's .bin, and zz's over it into app2's.
+  const twoSnapshots = async (fields, { host = HOST, workspace, files, mode = 0o644 } = {}) => {
+    const [app2, p2, zz] = await Promise.all([
+      tarball('app2', '1.0.0', {}, { manifest: { dependencies: { foo: '^1.0.0', zz: '1.0.0', p: '2.0.0' } } }),
+      tarball('p', '2.0.0'),
+      tarball('zz', '1.0.0', { 'z.js': '#!z\n' }, { manifest: { bin: { tool: 'z.js' } } }),
+    ])
+    stubRegistry([app2, P1, p2, zz])
+    const locked = lockfileOf([dep('app2'), dep('foo', 'file:vendor/foo(p@1.0.0)', 'file:vendor/foo'), dep('p')], [entry(app2), `${DIRECTORY}${HAS_BIN}    peerDependencies:\n      p: '*'\n`, entry(P1), entry(p2), entry(zz, HAS_BIN)], {
+      'app2@1.0.0': { foo: 'file:vendor/foo(p@2.0.0)', p: '2.0.0', zz: '1.0.0' },
+      'foo@file:vendor/foo(p@1.0.0)': { p: '1.0.0' },
+      'foo@file:vendor/foo(p@2.0.0)': { p: '2.0.0' },
+      'p@1.0.0': {},
+      'p@2.0.0': {},
+      'zz@1.0.0': {},
+    }, { fields: OVERRIDES })
+    const { vfs } = await buildCopied({
+      host,
+      lockfile: locked,
+      manifest: rootOf({ app2: '1.0.0', foo: '^1.0.0', p: '1.0.0' }, inManifest(host, TO_FOO)),
+      workspace,
+      files: { 'vendor/foo/package.json': JSON.stringify({ name: 'foo', version: '1.5.0', peerDependencies: { p: '*' }, bin: { tool: 'cli.js' }, ...fields }), 'vendor/foo/cli.js': { type: 'file', data: vendored['vendor/foo/cli.js'], mode }, ...files },
+    })
+    return ['1.0.0', '2.0.0'].map((p) => `/node_modules/.pnpm/foo@file+vendor+foo_p@${p}/node_modules/foo/cli.js`).map((path) => [vfs.stat(path).mode, vfs.readText(path)])
+  }
+
+  // fixBin's chmod reaches foo's file in every snapshot, which are
+  // hardlinks of it, and its CRLF rewrite the one it is run in alone.
+  it('makes a bin executable in every snapshot, and rewrites it in the one linking fixes it in', async () => {
+    assert.deepEqual(await twoSnapshots(), [[0o755, LF], [0o755, CRLF]])
+    assert.deepEqual(await twoSnapshots({}, { host: HOST_11, mode: 0o664 }), [[0o775, LF], [0o775, CRLF]])
+    assert.deepEqual(await twoSnapshots({}, { mode: 0o664 }), [[0o755, LF], [0o755, CRLF]])
+  })
+
+  // Where pnpm builds the package — an install script, or a binding.gyp
+  // that pnpm 11 passes over with gypfile false — or, with pnpm 11,
+  // packageImportMethod asks for copies, each snapshot has its own.
+  it('makes a bin executable in its own snapshot alone where each has a copy of its own', async () => {
+    const own = [[0o755, LF], [0o644, CRLF]]
+    const shared = [[0o755, LF], [0o755, CRLF]]
+    assert.deepEqual(await twoSnapshots({ scripts: { postinstall: 'x' } }), own)
+    assert.deepEqual(await twoSnapshots({ scripts: { postinstall: 'x' } }, { host: HOST_11 }), own)
+    const gyp = { files: { 'vendor/foo/binding.gyp': '{}' } }
+    assert.deepEqual(await twoSnapshots({ gypfile: false }, gyp), own)
+    assert.deepEqual(await twoSnapshots({ gypfile: false }, { host: HOST_11, ...gyp }), shared)
+    assert.deepEqual(await twoSnapshots({}, { host: HOST_11, workspace: `${OVERRIDES}packageImportMethod: copy\n` }), own)
+    assert.deepEqual(await twoSnapshots({}, { host: HOST_11, workspace: `${OVERRIDES}packageImportMethod: hardlink\n` }), shared)
+    assert.deepEqual(await twoSnapshots({}, { workspace: 'packageImportMethod: copy\n' }), shared)
+  })
+
+  it('refuses a directory the lockfile is not up to date with for pnpm 12', async () => {
+    stubRegistry([APP])
+    const built = (fields) => buildCopied({ host: HOST_12, files: { 'vendor/foo/package.json': JSON.stringify({ ...MANIFEST, ...fields }) } })
+    await built({})
+    await assert.rejects(built({ peerDependencies: { p: '*' } }), /^DeptreeError: "foo@file:vendor\/foo": the lockfile is not up to date with its package\.json, which a frozen install of pnpm 12 refuses: its peerDependencies are not the lockfile's: "p" is "\*" in its package\.json and nothing in the lockfile$/u)
+  })
+
+  // As real installs have it, 11.28.6 installs a stale directory snapshot and
+  // 11.28.7 to 11.28.11 refuse it. Refused here for any pnpm.
+  describe('held to its package.json', () => {
+    const at = (pnpm) => ({ ...HOST, pnpm })
+    const OPTIONAL_Q = (range) => `    peerDependencies:\n      q: ${range}\n    peerDependenciesMeta:\n      q:\n        optional: true\n`
+    // foo's entry has `fooFields`, and its snapshot depends on `foo`.
+    const locked = ({ fooFields = '', foo = { p: '1.0.0' }, overrides } = {}) => lockfileOf(
+      [dep('app'), dep('foo', 'file:vendor/foo')],
+      [entry(APP), `${DIRECTORY}${HAS_BIN}${fooFields}`, entry(P1)],
+      { 'app@1.0.0': { foo: 'file:vendor/foo' }, 'foo@file:vendor/foo': foo, 'p@1.0.0': {} },
+      { fields: overridesOf({ ...TO_FOO, ...overrides }) },
+    )
+    // foo's package.json has `fields` more.
+    const built = (pnpm, fields, { lockfile: given = locked(), overrides, more, dependencies = { app: '1.0.0', foo: '^1.0.0' }, autoInstallPeers = true } = {}) => {
+      stubRegistry([APP, P1, Q])
+      const host = at(pnpm)
+      const all = { ...TO_FOO, ...overrides }
+      return buildCopied({
+        host,
+        lockfile: given.replace('autoInstallPeers: true', `autoInstallPeers: ${autoInstallPeers}`),
+        manifest: rootOf(dependencies, inManifest(host, all)),
+        workspace: `autoInstallPeers: ${autoInstallPeers}\n${inWorkspace(host, all) ?? ''}`,
+        files: { 'vendor/foo/package.json': JSON.stringify({ ...MANIFEST, ...fields }), ...more },
+      })
+    }
+    const PHRASES = {
+      pnpm: (pnpm) => `which a frozen install of pnpm ${pnpm} refuses`,
+      12: () => 'which a frozen install of pnpm 12 refuses',
+      strict: (pnpm) => `as no lockfile pnpm writes is, though a frozen install of pnpm ${pnpm} may take it`,
+    }
+    const PNPM_11 = ['11.28.7', '11.28.9', '11.28.11']
+    const refused = (pnpm, why, { key = 'foo@file:vendor/foo', by = PNPM_11.includes(pnpm) || pnpm === '11.28.10' ? 'pnpm' : 'strict' } = {}) => new RegExp(`^${RegExp.escape(`DeptreeError: ${JSON.stringify(key)}: the lockfile is not up to date with its package.json, ${PHRASES[by](pnpm)}: ${why}`)}$`, 'u')
+    const STRICT = ['10.33.4', '11.28.2', '11.28.6']
+
+    it('takes the lockfile each pnpm writes', async () => {
+      for (const pnpm of [...STRICT, ...PNPM_11, '12.8.1']) {
+        const { vfs } = await built(pnpm, { dependencies: { p: '1.0.0' } })
+        assert.equal(vfs.realpath(`${FOO}/../p`), '/node_modules/.pnpm/p@1.0.0/node_modules/p', pnpm)
+      }
+    })
+
+    it('refuses a dependency its package.json no longer asks for, as pnpm does from 11.28.7', async () => {
+      for (const pnpm of [...STRICT, ...PNPM_11]) await assert.rejects(built(pnpm, {}), refused(pnpm, 'dependencies.p is not one it asks for'), pnpm)
+      await assert.rejects(built('12.8.1', {}), refused('12.8.1', 'dependencies.p is not one it asks for', { by: 12 }))
+    })
+
+    it('holds each dependency to what it asks for', async () => {
+      for (const pnpm of ['11.28.6', ...PNPM_11]) {
+        await assert.rejects(built(pnpm, { dependencies: { p: '^2.0.0' } }), refused(pnpm, 'dependencies.p resolved to "p@1.0.0", which is not in "^2.0.0"'), pnpm)
+        await assert.rejects(built(pnpm, { dependencies: { p: 'npm:q@1.0.0' } }), refused(pnpm, 'dependencies.p resolved to "p@1.0.0", which is not "q"'), pnpm)
+        await assert.rejects(built(pnpm, { optionalDependencies: { p: '1.0.0' } }), refused(pnpm, 'optionalDependencies.p is among the lockfile\'s dependencies'), pnpm)
+        for (const spec of ['^1.0.0', 'latest', 'npm:p@1', '^01.0.0']) await built(pnpm, { dependencies: { p: spec } })
+        // pnpm checks only a range strict semver reads.
+        await assert.rejects(built(pnpm, { dependencies: { p: '^02.0.0' } }), refused(pnpm, 'dependencies.p resolved to "p@1.0.0", which is not in "^02.0.0"', { by: 'strict' }), pnpm)
+      }
+      await assert.rejects(built('11.28.7', { dependencies: { p: 'github:p/p' } }), /^DeptreeError: "foo@file:vendor\/foo": dependencies\.p is "github:p\/p", which is no version, range or tag, and a directory's dependency of another sort that pnpm 11 holds to the lockfile is not supported$/u)
+      await built('11.28.6', { dependencies: { p: 'github:p/p' } })
+      await assert.rejects(built('11.28.7', { dependencies: { p: '1.0.0' }, engines: { runtime: { name: 'node', version: '24.0.0', onFail: 'download' } } }), /^DeptreeError: "foo@file:vendor\/foo": a node runtime pnpm 11 would hold it to is not supported$/u)
+    })
+
+    // pnpm 12 holds one at a full commit, a SHA-256 one from 12.30.0, or a tarball URL to the source it is locked to.
+    it('refuses a git or URL dependency for pnpm 12', async () => {
+      const commit = (length) => `#${'a'.repeat(length)}`
+      for (const spec of [`github:p/p${commit(40)}`, `git+https://github.com/p/p.git${commit(64)}`, 'p/p', 'git@github.com:p/p.git', 'https://example.com/p-1.0.0.tgz']) {
+        for (const pnpm of ['12.8.1', '12.30.0']) await assert.rejects(built(pnpm, { dependencies: { p: spec } }), /^DeptreeError: "foo@file:vendor\/foo": a git or URL dependency, "p", of a directory pnpm 12 holds to the lockfile is not supported$/u, `${pnpm} ${spec}`)
+      }
+      await built('12.30.0', { dependencies: { p: 'latest' } })
+    })
+
+    // A peer that is also a dependency may go unrecorded; for pnpm 12, but where it installs the peer.
+    it('holds its peers to the lockfile\'s as pnpm 11 does', async () => {
+      const peered = locked({ fooFields: OPTIONAL_Q('^1.0.0') })
+      const optionalQ = { dependencies: { p: '1.0.0' }, peerDependencies: { q: '^1.0.0' }, peerDependenciesMeta: { q: { optional: true } } }
+      for (const pnpm of [...STRICT, ...PNPM_11]) {
+        await built(pnpm, optionalQ, { lockfile: peered })
+        await assert.rejects(built(pnpm, { dependencies: { p: '1.0.0' }, peerDependencies: { q: '^1.0.0' } }, { lockfile: peered }), refused(pnpm, 'its peer "q" is not optional, and optional in the lockfile'), pnpm)
+        await assert.rejects(built(pnpm, { ...optionalQ, peerDependencies: { q: '>=1.0.0' } }, { lockfile: peered }), refused(pnpm, 'its peer "q" is ">=1.0.0", and "^1.0.0" in the lockfile'), pnpm)
+        await assert.rejects(built(pnpm, { dependencies: { p: '1.0.0' }, peerDependencies: { q: '*' } }), refused(pnpm, 'its peer "q" is not in the lockfile'), pnpm)
+        await built(pnpm, { dependencies: { p: '1.0.0' }, peerDependencies: { p: '*' } })
+      }
+      await assert.rejects(built('12.8.1', { dependencies: { p: '1.0.0' }, peerDependencies: { p: '*' } }), refused('12.8.1', 'its peerDependencies are not the lockfile\'s: "p" is "*" in its package.json and nothing in the lockfile', { by: 12 }))
+      await built('12.8.1', { dependencies: { p: '1.0.0' }, peerDependencies: { p: '*' }, peerDependenciesMeta: { p: { optional: true } } })
+      await built('12.8.1', { dependencies: { p: '1.0.0' }, peerDependencies: { p: '*' } }, { autoInstallPeers: false })
+    })
+
+    // pnpm 12 before 12.9.0 and 12.15.0 refuses some of the lockfiles it writes here.
+    it('takes the lockfile pnpm 12 writes of an optional peer, or of a dependency in both lists', async () => {
+      const metaOnly = locked({ fooFields: OPTIONAL_Q("'*'") })
+      const meta = { dependencies: { p: '1.0.0' }, peerDependenciesMeta: { q: { optional: true } } }
+      const peers = (why) => refused('12.8.1', `its peerDependencies are not the lockfile's: ${why}`, { by: 12 })
+      await built('12.8.1', meta, { lockfile: metaOnly })
+      await assert.rejects(built('12.8.1', meta, { lockfile: metaOnly.replace("q: '*'", 'q: ^1.0.0') }), peers('"q" is "*" in its package.json and "^1.0.0" in the lockfile'))
+      await assert.rejects(built('12.8.1', meta), peers('"q" is "*" in its package.json and nothing in the lockfile'))
+      // A peer the root provides, among the optional dependencies.
+      const provided = lockfileOf([dep('foo', 'file:vendor/foo(q@1.0.0)', 'file:vendor/foo'), dep('q')], [`${DIRECTORY}${HAS_BIN}${OPTIONAL_Q("'*'")}`, entry(Q)], { 'foo@file:vendor/foo(q@1.0.0)': '    optionalDependencies:\n      q: 1.0.0\n', 'q@1.0.0': {} }, { fields: OVERRIDES })
+      for (const pnpm of ['10.33.4', '11.28.11', '12.8.1']) await built(pnpm, { peerDependencies: { q: '*' }, peerDependenciesMeta: { q: { optional: true } } }, { lockfile: provided, dependencies: { foo: '^1.0.0', q: '1.0.0' } })
+      // Optional, at the dependency's range.
+      const inBoth = locked({ foo: '    optionalDependencies:\n      p: 1.0.0\n' }).replace('  p@1.0.0: {}\n', '  p@1.0.0:\n    optional: true\n')
+      for (const pnpm of ['10.33.4', '11.28.11', '12.8.1']) await built(pnpm, { dependencies: { p: '^1.0.0' }, optionalDependencies: { p: '^2.0.0' } }, { lockfile: inBoth })
+      await assert.rejects(built('12.8.1', { dependencies: { p: '^2.0.0' }, optionalDependencies: { p: '^1.0.0' } }, { lockfile: inBoth }), refused('12.8.1', 'optionalDependencies.p is not resolved as it asks', { by: 12 }))
+      await assert.rejects(built('12.8.1', { dependencies: { p: '1.0.0' }, optionalDependencies: { p: '1.0.0' } }), refused('12.8.1', 'dependencies.p is not one it asks for', { by: 12 }))
+    })
+
+    it('walks into a directory a directory asks for by file:', async () => {
+      const two = lockfileOf([dep('app'), dep('foo', 'file:vendor/foo')], [entry(APP), `${DIRECTORY}${HAS_BIN}`, entry(P1), '  bar@file:vendor/bar:\n    resolution: {directory: vendor/bar, type: directory}\n'], {
+        'app@1.0.0': { foo: 'file:vendor/foo' },
+        'bar@file:vendor/bar': { p: '1.0.0' },
+        'foo@file:vendor/foo': { bar: 'file:vendor/bar' },
+        'p@1.0.0': {},
+      }, { fields: overridesOf({ ...TO_FOO, bar: 'file:./vendor/bar' }) })
+      const bar = (fields) => ({ lockfile: two, overrides: { bar: 'file:./vendor/bar' }, more: { 'vendor/bar/package.json': JSON.stringify({ name: 'bar', version: '1.0.0', ...fields }) } })
+      for (const pnpm of [...STRICT, ...PNPM_11, '12.8.1']) {
+        await built(pnpm, { dependencies: { bar: '^1.0.0' } }, bar({ dependencies: { p: '1.0.0' } }))
+        await assert.rejects(built(pnpm, { dependencies: { bar: '^1.0.0' } }, bar({})), refused(pnpm, 'dependencies.p is not one it asks for', { key: 'bar@file:vendor/bar' }), pnpm)
+      }
+    })
+
+    it('holds a directory only a registry package depends on, as pnpm does from 11.28.10', async () => {
+      const options = { lockfile: locked().replace(dep('foo', 'file:vendor/foo'), ''), dependencies: { app: '1.0.0' } }
+      for (const [pnpm, by] of [['11.28.6', 'strict'], ['11.28.9', 'strict'], ['11.28.10', 'pnpm'], ['11.28.11', 'pnpm'], ['12.8.1', 'strict']]) {
+        await built(pnpm, { dependencies: { p: '1.0.0' } }, options)
+        await assert.rejects(built(pnpm, {}, options), refused(pnpm, 'dependencies.p is not one it asks for', { by }), pnpm)
+      }
+    })
+
+    // From 11.28.7 pnpm refuses even the lockfile it writes for this; before,
+    // the link has to be where the path leads.
+    it('refuses a link to a path alone an override gives, as pnpm does from 11.28.7', async () => {
+      const linked = (pnpm, spec) => built(pnpm, { dependencies: { p: '1.0.0' } }, {
+        lockfile: locked({ foo: { p: 'link:vendor/p' }, overrides: { p: spec } }).replace(`${entry(P1)}\n`, '').replace('\n  p@1.0.0: {}\n', ''),
+        overrides: { p: spec },
+        more: { 'vendor/p/package.json': '{"name":"p","version":"3.0.0"}' },
+      })
+      const linkOf = (result) => result.vfs.readlink('/node_modules/.pnpm/foo@file+vendor+foo/node_modules/p')
+      for (const pnpm of STRICT) assert.equal(linkOf(await linked(pnpm, './vendor/p')), '../../../../vendor/p', pnpm)
+      for (const pnpm of PNPM_11) {
+        await assert.rejects(linked(pnpm, './vendor/p'), refused(pnpm, 'dependencies.p is linked to "vendor/p", and pnpm 11 holds "../p", which is neither link: nor file:, to a package the lockfile resolves, refusing even the lockfile it writes'), pnpm)
+        assert.equal(linkOf(await linked(pnpm, 'link:./vendor/p')), '../../../../vendor/p', pnpm)
+      }
+    })
+
+    it('holds a directory to what a package extension adds to it', async () => {
+      stubRegistry([APP])
+      const extended = (pnpm, foo) => buildCopied({ host: at(pnpm), lockfile: copied({ foo, fields: EXTENDED }), workspace: EXTENSION })
+      for (const pnpm of PNPM_11) {
+        await extended(pnpm, { app: '1.0.0' })
+        await assert.rejects(extended(pnpm, {}), refused(pnpm, 'dependencies.app is not in the lockfile'), pnpm)
+      }
+    })
+
+    // Where createPeerDrop has it that pnpm leaves such a dependency out.
+    it('takes a dependency that is an optional peer too left out where pnpm may leave it out', async () => {
+      const peered = locked({ fooFields: OPTIONAL_Q('^1.0.0') })
+      const fields = { dependencies: { p: '1.0.0', q: '1.0.0' }, peerDependencies: { q: '^1.0.0' }, peerDependenciesMeta: { q: { optional: true } } }
+      for (const pnpm of ['10.33.4', '11.28.2']) await built(pnpm, fields, { lockfile: peered })
+      await assert.rejects(built('11.28.6', fields, { lockfile: peered }), refused('11.28.6', 'dependencies.q is not in the lockfile'))
+      for (const pnpm of PNPM_11) await assert.rejects(built(pnpm, fields, { lockfile: peered }), refused(pnpm, 'dependencies.q is not in the lockfile'), pnpm)
+    })
+
+    // d's `p` is held to its range only by way of b. As real installs have it,
+    // 11.28.8 always walks that way and 11.28.9 does or not by read order.
+    it('refuses what pnpm refuses or not by the order it walks in, as from 11.28.9', async () => {
+      const names = ['a', 'b', 'c', 'd']
+      const overrides = overridesOf(Object.fromEntries(names.map((name) => [name, `file:./vendor/${name}`])))
+      const walked = lockfileOf([dep('a', 'file:vendor/a'), dep('b', 'file:vendor/b')], [...names.map((name) => `  ${name}@file:vendor/${name}:\n    resolution: {directory: vendor/${name}, type: directory}\n`), entry(P1)], {
+        'a@file:vendor/a': { c: 'file:vendor/c', p: '1.0.0' },
+        'b@file:vendor/b': { c: 'file:vendor/c' },
+        'c@file:vendor/c': { d: 'file:vendor/d' },
+        'd@file:vendor/d': { p: '1.0.0' },
+        'p@1.0.0': {},
+      }, { fields: overrides, autoInstallPeers: false })
+      const manifest = rootOf({ a: '1.0.0', b: '1.0.0' })
+      const dirs = (d) => ({
+        'vendor/a/package.json': '{"name":"a","version":"1.0.0","dependencies":{"c":"1.0.0","p":"1.0.0"}}',
+        'vendor/b/package.json': '{"name":"b","version":"1.0.0","dependencies":{"c":"1.0.0"}}',
+        'vendor/c/package.json': '{"name":"c","version":"1.0.0","dependencies":{"d":"1.0.0"}}',
+        'vendor/d/package.json': JSON.stringify({ name: 'd', version: '1.0.0', ...d }),
+      })
+      const walk = (pnpm, d) => {
+        stubRegistry([P1])
+        return buildPnpmTree({ lockfile: walked, manifests: { '.': manifest }, workspace: `autoInstallPeers: false\n${overrides}`, host: at(pnpm), project: createVfs({ 'package.json': manifest, ...dirs(d) }) })
+      }
+      for (const pnpm of ['11.28.8', '11.28.9']) await walk(pnpm, { dependencies: { p: '^1.0.0' }, peerDependencies: { p: '*' } })
+      const stale = { dependencies: { p: '^2.0.0' }, peerDependencies: { p: '*' } }
+      const why = 'dependencies.p resolved to "p@1.0.0", which is not in "^2.0.0"'
+      await assert.rejects(walk('11.28.8', stale), refused('11.28.8', why, { key: 'd@file:vendor/d', by: 'pnpm' }))
+      await assert.rejects(walk('11.28.9', stale), refused('11.28.9', why, { key: 'd@file:vendor/d', by: 'strict' }))
+    })
+  })
+
+  it('refuses it without a project, or as the lockfile does not have it', async () => {
+    stubRegistry([APP])
+    await assert.rejects(buildCopied({ project: undefined }), /^DeptreeError: overrides\["foo"\]: an override to a directory, "vendor\/foo", is read only from a project given$/u)
+    await assert.rejects(buildCopied({ lockfile: copied({ fooFields: '' }) }), /^DeptreeError: "foo@file:vendor\/foo": package\.json has bins, and the lockfile says it has none$/u)
+    await assert.rejects(buildCopied({ files: { 'vendor/foo/package.json': JSON.stringify({ ...MANIFEST, name: 'bar' }) } }), /^DeptreeError: "foo@file:vendor\/foo": its package\.json is for "bar"$/u)
+  })
+
+  it('refuses a dependency on a directory no file: override names', async () => {
+    stubRegistry([APP])
+    await assert.rejects(buildCopied({ lockfile: copied({ fields: '' }), manifest: rootOf({ app: '1.0.0', foo: 'file:vendor/foo' }) }), /^DeptreeError: "foo@file:vendor\/foo": a dependency on a local directory is supported only where a file: override names it$/u)
+  })
+
+  // pnpm 10 and 11 write the lockfile's own directory, which the root
+  // project's `file:.` names, as an empty path, which pnpm 12 refuses as
+  // broken; all of them take it written as `.`, and pnpm 11 and 12 name
+  // its directory with a hash then. Its snapshot depends on what the root does.
+  it('installs the lockfile\'s own directory as pnpm does, written empty or as `.`', async () => {
+    stubRegistry([APP])
+    const overrides = { 'app>foo': 'file:.' }
+    const own = (path) => lockfileOf([dep('app')], [entry(APP), `  'foo@file:${path}':\n    resolution: {directory: '${path}', type: directory}\n`], { 'app@1.0.0': { foo: `'file:${path}'` }, [`'foo@file:${path}'`]: { app: '1.0.0' } }, { fields: overridesOf(overrides) })
+    const built = (path, host) => {
+      const manifest = JSON.stringify({ name: 'foo', version: '1.5.0', dependencies: { app: '1.0.0' }, ...inManifest(host, overrides) })
+      const project = createVfs({ 'package.json': manifest, 'index.js': 'foo', 'pnpm-lock.yaml': own(path) })
+      return buildPnpmTree({ lockfile: own(path), manifests: { '.': manifest }, workspace: inWorkspace(host, overrides), host, project, vfs: project })
+    }
+    const hashed = `foo@file++_${sha256('foo@file+.').slice(0, 32)}`
+    for (const [path, dir, host] of [['', 'foo@file+', HOST], ['', 'foo@file+', HOST_11], ['.', 'foo@file+.', HOST], ['.', hashed, HOST_11], ['.', hashed, HOST_12]]) {
+      const { vfs, installed } = await built(path, host)
+      const self = `/node_modules/.pnpm/${dir}/node_modules/foo`
+      assert.deepEqual(vfs.readdir(self), ['index.js', 'package.json'], `${host.pnpm} ${path}`)
+      assert.equal(vfs.realpath('/node_modules/.pnpm/app@1.0.0/node_modules/foo'), self)
+      assert.equal(vfs.realpath(`/node_modules/.pnpm/${dir}/node_modules/app`), '/node_modules/.pnpm/app@1.0.0/node_modules/app')
+      assert.deepEqual(installed.find(({ name }) => name === 'foo'), {
+        path: self.slice(1), key: `foo@file:${path}`, name: 'foo', version: undefined, integrity: undefined, directory: '.', ...ABOUT, dev: false, optional: false, patch: undefined,
+      })
+    }
+    await assert.rejects(built('', HOST_12), /^DeptreeError: "foo@file:": pnpm 12 refuses as broken a lockfile with `file:` and an empty path$/u)
   })
 })
 
@@ -1861,7 +1786,11 @@ describe('buildPnpmTree reading the project', () => {
   const files = { 'pnpm-lock.yaml': lockfile(), 'package.json': root(), 'patches/p.patch': PATCH }
   const without = (path) => Object.fromEntries(Object.entries(files).filter(([name]) => name !== path))
   const fromProject = (more = {}, options = {}) => buildPnpmTree({ project: createVfs({ ...files, ...more }), host: HOST, ...options })
-  const logging = (project, read = []) => ({ read, logged: { readdir: (path) => project.readdir(path), lstat: (path) => project.lstat(path), stat: (path) => { read.push(path); return project.stat(path) }, readFile: (path) => { read.push(path); return project.readFile(path) } } })
+  // `project`, and the paths it is asked to follow or read.
+  const logging = (project) => {
+    const read = []
+    return { read, logged: { readdir: (path) => project.readdir(path), lstat: (path) => project.lstat(path), stat: (path) => { read.push(path); return project.stat(path) }, readFile: (path) => { read.push(path); return project.readFile(path) } } }
+  }
 
   it('builds the tree it builds from the same files given', async () => {
     stubRegistry(TARBALLS)
@@ -1897,7 +1826,7 @@ describe('buildPnpmTree reading the project', () => {
   it('reads the package.json of every project pnpm finds', async () => {
     stubRegistry(TARBALLS)
     const workspace = { 'pnpm-lock.yaml': TWO, 'pnpm-workspace.yaml': WORKSPACE }
-    const x = { 'packages/x/package.json': JSON.stringify({ name: 'x', dependencies: { b: '1.0.0' } }) }
+    const x = { 'packages/x/package.json': X }
     const { vfs, stats } = await fromProject({ ...workspace, ...x, 'packages/y/package.json': '{"name":"y"}' })
     assert.equal(stats.projects, 3)
     assert.equal(vfs.readlink('/packages/x/node_modules/b'), '../../../node_modules/.pnpm/b@1.0.0/node_modules/b')
@@ -1918,8 +1847,7 @@ describe('buildPnpmTree reading the project', () => {
   })
 
   it('reads nothing outside the lockfile\'s directory for an importer', async () => {
-    const outside = lockfile().replace('importers:\n', 'importers:\n\n  ../other: {}\n')
-    const project = createVfs({ ...files, 'pnpm-lock.yaml': outside })
+    const project = createVfs({ ...files, 'pnpm-lock.yaml': withImporter('../other') })
     const { read, logged } = logging(project)
     await assert.rejects(buildPnpmTree({ project: logged, host: HOST }), /^DeptreeError: importers\["\.\.\/other"\]: a project outside the lockfile's directory is not supported$/u)
     assert.deepEqual(read.filter((path) => path.includes('..')), [])
@@ -1928,8 +1856,7 @@ describe('buildPnpmTree reading the project', () => {
   // pnpm reads no package.json of an importer it does not find, here one
   // through a link out of the lockfile's directory.
   it('reads nothing for an importer pnpm does not find', async () => {
-    const unlisted = lockfile().replace('importers:\n', 'importers:\n\n  vendor/x: {}\n')
-    const project = createVfs({ ...files, 'pnpm-lock.yaml': unlisted, 'pnpm-workspace.yaml': WORKSPACE, vendor: { type: 'symlink', target: 'elsewhere' }, 'elsewhere/x/package.json': '{}' })
+    const project = createVfs({ ...files, 'pnpm-lock.yaml': withImporter('vendor/x'), 'pnpm-workspace.yaml': WORKSPACE, vendor: { type: 'symlink', target: 'elsewhere' }, 'elsewhere/x/package.json': '{}' })
     const { read, logged } = logging(project)
     await assert.rejects(buildPnpmTree({ project: logged, host: HOST }), /^DeptreeError: importers\["vendor\/x"\]: pnpm-workspace\.yaml's packages do not take this directory, so pnpm would not install it as a project$/u)
     assert.deepEqual(read.filter((path) => path.startsWith('/vendor')), [])
@@ -1977,29 +1904,24 @@ describe('buildPnpmTree reading the project', () => {
 // one published before the registry counted them.
 describe('buildPnpmTree with sizeEstimateOnly', () => {
   const SIZES = { Up: 10, a: 20, b: 30, c: 40, d: 50, lodash: 1412415, p: 70 }
-  const sized = () => TARBALLS.map((t) => (Object.hasOwn(SIZES, t.name) ? { ...t, dist: { unpackedSize: SIZES[t.name] } } : t))
-  // Each path the tree has, a link with its target, but what is in a
-  // package's own directory.
-  const layoutOf = ({ vfs, installed }) => [...vfs.walk('/')]
-    .filter(({ path }) => !installed.some((copy) => path.startsWith(`/${copy.path}/`)))
-    .map(({ path, type }) => (type === 'symlink' ? `${path} -> ${vfs.readlink(path)}` : `${path} ${type}`))
+  const SIZED = TARBALLS.map((t) => (Object.hasOwn(SIZES, t.name) ? { ...t, dist: { unpackedSize: SIZES[t.name] } } : t))
 
   it('makes the directories and links of the tree, each package\'s empty, and fetches no tarball', async () => {
-    stubRegistry(sized())
+    stubRegistry(SIZED)
     const full = await buildResult()
-    const calls = stubRegistry(sized())
+    const calls = stubRegistry(SIZED)
     const laidOut = await buildResult({ sizeEstimateOnly: true })
     assert.equal(calls.length, 8, 'the version document of every package but the optional one the host cannot run')
-    assert.ok(calls.every((url) => !url.endsWith('.tgz')), calls.join(', '))
+    assert.deepEqual(tgzs(calls), [])
     assert.deepEqual(layoutOf(laidOut), layoutOf(full))
     for (const { path } of laidOut.installed) assert.deepEqual(laidOut.vfs.readdir(`/${path}`), [], path)
     assert.ok(laidOut.vfs.isSymlink('/node_modules/p'))
   })
 
   it('lists each package with the size its document names, and adds them up', async () => {
-    stubRegistry(sized())
+    stubRegistry(SIZED)
     const full = await buildResult()
-    stubRegistry(sized())
+    stubRegistry(SIZED)
     const { installed, stats } = await buildResult({ sizeEstimateOnly: true })
     assert.deepEqual(installed, full.installed.map((copy) => ({ ...copy, size: SIZES[copy.name] })))
     assert.equal(installed.find(({ name }) => name === 'e').size, undefined)
@@ -2008,7 +1930,7 @@ describe('buildPnpmTree with sizeEstimateOnly', () => {
 
   it('fetches each document whatever metadata says, and gives what it says of the package', async () => {
     const lodash = { gitHead: 'a'.repeat(40), homepage: 'https://lodash.com/' }
-    const calls = stubRegistry(sized().map((t) => (t.name === 'lodash' ? { ...t, document: lodash } : t)))
+    const calls = stubRegistry(changed('lodash', { document: lodash }, SIZED))
     const { installed } = await buildResult({ sizeEstimateOnly: true, metadata: false })
     assert.equal(calls.length, 8)
     assert.deepEqual(installed.find(({ name }) => name === 'lodash'), {
@@ -2019,26 +1941,26 @@ describe('buildPnpmTree with sizeEstimateOnly', () => {
 
   it('keeps each document in a cache store given, and asks the registry for none it keeps', async () => {
     const store = memoryStore()
-    const calls = stubRegistry(sized())
+    const calls = stubRegistry(SIZED)
     const { installed } = await buildResult({ sizeEstimateOnly: true, cache: store })
     assert.deepEqual([...store.kept.keys()].toSorted(), calls.map((url) => `npm/versions ${url.slice('https://registry.npmjs.org/'.length).replace('/', '@')}`).toSorted())
-    const again = stubRegistry(sized())
+    const again = stubRegistry(SIZED)
     assert.deepEqual((await buildResult({ sizeEstimateOnly: true, cache: store })).installed, installed)
     assert.deepEqual(again, [])
   })
 
   it('holds each document to the lockfile\'s integrity', async () => {
     const other = sri(new Uint8Array([1]))
-    stubRegistry(sized().map((t) => (t.name === 'a' ? { ...t, dist: { integrity: other } } : t)))
-    await assert.rejects(buildResult({ sizeEstimateOnly: true }), new RegExp(`^DeptreeError: "a@1\\.0\\.0": getMeta: a@1\\.0\\.0 is ${other.replaceAll('+', '\\+')} on the registry, not ${I.a.replaceAll('+', '\\+')}$`, 'u'))
+    stubRegistry(changed('a', { dist: { integrity: other } }, SIZED))
+    await assert.rejects(buildResult({ sizeEstimateOnly: true }), new RegExp(`^DeptreeError: "a@1\\.0\\.0": getMeta: a@1\\.0\\.0 is ${RegExp.escape(other)} on the registry, not ${RegExp.escape(I.a)}$`, 'u'))
   })
 
   // pnpm 11 and 12 read a patched package's engines from its package.json,
   // patched, which is not fetched: it is laid out all the same.
   it('lays out a patched package pnpm holds to the engines of its package.json with engineStrict', async () => {
     for (const host of [HOST_11, HOST_12]) {
-      stubRegistry(sized())
-      const { installed } = await buildResult({ lockfile: flatLockfile(), manifest: UNPATCHED, workspace: `${PATCHED_IN_YAML}engineStrict: true\n`, host, sizeEstimateOnly: true })
+      stubRegistry(SIZED)
+      const { installed } = await buildResult({ ...LATER, workspace: `${PATCHED_IN_YAML}engineStrict: true\n`, host, sizeEstimateOnly: true })
       assert.equal(installed.find(({ name }) => name === 'p').size, SIZES.p, host.pnpm)
     }
   })
@@ -2055,15 +1977,16 @@ describe('buildPnpmTree with lazy', () => {
   const LODASH = 'node_modules/.pnpm/lodash@4.17.21/node_modules/lodash'
   const A = 'node_modules/.pnpm/a@1.0.0_c@2.0.0/node_modules/a'
   const D = 'node_modules/.pnpm/d@1.0.0/node_modules/d'
-  const told = TARBALLS.map((t) => (t.name === 'lodash' ? { ...t, document: { gitHead: 'a'.repeat(40), homepage: 'https://lodash.com/' } } : t))
-  // pnpm 11 and 12 read the patches from pnpm-workspace.yaml.
-  const versions = [[HOST], [HOST_11, { lockfile: flatLockfile(), manifest: UNPATCHED, workspace: PATCHED_IN_YAML }], [HOST_12, { lockfile: flatLockfile(), manifest: UNPATCHED, workspace: PATCHED_IN_YAML }]]
+  const TOLD = changed('lodash', { document: { gitHead: 'a'.repeat(40), homepage: 'https://lodash.com/' } })
+  const VERSIONS = [{ host: HOST, lockfile: lockfile() }, { host: HOST_11, ...LATER }, { host: HOST_12, ...LATER }]
+  // d with a bin that linking fixes, and which it makes executable.
+  const LOOSE = tarball('d', '1.0.0', { 'bin/d.js': '#!/usr/bin/env node\n' }, { manifest: { bin: { d: 'bin/d.js' } } })
   const inPackages = (vfs, installed) => contents(vfs).filter((line) => installed.some(({ path }) => line.startsWith(`/${path}/`)))
 
   it('lays out the tree as sizeEstimateOnly does, each package\'s directory empty, and fetches nothing', async () => {
-    stubRegistry(told)
+    stubRegistry(TOLD)
     const full = await buildResult()
-    const calls = stubRegistry(told)
+    const calls = stubRegistry(TOLD)
     const lazy = await buildResult({ lazy: true })
     assert.deepEqual(calls, [])
     assert.deepEqual(contents(lazy.vfs), contents(full.vfs).filter((line) => !inPackages(full.vfs, full.installed).includes(line)))
@@ -2073,9 +1996,9 @@ describe('buildPnpmTree with lazy', () => {
   })
 
   it('unpacks a package asked for as the full tree has it, fetching its tarball and document alone', async () => {
-    stubRegistry(told)
+    stubRegistry(TOLD)
     const full = await buildResult()
-    const calls = stubRegistry(told)
+    const calls = stubRegistry(TOLD)
     const lazy = await buildResult({ lazy: true })
     assert.deepEqual(await lazy.unpack([LODASH]), full.installed.filter(({ path }) => path === LODASH))
     assert.deepEqual(calls.toSorted(), [tgz('lodash', '4.17.21'), 'https://registry.npmjs.org/lodash/4.17.21'])
@@ -2088,7 +2011,7 @@ describe('buildPnpmTree with lazy', () => {
 
   // As its tarball unpacked them: views of the one array it decompressed to, which nothing writes into.
   it('holds a package\'s files as its tarball unpacked them, not copied, in the full tree and lazily', async () => {
-    stubRegistry(told)
+    stubRegistry(TOLD)
     const full = await buildResult()
     const lazy = await buildResult({ lazy: true })
     await lazy.unpack([LODASH])
@@ -2113,13 +2036,13 @@ describe('buildPnpmTree with lazy', () => {
   })
 
   it('unpacks every package as the full tree has it, as each pnpm installs it', async () => {
-    for (const [host, given] of versions) {
-      stubRegistry(told)
-      const full = await buildResult({ host, ...given })
-      const lazy = await buildResult({ host, ...given, lazy: true })
-      assert.deepEqual(await lazy.unpack(lazy.installed.map(({ path }) => path)), full.installed, host.pnpm)
-      assert.deepEqual(contents(lazy.vfs), contents(full.vfs), host.pnpm)
-      assert.deepEqual(lazy.stats, full.stats, host.pnpm)
+    for (const version of VERSIONS) {
+      stubRegistry(TOLD)
+      const full = await buildResult(version)
+      const lazy = await buildResult({ ...version, lazy: true })
+      assert.deepEqual(await lazy.unpack(lazy.installed.map(({ path }) => path)), full.installed, version.host.pnpm)
+      assert.deepEqual(contents(lazy.vfs), contents(full.vfs), version.host.pnpm)
+      assert.deepEqual(lazy.stats, full.stats, version.host.pnpm)
     }
   })
 
@@ -2136,8 +2059,8 @@ describe('buildPnpmTree with lazy', () => {
     ])
     const dir = (name) => `node_modules/.pnpm/${name}@1.0.0/node_modules/${name}`
     for (const host of [HOST, HOST_11, HOST_12]) {
-      const full = await only(bins, { fields: '    hasBin: true\n', host })
-      const lazy = await only(bins, { fields: '    hasBin: true\n', host, lazy: true, metadata: false })
+      const full = await only(bins, { fields: HAS_BIN, host })
+      const lazy = await only(bins, { fields: HAS_BIN, host, lazy: true, metadata: false })
       const calls = stubRegistry(bins)
       await lazy.unpack([dir('d')])
       assert.deepEqual(calls, [tgz('d', '1.0.0')], host.pnpm)
@@ -2157,10 +2080,11 @@ describe('buildPnpmTree with lazy', () => {
   // whatever it says: pnpm 10 the root project's dependencies', pnpm
   // 11 and 12 the peers of those.
   it('fetches only the packages whose bins pnpm reads to unpack one whose bin linking would fix', async () => {
-    const loose = await tarball('d', '1.0.0', { 'bin/d.js': '#!/usr/bin/env node\n' }, { manifest: { bin: { d: 'bin/d.js' } } })
-    const served = TARBALLS.map((t) => (t.name === 'd' ? loose : t))
-    for (const [host, given] of versions) {
-      const options = { host, ...given, lockfile: (given?.lockfile ?? lockfile()).replace(I.d, loose.integrity), metadata: false }
+    const loose = await LOOSE
+    const served = changed('d', loose)
+    for (const version of VERSIONS) {
+      const { host } = version
+      const options = { ...version, lockfile: version.lockfile.replace(I.d, loose.integrity), metadata: false }
       stubRegistry(served)
       const full = await buildResult(options)
       assert.equal(full.vfs.stat(`/${D}/bin/d.js`).mode, 0o755, host.pnpm)
@@ -2182,14 +2106,14 @@ describe('buildPnpmTree with lazy', () => {
   // again once it is unpacked; as has one whose engines.runtime the full tree
   // is refused for, which is refused then.
   it('reads the fixes again for a package read as having no bins, which it has once unpacked', async () => {
-    const loose = await tarball('d', '1.0.0', { 'bin/d.js': '#!/usr/bin/env node\n' }, { manifest: { bin: { d: 'bin/d.js' } } })
+    const loose = await LOOSE
     const K = 'node_modules/.pnpm/k@1.0.0/node_modules/k'
     const manifests = [{ bin: '', directories: { bin: 'bin' }, scripts: { postinstall: 'k' } }, { engines: { runtime: { name: 'node', onFail: 'download' } }, scripts: { postinstall: 'k' } }]
     for (const [i, manifest] of manifests.entries()) {
       const k = await tarball('k', '1.0.0', { 'bin/k.js': '#!k\n' }, { manifest })
-      const served = [...TARBALLS.map((t) => (t.name === 'd' ? loose : t)), k]
+      const served = [...changed('d', loose), k]
       const locked = lockfile().replace(I.d, loose.integrity)
-        .replace('  lodash@4.17.21:\n    resolution', `  k@1.0.0:\n    resolution: {integrity: ${k.integrity}}\n\n  lodash@4.17.21:\n    resolution`)
+        .replace('  lodash@4.17.21:\n', `${entry(k)}\n  lodash@4.17.21:\n`)
         .replace('      d: 1.0.0\n', '      d: 1.0.0\n      k: 1.0.0\n')
         .replace('  lodash@4.17.21: {}\n', '  k@1.0.0: {}\n\n  lodash@4.17.21: {}\n')
       stubRegistry(served)
@@ -2212,7 +2136,7 @@ describe('buildPnpmTree with lazy', () => {
   })
 
   it('refuses a package once it is unpacked, as the full tree refuses it, and leaves the others as they are', async () => {
-    const broken = told.map((t) => (t.name === 'lodash' ? { ...t, served: TARBALLS[0].bytes } : t))
+    const broken = changed('lodash', { served: TARBALLS[0].bytes })
     stubRegistry(broken)
     const refused = await buildResult().then(() => assert.fail('the full tree is refused'), (error) => error)
     stubRegistry(broken)
@@ -2225,9 +2149,8 @@ describe('buildPnpmTree with lazy', () => {
 
   it('holds a package unpacked to its package.json as the full tree does', async () => {
     const renamed = await tarball('lodash', '4.17.21', { 'lodash.js': 'lodash' }, { manifest: { name: 'not-lodash' } })
-    const served = TARBALLS.map((t) => (t.name === 'lodash' ? { ...renamed, integrity: t.integrity, bytes: renamed.bytes, served: renamed.bytes } : t))
-    const locked = lockfile().replace(`resolution: {integrity: ${I.lodash}}`, `resolution: {integrity: ${renamed.integrity}}`)
-    stubRegistry(served.map((t) => (t.name === 'lodash' ? { ...t, integrity: renamed.integrity } : t)))
+    const locked = lockfile().replace(I.lodash, renamed.integrity)
+    stubRegistry(changed('lodash', renamed))
     const refused = await buildResult({ lockfile: locked }).then(() => assert.fail('the full tree is refused'), (error) => error)
     const lazy = await buildResult({ lockfile: locked, lazy: true })
     await assert.rejects(lazy.unpack([LODASH]), { name: 'DeptreeError', message: refused.message })
@@ -2253,16 +2176,12 @@ describe('buildPnpmTree with lazy', () => {
 describe('buildPnpmTree with package extensions', () => {
   const EXTENDED = 'packageExtensions:\n  e:\n    dependencies:\n      c: 2.0.0\n'
   const CHECKSUM = 'sha256-bM2WVsTo4gGHM9iXkKUcZlw6W9mfbRmsjA6C+XxLXw0='
-  const SERVED = Promise.all([tarball('c', '2.0.0'), tarball('e', '1.0.0')])
-  const ROOT = JSON.stringify({ name: 'root', dependencies: { e: '1.0.0' } })
-  const checksummed = (text, checksum) => text.replace('\nimporters:\n', `\npackageExtensionsChecksum: ${checksum}\n\nimporters:\n`)
-  const locked = async ({ given = true } = {}) => {
-    const [c, e] = await SERVED
-    return small(dep('e'), `${(given ? [c, e] : [e]).map((t) => entry(t)).join('\n')}\n`, given ? '  c@2.0.0: {}\n\n  e@1.0.0:\n    dependencies:\n      c: 2.0.0\n' : '  e@1.0.0: {}\n')
-  }
-  const extended = async (options) => {
-    stubRegistry(await SERVED)
-    return buildPnpmTree({ lockfile: checksummed(await locked(), CHECKSUM), manifests: { '.': ROOT }, workspace: EXTENDED, host: HOST, ...options })
+  const [C, E] = ['c', 'e'].map(tarballOf)
+  const LINKED = { 'c@2.0.0': {}, 'e@1.0.0': { c: '2.0.0' } }
+  const checksummed = (checksum) => ({ fields: `packageExtensionsChecksum: ${checksum}\n` })
+  const extended = (options) => {
+    stubRegistry([C, E])
+    return buildPnpmTree({ lockfile: lockfileOf([dep('e')], [entry(C), entry(E)], LINKED, checksummed(CHECKSUM)), manifests: { '.': rootOf({ e: '1.0.0' }) }, workspace: EXTENDED, host: HOST, ...options })
   }
   const refuses = (options, pattern) => assert.rejects(extended(options), (error) => error instanceof DeptreeError && pattern.test(error.message))
 
@@ -2274,10 +2193,10 @@ describe('buildPnpmTree with package extensions', () => {
   })
 
   it('reads them from the package.json\'s `pnpm` field for pnpm 10, and not for pnpm 11', async () => {
-    const manifest = JSON.stringify({ ...JSON.parse(ROOT), pnpm: { packageExtensions: { e: { dependencies: { c: '2.0.0' } } } } })
-    const { vfs } = await extended({ manifests: { '.': manifest }, workspace: undefined })
+    const inPackageJson = { manifests: { '.': rootOf({ e: '1.0.0' }, { pnpm: { packageExtensions: { e: { dependencies: { c: '2.0.0' } } } } }) }, workspace: undefined }
+    const { vfs } = await extended(inPackageJson)
     assert.ok(vfs.isSymlink('/node_modules/.pnpm/e@1.0.0/node_modules/c'))
-    await refuses({ manifests: { '.': manifest }, workspace: undefined, host: HOST_11 }, /^packageExtensionsChecksum: the lockfile was resolved with package extensions, and the settings have none, which a frozen install refuses$/u)
+    await refuses({ ...inPackageJson, host: HOST_11 }, /^packageExtensionsChecksum: the lockfile was resolved with package extensions, and the settings have none, which a frozen install refuses$/u)
   })
 
   it('refuses a lockfile resolved with other extensions, as a frozen install does', async () => {
@@ -2286,7 +2205,7 @@ describe('buildPnpmTree with package extensions', () => {
       await refuses({ host, workspace: EXTENDED.replace('2.0.0', '^2.0.0') }, outdated)
       await refuses({ host, workspace: `${EXTENDED}  c:\n    peerDependencies:\n      e: '*'\n` }, outdated)
       await refuses({ host, workspace: undefined }, /^packageExtensionsChecksum: the lockfile was resolved with package extensions, and the settings have none, which a frozen install refuses$/u)
-      await refuses({ host, lockfile: await locked() }, outdated)
+      await refuses({ host, lockfile: lockfileOf([dep('e')], [entry(C), entry(E)], LINKED) }, outdated)
     }
     const { vfs } = await extended({ workspace: `hoist: false\n${EXTENDED}` })
     assert.ok(vfs.isSymlink('/node_modules/.pnpm/e@1.0.0/node_modules/c'), 'whatever else the settings say')
@@ -2296,7 +2215,7 @@ describe('buildPnpmTree with package extensions', () => {
   // package where it installs from a lockfile.
   it('refuses a snapshot without what an extension adds to its package.json, which pnpm does not', async () => {
     for (const host of [HOST, HOST_11, HOST_12]) {
-      await refuses({ host, lockfile: checksummed(await locked({ given: false }), CHECKSUM) }, /^"e@1\.0\.0": package\.json asks for "c", which the lockfile does not give it$/u)
+      await refuses({ host, lockfile: lockfileOf([dep('e')], [entry(E)], { 'e@1.0.0': {} }, checksummed(CHECKSUM)) }, /^"e@1\.0\.0": package\.json asks for "c", which the lockfile does not give it$/u)
     }
   })
 
@@ -2313,11 +2232,13 @@ describe('buildPnpmTree with package extensions', () => {
   describe('of a dependency the package.json has as an optional peer too', () => {
     const PEER = { peerDependencies: { c: '^2.0.0' }, peerDependenciesMeta: { c: { optional: true } } }
     const FIELDS = '    peerDependencies:\n      c: ^2.0.0\n    peerDependenciesMeta:\n      c:\n        optional: true\n'
-    const without = async (manifest, { fields = FIELDS, auto = true, ...options } = {}) => {
+    // The tree of a root with a alone, whose package.json has `manifest` more,
+    // and whose snapshot has no c.
+    const without = async (manifest, { fields = FIELDS, auto = true, checksum, ...options } = {}) => {
       const a = await tarball('a', '1.0.0', {}, { manifest })
       stubRegistry([a])
-      const bare = small(dep('a'), `${entry(a, fields)}\n`, '  a@1.0.0: {}\n').replace('autoInstallPeers: true', `autoInstallPeers: ${auto}`)
-      return buildPnpmTree({ lockfile: bare, manifests: { '.': JSON.stringify({ name: 'root', dependencies: { a: '1.0.0' } }) }, workspace: `autoInstallPeers: ${auto}\n`, host: HOST, ...options })
+      const bare = lockfileOf([dep('a')], [entry(a, fields)], { 'a@1.0.0': {} }, { ...checksum && checksummed(checksum), autoInstallPeers: auto })
+      return buildPnpmTree({ lockfile: bare, manifests: { '.': rootOf({ a: '1.0.0' }) }, workspace: `autoInstallPeers: ${auto}\n`, host: HOST, ...options })
     }
     const asks = /^DeptreeError: "a@1\.0\.0": package\.json asks for "c", which the lockfile does not give it$/u
     const BOTH = { dependencies: { c: '^2.0.0' }, ...PEER }
@@ -2346,12 +2267,7 @@ describe('buildPnpmTree with package extensions', () => {
     })
 
     it('takes one where an extension adds the dependency, or the peer', async () => {
-      const added = (workspace, checksum) => async (manifest, options) => {
-        const a = await tarball('a', '1.0.0', {}, { manifest })
-        stubRegistry([a])
-        const bare = checksummed(small(dep('a'), `${entry(a, FIELDS)}\n`, '  a@1.0.0: {}\n'), checksum)
-        return buildPnpmTree({ lockfile: bare, manifests: { '.': JSON.stringify({ name: 'root', dependencies: { a: '1.0.0' } }) }, workspace, host: HOST, ...options })
-      }
+      const added = (workspace, checksum) => (manifest, options) => without(manifest, { workspace, checksum, ...options })
       const dependency = added('packageExtensions:\n  a:\n    dependencies:\n      c: 2.0.0\n', 'sha256-qXzcen5HMqr57Ivv8Z9nLwmjo7meFor5ZmZQ+WvHlho=')
       assert.equal((await dependency(PEER)).stats.installed, 1)
       await assert.rejects(dependency(PEER, { host: { ...HOST, pnpm: '11.28.11' } }), asks)

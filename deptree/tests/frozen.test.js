@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { parsePnpmLockfile } from '@preventive/lockfile/pnpm.js'
 import { checkCatalogResolutions, checkLinkTargets, checkLinkedPackages, indexProjects, sameSpecifier } from '../src/pnpm/frozen.js'
+import { sri } from './registry.js'
 
 // What pnpm 11's frozen install holds a project to beyond pnpm 10's.
 
@@ -22,7 +23,7 @@ describe('sameSpecifier', () => {
   })
 })
 
-const I = 'sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg=='
+const I = sri('')
 
 describe('checkCatalogResolutions', () => {
   const lockfile = async (version) => (await parsePnpmLockfile(`lockfileVersion: '9.0'
