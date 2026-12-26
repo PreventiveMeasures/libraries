@@ -238,7 +238,8 @@ export async function metroOptions(cwd, project, fail, { file = null, name, serv
     },
     blockList: patterns(resolver.blockList),
     polyfills: (platform) => [...serializer.getPolyfills({ platform }), ...(serializer.polyfillModuleNames ?? [])],
-    runBeforeMain: (entryPath) => serializer.getModulesRunBeforeMainModule(entryPath),
+    // Of the path from the project root, as Metro gives it.
+    runBeforeMain: (entryPath) => serializer.getModulesRunBeforeMainModule(relative(config.projectRoot ?? cwd, entryPath)),
     // Metro's own default names no registry, so react-native's is used.
     assetRegistryPath: transformer.assetRegistryPath === 'missing-asset-registry-path' ? null : transformer.assetRegistryPath,
     babelRCLookup: transformer.enableBabelRCLookup !== false,
