@@ -4,7 +4,7 @@
 
 import { basename, dirname, join } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
-import { fold, parentsOf } from '../mount.js'
+import { parentsOf, spelledIn } from '../mount.js'
 import { fixShebang, isModules } from '../tarball.js'
 
 const collator = new Intl.Collator('en')
@@ -39,16 +39,10 @@ export function claimedBins(nodes) {
   return claimed
 }
 
-// The file or directory a file system blind to case and Unicode normalization, as macOS's, has for a path.
-function spelledIn({ files, dirs }) {
-  const spelled = new Map([...files.keys(), ...dirs].map((path) => [fold(path), path]))
-  return (path) => spelled.get(fold(path)) ?? path
-}
-
 export function fixClaimed(location, paths, { files, dirs }, folded) {
   const where = `packages[${quote(location)}].bin`
   const changed = new Map()
-  const spell = folded ? spelledIn({ files, dirs }) : (path) => path
+  const spell = spelledIn({ files, dirs }, folded)
   for (const path of paths.map(spell)) {
     if (isModules(path.split('/')[0])) throw new DeptreeError(`${quote(path)} is in the package's own node_modules, where npm installs its dependencies, which is not supported`, where)
     if (parentsOf(path).some((dir) => files.has(spell(dir)))) throw new DeptreeError(`${quote(path)} runs through a file, which npm fails on`, where)

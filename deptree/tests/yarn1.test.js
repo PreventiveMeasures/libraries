@@ -47,6 +47,7 @@ const TARBALLS = await Promise.all([
   tarball('loop1', '2.0.0', { 'run.js': { data: 'r', mode: 0o600 }, 'more.js': { data: 'm', mode: 0o600 } }, { manifest: { bin: { loop1: 'run.js', more: 'more.js/' }, dependencies: { loop2: '1.1.0' } } }),
   tarball('loop2', '1.1.0', {}, { manifest: { dependencies: { loop1: '^2.0.0' } } }),
   tarball('dotbin', '1.0.0', { '.bin': 'x', 'cli.js': 'c' }, { manifest: { bin: 'cli.js' } }),
+  tarball('cased', '1.0.0', { 'bin/x.js': 'x' }, { manifest: { bin: { x: 'Bin/X.js' } } }),
   tarball('inner', '1.0.0', {}, { manifest: { bin: 'node_modules/b/index.js', dependencies: { b: '^1.0.0' } } }),
   tarball('shadow', '1.0.0', { 'Node_Modules/b/index.js': 'b' }, { manifest: { dependencies: { b: '^1.0.0' } } }),
   tarball('p', '1.0.0', {}, { manifest: { peerDependencies: { b: '^2.0.0' } } }),
@@ -609,6 +610,25 @@ describe('buildYarn1Tree', () => {
     const { vfs } = await buildYarn1Tree({ project: projectOf({ 'yarn.lock': lock, 'package.json': root }), host: HOST })
     assert.equal(mode(vfs, '/node_modules/loop1/run.js'), 0o755)
     assert.equal(mode(vfs, '/node_modules/loop1/more.js'), 0o755)
+  })
+
+  // yarn's fetcher looks for a target, and its manifest reader for directories.bin, by the path package.json
+  // gives, which macOS finds whatever its case.
+  it('makes a bin named in another case than its file executable on macOS', async () => {
+    stubRegistry(TARBALLS)
+    const root = { name: 'root', version: '1.0.0', dependencies: { cased: '1.0.0', local: 'file:./local' } }
+    const files = projectOf({
+      'yarn.lock': lockfile(entry('cased@1.0.0', 'cased@1.0.0'), '"local@file:./local":\n  version "1.0.0"\n'),
+      'package.json': root,
+      'local/package.json': { name: 'local', version: '1.0.0', directories: { bin: 'Tools' } },
+      'local/tools/y.js': 'y',
+    })
+    const modes = async (os) => {
+      const { vfs } = await buildYarn1Tree({ project: files, host: { ...HOST, os } })
+      return ['cased/bin/x.js', 'local/tools/y.js'].map((path) => mode(vfs, `/node_modules/${path}`))
+    }
+    assert.deepEqual(await modes('darwin'), [0o755, 0o755])
+    assert.deepEqual(await modes('linux'), [0o644, 0o644])
   })
 
   // The aggregator asks for d@latest and the workspace's p@latest at once:

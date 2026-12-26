@@ -29,12 +29,12 @@ function fetchedName(ref) {
 }
 
 // The first of each place in `first` is fetched, and every entry held to it.
-async function fetchAll(refs, first, fetching) {
+async function fetchAll(refs, first, fetching, folded) {
   const fetched = new Map()
   const times = new Map()
   const tarballs = new Map(refs.map((ref) => [ref, registryTarball(ref.entry, fetchedName(ref), whereOf(ref))]))
   await eachConcurrently(first.values(), async (ref) => {
-    fetched.set(ref, await fetchYarnPackage(tarballs.get(ref), whereOf(ref), times, fetching))
+    fetched.set(ref, await fetchYarnPackage(tarballs.get(ref), whereOf(ref), times, fetching, folded))
   }, whereOf)
   for (const ref of refs) {
     const head = first.get(ref.loc)
@@ -45,14 +45,14 @@ async function fetchAll(refs, first, fetching) {
 
 // Each file: directory, read from the project. yarn copies one into a place
 // of its cache of its own each time it is asked for, as another package.
-function readDirectories(order, project, fetched) {
+function readDirectories(order, project, fetched, folded) {
   const read = new Set()
   for (const ref of order) {
     if (ref.kind !== 'directory') continue
     if (project === undefined) throw new DeptreeError('a file: directory is read from the project, which is not given', whereOf(ref))
     if (read.has(ref.dir)) throw new DeptreeError(`${quote(ref.dir)} is asked for by another pattern too, which yarn copies as another package, and which is not supported`, whereOf(ref))
     read.add(ref.dir)
-    fetched.set(ref, readYarnDirectory(project, ref, whereOf(ref)))
+    fetched.set(ref, readYarnDirectory(project, ref, whereOf(ref), folded))
   }
   return read.size
 }
@@ -85,12 +85,13 @@ function resolveProject(inputs, host, production) {
 // place only the first is fetched; the rest have their lockfile entry for package.json, with no peers,
 // bins, platforms or engines, and are held to the first's tarball.
 async function fetchChecked(resolved, host, settings, project, fetching) {
+  const folded = host.os === 'darwin'
   const order = [...new Set(resolved.patterns.values())]
   const registry = order.filter((ref) => ref.kind === 'registry')
   const first = new Map()
   for (const ref of registry) if (!first.has(ref.loc)) first.set(ref.loc, ref)
-  const fetched = await fetchAll(registry, first, fetching)
-  const directories = readDirectories(order, project, fetched)
+  const fetched = await fetchAll(registry, first, fetching, folded)
+  const directories = readDirectories(order, project, fetched, folded)
   const manifestOf = new Map()
   for (const ref of order) {
     let manifest = ref.workspace?.manifest
