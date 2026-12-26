@@ -1,27 +1,13 @@
 import assert from 'node:assert/strict'
-import { afterEach, describe, it } from 'node:test'
+import { describe, it } from 'node:test'
 
 import { getGitHub, getTarball, resolvePackageRepos } from '../npm.js'
+import { forbidRequests } from './fetch-stub.js'
 
 // Nothing reaches the registry, metadata included, until the name and
 // the version are well-formed: strings, a name of the shape npm takes,
 // and a version npm's semver.valid answers with unchanged. No cache is
 // set in this file, and fetch fails the test if it is called at all.
-
-const realFetch = globalThis.fetch
-
-afterEach(() => {
-  globalThis.fetch = realFetch
-})
-
-function forbidRequests() {
-  const calls = []
-  globalThis.fetch = (url) => {
-    calls.push(String(url))
-    return Promise.reject(new Error(`unexpected request: ${url}`))
-  }
-  return calls
-}
 
 // `['lodash']` is the one to watch: RegExp#test and a template literal
 // both coerce it to `lodash`, so without the type check it would pass as

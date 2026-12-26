@@ -3,12 +3,9 @@ import { afterEach, describe, it } from 'node:test'
 
 import { advisories } from '../advisories.js'
 import { dosOnly, vectorStatedIn } from '../src/advisories/dos-only.js'
+import { BULK, VULN, byUrl, restoreFetch, stubFetch } from './advisories-stub.js'
 
-const realFetch = globalThis.fetch
-
-afterEach(() => {
-  globalThis.fetch = realFetch
-})
+afterEach(restoreFetch)
 
 const V3 = (impact) => `CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/${impact}`
 const AVAILABILITY = V3('C:N/I:N/A:H')
@@ -281,14 +278,14 @@ describe('dosOnly', () => {
 describe('advisories', () => {
   it("stamps npm registry rows, with or without a vector, and leaves one that isn't told unstamped", async () => {
     const row = (id, ghsa, overrides) => ({ id, url: `https://github.com/advisories/GHSA-${ghsa}`, severity: 'high', vulnerable_versions: '<2.0.0', cwe: [], cvss: { score: 0, vectorString: null }, ...overrides })
-    globalThis.fetch = () => Promise.resolve(Response.json({
-      pkg: [
+    stubFetch(byUrl({
+      [BULK]: { pkg: [
         row(1, 'aaaa-aaaa-aaaa', { title: 'path-to-regexp outputs backtracking regular expressions', cwe: ['CWE-1333'], cvss: { score: 7.5, vectorString: AVAILABILITY } }),
         // Scored in CVSS 4.0 alone, of which the registry gives no vector.
         row(2, 'bbbb-bbbb-bbbb', { title: 'Regular Expression Denial of Service in pkg', cwe: ['CWE-1333'] }),
         row(3, 'cccc-cccc-cccc', { title: 'Denial of Service in pkg' }),
         row(4, 'dddd-dddd-dddd', { title: 'Prototype Pollution in pkg', cwe: ['CWE-1321'], cvss: { score: 7.5, vectorString: AVAILABILITY } }),
-      ],
+      ] },
     }))
     const found = await advisories([{ ecosystem: 'npm', name: 'pkg', versions: ['1.0.0'] }])
     assert.deepEqual(found.map(({ id, dosOnly: told }) => [id, told]), [
@@ -301,12 +298,11 @@ describe('advisories', () => {
   })
 
   it('with details, leaves unstamped what its text puts in doubt', async () => {
-    const VULN = 'https://api.osv.dev/v1/vulns/'
     const text = 'Versions of `http-proxy-agent` before 2.1.0 are vulnerable to denial of service and uninitialized memory leak when unsanitized options are passed to `Buffer`.'
-    globalThis.fetch = (url) => (String(url).startsWith(VULN)
-      ? Promise.resolve(Response.json({ id: 'GHSA-8w57-jfpm-945m', summary: 'Denial of Service in http-proxy-agent', details: text }))
-      : Promise.resolve(Response.json({ 'http-proxy-agent': [{ id: 1, url: 'https://github.com/advisories/GHSA-8w57-jfpm-945m', title: 'Denial of Service in http-proxy-agent', severity: 'high',
-        vulnerable_versions: '<2.1.0', cwe: ['CWE-400'], cvss: { score: 0, vectorString: null } }] })))
+    stubFetch(byUrl({
+      [BULK]: { 'http-proxy-agent': [{ id: 1, url: 'https://github.com/advisories/GHSA-8w57-jfpm-945m', title: 'Denial of Service in http-proxy-agent', severity: 'high', vulnerable_versions: '<2.1.0', cwe: ['CWE-400'], cvss: { score: 0, vectorString: null } }] },
+      [`${VULN}GHSA-8w57-jfpm-945m`]: { id: 'GHSA-8w57-jfpm-945m', summary: 'Denial of Service in http-proxy-agent', details: text },
+    }))
     const asked = [{ ecosystem: 'npm', name: 'http-proxy-agent', versions: ['2.0.0'] }]
     assert.equal((await advisories(asked))[0].dosOnly, true)
     const [found] = await advisories(asked, { details: true })
