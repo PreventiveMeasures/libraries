@@ -2,7 +2,7 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { resolve } from 'node:path'
+import { basename, resolve } from 'node:path'
 
 import { defaults } from './defaults.js'
 import { metroAssetExts, scanMetroAssetExts } from './metro-config.js'
@@ -19,6 +19,19 @@ function locateOxc(projectRoot) {
   return fromHere(path)
 }
 
+// Null where only a parser could tell.
+function listedIn(config, source, parser) {
+  if (config.endsWith('.json')) {
+    const json = JSON.parse(source)
+    return (basename(config) === 'package.json' ? json.metro : json)?.resolver?.assetExts ?? []
+  }
+  if (parser === null) return scanMetroAssetExts(source)
+  const { program, errors = [] } = parser.parseSync(config, source, { sourceType: 'unambiguous' })
+  // Where it can't go on; past an error Node has none of in CommonJS (a top-level return), it reads the rest.
+  if (errors.length > 0 && program.body.length === 0) throw new SyntaxError(errors[0].message)
+  return metroAssetExts(program)
+}
+
 export function readMetroAssetExts(projectRoot, { file = null, oxc } = {}) {
   const rnConfig = readRnConfig(projectRoot, (message) => {
     throw new Error(message)
@@ -33,7 +46,13 @@ export function readMetroAssetExts(projectRoot, { file = null, oxc } = {}) {
   }
   const source = readFileSync(config, 'utf8')
   const parser = oxc === undefined ? locateOxc(projectRoot) : oxc
-  const listed = parser === null ? scanMetroAssetExts(source) : metroAssetExts(parser.parseSync(config, source, { sourceType: 'unambiguous' }).program)
-  if (listed === null) throw new Error(`reading the assetExts of ${given ?? 'metro.config.js'} needs oxc-parser: npm i -D oxc-parser`)
+  const name = given ?? 'metro.config.js'
+  let listed
+  try {
+    listed = listedIn(config, source, parser)
+  } catch (error) {
+    throw new Error(`cannot read the assetExts of ${name}: ${error.message}`, { cause: error })
+  }
+  if (listed === null) throw new Error(`reading the assetExts of ${name} needs oxc-parser: npm i -D oxc-parser`)
   return [...defaults.assetExts, ...listed]
 }

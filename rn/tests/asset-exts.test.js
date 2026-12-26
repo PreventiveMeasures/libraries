@@ -69,6 +69,32 @@ describe('readMetroAssetExts', () => {
     assert.throws(() => readMetroAssetExts(root, { oxc: null }), /reading the assetExts of metro\.config\.js needs oxc-parser/u)
   })
 
+  it('reads a JSON config as JSON, without a parser too', () => {
+    const { root: own, cleanup: done } = writeTree({
+      'package.json': { name: 'app', metro: { resolver: { assetExts: ['glow'] } } },
+      'metro.config.json': { resolver: { assetExts: ['riv'] } },
+      'none.config.json': {},
+      'bad.config.json': '{ "resolver": ',
+    })
+    try {
+      for (const options of [{}, { oxc: null }]) {
+        assert.deepEqual(readMetroAssetExts(own, { file: 'metro.config.json', ...options }), [...defaults.assetExts, 'riv'])
+        assert.deepEqual(readMetroAssetExts(own, { file: 'package.json', ...options }), [...defaults.assetExts, 'glow'])
+        assert.deepEqual(readMetroAssetExts(own, { file: 'none.config.json', ...options }), [...defaults.assetExts])
+        assert.throws(() => readMetroAssetExts(own, { file: 'bad.config.json', ...options }), /^Error: cannot read the assetExts of bad\.config\.json: /u)
+      }
+    } finally {
+      done()
+    }
+  })
+
+  it('throws on a config that does not parse, but not on what Node takes in CommonJS and the parser reads past', () => {
+    writeFileSync(join(root, 'bad.config.js'), "module.exports = { resolver: { assetExts: ['riv'] }\n")
+    assert.throws(() => readMetroAssetExts(root, { file: 'bad.config.js' }), /^Error: cannot read the assetExts of bad\.config\.js: Expected `\}`/u)
+    writeFileSync(join(root, 'return.config.js'), "module.exports = { resolver: { assetExts: ['riv'] } }\nreturn\n")
+    assert.deepEqual(readMetroAssetExts(root, { file: 'return.config.js' }), [...defaults.assetExts, 'riv'])
+  })
+
   it("is Metro's defaults where the project has no metro.config.js", () => {
     assert.deepEqual(readMetroAssetExts(bare.root), [...defaults.assetExts])
   })

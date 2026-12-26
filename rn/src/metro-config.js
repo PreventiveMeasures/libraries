@@ -1,6 +1,8 @@
 // metro.config.js's assetExts, read from its source as running it needs Metro. Nothing here reads a disk.
 
 const LIST_METHODS = new Set(['concat', 'filter', 'slice'])
+// Each of the value of its expression: optional chaining, and TypeScript's assertions, as the config's types need.
+const WRAPPERS = new Set(['ParenthesizedExpression', 'ChainExpression', 'TSAsExpression', 'TSNonNullExpression', 'TSSatisfiesExpression', 'TSTypeAssertion'])
 
 function walk(node, fn) {
   const isNode = typeof node?.type === 'string'
@@ -11,8 +13,10 @@ function walk(node, fn) {
 const string = (node) => (node.type === 'Literal' && typeof node.value === 'string' ? node.value
   : node.type === 'TemplateLiteral' && node.expressions.length === 0 ? node.quasis[0].value.cooked
   : null)
-const method = (node) => (node.type === 'CallExpression' && node.callee.type === 'MemberExpression' && !node.callee.computed ? node.callee.property.name : undefined)
-const named = (node) => (node.type === 'Identifier' ? node.name : node.type === 'MemberExpression' && !node.computed ? node.property.name : undefined)
+const bare = (node) => (WRAPPERS.has(node.type) ? bare(node.expression) : node)
+const member = (node) => (node.computed ? string(node.property) : node.property.name)
+const method = (node) => (node.type === 'CallExpression' && node.callee.type === 'MemberExpression' ? member(node.callee) : undefined)
+const named = (node) => (node.type === 'Identifier' ? node.name : node.type === 'MemberExpression' ? member(node) : undefined)
 
 // What a config spreads into assetExts is taken as Metro's defaults.
 export function metroAssetExts(program) {
@@ -20,14 +24,14 @@ export function metroAssetExts(program) {
   const lists = []
   walk(program, (node) => {
     if (node.type === 'VariableDeclarator' && node.id.type === 'Identifier' && node.init) declarators.push(node)
-    const [name, value] = node.type === 'Property' && !node.computed ? [node.key.name ?? node.key.value, node.value]
+    const [name, value] = node.type === 'Property' ? [node.computed ? string(node.key) : node.key.name ?? node.key.value, node.value]
       : node.type === 'VariableDeclarator' ? [named(node.id), node.init]
-      : node.type === 'AssignmentExpression' ? [named(node.left), node.right]
+      : node.type === 'AssignmentExpression' ? [named(bare(node.left)), node.right]
       : []
     if (name === 'assetExts') {
       lists.push(value)
-    } else if (['push', 'unshift'].includes(method(node)) && named(node.callee.object) === 'assetExts') {
-      lists.push({ type: 'ArrayExpression', elements: node.arguments })
+    } else if (['push', 'unshift', 'splice'].includes(method(node)) && named(bare(node.callee.object)) === 'assetExts') {
+      lists.push({ type: 'ArrayExpression', elements: node.arguments.slice(method(node) === 'splice' ? 2 : 0) })
     }
   })
   const inits = Map.groupBy(declarators, ({ id }) => id.name)
@@ -37,7 +41,7 @@ export function metroAssetExts(program) {
   const read = (node, list) => {
     if (!node || seen.has(node)) return
     seen.add(node)
-    if (node.type === 'ParenthesizedExpression') {
+    if (WRAPPERS.has(node.type)) {
       read(node.expression, list)
     } else if (node.type === 'Identifier') {
       for (const { init } of inits.get(node.name) ?? []) read(init, list)
@@ -51,6 +55,8 @@ export function metroAssetExts(program) {
     } else if (list && LIST_METHODS.has(method(node))) {
       read(node.callee.object, true)
       if (method(node) === 'concat') for (const arg of node.arguments) read(arg, true)
+    } else if (list && node.type === 'NewExpression' && named(node.callee) === 'Set') {
+      read(node.arguments[0], true)
     } else if (string(node) !== null) {
       exts.add(string(node))
     }

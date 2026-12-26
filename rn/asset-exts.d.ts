@@ -15,12 +15,12 @@
  * the Metro config adds. No Metro config (none at metro.config.js, or `metroConfig: false`) means Metro's
  * defaults alone.
  *
- * @throws Error where a config named is not there, the config needs a parser to read and there is none, or
- *   rn.config.json is not one rn-bundle takes
+ * @throws Error where a config named is not there, the config does not parse, or needs a parser to read and
+ *   there is none, or rn.config.json is not one rn-bundle takes
  */
 export function readMetroAssetExts(projectRoot: string, options?: {
   /** The Metro config, a path from `projectRoot` (default: rn.config.json's `metroConfig`, else metro.config.js) */
   file?: string | null;
   /** oxc-parser, to read the config (default: the project's, else rn's); null reads it as `scanMetroAssetExts` does */
-  oxc?: { parseSync(filename: string, source: string, options?: object): { program: object } } | null;
+  oxc?: { parseSync(filename: string, source: string, options?: object): { program: object; errors?: readonly { message: string }[] } } | null;
 }): string[];
