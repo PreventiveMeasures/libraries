@@ -110,6 +110,11 @@ describe('readUserProject, of a target\'s settings', () => {
     })
     assert.deepEqual([App.swiftVersion, App.extensionApiOnly], ['5.5', true])
   })
+
+  it('takes what an .xcconfig includes where it says `$(inherited)` itself, as Xcodeproj does', () => {
+    const xcconfigs = { 'Config/Base.xcconfig': '#include "Shared"\nSWIFT_VERSION = $(inherited)\n', 'Config/Shared.xcconfig': 'SWIFT_VERSION = 4.2\n' }
+    assert.equal(projectWith({}, { bases: { Project: { Debug: 'Base', Release: 'Base' } }, xcconfigs }).App.swiftVersion, '4.2')
+  })
 })
 
 describe('readUserProject, of the settings its pods are given', () => {
@@ -121,6 +126,16 @@ describe('readUserProject, of the settings its pods are given', () => {
     assert.deepEqual([App.archs, App.forDistribution, Plain.archs, Plain.forDistribution], [['arm64', 'x86_64'], true, ['$(ARCHS_STANDARD)'], false])
     assert.deepEqual(projectWith({}).App.archs, [])
   })
+
+  it('has the project\'s for `$(inherited)`, and for its deployment target too, as Xcodeproj does', () => {
+    const { App, Plain } = projectWith({
+      App: alike({ ARCHS: '$(inherited)', IPHONEOS_DEPLOYMENT_TARGET: '${inherited}' }),
+      Plain: alike({ ARCHS: ['$(inherited)', 'x86_64'] }),
+      Project: alike({ ARCHS: ['arm64', 'arm64e'], IPHONEOS_DEPLOYMENT_TARGET: '15.1' }),
+    })
+    assert.deepEqual([App.archs, App.deploymentTarget, Plain.archs], [['arm64 arm64e'], '15.1', ['arm64', 'arm64e', 'x86_64']])
+    assert.deepEqual(projectWith({ App: alike({ ARCHS: '$(inherited)' }) }).App.archs, ['$(inherited)'])
+  })
 })
 
 describe('readUserProject, of a target based on an .xcconfig of the app\'s own', () => {
@@ -130,5 +145,15 @@ describe('readUserProject, of a target based on an .xcconfig of the app\'s own',
     const { App } = projectWith({}, { ...based, xcconfigs: { 'Config/Base.xcconfig': '#include "../Shared.xcconfig"\nSWIFT_VERSION = 5.0\n', 'Shared.xcconfig': `#include "${REFS.PodsRelease}"\n` } })
     assert.deepEqual([App.label, App.swiftVersion], ['Pods-App', '5.0'])
     assert.equal(projectWith({}, { ...based, xcconfigs: { 'Config/Base.xcconfig': 'SWIFT_VERSION = 5.0\n' } }).App.label, undefined)
+  })
+
+  it('does not take it for one of another target whose .xcconfig that includes', () => {
+    // As an extension's that is not in the Podfile, for the app's search paths: `pod install` leaves it be.
+    const based = { bases: { Plain: { Debug: 'Base', Release: 'Base' } } }
+    const others = `#include "${REFS.PodsRelease}"\n`
+    const alone = projectWith({}, { ...based, xcconfigs: { 'Config/Base.xcconfig': others } })
+    assert.deepEqual([alone.App.label, alone.Plain.label], ['Pods-App', undefined])
+    const beside = projectWith({}, { ...based, xcconfigs: { 'Config/Base.xcconfig': `${others}#include "Pods-App-Plain.debug.xcconfig"\n` } })
+    assert.deepEqual([beside.App.label, beside.Plain.label], ['Pods-App', 'Pods-App-Plain'])
   })
 })

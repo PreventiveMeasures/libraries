@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { PodError, quote } from '../error.js'
 import { byBytes } from '../order.js'
 import { parseAscii } from './plist.js'
-import { readXcconfig, resolveSetting } from './user-settings.js'
+import { readXcconfig, resolveSetting, writtenSetting } from './user-settings.js'
 
 const PRODUCT_TYPES = {
   'com.apple.product-type.application': 'application',
@@ -43,19 +43,22 @@ function common(values, key, where) {
 }
 
 // What each of a target's configurations is made of: the settings that apply, as resolveSetting takes them, and the
-// labels of the Pods targets its .xcconfig is of.
+// labels of the Pods targets its .xcconfig is of. TargetDefinition#label ends with the target's name, so that one an
+// .xcconfig of the app's own includes is not this target's where it is another's, as the app's that an extension
+// which is not in the Podfile takes its search paths from.
 function configurationsOf(objects, project, target, dir) {
   const parents = new Map(Object.entries(objects).flatMap(([id, one]) => (one.children ?? []).map((child) => [child, id])))
   const baseOf = (one) => {
     const id = one?.baseConfigurationReference
-    return objects[id] === undefined ? { labels: [], settings: {} } : readXcconfig(realPath(objects, parents, project, id, dir), one.name)
+    return objects[id] === undefined ? { included: [], settings: {} } : readXcconfig(realPath(objects, parents, project, id, dir), one.name)
   }
   const [own, projects] = [target, project].map((one) => objects[one.buildConfigurationList].buildConfigurations.map((id) => objects[id]))
   return own.map((one) => {
     const outer = projects.find((other) => other.name === one.name)
     const base = baseOf(one)
     const raw = [outer?.buildSettings ?? {}, one.buildSettings]
-    return { name: one.name, labels: base.labels, raw, levels: [{ CONFIGURATION: one.name, SRCROOT: dir }, baseOf(outer).settings, raw[0], base.settings, raw[1]] }
+    const labels = base.label === undefined ? base.included.filter((label) => label.endsWith(`-${target.name}`)) : [base.label]
+    return { name: one.name, labels, raw, levels: [{ CONFIGURATION: one.name, SRCROOT: dir }, baseOf(outer).settings, raw[0], base.settings, raw[1]] }
   })
 }
 
@@ -76,7 +79,7 @@ export function readUserProject(text, where, dir = '.') {
     // Xcodeproj's common_resolved_build_setting counts no configuration that is without the setting.
     const given = (key, valueOf) => common(configurations.map(valueOf).filter((value) => value !== undefined), key, at)
     const resolved = (key) => given(key, ({ levels }) => resolveSetting(levels, key))
-    const raw = (key) => given(key, (one) => one.raw[1][key] ?? one.raw[0][key])
+    const raw = (key) => given(key, (one) => writtenSetting(one.raw, key))
     const phases = (target.buildPhases ?? []).map((id) => objects[id]).filter((phase) => phase?.isa === 'PBXShellScriptBuildPhase')
     const dependencies = (target.dependencies ?? []).map((one) => objects[one]?.target ?? objects[objects[one]?.targetProxy]?.remoteGlobalIDString)
     return {

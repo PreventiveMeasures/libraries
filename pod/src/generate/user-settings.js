@@ -4,6 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { basename, dirname, resolve } from 'node:path'
 
+const KEYWORDS = new Set(['$(inherited)', '${inherited}'])
 const INHERITED = /\$(?:\(inherited\)|\{inherited\})/gu
 const VARIABLE = /\$(?:\(([a-zA-Z0-9_]+)\)|\{([a-zA-Z0-9_]+)\})/u
 
@@ -17,11 +18,12 @@ function labelOf(path, configuration) {
   return /^(Pods-.+)\.[^.]+\.xcconfig$/u.exec(name)?.[1]
 }
 
-// Xcodeproj's Config#to_hash: the settings of an .xcconfig over those of the files it includes, and the labels of the
-// Pods targets whose are among them. Those are not read: they may not be written yet, or be of other pods.
+// Xcodeproj's Config#to_hash: the settings of an .xcconfig over those of the files it includes. `label` is that of the
+// Pods target it is of, and `included` those of the ones it includes. A Pods target's is not read: it may not be
+// written yet, or be of other pods.
 export function readXcconfig(path, configuration, above = []) {
   const label = labelOf(path, configuration)
-  const found = { labels: label === undefined ? [] : [label], settings: {} }
+  const found = { label, included: [], settings: {} }
   if (label !== undefined || above.includes(path) || !existsSync(path)) return found
   const own = {}
   for (const line of readFileSync(path, 'utf8').split('\n')) {
@@ -29,16 +31,26 @@ export function readXcconfig(path, configuration, above = []) {
     const included = /#include\??\s*"(.+)"/u.exec(text)?.[1]
     if (included !== undefined) {
       const file = resolve(dirname(path), included.endsWith('.xcconfig') ? included : `${included}.xcconfig`)
-      const { labels, settings } = readXcconfig(file, configuration, [...above, path])
-      found.labels.push(...labels)
-      Object.assign(found.settings, settings)
+      const one = readXcconfig(file, configuration, [...above, path])
+      found.included.push(...(one.label === undefined ? one.included : [one.label]))
+      Object.assign(found.settings, one.settings)
     }
     // A setting of a condition, as of an SDK, is another to Xcodeproj.
     const [, key, value] = (included === undefined && /^([^=[]+)=(.*)/u.exec(text)) || []
     if (key !== undefined) own[key.trim()] = value.trim().replaceAll(INHERITED, (word) => own[key.trim()] ?? word)
   }
-  Object.assign(found.settings, own)
+  // One that is `$(inherited)` alone says nothing over what is included.
+  Object.assign(found.settings, Object.fromEntries(Object.entries(own).filter(([, value]) => !KEYWORDS.has(value))))
   return found
+}
+
+// PBXNativeTarget#resolved_build_setting where no .xcconfig is asked for: the target's own as it is written, with the
+// project's for `$(inherited)`, else the project's.
+export function writtenSetting([project, own], key) {
+  const [outer, value] = [project[key], own[key]]
+  if (value === undefined || outer === undefined) return value ?? outer
+  if (Array.isArray(value)) return value.flatMap((one) => (KEYWORDS.has(one) ? outer : one))
+  return value.replaceAll(INHERITED, () => [outer].flat().join(' '))
 }
 
 // XCBuildConfiguration#resolve_build_setting: `levels` are the settings that apply, each over the one before. One
