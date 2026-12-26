@@ -317,6 +317,36 @@ describe('checkProjects for pnpm 12', () => {
     await assert.rejects(holds('12.31.0', ['workspace:*', at('1.0.0'), { target: 'c' }]), /^DeptreeError: manifests\["\."\]\.dependencies\.a: it is linked to "c", which is no project, and whose package\.json pnpm 12 reads$/u)
   })
 
+  // As each of these installed the lockfile it writes, or refused it as out of date.
+  it('takes a project at a prerelease, or at no version, for a workspace: range as each pnpm does', async () => {
+    const TOKENS = ['', '*', '^', '~', 'a@']
+    const UNIONS = [' ', '* ', '||', '*||*', '^3.0.0||', '^3.0.0 || ~', 'latest||*']
+    const RANGES = ['x', '>=0', '^1.0.0']
+    const taken = [
+      ['10.34.10', [...TOKENS, ...UNIONS, ...RANGES]],
+      ['11.27.1', [...TOKENS, ...UNIONS, ...RANGES]],
+      ['11.28.0', TOKENS.slice(1)],
+      ['11.28.11', TOKENS.slice(1)],
+      ['11.28.12', TOKENS],
+      ['11.29.1', TOKENS],
+      ['12.22.0', TOKENS],
+      ['12.23.0', [...TOKENS, ...UNIONS]],
+      ['12.31.0', [...TOKENS, ...UNIONS]],
+    ]
+    for (const project of [{ name: 'a', version: '1.0.0-beta.1' }, { name: 'a' }]) {
+      for (const [pnpm, ranges] of taken) {
+        for (const range of [...TOKENS, ...UNIONS, ...RANGES]) {
+          const spec = `workspace:${range}`
+          const { lockfile } = await parsePnpmLockfile(`lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      a:\n        specifier: '${spec}'\n        version: link:a\n\n  a: {}\n`)
+          const manifests = new Map([['.', { dependencies: { a: spec } }], ['a', project]])
+          const holds = () => checkProjects(lockfile, manifests, { hook: createHook({ overrides: [], ignored: [] }), host: { ...HOST, pnpm, major: Number(pnpm.slice(0, 2)) }, settings: SETTINGS })
+          if (ranges.includes(range)) assert.doesNotThrow(holds, `${pnpm} ${spec}`)
+          else assert.throws(holds, /^DeptreeError: manifests\["\."\]: the lockfile is not up to date with this package\.json, which pnpm 1[12] refuses a frozen install for: /u, `${pnpm} ${spec}`)
+        }
+      }
+    }
+  })
+
   it('takes a project the lockfile has no importer for where it has no dependencies, peers aside', () => {
     run({ peerDependencies: { q: '^1.0.0' } })
     run({ optionalDependencies: { gone: '1.0.0' } }, { ignoredOptionalDependencies: ['gone'] })

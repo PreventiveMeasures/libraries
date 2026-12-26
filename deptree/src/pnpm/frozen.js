@@ -106,13 +106,19 @@ export function parseSpec(spec, alias) {
   return { name: alias, range: spec }
 }
 
-const inRange = (version, range) => range === '*' || range === '^' || range === '~' || (typeof version === 'string' && satisfies(version, range, { loose: true }))
+// Which each take a project at any version, or at none.
+const TOKENS = new Set(['', '*', '^', '~'])
+
+// `picks` where pnpm 11 reads a range as its resolver does, from 11.28.12: a blank one takes any version too, and any
+// range the version it is.
+const inRange = (version, range, picks) => (picks ? range === version || TOKENS.has(range) : range !== '' && TOKENS.has(range))
+  || (typeof version === 'string' && satisfies(version, range, { loose: true }))
 
 // version-selector-type's tag: a name that is no version or range.
 export const isTag = (range) => valid(range, { loose: true }) === null && validRange(range, { loose: true }) === null && encodeURIComponent(range) === range
 
 // resolveWorkspaceRange, of a project's name too.
-export const isPicked = ({ name, version = '' }, wanted) => name === wanted.name && (['', '*', '^', '~', version].includes(wanted.range) || (typeof version === 'string' && satisfies(version, wanted.range)))
+export const isPicked = ({ name, version = '' }, wanted) => name === wanted.name && (wanted.range === version || TOKENS.has(wanted.range) || (typeof version === 'string' && satisfies(version, wanted.range)))
 
 export const KINDS = ['optionalDependencies', 'dependencies', 'devDependencies']
 
@@ -166,13 +172,15 @@ export function indexProjects(projects) {
 
 // pnpm 12's check_importer_link_freshness, less the paths, which checkLinkTargets checks: from 12.15 the project a
 // `workspace:` range is linked to has to have the name and a version it asks for, and from 12.19 the one a plain range
-// is, where linkWorkspacePackages is set.
-export function checkLinkedProjects({ importer, byDir, plain }, where) {
+// is, where linkWorkspacePackages is set. `unions` from 12.23, where one member of a `workspace:` range that takes any
+// version makes the whole take a prerelease too.
+export function checkLinkedProjects({ importer, byDir, plain, unions }, where) {
   for (const kind of KINDS) {
     for (const [alias, target] of Object.entries(importer[kind])) {
       const spec = importer.specifiers[alias]
       if (!target.startsWith('link:') || pathOf(spec) !== undefined) continue
       const wanted = parseSpec(spec, alias)
+      if (unions && spec.startsWith('workspace:') && wanted.range.split('||').some((member) => TOKENS.has(member.trim()))) wanted.range = '*'
       if (spec.startsWith('workspace:') ? wanted.range !== '~' && isTag(wanted.range) : !plain || validRange(wanted.range) === null) continue
       const dir = target.slice('link:'.length)
       const project = byDir.get(dir)
@@ -184,9 +192,9 @@ export function checkLinkedProjects({ importer, byDir, plain }, where) {
   }
 }
 
-// checkLinkedPackagesAreUpToDate on the hooked package.json, less the
-// directories it names, which checkLinkTargets checks.
-export function checkLinkedPackages({ manifest, importer, index: { projects, byName, byDir }, linkWorkspacePackages }, where) {
+// checkLinkedPackagesAreUpToDate, which a frozen install of pnpm 11 runs from 11.28.0, on the hooked package.json,
+// less the directories it names, which checkLinkTargets checks.
+export function checkLinkedPackages({ manifest, importer, index: { projects, byName, byDir }, linkWorkspacePackages, picks = false }, where) {
   const outdated = (detail) => new DeptreeError(`the lockfile is not up to date with this package.json, which pnpm 11 refuses a frozen install for: ${detail}`, where)
   for (const kind of KINDS) {
     for (const [alias, target] of Object.entries(importer[kind])) {
@@ -203,7 +211,7 @@ export function checkLinkedPackages({ manifest, importer, index: { projects, byN
       const named = byName.get(name)
       const dir = linked ? target.slice('link:'.length) : named?.get(resolvedOf(alias, target))
       if (dir === undefined) {
-        const taking = workspaceRange && named !== undefined ? [...named.keys()].find((version) => inRange(projects.get(named.get(version)).version, range)) : undefined
+        const taking = workspaceRange && named !== undefined ? [...named.keys()].find((version) => inRange(projects.get(named.get(version)).version, range, picks)) : undefined
         if (taking !== undefined) throw outdated(`the workspace package ${quote(name)} (${taking}) is in the range ${quote(spec)} and not linked`)
         continue
       }
@@ -213,7 +221,7 @@ export function checkLinkedPackages({ manifest, importer, index: { projects, byN
       }
       if (!byDir.has(dir)) throw new DeptreeError(`it is linked to ${quote(dir)}, which is no project, and whose package.json pnpm 11 reads`, `${where}.${kind}.${alias}`)
       const { version } = byDir.get(dir)
-      if (linked !== inRange(version, range)) {
+      if (linked !== inRange(version, range, picks)) {
         throw outdated(linked ? `the linked workspace package ${alias} (${version ?? 'unknown'}) is not in the range ${quote(spec)}` : `the workspace package ${alias} (${version ?? 'unknown'}) is in the range ${quote(spec)} and not linked`)
       }
     }

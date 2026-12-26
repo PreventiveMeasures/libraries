@@ -256,6 +256,7 @@ function dependsOn(manifest, ignored) {
 export function checkProjects(lockfile, manifests, { hook, extensions = [], host, settings, env, directories }) {
   checkPackageManager(manifests.get('.'), host, settings, env)
   const ignored = createMatcher(settings.ignoredOptionalDependencies ?? [])
+  const since = (version) => compareVersions(host.pnpm, version) >= 0
   let index
   let byDir
   for (const [id, manifest] of manifests) {
@@ -274,14 +275,14 @@ export function checkProjects(lockfile, manifests, { hook, extensions = [], host
     const reason = mismatch(importer, hooked, { autoInstallPeers: settings.autoInstallPeers, dropped }, host, where)
     if (reason !== undefined) throw new DeptreeError(`the lockfile is not up to date with this package.json, which a frozen install refuses: ${reason}`, where)
     checkLinkTargets({ id, manifest: hooked, importer }, where)
-    if (host.major === 11 || compareVersions(host.pnpm, '12.26.0') >= 0) checkCatalogResolutions(importer, lockfile.catalogs, where, host.major)
-    if (host.major === 11) {
+    if (host.major === 11 || since('12.26.0')) checkCatalogResolutions(importer, lockfile.catalogs, where, host.major)
+    if (host.major === 11 && since('11.28.0')) {
       index ??= indexProjects(manifests)
-      checkLinkedPackages({ manifest: hooked, importer, index, linkWorkspacePackages: settings.linkWorkspacePackages }, where)
+      checkLinkedPackages({ manifest: hooked, importer, index, linkWorkspacePackages: settings.linkWorkspacePackages, picks: since('11.28.12') }, where)
     }
-    if (compareVersions(host.pnpm, '12.15.0') >= 0) {
+    if (since('12.15.0')) {
       byDir ??= projectsByDir(manifests)
-      checkLinkedProjects({ importer, byDir, plain: settings.linkWorkspacePackages && compareVersions(host.pnpm, '12.19.0') >= 0 }, where)
+      checkLinkedProjects({ importer, byDir, plain: settings.linkWorkspacePackages && since('12.19.0'), unions: since('12.23.0') }, where)
     }
     directories?.(hooked, importer)
   }
