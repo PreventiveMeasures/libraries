@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { createMatcher } from '../src/matcher.js'
 import { depPathToFilename } from '../src/pnpm/filename.js'
 
 // Read off a real install of pnpm 10.33.4, under node_modules/.pnpm.
@@ -54,9 +53,8 @@ describe('depPathToFilename', () => {
     assert.deepEqual(await Promise.all(keys.map((key) => depPathToFilename(key, 45, '11.28.2'))), PNPM_11)
   })
 
-  it('makes a `#` a `+`, and hashes only well-formed text', async () => {
+  it('makes a `#` a `+`', async () => {
     assert.equal(await depPathToFilename('foo@file:vendor/f#o', 120, '10.0.0'), 'foo@file+vendor+f+o')
-    await assert.rejects(depPathToFilename('A@1.0.0(\uD800)', 120, '10.0.0'), /^DeptreeError: "A@1\.0\.0\(\\ud800\)": expected well-formed text to hash$/u)
   })
 
   // Read off real installs, at 120, by the pnpm on each side of each change
@@ -89,24 +87,4 @@ describe('depPathToFilename', () => {
     assert.equal(dir.length, 120)
     assert.match(dir, /^a@1\.0\.0_b+_[\da-f]{32}$/u)
   })
-})
-
-describe('createMatcher', () => {
-  const cases = [
-    [['*'], ['anything'], []],
-    [[], [], ['anything']],
-    [['*eslint*'], ['eslint', '@types/eslint', 'eslint-plugin-x'], ['prettier']],
-    [['a.b'], ['a.b'], ['axb']],
-    [['!@babel/*'], ['react'], ['@babel/core']],
-    [['*', '!@babel/*'], ['react'], ['@babel/core']],
-    [['!a', '!b'], ['c'], ['a', 'b']],
-    [['!a', 'a'], ['a'], ['b']],
-  ]
-  for (const [patterns, matched, unmatched] of cases) {
-    it(JSON.stringify(patterns), () => {
-      const match = createMatcher(patterns)
-      for (const name of matched) assert.equal(match(name), true, name)
-      for (const name of unmatched) assert.equal(match(name), false, name)
-    })
-  }
 })

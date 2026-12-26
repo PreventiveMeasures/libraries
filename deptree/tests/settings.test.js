@@ -70,13 +70,10 @@ describe('readSettings', () => {
     assert.equal(read({ npmrc: 'public-hoist-pattern=\n' }).publicHoistPattern, undefined)
   })
 
-  // Whether a package installed from a directory is one copy or many.
   it('reads nodeLinker, hoisted for pnpm 10, 11 and 12', () => {
     assert.equal(read({ npmrc: 'node-linker=hoisted\n' }).nodeLinker, 'hoisted')
-    assert.equal(read({ workspace: 'nodeLinker: hoisted\n' }).nodeLinker, 'hoisted')
-    assert.equal(read({ workspace: 'nodeLinker: hoisted\n', major: 11 }).nodeLinker, 'hoisted')
+    for (const major of [10, 11, 12]) assert.equal(read({ workspace: 'nodeLinker: hoisted\n', major }).nodeLinker, 'hoisted', String(major))
     assert.equal(read({ workspace: 'nodeLinker: isolated\n', major: 11 }).nodeLinker, 'isolated')
-    assert.equal(read({ workspace: 'nodeLinker: hoisted\n', major: 12 }).nodeLinker, 'hoisted')
   })
 
   // pnpm 12's hoisted linker reads them, which leave an isolated tree as it is.
@@ -87,6 +84,7 @@ describe('readSettings', () => {
     assert.throws(() => read({ workspace: 'externalDependencies: a\n', major: 12 }), /^DeptreeError: pnpm-workspace\.yaml: externalDependencies: expected a list of strings, found "a"$/u)
   })
 
+  // Whether a package installed from a directory is one copy or many.
   it('reads packageImportMethod', () => {
     assert.equal(read({ npmrc: 'package-import-method=copy\n' }).packageImportMethod, 'copy')
     assert.equal(read({ workspace: 'packageImportMethod: clone-or-copy\n', major: 11 }).packageImportMethod, 'clone-or-copy')
@@ -164,7 +162,7 @@ describe('readSettings', () => {
       for (const [line, found] of [['minimumReleaseAge: -5', '-5'], ['minimumReleaseAge: "1440"', '"1440"'], ['strictSsl: maybe', '"maybe"'], ['noProxy: 5', '5'], ['localAddress: 5', '5']]) {
         assert.throws(() => read({ workspace: `${line}\n`, major }), new RegExp(`^DeptreeError: pnpm-workspace\\.yaml: ${line.split(':')[0]}: expected .*, found ${RegExp.escape(found)}$`, 'u'), line)
       }
-      assert.deepEqual(read({ workspace: 'minimumReleaseAge: 0\nstrictSsl: false\nnoProxy: localhost\nlocalAddress: 127.0.0.1\n', major }), { ...DEFAULTS })
+      assert.deepEqual(read({ workspace: 'minimumReleaseAge: 0\nstrictSsl: false\nnoProxy: localhost\nlocalAddress: 127.0.0.1\n', major }), DEFAULTS)
     }
     assert.deepEqual(read({ workspace: 'minimumReleaseAge: -5\nstrictSsl: maybe\n', major: 10 }), DEFAULTS, 'pnpm 10 passes over them')
   })
@@ -220,15 +218,17 @@ describe('readSettings', () => {
 
   // From the root package.json, devEngines first.
   it('takes nodeVersion for pnpm 11 from the Node engines.runtime pins', () => {
-    const runtime = (version, onFail = 'error') => ({ name: 'node', version, onFail })
-    assert.equal(read({ manifest: { engines: { runtime: runtime('22.1.0') } }, major: 11 }).runtimeNodeVersion, '22.1.0')
-    assert.equal(read({ manifest: { devEngines: { runtime: [{ name: 'deno' }, runtime('20.0.0', 'warn')] }, engines: { runtime: runtime('22.1.0') } }, major: 11 }).runtimeNodeVersion, '20.0.0')
-    assert.equal(read({ manifest: { devEngines: { runtime: runtime('>=20') }, engines: { runtime: runtime('22.1.0') } }, major: 11 }).runtimeNodeVersion, undefined, 'a range decides, and pins nothing')
-    const both = read({ manifest: { engines: { runtime: runtime('22.1.0') } }, workspace: 'nodeVersion: 24.0.0\n', major: 11 })
+    const runtime = (version, onFail = 'error') => ({ runtime: { name: 'node', version, onFail } })
+    const engines = runtime('22.1.0')
+    const pinned = (manifest, major = 11) => read({ manifest, major }).runtimeNodeVersion
+    assert.equal(pinned({ engines }), '22.1.0')
+    assert.equal(pinned({ devEngines: { runtime: [{ name: 'deno' }, runtime('20.0.0', 'warn').runtime] }, engines }), '20.0.0')
+    assert.equal(pinned({ devEngines: runtime('>=20'), engines }), undefined, 'a range decides, and pins nothing')
+    assert.equal(pinned({ engines }, 10), undefined, 'pnpm 10 takes none')
+    const both = read({ manifest: { engines }, workspace: 'nodeVersion: 24.0.0\n', major: 11 })
     assert.deepEqual([both.nodeVersion, both.runtimeNodeVersion], ['24.0.0', '22.1.0'], 'nodeVersion wins where it is read')
-    assert.equal(read({ manifest: { engines: { runtime: runtime('22.1.0') } } }).runtimeNodeVersion, undefined, 'pnpm 10 takes none')
-    assert.throws(() => read({ manifest: { engines: { runtime: runtime('22.1.0', 'download') } }, major: 11 }), /a Node runtime to download is not supported/u)
-    assert.throws(() => read({ manifest: { engines: { runtime: runtime('22.1.0') } }, workspace: 'runtimeOnFail: download\n', major: 11 }), /a Node runtime to download is not supported/u)
+    assert.throws(() => pinned({ engines: runtime('22.1.0', 'download') }), /a Node runtime to download is not supported/u)
+    assert.throws(() => read({ manifest: { engines }, workspace: 'runtimeOnFail: download\n', major: 11 }), /a Node runtime to download is not supported/u)
   })
 
   // Scripts are never run, as with --ignore-scripts.

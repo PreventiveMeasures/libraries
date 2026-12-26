@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import { afterEach, describe, it } from 'node:test'
+import { beforeEach, describe, it } from 'node:test'
 import { compress } from '@preventive/archive/compression.js'
-import { pack } from '@preventive/archive/tar.js'
 import { Vfs } from '@preventive/vfs'
 import { DeptreeError, LockfileError, buildNpmTree, findNpmWorkspaces } from '../npm.js'
 import { recalculates } from '../src/npm/manifests.js'
+import { listing } from './listing.js'
 import { ABOUT, memoryStore, rawTar, sri, stubRegistry, tarball, url, withEmptySegments } from './registry.js'
 
 // A small project whose lockfile npm's own Arborist wrote, and whose tree
@@ -12,11 +12,9 @@ import { ABOUT, memoryStore, rawTar, sri, stubRegistry, tarball, url, withEmptyS
 // the first tests expect, from the tarballs made here; then one change at
 // a time, each refused with where and why.
 
-const realFetch = globalThis.fetch
-afterEach(() => { globalThis.fetch = realFetch })
-
 const HOST = Object.freeze({ npm: '11.12.1', node: '24.15.0', os: 'linux', cpu: 'x64', libc: 'glibc' })
 const NPM10 = Object.freeze({ ...HOST, npm: '10.9.9' })
+const DARWIN = Object.freeze({ ...HOST, os: 'darwin', libc: undefined })
 
 const TARBALLS = await Promise.all([
   tarball('a', '1.0.0', { 'bin/a.js': '#!/usr/bin/env node\r\nconsole.log(1)\r\n', 'x.sh': { data: 'x', mode: 0o700 }, '.gitignore': 'ignored\n' }, { manifest: { dependencies: { b: '^1.0.0' }, bin: { a: 'bin/a.js' } } }),
@@ -29,6 +27,8 @@ const TARBALLS = await Promise.all([
   tarball('@m/dep', '1.0.0'),
 ])
 const T = Object.fromEntries(TARBALLS.map((t) => [`${t.name}@${t.version}`, t]))
+
+beforeEach(() => { stubRegistry(TARBALLS) })
 
 const ROOT = { name: 'proj', version: '1.0.0', workspaces: ['packages/*'], dependencies: { a: '^1.0.0', '@s/same': '1.0.0', x: 'npm:c@1.0.0' }, devDependencies: { d: '1.0.0' }, optionalDependencies: { mac: '1.0.0' } }
 const WORKSPACE = { name: 'w', version: '1.0.0', dependencies: { a: '^2.0.0' } }
@@ -68,50 +68,40 @@ function given({ lock = LOCK(), root = ROOT, workspace = WORKSPACE, npmrc, host 
   return { lockfile: write(lock), manifests: { '.': json(root), 'packages/w': json(workspace) }, npmrc, host, ...rest }
 }
 
-const latin1 = new TextDecoder('latin1')
-
-// Each entry under a node_modules: a directory and its mode, a file, its
-// mode and text, or a link and where it leads.
-function listing(vfs) {
-  const out = []
-  for (const { path, type } of vfs.walk('/')) {
-    if (!path.includes('node_modules')) continue
-    const mode = (vfs.lstat(path).mode & 0o777).toString(8)
-    if (type === 'directory') out.push(`${path.slice(1)}/ ${mode}`)
-    else if (type === 'symlink') out.push(`${path.slice(1)} -> ${vfs.readlink(path)}`)
-    else out.push(`${path.slice(1)} ${mode} ${JSON.stringify(latin1.decode(vfs.readFile(path)))}`)
-  }
-  return out.sort()
-}
+const build = (options) => buildNpmTree(given(options))
 
 // What npm 11.12.1 wrote, .bin and .package-lock.json aside.
-const NPM_11 = [
-  'node_modules/ 755',
-  'node_modules/@s/ 755',
-  'node_modules/@s/same/ 755',
-  'node_modules/@s/same/cli.js 755 "s"',
-  'node_modules/@s/same/package.json 644 "{\\"name\\":\\"@s/same\\",\\"version\\":\\"1.0.0\\",\\"bin\\":{\\"same\\":\\"cli.js\\"}}"',
-  'node_modules/a/ 755',
-  'node_modules/a/.npmignore 644 "ignored\\n"',
-  'node_modules/a/bin/ 755',
-  'node_modules/a/bin/a.js 755 "#!/usr/bin/env node\\nconsole.log(1)\\r\\n"',
-  'node_modules/a/package.json 644 "{\\"name\\":\\"a\\",\\"version\\":\\"1.0.0\\",\\"dependencies\\":{\\"b\\":\\"^1.0.0\\"},\\"bin\\":{\\"a\\":\\"bin/a.js\\"}}"',
-  'node_modules/a/x.sh 744 "x"',
-  'node_modules/b/ 755',
-  'node_modules/b/index.js 644 "b"',
-  'node_modules/b/package.json 644 "{\\"name\\":\\"b\\",\\"version\\":\\"1.0.0\\"}"',
-  'node_modules/d/ 755',
-  'node_modules/d/cli.js 644 "d"',
-  'node_modules/d/package.json 644 "{\\"name\\":\\"d\\",\\"version\\":\\"1.0.0\\",\\"bin\\":{\\"same\\":\\"cli.js\\"}}"',
-  'node_modules/w -> ../packages/w',
-  'node_modules/x/ 755',
-  'node_modules/x/index.js 644 "c"',
-  'node_modules/x/package.json 644 "{\\"name\\":\\"c\\",\\"version\\":\\"1.0.0\\"}"',
-  'packages/w/node_modules/ 755',
-  'packages/w/node_modules/a/ 755',
-  'packages/w/node_modules/a/a.js 755 "#!/bin/sh\\n"',
-  'packages/w/node_modules/a/package.json 644 "{\\"name\\":\\"a\\",\\"version\\":\\"2.0.0\\",\\"bin\\":{\\"a\\":\\"a.js\\"}}"',
-]
+const NPM_11 = {
+  node_modules: 'dir 755',
+  'node_modules/@s': 'dir 755',
+  'node_modules/@s/same': 'dir 755',
+  'node_modules/@s/same/cli.js': '755 s',
+  'node_modules/@s/same/package.json': '644 {"name":"@s/same","version":"1.0.0","bin":{"same":"cli.js"}}',
+  'node_modules/a': 'dir 755',
+  'node_modules/a/.npmignore': '644 ignored\n',
+  'node_modules/a/bin': 'dir 755',
+  'node_modules/a/bin/a.js': '755 #!/usr/bin/env node\nconsole.log(1)\r\n',
+  'node_modules/a/package.json': '644 {"name":"a","version":"1.0.0","dependencies":{"b":"^1.0.0"},"bin":{"a":"bin/a.js"}}',
+  'node_modules/a/x.sh': '744 x',
+  'node_modules/b': 'dir 755',
+  'node_modules/b/index.js': '644 b',
+  'node_modules/b/package.json': '644 {"name":"b","version":"1.0.0"}',
+  'node_modules/d': 'dir 755',
+  'node_modules/d/cli.js': '644 d',
+  'node_modules/d/package.json': '644 {"name":"d","version":"1.0.0","bin":{"same":"cli.js"}}',
+  'node_modules/w': 'link ../packages/w',
+  'node_modules/x': 'dir 755',
+  'node_modules/x/index.js': '644 c',
+  'node_modules/x/package.json': '644 {"name":"c","version":"1.0.0"}',
+  packages: 'dir 755',
+  'packages/w': 'dir 755',
+  'packages/w/node_modules': 'dir 755',
+  'packages/w/node_modules/a': 'dir 755',
+  'packages/w/node_modules/a/a.js': '755 #!/bin/sh\n',
+  'packages/w/node_modules/a/package.json': '644 {"name":"a","version":"2.0.0","bin":{"a":"a.js"}}',
+}
+// npm 10.9.9 makes the scope of what it left out too.
+const NPM_10 = { ...NPM_11, 'node_modules/@m': 'dir 755' }
 
 const refuses = async (options, message, where, type = DeptreeError) => {
   await assert.rejects(buildNpmTree(options), (error) => {
@@ -122,12 +112,13 @@ const refuses = async (options, message, where, type = DeptreeError) => {
   })
 }
 
+const refusesType = (options, message) => assert.rejects(buildNpmTree(options), { name: 'TypeError', message })
+
 describe('the tree npm installs', () => {
   it('as npm 11.12.1 installs it', async () => {
-    stubRegistry(TARBALLS)
-    const { vfs, stats, installed } = await buildNpmTree(given())
+    const { vfs, stats, installed } = await build()
     assert.deepEqual(listing(vfs), NPM_11)
-    assert.deepEqual(stats, { packages: 8, installed: 6, skipped: 2, tarballs: 6, files: 14, bytes: stats.bytes, links: 1 })
+    assert.deepEqual(stats, { packages: 8, installed: 6, skipped: 2, tarballs: 6, files: 14, bytes: 365, links: 1 })
     assert.deepEqual(installed.map(({ path, name, version, dev, optional, devOptional, peer }) => [path, `${name}@${version}`, dev, optional, devOptional, peer]), [
       ['node_modules/@s/same', '@s/same@1.0.0', false, false, false, false],
       ['node_modules/a', 'a@1.0.0', false, false, false, false],
@@ -143,7 +134,7 @@ describe('the tree npm installs', () => {
     const b = { gitHead: 'c'.repeat(40), repository: { type: 'git', url: 'git+https://github.com/o/b.git' }, homepage: 'https://github.com/o/b#readme', bugs: { url: 'https://github.com/o/b/issues' } }
     const served = TARBALLS.map((t) => (t.name === 'b' ? { ...t, document: b } : t.name === 'd' ? { ...t, document: { repository: 'o/d', bugs: 'https://example.com/d' } } : t))
     const calls = stubRegistry(served)
-    const { installed } = await buildNpmTree(given())
+    const { installed } = await build()
     const documents = calls.filter((call) => !call.endsWith('.tgz')).sort()
     assert.deepEqual(documents, [...new Set(installed.map(({ name, version }) => `https://registry.npmjs.org/${name}/${version}`))].sort())
     const about = ({ commit, repository, homepage, bugs }) => ({ commit, repository, homepage, bugs })
@@ -156,7 +147,7 @@ describe('the tree npm installs', () => {
       ['packages/w/node_modules/a', ABOUT],
     ])
     const tarballsOnly = stubRegistry(served)
-    const without = await buildNpmTree(given({ metadata: false }))
+    const without = await build({ metadata: false })
     assert.ok(tarballsOnly.every((call) => call.endsWith('.tgz')), tarballsOnly.join(', '))
     for (const copy of without.installed) assert.deepEqual(about(copy), ABOUT, copy.path)
   })
@@ -164,15 +155,15 @@ describe('the tree npm installs', () => {
   it('keeps each tarball and version document in a cache store given, and asks the registry for none it keeps', async () => {
     const store = memoryStore()
     const calls = stubRegistry(TARBALLS)
-    const { installed } = await buildNpmTree(given({ cache: store }))
+    const { installed } = await build({ cache: store })
     const ids = [...new Set(installed.map(({ name, version }) => `${name}@${version}`))]
     assert.deepEqual([...store.kept.keys()].sort(), ids.flatMap((id) => [`npm/tarballs ${id}`, `npm/versions ${id}`]).sort())
     assert.equal(calls.length, ids.length * 2)
     const again = stubRegistry(TARBALLS)
-    assert.deepEqual((await buildNpmTree(given({ cache: store }))).installed, installed)
+    assert.deepEqual((await build({ cache: store })).installed, installed)
     assert.deepEqual(again, [])
     const unkept = stubRegistry(TARBALLS)
-    assert.deepEqual((await buildNpmTree(given({ cache: false }))).installed, installed)
+    assert.deepEqual((await build({ cache: false })).installed, installed)
     assert.equal(unkept.length, ids.length * 2, 'false keeps nothing, so every tarball and document is asked for')
   })
 
@@ -181,15 +172,13 @@ describe('the tree npm installs', () => {
     otherwise({ integrity: T['c@1.0.0'].integrity })
     await refuses(given(), `getMeta: b@1.0.0 is ${T['c@1.0.0'].integrity} on the registry, not ${T['b@1.0.0'].integrity}`, 'packages["node_modules/b"]')
     otherwise({ tarball: url('c', '1.0.0') })
-    await assert.rejects(buildNpmTree(given()), /^DeptreeError: packages\["node_modules\/b"\]: getMeta: dist\.tarball must be https:\/\/registry\.npmjs\.org\/b\/-\/b-1\.0\.0\.tgz/u)
+    await assert.rejects(build(), /^DeptreeError: packages\["node_modules\/b"\]: getMeta: dist\.tarball must be https:\/\/registry\.npmjs\.org\/b\/-\/b-1\.0\.0\.tgz/u)
     otherwise({ integrity: T['c@1.0.0'].integrity })
-    assert.equal((await buildNpmTree(given({ metadata: false }))).stats.installed, 6)
+    assert.equal((await build({ metadata: false })).stats.installed, 6)
   })
 
   it('as npm 10.9.9 installs it, the scope of what it left out made', async () => {
-    stubRegistry(TARBALLS)
-    const { vfs } = await buildNpmTree(given({ host: NPM10 }))
-    assert.deepEqual(listing(vfs), [...NPM_11, 'node_modules/@m/ 755'].sort())
+    assert.deepEqual(listing((await build({ host: NPM10 })).vfs), NPM_10)
   })
 })
 
@@ -206,13 +195,16 @@ describe('read from a project', () => {
   }
 
   it('as given, the tree mounted beside it', async () => {
-    stubRegistry(TARBALLS)
     const vfs = project()
     assert.deepEqual(findNpmWorkspaces({ project: vfs }), ['.', 'packages/w'])
     const tree = await buildNpmTree({ project: vfs, host: HOST, vfs })
     assert.equal(tree.vfs, vfs)
-    assert.deepEqual(listing(vfs), NPM_11)
-    assert.equal(vfs.readText('/packages/w/package.json'), json(WORKSPACE))
+    assert.deepEqual(listing(vfs), {
+      ...NPM_11,
+      'package.json': `644 ${json(ROOT)}`,
+      'package-lock.json': `644 ${write(LOCK())}`,
+      'packages/w/package.json': `644 ${json(WORKSPACE)}`,
+    })
   })
 
   it('refused: a shrinkwrap, no lockfile, a workspace the lockfile lacks, a link the globs reach', async () => {
@@ -231,12 +223,12 @@ describe('read from a project', () => {
   })
 
   it('not given with it', async () => {
-    await assert.rejects(buildNpmTree({ project: project(), lockfile: write(LOCK()), host: HOST }), { name: 'TypeError', message: 'project must be left out where lockfile is given' })
-    await assert.rejects(buildNpmTree({ project: project(), npmrc: '', host: HOST }), { name: 'TypeError', message: 'npmrc must be left out where lockfile is: both are read from project' })
-    await assert.rejects(buildNpmTree({ host: HOST }), { name: 'TypeError', message: 'lockfile must be the text of package-lock.json, or left out with a project given to read it from' })
-    await assert.rejects(buildNpmTree(given({ metadata: 'no' })), { name: 'TypeError', message: 'metadata must be a boolean, or left out' })
+    await refusesType({ project: project(), lockfile: write(LOCK()), host: HOST }, 'project must be left out where lockfile is given')
+    await refusesType({ project: project(), npmrc: '', host: HOST }, 'npmrc must be left out where lockfile is: both are read from project')
+    await refusesType({ host: HOST }, 'lockfile must be the text of package-lock.json, or left out with a project given to read it from')
+    await refusesType(given({ metadata: 'no' }), 'metadata must be a boolean, or left out')
     for (const cache of [null, true, {}, { read() {} }]) {
-      await assert.rejects(buildNpmTree(given({ cache })), { name: 'TypeError', message: 'cache must be false, or a store with read and write, or left out' })
+      await refusesType(given({ cache }), 'cache must be false, or a store with read and write, or left out')
     }
   })
 })
@@ -246,54 +238,50 @@ describe('the host', () => {
     await refuses(given({ host: { ...HOST, npm: '9.9.4' } }), 'npm "9.9.4" is not supported: only 10.9.3 to 10.9.9, and 11.11.1 to 11.21.0', 'host.npm')
     await refuses(given({ host: { ...HOST, os: 'win32', libc: undefined } }), 'Windows is not supported: npm links bins there with shims, and workspaces with junctions', 'host.os')
     await refuses(given({ host: { ...HOST, node: '24' } }), '"24" is not an exact version', 'host.node')
-    await assert.rejects(buildNpmTree(given({ host: { ...HOST, libc: undefined } })), { name: 'TypeError', message: 'host.libc must be glibc or musl on Linux' })
-    await assert.rejects(buildNpmTree(given({ host: { ...HOST, os: 'darwin' } })), { name: 'TypeError', message: 'host.libc must be left out but on Linux' })
+    await refusesType(given({ host: { ...HOST, libc: undefined } }), 'host.libc must be glibc or musl on Linux')
+    await refusesType(given({ host: { ...HOST, os: 'darwin' } }), 'host.libc must be left out but on Linux')
   })
 
   it('on macOS, the optional package installed', async () => {
-    stubRegistry(TARBALLS)
-    const { vfs, stats } = await buildNpmTree(given({ host: { ...HOST, os: 'darwin', libc: undefined } }))
+    const { vfs, stats } = await build({ host: DARWIN })
     assert.equal(stats.skipped, 0)
-    assert.deepEqual(listing(vfs).filter((line) => line.startsWith('node_modules/mac') || line.startsWith('node_modules/@m')), [
-      'node_modules/@m/ 755',
-      'node_modules/@m/dep/ 755',
-      'node_modules/@m/dep/package.json 644 "{\\"name\\":\\"@m/dep\\",\\"version\\":\\"1.0.0\\"}"',
-      'node_modules/mac/ 755',
-      'node_modules/mac/package.json 644 "{\\"name\\":\\"mac\\",\\"version\\":\\"1.0.0\\",\\"os\\":[\\"darwin\\"],\\"dependencies\\":{\\"@m/dep\\":\\"1.0.0\\"}}"',
-    ])
+    assert.deepEqual(listing(vfs), {
+      ...NPM_11,
+      'node_modules/@m': 'dir 755',
+      'node_modules/@m/dep': 'dir 755',
+      'node_modules/@m/dep/package.json': '644 {"name":"@m/dep","version":"1.0.0"}',
+      'node_modules/mac': 'dir 755',
+      'node_modules/mac/package.json': '644 {"name":"mac","version":"1.0.0","os":["darwin"],"dependencies":{"@m/dep":"1.0.0"}}',
+    })
   })
 
   it('a platform or engines the root and workspaces ask for', async () => {
     await refuses(given({ root: { ...ROOT, os: ['darwin'] } }), 'its os, "[\\"darwin\\"]", is not the host\'s, which npm fails on', 'manifests["."]')
     await refuses(given({ workspace: { ...WORKSPACE, libc: 'musl' } }), 'its libc, "\\"musl\\"", is not the host\'s, which npm fails on', 'manifests["packages/w"]')
-    stubRegistry(TARBALLS)
-    await buildNpmTree(given({ workspace: { ...WORKSPACE, engines: { node: '<10' } } }))
+    await build({ workspace: { ...WORKSPACE, engines: { node: '<10' } } })
     await refuses(given({ workspace: { ...WORKSPACE, engines: { node: '<10' } }, npmrc: 'engine-strict=true\n' }), 'its engines.node, "<10", does not take Node 24.15.0, which npm fails on with engine-strict', 'manifests["packages/w"]')
   })
 
   // A Node unknown takes every engines.node and devEngines.runtime version:
   // nothing refused for it, and no optional package left out for it.
   it('a Node unknown, host.node left out', async () => {
-    stubRegistry(TARBALLS)
     const unknown = { ...HOST, node: undefined }
-    await buildNpmTree(given({ workspace: { ...WORKSPACE, engines: { node: '<10' } }, npmrc: 'engine-strict=true\n', host: unknown }))
-    await buildNpmTree(given({ root: { ...ROOT, devEngines: { runtime: { name: 'node', version: '<24' } } }, host: unknown }))
+    await build({ workspace: { ...WORKSPACE, engines: { node: '<10' } }, npmrc: 'engine-strict=true\n', host: unknown })
+    await build({ root: { ...ROOT, devEngines: { runtime: { name: 'node', version: '<24' } } }, host: unknown })
     await refuses(given({ root: { ...ROOT, devEngines: { runtime: { name: 'bun' } } }, host: unknown }), 'the host\'s runtime is not one it takes, which npm fails on', 'manifests["."].devEngines.runtime')
     const lock = LOCK()
     lock.packages['node_modules/mac'] = { ...lock.packages['node_modules/mac'], engines: { node: '<10' } }
-    const darwin = { ...HOST, os: 'darwin', libc: undefined }
-    assert.equal((await buildNpmTree(given({ lock, host: darwin }))).stats.skipped, 2, 'left out with its dependency for Node 24.15.0')
-    assert.equal((await buildNpmTree(given({ lock, host: { ...darwin, node: undefined } }))).stats.skipped, 0)
-    await assert.rejects(buildNpmTree(given({ host: { ...HOST, node: '' } })), { name: 'TypeError', message: 'host.node must be a non-empty string, or left out' })
+    assert.equal((await build({ lock, host: DARWIN })).stats.skipped, 2, 'left out with its dependency for Node 24.15.0')
+    assert.equal((await build({ lock, host: { ...DARWIN, node: undefined } })).stats.skipped, 0)
+    await refusesType(given({ host: { ...HOST, node: '' } }), 'host.node must be a non-empty string, or left out')
   })
 
   it('the root\'s devEngines', async () => {
     const dev = (devEngines, host) => given({ root: { ...ROOT, devEngines }, host })
-    stubRegistry(TARBALLS)
     await buildNpmTree(dev({ runtime: { name: 'node', version: '>=24' }, packageManager: [{ name: 'yarn' }, { name: 'npm', version: '11.12.1' }], os: { name: 'darwin', onFail: 'warn' } }))
     await refuses(dev({ runtime: { name: 'node', version: '<24' } }), 'the host\'s runtime is not one it takes, which npm fails on', 'manifests["."].devEngines.runtime')
     await refuses(dev({ os: { name: 'linux', version: '>=6' } }), 'a version of the os, which npm takes from the kernel, is not known here', 'manifests["."].devEngines.os')
-    await refuses(dev({ libc: { name: 'glibc' } }, { ...HOST, os: 'darwin', libc: undefined }), 'the host has none, which npm fails on', 'manifests["."].devEngines.libc')
+    await refuses(dev({ libc: { name: 'glibc' } }, DARWIN), 'the host has none, which npm fails on', 'manifests["."].devEngines.libc')
     await refuses(dev({ editor: { name: 'vim' } }), '"editor" is not an engine npm knows, which it fails on', 'manifests["."].devEngines')
     await refuses(dev({ cpu: { name: 'x64', arch: 'x' } }), '"arch" is not a field npm knows, which npm fails on', 'manifests["."].devEngines.cpu')
   })
@@ -301,41 +289,42 @@ describe('the host', () => {
 
 describe('the .npmrc', () => {
   it('bin-links=false leaves every bin as it is unpacked', async () => {
-    stubRegistry(TARBALLS)
-    const { vfs } = await buildNpmTree(given({ npmrc: 'bin-links=false\n' }))
-    assert.equal(latin1.decode(vfs.readFile('/node_modules/a/bin/a.js')), '#!/usr/bin/env node\r\nconsole.log(1)\r\n')
-    assert.equal(vfs.lstat('/node_modules/a/bin/a.js').mode & 0o777, 0o644)
-    assert.equal(vfs.lstat('/node_modules/@s/same/cli.js').mode & 0o777, 0o644)
+    const { vfs } = await build({ npmrc: 'bin-links=false\n' })
+    assert.deepEqual(listing(vfs), {
+      ...NPM_11,
+      'node_modules/@s/same/cli.js': '644 s',
+      'node_modules/a/bin/a.js': '644 #!/usr/bin/env node\r\nconsole.log(1)\r\n',
+      'packages/w/node_modules/a/a.js': '644 #!/bin/sh\n',
+    })
   })
 
   it('passed over where it changes nothing', async () => {
-    stubRegistry(TARBALLS)
     const npmrc = '; comment\n# comment\nfund=false\naudit=false\ninstall-strategy=hoisted\nlockfile-version=3\n//registry.npmjs.org/:_authToken=${TOKEN}\n@s:registry=https://example.com/\nlegacy-peer-deps=false\nengine-strict=true\n'
-    assert.deepEqual(listing((await buildNpmTree(given({ npmrc }))).vfs), NPM_11)
+    assert.deepEqual(listing((await build({ npmrc })).vfs), NPM_11)
   })
 
-  it('refused where it may change the tree, or read otherwise', async () => {
-    await refuses(given({ npmrc: 'omit=dev\n' }), '"omit" is a setting not supported here: it may change what npm installs', '.npmrc:1')
-    await refuses(given({ npmrc: '\n_authToken=x\n' }), '"_authToken" is a setting not supported here: it may change what npm installs', '.npmrc:2')
-    await refuses(given({ npmrc: 'bin-links=0\n' }), 'expected true or false for "bin-links"', '.npmrc:1')
-    await refuses(given({ npmrc: 'bin-links="false"\n' }), 'expected true or false for "bin-links"', '.npmrc:1')
-    await refuses(given({ npmrc: 'install-strategy=nested\n' }), 'expected hoisted for "install-strategy"', '.npmrc:1')
-    await refuses(given({ npmrc: 'force[]=false\n' }), 'expected false for "force"', '.npmrc:1')
-    await refuses(given({ npmrc: '"omit"=dev\n' }), '"\\"omit\\"" is quoted, escaped, commented or taken from the environment, which is not read here', '.npmrc:1')
-    await refuses(given({ npmrc: '${KEY}=true\n' }), '"${KEY}" is quoted, escaped, commented or taken from the environment, which is not read here', '.npmrc:1')
-    await refuses(given({ npmrc: 'save-dev=true\nsave-prod=false\n' }), '"save-dev" and "save-prod" are both set, which npm fails on', '.npmrc')
-    await refuses(given({ npmrc: '[section]\nx=1\n' }), 'a section is not supported', '.npmrc:1')
-    await refuses(given({ npmrc: 'allow-git=none\n' }), 'expected all for "allow-git"', '.npmrc:1')
-    await refuses(given({ npmrc: 'allow-scripts=esbuild\n' }), '"allow-scripts" is a setting not supported here: it may change what npm installs', '.npmrc:1')
-    await refuses(given({ npmrc: 'prefer-online=true\nprefer-offline=true\n' }), '"prefer-online" and "prefer-offline" are both set, which npm fails on', '.npmrc')
-  })
+  // Where it may change the tree, or is read otherwise.
+  for (const [npmrc, where, message] of [
+    ['omit=dev\n', '.npmrc:1', '"omit" is a setting not supported here: it may change what npm installs'],
+    ['\n_authToken=x\n', '.npmrc:2', '"_authToken" is a setting not supported here: it may change what npm installs'],
+    ['bin-links=0\n', '.npmrc:1', 'expected true or false for "bin-links"'],
+    ['bin-links="false"\n', '.npmrc:1', 'expected true or false for "bin-links"'],
+    ['install-strategy=nested\n', '.npmrc:1', 'expected hoisted for "install-strategy"'],
+    ['force[]=false\n', '.npmrc:1', 'expected false for "force"'],
+    ['"omit"=dev\n', '.npmrc:1', '"\\"omit\\"" is quoted, escaped, commented or taken from the environment, which is not read here'],
+    ['${KEY}=true\n', '.npmrc:1', '"${KEY}" is quoted, escaped, commented or taken from the environment, which is not read here'],
+    ['save-dev=true\nsave-prod=false\n', '.npmrc', '"save-dev" and "save-prod" are both set, which npm fails on'],
+    ['[section]\nx=1\n', '.npmrc:1', 'a section is not supported'],
+    ['allow-git=none\n', '.npmrc:1', 'expected all for "allow-git"'],
+    ['allow-scripts=esbuild\n', '.npmrc:1', '"allow-scripts" is a setting not supported here: it may change what npm installs'],
+    ['prefer-online=true\nprefer-offline=true\n', '.npmrc', '"prefer-online" and "prefer-offline" are both set, which npm fails on'],
+  ]) it(`refused with ${JSON.stringify(npmrc)}`, () => refuses(given({ npmrc }), message, where))
 
   it('legacy-peer-deps, with which npm loads no peer', async () => {
     const lock = LOCK()
     lock.packages['node_modules/b'].peerDependencies = { nowhere: '1.0.0' }
     await refuses(given({ lock }), '"1.0.0" is met by nothing where npm looks for "nowhere", so npm would install it', 'packages["node_modules/b"].peerDependencies.nowhere', LockfileError)
-    stubRegistry(TARBALLS)
-    assert.deepEqual(listing((await buildNpmTree(given({ lock, npmrc: 'legacy-peer-deps=true\n' }))).vfs), NPM_11)
+    assert.deepEqual(listing((await build({ lock, npmrc: 'legacy-peer-deps=true\n' })).vfs), NPM_11)
   })
 })
 
@@ -361,8 +350,7 @@ describe('the project held to the lockfile', () => {
   })
 
   it('refused: allowScripts, which npm 11.16 on reads, and workspace bins in its node_modules', async () => {
-    stubRegistry(TARBALLS)
-    await buildNpmTree(given({ root: { ...ROOT, allowScripts: { a: false } } }))
+    await build({ root: { ...ROOT, allowScripts: { a: false } } })
     await refuses(given({ root: { ...ROOT, allowScripts: { a: false } }, host: { ...HOST, npm: '11.16.0' } }), 'allowScripts, which npm reads for whose bins to link, is not supported', 'manifests["."].allowScripts')
     await refuses(given({ workspace: { ...WORKSPACE, bin: './node_modules/a/a.js' } }), 'a bin in its own node_modules, which is another package\'s, is not supported', 'manifests["packages/w"].bin')
     await refuses(given({ workspace: { ...WORKSPACE, directories: { bin: 'bin' } } }), 'directories.bin, which npm reads otherwise across its releases, is not supported', 'manifests["packages/w"].directories.bin')
@@ -376,8 +364,7 @@ describe('the project held to the lockfile', () => {
     peer.packages['node_modules/a'].peerDependencies = { x: '^2.0.0' }
     peer.packages['node_modules/a'].peerDependenciesMeta = { x: { optional: true } }
     await refuses(given({ lock: peer, host: NPM10 }), '"^2.0.0" is an optional peer the lockfile does not meet, which npm 10 resolves again', 'packages["node_modules/a"].peerDependencies["x"]')
-    stubRegistry(TARBALLS)
-    await buildNpmTree(given({ lock: peer }))
+    await build({ lock: peer })
   })
 
   it('the root\'s overrides, as npm 11 applies them', async () => {
@@ -386,14 +373,13 @@ describe('the project held to the lockfile', () => {
     lock.packages['node_modules/a'].dependencies.b = '0.5.0'
     const root = { ...ROOT, overrides: { 'b@0': '^1.0.0', 'b@<0.1.0': '0.1.0' } }
     await refuses(given({ lock }), '"0.5.0" is not satisfied by "node_modules/b", 1.0.0, so npm would install another', 'packages["node_modules/a"].dependencies.b', LockfileError)
-    stubRegistry(TARBALLS)
-    assert.deepEqual(listing((await buildNpmTree(given({ lock, root }))).vfs), NPM_11)
+    assert.deepEqual(listing((await build({ lock, root })).vfs), NPM_11)
     await refuses(given({ lock, root, host: NPM10 }), 'overrides, which npm 10 applies otherwise than npm 11, are not supported with npm 10', 'manifests["."].overrides')
-    await buildNpmTree(given({ root: { ...ROOT, overrides: {} } }))
-    await buildNpmTree(given({ root: { ...ROOT, overrides: { '.': '1.0.0' } }, host: NPM10 }))
+    await build({ root: { ...ROOT, overrides: {} } })
+    await build({ root: { ...ROOT, overrides: { '.': '1.0.0' } }, host: NPM10 })
     // npm 11.14 and later pass them on to a workspace at times, where a@2.0.0 meets none.
     const ref = { ...ROOT, overrides: { a: '$a' } }
-    await buildNpmTree(given({ root: ref }))
+    await build({ root: ref })
     await refuses(given({ root: ref, host: { ...HOST, npm: '11.14.0' } }), '"^2.0.0" is met without an override and not by the override "a", either of which npm may apply by where it reaches the package from or by its release, which is not followed here', 'packages["packages/w"].dependencies.a', LockfileError)
     // Under legacy-peer-deps no edge holds a peer `$q` reads to package.json; a workspace's counts where the root has none.
     const peers = (lockRoot, ownRoot, lockWorkspace, ownWorkspace) => {
@@ -432,7 +418,6 @@ describe('the packages', () => {
     await refuses(swapped('node_modules/b', (b) => (b.resolved = 'https://example.com/b-1.0.0.tgz')), 'only the registry\'s own tarball of b@1.0.0, https://registry.npmjs.org/b/-/b-1.0.0.tgz, is supported', 'packages["node_modules/b"]')
     await refuses(swapped('node_modules/b', (b) => delete b.resolved), 'a package with no resolved URL, which npm fetches by the registry\'s packument, whose bins it makes executable, is not supported', 'packages["node_modules/b"]')
     await refuses(swapped('node_modules/b', (b) => (b.integrity = 'sha1-2jmj7l5rSw0yVb/vlWAYkK/YBwk=')), 'a tarball with no sha512 integrity is not supported', 'packages["node_modules/b"]')
-    stubRegistry(TARBALLS)
     const mirrored = swapped('node_modules/@s/same', (s) => (s.resolved = 'https://registry.yarnpkg.com/@s%2fsame/-/same-1.0.0.tgz'))
     assert.deepEqual(listing((await buildNpmTree(mirrored)).vfs), NPM_11)
   })
@@ -447,48 +432,47 @@ describe('the packages', () => {
     await refuses(given({ lock: self, root: { ...ROOT, dependencies: self.packages[''].dependencies } }), 'a link to the project is not supported', 'packages["node_modules/proj"]')
   })
 
-  const one = async (files, manifest = {}, top = 'package') => {
-    const t = await tarball('b', '1.0.0', files, { manifest, top })
+  // The project with `bytes` as b's tarball, and `fields` in b's entry of the lockfile.
+  const withB = (bytes, fields = {}) => {
+    const integrity = sri(bytes)
     const lock = LOCK()
-    Object.assign(lock.packages['node_modules/b'], { integrity: t.integrity }, manifest.bin === undefined ? {} : { bin: manifest.bin })
-    stubRegistry([...TARBALLS.filter(({ name }) => name !== 'b'), t])
+    Object.assign(lock.packages['node_modules/b'], { integrity, ...fields })
+    stubRegistry([...TARBALLS.filter(({ name }) => name !== 'b'), { name: 'b', version: '1.0.0', bytes, integrity }])
     return given({ lock })
   }
+  const packed = async (files, manifest = {}) => withB((await tarball('b', '1.0.0', files, { manifest })).bytes, manifest)
+  const raw = async (entries) => withB(await compress(rawTar(entries), 'gzip'))
 
   it('unpacked as npm\'s tar unpacks it', async () => {
-    const options = await one({ 'run.sh': { data: 'r', mode: 0o751 }, 'ro.txt': { data: 'o', mode: 0o400 }, '.npmignore': 'n', '.gitignore': 'g', 'lib/.gitignore': { data: 'l', mode: 0o700 } })
+    const options = await packed({ 'run.sh': { data: 'r', mode: 0o751 }, 'ro.txt': { data: 'o', mode: 0o400 }, '.npmignore': 'n', '.gitignore': 'g', 'lib/.gitignore': { data: 'l', mode: 0o700 } })
     const { vfs } = await buildNpmTree(options)
-    assert.deepEqual(listing(vfs).filter((line) => line.startsWith('node_modules/b/')), [
-      'node_modules/b/ 755',
-      'node_modules/b/.npmignore 644 "n"',
-      'node_modules/b/lib/ 755',
-      'node_modules/b/lib/.npmignore 744 "l"',
-      'node_modules/b/package.json 644 "{\\"name\\":\\"b\\",\\"version\\":\\"1.0.0\\"}"',
-      'node_modules/b/ro.txt 644 "o"',
-      'node_modules/b/run.sh 755 "r"',
-    ])
+    assert.deepEqual(listing(vfs, '/node_modules/b'), {
+      '.': 'dir 755',
+      '.npmignore': '644 n',
+      lib: 'dir 755',
+      'lib/.npmignore': '744 l',
+      'package.json': '644 {"name":"b","version":"1.0.0"}',
+      'ro.txt': '644 o',
+      'run.sh': '755 r',
+    })
     // A .npmignore after a .gitignore renamed to it: tar writes its bytes
     // into the first's file, which keeps its mode. `.GITIGNORE` is no
     // .gitignore, and stays as it is.
-    const after = await buildNpmTree(await one({ '.gitignore': { data: 'g', mode: 0o700 }, '.npmignore': 'n', 'lib/.GITIGNORE': 'u' }))
-    assert.deepEqual(listing(after.vfs).filter((line) => line.startsWith('node_modules/b/')), [
-      'node_modules/b/ 755',
-      'node_modules/b/.npmignore 744 "n"',
-      'node_modules/b/lib/ 755',
-      'node_modules/b/lib/.GITIGNORE 644 "u"',
-      'node_modules/b/package.json 644 "{\\"name\\":\\"b\\",\\"version\\":\\"1.0.0\\"}"',
-    ])
+    const after = await buildNpmTree(await packed({ '.gitignore': { data: 'g', mode: 0o700 }, '.npmignore': 'n', 'lib/.GITIGNORE': 'u' }))
+    assert.deepEqual(listing(after.vfs, '/node_modules/b'), {
+      '.': 'dir 755',
+      '.npmignore': '744 n',
+      lib: 'dir 755',
+      'lib/.GITIGNORE': '644 u',
+      'package.json': '644 {"name":"b","version":"1.0.0"}',
+    })
   })
 
   it('refused: what npm never packs', async () => {
-    await refuses(await one({ 'x.js': { data: 'x', mode: 0o4755 } }), '"package/x.js" has a setuid, setgid or sticky bit, which is not supported', 'packages["node_modules/b"]')
-    await refuses(await one({ 'node_modules/y/index.js': 'y' }), '"package/node_modules/y/index.js" is in the package\'s own node_modules, where npm installs its dependencies, which is not supported', 'packages["node_modules/b"]')
-    await refuses(await one({ 'Node_Modules/y/index.js': 'y' }), '"package/Node_Modules/y/index.js" is in the package\'s own node_modules, where npm installs its dependencies, which is not supported', 'packages["node_modules/b"]')
-    const split = await compress(pack([{ name: 'package/package.json', data: new TextEncoder().encode('{}') }, { name: 'other/x', data: new Uint8Array(1) }]), 'gzip')
-    const lock = LOCK()
-    lock.packages['node_modules/b'].integrity = sri(split)
-    stubRegistry([...TARBALLS.filter(({ name }) => name !== 'b'), { name: 'b', version: '1.0.0', bytes: split, integrity: sri(split) }])
-    await refuses(given({ lock }), 'the tarball has entries under more than one directory', 'packages["node_modules/b"]')
+    await refuses(await packed({ 'x.js': { data: 'x', mode: 0o4755 } }), '"package/x.js" has a setuid, setgid or sticky bit, which is not supported', 'packages["node_modules/b"]')
+    await refuses(await packed({ 'node_modules/y/index.js': 'y' }), '"package/node_modules/y/index.js" is in the package\'s own node_modules, where npm installs its dependencies, which is not supported', 'packages["node_modules/b"]')
+    await refuses(await packed({ 'Node_Modules/y/index.js': 'y' }), '"package/Node_Modules/y/index.js" is in the package\'s own node_modules, where npm installs its dependencies, which is not supported', 'packages["node_modules/b"]')
+    await refuses(await raw([{ name: 'package/package.json', data: '{}' }, { name: 'other/x', data: '\0' }]), 'the tarball has entries under more than one directory', 'packages["node_modules/b"]')
   })
 
   // A pax header and the entry it is for, as npm's tar packs it: `size`
@@ -504,22 +488,15 @@ describe('the packages', () => {
     { name: `PaxHeader/${name}`, type: 'x', data: `${path ? record('path', name) : ''}${record('size', data.length)}` },
     { name, data, size },
   ]
-  const rawOne = async (entries) => {
-    const bytes = await compress(rawTar(entries), 'gzip')
-    const lock = LOCK()
-    lock.packages['node_modules/b'].integrity = sri(bytes)
-    stubRegistry([...TARBALLS.filter(({ name }) => name !== 'b'), { name: 'b', version: '1.0.0', bytes, integrity: sri(bytes) }])
-    return given({ lock })
-  }
 
   // As every tar release npm bundles reads it, from 6.2.1 to 7.5.22.
   it('a pax size, over the header\'s', async () => {
-    const options = await rawOne([...paxed('package/package.json', MANIFEST), ...paxed('package/index.js', 'b', { size: 0 })])
-    assert.deepEqual(listing((await buildNpmTree(options)).vfs).filter((line) => line.startsWith('node_modules/b/')), [
-      'node_modules/b/ 755',
-      'node_modules/b/index.js 644 "b"',
-      `node_modules/b/package.json 644 ${JSON.stringify(MANIFEST)}`,
-    ])
+    const options = await raw([...paxed('package/package.json', MANIFEST), ...paxed('package/index.js', 'b', { size: 0 })])
+    assert.deepEqual(listing((await buildNpmTree(options)).vfs, '/node_modules/b'), {
+      '.': 'dir 755',
+      'index.js': '644 b',
+      'package.json': `644 ${MANIFEST}`,
+    })
   })
 
   // tar 7.5.15 and before read the header between by the pax size, and the
@@ -532,7 +509,7 @@ describe('the packages', () => {
     ]
     for (const [header, path] of between) {
       const [pax, file] = paxed('package/index.js', 'b'.repeat(600), { path })
-      await refuses(await rawOne([...paxed('package/package.json', MANIFEST), pax, header, file]), '"package/index.js" has a pax size ahead of another extended header, which tar\'s releases read otherwise', 'packages["node_modules/b"]')
+      await refuses(await raw([...paxed('package/package.json', MANIFEST), pax, header, file]), '"package/index.js" has a pax size ahead of another extended header, which tar\'s releases read otherwise', 'packages["node_modules/b"]')
     }
   })
 
@@ -540,12 +517,12 @@ describe('the packages', () => {
   // extract by nothing of it.
   const global = (data) => ({ name: 'pax_global_header', type: 'g', data })
   it('a global pax header of a comment alone', async () => {
-    const options = await rawOne([global(record('comment', '0bdc6384b4ebc3dea8a0e3a3ee2c41ed0f1bb4c8')), { name: 'package/package.json', data: MANIFEST }, { name: 'package/index.js', data: 'b' }])
-    assert.deepEqual(listing((await buildNpmTree(options)).vfs).filter((line) => line.startsWith('node_modules/b/')), [
-      'node_modules/b/ 755',
-      'node_modules/b/index.js 644 "b"',
-      `node_modules/b/package.json 644 ${JSON.stringify(MANIFEST)}`,
-    ])
+    const options = await raw([global(record('comment', '0bdc6384b4ebc3dea8a0e3a3ee2c41ed0f1bb4c8')), { name: 'package/package.json', data: MANIFEST }, { name: 'package/index.js', data: 'b' }])
+    assert.deepEqual(listing((await buildNpmTree(options)).vfs, '/node_modules/b'), {
+      '.': 'dir 755',
+      'index.js': '644 b',
+      'package.json': `644 ${MANIFEST}`,
+    })
   })
 
   // tar reads a global mode into each header after it, reads `12 mode=511` after a comment's newline as a record of
@@ -557,30 +534,30 @@ describe('the packages', () => {
       [global(record('comment', 'c\n12 mode=511'))],
       [global(record('mode', '511')), global(record('comment', 'c'))],
     ]) {
-      await refuses(await rawOne([...headers, { name: 'package/package.json', data: MANIFEST }]), '"package/package.json" has a pax header tar\'s releases read otherwise', 'packages["node_modules/b"]')
+      await refuses(await raw([...headers, { name: 'package/package.json', data: MANIFEST }]), '"package/package.json" has a pax header tar\'s releases read otherwise', 'packages["node_modules/b"]')
     }
   })
 
   // As real installs of npm put them (registry.js), with no directory but where a file is, and `c///d.js` at `c/d.js`.
   it('names with an empty segment past the package\'s directory, as tar resolves them', async () => {
-    const options = await rawOne([...withEmptySegments(MANIFEST), { name: 'package/c///d.js', data: 'cd' }])
-    assert.deepEqual(listing((await buildNpmTree(options)).vfs).filter((line) => line.startsWith('node_modules/b/')), [
-      'node_modules/b/ 755',
-      'node_modules/b/a/ 755',
-      'node_modules/b/a/b.js 644 "ab"',
-      'node_modules/b/c/ 755',
-      'node_modules/b/c/d.js 644 "cd"',
-      'node_modules/b/f/ 755',
-      'node_modules/b/f/g/ 755',
-      'node_modules/b/f/g/h.js 644 "fgh"',
-      'node_modules/b/g/ 755',
-      'node_modules/b/g/.npmignore 644 "G-g"',
-      'node_modules/b/h/ 755',
-      'node_modules/b/h/.npmignore 644 "G-h"',
-      'node_modules/b/k/ 755',
-      'node_modules/b/k/l.js 644 "kl"',
-      `node_modules/b/package.json 644 ${JSON.stringify(MANIFEST)}`,
-    ])
+    const options = await raw([...withEmptySegments(MANIFEST), { name: 'package/c///d.js', data: 'cd' }])
+    assert.deepEqual(listing((await buildNpmTree(options)).vfs, '/node_modules/b'), {
+      '.': 'dir 755',
+      a: 'dir 755',
+      'a/b.js': '644 ab',
+      c: 'dir 755',
+      'c/d.js': '644 cd',
+      f: 'dir 755',
+      'f/g': 'dir 755',
+      'f/g/h.js': '644 fgh',
+      g: 'dir 755',
+      'g/.npmignore': '644 G-g',
+      h: 'dir 755',
+      'h/.npmignore': '644 G-h',
+      k: 'dir 755',
+      'k/l.js': '644 kl',
+      'package.json': `644 ${MANIFEST}`,
+    })
   })
 
   // Stripped of `package`, `package//e.js` is `/e.js`, which tar 6.2.1, as npm 10.9.4 has it, drops as escaping the
@@ -588,30 +565,31 @@ describe('the packages', () => {
   it('refused: an empty segment right after the package\'s directory', async () => {
     for (const name of ['package//e.js', 'package///e.js', 'package//']) {
       const type = name.endsWith('/') ? '5' : '0'
-      await refuses(await rawOne([{ name: 'package/package.json', data: MANIFEST }, { name, data: '', type }]), `${JSON.stringify(name)} has an empty segment after its top directory, which tar's releases read otherwise`, 'packages["node_modules/b"]')
+      await refuses(await raw([{ name: 'package/package.json', data: MANIFEST }, { name, data: '', type }]), `${JSON.stringify(name)} has an empty segment after its top directory, which tar's releases read otherwise`, 'packages["node_modules/b"]')
     }
   })
 
   it('refused: bins npm fails on, or does not leave as here', async () => {
-    await refuses(await one({ 'b.js': 'x' }, { bin: { b: 'b.js/x' } }), '"b.js/x" runs through a file, which npm fails on', 'packages["node_modules/b"].bin')
-    await refuses(await one({ 'lib/x.js': 'x' }, { bin: { b: 'lib' } }), '"lib" is a directory, which is not supported', 'packages["node_modules/b"].bin')
-    await refuses(await one({}, { bin: { b: 'node_modules/c/c.js' } }), '"node_modules/c/c.js" is in the package\'s own node_modules, where npm installs its dependencies, which is not supported', 'packages["node_modules/b"].bin')
-    await refuses(await one({}, { bin: { b: 'NODE_MODULES/c/c.js' } }), '"NODE_MODULES/c/c.js" is in the package\'s own node_modules, where npm installs its dependencies, which is not supported', 'packages["node_modules/b"].bin')
-    await refuses(await one({ 'b.js': { data: new Uint8Array([0x23, 0x21, 0x78, 0x0d, 0x0a, 0xff]) } }, { bin: { b: 'b.js' } }), 'a bin with a CRLF shebang that is not UTF-8, which npm rewrites with replacement characters, is not supported', 'packages["node_modules/b"].bin')
+    await refuses(await packed({ 'b.js': 'x' }, { bin: { b: 'b.js/x' } }), '"b.js/x" runs through a file, which npm fails on', 'packages["node_modules/b"].bin')
+    await refuses(await packed({ 'lib/x.js': 'x' }, { bin: { b: 'lib' } }), '"lib" is a directory, which is not supported', 'packages["node_modules/b"].bin')
+    await refuses(await packed({}, { bin: { b: 'node_modules/c/c.js' } }), '"node_modules/c/c.js" is in the package\'s own node_modules, where npm installs its dependencies, which is not supported', 'packages["node_modules/b"].bin')
+    await refuses(await packed({}, { bin: { b: 'NODE_MODULES/c/c.js' } }), '"NODE_MODULES/c/c.js" is in the package\'s own node_modules, where npm installs its dependencies, which is not supported', 'packages["node_modules/b"].bin')
+    await refuses(await packed({ 'b.js': { data: new Uint8Array([0x23, 0x21, 0x78, 0x0d, 0x0a, 0xff]) } }, { bin: { b: 'b.js' } }), 'a bin with a CRLF shebang that is not UTF-8, which npm rewrites with replacement characters, is not supported', 'packages["node_modules/b"].bin')
   })
 
   // npm finds a child whatever the case of its name: b's optional peer W is
   // the link w, walked to as such.
   it('a peer met in another case', async () => {
     const peer = { peerDependencies: { W: '*' }, peerDependenciesMeta: { W: { optional: true } } }
-    const options = await one({}, peer)
-    const lock = JSON.parse(options.lockfile)
-    Object.assign(lock.packages['node_modules/b'], peer)
-    for (const host of [HOST, NPM10]) assert.deepEqual(listing((await buildNpmTree({ ...options, lockfile: write(lock), host })).vfs).filter((line) => line.startsWith('node_modules/w')), ['node_modules/w -> ../packages/w'])
+    const options = await packed({}, peer)
+    for (const host of [HOST, NPM10]) {
+      const { vfs } = await buildNpmTree({ ...options, host })
+      assert.deepEqual(Object.entries(listing(vfs)).filter(([path]) => /^node_modules\/w/iu.test(path)), [['node_modules/w', 'link ../packages/w']], host.npm)
+    }
   })
 
   it('a tarball npm 10.9.9\'s tar gives up on', async () => {
-    const options = await one({ zeros: { data: new Uint8Array(4 * 1024 * 1024) } })
+    const options = await packed({ zeros: { data: new Uint8Array(4 * 1024 * 1024) } })
     await assert.rejects(buildNpmTree({ ...options, host: NPM10 }), { name: 'DeptreeError', where: 'packages["node_modules/b"]', message: /^packages\["node_modules\/b"\]: the tarball inflates \d+ times its (?:length|first \d+ bytes), which npm's tar may give up at$/u })
     await buildNpmTree(options)
   })
@@ -649,31 +627,31 @@ describe('the root\'s lists', () => {
   })
 })
 
+const PACKAGES = ['node_modules/@s/same', 'node_modules/a', 'node_modules/b', 'node_modules/d', 'node_modules/x', 'packages/w/node_modules/a']
+// Of a listing, what is in the package's directory at `path`, and what is in none's.
+const inside = (tree, path) => Object.fromEntries(Object.entries(tree).filter(([at]) => at.startsWith(`${path}/`)))
+const laidOut = (tree) => Object.fromEntries(Object.entries(tree).filter(([at]) => !PACKAGES.some((path) => at.startsWith(`${path}/`))))
+
 // The tree's directories and links alone, each package sized by its version
 // document, of which nothing else is fetched. b's document names no size, as
 // one published before the registry counted them.
 describe('the layout alone', () => {
   const SIZES = { '@s/same@1.0.0': 10, 'a@1.0.0': 20, 'a@2.0.0': 30, 'c@1.0.0': 40, 'd@1.0.0': 50 }
   const sized = () => TARBALLS.map((t) => (Object.hasOwn(SIZES, `${t.name}@${t.version}`) ? { ...t, dist: { unpackedSize: SIZES[`${t.name}@${t.version}`] } } : t))
-  const PACKAGES = ['node_modules/@s/same', 'node_modules/a', 'node_modules/b', 'node_modules/d', 'node_modules/x', 'packages/w/node_modules/a']
-  // What npm wrote, but what is in a package's own directory.
-  const laidOut = (written) => written.filter((line) => !PACKAGES.some((path) => line.startsWith(`${path}/`) && line !== `${path}/ 755`))
 
   it('makes the directories and links of the tree, each package\'s empty, and fetches no tarball', async () => {
     const calls = stubRegistry(sized())
-    const { vfs } = await buildNpmTree(given({ sizeEstimateOnly: true }))
+    const { vfs } = await build({ sizeEstimateOnly: true })
     assert.ok(calls.every((call) => !call.endsWith('.tgz')), calls.join(', '))
     assert.equal(calls.length, 6)
     assert.deepEqual(listing(vfs), laidOut(NPM_11))
-    stubRegistry(sized())
-    assert.deepEqual(listing((await buildNpmTree(given({ host: NPM10, sizeEstimateOnly: true }))).vfs), laidOut([...NPM_11, 'node_modules/@m/ 755'].sort()))
+    assert.deepEqual(listing((await build({ host: NPM10, sizeEstimateOnly: true })).vfs), laidOut(NPM_10))
   })
 
   it('lists each package with the size its document names, and adds them up', async () => {
     stubRegistry(sized())
-    const full = await buildNpmTree(given())
-    stubRegistry(sized())
-    const { installed, stats } = await buildNpmTree(given({ sizeEstimateOnly: true, metadata: false }))
+    const full = await build()
+    const { installed, stats } = await build({ sizeEstimateOnly: true, metadata: false })
     assert.deepEqual(installed, full.installed.map((copy) => ({ ...copy, size: SIZES[`${copy.name}@${copy.version}`] })))
     assert.equal(installed.find(({ name }) => name === 'b').size, undefined)
     assert.deepEqual(stats, { ...full.stats, files: 0, bytes: 10 + 20 + 30 + 40 + 50 })
@@ -685,25 +663,23 @@ describe('the layout alone', () => {
   })
 
   it('takes sizeEstimateOnly only as a boolean, and no Vfs to mount into', async () => {
-    await assert.rejects(buildNpmTree(given({ sizeEstimateOnly: 1 })), /^TypeError: sizeEstimateOnly must be a boolean, or left out$/u)
-    await assert.rejects(buildNpmTree(given({ sizeEstimateOnly: true, vfs: new Vfs() })), /^TypeError: vfs is not taken with sizeEstimateOnly, whose tree has no files to mount$/u)
+    await refusesType(given({ sizeEstimateOnly: 1 }), 'sizeEstimateOnly must be a boolean, or left out')
+    await refusesType(given({ sizeEstimateOnly: true, vfs: new Vfs() }), 'vfs is not taken with sizeEstimateOnly, whose tree has no files to mount')
   })
 })
 
 // The same layout, with nothing fetched; each package unpacked into it
 // once asked for, the bins the lockfile says it links fixed.
 describe('the layout, unpacked lazily', () => {
-  const PACKAGES = ['node_modules/@s/same', 'node_modules/a', 'node_modules/b', 'node_modules/d', 'node_modules/x', 'packages/w/node_modules/a']
-  const under = (written, path) => written.filter((line) => line.startsWith(`${path}/`) && line !== `${path}/ 755`)
   const told = () => TARBALLS.map((t) => (t.name === 'b' ? { ...t, document: { gitHead: 'b'.repeat(40) } } : t))
 
   it('makes the directories and links of the tree, each package\'s empty, and fetches nothing', async () => {
     stubRegistry(told())
-    const full = await buildNpmTree(given())
+    const full = await build()
     const calls = stubRegistry(told())
-    const lazy = await buildNpmTree(given({ lazy: true }))
+    const lazy = await build({ lazy: true })
     assert.deepEqual(calls, [])
-    assert.deepEqual(listing(lazy.vfs), NPM_11.filter((line) => !PACKAGES.some((path) => under([line], path).length > 0)))
+    assert.deepEqual(listing(lazy.vfs), laidOut(NPM_11))
     assert.deepEqual(lazy.installed, full.installed.map((copy) => ({ ...copy, ...ABOUT })))
     assert.deepEqual(lazy.stats, { ...full.stats, tarballs: 0, files: 0, bytes: 0 })
   })
@@ -712,24 +688,24 @@ describe('the layout, unpacked lazily', () => {
   // linked, and its CRLF made LF.
   it('unpacks a package asked for as the full tree has it, fetching its tarball and document alone', async () => {
     stubRegistry(told())
-    const full = await buildNpmTree(given())
-    const lazy = await buildNpmTree(given({ lazy: true }))
+    const full = await build()
+    const lazy = await build({ lazy: true })
     for (const path of ['node_modules/d', 'node_modules/a', 'node_modules/b']) {
       const calls = stubRegistry(told())
       const [{ name, version }] = await lazy.unpack([path])
       assert.deepEqual(calls.toSorted(), [url(name, version), `https://registry.npmjs.org/${name}/${version}`], path)
-      assert.deepEqual(under(listing(lazy.vfs), path), under(NPM_11, path), path)
+      assert.deepEqual(inside(listing(lazy.vfs), path), inside(NPM_11, path), path)
     }
     assert.deepEqual(await lazy.unpack(['node_modules/b']), full.installed.filter(({ path }) => path === 'node_modules/b'))
     assert.equal(lazy.stats.tarballs, 3)
-    assert.deepEqual(under(listing(lazy.vfs), 'node_modules/@s/same'), [], 'one not asked for is left empty')
+    assert.deepEqual(lazy.vfs.readdir('/node_modules/@s/same'), [], 'one not asked for is left empty')
   })
 
   it('unpacks every package as the full tree has it, as npm 10 and 11 install it', async () => {
     for (const host of [HOST, NPM10]) {
       stubRegistry(told())
-      const full = await buildNpmTree(given({ host }))
-      const lazy = await buildNpmTree(given({ host, lazy: true }))
+      const full = await build({ host })
+      const lazy = await build({ host, lazy: true })
       assert.deepEqual(await lazy.unpack(lazy.installed.map(({ path }) => path).toReversed()), full.installed.toReversed(), host.npm)
       assert.deepEqual(listing(lazy.vfs), listing(full.vfs), host.npm)
       assert.deepEqual(lazy.stats, full.stats, host.npm)
@@ -737,8 +713,7 @@ describe('the layout, unpacked lazily', () => {
   })
 
   it('unpacks each package once, however often and at once it is asked for', async () => {
-    stubRegistry(TARBALLS)
-    const lazy = await buildNpmTree(given({ lazy: true, metadata: false }))
+    const lazy = await build({ lazy: true, metadata: false })
     const calls = stubRegistry(TARBALLS)
     const [twice, once] = await Promise.all([lazy.unpack(['node_modules/b', 'node_modules/x', 'node_modules/b']), lazy.unpack(new Set(['node_modules/x']))])
     assert.equal(twice[0], twice[2])
@@ -747,11 +722,9 @@ describe('the layout, unpacked lazily', () => {
   })
 
   it('refuses a package once it is unpacked, as the full tree refuses it, and leaves the others as they are', async () => {
-    const broken = () => TARBALLS.map((t) => (t.name === 'b' ? { ...t, served: T['c@1.0.0'].bytes } : t))
-    stubRegistry(broken())
-    const refused = await buildNpmTree(given()).then(() => assert.fail('the full tree is refused'), (error) => error)
-    stubRegistry(broken())
-    const lazy = await buildNpmTree(given({ lazy: true }))
+    stubRegistry(TARBALLS.map((t) => (t.name === 'b' ? { ...t, served: T['c@1.0.0'].bytes } : t)))
+    const refused = await build().then(() => assert.fail('the full tree is refused'), (error) => error)
+    const lazy = await build({ lazy: true })
     await assert.rejects(lazy.unpack(['node_modules/x', 'node_modules/b']), { name: 'DeptreeError', message: refused.message })
     await assert.rejects(lazy.unpack(['node_modules/b']), { name: 'DeptreeError', message: refused.message })
     assert.deepEqual(lazy.vfs.readdir('/node_modules/b'), [])
@@ -759,11 +732,10 @@ describe('the layout, unpacked lazily', () => {
   })
 
   it('takes lazy only as a boolean, with neither sizeEstimateOnly nor a Vfs, and unpacks the packages the tree installs alone', async () => {
-    await assert.rejects(buildNpmTree(given({ lazy: 1 })), /^TypeError: lazy must be a boolean, or left out$/u)
-    await assert.rejects(buildNpmTree(given({ lazy: true, sizeEstimateOnly: true })), /^TypeError: lazy is not taken with sizeEstimateOnly, which fetches no tarball to unpack$/u)
-    await assert.rejects(buildNpmTree(given({ lazy: true, vfs: new Vfs() })), /^TypeError: vfs is not taken with lazy, whose tree is unpacked a package at a time$/u)
-    stubRegistry(TARBALLS)
-    const { unpack } = await buildNpmTree(given({ lazy: true }))
+    await refusesType(given({ lazy: 1 }), 'lazy must be a boolean, or left out')
+    await refusesType(given({ lazy: true, sizeEstimateOnly: true }), 'lazy is not taken with sizeEstimateOnly, which fetches no tarball to unpack')
+    await refusesType(given({ lazy: true, vfs: new Vfs() }), 'vfs is not taken with lazy, whose tree is unpacked a package at a time')
+    const { unpack } = await build({ lazy: true })
     await assert.rejects(unpack(['node_modules/w']), /^TypeError: "node_modules\/w" is not the path of a package the tree installs$/u)
   })
 })
