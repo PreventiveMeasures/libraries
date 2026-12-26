@@ -7,3 +7,6 @@ export const CONTEXT_FENCE = /^\*{15,}(?: (.*?))?\n?$/u
 export const CONTEXT_OLD = /^\*{3} (\d+)(?:,(\d+))? \*{4}\n?$/u
 export const CONTEXT_NEW = /^--- (\d+)(?:,(\d+))? ----\n?$/u
 export const NORMAL_COMMAND = /^(\d+)(?:,(\d+))?([acd])(\d+)(?:,(\d+))?[ \t]*\n?$/u
+
+// Context diffs carry `---` headers too, so the fence is looked for first
+export const MARKERS = [['context', CONTEXT_FENCE], ['unified', UNIFIED_HUNK], ['normal', NORMAL_COMMAND]]

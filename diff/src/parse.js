@@ -1,5 +1,5 @@
 import { splitRecords } from './compare.js'
-import { CONTEXT_FENCE, CONTEXT_NEW, CONTEXT_OLD, NORMAL_COMMAND, UNIFIED_HUNK } from './markers.js'
+import { CONTEXT_FENCE, CONTEXT_NEW, CONTEXT_OLD, MARKERS, NORMAL_COMMAND, UNIFIED_HUNK } from './markers.js'
 
 export class PatchError extends Error {
   constructor(detail, line) {
@@ -16,6 +16,15 @@ const rangeStart = (start, count) => (count === 0 ? Number(start) : Number(start
 const isNoNewline = (line) => line?.startsWith('\\')
 const chop = (text) => text.replace(/\n$/u, '')
 
+// A hunk's line at `i`, its text past the `width` its mark takes. A bare newline is a context line whose
+// blanks were stripped.
+function readLine(lines, i, width) {
+  const raw = lines[i]
+  if (raw === undefined) throw new PatchError('the patch ends inside a hunk', i)
+  const [mark, text] = raw === '\n' ? [' ', raw] : [raw[0], raw.slice(width)]
+  return isNoNewline(lines[i + 1]) ? { mark, text: chop(text), next: i + 2 } : { mark, text, next: i + 1 }
+}
+
 export function parseDiff(text) {
   const lines = splitRecords(text)
   const files = []
@@ -25,20 +34,19 @@ export function parseDiff(text) {
     const line = lines[i]
     // `***` and `---` name files only as a pair above a context diff, never as the range lines inside one
     const header = fileHeader(line, starred)
-    starred = line.startsWith('***************') ? false : line.startsWith('*** ')
+    starred = line.startsWith('*** ')
     if (header) {
-      names = header.names ?? { ...names, [header.slot]: header.name }
+      names = { ...names, ...header }
       i++
       continue
     }
-    const format = UNIFIED_HUNK.test(line) ? 'unified' : CONTEXT_FENCE.test(line) ? 'context' : NORMAL_COMMAND.test(line) ? 'normal' : null
-    if (format === null) { i++; continue }
+    const format = MARKERS.find(([, marker]) => marker.test(line))?.[0]
+    if (format === undefined) { i++; continue }
     const hunks = []
     const read = READERS[format]
     for (let hunk = read(lines, i); hunk !== null; hunk = read(lines, i)) {
       hunks.push(hunk.hunk)
       i = hunk.next
-      if (i >= lines.length || fileHeader(lines[i], false)) break
     }
     files.push({ old: names.old, new: names.new, format, hunks, blocks: blocksOf(hunks) })
     names = { old: null, new: null }
@@ -50,11 +58,12 @@ export function parseDiff(text) {
 function fileHeader(line, starred) {
   // Prefixes and all: stripping them is -p's job, and -p is the applier's
   const git = /^diff --git (\S+) (\S+)\n?$/u.exec(line)
-  if (git) return { names: { old: git[1], new: git[2] } }
+  if (git) return { old: git[1], new: git[2] }
   if (CONTEXT_OLD.test(line) || CONTEXT_NEW.test(line)) return null
   const m = /^(\*\*\* |--- |\+\+\+ )(.*?)(?:\t.*)?\n?$/u.exec(line)
   if (!m) return null
-  return { slot: m[1] === '*** ' || (m[1] === '--- ' && !starred) ? 'old' : 'new', name: m[2] }
+  const slot = m[1] === '*** ' || (m[1] === '--- ' && !starred) ? 'old' : 'new'
+  return { [slot]: m[2] }
 }
 
 // The runs of `-` and `+` at one point in a hunk are one block
@@ -62,15 +71,15 @@ function blocksOf(hunks) {
   const blocks = []
   for (const hunk of hunks) {
     let a = hunk.oldStart, b = hunk.newStart, block = null
-    const close = () => { if (block) { blocks.push(block); a = block.a1; b = block.b1; block = null } }
     for (const { tag, text } of hunk.lines) {
-      if (tag === ' ') { close(); a++; b++; continue }
-      if (tag === '-' && block?.insert.length) close()
-      block ??= { a0: a, a1: a, b0: b, b1: b, remove: [], insert: [] }
-      if (tag === '-') { block.a1++; block.remove.push(text) }
-      else { block.b1++; block.insert.push(text) }
+      if (tag === ' ') { a++; b++; block = null; continue }
+      if (block === null || (tag === '-' && block.insert.length > 0)) {
+        block = { a0: a, a1: a, b0: b, b1: b, remove: [], insert: [] }
+        blocks.push(block)
+      }
+      if (tag === '-') { block.a1 = ++a; block.remove.push(text) }
+      else { block.b1 = ++b; block.insert.push(text) }
     }
-    close()
   }
   return blocks
 }
@@ -82,18 +91,14 @@ function parseUnified(lines, at) {
   const newCount = Number(head[4] ?? 1)
   const hunk = { oldStart: rangeStart(head[1], oldCount), newStart: rangeStart(head[3], newCount), label: head[5] || null, lines: [] }
   let fresh = 0, i = at + 1, old = 0
-  for (; old < oldCount || fresh < newCount; i++) {
-    const raw = lines[i]
-    if (raw === undefined) throw new PatchError('the patch ends inside a hunk', i)
-    // A bare newline is a context line whose text is empty
-    const tag = raw === '\n' ? ' ' : raw[0]
+  while (old < oldCount || fresh < newCount) {
+    const { mark: tag, text, next } = readLine(lines, i, 1)
     if (tag !== ' ' && tag !== '-' && tag !== '+') throw new PatchError(`a hunk line begins with ${JSON.stringify(tag)}`, i)
-    let text = raw === '\n' ? raw : raw.slice(1)
-    if (isNoNewline(lines[i + 1])) { text = chop(text); i++ }
     if (tag !== '+') old++
     if (tag !== '-') fresh++
-    if (old > oldCount || fresh > newCount) throw new PatchError('a hunk has more lines than its header says', i)
+    if (old > oldCount || fresh > newCount) throw new PatchError('a hunk has more lines than its header says', next - 1)
     hunk.lines.push({ tag, text })
+    i = next
   }
   return { hunk, next: i }
 }
@@ -108,13 +113,11 @@ function parseNormal(lines, at) {
   const hunk = { oldStart: letter === 'a' ? Number(s1) : Number(s1) - 1, newStart: letter === 'd' ? Number(s2) : Number(s2) - 1, label: null, lines: [] }
   let i = at + 1
   const side = (count, mark, tag) => {
-    for (let n = 0; n < count; n++, i++) {
-      const raw = lines[i]
-      if (raw === undefined) throw new PatchError('the patch ends inside a hunk', i)
-      if (raw[0] !== mark) throw new PatchError(`${JSON.stringify(mark)} expected`, i)
-      let text = raw.slice(2)
-      if (isNoNewline(lines[i + 1])) { text = chop(text); i++ }
-      hunk.lines.push({ tag, text })
+    for (let n = 0; n < count; n++) {
+      const line = readLine(lines, i, 2)
+      if (line.mark !== mark) throw new PatchError(`${JSON.stringify(mark)} expected`, i)
+      hunk.lines.push({ tag, text: line.text })
+      i = line.next
     }
   }
   side(oldCount, '<', '-')
@@ -170,31 +173,26 @@ function newShown(lines, at, newHead, oldShown, old) {
 function readSide(lines, at, count, tag) {
   const out = []
   let both = false, i = at
-  for (; out.length < count; i++) {
-    const raw = lines[i]
-    if (raw === undefined) throw new PatchError('the patch ends inside a hunk', i)
-    // One that follows a line is taken with it, below
-    if (isNoNewline(raw)) throw new PatchError('a no-newline marker follows no line', i)
-    // A bare newline is a context line whose blanks were stripped
-    const mark = raw === '\n' ? ' ' : raw[0]
+  while (out.length < count) {
+    const { mark, text, next } = readLine(lines, i, 2)
+    // One that follows a line is taken with it
+    if (mark === '\\') throw new PatchError('a no-newline marker follows no line', i)
     if (mark !== ' ' && mark !== '!' && mark !== '-' && mark !== '+') throw new PatchError(`a hunk line begins with ${JSON.stringify(mark)}`, i)
     if (mark === '!') both = true
-    let text = raw === '\n' ? raw : raw.slice(2)
-    if (isNoNewline(lines[i + 1])) { text = chop(text); i++ }
     out.push({ tag: mark === ' ' ? ' ' : tag, text })
+    i = next
   }
   return { lines: out, next: i, both }
 }
 
 function interleave(lhs, rhs) {
   const out = []
-  let i = 0, j = 0
-  while (i < lhs.length || j < rhs.length) {
-    if (lhs[i]?.tag === ' ' && rhs[j]?.tag === ' ') { out.push(lhs[i++]); j++; continue }
+  for (let i = 0, j = 0; i < lhs.length || j < rhs.length; i++, j++) {
     while (i < lhs.length && lhs[i].tag !== ' ') out.push(lhs[i++])
     while (j < rhs.length && rhs[j].tag !== ' ') out.push(rhs[j++])
-    if (lhs[i]?.tag === ' ' && rhs[j] === undefined) out.push(lhs[i++])
-    else if (rhs[j]?.tag === ' ' && lhs[i] === undefined) out.push(rhs[j++])
+    // A context line each side holds, or the one side that still has any
+    const kept = lhs[i] ?? rhs[j]
+    if (kept) out.push(kept)
   }
   return out
 }
