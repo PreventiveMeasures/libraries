@@ -6,6 +6,7 @@ import { after, before, describe, it } from 'node:test'
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
 
 import { buildCacheOpts, cacheDir, cacheKey, dropRequestsAfterFirst, getCacheStats, getCached, getFallback, getPartial, invalidateCacheEntry, isMaxStringLengthError, isSidecar, modelSubdir, setCache, setCacheDir, setFallback, setInvalid, setPartial, stripThinkingSignatures, takePartial } from '../src/cache.js'
 import { listCacheEntries, rehashCache } from '../src/cache-scan.js'
@@ -242,6 +243,24 @@ suite('an entry in the legacy tree', () => {
     const entries = await Promise.all([getCached('legacy', opts), getCached('legacy', opts)])
     assert.deepEqual(entries.map((entry) => entry.text), ['legacy answer', 'legacy answer'])
     assert.equal(await readFile(join(CACHE_DIR, subdir, name), 'utf8'), 'legacy answer')
+  })
+
+  it('answers a lookup that another\'s move of the entry lands between the two reads of', async () => {
+    const opts = uniqueCacheOpts()
+    const old = join(CACHE_DIR, 'old', await modelSubdir(opts.type, opts.model, opts.systemPrompt))
+    await mkdir(old, { recursive: true })
+    // Each a turn of the event loop behind the one before, so that a move lands there within a round or two.
+    const lookup = async (asked, turns) => {
+      for (let i = 0; i < turns; i++) await setImmediate()
+      return await getCached(asked, opts)
+    }
+    for (let round = 0; round < 15; round++) {
+      const asked = `asked ${round}`
+      await writeFile(join(old, `${await cacheKey(opts.systemPrompt, asked)}.md`), 'legacy answer')
+      const entries = await Promise.all(Array.from({ length: 8 }, (_, i) => lookup(asked, i)))
+      assert.deepEqual(entries.map((entry) => entry?.text), Array.from({ length: 8 }, () => 'legacy answer'))
+    }
+    assert.equal(await getCached('never asked', opts), null)
   })
 })
 

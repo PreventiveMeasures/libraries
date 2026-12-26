@@ -146,23 +146,33 @@ async function resolveCachePaths(userContent, { type, model, systemPrompt, think
   return { subdir, dir: join(cacheDir(), subdir), key }
 }
 
+// The paths this process has moved entries to, out of `old/`.
+const moved = new Set()
+
 async function readEntry(userContent, opts) {
   const { subdir, dir, key } = await resolveCachePaths(userContent, opts)
   const mdPath = join(dir, `${key}.md`)
+  const readMd = async () => {
+    const text = await tryRead(mdPath)
+    return text ? { userContent, text, json: await readCachedJSON(dir, key), key } : null
+  }
 
-  const fromMd = await tryRead(mdPath)
-  if (fromMd) return { userContent, text: fromMd, json: await readCachedJSON(dir, key), key }
+  const entry = await readMd()
+  if (entry) return entry
 
   const legacyPath = join(cacheDir(), 'old', subdir, `${key}.md`)
   const result = await tryRead(legacyPath)
   if (result) {
     await ensureDir(dir)
+    // Ahead of the move, as another lookup may find the entry gone before this one hears it is done.
+    moved.add(mdPath)
     // Gone where another lookup of the same content read it too, and moved it first.
     await moveIfExists(legacyPath, mdPath)
     return { userContent, text: result, json: null, key }
   }
 
-  return null
+  // Moved by another lookup between the two reads, which both missed it. Any other miss costs no third.
+  return moved.has(mdPath) ? await readMd() : null
 }
 
 export async function getCached(userContent, opts, { validate } = {}) {
