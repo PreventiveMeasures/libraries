@@ -48,12 +48,9 @@ export async function layoutPods({ sandbox, lockfile, cocoapods, platform, pods 
   // deptree is given only the pods needed: one already there is neither fetched again nor prepared.
   const only = needed.map((pod) => pod.name)
   const { vfs, installed: downloaded, skipped } = await buildCocoaPodsTree({ lockfile, podspecs, host: { cocoapods, os: process.platform }, platforms: [platform], github, partial: true, only, prepare })
-  const isNeeded = ({ name }) => only.includes(name)
-  const refused = skipped.filter(isNeeded)
-  if (refused.length > 0) throw new PodError(`${refused.length === 1 ? 'a pod is' : `${refused.length} pods are`} not downloaded:\n${refused.map(({ reason }) => `  ${reason}`).join('\n')}`)
-  const built = downloaded.filter(isNeeded)
-  const missing = needed.find((pod) => !built.some(({ name }) => name === pod.name))
+  if (skipped.length > 0) throw new PodError(`${skipped.length === 1 ? 'a pod is' : `${skipped.length} pods are`} not downloaded:\n${skipped.map(({ reason }) => `  ${reason}`).join('\n')}`)
+  const missing = needed.find((pod) => !downloaded.some(({ name }) => name === pod.name))
   if (missing !== undefined) throw new PodError('is not downloaded', `pods[${quote(missing.name)}]`)
-  for (const { name, path } of built) write(vfs, `/${path}`, join(sandbox, name))
-  return built.map(({ name }) => name)
+  for (const { name, path } of downloaded) write(vfs, `/${path}`, join(sandbox, name))
+  return downloaded.map(({ name }) => name)
 }

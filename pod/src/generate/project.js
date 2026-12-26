@@ -83,7 +83,7 @@ export function newGroup(parent, name, dir, isa = 'PBXGroup') {
   parent.children.push(group)
   return group
 }
-export const groupNamed = (parent, name) => parent.children.find((child) => child.isa === 'PBXGroup' && (child.name ?? child.path) === name)
+export const groupNamed = (parent, name) => parent.children.find((child) => child.isa === 'PBXGroup' && child.name === name)
 export const pathFrom = (from, to) => relative(from, to).split(sep).join('/') || '.'
 
 export function newFile(project, group, path) {
@@ -148,8 +148,11 @@ function commonSettings(type, productType, deploymentTarget) {
   return settings
 }
 
+// Whether a project's format is one before Xcode 9.3's.
+export const isOldFormat = (objectVersion) => Number(objectVersion) < 50
+
 // CocoaPods builds for 64 bits alone from iOS 11 on, in a project of a format before Xcode 9.3's.
-const only64Bit = (deploymentTarget, objectVersion) => compareVersions(deploymentTarget, '11.0') >= 0 && Number(objectVersion) < 50
+const only64Bit = (deploymentTarget, objectVersion) => compareVersions(deploymentTarget, '11.0') >= 0 && isOldFormat(objectVersion)
 
 // What CocoaPods sets on every target it adds, over Xcodeproj's settings.
 export const targetDefaults = (deploymentTarget, objectVersion) => ({

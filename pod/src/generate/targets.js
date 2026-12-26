@@ -23,10 +23,10 @@ function shortVersion(version) {
   return [numbers[0] ?? 0, numbers[1] ?? 0, numbers[2] ?? 0].join('.')
 }
 
-// Analyzer#determine_platform.
+// Analyzer#determine_platform, of iOS.
 function platformOf(specs, name, framework) {
   const targets = specs.map((spec) => deploymentTarget(spec, name) ?? '4.3')
-  if (name === 'ios' && framework) targets.push('8.0')
+  if (framework) targets.push('8.0')
   return { name, target: maxVersion(targets) }
 }
 
@@ -122,7 +122,7 @@ export function analyze(pods, user, config) {
     return {
       label: userTarget.label, userTarget, where, framework, moduleName,
       podTargets: podTargets.filter((target) => taken.has(target)),
-      platform: { name: platformName, target: config.platform.target ?? userTarget.deploymentTarget },
+      platform: { target: config.platform.target ?? userTarget.deploymentTarget },
       productName: framework ? `${moduleName}.framework` : `lib${userTarget.label}.a`,
       requiresHostTarget: HOSTED.has(userTarget.productType),
       swiftVersion: userTarget.swiftVersion,

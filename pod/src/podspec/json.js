@@ -85,7 +85,8 @@ function deploymentTarget(spec, name) {
 function availablePlatforms(spec) {
   let names = []
   for (let at = spec; at !== undefined && names.length === 0; at = at.parent) names = [...platformHash(at).keys()]
-  if (names.some((name) => !PLATFORMS.includes(name))) throw new PodError(`its podspec names the platform ${quote(String(names.find((name) => !PLATFORMS.includes(name))))}`)
+  const unknown = names.find((name) => !PLATFORMS.includes(name))
+  if (unknown !== undefined) throw new PodError(`its podspec names the platform ${quote(String(unknown))}`)
   return (names.length === 0 ? PLATFORMS : names).map((name) => [name, deploymentTarget(spec, name)])
 }
 const samePlatforms = (a, b) => a.length === b.length && a.every(([name, target], i) => name === b[i][0] && (target === b[i][1] || (target !== null && b[i][1] !== null && compareVersions(target, b[i][1]) === 0)))
