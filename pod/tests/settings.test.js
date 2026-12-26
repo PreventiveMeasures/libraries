@@ -50,7 +50,7 @@ describe('the build settings of an app target whose pods have Swift', () => {
     const input = await inputOf('frameworks')
     const target = input.user.targets.find((one) => one.name === 'App')
     const embeds = (swiftVersion) => {
-      target.swiftVersion = swiftVersion
+      Object.defineProperty(target, 'swiftVersion', { value: swiftVersion, configurable: true }) // over a getter
       const { ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES: always, EMBEDDED_CONTENT_CONTAINS_SWIFT: contains } = settingsOf(input, 'Pods-defaults-App')
       return [always, contains]
     }
