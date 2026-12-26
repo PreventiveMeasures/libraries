@@ -3,7 +3,6 @@
 
 const FENCE = /```(?:json)?\s*([\s\S]*?)```/u
 
-// An object is tried before an array, so "the picks [below]" ahead of an object does not win over it
 function outermost(text, open, close) {
   const start = text.indexOf(open)
   if (start < 0) return null
@@ -16,15 +15,17 @@ function outermost(text, open, close) {
   }
 }
 
+const objectIn = (text) => outermost(text, '{', '}')
+const arrayIn = (text) => outermost(text, '[', ']')
+
+// The whole text's object is tried before a fence, which can be one quoted in a string of it, and its array
+// last, so "the picks [below]" ahead of an object does not win over it
 export function extractJSON(text) {
   if (typeof text !== 'string') throw new TypeError('extractJSON: expected the response text')
-  const fenced = FENCE.exec(text)
-  const candidates = fenced ? [fenced[1], text] : [text]
-  for (const candidate of candidates) {
-    const found = outermost(candidate, '{', '}') ?? outermost(candidate, '[', ']')
-    if (found) return found.value
-  }
-  throw new SyntaxError('no JSON in the response')
+  const fenced = FENCE.exec(text)?.[1] ?? ''
+  const found = objectIn(text) ?? objectIn(fenced) ?? arrayIn(fenced) ?? arrayIn(text)
+  if (!found) throw new SyntaxError('no JSON in the response')
+  return found.value
 }
 
 export function expectObject(value, what) {

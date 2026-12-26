@@ -14,6 +14,19 @@ describe('extractJSON', () => {
     assert.deepEqual(extractJSON('```\n[1]\n```'), [1])
   })
 
+  it('reads the object around a code fence quoted in a string of it', () => {
+    for (const code of ['save({})', 'const items = []', 'at([1, 2])']) {
+      const value = { score: 90, evidence: `Reset with:\n\`\`\`js\n${code}\n\`\`\`` }
+      const json = JSON.stringify(value)
+      for (const text of [json, `Here you go: ${json}`, `\`\`\`json\n${json}\n\`\`\``]) assert.deepEqual(extractJSON(text), value)
+    }
+  })
+
+  it('reads the fence where braces in the prose make no object of the whole text', () => {
+    assert.deepEqual(extractJSON('For {x}:\n```json\n{"picks":[]}\n```'), { picks: [] })
+    assert.deepEqual(extractJSON('The rows [1]:\n```\n[1,2]\n```'), [1, 2])
+  })
+
   it('prefers the object when a bracketed aside precedes it', () => {
     assert.deepEqual(extractJSON('The picks [see below]: {"picks":[]}'), { picks: [] })
   })
