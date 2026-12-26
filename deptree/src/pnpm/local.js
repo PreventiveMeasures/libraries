@@ -33,19 +33,44 @@ const isDirectory = (packages, key) => packages[key]?.resolution.type === 'direc
 const edgesOf = (pkg) => Object.entries({ ...pkg.dependencies, ...pkg.optionalDependencies })
 const isRanged = ({ target }) => target.range !== undefined && target.range !== '' && target.range !== '*'
 
-// The packages an importer reaches, and the directory ones among them that may fill a peer: those it depends on,
-// those an override or a package extension gives a package it reaches, as `gives` has it, and those that these depend on.
-function scopeOf(importer, packages, gives) {
-  const from = (starts, follows) => {
+// The first of `filled`, peers that directory packages fill, that some importer reaches without having that package:
+// it has those it depends on, those an override or a package extension gives a package it reaches, as `gives` has it,
+// and those that these depend on. Walked up from each such package, as a walk down from each importer would cost
+// importers times snapshots.
+function firstUnfilled(filled, importers, packages, gives) {
+  const locals = Map.groupBy(Object.keys(packages).filter((key) => isDirectory(packages, key)), packageKeyOf)
+  const isLocal = (from) => typeof from === 'string' && isDirectory(packages, from)
+  const [into, givers] = [new Map(), new Map()]
+  const add = (map, target, from) => { if (!map.get(target)?.push(from)) map.set(target, [from]) }
+  const directOf = (importer) => Object.values({ ...importer.dependencies, ...importer.devDependencies, ...importer.optionalDependencies }).filter((target) => !target.startsWith('link:'))
+  for (const importer of importers) {
+    for (const target of directOf(importer)) {
+      add(into, target, importer)
+      if (isLocal(target)) add(givers, target, importer)
+    }
+  }
+  for (const [key, pkg] of Object.entries(packages)) {
+    for (const [alias, target] of edgesOf(pkg)) {
+      if (target.startsWith('link:')) continue
+      add(into, target, key)
+      if (isLocal(target) && !isLocal(key) && gives(key, alias, target)) add(givers, target, key)
+    }
+  }
+  const above = (starts, follows = () => true) => {
     const seen = new Set(starts)
-    for (const key of seen) for (const [, target] of edgesOf(packages[key])) if (!target.startsWith('link:') && follows(target)) seen.add(target)
+    for (const key of seen) for (const from of into.get(key) ?? []) if (follows(from)) seen.add(from)
     return seen
   }
-  const isLocal = (key) => isDirectory(packages, key)
-  const direct = Object.values({ ...importer.dependencies, ...importer.devDependencies, ...importer.optionalDependencies }).filter((target) => !target.startsWith('link:'))
-  const reached = from(direct, () => true)
-  const given = [...reached].flatMap((key) => (isLocal(key) ? [] : edgesOf(packages[key]).filter(([alias, target]) => isLocal(target) && gives(key, alias, target)).map(([, target]) => target)))
-  return { reached, provided: new Set([...from([...direct.filter(isLocal), ...given], isLocal)].map(packageKeyOf)) }
+  for (const [target, items] of Map.groupBy(filled, (item) => item.target)) {
+    const having = above([...above(locals.get(target), isLocal)].flatMap((key) => givers.get(key) ?? []))
+    const reaching = above(items.map(({ key }) => key))
+    const lacking = importers.find((importer) => reaching.has(importer) && !having.has(importer))
+    if (lacking === undefined) continue
+    const reached = new Set(directOf(lacking))
+    for (const key of reached) for (const [, next] of edgesOf(packages[key])) if (!next.startsWith('link:')) reached.add(next)
+    return items.find(({ key }) => reached.has(key))
+  }
+  return undefined
 }
 
 // The lockfile records no version for a `file:` dependency's directory.
@@ -72,13 +97,13 @@ export function checkLocalChildren(lockfile, { overrides, extensions }) {
   const extended = (pkg, alias, dir, where) => extensionsOf(extensions, pkg, where).some(({ extension }) => ['dependencies', 'optionalDependencies'].some((field) => typeof extension[field]?.[alias] === 'string'
     && localOf(extension[field][alias], `${where}: packageExtensions`)?.dir === dir))
   const whereOf = (key) => `snapshots[${quote(key)}]`
-  const check = (key, alias, dir) => {
+  const refusalOf = (key, alias, dir) => {
     const overridden = overriding(packages[key], alias, dir)
     if (overridden.some(isRanged)) {
-      throw new DeptreeError(`an override with a range for ${quote(alias)} names its directory, which pnpm 11 and 12 take only as far as the package asks for it in that range, and that is not supported`, whereOf(key))
+      return new DeptreeError(`an override with a range for ${quote(alias)} names its directory, which pnpm 11 and 12 take only as far as the package asks for it in that range, and that is not supported`, whereOf(key))
     }
-    if (overridden.length > 0 || extended(packages[key], alias, dir, whereOf(key))) return
-    throw new DeptreeError(`its ${quote(alias)} is the directory ${quote(dir)}, which no project, override or package extension gives it, and which pnpm 11 and 12 refuse`, whereOf(key))
+    if (overridden.length > 0 || extended(packages[key], alias, dir, whereOf(key))) return undefined
+    return new DeptreeError(`its ${quote(alias)} is the directory ${quote(dir)}, which no project, override or package extension gives it, and which pnpm 11 and 12 refuse`, whereOf(key))
   }
   const filled = []
   for (const [key, pkg] of Object.entries(packages)) {
@@ -89,8 +114,10 @@ export function checkLocalChildren(lockfile, { overrides, extensions }) {
       if (dir === undefined || (link !== undefined && projects.has(link))) continue
       const peer = Object.hasOwn(pkg.peerDependencies, alias) || Object.hasOwn(pkg.peerDependenciesMeta, alias)
       if (link !== undefined && peer && peerLinks.has(`${alias}\0${link}`)) continue
-      if (link === undefined && peer) filled.push({ key, alias, dir, target: packageKeyOf(target) })
-      else check(key, alias, dir)
+      const refusal = refusalOf(key, alias, dir)
+      if (refusal === undefined) continue
+      if (link !== undefined || !peer) throw refusal
+      filled.push({ key, target: packageKeyOf(target), refusal })
     }
   }
   if (filled.length === 0) return
@@ -98,10 +125,8 @@ export function checkLocalChildren(lockfile, { overrides, extensions }) {
     const { directory } = packages[target].resolution
     return overriding(packages[key], alias, directory).some((override) => !isRanged(override)) || extended(packages[key], alias, directory, whereOf(key))
   }
-  for (const importer of importers) {
-    const { reached, provided } = scopeOf(importer, packages, gives)
-    for (const { key, alias, dir, target } of filled) if (reached.has(key) && !provided.has(target)) check(key, alias, dir)
-  }
+  const unfilled = firstUnfilled(filled, importers, packages, gives)
+  if (unfilled !== undefined) throw unfilled.refusal
 }
 
 export function readDirectoryPackage(project, pkg, where, host) {

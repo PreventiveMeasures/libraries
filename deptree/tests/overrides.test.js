@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { parsePnpmLockfile } from '@preventive/lockfile/pnpm.js'
 import { listExtensions } from '../src/pnpm/extensions.js'
@@ -162,6 +163,24 @@ ${links ? '' : '\n  t@file:vendor/t: {}\n'}`)).lockfile
       assert.throws(() => check(lockfile, over), refused, JSON.stringify(lists))
       check(lockfile, { react: 'file:react' })
     }
+  })
+
+  it('takes time linear in the projects and the packages each reaches', () => {
+    const [projects, length] = [2000, 5000]
+    const pkg = (name, fields) => ({ name, version: '1.0.0', resolution: {}, dependencies: {}, optionalDependencies: {}, peerDependencies: {}, peerDependenciesMeta: {}, ...fields })
+    const lockfile = {
+      importers: Object.fromEntries(Array.from({ length: projects }, (_, i) => [`p/${i}`, { dependencies: { c0: 'c0@1.0.0' }, devDependencies: {}, optionalDependencies: {} }])),
+      packages: {
+        ...Object.fromEntries(Array.from({ length }, (_, i) => [`c${i}@1.0.0`, pkg(`c${i}`, { dependencies: i + 1 < length ? { [`c${i + 1}`]: `c${i + 1}@1.0.0` } : { app: 'app@1.0.0' } })])),
+        'app@1.0.0': pkg('app', { dependencies: { dom: 'dom@1.0.0(react@file:react)', react: 'react@file:react' } }),
+        'dom@1.0.0(react@file:react)': pkg('dom', { dependencies: { react: 'react@file:react' }, peerDependencies: { react: '*' } }),
+        'react@file:react': pkg('react', { version: undefined, resolution: { type: 'directory', directory: 'react' } }),
+      },
+    }
+    const start = cpuUsage()
+    check(lockfile, { 'app>react': 'file:react' })
+    const { user, system } = cpuUsage(start)
+    assert.ok(user + system < 1_000_000, `${(user + system) / 1000}ms`)
   })
 
   it('refuses any other', async () => {
