@@ -76,7 +76,7 @@ export interface Yarn1Package {
 export interface Yarn1Lockfile {
   /**
    * By pattern, `name@range`, the patterns of one entry sharing one object; the entry yarn writes for a
-   * request a resolution gives a workspace is left out, as the request leads to the workspace
+   * request a resolution gives a workspace, or a `link:`, is left out, as the request leads to that
    */
   packages: Record<string, Yarn1Package>;
   /** By directory, as `manifests` has them; undefined without them */

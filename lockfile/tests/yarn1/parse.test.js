@@ -642,7 +642,7 @@ describe('refuses an entry yarn does not write, or installs otherwise', () => {
     refuses(edit(['"f@https://example.com/f.tgz":', 'f@4.0.0, "f@https://example.com/f.tgz":']), `"f@4.0.0" asks for the registry, and is given what "f@https://example.com/f.tgz" names, ${only}`, '["f@4.0.0"]')
     refuses(edit(['"d@file:./d":', 'd@^0.1.0, "d@file:./d":']), `"d@^0.1.0" asks for the registry, and is given what "d@file:./d" names, ${only}`, '["d@^0.1.0"]')
     refuses(edit(['"e@git+https://example.com/e.git#v3":', 'e@3.0.0:']), '"e@3.0.0" asks for the registry, and resolves to a git repository', '["e@3.0.0"]')
-    refuses(edit(['"d@file:./d":', 'd@0.1.0:']), '"d@0.1.0" asks for the registry, and resolves to nothing, which only a resolution to a workspace may, as the manifests would say', '["d@0.1.0"]')
+    refuses(edit(['"d@file:./d":', 'd@0.1.0:']), '"d@0.1.0" asks for the registry, and resolves to nothing, which only a resolution to a workspace or a link: may, as the manifests would say', '["d@0.1.0"]')
     refuses(edit(['"d@file:./d":', 'd@0.1.0:']), '"d@0.1.0" asks for the registry, and resolves to nothing, as for a directory', '["d@0.1.0"]', { ...MANIFESTS, '.': { ...MANIFESTS['.'], dependencies: { ...MANIFESTS['.'].dependencies, d: '0.1.0' } } })
     refuses(edit([`"https://example.com/f.tgz#${H}"`, `"file:vendor/f.tgz#${H}"`], ['"f@https://example.com/f.tgz":', 'f@4.0.0:']), '"f@4.0.0" asks for the registry, and resolves to a file: tarball', '["f@4.0.0"]')
   })
@@ -758,6 +758,25 @@ describe('a resolution to a source, where it applies to every request', () => {
       .replace('"@s/c@^2.0.0":', `"@s/c@2.0.0":\n  version "2.0.0"\n  resolved "https://registry.yarnpkg.com/@s/c/-/c-2.0.0.tgz#${H}"\n\n"@s/c@^2.0.0":`)
     assert.equal(resolved({ '**/a/b': URL, '**/x/@s/c': '2.0.0' }, text)[`b@${URL}`].dependencies['@s/c'], '@s/c@^2.0.0')
     refuses(text, '"@s/c@^2.0.0" is not given "@s/c@2.0.0", which the resolution "**/d/b/@s/c" resolves it to', '["b@1.0.0"].dependencies["@s/c"]', resolving({ '**/a/b': URL, '**/d/b/@s/c': '2.0.0' }))
+  })
+
+  // As yarn 1.22.22 writes `"b": "link:./stub"`: what a and d ask for, apart
+  // from the link, by the link's version or 0.0.0.
+  it('a link:, which each request leads to, its own entry left out', () => {
+    const linked = (fields) => edit([`b@1.0.0:\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/b/-/b-1.0.0.tgz#${H}"\n  integrity ${H1}`, `b@1.0.0:\n${fields}\n\n"b@link:./stub":\n  version "0.0.0"\n  uid ""`])
+    for (const fields of ['  version "0.0.0"\n  uid ""', '  version "6.5.0"']) {
+      const packages = resolved({ b: 'link:./stub' }, linked(fields))
+      assert.equal('b@1.0.0' in packages, false)
+      assert.deepEqual([packages['a@^1.0.0'].dependencies.b, packages['d@file:./d'].dependencies.b], ['b@link:./stub', 'b@link:./stub'])
+      assert.deepEqual([packages['b@link:./stub'].resolution, packages['b@link:./stub'].dev], [undefined, false])
+    }
+    const text = linked('  version "0.0.0"\n  uid ""')
+    refuses(text, `"b@1.0.0" is given what the resolution "**/a/b" resolves to, ${applies}`, '["d@file:./d"].dependencies.b', resolving({ '**/a/b': 'link:./stub' }))
+    const alone = '"b@1.0.0" asks for the registry, and resolves to nothing'
+    refuses(text, `${alone}, as for a directory`, '["b@1.0.0"]', resolving(undefined, { dependencies: { ...MANIFESTS['.'].dependencies, b: 'link:./stub' } }))
+    refuses(linked('  version "0.0.0"\n  dependencies:\n    a "^1.0.0"'), `${alone}, as for a directory`, '["b@1.0.0"]', resolving({ b: 'link:./stub' }))
+    // yarn asks for the root's own before the resolution applies.
+    refuses(text, '0.0.0 does not satisfy "1.0.0", which the root asks for before the resolution "b" applies, so yarn takes it as outdated', '["b@1.0.0"]', resolving({ b: 'link:./stub' }, { dependencies: { ...MANIFESTS['.'].dependencies, b: '1.0.0' } }))
   })
 
   it('refuses a source no resolution names, and a glob not read here', () => {

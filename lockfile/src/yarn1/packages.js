@@ -168,7 +168,7 @@ function checkSources(patterns, resolution, { asks, aliased, version }, where) {
   if (aliased.length > 0) checkRegistryTarball(resolution.tarball, asks, version, at(where, 'resolved'))
   if (registry === undefined) return undefined
   if (sources.length > 0) return { registry: registry.key, sources: sources.map((pattern) => pattern.key) }
-  // What a resolution to a workspace gives a request, written apart.
+  // What a resolution to a workspace or a `link:` gives a request, written apart.
   if (resolution === undefined && patterns.length === 1) return { registry: registry.key, sources: [] }
   if (resolution?.type !== 'tarball' || resolution.tarball.startsWith('file:')) {
     throw new LockfileError(`${quote(registry.key)} asks for the registry, and resolves to ${describe(resolution)}`, where)
@@ -222,10 +222,11 @@ const integrities = ({ integrity }) => (integrity === undefined ? new Map() : re
 
 const listed = (dependencies) => JSON.stringify(Object.entries(dependencies).sort(([a], [b]) => (a < b ? -1 : 1)))
 
+export const differing = (pkg, other) => ['dependencies', 'optionalDependencies'].find((kind) => listed(pkg[kind]) !== listed(other[kind]))
+
 export function checkLists(pkg, other, of, where) {
-  for (const kind of ['dependencies', 'optionalDependencies']) {
-    if (listed(pkg[kind]) !== listed(other[kind])) throw new LockfileError(`other ${kind} ${of}`, at(where, kind))
-  }
+  const kind = differing(pkg, other)
+  if (kind !== undefined) throw new LockfileError(`other ${kind} ${of}`, at(where, kind))
 }
 
 // One tarball, or one commit, is one package: of one version, manifest and
@@ -270,7 +271,7 @@ export function readPackages(list, semver) {
       if (fetched.has(source)) checkSame(pkg, fetched.get(source), where)
       else fetched.set(source, pkg)
     }
-    // yarn resolves no request to what stands in for a workspace.
+    // yarn resolves no request to what stands in for a workspace or a `link:`.
     if (read.handed?.sources.length === 0) continue
     const id = `${pkg.name}\n${pkg.version}`
     const prior = versions.get(id)

@@ -7,7 +7,7 @@ import { KINDS } from '../graph.js'
 import { orEmpty } from '../shape.js'
 import { accepts, close, step } from '../glob.js'
 import { WHERE } from './importers.js'
-import { checkLists, isRange } from './packages.js'
+import { checkLists, differing, isRange } from './packages.js'
 
 // yarn asks for a workspace's dependencies via `workspace-aggregator-<uuid>`.
 const AGGREGATOR = 'workspace-aggregator-00000000-0000-0000-0000-000000000000'
@@ -106,7 +106,7 @@ function checkApplied(packages, patterns, { importers, workspaces, rules, aggreg
     mark(node, kind, alias, rule)
     if (node === root && rule !== undefined) own.set(target, rule)
     if (rule === undefined) enqueue(target, next)
-    else if (rule.target.startsWith('link:')) linked.push([node[kind], alias, rule.target])
+    else if (mixed?.apart) linked.push([node[kind], alias, rule.target])
   }
   const drain = () => {
     while (queue.length > 0) {
@@ -144,11 +144,12 @@ function checkRanges(packages, patterns, applied, semver, manifests) {
   }
 }
 
-// yarn writes a request a resolution gives a workspace as an entry of the
-// workspace's version and dependencies, resolving nothing, but links it.
-function standsIn(pkg, project, where) {
+// yarn writes a request a resolution gives a workspace, or a `link:`, as an
+// entry of its version and dependencies, resolving nothing, but links it. The
+// `link:` itself it writes as 0.0.0 where that is not its version.
+function standsIn(pkg, packages, project, where) {
   const workspace = project?.workspaces.get(pkg.name)
-  if (workspace === undefined) return undefined
+  if (workspace === undefined) return project?.rules.find((item) => item.name === pkg.name && item.range.startsWith('link:') && differing(pkg, packages[item.target]) === undefined)
   const rule = project.rules.find((item) => item.target === `link:${workspace.dir}`)
   if (rule === undefined) return undefined
   const of = `than the workspace ${quote(workspace.dir)}, which the resolution ${quote(rule.path)} gives it`
@@ -163,9 +164,9 @@ export function checkResolutions({ packages, patterns, mixed }, project, semver)
   for (const { pkg, registry, sources } of mixed) {
     const where = at('', pkg.patterns[0])
     if (sources.length === 0) {
-      const rule = standsIn(pkg, project, where)
-      if (rule === undefined) throw new LockfileError(`${quote(registry)} asks for the registry, and resolves to nothing, ${project === undefined ? 'which only a resolution to a workspace may, as the manifests would say' : 'as for a directory'}`, where)
-      explained.set(pkg, { sources: [rule.target], rule })
+      const rule = standsIn(pkg, packages, project, where)
+      if (rule === undefined) throw new LockfileError(`${quote(registry)} asks for the registry, and resolves to nothing, ${project === undefined ? 'which only a resolution to a workspace or a link: may, as the manifests would say' : 'as for a directory'}`, where)
+      explained.set(pkg, { sources: [rule.target], rule, apart: true })
       continue
     }
     if (project === undefined) throw new LockfileError(`${quote(registry)} asks for the registry, and is given what ${quote(sources[0])} names, which only a resolution may, as the manifests would say`, where)
@@ -175,5 +176,5 @@ export function checkResolutions({ packages, patterns, mixed }, project, semver)
   }
   const applied = project !== undefined && project.rules.length > 0 ? checkApplied(packages, patterns, project, explained, semver) : undefined
   if (semver !== undefined) checkRanges(packages, patterns, applied, semver, project !== undefined)
-  for (const [pkg, { sources }] of explained) if (sources[0].startsWith('link:')) delete packages[pkg.patterns[0]]
+  for (const [pkg, { apart }] of explained) if (apart) delete packages[pkg.patterns[0]]
 }
