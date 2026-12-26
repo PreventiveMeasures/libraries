@@ -271,7 +271,9 @@ export function checkProjects(lockfile, manifests, { hook, extensions = [], host
       continue
     }
     const dropped = new Set()
-    const hooked = hook(manifest, where, { dir: id, dropped })
+    // Before 12.4.0 pnpm 12 takes a directory an override names to be under the project's, not the lockfile's as the
+    // lockfile it writes has it, and refuses that lockfile.
+    const hooked = hook(manifest, where, { dir: host.major >= 12 && !since('12.4.0') ? '.' : id, dropped })
     const reason = mismatch(importer, hooked, { autoInstallPeers: settings.autoInstallPeers, dropped }, host, where)
     if (reason !== undefined) throw new DeptreeError(`the lockfile is not up to date with this package.json, which a frozen install refuses: ${reason}`, where)
     checkLinkTargets({ id, manifest: hooked, importer }, where)

@@ -76,6 +76,26 @@ describe('checkProjects', () => {
     assert.throws(() => check(MANIFEST, { hook: local }), /the specifiers differ: "q" is "\^1\.0\.0" in the lockfile and "link:vendor\/q" in package\.json/u)
   })
 
+  // As real installs have it: each writes these lockfiles, and pnpm 12 before 12.4.0 refuses all but the root's.
+  it('holds a project to a directory an override names, from where each pnpm takes it to be', async () => {
+    const importer = (id, kind, spec, version) => `${id === '.' ? '' : '  .: {}\n\n'}  ${id}:\n    ${kind}:\n      c:\n        specifier: ${spec}\n        version: ${version}\n`
+    const packages = '\npackages:\n\n  c@file:c:\n    resolution: {directory: c, type: directory}\n\nsnapshots:\n\n  c@file:c: {}\n'
+    for (const protocol of ['file', 'link']) {
+      for (const [id, kind, path] of [['.', 'dependencies', 'c'], ['packages/x', 'dependencies', '../../c'], ['packages/x', 'devDependencies', '../../c']]) {
+        const spec = `${protocol}:${path}`
+        const { lockfile } = await parsePnpmLockfile(`lockfileVersion: '9.0'\n\nimporters:\n\n${protocol === 'file' ? `${importer(id, kind, spec, 'file:c')}${packages}` : importer(id, kind, spec, spec)}`)
+        const manifests = new Map([['.', {}], [id, { [kind]: { c: '1.0.0' } }]])
+        for (const pnpm of ['10.34.10', '11.29.1', '12.0.0', '12.3.4', '12.4.0', '12.31.0']) {
+          const major = Number(pnpm.slice(0, 2))
+          const hook = createHook({ overrides: listOverrides({ c: `${protocol}:./c` }, {}, major, pnpm), ignored: [], major, pnpm })
+          const holds = () => checkProjects(lockfile, manifests, { hook, host: { ...HOST, pnpm, major }, settings: SETTINGS })
+          if (id === '.' || !['12.0.0', '12.3.4'].includes(pnpm)) holds()
+          else assert.throws(holds, { name: 'DeptreeError', message: `manifests["packages/x"]: the lockfile is not up to date with this package.json, which a frozen install refuses: the specifiers differ: "c" is "${spec}" in the lockfile and "${protocol}:c" in package.json` }, pnpm)
+        }
+      }
+    }
+  })
+
   it('refuses a packageManager other than this pnpm, exactly', () => {
     check({ ...MANIFEST, packageManager: `pnpm@${HOST.pnpm}` })
     check({ ...MANIFEST, packageManager: `pnpm@${HOST.pnpm}+sha512.abc` })

@@ -207,7 +207,7 @@ const optionalPeers = (meta) => Object.entries(meta ?? {}).filter(([, item]) => 
 // `read` is the hooked package.json. A peer only in peerDependenciesMeta is one
 // at `*`, and an optional peer may be among the optional dependencies too; one
 // in both lists is optional, at the dependency's range.
-function checkFresh(read, pkg, { packages, autoInstallPeers }, where) {
+function checkFresh(read, pkg, packages, where) {
   const optional = read.optionalDependencies ?? {}
   const [both, deps] = partition(Object.entries(read.dependencies ?? {}), ([name]) => Object.hasOwn(optional, name))
   const wanted = { dependencies: Object.fromEntries(deps), optionalDependencies: { ...optional, ...Object.fromEntries(both) } }
@@ -227,12 +227,10 @@ function checkFresh(read, pkg, { packages, autoInstallPeers }, where) {
       if (isHeld(kind, name, spec, where) && !resolvesTo(name, spec, target, packages)) throw outdated(`${kind}.${name} is not resolved as it asks`, where)
     }
   }
-  // A peer that is its own dependency too may go unrecorded, but where pnpm installs it.
-  const unrecorded = (name) => !Object.hasOwn(pkg.peerDependencies, name) && Object.hasOwn(read.dependencies ?? {}, name) && !(autoInstallPeers && !optionalNames.includes(name))
-  const recorded = Object.fromEntries(Object.entries(peers).filter(([name]) => !unrecorded(name)))
-  const peersDiffer = difference(recorded, pkg.peerDependencies, ['its package.json', 'the lockfile'])
+  // pnpm leaves a peer that is its own dependency too out of the lockfile, but one it installs, and refuses it for that.
+  const peersDiffer = difference(peers, pkg.peerDependencies, ['its package.json', 'the lockfile'])
   if (peersDiffer !== undefined) throw outdated(`its peerDependencies are not the lockfile's: ${peersDiffer}`, where)
-  if (JSON.stringify(optionalNames.filter((name) => Object.hasOwn(recorded, name))) !== JSON.stringify(optionalPeers(pkg.peerDependenciesMeta))) throw outdated('which of its peers are optional is not the lockfile\'s', where)
+  if (JSON.stringify(optionalNames) !== JSON.stringify(optionalPeers(pkg.peerDependenciesMeta))) throw outdated('which of its peers are optional is not the lockfile\'s', where)
 }
 
 // From 12.12.0, where pnpm leaves a dependency that is a peer it installs to the peer, which is then recorded. The walk
@@ -269,6 +267,6 @@ export function createFreshnessCheck(lockfile, { pnpm }, extensions, autoInstall
     const where = quote(node.key)
     if (unextended && extensionsOf(extensions, read, where).length > 0) throw new DeptreeError('a package extension names it, and pnpm 12 before 12.17.0 holds a directory to its package.json without one, which is not supported', where)
     if (walked) checkSpecs(read, lockfile.packages[node.key], { autoInstallPeers, takesPaths }, where)
-    else checkFresh(read, lockfile.packages[node.key], { packages: lockfile.packages, autoInstallPeers }, where)
+    else checkFresh(read, lockfile.packages[node.key], lockfile.packages, where)
   }
 }

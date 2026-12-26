@@ -1845,7 +1845,7 @@ describe('buildPnpmTree into a given Vfs', () => {
         await built('12.30.0', { dependencies: { p: 'latest' } })
       })
 
-      // A peer that is also a dependency may go unrecorded; for pnpm 12, but where it installs the peer.
+      // A peer that is also a dependency may go unrecorded, but for pnpm 12 from 12.8.0 to before 12.12.0.
       it('holds its peers to the lockfile\'s as pnpm 11 does', async () => {
         const peered = await locked(undefined, { fooEntry: '    peerDependencies:\n      q: ^1.0.0\n    peerDependenciesMeta:\n      q:\n        optional: true\n' })
         const optionalQ = { dependencies: { p: '1.0.0' }, peerDependencies: { q: '^1.0.0' }, peerDependenciesMeta: { q: { optional: true } } }
@@ -1856,9 +1856,13 @@ describe('buildPnpmTree into a given Vfs', () => {
           await assert.rejects(built(pnpm, { dependencies: { p: '1.0.0' }, peerDependencies: { q: '*' } }), refused(pnpm, 'its peer "q" is not in the lockfile'), pnpm)
           await built(pnpm, { dependencies: { p: '1.0.0' }, peerDependencies: { p: '*' } })
         }
-        await assert.rejects(built('12.8.1', { dependencies: { p: '1.0.0' }, peerDependencies: { p: '*' } }), refused('12.8.1', 'its peerDependencies are not the lockfile\'s: "p" is "*" in its package.json and nothing in the lockfile', { by: 12 }))
-        await built('12.8.1', { dependencies: { p: '1.0.0' }, peerDependencies: { p: '*' }, peerDependenciesMeta: { p: { optional: true } } })
-        await built('12.8.1', { dependencies: { p: '1.0.0' }, peerDependencies: { p: '*' } }, { autoInstallPeers: false })
+        // It writes this lockfile for all but the first, and refuses it, as real installs have it.
+        const own = { dependencies: { p: '1.0.0' }, peerDependencies: { p: '*' } }
+        const optional = { ...own, peerDependenciesMeta: { p: { optional: true } } }
+        for (const [fields, autoInstallPeers] of [[own, true], [own, false], [optional, true], [optional, false]]) {
+          for (const pnpm of ['12.8.0', '12.8.1', '12.11.2']) await assert.rejects(built(pnpm, fields, { autoInstallPeers }), refused(pnpm, 'its peerDependencies are not the lockfile\'s: "p" is "*" in its package.json and nothing in the lockfile', { by: 12 }), pnpm)
+          if (fields === optional || !autoInstallPeers) for (const pnpm of ['12.7.0', '12.12.0']) await built(pnpm, fields, { autoInstallPeers })
+        }
       })
 
       // pnpm 12 before 12.9.0 and 12.15.0 refuses some of the lockfiles it writes here.
