@@ -88,7 +88,7 @@ function checkName(name, directory) {
   const parts = name.split('/')
   if (directory && parts.length > 1 && parts.at(-1) === '') parts.pop()
   const kept = parts.filter((part) => part !== '.')
-  const invalid = name.startsWith('/') || UNSAFE.test(name) || DRIVE.test(kept[0] ?? '')
+  const invalid = UNSAFE.test(name) || DRIVE.test(kept[0] ?? '')
     || kept.some((part) => part === '' || part === '..') || (!directory && kept.length === 0)
   if (invalid) throw new VfsError('EINVAL', name)
   const clean = kept.join('/')
