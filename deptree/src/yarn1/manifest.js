@@ -2,6 +2,7 @@
 
 import { join } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
+import { matchesGlob } from '../glob.js'
 
 // yarn's cleanDependencies: a name in several of these lists is kept in the
 // first, at its first range that is neither '' nor '*'.
@@ -57,11 +58,22 @@ function rebased(value, dir) {
 }
 export const resolveRelative = (manifest, dir) => mapRanges(manifest, RELATIVE, (range) => rebased(range, dir))
 
-// yarn's extractWorkspaces passes over a `packages` that is not a list, which the lockfile reader refuses.
-export function globsOf({ workspaces }) {
+// A glob less its `.` segments and the `/`s it ends in, a run of them tried from its start alone, as
+// otherwise in quadratic time.
+const plain = (glob) => glob.split('/').filter((segment) => segment !== '.').join('/').replace(/(?<!\/)\/+$/u, '')
+
+// yarn's extractWorkspaces passes over a `packages` that is not a list, which the lockfile reader refuses. A
+// root a glob takes, as `.` or `**` does, is linked in its own node_modules, but for one with no name or version.
+export function globsOf({ name, version, workspaces }) {
   const globs = Array.isArray(workspaces) ? workspaces : workspaces?.packages ?? []
-  if (!Array.isArray(globs)) throw new DeptreeError('expected a sequence of globs, where yarn takes no workspaces at all', 'manifests["."].workspaces.packages')
-  return globs.map((glob) => String(glob).replace(/^(?:\.\/)+|\/+$/gu, ''))
+  const where = 'manifests["."].workspaces'
+  if (!Array.isArray(globs)) throw new DeptreeError('expected a sequence of globs, where yarn takes no workspaces at all', `${where}.packages`)
+  return globs.map(String).flatMap((item) => {
+    const glob = plain(item)
+    if (glob.split('/').includes('..')) throw new DeptreeError(`${quote(item)} is a glob with a "..", which is not supported`, where)
+    if (name && version && (glob === '' || matchesGlob(glob, ''))) throw new DeptreeError(`${quote(item)} takes the root for a workspace too, which is not supported`, where)
+    return glob === '' && item.startsWith('.') ? [] : [glob]
+  })
 }
 
 export const hasNohoist = ({ workspaces }) => Array.isArray(workspaces?.nohoist) && workspaces.nohoist.length > 0

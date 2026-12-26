@@ -364,7 +364,7 @@ describe('with the manifests', () => {
 
   it('reads workspaces as yarn does, and refuses those it does not', () => {
     const ws = 'manifests["."].workspaces'
-    for (const workspaces of [['./w/'], ['*'], ['**'], { packages: ['w'], nohoist: ['**/x'] }]) assert.ok(lock(BASE, withRoot({ workspaces })).importers.w)
+    for (const workspaces of [['./w/'], ['*'], ['**'], ['./././*/.'], ['.', './', 'w/./'], { packages: ['w'], nohoist: ['**/x'] }]) assert.ok(lock(BASE, withRoot({ workspaces })).importers.w)
     refuses(BASE, 'expected true, as yarn has workspaces in a private project alone', 'manifests["."].private', withRoot({ private: undefined }))
     refuses(BASE, 'expected a mapping, found the string "w"', ws, withRoot({ workspaces: 'w' }))
     refuses(BASE, 'unsupported field "x"', ws, withRoot({ workspaces: { packages: ['w'], x: [] } }))
@@ -372,7 +372,9 @@ describe('with the manifests', () => {
     refuses(BASE, '"{w,v}" is a glob not read here', `${ws}[0]`, withRoot({ workspaces: ['{w,v}'] }))
     // yarn 1 reads a glob a "#" starts as a comment, which finds nothing.
     refuses(BASE, '"#w" is a glob not read here', `${ws}[0]`, withRoot({ workspaces: ['#w'] }))
+    for (const [glob, shown] of [['/./', ''], ['/./w/', '/w']]) refuses(BASE, `"${shown}" is a glob not read here`, `${ws}[0]`, withRoot({ workspaces: [glob] }))
     const found = "not a workspace the root's `workspaces` finds"
+    refuses(BASE, found, 'manifests.w', withRoot({ workspaces: ['.'] }))
     refuses(BASE, found, 'manifests.v', { ...MANIFESTS, v: { name: 'v', version: '1.0.0' } })
     refuses(BASE, found, 'manifests[".v"]', { ...withRoot({ workspaces: ['*'] }), '.v': { name: 'v', version: '1.0.0' } })
     refuses(BASE, found, 'manifests["node_modules/x"]', { ...withRoot({ workspaces: ['w', 'node_modules/x'] }), 'node_modules/x': { name: 'x', version: '1.0.0' } })

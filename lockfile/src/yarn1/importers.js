@@ -105,6 +105,13 @@ function checkReached(importers, packages, rules) {
   if (stray !== undefined) throw new LockfileError('nothing asks for it: no manifest, no package and no resolution', at('', stray))
 }
 
+// Less its `.` segments, and the `/`s it ends in, a run of them tried from its start alone, as otherwise in
+// quadratic time. One with nothing left, such as `.`, takes the root alone.
+function compileGlob(glob, where) {
+  const plain = glob.split('/').filter((segment) => segment !== '.').join('/').replace(/(?<!\/)\/+$/u, '')
+  return plain === '' && glob.startsWith('.') ? [] : compile(plain, where)
+}
+
 // yarn's extractWorkspaces: globs, or `packages` and `nohoist` lists of them.
 function readGlobs(root, where) {
   const value = root.workspaces
@@ -119,8 +126,7 @@ function readGlobs(root, where) {
   }
   const globs = texts(list, listAt)
   if (globs.length > 0 && root.private !== true) throw new LockfileError('expected true, as yarn has workspaces in a private project alone', at(where, 'private'))
-  // A run of `/` tried from its start alone, as otherwise in quadratic time.
-  return globs.map((glob, index) => compile(glob.replace(/^(?:\.\/)+/u, '').replace(/(?<!\/)\/+$/u, ''), `${listAt}[${index}]`))
+  return globs.map((glob, index) => compileGlob(glob, `${listAt}[${index}]`))
 }
 
 const TYPOS = {

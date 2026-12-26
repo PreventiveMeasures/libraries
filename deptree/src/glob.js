@@ -6,8 +6,8 @@ import { DeptreeError, quote } from './error.js'
 import { reach, wildcard } from './matcher.js'
 import { typeOf } from './project.js'
 
-// Both lockfile readers refuse these, or what npm and yarn find by one with a `.` or `..`, but a project's own globs
-// are walked before its lockfile is read, or without it.
+// Both lockfile readers refuse these, or what npm finds by one with a `.` or `..`, but a project's own globs are walked
+// before its lockfile is read, or without it.
 function checkGlobs(globs) {
   for (const glob of globs) {
     const segments = glob.split('/')

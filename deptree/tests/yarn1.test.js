@@ -279,12 +279,30 @@ describe('buildYarn1Tree', () => {
     }
   })
 
-  // yarn finds packages/w by the first two, and links the project itself by the last.
-  it('refuses a glob with a `.` or `..`', () => {
-    for (const glob of ['packages/*/.', 'packages/v/../w', '.']) {
-      const files = projectOf({ 'package.json': { private: true, workspaces: [glob] }, 'packages/w/package.json': '{}' })
-      assert.throws(() => findYarn1Workspaces({ project: files }), { name: 'DeptreeError', message: `manifests["."].workspaces: "${glob}" is a glob not read here` })
+  // node-glob takes a `.` for the directory it is in.
+  it('finds a workspace by a glob with a `.` segment, as yarn does', async () => {
+    stubRegistry(TARBALLS)
+    for (const glob of ['packages/./*', 'packages/*/.', './packages/.//']) {
+      const root = { name: 'root', version: '1.0.0', private: true, workspaces: [glob] }
+      const dir = glob.includes('*') ? 'packages/w' : 'packages'
+      const files = projectOf({ 'yarn.lock': lockfile(entry('b@^1.0.0', 'b@1.0.0')), 'package.json': root, [`${dir}/package.json`]: { name: 'w', version: '1.0.0', dependencies: { b: '^1.0.0' } } })
+      assert.deepEqual(findYarn1Workspaces({ project: files }), ['.', dir], glob)
+      const { vfs } = await buildYarn1Tree({ project: files, host: HOST })
+      assert.equal(vfs.readlink('/node_modules/w'), `../${dir}`, glob)
     }
+  })
+
+  // yarn makes a workspace of a root with a name and a version, linked at node_modules/root.
+  it('refuses a workspaces glob that takes the root too, or that has a `..`', async () => {
+    const files = (workspaces, more = {}) => projectOf({ 'yarn.lock': lockfile(), 'package.json': { name: 'root', version: '1.0.0', private: true, workspaces, ...more }, 'packages/w/package.json': { name: 'w', version: '1.0.0' } })
+    for (const glob of ['.', './', '**', './**/.', '**/**']) {
+      const refusal = { name: 'DeptreeError', message: `manifests["."].workspaces: "${glob}" takes the root for a workspace too, which is not supported` }
+      assert.throws(() => findYarn1Workspaces({ project: files([glob, 'packages/*']) }), refusal)
+      await assert.rejects(buildYarn1Tree({ project: files([glob, 'packages/*']), host: HOST }), refusal)
+      const { vfs } = await buildYarn1Tree({ project: files([glob, 'packages/*'], { version: undefined }), host: HOST })
+      assert.deepEqual(vfs.readdir('/node_modules'), ['w'])
+    }
+    assert.throws(() => findYarn1Workspaces({ project: files(['packages/../packages/*']) }), { name: 'DeptreeError', message: 'manifests["."].workspaces: "packages/../packages/*" is a glob with a "..", which is not supported' })
   })
 
   it('refuses workspaces.packages that is no sequence', () => {
@@ -791,8 +809,9 @@ describe('buildYarn1Tree refuses', () => {
     await build({ project: project({ '.yarnrc': 'registry https://registry.npmjs.org\n' }) })
   })
 
-  it('an unclosed quote in a .yarnrc, in linear time', async () => {
+  it('an unclosed quote in a .yarnrc, or a run of `/` in a glob, in linear time', async () => {
     const start = cpuUsage()
+    await refuses({ project: project({ 'package.json': { ...ROOT, private: true, workspaces: [`a${'/'.repeat(80_000)}b`] } }) }, /is a glob not read here$/u)
     await refuses({ project: project({ '.yarnrc': `"${'\\"'.repeat(80_000)}\n` }) }, /^DeptreeError: \.yarnrc:1: expected a setting and its value$/u)
     assert.ok(cpuMs(start) < 500)
   })
