@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import { after, before, describe, it } from 'node:test'
 
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { buildCacheOpts, cacheDir, cacheKey, dropRequestsAfterFirst, getCacheStats, getCached, getFallback, getPartial, invalidateCacheEntry, isMaxStringLengthError, isSidecar, modelSubdir, setCache, setCacheDir, setFallback, setInvalid, setPartial, stripThinkingSignatures } from '../src/cache.js'
+import { buildCacheOpts, cacheDir, cacheKey, dropRequestsAfterFirst, getCacheStats, getCached, getFallback, getPartial, invalidateCacheEntry, isMaxStringLengthError, isSidecar, modelSubdir, setCache, setCacheDir, setFallback, setInvalid, setPartial, stripThinkingSignatures, takePartial } from '../src/cache.js'
 import { listCacheEntries, rehashCache } from '../src/cache-scan.js'
 
 // Somewhere of this run's own. The layer has no default — the caller says
@@ -434,10 +434,19 @@ suite('atomic entry writes', () => {
     assert.equal(cached.text, 'the result')
     assert.equal(cached.key, key)
     const { dirname } = await import('node:path')
-    const { readdir } = await import('node:fs/promises')
     const dir = dirname(join(CACHE_DIR, 'm', 'placeholder'))
     const leftovers = (await readdir(join(dir), { recursive: true })).filter((f) => f.endsWith('.tmp'))
     assert.deepEqual(leftovers, [])
+  })
+
+  it('leaves none behind a write that fails either', async () => {
+    // A directory in the entry's place fails the rename, where a full disk would fail the write.
+    const own = uniqueCacheOpts()
+    const dir = join(CACHE_DIR, await modelSubdir(own.type, own.model, own.systemPrompt))
+    const name = `${await cacheKey(own.systemPrompt, 'failing')}.json`
+    await mkdir(join(dir, name), { recursive: true })
+    await assert.rejects(setPartial('failing', [], own))
+    assert.deepEqual(await readdir(dir), [name])
   })
 })
 

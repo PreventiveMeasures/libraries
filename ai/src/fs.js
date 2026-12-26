@@ -52,8 +52,14 @@ export async function ensureDir(dir) {
 let tmpSeq = 0
 export async function writeAtomic(path, data) {
   const tmp = `${path}.${process.pid}.${++tmpSeq}.tmp`
-  await writeFile(tmp, data)
-  await rename(tmp, path)
+  try {
+    await writeFile(tmp, data)
+    await rename(tmp, path)
+  } catch (err) {
+    // On a full disk, a part-written file nothing reads or removes would help keep it full.
+    await removeBestEffort(tmp)
+    throw err
+  }
 }
 
 export async function moveIfExists(from, to) {

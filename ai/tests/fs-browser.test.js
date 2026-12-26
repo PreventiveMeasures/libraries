@@ -26,7 +26,10 @@ function fileHandle(dir, name, withMove) {
     createWritable: async () => {
       let staged = ''
       return {
-        write: async (chunk) => { staged += chunk },
+        write: async (chunk) => {
+          if (dir.full) throw new DOMException('The operation failed because it would cause the application to exceed its storage quota.', 'QuotaExceededError')
+          staged += chunk
+        },
         close: async () => { dir.files.set(name, staged) },
       }
     },
@@ -35,6 +38,11 @@ function fileHandle(dir, name, withMove) {
     handle.move = async (destOrName, maybeName) => {
       const target = typeof destOrName === 'string' ? dir : destOrName
       const newName = typeof destOrName === 'string' ? destOrName : maybeName
+      // As Chrome does it: the destination is locked while a move replaces it, and a second is refused.
+      if (target.locked.has(newName)) throw new DOMException('A FileSystemHandle cannot be moved to a destination which is locked.', 'NoModificationAllowedError')
+      target.locked.add(newName)
+      await new Promise(setImmediate)
+      target.locked.delete(newName)
       target.files.set(newName, dir.files.get(name))
       dir.files.delete(name)
     }
@@ -46,6 +54,7 @@ function directory(withMove) {
   const dir = {
     kind: 'directory',
     files: new Map(),
+    locked: new Set(),
     dirs: new Map(),
     async getDirectoryHandle(name, { create = false } = {}) {
       // OPFS refuses a traversal segment outright; the fake does too, so a test cannot rely on one.
@@ -84,13 +93,13 @@ async function loadFs(withMove) {
   const root = directory(withMove)
   const previous = globalThis.navigator
   Object.defineProperty(globalThis, 'navigator', {
-    value: { ...previous, storage: { getDirectory: async () => root } },
+    value: { ...previous, locks: previous.locks, storage: { getDirectory: async () => root } },
     configurable: true,
     writable: true,
   })
   const url = new URL('../src/fs.browser.js', import.meta.url)
   url.search = `?move=${withMove}`
-  return { fs: await import(url.href), restore: () => Object.defineProperty(globalThis, 'navigator', { value: previous, configurable: true, writable: true }) }
+  return { fs: await import(url.href), root, restore: () => Object.defineProperty(globalThis, 'navigator', { value: previous, configurable: true, writable: true }) }
 }
 
 for (const withMove of [true, false]) {
@@ -123,6 +132,13 @@ for (const withMove of [true, false]) {
       await fs.writeAtomic('a/key.md', 'text')
       const names = (await fs.readDirOrEmpty('a')).map((d) => d.name)
       assert.deepEqual(names, ['key.md'])
+    })
+
+    it('takes two writes of one entry at once, as two lookups of the same content make', async () => {
+      await fs.writeAtomic('a/key.md', 'before')
+      await Promise.all([fs.writeAtomic('a/key.md', 'one'), fs.writeAtomic('a/key.md', 'two')])
+      assert.match(await fs.readText('a/key.md'), /^(?:one|two)$/u)
+      assert.deepEqual((await fs.readDirOrEmpty('a')).map((d) => d.name), ['key.md'])
     })
 
     it('replaces an entry rather than appending to it', async () => {
@@ -210,6 +226,21 @@ describe('fs.browser.js without move(): what it says it cannot do', () => {
         fs.move('cache/old-type-1a2b3c', 'cache/new-type-1a2b3c'),
         /no FileSystemHandle\.move\(\)/u,
       )
+    } finally {
+      restore()
+    }
+  })
+})
+
+describe('fs.browser.js with move(): a write that fails', () => {
+  it('takes its temp file with it', async () => {
+    const { fs, restore, root } = await loadFs(true)
+    try {
+      await fs.writeAtomic('a/key.md', 'before')
+      root.dirs.get('a').full = true
+      await assert.rejects(fs.writeAtomic('a/key.md', 'after'), { name: 'QuotaExceededError' })
+      assert.deepEqual((await fs.readDirOrEmpty('a')).map((d) => d.name), ['key.md'])
+      assert.equal(await fs.readText('a/key.md'), 'before')
     } finally {
       restore()
     }

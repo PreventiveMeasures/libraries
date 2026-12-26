@@ -78,15 +78,24 @@ export async function writeAtomic(path, data) {
   const unique = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)
   const tmpName = `${name}.${++tmpSeq}-${unique}.tmp`
   const tmp = await dir.getFileHandle(tmpName, { create: true })
-  await writeInto(tmp, data)
+  // Best effort, as the Node half does it: out of quota, a leftover would help keep it so.
+  const dropTmp = () => dir.removeEntry(tmpName).catch(() => {})
   try {
-    await tmp.move(name)
+    await writeInto(tmp, data)
+  } catch (err) {
+    await dropTmp()
+    throw err
+  }
+  try {
+    // A move onto a file another move is replacing is refused, not queued as a rename is, so two
+    // writers on one key, in this tab or another, take turns.
+    await navigator.locks.request(`@preventive/ai:${join(path)}`, () => tmp.move(name))
     canMove = true
   } catch (err) {
+    await dropTmp()
     if (canMove) throw err
     // No move() in this engine.
     canMove = false
-    await dir.removeEntry(tmpName).catch(() => {})
     await writeAtomic(path, data)
   }
 }
