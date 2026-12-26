@@ -28,12 +28,17 @@ function arrayTable(node, first) {
   return node.elements.flatMap((element, i) => (element ? [[String(first + i), element]] : []))
 }
 
+// A minifier takes the quotes off an id that needs none, as a hashed one, `RnhZ`, or an external's, `react`.
+const isBare = ({ key, computed }) => key?.type === 'Identifier' && !computed
+
 // An object by id (webpack 5, and 4 by path), or an array by index, one
 // that starts later put after a hole, `Array(31).concat([...])`, of nothing
-// but factories.
-function tableOf(node) {
-  if (node.type === 'ObjectExpression' && node.properties.length > 0 && node.properties.every((p) => isFunction(p.value) && idOf(p.key) !== undefined)) {
-    return node.properties.map((property) => [idOf(property.key), property.value])
+// but factories. By bare names, one the map gives a file, `at` it, is a
+// module's own, `{ get() { ... } }`.
+function tableOf(node, at) {
+  if (node.type === 'ObjectExpression' && node.properties.length > 0 && node.properties.every((p) => isFunction(p.value) && (isBare(p) || idOf(p.key) !== undefined))) {
+    if (node.properties.some(isBare) && at(node)) return []
+    return node.properties.map((property) => [isBare(property) ? property.key.name : idOf(property.key), property.value])
   }
   if (node.type !== 'CallExpression') return arrayTable(node, 0)
   const hole = isMember(node.callee, 'concat') ? node.callee.object : null
@@ -70,7 +75,7 @@ function read(program, names, rootOf) {
   const visit = (node, factory, holder) => {
     // Each is written from where the one before it ends.
     let entry = node.start
-    for (const [id, fn] of factory ? [] : tableOf(node)) {
+    for (const [id, fn] of factory ? [] : tableOf(node, names.at)) {
       if (!ids.has(id) && !factories.has(fn)) {
         ids.set(id, fn)
         factories.set(fn, entry)

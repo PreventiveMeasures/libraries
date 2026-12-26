@@ -86,6 +86,19 @@ describe('every shape webpack writes its table in', () => {
     ]), ['src/a.js -> src/b.js [dependency]'])
   })
 
+  it('by ids a minifier took the quotes off, but no object of a module\'s own functions', () => {
+    // As moduleIds: 'hashed' names a module, and 'named' an external.
+    assert.deepEqual(generated([
+      [RUNTIME, '(()=>{var e={'],
+      ['webpack://p/./a.js', 'RnhZ(e,t,o){o("g/15");o("ext")},'],
+      ['webpack://p/./b.js', '"g/15"(e,t,o){},'],
+      [EXT, 'ext(e){e.exports=require("ext")}};'],
+      [RUNTIME, 'function o(r){var n={exports:{}};return e[r](n,n.exports,o),n.exports}'],
+      ['webpack://p/./main.js', 'const own={get(e){return o("RnhZ")},set(e){}};'],
+      [RUNTIME, '})();'],
+    ]), ['a.js -> (ext, package ext) [dependency]', 'a.js -> b.js [dependency]', 'main.js -> a.js [dependency]'])
+  })
+
   it('and the require calls of concatenated modules, written ahead of their own code', () => {
     // webpack maps no file to a concatenated module's require of a table
     // entry, and an inlined external's to its stand-in.
