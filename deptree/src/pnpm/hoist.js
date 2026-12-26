@@ -67,8 +67,9 @@ function hoistGraph(nodes, starts, taken, typeOf, { projects = new Map(), instal
 }
 
 // `projects`, by directory, are hoisted by name too. pnpm 10 lists them first among the root's aliases, as
-// spelled, a project winning over a package hoisted to its place; pnpm 11 folds case and skips one a project's
-// direct dependency is named as; pnpm 12 walks `hoisting`, through the skipped snapshots, hoisting none.
+// spelled, a project winning over a package hoisted to its place, and hoists none where no package is installed;
+// pnpm 11 folds case and skips one a project's direct dependency is named as; pnpm 12 walks `hoisting`, through
+// the skipped snapshots, hoisting none.
 export function hoist(nodes, direct, { hoistPattern, publicHoistPattern }, projects = new Map(), major = 10, hoisting) {
   if (hoistPattern === undefined && publicHoistPattern === undefined) return new Map()
   const isPublic = createMatcher(publicHoistPattern ?? [])
@@ -86,6 +87,7 @@ export function hoist(nodes, direct, { hoistPattern, publicHoistPattern }, proje
     const taken = new Set([...hoisting.direct.get('.')?.keys() ?? []].map((alias) => alias.toLowerCase()))
     return hoistGraph(hoisting.nodes, starts, taken, typeOf, { projects, installed: nodes, major })
   }
+  if (major < 11 && nodes.size === 0) return new Map()
   const starts = [...direct.values()].flatMap((children) => [...children].filter(([, dir]) => nodes.has(dir)))
   const rootAliases = [...direct.get('.')?.keys() ?? []]
   if (major < 11) return hoistGraph(nodes, starts, new Set(rootAliases), typeOf, { projects })

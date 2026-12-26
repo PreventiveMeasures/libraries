@@ -1118,6 +1118,18 @@ describe('buildPnpmTree with a workspace', () => {
     assert.equal(vfs.readlink('/node_modules/.pnpm/node_modules/d'), '../../../packages/x')
   })
 
+  // As pnpm 10.34.10, 11.29.1 and 12.31.0 install it.
+  it('hoists projects where no package is installed for pnpm 11 and 12, not 10', async () => {
+    const none = `lockfileVersion: '9.0'\n\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\n\nimporters:\n\n  .: {}\n\n  packages/x: {}\n`
+    const x = { '.': '{"name":"root"}', 'packages/x': '{"name":"x"}' }
+    for (const [host, hoisted] of [[HOST, false], [HOST_11, true], [HOST_12, true]]) {
+      const inside = await build({ lockfile: none, manifests: x, workspace: WORKSPACE, patches: {}, host })
+      assert.equal(inside.isSymlink('/node_modules/.pnpm/node_modules/x'), hoisted, host.pnpm)
+      const flat = await build({ lockfile: none, manifests: x, workspace: `${WORKSPACE}shamefullyHoist: true\n`, patches: {}, host })
+      assert.equal(flat.isSymlink('/node_modules/x'), hoisted, `${host.pnpm} with shamefullyHoist`)
+    }
+  })
+
   it('refuses a project not up to date with its package.json, or two projects of one name', async () => {
     await assert.rejects(buildTwo({ name: 'x', dependencies: { b: '^1.0.0' } }), /^DeptreeError: manifests\["packages\/x"\]: the lockfile is not up to date/u)
     const three = TWO.replace('importers:\n', 'importers:\n\n  packages/y: {}\n')
