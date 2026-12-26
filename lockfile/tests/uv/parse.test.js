@@ -255,6 +255,12 @@ describe('files', () => {
     refuses(text.replaceAll('a^b', 'a%5Eb').replace('a%5Eb', 'a^b'), '"https://files.example.com/a%5Eb/a-1.0.0-py3-none-any.whl" is not the URL the source names', 'package[0].wheels[0].url')
   })
 
+  it('a wheel of one name twice, as uv writes it where the index lists it so', () => {
+    const other = WHEEL.replace('files.example.com', 'files.example.com/other').replaceAll(H, 'b'.repeat(64))
+    const { wheels } = parseUvLock(edit([WHEEL, `${WHEEL},\n    ${other}`])).packages[A]
+    assert.deepEqual(wheels.map((wheel) => [wheel.filename, wheel.hash]), [['a-1.0.0-py3-none-any.whl', `sha256:${H}`], ['a-1.0.0-py3-none-any.whl', `sha256:${'b'.repeat(64)}`]])
+  })
+
   it('refuses the file of a URL without its hash', () => {
     const url = 'https://files.example.com/a-1.0.0-py3-none-any.whl'
     const text = edit([`source = { ${PYPI} }\ndependencies`, `source = { url = "${url}" }\ndependencies`], [WHEEL, `{ url = "${url}" }`])

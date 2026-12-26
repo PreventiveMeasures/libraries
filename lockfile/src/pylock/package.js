@@ -60,16 +60,8 @@ function readDistribution(value, where, pkg, wheel) {
 
 export const readSdist = (value, where, pkg) => (value === undefined ? undefined : readDistribution(value, where, pkg, false))
 
-export function readWheels(value, where, pkg) {
-  if (value === undefined) return []
-  const seen = new Set()
-  return arrayOf((item, here) => {
-    const file = readDistribution(item, here, pkg, true)
-    if (seen.has(file.name)) throw new LockfileError(`${quote(file.name)} is listed twice`, here)
-    seen.add(file.name)
-    return file
-  })(value, where)
-}
+// uv lists a wheel of one name for each place it found it, an index and --find-links, with a hash of its own.
+export const readWheels = (value, where, pkg) => (value === undefined ? [] : arrayOf((item, here) => readDistribution(item, here, pkg, true))(value, where))
 
 export const readArchive = (value, where) => ({ ...readFile(value, where, ['subdirectory']).file, subdirectory: field(value, 'subdirectory', where, checkSubdirectory) })
 

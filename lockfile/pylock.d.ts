@@ -72,6 +72,7 @@ export interface PylockPackage {
   archive: PylockArchive | undefined;
   index: string | undefined;
   sdist: PylockDistribution | undefined;
+  /** A name may be listed more than once, by other places or hashes, of which packaging takes the first */
   wheels: PylockDistribution[];
   /** Each as written, with its `kind` */
   attestationIdentities: TomlTable[];

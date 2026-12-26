@@ -147,6 +147,15 @@ describe('where a package comes from', () => {
     assert.equal(parsePylock(edit(['wheels/b-1.0-py3', 'wheels/b-1.0.0-py3'])).packages[1].wheels[0].name, 'b-1.0.0-py3-none-any.whl')
   })
 
+  it('a wheel of one name from two places, as uv writes one an index and --find-links have', () => {
+    const wheel = 'b-1.0-py3-none-any.whl'
+    const lock = parsePylock(edit([`wheels = [{ path = "wheels/${wheel}", hashes = { sha256 = "${H}" } }]`, `wheels = [\n    { url = "https://wheels.example.com/${wheel}", hashes = { sha256 = "${'b'.repeat(64)}" } },\n    { url = "https://files.example.com/${wheel}", hashes = { sha256 = "${H}" } },\n]`]))
+    assert.deepEqual(lock.packages[1].wheels.map((file) => [file.name, file.url, file.hashes.sha256]), [
+      [wheel, `https://wheels.example.com/${wheel}`, 'b'.repeat(64)],
+      [wheel, `https://files.example.com/${wheel}`, H],
+    ])
+  })
+
   it('takes a file\'s name over its path\'s and its URL\'s', () => {
     refuses(edit(['{ name = "a-1.0.0-py3-none-any.whl", url', '{ name = "a-2.0-py3-none-any.whl", url']), '"a-2.0-py3-none-any.whl" is not of version "1.0.0"', 'packages[0].wheels[0]')
   })

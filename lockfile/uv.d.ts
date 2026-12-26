@@ -137,6 +137,7 @@ export interface UvPackage {
   /** By group with a requires-python of its own, that, as specifiers; none of a revision before 5 */
   groupRequiresPython: Record<string, string>;
   sdist: UvSdist | undefined;
+  /** A name may be listed more than once, where the index lists it so */
   wheels: UvWheel[];
   metadata: UvMetadata;
 }

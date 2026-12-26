@@ -50,7 +50,7 @@ export function readSdist(value, where, source) {
   return { url, path, hash, size: bytes, uploadTime }
 }
 
-// uv takes a wheel of the package's version less a local version too.
+// uv takes a wheel of the package's version less a local version too, and one name twice where the index has it so.
 export function readWheels(value, where, pkg) {
   if (value === undefined) return []
   const { source } = pkg
@@ -59,15 +59,12 @@ export function readWheels(value, where, pkg) {
   if (source.type !== 'registry' && (kind !== 'wheel' || list.length !== 1)) {
     throw new LockfileError(kind === 'wheel' ? 'expected the one wheel the source is' : `wheels, which a ${source.type} source${kind === 'sdist' ? ' of an sdist' : ''} has none of`, where)
   }
-  const seen = new Set()
   return list.map((item, index) => {
     const here = `${where}[${index}]`
     const { file, pathname } = readFile(item, here, source, true)
     const name = fileNameOf({ name: file.filename, path: file.path, pathname })
     const parsed = name === undefined ? undefined : parseWheelName(name)
     if (parsed === undefined) throw new LockfileError(`${quote(String(name))} is not the name of a wheel`, here)
-    if (seen.has(name)) throw new LockfileError(`${quote(name)} is listed twice`, here)
-    seen.add(name)
     if (parsed.name !== pkg.name) throw new LockfileError(`${quote(name)} is a wheel of ${quote(parsed.name)}, not of ${quote(pkg.name)}`, here)
     if (pkg.versionKey !== versionKey(parsed.version) && pkg.versionKey !== versionKey({ ...parsed.version, local: undefined })) {
       throw new LockfileError(`${quote(name)} is a wheel of another version than ${quote(pkg.version)}`, here)
