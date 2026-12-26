@@ -5,9 +5,14 @@ import { compareVersions, isVersion, parseRequirement } from '../rubygems/versio
 import { stringChecker as checker } from '../shape.js'
 import { splitLockName } from './syntax.js'
 
-const checkGemName = checker(isGemName, 'a gem name')
-export const checkVersion = checker(isVersion, 'a version as RubyGems writes one')
-export const checkPlatform = checker(isPlatform, 'a platform as RubyGems writes one')
+// At most 1024 characters each, more than a file's name takes, which a gem's has
+// all three in: V8 hashes a string past 16383 characters by its length alone,
+// and a table of many keys that long takes quadratic time.
+const upTo1024 = (is) => (text) => text.length <= 1024 && is(text)
+
+const checkGemName = checker(upTo1024(isGemName), 'a gem name')
+export const checkVersion = checker(upTo1024(isVersion), 'a version as RubyGems writes one')
+export const checkPlatform = checker(upTo1024(isPlatform), 'a platform as RubyGems writes one')
 
 const fullName = ({ name, version, platform = 'ruby' }) => (platform === 'ruby' ? `${name}-${version}` : `${name}-${version}-${platform}`)
 

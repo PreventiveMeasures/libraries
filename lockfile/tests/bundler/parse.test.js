@@ -279,6 +279,20 @@ describe('gems', () => {
     assert.deepEqual(parseGemfileLock(edit(['  x86_64-linux\n', '  x86_64-linux\n  x86_64-linux-musl\n'])).platforms, ['ruby', 'x86_64-linux', 'x86_64-linux-musl'])
   })
 
+  // V8 hashes a string past 16383 characters by its length alone, so that thousands of gems of names that long
+  // took seconds to put into a table.
+  it('refuses a name, a version or a platform longer than 1024 characters', () => {
+    const long = (length) => 'x'.repeat(length)
+    assert.ok(`t${long(1023)}` in parseGemfileLock(edit(['  t\n', `  t${long(1023)}\n`])).dependencies)
+    const refused = (what, ...edits) => assert.throws(() => parseGemfileLock(edit(...edits)), (error) => error instanceof LockfileError && error.message.endsWith(`…" is not ${what}`))
+    refused('a gem name', ['  t\n', `  t${long(1024)}\n`])
+    refused('a gem name', ['    a (1.2.0)', `    a${long(1024)} (1.2.0)`])
+    refused('a gem name', ['      a (~> 1.0)', `      a${long(1024)}`])
+    refused('a version as RubyGems writes one', ['    a (1.2.0)', `    a (1.${long(1023)})`])
+    refused('a platform as RubyGems writes one', ['    n (1.0.0-x86_64-linux)', `    n (1.0.0-x86_64-linux-${long(1012)})`])
+    refused('a platform as RubyGems writes one', ['  x86_64-linux\n', `  x86_64-linux-${long(1012)}\n`])
+  })
+
   it('refuses a gem twice, out of order, or Bundler\'s own', () => {
     refuses(edit(['    a (1.2.0)\n', '    a (1.2.0)\n    a (1.2.0)\n']), 'listed twice, of which Bundler keeps the last alone, at line 19', 'specs["a-1.2.0"]')
     refuses(edit(['    a (1.2.0)\n    n (1.0.0)\n      a (~> 1.2)\n', '    n (1.0.0)\n      a (~> 1.2)\n    a (1.2.0)\n']), 'after "n-1.0.0", where Bundler sorts a source\'s gems by full name', 'specs["a-1.2.0"]')
