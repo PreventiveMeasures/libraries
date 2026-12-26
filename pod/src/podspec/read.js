@@ -202,9 +202,15 @@ function pass(p, braces = false) {
   }
 }
 
+// The condition of an `if`, `unless` or `elsif`, which is all there is to its `then` or its line's end.
+function condition(p) {
+  const value = truthy(expression(p))
+  return is(p, 'newline') || is(p, ';') || is(p, 'name', 'then') ? value : fail(p, `\`${peek(p).value ?? peek(p).type}\` after a condition`)
+}
+
 // `if ... elsif ... else ... end` and `unless`: the branch that holds is read, the others passed over.
 function conditional(p) {
-  let holds = (next(p).value === 'if') === truthy(expression(p))
+  let holds = (next(p).value === 'if') === condition(p)
   for (let done = false; ; ) {
     accept(p, 'name', 'then')
     if (holds && !done) {
@@ -213,7 +219,7 @@ function conditional(p) {
     } else pass(p)
     const word = next(p).value
     if (word === 'end') return
-    holds = !done && (word === 'else' || truthy(expression(p)))
+    holds = !done && (word === 'else' || condition(p))
   }
 }
 
