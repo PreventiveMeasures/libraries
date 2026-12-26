@@ -3,7 +3,7 @@
 import { join } from 'node:path'
 
 import { COMPILED } from './project-resources.js'
-import { addDependency, addFile, addSystemFramework, configurationsOf, newFile, newGroup, newTarget, setAll, targetDefaults } from './project.js'
+import { addDependency, addFile, addSystemFramework, configurationsOf, isOldFormat, newFile, newGroup, newTarget, setAll, targetDefaults } from './project.js'
 import { BUILD_DIR, intermediate } from './settings.js'
 import * as support from './support.js'
 
@@ -77,7 +77,7 @@ export function addAggregateTarget(project, aggregate, write) {
   }
   const configurations = Object.keys(project.configurations)
   const lists = (kind, inputs, outputs) => {
-    if (Number(project.objectVersion) < 50) return
+    if (isOldFormat(project.objectVersion)) return
     const script = `\${PODS_ROOT}/Target Support Files/${aggregate.label}/${aggregate.label}-${kind}.sh`
     for (const name of configurations) {
       write(aggregate, `${aggregate.label}-${kind}-${name}-input-files.xcfilelist`, [script, ...inputs].join('\n'))

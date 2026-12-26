@@ -13,6 +13,8 @@ const PLURAL = new Set([
 export const BUILD_DIR = '${PODS_CONFIGURATION_BUILD_DIR}'
 // Where the build copies the slice it takes of an .xcframework.
 export const intermediate = (xcframework) => `\${PODS_XCFRAMEWORKS_BUILD_DIR}/${xcframework.targetName}`
+// The headers of those of `xcframeworks` that are static libraries, where the build copies them.
+export const libraryHeaders = (xcframeworks) => xcframeworks.filter((one) => !one.framework && !one.dynamic).map((one) => `${intermediate(one)}/Headers`)
 
 // What every target's .xcconfig sets.
 export const COMMON = {
@@ -61,7 +63,7 @@ export function lazy(definitions) {
 export function configOf(settings, specSettings) {
   const hash = {}
   for (const [name, value] of Object.entries(settings)) {
-    if (value === undefined || value === null) hash[name] = '$(inherited)'
+    if (value === undefined) hash[name] = '$(inherited)'
     else hash[name] = PLURAL.has(name) ? `$(inherited) ${quoteArray(value)}` : value
   }
   const config = newConfig(hash)

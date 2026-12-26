@@ -6,15 +6,13 @@ import { PodError, quote } from '../error.js'
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const HI = { container: 'hash', inherited: true }
 const kind = (attribute, names) => Object.fromEntries(names.map((name) => [name, attribute]))
-// The attributes a Consumer gives, by kind: its container, whether a subspec inherits it, whether it is a flag
-// (the last one given stands), and its default.
+// The attributes a Consumer gives, by kind: its container, whether a subspec inherits it, and its default.
 const ATTRIBUTES = {
   ...kind({ container: 'array' }, ['script_phases', 'source_files', 'public_header_files', 'project_header_files', 'private_header_files', 'vendored_frameworks', 'vendored_libraries', 'resources', 'exclude_files']),
   ...kind({ container: 'array', inherited: true }, ['frameworks', 'weak_frameworks', 'libraries', 'compiler_flags']),
   ...kind(HI, ['dependencies', 'xcconfig', 'pod_target_xcconfig', 'user_target_xcconfig']),
-  ...kind({ inherited: true }, ['prefix_header_contents', 'header_dir', 'header_mappings_dir']),
-  ...kind({ flag: true, inherited: true }, ['prefix_header_file', 'module_map']),
-  requires_arc: { flag: true, inherited: true, default: true },
+  ...kind({ inherited: true }, ['prefix_header_contents', 'header_dir', 'header_mappings_dir', 'prefix_header_file', 'module_map']),
+  requires_arc: { inherited: true, default: true },
   resource_bundles: { container: 'hash' },
 }
 // Specification#c99ext_identifier, of ASCII, which I18n.transliterate leaves as it is.
@@ -86,12 +84,11 @@ function prepare(name, attribute, value) {
   return value
 }
 
-// Consumer#merge_values: a flag's last value; lists one after the other; hashes merged, a key both have joined by
-// a space, or as one list.
+// Consumer#merge_values: of values with no container, the last; lists one after the other; hashes merged, a key
+// both have joined by a space, or as one list.
 function merge(attribute, existing, value) {
   if (value === undefined) return existing
   if (existing === undefined) return value
-  if (attribute.flag) return value
   if (attribute.container === 'array') return [...existing, ...value]
   if (attribute.container !== 'hash') return value
   const merged = { ...existing }

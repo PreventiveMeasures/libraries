@@ -5,7 +5,7 @@ import { basename, extname, posix } from 'node:path'
 import { byBytes } from '../order.js'
 import { isDynamic, readXcframework } from './binaries.js'
 import { privateSearchPaths, publicSearchPaths } from './headers.js'
-import { BUILD_DIR, COMMON, configOf, intermediate, lazy, linkerFlags, mergedXcconfigs, sorted, swiftFlags, uniqueSorted } from './settings.js'
+import { BUILD_DIR, COMMON, configOf, intermediate, lazy, libraryHeaders, linkerFlags, mergedXcconfigs, sorted, swiftFlags, uniqueSorted } from './settings.js'
 
 const stem = (path) => basename(path, extname(path))
 const linkerName = (path) => stem(path).replace(/^lib/u, '')
@@ -135,7 +135,7 @@ function settingsOf(target, my) {
   const weakFrameworks = target.static ? [] : [...my.weakFrameworksToImport, ...dependents.flatMap((other) => other.settings.weakFrameworksToImport)]
   const libraries = target.static ? [] : uniqueSorted([...my.vendored.staticLibraries.map(linkerName), ...my.librariesToImport, ...xcframeworkNames(my.xcframeworks, false, false)])
   const moduleMaps = sorted(dependents.map((other) => other.settings.moduleMapFileToImport).filter((file) => file !== undefined))
-  const xcframeworkHeaders = [...my.xcframeworks, ...dependents.flatMap((other) => other.settings.xcframeworks)].filter((one) => !one.framework && !one.dynamic).map((one) => `${intermediate(one)}/Headers`)
+  const xcframeworkHeaders = libraryHeaders([...my.xcframeworks, ...dependents.flatMap((other) => other.settings.xcframeworks)])
   const frameworkSearchPaths = [...developerPaths([...frameworks, ...weakFrameworks]), ...dependents.flatMap((other) => other.settings.frameworkSearchPathsToImport), ...my.frameworkSearchPathsToImport]
   const librarySearchPaths = target.static ? [] : [...my.librarySearchPathsToImport, ...dependents.flatMap((other) => other.settings.dynamicLibrarySearchPaths)]
   return {

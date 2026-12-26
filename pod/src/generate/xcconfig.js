@@ -27,20 +27,17 @@ function shellsplit(line) {
   return words
 }
 
-// OtherLinkerFlagsParser.parse.
-function parseLinkerFlags(flags) {
-  const result = Object.fromEntries(FLAG_KEYS.map((key) => [key, []]))
+// OtherLinkerFlagsParser.parse, into `flags`.
+function addLinkerFlags(flags, text) {
   let key
-  const tokens = shellsplit(flags.trim()).flatMap((word) => (/^-l./u.test(word) ? ['-l', word.slice(2)] : /^@./u.test(word) ? ['@', word.slice(1)] : [word]))
+  const tokens = shellsplit(text.trim()).flatMap((word) => (/^-l./u.test(word) ? ['-l', word.slice(2)] : /^@./u.test(word) ? ['@', word.slice(1)] : [word]))
   for (const token of tokens) {
     if (Object.hasOwn(FLAG_OPTIONS, token)) key = FLAG_OPTIONS[token]
-    else if (key === undefined) result.simple.push(token)
     else {
-      result[key].push(token)
+      flags[key ?? 'simple'].add(token)
       key = undefined
     }
   }
-  return result
 }
 
 export function newConfig(settings) {
@@ -66,9 +63,8 @@ export function mergeSettings(config, settings) {
     else config.attributes[key] = `${one} ${two}`
   }
   if (Object.hasOwn(config.attributes, 'OTHER_LDFLAGS')) {
-    const parsed = parseLinkerFlags(config.attributes.OTHER_LDFLAGS)
+    addLinkerFlags(config.flags, config.attributes.OTHER_LDFLAGS)
     delete config.attributes.OTHER_LDFLAGS
-    for (const key of FLAG_KEYS) for (const flag of parsed[key]) config.flags[key].add(flag)
   }
   return config
 }
