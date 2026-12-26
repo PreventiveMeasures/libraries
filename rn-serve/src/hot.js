@@ -46,8 +46,8 @@ function inverseDependencies(id, dependents) {
 const same = (a, b) => a === b || (a.factory === b.factory && a.name === b.name && a.deps.length === b.deps.length && a.deps.every((id, i) => id === b.deps[i]))
 
 // The body of Metro's `update` message. `always` gives an empty one where nothing changed, to tell a build
-// failed no more.
-export function hotUpdate(before, after, clientUrl, { always = false } = {}) {
+// failed no more; `initial`, of what an app that has just connected misses.
+export function hotUpdate(before, after, clientUrl, { always = false, initial = false } = {}) {
   const added = []
   const modified = []
   for (const [id, record] of after.modules) {
@@ -66,5 +66,5 @@ export function hotUpdate(before, after, clientUrl, { always = false } = {}) {
     const code = `${defineCall(record, inverseDependencies(record.id, dependents))}//# sourceMappingURL=${sourceMappingURL}\n//# sourceURL=${sourceURL}\n`
     return { module: [record.id, code], sourceMappingURL, sourceURL }
   }
-  return { revisionId: String(after.version), isInitialUpdate: false, added: added.map(update), modified: modified.map(update), deleted }
+  return { revisionId: String(after.version), isInitialUpdate: initial, added: added.map(update), modified: modified.map(update), deleted }
 }

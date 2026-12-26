@@ -144,12 +144,13 @@ const reloadApps = () => log(`rn-serve: reloading ${devServer.broadcast('reload'
 // A change rebuilds every bundle, 50 ms after the last one, a refresh at a time.
 let timer = null
 let refreshing = Promise.resolve()
+const refreshSoon = () => {
+  clearTimeout(timer)
+  timer = setTimeout(() => (refreshing = refreshing.then(refresh).catch((error) => log(`rn-serve: ${error?.stack ?? error}`))), 50)
+}
 const watcher = createWatcher(projectRoot, (path, event) => {
   devBundler.changed(path, event)
-  clearTimeout(timer)
-  timer = setTimeout(() => {
-    refreshing = refreshing.then(refresh).catch((error) => log(`rn-serve: ${error?.stack ?? error}`))
-  }, 50)
+  refreshSoon()
 }, { onError: (error) => log(`rn-serve: can't watch: ${error.message}`) })
 
 const wildcard = host === '0.0.0.0' || host === '::'
@@ -243,9 +244,11 @@ function status(ms, cached) {
 
 // Logs each build, built or failed, and its warnings: of a bundle, those its build before didn't have.
 const warned = new Map()
-function built({ request, outcome, ms, cached }) {
+function built({ request, outcome, ms, cached, behind }) {
   // A file it read may have changed before its directory was watched: told of then, as the watcher can't.
   watcher.update(devBundler.files(), Date.now() - ms)
+  // A refresh as it was first built passed it over.
+  if (behind) refreshSoon()
   // Prune once per run, after the first build has touched its packs; also drop the old Babel-only cache.
   if (cacheDir !== null) pruned ??= prune(cacheDir, { before: [usersOwn('rn-serve-babel')] })
   const what = `${bundleName(request)} ${status(ms, cached)}`
@@ -265,12 +268,12 @@ async function refresh() {
   let reload = false
   let updated = 0
   const failed = []
-  for (const { request, before, after, good } of await devBundler.refresh()) {
-    if (after.ok && after.modules !== undefined && good?.modules !== undefined && after.scripts === good.scripts) updated += devServer.hotUpdate(request, good, after, { recovered: !before.ok })
+  for (const { key, before, after, good } of await devBundler.refresh()) {
+    if (after.ok && after.modules !== undefined && good?.modules !== undefined && after.scripts === good.scripts) updated += devServer.hotUpdate(key, good, after, { recovered: !before.ok })
     else if (after.ok && (!before.ok || before.js !== after.js)) reload = true
-    else if (!after.ok && before !== after) failed.push({ request, error: await bundlingError(esbuild, after.errors, projectRoot) })
+    else if (!after.ok && before !== after) failed.push({ key, error: await bundlingError(esbuild, after.errors, projectRoot) })
   }
-  for (const each of Map.groupBy(failed, ({ error }) => error.message).values()) devServer.hotError(each[0].error, each.map(({ request }) => request))
+  for (const each of Map.groupBy(failed, ({ error }) => error.message).values()) devServer.hotError(each[0].error, each.map(({ key }) => key))
   if (updated > 0) log(`rn-serve: updated ${updated} app(s)`)
   if (reload) reloadApps()
 }

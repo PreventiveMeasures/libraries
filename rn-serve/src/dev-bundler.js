@@ -22,7 +22,7 @@ export const inside = (root, path) => {
 }
 
 // targetOptions({ platform, dev, inlineRequires }) gives bundle()'s options for the project's files. `metro` is
-// metroOptions()'s config; `injected`, createModuleBundler()'s.
+// metroOptions()'s config; `injected`, createModuleBundler()'s. onBuild()'s `behind`: a change was seen as it built.
 export function createDevBundler({ projectRoot, esbuild, targetOptions, host = diskHost, metro = NO_METRO, runtime = null, injected = [], maxBuilds = 8, onBuild = () => {} }) {
   const config = { projectRoot, esbuild, targetOptions, host, metro, runtime, injected, onBuild, caches: new Map(), ids: new Map(), edits: createEdits() }
   const builds = new Map()
@@ -32,10 +32,7 @@ export function createDevBundler({ projectRoot, esbuild, targetOptions, host = d
     if (build.version !== version) {
       const at = version
       build.version = at
-      build.outcome = build.outcome
-        .catch(() => {})
-        .then(() => run(config, build, at))
-        .finally(uncovered)
+      build.outcome = build.outcome.catch(() => {}).then(() => run(config, build, at)).finally(uncovered)
     }
     return build.outcome
   }
@@ -51,8 +48,9 @@ export function createDevBundler({ projectRoot, esbuild, targetOptions, host = d
     return Promise.all(dropped)
   }
 
-  // Null where the request names no entry here. A `shallow` request is a module's, from the last build.
-  const get = async (request, { onProgress = null } = {}) => {
+  // Null where the request names no entry here. A `shallow` request is a module's, from the last build. `served`:
+  // the bundle goes to an app, to run.
+  const get = async (request, { onProgress = null, served = false } = {}) => {
     if (request.shallow) return moduleOutcome(builds, request, projectRoot)
     if (request.minify && metro.minifyRefusal !== null) return refused(version, metro.minifyRefusal)
     const entryPath = entryOf(config, request)
@@ -61,15 +59,17 @@ export function createDevBundler({ projectRoot, esbuild, targetOptions, host = d
     const target = { platform: request.platform, dev: request.dev }
     const [transformRefusal, inlineRequires] = await Promise.all([metro.transformRefusal(entryPath, target), metro.inlineRequires(entryPath, target)])
     if (transformRefusal !== null) return refused(version, transformRefusal)
-    const key = [entryPath, request.platform, request.dev, request.minify].join('\0')
-    // Its `changes`, a watcher's since its last build started; null, a full build: its first, or one asked for.
-    const build = builds.get(key) ?? { request, entryPath, ...open(config, request, entryPath, inlineRequires), last: null, good: null, version: null, outcome: Promise.resolve(), waiting: new Set(), changes: null }
+    const key = keyOf(request, entryPath)
+    // Its `changes`, a watcher's since its last build started; null, a full build: its first, or one asked for. `told`:
+    // its outcomes as refresh() last told of them, where a build since replaced them. `served`: the last an app was given.
+    const build = builds.get(key) ?? { request, entryPath, ...open(config, request, entryPath, inlineRequires), last: null, good: null, told: null, served: null, version: null, outcome: Promise.resolve(), waiting: new Set(), changes: null }
     builds.delete(key)
     builds.set(key, build)
     // Its build on its chain before another request may evict it.
     build.waiting.add(onProgress)
     const outcome = outcomeOf(build).finally(() => build.waiting.delete(onProgress))
     void evict(maxBuilds)
+    if (served && (await outcome).ok) build.served = await outcome
     return outcome
   }
 
@@ -83,6 +83,10 @@ export function createDevBundler({ projectRoot, esbuild, targetOptions, host = d
 
   return {
     get,
+    // The key of the build a request names now, however it names its entry; null where it names none.
+    keyOf: (request) => attempt(() => keyOf(request, entryOf(config, request))),
+    // What a build of `key` has for an app that has just connected: `served`, `last` and `good`.
+    stateOf: (key) => builds.get(key) ?? null,
     // `event` is fs.watch()'s. Of no path (a rebuild `b` asks for), each builds all anew, resolving and reading each
     // file again.
     changed(path = null, event = null) {
@@ -95,21 +99,23 @@ export function createDevBundler({ projectRoot, esbuild, targetOptions, host = d
       config.edits.set(path, version)
       forget(config.caches, path)
     },
-    // `good`: its last build that didn't fail; null where a file added or removed (an `index.ios.js`) makes the
-    // request name another entry.
+    // `before`: as the refresh before left it, whichever request had a change built since. `good`: its last build then
+    // that didn't fail; null where a file added or removed (an `index.ios.js`) makes the request name another entry.
     async refresh() {
       const out = []
       for (const [key, build] of [...builds]) {
+        // Its first build is under way: onBuild() is told of a change seen as it ran.
         if (build.last === null) continue
-        const { last: before, good } = build
         const entryPath = entryOf(config, build.request)
-        if (entryPath === null || entryPath === build.entryPath) {
-          out.push({ request: build.request, before, after: await outcomeOf(build), good })
-          continue
+        const another = entryPath !== null && entryPath !== build.entryPath
+        const { last: before, good } = build.told ?? build
+        if (another) {
+          builds.delete(key)
+          await drop(build)
         }
-        builds.delete(key)
-        await drop(build)
-        out.push({ request: build.request, before, after: await get(build.request), good: null })
+        const after = await (another ? get(build.request) : outcomeOf(build))
+        build.told = null
+        out.push({ key: another ? keyOf(build.request, entryPath) : key, before, after, good: another ? null : good })
       }
       return out
     },
@@ -168,6 +174,8 @@ async function drop(build) {
   }
 }
 
+const keyOf = ({ platform, dev, minify }, entryPath) => (entryPath === null ? null : [entryPath, platform, dev, minify].join('\0'))
+
 const resolving = (metro, dev) => ({ assetExts: metro.assetExts, resolver: { ...metro.resolver, dev }, blockList: metro.blockList })
 
 // The entry a request names, as Metro resolves it from the project root, and only there.
@@ -212,6 +220,7 @@ async function run({ projectRoot, onBuild }, build, at) {
   // Those seen since: a change seen as it builds is the next build's.
   const { changes } = build
   build.changes = []
+  const was = { last: build.last, good: build.good }
   try {
     const result = await bundler.rebuild(
       (done, total) => {
@@ -230,7 +239,9 @@ async function run({ projectRoot, onBuild }, build, at) {
     if (!Array.isArray(error?.errors)) throw error
     build.last = { ok: false, version: at, errors: error.errors, files: new Set(error.files) }
   }
-  onBuild({ request: build.request, outcome: build.last, ms: Math.round(performance.now() - start), cached: build.store?.finish().tally ?? null })
+  // Not of a rebuild `b` asks for, whose apps are reloaded.
+  if (was.last !== null && changes !== null) build.told ??= was
+  onBuild({ request: build.request, outcome: build.last, ms: Math.round(performance.now() - start), cached: build.store?.finish().tally ?? null, behind: build.changes?.length !== 0 })
   return build.last
 }
 

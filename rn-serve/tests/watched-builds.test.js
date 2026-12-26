@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import { connect } from 'node:net'
 import { basename, join, relative } from 'node:path'
 import { after, describe, it } from 'node:test'
+import { setImmediate as tick } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { createContext, runInContext } from 'node:vm'
 
@@ -215,6 +216,24 @@ describe('a dev bundler, of a change as it builds, and of files no build reads',
       }
     })
   }
+
+  it('says a change was seen as it first built, which a refresh then passes over', async () => {
+    const { root, cleanup } = writeTree({ 'index.js': "globalThis.result = 'one'\n" })
+    const behind = []
+    const devBundler = createDevBundler({ projectRoot: root, esbuild, runtime, targetOptions: () => ({ define: {} }), onBuild: (build) => behind.push(build.behind) })
+    try {
+      const first = devBundler.get(request)
+      while (devBundler.stateOf(devBundler.keyOf(request))?.changes?.length !== 0) await tick()
+      devBundler.changed(join(root, 'index.js'), 'change')
+      assert.deepEqual(await devBundler.refresh(), [])
+      const was = await first
+      const [{ before, after: built }] = await devBundler.refresh()
+      assert.deepEqual([before === was, built === was, behind], [true, false, [true, false]])
+    } finally {
+      await devBundler.dispose()
+      cleanup()
+    }
+  })
 
   it('reads again a file kept in memory that a build no longer read, which the watcher then watched no more', async () => {
     const project = projectOf({ 'index.js': "import { a } from './a'\nglobalThis.result = a\n", 'a.js': "import { b } from './b'\nexport const a = b\n", 'b.js': "export const b = 'b'\n" })
@@ -467,6 +486,122 @@ describe('a dev server, of /reload', () => {
       assert.deepEqual([response.status, await response.text(), calls], [200, 'OK', []])
     } finally {
       server.close()
+    }
+  })
+})
+
+describe('a dev server, of the build each app with Fast Refresh runs', () => {
+  const runtime = createRequire(import.meta.url).resolve('metro-runtime/src/polyfills/require.js')
+  const label = (n) => `module.exports = 'label ${n}'\n`
+  // -> { launch(path), edit(file, text), refresh(), stop() }. launch() gets an app its bundle; -> register(), which
+  // connects it to /hot; -> told(), what it was told since: each error, each update's [isInitialUpdate, ...labels].
+  const serving = async () => {
+    const { root, cleanup } = writeTree({ 'index.js': "require('./label')\nrequire('./other')\n", 'label.js': label(1), 'other.js': label(1) })
+    const devBundler = createDevBundler({ projectRoot: root, esbuild, runtime, targetOptions: () => ({ define: {} }) })
+    const { server, hotUpdate, hotError, close } = createDevServer({ projectRoot: root, esbuild, devBundler, gate: () => null })
+    await new Promise((done) => {
+      server.listen(0, '127.0.0.1', done)
+    })
+    const url = `127.0.0.1:${server.address().port}`
+    const launch = async (path = 'index.bundle') => {
+      const entryPoint = `http://${url}/${path}?platform=ios`
+      await (await fetch(entryPoint)).text()
+      return async () => {
+        const app = new WebSocket(`ws://${url}/hot`)
+        const messages = []
+        app.addEventListener('message', ({ data }) => {
+          const { type, body } = JSON.parse(data)
+          messages.push(type === 'update' ? [body.isInitialUpdate, ...[...body.added, ...body.modified].map(({ module: [, code] }) => /label \d/u.exec(code)[0])] : type)
+        })
+        await once(app, 'open')
+        app.send(JSON.stringify({ type: 'register-entrypoints', entryPoints: [entryPoint] }))
+        return async () => {
+          // Answered after what was sent before it.
+          app.send(JSON.stringify({ type: 'heartbeat' }))
+          while (messages.at(-1) !== 'heartbeat') await once(app, 'message')
+          return messages.splice(0).filter((message) => Array.isArray(message) || message === 'error')
+        }
+      }
+    }
+    return {
+      launch,
+      edit: (file, text) => {
+        writeFileSync(join(root, file), text)
+        devBundler.changed(join(root, file), 'change')
+      },
+      refresh: async () => {
+        for (const { key, before, after: built, good } of await devBundler.refresh()) {
+          if (built.ok) hotUpdate(key, good, built, { recovered: !before.ok })
+          else hotError({ type: 'TransformError' }, [key])
+        }
+      },
+      stop: async () => {
+        close()
+        await devBundler.dispose()
+        cleanup()
+      },
+    }
+  }
+
+  it('gives an app that connects what was built since its bundle was served, or the error of that, as Metro does', async () => {
+    const { launch, edit, refresh, stop } = await serving()
+    try {
+      const register = await launch()
+      edit('label.js', label(2))
+      await refresh()
+      const told = await register()
+      assert.deepEqual(await told(), [[true, 'label 2']])
+      edit('other.js', label(3))
+      await refresh()
+      assert.deepEqual(await told(), [[false, 'label 3']])
+      edit('other.js', 'const broken = (\n')
+      await refresh()
+      assert.deepEqual(await told(), ['error'])
+      // One of the bundle first served, launched before all of them.
+      const late = await register()
+      assert.deepEqual(await late(), ['error'])
+      edit('other.js', label(4))
+      await refresh()
+      assert.deepEqual([await told(), await late()], [[[false, 'label 4']], [[false, 'label 2', 'label 4']]])
+    } finally {
+      await stop()
+    }
+  })
+
+  it('updates each app from the build it runs, though another had the change built before the refresh', async () => {
+    const { launch, edit, refresh, stop } = await serving()
+    try {
+      const first = await (await launch())()
+      edit('label.js', label(2))
+      const second = await (await launch())()
+      await refresh()
+      assert.deepEqual([await first(), await second()], [[[false, 'label 2']], []])
+      edit('label.js', 'const broken = (\n')
+      await launch()
+      await refresh()
+      assert.deepEqual([await first(), await second()], [['error'], ['error']])
+      edit('label.js', label(2))
+      await launch()
+      await refresh()
+      assert.deepEqual([await first(), await second()], [[[false]], [[false]]])
+    } finally {
+      await stop()
+    }
+  })
+
+  it('updates an app of the entry another named otherwise first', async () => {
+    const { launch, edit, refresh, stop } = await serving()
+    try {
+      await launch('index.js.bundle')
+      const told = await (await launch())()
+      edit('label.js', label(2))
+      await refresh()
+      assert.deepEqual(await told(), [[false, 'label 2']])
+      edit('label.js', 'const broken = (\n')
+      await refresh()
+      assert.deepEqual(await told(), ['error'])
+    } finally {
+      await stop()
     }
   })
 })
