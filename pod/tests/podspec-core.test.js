@@ -76,9 +76,9 @@ describe("a podspec of React Native's own", () => {
   })
 
   it('tells a symbol from a text, compares numbers and versions, and asks only what is not nil', () => {
-    const body = "  s.summary = [:a == 'a', :a == :a, 'a' != :a, 2 > 1, 2 <= 1, Gem::Version.new(Pod::VERSION) >= Gem::Version.new('1.13.0'), Gem::Version.new('1.9') < Gem::Version.new('1.10')].join(' ')\n  s.description = [ENV['N']&.include?('b'), ENV['N'].nil?, ENV['N'].to_i, ' 12 a'.to_i, ''.empty?, [nil, 'b', 'a'].compact.sort.join, ['a'].include?('a'), ENV.include?('N'), ENV.key?('S')].join(' ')\n"
+    const body = "  s.summary = [:a == 'a', :a == :a, 'a' != :a, 2 > 1, 2 <= 1, Gem::Version.new(Pod::VERSION) >= Gem::Version.new('1.13.0'), Gem::Version.new('1.9') < Gem::Version.new('1.10')].join(' ')\n  s.description = [ENV['N']&.include?('b'), ENV['N'].nil?, ENV['N'].to_i, ' 12 a'.to_i, ''.empty?, 'ab'.start_with?('b', 'a'), 'ab'.start_with?('b'), [nil, 'b', 'a'].compact.sort.join, ['a'].include?('a'), ENV.include?('N'), ENV.key?('S')].join(' ')\n"
     const { summary, description } = parsed(spec(body), { cocoapods: '1.16.2', env: { S: 'abc' } })
-    assert.deepEqual([summary, description], ['false true true true false true true', 'true 0 12 true ab true false true'])
+    assert.deepEqual([summary, description], ['false true true true false true true', 'true 0 12 true true false ab true false true'])
     assert.equal(parsed(spec("  s.summary = ENV['N']&.include?('b').to_s\n"), { env: { N: 'abc' } }).summary, 'true')
     // A prerelease, whose letters come before any number, and which has no zeros before them.
     const versions = [['4.0.0-beta.1', '4.0.0'], ['4.0.0.rc.1', '4.0.0-rc.1'], ['4.0.0-rc.2', '4.0.0-rc.10'], ['4.0.0-rc.1', '4.0.0-beta.2'], ['4-beta', '4.0.0-beta'], ['4.0.0-rc.1', '3.9.9']]

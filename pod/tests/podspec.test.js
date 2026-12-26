@@ -117,7 +117,7 @@ describe('podspecJson', () => {
       [spec('  s.summary = "\\033[1m"\n'), /line 3: the escape `\\0`/u],
       [spec("  \u00A0s.summary = 'a'\n"), /line 3: `\u00A0s\.summary`/u],
       [spec("  if ENV['A'] == '1' or ENV['B'] == '1'\n    s.summary = 'a'\n  end\n"), /line 3: `or` after a condition/u],
-      [spec("  unless s.name.start_with?('RN')\n    s.summary = 'a'\n  end\n"), /line 3: `\.` after a condition/u],
+      [spec("  unless s.name.match?('RN')\n    s.summary = 'a'\n  end\n"), /line 3: `\.` after a condition/u],
       [spec("  if s.name == 'A'\n  elsif s.name =~ 'N'\n  end\n"), /line 4: `=~`/u],
       [spec("  if s.name == 'A'\n  elsif s.name and false\n  end\n"), /line 4: `and` after a condition/u],
       [spec('', "require 'shellwords'\n"), /line 1: `require`/u],
