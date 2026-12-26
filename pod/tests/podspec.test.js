@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { jsonSpecJson } from '../src/podspec/json.js'
 import { podspecJson } from '../src/podspec/read.js'
 
 // Each fixture is a podspec in the form read, with the JSON CocoaPods 1.16.2 itself writes of it beside it,
@@ -26,6 +27,36 @@ describe('podspecJson', () => {
     const [, json] = convert(spec("  s.version = '1.0'\n  s.frameworks = 'A', 'B'\n  s.ios.frameworks = %w(C)\n  s.summary = <<~TEXT\n    Two\n      lines.\n  TEXT\n"))
     assert.deepEqual(JSON.parse(json), { name: 'Name', version: '1.0', frameworks: ['A', 'B'], ios: { frameworks: ['C'] }, summary: 'Two\n  lines.', platforms: { osx: null, ios: null, tvos: null, visionos: null, watchos: null } })
     assert.deepEqual(Object.keys(JSON.parse(json)), ['name', 'version', 'frameworks', 'ios', 'summary', 'platforms'])
+  })
+
+  it('names the platforms as CocoaPods does, whichever way the podspec writes them', () => {
+    const platforms = (value) => JSON.parse(convert(spec(`  s.platforms = ${value}\n`))[1]).platforms
+    assert.deepEqual(platforms("{ :macos => '10.13', :iOS => '9.0', 'xrOS' => '1.0' }"), { osx: '10.13', ios: '9.0', visionos: '1.0' })
+    assert.deepEqual([platforms("'macos'"), Object.keys(platforms(':ios'))], [{ osx: null }, ['osx', 'ios', 'tvos', 'visionos', 'watchos']], 'a symbol by itself is no platform')
+    assert.throws(() => platforms("{ :android => '1' }"), /its podspec names the platform "android"/u)
+  })
+
+  it('keeps a hash as it was where it was given, but the lists in it as they come to be', () => {
+    const body = "  list = ['a']\n  config = { 'A' => { 'B' => '1' }, 'L' => list }\n  s.pod_target_xcconfig = config\n  config['A'] = '2'\n  list << 'b'\n  config['C'] = '3'\n  s.subspec 'Core' do |ss|\n    ss.pod_target_xcconfig = config\n  end\n"
+    const { pod_target_xcconfig: root, subspecs: [core] } = JSON.parse(convert(spec(body))[1])
+    assert.deepEqual([root, core.pod_target_xcconfig], [{ A: { B: '1' }, L: ['a', 'b'] }, { A: '2', L: ['a', 'b'], C: '3' }])
+  })
+
+  it("takes the indentation off a text by Ruby's lines and its white space", () => {
+    const description = (text) => JSON.parse(convert(spec(`  s.description = <<-DESC\n${text}\n  DESC\n`))[1]).description
+    assert.equal(description('    One\n\u3000\u3000Two\n    three'), 'One\n\u3000\u3000Two\n    three', 'a full-width space is no indentation, but a character')
+    assert.equal(description('    \u3000One\n    \u3000Two'), '\u3000One\n\u3000Two')
+    assert.equal(description('    One\u2028  two\n    three'), 'One\u2028  two\nthree', 'a line separator begins no line')
+  })
+
+  it('tells a test spec from a library in a JSON podspec by its test_type, not by its list', () => {
+    const written = (lists) => {
+      const { platforms: _all, ...hash } = JSON.parse(jsonSpecJson(JSON.stringify({ name: 'Name', ...lists }))[1])
+      return hash
+    }
+    const [plain, unit] = [{ name: 'Tests', source_files: 'a' }, { name: 'Unit', test_type: 'unit' }]
+    assert.deepEqual(written({ testspecs: [plain], subspecs: [unit] }), { name: 'Name', testspecs: [unit], subspecs: [plain] })
+    assert.deepEqual(written({ testspecs: [unit], appspecs: [{ ...unit, name: 'App' }], subspecs: [plain] }), { name: 'Name', testspecs: [unit], appspecs: [{ ...unit, name: 'App' }], subspecs: [plain] })
   })
 
   it('reads a file from the directory of the podspec, a package.json as what it says', () => {

@@ -43,7 +43,7 @@ export function configOf(spec, refuse) {
   return config instanceof Map ? config : refuse('a pod_target_xcconfig that is no hash, given to a helper')
 }
 // `spec.pod_target_xcconfig = config`, which keeps a copy.
-export const store = (spec, config, refuse) => setAttribute(spec, 'pod_target_xcconfig', new Map(config), undefined, refuse)
+export const store = (spec, config, refuse) => setAttribute(spec, 'pod_target_xcconfig', config, undefined, refuse)
 
 function addFlags(spec, computed, refuse) {
   const flags = spec.attributes.get('compiler_flags') ?? ''
