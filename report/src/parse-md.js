@@ -55,8 +55,7 @@ function parseBlock(block) {
   // any `# ` line, a snippet's comment too), so a finding keeps the id its triage was stored under. Read that
   // module's header before touching either side.
   const cut = block.indexOf('\n# ')
-  const idBasis = frozenIdBasis(cut === -1 ? block : block.slice(0, cut + 1))
-  if (idBasis) finding._idBasis = idBasis
+  finding._idBasis = frozenIdBasis(cut === -1 ? block : block.slice(0, cut + 1))
 
   return normalizeFindingSeverity(finding)
 }
@@ -112,7 +111,6 @@ function normalizeStepList(text) {
   if (lines.some((line, i) => i !== at && LIST_MARKER_RE.test(line))) return text
   const item = lines[at].replace(/^ */u, '')
   const body = item.replace(LIST_MARKER_RE, '')
-  if (!body.trim()) return text
   const steps = runInSteps(body) ?? runInSteps(item)
   // An enumeration neither reading takes apart stays as it was, behind an outer marker (`1. 3) Later 2) Earlier`)
   // or as the item itself (`3) Later 2) Earlier`), whose first number unwrapping would drop.

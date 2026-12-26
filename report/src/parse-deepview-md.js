@@ -86,7 +86,7 @@ function settleAnalyzers(header, cases) {
   const out = { source: null, run: {} }
   if (cases.some((c) => c.analyzer !== null)) {
     const sources = new Set(cases.map((c) => c.analyzer?.source ?? null))
-    if (sources.size === 1 && !sources.has(null)) [out.source] = sources
+    if (sources.size === 1) [out.source] = sources
     for (const c of cases) {
       if (c.analyzer?.run) Object.assign(c.finding, c.analyzer.run)
       else if (c.analyzer?.source && !out.source) c.finding.source = c.analyzer.source

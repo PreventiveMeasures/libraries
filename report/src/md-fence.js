@@ -34,7 +34,7 @@ const HTML_TAG_LINE_RE = /^(?:<[A-Za-z][\dA-Za-z-]*(?:\s+[:A-Z_a-z][\w.:-]*(?:\s
 function opener(rest, paragraph, within = paragraph) {
   const lead = /^ */u.exec(rest)[0].length
   if (lead > 3) return null
-  if (paragraph && within && SETEXT_RE.test(rest)) return true
+  if (within && SETEXT_RE.test(rest)) return true
   const fence = FENCE_RE.exec(rest)
   if (fence && !(fence[2][0] === '`' && fence[3].includes('`'))) return { fence: fence[2] }
   const tag = rest.slice(lead)
@@ -45,13 +45,13 @@ function opener(rest, paragraph, within = paragraph) {
   if (!paragraph && HTML_TAG_LINE_RE.test(tag)) return { html: BLANK_RE, close: null }
   const thematic = THEMATIC_RE.test(rest)
   const item = thematic ? null : LIST_MARKER_RE.exec(rest)
-  if (item && !(paragraph && within && /^ *(?:\d*[02-9]|\d+\d)[.)]/u.test(item[0]))) {
+  if (item && !(within && /^ *(?:\d*[02-9]|\d+\d)[.)]/u.test(item[0]))) {
     // Five spaces or more after the marker are one, and indented code.
     const gap = / +$/u.exec(item[0])[0].length
     return { item: gap > 4 ? item[0].length - gap + 1 : item[0].length }
   }
   // An empty item can't interrupt a paragraph.
-  const empty = thematic || (paragraph && within) ? null : EMPTY_ITEM_RE.exec(rest)
+  const empty = thematic || within ? null : EMPTY_ITEM_RE.exec(rest)
   if (empty) return { item: empty[0].trimEnd().length + 1 }
   return thematic || INTERRUPT_RE.test(rest) || null
 }
@@ -65,25 +65,31 @@ export function fenceRanges(text) {
 // is the innermost item's text.
 const LINE_ITEMS = 32
 
-function quotedText(line, paragraph) {
-  let text = line.replace(/^(?: {0,3}> ?)+/u, '')
-  let opens = opener(text, paragraph)
-  for (let opened = 0; opens?.item; opened++) {
-    if (opened === LINE_ITEMS) { opens = null; break }
+// Takes the list markers off `text`, which opens `opens`: the width of each, then the text after them and what that
+// opens.
+function readItems(text, opens) {
+  const widths = []
+  while (opens?.item) {
+    if (widths.length === LINE_ITEMS) return { widths, text, opens: null }
+    widths.push(opens.item)
     text = text.slice(opens.item)
     opens = opener(text, false)
   }
+  return { widths, text, opens }
+}
+
+function quotedText(line, paragraph) {
+  const quote = line.replace(/^(?: {0,3}> ?)+/u, '')
+  const { text, opens } = readItems(quote, opener(quote, paragraph))
   return text.trim() !== '' && !opens && /^ */u.exec(text)[0].length < 4
 }
 
 // `closer` is the line that would close a fence or HTML block the text leaves open, at its item's margin, or null.
 export function readFences(text) {
   const ranges = []
-  // `inside` is the margin of the item the open fence or HTML block sits in, 0 at the top level.
-  let open = -1
-  let marker = ''
-  let html = null
-  let inside = 0
+  // The fence or HTML block that is open, as `opener` gives it, with where its line starts and the margin of the item
+  // it sits in, 0 at the top level.
+  let open = null
   // Innermost last, each by the column its text starts at.
   const items = []
   // Whether the line before was paragraph text, which a next line of text continues wherever it starts, and whether
@@ -98,17 +104,16 @@ export function readFences(text) {
     const start = pos
     pos += line.length + 1
     const indent = /^ */u.exec(line)[0].length
-    if (open !== -1 || html) {
+    if (open) {
       // A fence or HTML block in a list item ends with it: a non-blank line left of the item's text has left the
       // item, and is read afresh below, so a snippet missing its closing fence doesn't take the headings after it.
-      const left = inside > 0 && line.trim() !== '' && indent < inside
+      const left = open.inside > 0 && line.trim() !== '' && indent < open.inside
       // A closing fence sits within three columns of the margin, whatever the opening one's indent, and its run
       // must match, so a ``` in a ~~~ or ```` block is content.
-      const closes = !left && (html ? html.ends.test(line) : indent <= inside + 3 && closesFence(marker, line))
+      const closes = open.html ? open.html.test(line) : indent <= open.inside + 3 && closesFence(open.fence, line)
       if (left || closes) {
-        if (open !== -1) ranges.push([open, left ? start - 1 : start + line.length])
-        open = -1
-        html = null
+        if (open.fence) ranges.push([open.start, left ? start - 1 : start + line.length])
+        open = null
       }
       if (!left) continue
     }
@@ -122,31 +127,25 @@ export function readFences(text) {
     let depth = items.length
     while (depth > 0 && indent < items[depth - 1]) depth--
     let margin = depth > 0 ? items[depth - 1] : 0
-    let rest = line.slice(margin)
+    const own = line.slice(margin)
     // Plain text straight under a paragraph continues it, lazily if it starts short of the paragraph's item, and
     // every item stands. Anything else leaves the items it starts short of.
-    let opens = opener(rest, lazy, depth === items.length && !quoted)
-    if (lazy && !opens) continue
+    const first = opener(own, lazy, lazy && depth === items.length && !quoted)
+    if (lazy && !first) continue
     items.length = depth
-    for (let opened = 0; opens?.item; opened++) {
-      if (opened === LINE_ITEMS) { opens = null; break }
-      margin += opens.item
-      rest = rest.slice(opens.item)
-      items.push(margin)
-      opens = opener(rest, false)
-    }
+    const { widths, text: rest, opens } = readItems(own, first)
+    for (const width of widths) items.push(margin += width)
     fresh = rest.trim() === ''
-    if (opens?.fence) [open, marker, inside] = [start, opens.fence, margin]
-    else if (opens?.html) [html, inside] = [opens.html.test(rest) ? null : { ends: opens.html, close: opens.close }, margin]
+    if (opens?.fence || (opens?.html && !opens.html.test(rest))) open = { ...opens, start, inside: margin }
     // A quote is read for paragraph text alone: its fences and items aren't followed, so a line short of a quoted
     // item is taken to reach its paragraph.
     const inQuote = lazy && quoted
     quoted = /^ {0,3}>/u.test(rest)
     lazy = quoted ? quotedText(rest, inQuote) : !opens && !fresh && /^ */u.exec(rest)[0].length < 4
   }
-  if (open !== -1) ranges.push([open, text.length])
-  const close = open === -1 ? html?.close : marker
-  return { ranges, closer: close ? ' '.repeat(inside) + close : null }
+  if (open?.fence) ranges.push([open.start, text.length])
+  const close = open?.fence ?? open?.close
+  return { ranges, closer: close ? ' '.repeat(open.inside) + close : null }
 }
 
 // Indentation is the caller's.

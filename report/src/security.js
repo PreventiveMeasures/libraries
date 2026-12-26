@@ -1,14 +1,13 @@
 import { isSecurityFinding } from './finding.js'
 
 function securityGraph() {
-  const ids = [], nodes = new Map()
+  const nodes = new Map()
   const nodeFor = (key) => {
     const known = nodes.get(key)
     if (known) return known
     const node = { security: false }
     node.parent = node
     nodes.set(key, node)
-    if (typeof key === 'string') ids.push(key)
     return node
   }
   const root = (node) => {
@@ -21,13 +20,13 @@ function securityGraph() {
     a = root(a); b = root(b)
     if (a !== b) { b.parent = a; a.security ||= b.security }
   }
-  return { nodeFor, root, join, ids }
+  return { nodeFor, root, join, nodes }
 }
 
 // Across each row/link component, before any lens hides tabs. The callbacks look up known links and rows, loading
 // nothing; recomputed each call, so a removed link latches nothing.
 export function stampSecurityGroups(groups, { source, linkedIds = () => [], knownRows = () => [] } = {}) {
-  const { nodeFor, root, join, ids } = securityGraph()
+  const { nodeFor, root, join, nodes } = securityGraph()
   const findings = []
   const addRow = (group, known = false) => {
     let first
@@ -42,9 +41,9 @@ export function stampSecurityGroups(groups, { source, linkedIds = () => [], know
   }
   for (const group of groups) addRow(group)
   const seenRows = new Set()
-  // Growing queue: a known linked row can have siblings with links of their own.
-  for (let i = 0; i < ids.length; i++) {
-    const id = ids[i], node = nodeFor(id)
+  // Nodes added on the way are walked too: a known linked row can have siblings with links of their own.
+  for (const [id, node] of nodes) {
+    if (typeof id !== 'string') continue
     for (const other of linkedIds(id)) join(node, nodeFor(other))
     for (const row of knownRows([id])) {
       if (seenRows.has(row)) continue
