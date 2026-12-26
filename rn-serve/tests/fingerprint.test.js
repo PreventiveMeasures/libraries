@@ -66,3 +66,22 @@ describe("Babel's workers, of plugins switched on", () => {
     assert.ok(fingerprint.reads.some(([path]) => path === join(root, 'data.txt')), JSON.stringify(fingerprint.reads))
   })
 })
+
+describe("Babel's workers, of a config that is an ES module", () => {
+  const { root, cleanup } = writeTree({
+    'package.json': { name: 'app' },
+    'babel.config.mjs': "import { readFileSync } from 'node:fs'\nimport own from './own.mjs'\nimport noop from 'noop'\nreadFileSync(new URL('data.txt', import.meta.url))\nexport default { plugins: [own, noop] }\n",
+    'own.mjs': "import { name } from './name.mjs'\nexport default () => ({ name, visitor: {} })\n",
+    'name.mjs': "export const name = 'own'\n",
+    'data.txt': 'data',
+    'node_modules/noop/package.json': { name: 'noop', type: 'module', main: 'index.js' },
+    'node_modules/noop/index.js': "export default () => ({ name: 'noop', visitor: {} })\n",
+  })
+  after(cleanup)
+
+  it('have a fingerprint of each module it imports, of its own or of a package, and of what it reads', () => {
+    const { fingerprint } = transformerOf({ corePath: CORE, options: { cwd: root, root, configFile: join(root, 'babel.config.mjs') }, profile: false, fingerprintOf: workerFingerprint })
+    for (const path of ['babel.config.mjs', 'own.mjs', 'name.mjs', 'node_modules/noop/index.js', 'node_modules/noop/package.json']) assert.ok(fingerprint.modules.includes(join(root, path)), path)
+    assert.ok(fingerprint.reads.some(([path, read]) => path === join(root, 'data.txt') && read), JSON.stringify(fingerprint.reads))
+  })
+})

@@ -473,6 +473,8 @@ describe('fingerprintOf', () => {
   })
 })
 
+// (name) => the file's key, of a configKeyOf() of its own; the workers' fingerprint has Babel's packages.
+const keyer = (root) => (name) => configKeyOf(createRequire(join(root, 'index.js'))('@babel/core'), { cwd: root, root }, modules)(join(root, name), new Set(withDependencies([createRequire(import.meta.url).resolve('@babel/core')])))
 describe('configKeyOf', () => {
   it("has each item's options as JSON once a run, not once a file's key: of a plugin's many entries (an alias map's), most of its time", () => {
     // Options of an object that counts each time it is JSON.
@@ -488,6 +490,43 @@ describe('configKeyOf', () => {
       assert.deepEqual([keys.every((each) => typeof each === 'string'), new Set(keys).size, globalThis.shownAlias], [true, 3, 1])
     } finally {
       delete globalThis.shownAlias
+      cleanup()
+    }
+  })
+
+  it("is the same whether or not Babel has loaded yet what it loads as it first runs a plugin", () => {
+    const { root, cleanup } = writeTree({
+      'package.json': { name: 'app' },
+      'node_modules/@babel/core': linked('@babel/core'),
+      'babel.config.js': "module.exports = { overrides: [{ test: './src', plugins: ['./own.cjs'] }] }\n",
+      'own.cjs': "module.exports = () => ({ name: 'own', visitor: {} })\n",
+    })
+    try {
+      for (const path of Object.keys(modules)) if (path.includes(BABEL_CORE)) delete modules[path]
+      const key = keyer(root)('src/a.js')
+      assert.equal(keyer(root)('src/a.js'), key)
+    } finally {
+      cleanup()
+    }
+  })
+
+  it("is of what a plugin of the file's own that is an ES module imports, as of what one requires", () => {
+    const { root, cleanup } = writeTree({
+      'package.json': { name: 'app' },
+      'node_modules/@babel/core': linked('@babel/core'),
+      'babel.config.js': "module.exports = { overrides: [{ test: './src', plugins: ['./own.mjs'] }] }\n",
+      'own.mjs': "import { name } from './name.mjs'\nexport default () => ({ name, visitor: {} })\n",
+      'name.mjs': "export { name } from './names.mjs'\n",
+      'names.mjs': "export const name = 'own'\n",
+    })
+    try {
+      const keyOf = keyer(root)
+      const [own, other] = ['src/a.js', 'b.js'].map(keyOf)
+      assert.equal(keyOf('src/a.js'), own)
+      writeFileSync(join(root, 'names.mjs'), "export const name = 'edited'\n")
+      assert.notEqual(keyOf('src/a.js'), own)
+      assert.equal(keyOf('b.js'), other)
+    } finally {
       cleanup()
     }
   })
