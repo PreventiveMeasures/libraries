@@ -10,10 +10,12 @@ const bugsRegex = /^(?i:https?:\/\/github\.com)(?::\d{1,5})?\/(?<repo>[\w-]+\/[\
 const shorthandRegex = /^(?:github:)?(?<repo>[\w-]+\/[\w.-]+)$/u
 // The ref is one segment: a branch with a `/` reads as part of the directory.
 const homepageRegex = /^(?:https?:\/\/)?(?:www\.)?github\.com(?::\d{1,5})?\/(?<repo>[\w-]+\/[\w.-]+?)(?:\.git)?(?:\/(?:tree\/[^/]+(?:\/(?<directory>.*))?)?)?$/iu
+// A directory's page as a `repository`, which npm reads the repo of too.
+const treeRegex = /^(?i:(?:git\+)?https?:\/\/github\.com)(?::\d{1,5})?\/(?<repo>[\w-]+\/[\w.-]+)\/tree\/[^/]+(?:\/(?<directory>.*))?$/u
 const str = (value) => (typeof value === 'string' ? value : '')
 // Read past the whitespace around it, as `homepage` is.
 const urlOf = (field) => str(field?.url ?? field).trim()
-const homepageUrl = (homepage) => str(homepage).trim().split(/[?#]/u)[0] // npm appends `#readme`.
+const pageUrl = (url) => str(url).trim().split(/[?#]/u)[0] // npm appends `#readme`.
 // Every trailing `.git` dropped, as the URLs' are: no answer ends in one
 // (the npm repo cache refuses one).
 const repoIn = (regex, text) => withoutDotGit(regex.exec(text)?.groups.repo)
@@ -36,7 +38,9 @@ function repoSubdirectory(value) {
   return isRepoPath(path) ? path : undefined // No empty, `.`, `..` or `.git` part: a path inside the repo.
 }
 
-// `\` read as `/`: only a homepage's `%5C` is a name's own.
+const pageDirectory = (page) => repoSubdirectory(decodePath(page?.directory))
+
+// `\` read as `/`: only a page's `%5C` is a name's own.
 function declaredDirectory(value) {
   if (typeof value !== 'string') return undefined
   const parts = value.replaceAll('\\', '/').split('/').filter((part) => part !== '' && part !== '.')
@@ -49,14 +53,15 @@ export const assertRepoDirectory = assertion('a path inside the repository', isR
 export function getRepo(pkg) {
   assert.ok(pkg && typeof pkg === 'object' && !Array.isArray(pkg), 'getRepo: expected a package.json object')
   const { bugs, repository } = pkg
-  const declared = repositoryRepo(urlOf(repository))
-  const homepage = homepageRegex.exec(homepageUrl(pkg.homepage))?.groups
+  const tree = treeRegex.exec(pageUrl(urlOf(repository)))?.groups
+  const declared = tree ? withoutDotGit(tree.repo) : repositoryRepo(urlOf(repository))
+  const homepage = homepageRegex.exec(pageUrl(pkg.homepage))?.groups
   const homepageRepo = withoutDotGit(homepage?.repo)
   // `repository` first: it is the field a publisher maintains, where a
   // `bugs` tracker can be left pointing at a former owner or misspelt.
   const github = [declared, repoIn(bugsRegex, urlOf(bugs)), homepageRepo].find(isRepo)
   if (github === undefined) return {}
-  const directory = (sameName(declared, github) ? declaredDirectory(repository?.directory) : undefined)
-    ?? (sameName(homepageRepo, github) ? repoSubdirectory(decodePath(homepage.directory)) : undefined)
+  const directory = (sameName(declared, github) ? declaredDirectory(repository?.directory) ?? pageDirectory(tree) : undefined)
+    ?? (sameName(homepageRepo, github) ? pageDirectory(homepage) : undefined)
   return { github, ...(directory !== undefined && { directory }), url: `https://github.com/${github}` }
 }

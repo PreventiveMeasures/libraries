@@ -186,8 +186,10 @@ describe('getGitHub', () => {
     await assert.rejects(resolveOne({ repository: 'https://gitlab.com/acme/widget.git' }))
   })
 
-  it('refuses a URL that points INTO a repo rather than at one', async () => {
-    await assert.rejects(resolveOne({ repository: 'https://github.com/acme/widget/tree/main/pkg' }))
+  // As npm's hosted-git-info reads a page in a repo's tree, and refuses any other: @nodelib/fs.walk's.
+  it("reads the repo and directory off a page in the repo's tree, and refuses a URL that points elsewhere in one", async () => {
+    assert.equal(await resolveRepo({ repository: { type: 'git', url: 'https://github.com/nodelib/nodelib/tree/master/packages/fs/fs.walk' } }), 'nodelib/nodelib @ packages/fs/fs.walk')
+    for (const path of ['blob/main/README.md', 'issues']) await assert.rejects(resolveOne({ repository: `https://github.com/acme/widget/${path}` }), /no GitHub repo/u, path)
     await assert.rejects(resolveOne({ repository: 'https://github.com/acme' }))
   })
 

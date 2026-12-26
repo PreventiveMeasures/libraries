@@ -15,8 +15,8 @@ export interface PackageRepoLink {
   /**
    * Where in the repo the package sits, as a tree path: `/`-separated, decoded, `''` at its root
    *
-   * From `repository.directory`, else a homepage's `tree/<ref>/` path; absent where neither names one in the repo
-   * (a `..` names none).
+   * From `repository.directory`, else the `tree/<ref>/` path of `repository` or of `homepage`; absent where none
+   * names one in the repo (a `..` names none).
    */
   directory?: string;
   /** `https://github.com/<github>` */

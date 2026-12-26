@@ -103,6 +103,17 @@ describe('getRepo', () => {
     for (const directory of ['../x', 'a/../b', 'a/..', 'a/../', '..', '.git/x', 'a/.GIT', 'a\u0000b', 'a\u0007b']) assert.equal(at(directory), undefined, JSON.stringify(directory))
   })
 
+  it("reads a `repository` that is a page in a repo's tree, its directory where none is declared", () => {
+    const page = 'https://github.com/acme/app/tree/main/packages/x'
+    const link = { github: 'acme/app', directory: 'packages/x', url: 'https://github.com/acme/app' }
+    for (const url of [page, `git+${page}`, `${page}/`, `${page}#readme`, ' HTTPS://GitHub.com:443/acme/app.git/tree/v1.0.0/packages/x']) assert.deepEqual(getRepo({ repository: { url } }), link, url)
+    assert.deepEqual(getRepo({ repository: page, bugs: 'https://github.com/other/app/issues', homepage: 'https://github.com/acme/app/tree/main/packages/y' }), link)
+    assert.equal(getRepo({ repository: { url: page, directory: 'packages/z' } }).directory, 'packages/z')
+    assert.equal(getRepo({ repository: { url: page, directory: '' } }).directory, '')
+    assert.deepEqual(getRepo({ repository: 'https://github.com/acme/app/tree/main' }), { github: 'acme/app', url: 'https://github.com/acme/app' })
+    for (const url of ['https://github.com.evil.example/acme/app/tree/main/x', 'https://evil.example#@github.com/acme/app/tree/main/x', 'https://github.com/acme/../tree/main/x', 'https://github.com/-acme/app/tree/main/x']) assert.deepEqual(getRepo({ repository: url }), {}, url)
+  })
+
   it("answers a declared root as `''`, and leaves the directory out where none is declared", () => {
     const at = (directory) => getRepo({ repository: { url: 'https://github.com/acme/app', directory } }).directory
     for (const directory of ['', '.', './', '/', '/.', './.', '//', '.\\']) assert.equal(at(directory), '', JSON.stringify(directory))
