@@ -62,6 +62,12 @@ const REPO = treeOf({
   'py/env/dev.conda-lock.yml': FILE,
   'ruby/Gemfile': FILE,
   'ruby/Gemfile.lock': FILE,
+  'ruby/Gemfile.next': FILE,
+  'ruby/Gemfile.next.lock': FILE,
+  'ruby/Gemfile.local': FILE,
+  'ruby/gemfiles/rails_7.gemfile': FILE,
+  'ruby/gemfiles/rails_8.gemfile': FILE,
+  'ruby/gemfiles/rails_8.gemfile.lock': FILE,
   'ios/Podfile': FILE,
   'ios/Podfile.lock': FILE,
   'ios/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved': FILE,
@@ -130,6 +136,8 @@ const LOCKFILES = [
   ['py/scripts/orphan.py.lock', 'uv'],
   ['py/uv.lock', 'uv'],
   ['ruby/Gemfile.lock', 'bundler'],
+  ['ruby/Gemfile.next.lock', 'bundler'],
+  ['ruby/gemfiles/rails_8.gemfile.lock', 'bundler'],
   ['tools/conanfile.py.lock', 'uv'],
 ].map(([path, format]) => ({ path, format, sha: at(path) }))
 const PROJECTS = [
@@ -156,6 +164,9 @@ const PROJECTS = [
   ['py/pyproject.toml', ['uv', 'poetry', 'pylock', 'pdm', 'pixi', 'conda-lock']],
   ['py/scripts/job.py', ['uv']],
   ['ruby/Gemfile', ['bundler']],
+  ['ruby/Gemfile.next', ['bundler']],
+  ['ruby/gemfiles/rails_7.gemfile', ['bundler']],
+  ['ruby/gemfiles/rails_8.gemfile', ['bundler']],
   ['tools/conanfile.py', ['uv', 'conan']],
 ].map(([path, formats]) => ({ path, formats, sha: at(path) }))
 const FOUND = { lockfiles: LOCKFILES, projects: PROJECTS }
@@ -178,11 +189,11 @@ describe('lockfileFormat and projectFormats', () => {
       ['go.work.sum', 'go'], ['packages.My.App.lock.json', 'nuget'],
       ['buildscript-gradle.lockfile', 'gradle'], ['settings-gradle.lockfile', 'gradle'], ['compileClasspath.lockfile', 'gradle'], ['gradle-2.12.lockfile', 'gradle'],
       ['stack.yaml.lock', 'stack'], ['stack-ci.yml.lock', 'stack'], ['cabal.project.freeze', 'cabal'],
-      ['Manifest-v1.11.toml', 'julia'], ['JuliaManifest-v1.11.toml', 'julia'], ['app.opam.locked', 'opam'],
+      ['Gemfile_next.lock', 'bundler'], ['rails_8.gemfile.lock', 'bundler'], ['Manifest-v1.11.toml', 'julia'], ['JuliaManifest-v1.11.toml', 'julia'], ['app.opam.locked', 'opam'],
     ]) assert.equal(lockfileFormat(name), format, name)
     for (const [name, format] of [
       ['package.yaml', 'pnpm'], ['package.json5', 'pnpm'], ['.pnpmfile.cjs', 'pnpm'], ['.pnpmfile.mjs', 'pnpm'], ['.yarnrc.yml', 'yarn'],
-      ['meta.yaml', 'conda-lock'], ['app.gemspec', 'bundler'],
+      ['meta.yaml', 'conda-lock'], ['app.gemspec', 'bundler'], ['rails_8.gemfile', 'bundler'],
       ['Podfile.rb', 'cocoapods'], ['CocoaPods.podfile', 'cocoapods'], ['CocoaPods.podfile.yaml', 'cocoapods'], ['Foo.podspec', 'cocoapods'], ['Foo.podspec.json', 'cocoapods'],
       ['Package@swift-6.swift', 'swiftpm'], ['Package@swift-5.9.swift', 'swiftpm'], ['Package@swift-5.10.1.swift', 'swiftpm'],
       ['go.work', 'go'], ['App.csproj', 'nuget'], ['Lib.fsproj', 'nuget'], ['Directory.Packages.props', 'nuget'],

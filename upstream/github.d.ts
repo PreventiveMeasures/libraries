@@ -96,9 +96,9 @@ export interface Client {
    * under its `directory`, each list sorted by path
    *
    * Also a project file no name tells, by a lockfile beside it named after it: a Python script `uv lock --script`
-   * locked, or a Stack or Cabal project file of another name. Read from GitHub's listings, each hashed back to its
-   * tree's id, so none is left out or changed. Not looked in: a submodule, or a `node_modules`. A symlink is no
-   * file. Refused where a path found is one `getRepoFile()` does not take.
+   * locked, or a Gemfile, Stack or Cabal project file of another name. Read from GitHub's listings, each hashed
+   * back to its tree's id, so none is left out or changed. Not looked in: a submodule, or a `node_modules`. A
+   * symlink is no file. Refused where a path found is one `getRepoFile()` does not take.
    */
   findRepoLockfiles(options: {
     repo: RepoName;

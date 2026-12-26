@@ -33,8 +33,12 @@ export const FORMATS = {
     lockfiles: ['conda-lock.yml', 'conda-lock.yaml', /^.+\.conda-lock\.yml$/u, /^conda-[\da-z]+-[\da-z]+\.lock(?:\.yml)?$/u],
     projects: ['environment.yml', 'environment.yaml', 'meta.yaml', 'pyproject.toml'],
   },
-  // A gemspec, whose dependencies a Gemfile's `gemspec` takes.
-  bundler: { lockfiles: ['Gemfile.lock', 'gems.locked'], projects: ['Gemfile', 'gems.rb', /^.+\.gemspec$/u] },
+  // Each of a Gemfile's name, Appraisal's <name>.gemfile and Gemfile.next
+  // too, and `.lock`. A gemspec, whose dependencies a Gemfile's `gemspec` takes.
+  bundler: {
+    lockfiles: ['Gemfile.lock', 'gems.locked', /^(?<locks>Gemfile.+|.+\.gemfile)\.lock$/u],
+    projects: ['Gemfile', 'gems.rb', /^.+\.gemfile$/u, /^.+\.gemspec$/u],
+  },
   composer: { lockfiles: ['composer.lock'], projects: ['composer.json'] },
   cargo: { lockfiles: ['Cargo.lock'], projects: ['Cargo.toml'] },
   soldeer: { lockfiles: ['soldeer.lock'], projects: ['soldeer.toml', 'foundry.toml'] },
@@ -73,6 +77,7 @@ export const FORMATS = {
   conan: { lockfiles: ['conan.lock'], projects: ['conanfile.txt', 'conanfile.py'] },
   // <name>.MODULE.bazel, which MODULE.bazel's include() takes.
   bazel: { lockfiles: ['MODULE.bazel.lock'], projects: ['MODULE.bazel', /^[^.].*\.MODULE\.bazel$/u] },
+  // Not an apiVersion v1 chart's requirements.lock, by which name Rye writes its own.
   helm: { lockfiles: ['Chart.lock'], projects: ['Chart.yaml'] },
   // Of no project file, but the library it is made from.
   renv: { lockfiles: ['renv.lock'], projects: [] },
