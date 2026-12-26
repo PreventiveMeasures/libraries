@@ -13,10 +13,10 @@
 
 export interface ComposerOptions {
   /**
-   * The text of the project's composer.json, which Composer holds the lockfile to: its name, version,
-   * requirements, conflicts, provides and replaces. A version it does not give, Composer guesses from git;
-   * here it meets any requirement, and no conflict but one with `*`. One Composer refuses to load is refused,
-   * its `where` under `composerJson`.
+   * The text of the project's composer.json, which Composer holds the lockfile to: its name, version and
+   * branch alias, requirements, conflicts, provides and replaces. A version it does not give, Composer
+   * guesses from git; here it meets any requirement, and no conflict but one with `*`. One Composer refuses
+   * to load is refused, its `where` under `composerJson`.
    */
   composerJson?: string;
 }

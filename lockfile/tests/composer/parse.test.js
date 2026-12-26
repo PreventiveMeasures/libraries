@@ -511,6 +511,20 @@ describe('with composer.json', () => {
     assert.deepEqual(['fixture/root', 'z/part'].map((name) => with_(requires, parts).packages['a/app'].require[name].targets), [[], []])
   })
 
+  it('takes the root at the alias of its branch too', () => {
+    const at2 = (change = () => {}, alias = '2.0.x-dev') => root((json) => change(Object.assign(json, { version: 'dev-main', extra: { 'branch-alias': { 'dev-main': alias } } })))
+    const parts = (json) => (json.replace = { 'z/part': 'self.version' })
+    const requires = edit((doc) => ['fixture/root', 'z/part'].forEach((name) => link(doc['packages-dev'][0], 'require', name, '^2.0')))
+    assert.deepEqual(['fixture/root', 'z/part'].map((name) => with_(requires, at2(parts)).packages['d/tool'].require[name].targets), [[], []])
+    refuses(requires, 'nothing in the lockfile meets it', 'packages-dev[0].require["fixture/root"]', { composerJson: at2(parts, '1.0.x-dev') })
+    refuses(edit((doc) => put(doc['packages-dev'][0], 'conflict', { 'fixture/root': '>=2.0' })), 'conflicts with the root as its alias 2.0.x-dev, which composer.json is', 'packages-dev[0].conflict["fixture/root"]', { composerJson: at2() })
+    // Its requirements at self.version are of the alias, which b/lib has too.
+    const self = (json) => (json.require['b/lib'] = 'self.version')
+    with_(encode(BASE), at2(self))
+    refuses(encode(BASE), 'nothing in the lockfile that composer install --no-dev installs meets it, which composer install refuses', 'composerJson.require["b/lib"]', { composerJson: at2(self, '2.1.x-dev') })
+    refuses(encode(BASE), 'expected a string, as Composer reads a branch alias of a dev version', 'composerJson.extra["branch-alias"]["dev-main"]', { composerJson: at2(undefined, 2) })
+  })
+
   it('refuses a composer.json Composer does not load', () => {
     refuses(encode(BASE), `not JSON: "Expected ',' or '}' after property value in JSON at position 14 (line 1 column 15)"`, 'composerJson', { composerJson: '{"name": "x/y"' })
     refuses(encode(BASE), 'a number past what a double holds, which Composer refuses of the file', 'composerJson.extra.n[1]', { composerJson: '{"extra": {"n": [1, -1e400]}}' })

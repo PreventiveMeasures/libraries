@@ -13,19 +13,19 @@ export const STABILITIES = { stable: 0, RC: 5, beta: 10, alpha: 15, dev: 20 }
 function aliasOf(base, version, pretty, root) {
   const links = Object.create(null)
   const isSelf = (link) => link.pretty === 'self.version'
-  const own = (link) => ({ ...link, constraint: exactly(version) })
+  const own = (link) => ({ ...link, pretty, constraint: exactly(version) })
   for (const field of Object.keys(LINKS)) {
     const both = field === 'conflict' || field === 'provide' || field === 'replace'
     links[field] = both ? [...base.links[field], ...base.links[field].filter(isSelf).map(own)] : base.links[field].map((link) => (isSelf(link) ? own(link) : link))
   }
   const selfVersionRequires = base.links.require.some(isSelf)
-  return { name: base.name, version, exact: exactly(version), pretty, stability: parseStability(version), links, alias: root ? 'root' : 'branch', base, selfVersionRequires, where: base.where }
+  return { name: base.name, version, exact: exactly(version), pretty, stability: parseStability(version), links, alias: root ? 'root' : 'branch', base, root: base.root, selfVersionRequires, where: base.where }
 }
 
 // ArrayLoader::getBranchAlias.
 function branchAlias(pkg, where) {
   const { version } = pkg
-  if (!version.startsWith('dev-') && !version.endsWith('-dev')) return undefined
+  if (version === undefined || (!version.startsWith('dev-') && !version.endsWith('-dev'))) return undefined
   const aliases = pkg.extra?.['branch-alias']
   if (typeof aliases === 'object' && aliases !== null) {
     for (const source of Object.keys(aliases)) {
@@ -42,6 +42,12 @@ function branchAlias(pkg, where) {
   }
   if (pkg.defaultBranch && parseNumericAliasPrefix(version.replace(/^v/u, '')) === undefined) return DEFAULT_BRANCH_ALIAS
   return undefined
+}
+
+// ArrayLoader::load: the alias of a package at a branch, or of the root, if any.
+function branchAliasesOf(base) {
+  const version = branchAlias(base.pkg, base.where)
+  return version === undefined ? [] : [aliasOf(base, version, version.replaceAll(/(?:\.9{7})+/gu, '.x'), false)]
 }
 
 // BasePackage::getNames.
@@ -83,7 +89,7 @@ function whatProvides(pool, link, match = matches) {
 }
 
 function describe(entry) {
-  if (entry.root) return 'the root'
+  if (entry.root) return entry.alias === undefined ? 'the root' : `the root as its alias ${entry.pretty}`
   return `${entry.base?.pkg.name ?? entry.pkg.name} ${entry.alias === undefined ? entry.pkg.version : `${entry.pretty}, an alias of ${entry.base.pkg.version}`}`
 }
 
@@ -158,6 +164,7 @@ export function resolve(items, aliases, minimumStability, stabilityFlags, root) 
   const bases = items.map(({ pkg, links, where }) => ({ name: lower(pkg.name), exact: exactly(pkg.normalized), stability: pkg.stability, links, pkg, where }))
   const rooted = root === undefined ? [] : [{ ...root, exact: root.version === undefined ? GUESSED : exactly(root.version), where: WHERE, root: true }]
   checkNames([...rooted, ...bases])
+  rooted.push(...rooted.flatMap(branchAliasesOf))
   const byName = new Map(bases.map((entry) => [entry.name, entry]))
   const entries = []
   const aliasesOf = new Map(bases.map((base) => [base, []]))
@@ -167,8 +174,7 @@ export function resolve(items, aliases, minimumStability, stabilityFlags, root) 
   }
   for (const base of bases) {
     entries.push(base)
-    const version = branchAlias(base.pkg, base.where)
-    if (version !== undefined) add(aliasOf(base, version, version.replaceAll(/(?:\.9{7})+/gu, '.x'), false))
+    branchAliasesOf(base).forEach(add)
   }
   for (const alias of aliases) add(aliasOf(byName.get(alias.package), alias.aliasNormalized, alias.alias, true))
   for (const entry of entries) {
@@ -187,8 +193,8 @@ export function resolve(items, aliases, minimumStability, stabilityFlags, root) 
   if (root !== undefined) {
     checkRequires(nonDev, production, 'that composer install --no-dev installs', all)
     checkRequires(entries.filter(isDev), all, 'in the lockfile', all)
-    checkRoot(rooted[0], production, 'require')
-    checkRoot(rooted[0], all, 'requireDev')
+    checkRoot(rooted.at(-1), production, 'require')
+    checkRoot(rooted.at(-1), all, 'requireDev')
   }
   return new Map(bases.map((base) => [base, {
     require: edgesOf(base, isDev(base) ? all : production),
