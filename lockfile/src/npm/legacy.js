@@ -163,7 +163,7 @@ function checkEntry(entry, node, where, path, context) {
   expect(entry, 'from', head.from, where, node)
   checkResolved(entry.resolved, head.resolved, at(where, 'resolved'), node, context)
   expect(entry, 'bundled', bundled, where, node)
-  expect(entry, 'integrity', node.resolution?.integrity, where, node)
+  expect(entry, 'integrity', node.integrity, where, node)
   for (const flag of FLAGS) expect(entry, flag, node.flags?.[flag] || undefined, where, node)
   const target = packageOf(node)
   checkRequires(entry.requires, target, context.escape, at(where, 'requires'))

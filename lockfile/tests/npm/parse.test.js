@@ -20,6 +20,9 @@ const P = (location) => at('packages', location)
 // Where an entry of the tree for npm 6 is: `dependencies.t.dependencies.x`.
 const D = (...names) => names.reduce((where, name, index) => at(index === 0 ? where : at(where, 'dependencies'), name), 'dependencies')
 
+// BASE as a lockfile of version 1: the tree for npm 6 alone.
+const V1 = { name: 'base', version: '1.0.0', lockfileVersion: 1, requires: true, dependencies: BASE_V2.dependencies }
+
 describe('the base lockfile', () => {
   const lock = parse(write(BASE))
 
@@ -396,10 +399,24 @@ describe('where a package comes from', () => {
     refuses(edit((l) => (l.packages['node_modules/f'].resolved = 'https://github.com/user/f')), '"https://github.com/user/f" is a repository to npm, which it reads as one on a git host', `${P('node_modules/f')}.resolved`)
   })
 
-  it('a git repository at a full commit, with no integrity', () => {
+  it('a git repository at a full commit', () => {
     const e = `${P('node_modules/e')}.resolved`
     refuses(edit((l) => (l.packages['node_modules/e'].resolved = 'git+ssh://git@github.com/user/e.git#main')), 'expected a full commit hash after the "#" of "git+ssh://git@github.com/user/e.git#main"', e)
-    refuses(edit((l) => (l.packages['node_modules/e'].integrity = I)), 'an integrity, which npm does not check for a git repository', `${P('node_modules/e')}.integrity`)
+  })
+
+  // As npm 7 to 12 write it of a repository asked for by its commit.
+  it('a git repository with an integrity, which npm does not check', () => {
+    const pinned = (lock, integrity, legacy = integrity) => edit((l) => {
+      if (l.packages !== undefined) {
+        l.packages[''].dependencies.e = `github:user/e#${C}`
+        l.packages['node_modules/e'].integrity = integrity
+      }
+      if (l.dependencies !== undefined) Object.assign(l.dependencies.e, { integrity: legacy, from: `e@github:user/e#${C}` })
+    }, lock)
+    for (const lock of [BASE, BASE_V2, V1]) assert.deepEqual(plain(parse(pinned(lock, I)).packages['node_modules/e'].resolution), { type: 'git', repo: 'git+ssh://git@github.com/user/e.git', commit: C })
+    refuses(pinned(BASE, 'sha512-abc'), '"sha512-abc" is not a sha1, sha256, sha384 or sha512 integrity', `${P('node_modules/e')}.integrity`)
+    refuses(pinned(V1, 'sha512-abc'), '"sha512-abc" is not a sha1, sha256, sha384 or sha512 integrity', `${D('e')}.integrity`)
+    refuses(pinned(BASE_V2, I, S1), `expected "${I}", found the string "${S1}", as npm writes it of "node_modules/e"`, `${D('e')}.integrity`)
   })
 
   it('a git repository git reads as a place alone, by a protocol npm reads as git\'s', () => {
@@ -811,8 +828,6 @@ describe('anything else is refused, as a LockfileError', () => {
   })
 })
 
-// BASE as a lockfile of version 1: the tree for npm 6 alone.
-const V1 = { name: 'base', version: '1.0.0', lockfileVersion: 1, requires: true, dependencies: BASE_V2.dependencies }
 const edit1 = (change) => edit(change, V1)
 
 describe('a lockfile of version 1', () => {

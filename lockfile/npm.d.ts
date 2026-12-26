@@ -108,7 +108,8 @@ export interface NpmImporter extends Omit<NpmManifest, 'name'> {
 
 /**
  * Where a package comes from: `tarball` an http(s) URL or `file:` and a path from the lockfile's directory,
- * undefined where npm, set to, leaves out the registry's; `repo` a URL npm clones with git
+ * undefined where npm, set to, leaves out the registry's; `repo` a URL npm clones with git, whose integrity,
+ * where npm writes one, is passed over, as npm checks nothing with it
  */
 export type NpmResolution =
   | { type: 'tarball'; tarball: string | undefined; integrity: string }

@@ -125,8 +125,8 @@ export function readResolution(entry, where, name, version) {
   const resolved = field(entry, 'resolved', where, text)
   const integrity = field(entry, 'integrity', where, readIntegrity)
   if (resolved === undefined) return integrity === undefined ? undefined : { type: 'tarball', tarball: undefined, integrity }
+  // npm writes an integrity of a repository asked for by its commit, and checks nothing with it, so none is given.
   if (GIT_PROTOCOL.test(resolved)) {
-    if (integrity !== undefined) throw new LockfileError('an integrity, which npm does not check for a git repository', at(where, 'integrity'))
     const sep = resolved.lastIndexOf('#')
     if (sep === -1 || !isCommit(resolved.slice(sep + 1))) throw new LockfileError(`expected a full commit hash after the "#" of ${quote(resolved)}`, resolvedAt)
     return { type: 'git', repo: checkRepo(resolved.slice(0, sep), resolvedAt), commit: resolved.slice(sep + 1) }
@@ -162,6 +162,7 @@ export function readEntry(entry, where, kindOf, folder) {
   const pkg = { name: name ?? folder, version, ...read, hasInstallScript: flag(entry.hasInstallScript, at(where, 'hasInstallScript')), flags: readFlags(entry, where) }
   if (kindOf === 'package') {
     pkg.resolution = readResolution(entry, where, pkg.name, version)
+    pkg.integrity = entry.integrity
     pkg.inBundle = flag(entry.inBundle, at(where, 'inBundle'))
   }
   return pkg

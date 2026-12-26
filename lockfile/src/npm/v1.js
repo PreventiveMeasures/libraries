@@ -15,7 +15,7 @@ import { checkEdge } from './valid.js'
 const NOT_WRITTEN = {
   registry: ['from'],
   tarball: ['resolved', 'bundled', 'from'],
-  git: ['resolved', 'integrity', 'bundled'],
+  git: ['resolved', 'bundled'],
   link: ['resolved', 'integrity', 'bundled', 'from'],
 }
 const NOUNS = { registry: 'registry package', tarball: 'tarball', git: 'repository', link: 'directory' }
@@ -51,9 +51,9 @@ function resolutionOf(source, entry, where) {
     if (resolution?.type === 'git') throw new LockfileError('a repository, where npm writes it as the version', at(where, 'resolved'))
     return resolution
   }
+  const integrity = field(entry, 'integrity', where, readIntegrity)
   if (source.kind === 'git') return source.resolution
   checkTarball(source.tarball, at(where, 'version'))
-  const integrity = field(entry, 'integrity', where, readIntegrity)
   if (integrity === undefined) throw new LockfileError('expected an integrity, which npm checks the tarball with', where)
   return { type: 'tarball', tarball: source.tarball, integrity }
 }
