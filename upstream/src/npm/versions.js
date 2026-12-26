@@ -26,10 +26,10 @@ export function checkedDist(method, name, version, dist) {
 
 const distOf = (method, name, version, json) => checkedDist(method, name, version, { tarball: json.dist?.tarball, integrity: json.dist?.integrity })
 
-function keptDist(method, name, version, json) {
+function keptDist(name, version, json) {
   if (json?.name !== name || json.version !== version) return undefined
   try {
-    return distOf(method, name, version, json)
+    return distOf('keptDist', name, version, json)
   } catch {
     return undefined
   }
@@ -38,7 +38,7 @@ function keptDist(method, name, version, json) {
 // One whose dist is refused is answered all the same.
 async function keepDocument(method, name, version, json, cache) {
   assert.ok(json.version === version, `${method}: the registry answered for ${name}@${show(json.version)}, not ${name}@${version}`)
-  if (keptDist(method, name, version, json) !== undefined) await writeJSON(DIR, `${name}@${version}`, json, cache)
+  if (keptDist(name, version, json) !== undefined) await writeJSON(DIR, `${name}@${version}`, json, cache)
   return json
 }
 
@@ -46,21 +46,21 @@ async function keepDocument(method, name, version, json, cache) {
 // cache's repo records. Null where the registry does not have that version (its 404 alone, not a cache failure).
 export async function getVersionDocument(method, name, version, cache) {
   const kept = await readJSON(DIR, `${name}@${version}`, cache)
-  if (keptDist(method, name, version, kept) !== undefined) return kept
+  if (keptDist(name, version, kept) !== undefined) return kept
   const json = await getDocument(method, name, version).catch(recover(isNotFound, null))
   return json && await keepDocument(method, name, version, json, cache)
 }
 
 // A cache never supplies a dist, only confirms one.
-export function matchingDist(method, name, version, json, given) {
-  const dist = keptDist(method, name, version, json)
+export function matchingDist(name, version, json, given) {
+  const dist = keptDist(name, version, json)
   return dist !== undefined && dist.integrity === given.integrity && dist.tarball === given.tarball ? dist : undefined
 }
 
 export async function getVersion(method, name, version, given, cache) {
   if (given !== undefined) {
     const kept = await readJSON(DIR, `${name}@${version}`, cache)
-    const dist = matchingDist(method, name, version, kept, given)
+    const dist = matchingDist(name, version, kept, given)
     if (dist) return { dist, json: kept }
   }
   const json = await keepDocument(method, name, version, await getDocument(method, name, version), cache)

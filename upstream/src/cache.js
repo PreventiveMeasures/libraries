@@ -171,11 +171,15 @@ export async function readBytes(dir, name, file, cache) {
 
 export const writeBytes = (dir, name, file, bytes, cache) => write(dir, name, cache ? new Uint8Array(bytes) : bytes, cache, () => writeCache(dir, file, bytes))
 
+// An entry from the future is not fresh forever.
+export function isFresh(at, ttl) {
+  const age = typeof at === 'number' ? Date.now() - at : Number.NaN
+  return age >= 0 && age <= ttl
+}
+
 export async function readRecord(dir, name, cache, ttl = RECORD_TTL_MS) {
   const record = await readJSON(dir, name, cache)
-  const age = typeof record?.at === 'number' ? Date.now() - record.at : Number.NaN
-  const fresh = age >= 0 && age <= ttl // An entry from the future is not fresh forever.
-  return fresh && record.name === name ? record : null
+  return isFresh(record?.at, ttl) && record.name === name ? record : null
 }
 
 export const writeRecord = (dir, name, value, cache) => writeJSON(dir, name, { at: Date.now(), name, ...value }, cache)

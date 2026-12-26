@@ -25,10 +25,13 @@ async function fetchEach(names, fetch) {
   return new Map(names.map((name, i) => [name, found[i]]))
 }
 
+// The JSON at `url`, null where there is none (a 404).
+const jsonOrNull = (url, options) => request(url, { as: 'json', ...options }).catch(recover(isNotFound, null))
+
 // The first version in Packagist's file is its latest, in full.
 async function fetchComposerRepo(name) {
   const [vendor, pkg] = name.split('/')
-  const answer = await request(buildUrl(PACKAGIST_REPO, ['p2', vendor, `${pkg}.json`]), { as: 'json' }).catch(recover(isNotFound, null))
+  const answer = await jsonOrNull(buildUrl(PACKAGIST_REPO, ['p2', vendor, `${pkg}.json`]))
   if (answer === null) return null
   const versions = Object.hasOwn(answer.packages ?? {}, name) ? answer.packages[name] : undefined
   assert.ok(Array.isArray(versions), `advisories: Packagist answered without ${name}`)
@@ -45,8 +48,7 @@ async function fetchSoldeerRepo(name) {
 
 // Trunk's CDN redirects to jsDelivr.
 async function fetchPodRepo(name, version) {
-  const url = podspecUrl(name, version)
-  const podspec = await request(url, { as: 'json', redirect: 'follow' }).catch(recover(isNotFound, null))
+  const podspec = await jsonOrNull(podspecUrl(name, version), { redirect: 'follow' })
   if (podspec === null) return null
   assert.ok(podspec?.name === name && podspec.version === version, `advisories: trunk answered for ${show(podspec?.name)} ${show(podspec?.version)}, not ${name} ${version}`)
   const { git, http } = podspec.source ?? {}
@@ -71,7 +73,7 @@ const firstRepo = (links) => links.map(repoOfLink).find((repo) => repo !== undef
 
 async function fetchGemRepo(name) {
   await pacedForGems()
-  const answer = await request(buildUrl(RUBYGEMS, ['api', 'v1', 'gems', `${name}.json`]), { as: 'json' }).catch(recover(isNotFound, null))
+  const answer = await jsonOrNull(buildUrl(RUBYGEMS, ['api', 'v1', 'gems', `${name}.json`]))
   if (answer === null) return null
   assert.ok(answer?.name === name, `advisories: rubygems.org answered for ${show(answer?.name)}, not ${name}`)
   return firstRepo([answer.source_code_uri, answer.homepage_uri])
@@ -85,7 +87,7 @@ const rank = ([label]) => {
   return at === -1 ? LABELS.length : at
 }
 async function fetchPypiRepo(name, version) {
-  const answer = await request(buildUrl(PYPI, ['pypi', name, version, 'json'].map(encodeSegment)), { as: 'json' }).catch(recover(isNotFound, null))
+  const answer = await jsonOrNull(buildUrl(PYPI, ['pypi', name, version, 'json'].map(encodeSegment)))
   if (answer === null) return null
   const info = answer?.info
   assert.ok(typeof info?.name === 'string' && normalName(info.name) === normalName(name), `advisories: PyPI answered for ${show(info?.name)}, not ${name}`)

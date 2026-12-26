@@ -57,7 +57,7 @@ async function npmCachedVersion(name, version, given) {
     if (!cached || mediaType(cached.metadata?.resHeaders?.['content-type']) !== 'application/json') continue
     const packument = jsonOf(cached.body, url)
     const json = packument?.name === name && isPlainObject(packument.versions) ? own(packument.versions, version) : undefined
-    const dist = matchingDist('getMeta', name, version, json, given)
+    const dist = matchingDist(name, version, json, given)
     if (dist) return { dist, json }
   }
   return undefined

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 
 import { assertCrateName, assertCrateVersion, assertGemName, assertGemVersion, assertion, isGhsa, isRepo, isStrings, matches, show } from '../args.js'
-import { readJSON, writeJSON } from '../cache.js'
+import { isFresh, readJSON, writeJSON } from '../cache.js'
 import { GITHUB_RAW, OSV_API, OSV_EXPORTS, buildUrl, isNotFound, recover, request } from '../http.js'
 import { chunks, pool } from '../pool.js'
 import { assertPypiName, assertPypiVersion, compareVersions as comparePypiVersions, normalName, readRange as readPypiRange } from '../pypi/version.js'
@@ -103,18 +103,15 @@ const isKept = (value) => value && typeof value === 'object' && typeof value.at 
 // From OSV's list of records, each record read again only once it is modified.
 async function osvNames(ecosystem, cache) {
   const kept = await readJSON('osv/names', ecosystem, cache)
-  const { at, records } = isKept(kept) ? kept : { at: Number.NaN, records: {} }
-  const age = Date.now() - at
-  if (!(age >= 0 && age <= NAMES_TTL_MS)) {
-    const list = (await request(buildUrl(OSV_EXPORTS, [ecosystem, 'modified_id.csv']), { as: 'text' })).split('\n').filter(Boolean).map((line) => LISTED.exec(line)?.groups)
-    assert.ok(list.every((entry) => entry && isId(entry.id)), `advisories: malformed list of OSV's ${ecosystem} records`)
-    const changed = list.filter(({ id, modified }) => records[id]?.modified !== modified)
-    const read = new Map((await pool(changed.map(({ id }) => id), RECORDS_AT_ONCE, getVuln)).map((record) => [record.id, namesIn(record, ecosystem)]))
-    const fresh = Object.fromEntries(list.map(({ id, modified }) => [id, { modified, names: read.get(id) ?? records[id].names }]))
-    await writeJSON('osv/names', ecosystem, { at: Date.now(), records: fresh }, cache)
-    return Object.values(fresh).flatMap(({ names }) => names)
-  }
-  return Object.values(records).flatMap(({ names }) => names)
+  const { at, records } = isKept(kept) ? kept : { at: undefined, records: {} }
+  if (isFresh(at, NAMES_TTL_MS)) return Object.values(records).flatMap(({ names }) => names)
+  const list = (await request(buildUrl(OSV_EXPORTS, [ecosystem, 'modified_id.csv']), { as: 'text' })).split('\n').filter(Boolean).map((line) => LISTED.exec(line)?.groups)
+  assert.ok(list.every((entry) => entry && isId(entry.id)), `advisories: malformed list of OSV's ${ecosystem} records`)
+  const changed = list.filter(({ id, modified }) => records[id]?.modified !== modified)
+  const read = new Map((await pool(changed.map(({ id }) => id), RECORDS_AT_ONCE, getVuln)).map((record) => [record.id, namesIn(record, ecosystem)]))
+  const fresh = Object.fromEntries(list.map(({ id, modified }) => [id, { modified, names: read.get(id) ?? records[id].names }]))
+  await writeJSON('osv/names', ecosystem, { at: Date.now(), records: fresh }, cache)
+  return Object.values(fresh).flatMap(({ names }) => names)
 }
 
 export const SWIFT = {
@@ -151,15 +148,18 @@ export const PYPI = {
   advisories: (asked, options) => osvRows(PYPI, asked, options),
 }
 
-// The ids OSV answers each query with, a thousand queries a request.
-async function idsOf(queries, what) {
+// The ids OSV answers for each `{ name, version }`, or `{ name }` alone, a thousand queries a request.
+async function idsOf(osv, list) {
   const ids = []
-  for (const chunk of chunks(queries, QUERIES_PER_REQUEST)) {
-    const answer = await request(QUERY_URL, { method: 'POST', body: { queries: chunk }, as: 'json' })
+  for (const chunk of chunks(list, QUERIES_PER_REQUEST)) {
+    const queries = chunk.map(({ name, version }) => ({ package: { name, ecosystem: osv }, version }))
+    const answer = await request(QUERY_URL, { method: 'POST', body: { queries }, as: 'json' })
     assert.ok(Array.isArray(answer?.results) && answer.results.length === chunk.length, 'advisories: expected one OSV result per query')
     for (const result of answer.results) {
       const vulns = result?.vulns ?? []
-      assert.ok(result && result.next_page_token === undefined && Array.isArray(vulns) && vulns.every((vuln) => isId(vuln?.id)), `advisories: malformed OSV result for ${what(ids.length)}`)
+      const { name, version } = list[ids.length]
+      const what = version === undefined ? name : `${name}@${version}`
+      assert.ok(result && result.next_page_token === undefined && Array.isArray(vulns) && vulns.every((vuln) => isId(vuln?.id)), `advisories: malformed OSV result for ${what}`)
       ids.push(vulns.map(({ id }) => id))
     }
   }
@@ -169,7 +169,7 @@ async function idsOf(queries, what) {
 // For an ecosystem whose versions OSV can't match.
 export async function packageRecords(osv, names) {
   const byId = new Map()
-  for (const [j, ids] of (await idsOf(names.map((name) => ({ package: { name, ecosystem: osv } })), (at) => names[at])).entries()) {
+  for (const [j, ids] of (await idsOf(osv, names.map((name) => ({ name })))).entries()) {
     for (const id of ids) (byId.get(id) ?? byId.set(id, new Set()).get(id)).add(names[j])
   }
   const records = await pool([...byId.keys()], RECORDS_AT_ONCE, getVuln)
@@ -274,7 +274,7 @@ function withGhsaSeverity(row, group) {
 export async function osvRows({ osv }, asked, { details, cache, githubAliases }) {
   const list = [...asked].flatMap(([name, versions]) => versions.map((version) => ({ name, version })))
   const hits = new Map() // id -> name -> versions, in `list` order
-  const found = await idsOf(list.map(({ name, version }) => ({ package: { name, ecosystem: osv }, version })), (j) => `${list[j].name}@${list[j].version}`)
+  const found = await idsOf(osv, list)
   for (const [j, ids] of found.entries()) {
     const { name, version } = list[j]
     for (const id of ids) {

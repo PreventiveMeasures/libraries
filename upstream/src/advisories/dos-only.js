@@ -95,7 +95,9 @@ const doubtsIn = (sentence) => [
   ...[...sentence.matchAll(/\bCWE-\d+/gu)].filter(([id]) => OTHER_CWES.has(id)),
   ...(GUARDED.test(sentence) && !UNGUARDED.test(sentence) ? [] : sentence.matchAll(BRUTE_FORCE)),
 ]
-const doubtedBy = (details) => sentences(details).some((sentence) => doubtsIn(sentence).some((match) => !denied(sentence, match)))
+// Whether a sentence has a match of `matchesIn`'s that it doesn't deny.
+const asserts = (details, matchesIn) => sentences(details).some((sentence) => matchesIn(sentence).some((match) => !denied(sentence, match)))
+const doubtedBy = (details) => asserts(details, doubtsIn)
 
 // A title saying it is a denial of service. Not CWE-400's name, which GitHub gave prototype pollution filed under it
 // (and scored availability-only on npm: json-bigint), so in doubt there unless its text names one, and no contract
@@ -106,7 +108,7 @@ const DOS_TITLE = /denial[\s-]+of[\s-]+service|\b(?:re)?dos\b|\bexhaust|out[\s-]
 const NPM_DOS_TITLE = /\bcrash|\buncaught\b|\bunhandled (?:exception|rejection|error|promise)|\bprocess (?:termination|exit)|\bterminat\w* (?:the |a )?(?:\w+ )?process|\blos(?:e|es|ing|s) (?:of )?availability\b/iu
 const TEXT_DOS = /denial[\s-]+of[\s-]+service|\b(?:re)?dos\b|\binfinite loop|catastrophic backtracking/giu
 const CHAIN_TEXT = new RegExp(CHAIN, 'iu')
-const namesDos = (details) => !CHAIN_TEXT.test(details) && sentences(details).some((sentence) => [...sentence.matchAll(TEXT_DOS)].some((match) => !denied(sentence, match)))
+const namesDos = (details) => !CHAIN_TEXT.test(details) && asserts(details, (sentence) => [...sentence.matchAll(TEXT_DOS)])
 
 // The vector an advisory's text states, where its fields have none (elysia's GHSA-hrhv-3p8p-5744): one 3.x, else
 // one 4.0. A row takes it as `statedVector`, for `dosOnly` alone, never as its `cvssVector`.

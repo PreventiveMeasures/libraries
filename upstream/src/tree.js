@@ -65,7 +65,7 @@ const CHUNK = 64 * 1024
 // passed over at their first LF.
 function crlfBlobId(written) {
   const first = written.indexOf(0x0a)
-  if (first < 1 || written[first - 1] !== 0x0d) return null
+  if (first === -1) return null
   let lfs = 0
   for (let i = first; i < written.length; i++) {
     if (written[i] !== 0x0a) continue

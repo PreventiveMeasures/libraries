@@ -56,7 +56,7 @@ async function registryAdvisories(asked) {
 // score of 0, `vectorString: null`): where OSV's record of it is read
 // anyway, a row the registry left without one takes the record's, with the
 // score OSV's row gives it, or else the one its text states (`dosOnly`'s).
-function scoredBy(row, { cvss, cvssVector, statedVector } = {}) {
+function scoredBy(row, { cvss, cvssVector, statedVector }) {
   if (row.cvssVector !== undefined) return row
   if (cvssVector !== undefined) return { ...row, cvssVector, ...(cvss !== undefined && { cvss }) }
   return statedVector === undefined ? row : { ...row, statedVector }
@@ -82,10 +82,10 @@ async function withDetails(rows, { cache, githubAliases }) {
   })
   const read = new Map(ghsas.map((ghsa, i) => [ghsa, records[i]]))
   return rows.map((row) => {
-    if (!asks(row)) return row
-    const record = read.get(row.ghsa)
-    const told = { ...row, ...detailsOf(record?.details, row.ghsa) }
-    return record === undefined ? told : withStatedVector(scoredBy(idsFrom(told, record), scoresOf(record)), record.details)
+    const record = asks(row) ? read.get(row.ghsa) : undefined
+    if (record === undefined) return row
+    const told = { ...row, ...detailsOf(record.details, row.ghsa) }
+    return withStatedVector(scoredBy(idsFrom(told, record), scoresOf(record)), record.details)
   })
 }
 
@@ -101,8 +101,9 @@ function withOsv(registry, osv) {
     const same = rows.filter((row) => row.name === record.name && ids.has(row.id) && row.versions.some((version) => record.versions.includes(version)))
     for (const row of same) {
       Object.assign(row, idsFrom(row, record))
-      if (record.id === row.id && record.details !== undefined) row.details = record.details
-      if (record.id === row.id) Object.assign(row, scoredBy(row, record))
+      if (record.id !== row.id) continue
+      if (record.details !== undefined) row.details = record.details
+      Object.assign(row, scoredBy(row, record))
     }
     const versions = record.versions.filter((version) => !same.some((row) => row.versions.includes(version)))
     if (versions.length > 0) added.push({ ...record, versions })
