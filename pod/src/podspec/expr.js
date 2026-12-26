@@ -28,7 +28,6 @@ function pairs(p, close, args) {
     if (args !== undefined && byName.size === 0 && !shorthand && !is(p, '=>')) args.push(key)
     else {
       expect(p, shorthand ? ':' : '=>')
-      skipLines(p)
       byName.set(text(p, key), expression(p))
     }
     skipLines(p)
@@ -183,7 +182,6 @@ function logical(p, operator, operand) {
   let value = operand(p)
   while (is(p, operator)) {
     const token = next(p)
-    skipLines(p)
     const before = p.state.changes
     const other = operand(p)
     if (truthy(value) === (operator === '&&')) value = other
@@ -197,12 +195,10 @@ export function expression(p) {
   const value = logical(p, '||', both)
   if (!is(p, '?')) return value
   const token = next(p)
-  skipLines(p)
   const before = p.state.changes
   const held = expression(p)
   const between = p.state.changes
   expect(p, ':')
-  skipLines(p)
   const other = expression(p)
   untaken(p, truthy(value) ? p.state.changes !== between : between !== before, token)
   return truthy(value) ? held : other

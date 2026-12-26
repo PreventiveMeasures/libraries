@@ -4,6 +4,10 @@ const ESCAPES = { n: '\n', t: '\t', r: '\r', s: ' ', e: '\u001B', 0: '\0', a: '\
 const CLOSERS = { '(': ')', '[': ']', '{': '}', '<': '>' }
 const PUNCTUATION = ['=>', '==', '!=', '&&', '&.', '||', '<<', '<=', '>=', '+=', '::', '=', ',', '.', '(', ')', '[', ']', '{', '}', '|', '+', '-', ';', ':', '!', '?', '<', '>']
 const REFUSED = /^(?:===|=~|!~|-=|->|\|\|=|&&=|<<=|<=>|>>)/u
+// What ends a value whatever is before it, so that a `:` after it begins no symbol.
+const ENDED = new Set(['global', 'string', 'symbol', 'number', 'words', 'command', ')', ']', '}'])
+// What needs a value after it, or a name, so that a line that ends with it goes on in the next.
+const OPEN = new Set(['=>', '==', '!=', '&&', '&.', '||', '<<', '<=', '>=', '+=', '::', '=', ',', '.', '+', '-', ':', '!', '?', '<', '>'])
 
 // Refused as the reader refuses, at the line `t` is on.
 const fail = (t, what) => refuse(t, what, t)
@@ -32,8 +36,10 @@ function interpolated(t) {
     if (source[t.at] === '\n') t.line++
     if (source[t.at] === '\\') {
       const next = source[++t.at]
-      if (/[uxcMC1-9]/u.test(next)) fail(t, `the escape \`\\${next}\``)
-      parts[parts.length - 1] += ESCAPES[next] ?? next
+      if (/[uxcMC1-9]/u.test(next) || (next === '0' && /[0-7]/u.test(source[t.at + 1] ?? ''))) fail(t, `the escape \`\\${next}\``)
+      // A line that goes on in the next one, without its break.
+      if (next === '\n') t.line++
+      else parts[parts.length - 1] += ESCAPES[next] ?? next
     } else if (source[t.at] === '#' && source[t.at + 1] === '{') {
       const end = closing(source, t.at + 2)
       if (end === -1) fail(t, 'an interpolation that does not end, or of more than a line')
@@ -93,8 +99,10 @@ function words(t, match) {
 }
 
 function literal(t, rest) {
+  const last = t.tokens.at(-1)
+  const symbols = last === undefined || !(last.label || ENDED.has(last.type))
   let match
-  if ((match = /^<<([~-]?)(['"]?)([A-Za-z_]\w*)\2/u.exec(rest)) !== null && t.tokens.at(-1)?.type !== 'name') {
+  if ((match = /^<<([~-]?)(['"]?)([A-Za-z_]\w*)\2/u.exec(rest)) !== null && last?.type !== 'name') {
     push(t, 'string', undefined, { parts: [] })
     t.pending.push({ token: t.tokens.at(-1), name: match[3], squiggly: match[1] === '~', raw: match[2] === "'" })
     t.at += match[0].length
@@ -109,10 +117,10 @@ function literal(t, rest) {
     push(t, 'command', t.source.slice(t.at, end + 1))
     t.line += t.source.slice(t.at, end).split('\n').length - 1
     t.at = end + 1
-  } else if ((match = /^:([A-Za-z_]\w*[?!=]?)(?!:)/u.exec(rest)) !== null) {
+  } else if (symbols && (match = /^:([A-Za-z_]\w*(?:[?!](?!=)|=(?![~>=]))?)(?!:)/u.exec(rest)) !== null) {
     push(t, 'symbol', match[1])
     t.at += match[0].length
-  } else if (rest.startsWith(':"')) {
+  } else if (symbols && rest.startsWith(':"')) {
     t.at += 2
     const parts = interpolated(t)
     if (parts.some((part) => typeof part !== 'string')) fail(t, 'a symbol with an interpolation')
@@ -128,7 +136,7 @@ function literal(t, rest) {
 }
 
 // `source` is the podspec's text from its `line`. A string comes as `parts`, each text or `{ code }`, an
-// interpolation to read; a heredoc's body is taken after its line.
+// interpolation to read; a heredoc's body is taken after its line; a name right before a `:` is a `label`.
 export function tokenize(source, where, line = 1) {
   const t = { source, where, at: 0, line, tokens: [], pending: [] }
   while (t.at < source.length) {
@@ -137,23 +145,23 @@ export function tokenize(source, where, line = 1) {
     let match
     if (char === '\n') {
       // A line that begins with `.name` goes on with the one before it.
-      if (t.pending.length > 0 || !/^\n[ \t]*\.[A-Za-z_]/u.test(rest)) push(t, 'newline')
+      if (!OPEN.has(t.tokens.at(-1)?.type) && (t.pending.length > 0 || !/^\n[ \t]*\.[A-Za-z_]/u.test(rest))) push(t, 'newline')
       t.at++
       t.line++
       heredocs(t)
-    } else if (char === ' ' || char === '\t' || char === '\r') t.at++
+    } else if (/[ \t\v\f\r]/u.test(char)) t.at++
     else if (char === '#') t.at = lineEnd(t)
     else if (char === '\\' && source[t.at + 1] === '\n') {
       t.at += 2
       t.line++
     } else if (literal(t, rest)) continue
     else if ((match = /^(\$?)([A-Za-z_]\w*(?:[?!](?![=~]))?)/u.exec(rest)) !== null) {
-      push(t, match[1] === '' ? 'name' : 'global', match[2])
+      push(t, match[1] === '' ? 'name' : 'global', match[2], { label: /^:(?!:)/u.test(rest.slice(match[0].length)) })
       t.at += match[0].length
     } else if (!REFUSED.test(rest) && (match = PUNCTUATION.find((one) => rest.startsWith(one))) !== undefined) {
       push(t, match)
       t.at += match.length
-    } else fail(t, `\`${/^\S{1,12}/u.exec(rest)[0]}\``)
+    } else fail(t, `\`${/^[^ \t\n\v\f\r]{1,12}/u.exec(rest)[0]}\``)
   }
   push(t, 'newline')
   heredocs(t)

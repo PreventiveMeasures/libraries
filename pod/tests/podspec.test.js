@@ -70,6 +70,27 @@ describe('podspecJson', () => {
     assert.throws(() => parsed("'missing/package.json'"), /its podspec reads \/pod\/missing\/package\.json, which is not there/u)
   })
 
+  it('reads a hash written without its spaces, and tells a symbol from a `:` after a value', () => {
+    const body = "  url = 'c'\n  yes = true\n  s.source = {:http=>'a', :sha256=>\"b\", git:\"c\", tag:url, \"commit\":\"d\", branch: yes ? url:\"e\", type: yes ? 'f':\"g\", flatten: !yes ? :a : :b}\n  s.summary = [:a==:a, :a!=:a].join(' ')\n"
+    const { source, summary } = JSON.parse(convert(spec(body))[1])
+    assert.deepEqual([source, summary], [{ http: 'a', sha256: 'b', git: 'c', tag: 'c', commit: 'd', branch: 'c', type: 'f', flatten: 'b' }, 'true false'])
+  })
+
+  it('reads on from a line that ends with what needs a value', () => {
+    const body = "  s.summary =\n    'a' + # and\n\n    'b' +\n    'c' if 1 <\n    2\n  s.source_files = ['a', 'b'] -\n    ['b']\n  s.homepage = 'a' ==\n    'a' ? 'same' :\n    'other'\n"
+    const { summary, source_files: files, homepage } = JSON.parse(convert(spec(body))[1])
+    assert.deepEqual([summary, files, homepage], ['abc', ['a'], 'same'])
+  })
+
+  it('reads the line ends and the byte order mark of an editor on Windows as Ruby does', () => {
+    const body = '  s.description = <<-DESC\n    One\n    two\n  DESC\n  s.summary = "a \\\n    b\nc"\n  s.homepage = \\\n    \'d\'\n\f\n'
+    const [, json] = convert(spec(body))
+    const { description, summary, homepage } = JSON.parse(json)
+    assert.deepEqual([description, summary, homepage], ['One\ntwo', 'a     b\nc', 'd'])
+    assert.equal(convert(`\uFEFF${spec(body).replaceAll('\n', '\r\n')}`)[1], json)
+    assert.throws(() => convert(spec('  s.summary = "a \\\n b"\n  use_helper(s)\n')), /line 5: `use_helper`/u)
+  })
+
   it('refuses what is not in the form, by its line', () => {
     for (const [source, message] of [
       [spec("  while ENV['X']\n  end\n"), /line 3: `while`/u],
@@ -86,6 +107,8 @@ describe('podspecJson', () => {
       [spec("  s.dependency 'A', :path => '../a'\n"), /line 3: `=>` after a statement/u],
       [spec('  s.summary = "#{@ivar}"\n'), /line 3: `@ivar`/u],
       [spec("  s.summary = %q(a)\n"), /line 3: a `%q` literal/u],
+      [spec('  s.summary = "\\033[1m"\n'), /line 3: the escape `\\0`/u],
+      [spec("  \u00A0s.summary = 'a'\n"), /line 3: `\u00A0s\.summary`/u],
       [spec('', "require 'shellwords'\n"), /line 1: `require`/u],
       [spec('', 'def helper; end\n'), /line 1: `def`/u],
       [`${spec('')}puts 'done'\n`, /line 4: more after the specification/u],
@@ -124,6 +147,8 @@ describe('podspecJson', () => {
     const body = "  if ENV['X']\n    Pod::UI.puts `tput cols` + /x/ if tty? { |io| io.end }\n    s.dependency 'A' unless a?\n    list.each do |one|\n      puts one\n    end\n  else\n    s.summary = 'B'\n  end\n"
     assert.throws(() => convert(spec(body)), /line 4: `\/x\/`/u, 'what is no word of a podspec is not passed over')
     const passable = body.replace(' + /x/', '')
+    const blocks = "  if ENV['X']\n    a = x ? b.select do |c|\n      c\n    end : []\n    d = x ? if y then 1 else 2 end : { end: 1, if: 2 }\n    e(do:1)\n  end\n  s.summary = 'C'\n"
+    assert.equal(JSON.parse(convert(spec(blocks))[1]).summary, 'C', 'a word is a key only where its `:` is right after it')
     assert.equal(JSON.parse(convert(spec(passable))[1]).summary, 'B')
     assert.throws(() => convert(spec(passable), {}, { env: new Map([['X', '1']]), prebuilt: {} }), /line 4: `tty\?`/u)
     for (const [source, message] of [

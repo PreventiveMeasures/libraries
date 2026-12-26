@@ -40,10 +40,7 @@ function another(p) {
 // What follows `=` or a call's name: one value, or several, which are a list.
 function values(p) {
   const items = [expression(p)]
-  while (accept(p, ',')) {
-    skipLines(p)
-    items.push(another(p))
-  }
+  while (accept(p, ',')) items.push(another(p))
   return items
 }
 const one = (items) => (items.length === 1 ? items[0] : items)
@@ -194,7 +191,7 @@ function pass(p, braces = false) {
     if (token.type === 'end of file') fail(p, 'a condition, or a block, without its end')
     if (braces && token.type === '}' && depth-- === 0) return
     if (braces && token.type === '{') depth++
-    if (braces || token.type !== 'name' || before.type === '.' || p.tokens[p.at + 1].type === ':') continue
+    if (braces || token.type !== 'name' || before.type === '.' || token.label) continue
     if (BLOCKS.has(token.value)) fail(p, `\`${token.value}\` where a condition does not hold`)
     const modifies = before.line === token.line && ENDS.has(before.type) && !WORDS.has(before.value)
     if (token.value === 'do' || ((token.value === 'if' || token.value === 'unless') && !modifies)) depth++
@@ -226,7 +223,7 @@ function modifierAt(p) {
     if (type === 'end of file' || (depth === 0 && type === 'name' && value === 'do')) return -1
     if (type === '(' || type === '[' || type === '{') depth++
     else if ((type === ')' || type === ']' || type === '}') && depth-- === 0) return -1
-    else if (depth === 0 && (type === 'newline' || type === ';') && p.tokens[at - 1].type !== ',') return -1
+    else if (depth === 0 && (type === 'newline' || type === ';')) return -1
     else if (depth === 0 && at > p.at && type === 'name' && (value === 'if' || value === 'unless')) return at
   }
 }
@@ -256,7 +253,9 @@ function statement(p) {
 
 // `files` is `{ read, glob, kind }` and `context` what it is read in, both podspec.js's; `conditions` says what of
 // the context it was read by.
-export function podspecJson(path, source, files, where, context = ALONE) {
+export function podspecJson(path, written, files, where, context = ALONE) {
+  // Ruby skips a byte order mark, and takes a CRLF for a line break in a text too.
+  const source = written.replace(/^\uFEFF/u, '').replaceAll('\r\n', '\n')
   const p = { tokens: tokenize(source, where), at: 0, where, path, dir: dirname(path), files, context, locals: new Map(), globals: new Map(), specs: new Map(), env: new Map(), helpers: new Set(), state: { changes: 0, braces: 0 }, frozen: /^#\s*frozen_string_literal:\s*true/mu.test(source) }
   let root
   for (skipLines(p); !is(p, 'end of file'); skipLines(p)) {
