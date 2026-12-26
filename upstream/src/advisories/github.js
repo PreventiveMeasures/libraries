@@ -92,6 +92,9 @@ const andLater = (range) => {
   const found = AND_LATER.exec(range.trim())
   return found ? `>= ${found[1]}` : range
 }
+// A maintainer's `=> 1.0.0` or `=>= 1.0.0` is `>= 1.0.0`, though no ecosystem reads it: twig's CVE-2022-39261,
+// craftcms/cms' CVE-2026-50284.
+const withOperators = (range) => range.replaceAll(/=>=?/gu, '>=').replaceAll('=<', '<=')
 const patchedFrom = (patched) => patched?.split(',').map((part) => part.trim().replace(AND_LATER, '$1')).join(', ')
 
 // A maintainer's `1.4.0, 1.4.1` is either, as no version is both.
@@ -126,7 +129,7 @@ export async function repositoryAdvisories(github, asked, { repoOf, takes = () =
       for (const { range: written, patched, ...pkg } of advisory.ranges) {
         if (isNone(written)) continue
         const taken = names.filter((candidate) => takes(candidate, pkg))
-        const ranges = taken.length > 0 ? bound(andLater(written), patchedFrom(patched)) : []
+        const ranges = taken.length > 0 ? bound(withOperators(andLater(written)), patchedFrom(patched)) : []
         for (const [name, range] of taken.flatMap((each) => ranges.map((one) => [each, one]))) {
           const held = new Set(eachOf(range).flatMap((one) => versionsIn(asked.get(name), one)))
           rows.set(`${name} ${advisory.ghsa} ${range}`, fromRepository(repo, name, advisory, range, asked.get(name).filter((version) => held.has(version)), details))

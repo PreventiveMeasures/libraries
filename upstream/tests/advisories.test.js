@@ -792,7 +792,7 @@ describe('npm, with a GitHub client', () => {
       return found.map((each) => [each.range, each.versions])
     }
     // Semver's loose mode reads each as the versions in it, its words dropped.
-    for (const range of ['before 1.5.0', 'all versions before 1.5.0', '1.5.0 and earlier', '≤ 1.5.0', '=> 1.4.0', '1.0.0 to 1.5.0', '< 1.5.0.1', '>= 1.0.0 and later', '1.4.0 and 1.4.1']) {
+    for (const range of ['before 1.5.0', 'all versions before 1.5.0', '1.5.0 and earlier', '≤ 1.5.0', '1.0.0 to 1.5.0', '< 1.5.0.1', '>= 1.0.0 and later', '1.4.0 and 1.4.1']) {
       // eslint-disable-next-line no-await-in-loop -- one stub at a time
       assert.deepEqual(await ask(range, '1.5.0'), [[range, versions]], range)
     }
@@ -801,6 +801,12 @@ describe('npm, with a GitHub client', () => {
       assert.deepEqual(await ask(range, ''), [[range, ['1.4.0', '1.4.1']]], range)
     }
     assert.deepEqual(await ask('>= 1.4.0, < 1.5.0', '1.5.0'), [['>= 1.4.0, < 1.5.0', ['1.4.0', '1.4.1']]], 'one with an operator is every part at once')
+    // As twig's CVE-2022-39261 and craftcms/cms' CVE-2026-50284 begin.
+    for (const range of ['=> 1.4.0, =< 1.4.1', '=>= 1.4.0, < 1.5.0', '=> 1.4.0']) {
+      // eslint-disable-next-line no-await-in-loop -- one stub at a time
+      assert.deepEqual((await ask(range, '1.5.0')).map(([, affected]) => affected), [['1.4.0', '1.4.1']], range)
+    }
+    assert.deepEqual((await ask('=> 1.4.0', '1.5.0'))[0][0], '>= 1.4.0, < 1.5.0')
   })
 
   it('ends a range with no end of its own below the version GitHub names as patched', async () => {

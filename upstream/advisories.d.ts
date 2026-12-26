@@ -141,7 +141,8 @@ export interface Advisory {
    *
    * A repository's range with no end of its own ends below each version it names as patched, a range per release
    * line: `>=9.5.0` patched in `15.5.13, 16.1.7` is `>=9.5.0, < 15.5.13` and `>= 16.0.0-0, < 16.1.7`. Its
-   * `2.0.0-beta.1+`, that version and later, is `>= 2.0.0-beta.1`, and a patched `2.0.0-rc.2+` is `2.0.0-rc.2`.
+   * `2.0.0-beta.1+`, that version and later, is `>= 2.0.0-beta.1`, and a patched `2.0.0-rc.2+` is `2.0.0-rc.2`; its
+   * `=> 1.0.0` is `>= 1.0.0`.
    */
   range?: string;
   /**
