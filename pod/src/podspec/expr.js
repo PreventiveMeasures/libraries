@@ -1,12 +1,14 @@
 // Both sides of a `&&`, a `||` and a `?:` are read, so one that is refused refuses the podspec.
 
 import { call, defined, environment, global, helper, isHelper } from './calls.js'
-import { PLATFORMS, SYMBOL, plain, rootOf } from './json.js'
+import { PLATFORMS, SYMBOL, plain, rootOf, strip } from './json.js'
 import { METHODS, ordered, plus } from './methods.js'
 import { accept, expect, fail, is, next, peek, skipLines, text, truthy, untaken } from './parse.js'
 import { tokenize } from './tokens.js'
 
 export const PROXIES = new Set([...PLATFORMS, 'macos'])
+// Gem::Version.correct?: what one is made of anything else, Ruby fails at.
+const VERSION = /^(?:\d+(?:\.[0-9A-Za-z]+)*(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)?$/u
 
 export function list(p, close) {
   const items = []
@@ -78,7 +80,7 @@ function constant(p, token) {
   expect(p, 'name', 'new')
   expect(p, '(')
   const [version, ...more] = list(p, ')')
-  return typeof version === 'string' && more.length === 0 ? { version } : fail(p, 'a version of what is no text', token)
+  return typeof version === 'string' && VERSION.test(strip(version)) && more.length === 0 ? { version } : fail(p, 'a version of what is none', token)
 }
 
 function named(p, token) {

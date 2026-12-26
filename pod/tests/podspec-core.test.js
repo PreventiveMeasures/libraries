@@ -78,6 +78,11 @@ describe("a podspec of React Native's own", () => {
     const { summary, description } = parsed(spec(body), { cocoapods: '1.16.2', env: { S: 'abc' } })
     assert.deepEqual([summary, description], ['false true true true false true true', 'true 0 12 true ab true false true'])
     assert.equal(parsed(spec("  s.summary = ENV['N']&.include?('b').to_s\n"), { env: { N: 'abc' } }).summary, 'true')
+    // A prerelease, whose letters come before any number, and which has no zeros before them.
+    const versions = [['4.0.0-beta.1', '4.0.0'], ['4.0.0.rc.1', '4.0.0-rc.1'], ['4.0.0-rc.2', '4.0.0-rc.10'], ['4.0.0-rc.1', '4.0.0-beta.2'], ['4-beta', '4.0.0-beta'], ['4.0.0-rc.1', '3.9.9']]
+    const asked = versions.map(([one, other]) => `[Gem::Version.new('${one}') < Gem::Version.new('${other}'), Gem::Version.new('${one}') >= Gem::Version.new('${other}')].join`)
+    assert.equal(parsed(spec(`  s.summary = [${asked.join(', ')}].join(' ')\n`)).summary, 'truefalse falsetrue truefalse falsetrue falsetrue falsetrue')
+    refuses(spec("  s.summary = 'A' if Gem::Version.new('^1.0') > Gem::Version.new('1')\n"), /line 3: a version of what is none/u)
     refuses(spec("  s.summary = Pod::VERSION\n"), /line 3: `Pod::VERSION`/u)
     refuses(spec("  s.summary = 'a' > 'b' ? 'A' : 'B'\n"), /line 3: a `>` of what is not two numbers or two versions/u)
     refuses(spec("  s.summary = ENV['N'].include?('b').to_s\n"), /line 3: `include\?` of what it is not of/u)
