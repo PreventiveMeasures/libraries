@@ -178,6 +178,11 @@ describe('a mark with no blank after it marks an empty line', () => {
       assert.deepEqual(file.blocks.map((block) => block.remove.join('')), file.blocks.map((block) => splitRecords(a).slice(block.a0, block.a1).join('')))
     })
   }
+  it('context, where the next line alone says the second side is there', () => {
+    // diff would write `!` for this change, and patch takes either
+    const [file] = parseDiff('***************\n*** 2 ****\n- y\n--- 2 ----\n+\n')
+    assert.equal(applyChangeSet('x\ny\nz\n', file.blocks), 'x\n\nz\n')
+  })
 })
 
 // A CR before a line's newline is that line's text, as diff writes it and as a
