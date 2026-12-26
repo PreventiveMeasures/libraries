@@ -65,7 +65,7 @@ function parseBlock(block, severity) {
   const { title, body: rawBody } = splitHeadingLine(block)
   if (!title) return null
   const text = rawBody.replace(/\n---\s*$/u, '')
-  const fields = labelledValues(FIELDS_RE.exec(text)?.[0] ?? '', /^- \*\*([^:*\n]+):\*\*[ \t]*(\S.*)$/gmu)
+  const fields = labelledValues(FIELDS_RE.exec(text)?.[0] ?? '', /^- \*\*([^:*\n]+):\*\*[^\S\n]*(\S.*)$/gmu)
   const body = text.replace(FIELDS_RE, '').trim()
 
   // A bold inline label in the body, where Claude Security writes a `## Recommended fix` section.

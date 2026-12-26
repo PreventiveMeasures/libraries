@@ -401,6 +401,13 @@ describe('parseMarkdownFindings — evidence section', () => {
     ])
   })
 
+  it('reads the items of a list indented as a whole as rows', () => {
+    for (const marker of ['-', '1.']) {
+      const f = parseMarkdownFindings(md(`   ${marker} src/a.ts:10`, '      A note.', `   ${marker} src/b.ts:20`, `      ${marker} nested`, `   ${marker} src/c.ts:30`)).findings[0]
+      assert.deepEqual(f.evidence.map((row) => [row.file, row.text]), [['src/a.ts', 'A note.'], ['src/b.ts', `${marker} nested`], ['src/c.ts', undefined]])
+    }
+  })
+
   it('never takes a row\'s prose as the location', () => {
     const f = parseMarkdownFindings(md(
       '1. [src/a.ts:10](https://example.com/a.ts#L10)',
@@ -485,6 +492,12 @@ describe('parseMarkdownFindings — metadata', () => {
     assert.equal(f.severity, 'high')
     assert.deepEqual(f.repo, { github: 'o/r' })
     assert.ok(!('status' in f) && !('branch' in f))
+  })
+
+  it('reads a value behind a no-break space', () => {
+    const f = parseMarkdownFindings('# T\n\n---\n**Severity:**\u00A0high\n**Repository:**\u00A0 o/r\n').findings[0]
+    assert.equal(f.severity, 'high')
+    assert.deepEqual(f.repo, { github: 'o/r' })
   })
 
   it('keeps the category as the report wrote it, under its own name — not as the analyzer type', () => {
@@ -886,6 +899,10 @@ describe('parseMarkdownFindings — reproduction steps', () => {
     const snippet = '\n    ```sh\n    if a; then\n      b\n    fi\n    ```\nDone.'
     assert.equal(repro(`10. Run:\n${snippet}`), 'Run:\n\n```sh\nif a; then\n  b\nfi\n```\nDone.')
     assert.equal(repro(`1. Run:\n${snippet}`), 'Run:\n\n ```sh\n if a; then\n   b\n fi\n ```\nDone.')
+    assert.equal(repro('1. 1) Run:\n\n   ```sh\n     b\n   ```'), 'Run:\n\n```sh\n  b\n```', 'by one width')
+    // One at the margin is not the item's, nor is what follows it.
+    const yaml = '```yaml\na:\n  b: 1\n```\n\nThen:\n\n    curl /a'
+    assert.equal(repro(`1. Apply:\n${yaml}`), `Apply:\n${yaml}`)
     // Still an item's where the steps are a list.
     assert.equal(repro('1. 1) A 2) Run:\n\n   ```sh\n   b\n   ```'), '1. A\n2. Run:\n\n   ```sh\n   b\n   ```')
   })

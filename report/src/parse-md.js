@@ -28,7 +28,7 @@ function parseBlock(block) {
 
   const { sectionsText, metaText } = splitBody(body)
   const sections = parseSections(sectionsText)
-  const meta = labelledValues(metaText, /\*\*([^:*\n]+):\*\*[ \t]*(\S.*)/gu)
+  const meta = labelledValues(metaText, /\*\*([^:*\n]+):\*\*[^\S\n]*(\S.*)/gu)
   const evidence = evidenceRows(sections.evidence || '')
   // The first `## Evidence` row is the primary site by the format's convention.
   const { file, line, locationLink } = parseLocation(sections.location || evidence[0]?.ref || '')
@@ -70,7 +70,9 @@ function splitBody(body) {
 
 function parseSections(sectionsText) {
   const parts = splitUnfenced(sectionsText, /^## /gmu, closedFences(sectionsText)).slice(1).map((part) => splitHeadingLine(part))
-  return Object.fromEntries(parts.filter((p) => p.title).map((p) => [p.title.toLowerCase(), p.body.trim()]))
+  // Evidence keeps its first line's indent, which tells the items of its list from those under one.
+  const trim = (name, body) => (name === 'evidence' ? body.replace(/^\s*\n/u, '').trimEnd() : body.trim())
+  return Object.fromEntries(parts.map((p) => [p.title.toLowerCase(), p.body]).filter(([name]) => name).map(([name, body]) => [name, trim(name, body)]))
 }
 
 // Without a link the raw text stands in for the url, which finding-id.js keys off without a fileHash.
@@ -99,6 +101,8 @@ function parseLocation(loc) {
   return { file, line, locationLink, linked: link !== null }
 }
 
+const indentOf = (line) => /^ */u.exec(line)[0].length
+
 // A run-in enumeration in one list item (`1. 1) Save 2) Restart`) as a line per step. The id reads the raw block,
 // so this moves none.
 function normalizeStepList(text) {
@@ -117,10 +121,16 @@ function normalizeStepList(text) {
     : steps.length === 1 ? [steps[0].step]
       : steps.map(({ number, step }) => `${number}. ${step}`)
   // What the item holds below was indented to its text, which no marker indents now: left there, a snippet's fence
-  // is indented code.
-  const under = read.length > 1 ? 0 : lines[at].lastIndexOf(read[0])
-  const rest = lines.slice(at + 1).map((line) => line.slice(Math.min(under, /^ */u.exec(line)[0].length)))
-  return [...lines.slice(0, at), ...read, ...rest].join('\n')
+  // is indented code. A line short of that text may be past the item, a snippet of its own with it.
+  const margin = LIST_MARKER_RE.exec(lines[at])[0].length
+  const rest = lines.slice(at + 1)
+  const past = rest.findIndex((line) => line.trim() && indentOf(line) < margin)
+  const own = past === -1 ? rest : rest.slice(0, past)
+  // One width for all, or a snippet's lines would shift against each other: behind two markers (`1. 1) Run:`) they
+  // can be either item's.
+  const under = read.length > 1 ? 0 : own.filter((line) => line.trim())
+    .reduce((least, line) => Math.min(least, indentOf(line)), lines[at].lastIndexOf(read[0]))
+  return [...lines.slice(0, at), ...read, ...own.map((line) => line.slice(Math.min(under, indentOf(line)))), ...rest.slice(own.length)].join('\n')
 }
 
 // A run-in step marker, `2)` between blanks or ends; a number in parens (`curl(1)`, `(2) results`) is none.
@@ -183,7 +193,7 @@ function evidenceEntry({ ref, note }) {
 function buildDescription(title, sections, hasEvidenceRows) {
   const bodyParts = [title]
   if (sections.details) bodyParts.push(sections.details)
-  if (sections.evidence && !hasEvidenceRows) bodyParts.push(`**Evidence:**\n${sections.evidence}`)
+  if (sections.evidence && !hasEvidenceRows) bodyParts.push(`**Evidence:**\n${sections.evidence.trim()}`)
   if (sections.impact) bodyParts.push(labelledParagraph('Impact', sections.impact))
   return bodyParts.join('\n\n')
 }

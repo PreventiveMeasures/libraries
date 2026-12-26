@@ -228,6 +228,11 @@ describe('parseDeepsecFindings — file/line extraction', () => {
     assert.equal(await deriveFindingId(f), '0c4c47ca-0f33-4752-8b79-31c378679d05')
   })
 
+  it('reads a value behind a no-break space', () => {
+    const f = parseDeepsecFindings(build('HIGH (1)', '### F\n\n- **File:**\u00A0`x.js`\n- **Lines:**\u00A05\n')).findings[0]
+    assert.deepEqual([f.file, f.line], ['x.js', '5'])
+  })
+
   it('uses the first line from a comma-separated Lines value', () => {
     const md = build('HIGH (1)', '### F\n\n- **File:** `x.js`\n- **Lines:** 12, 24, 36\n')
     const parsed = parseDeepsecFindings(md)
