@@ -15,9 +15,10 @@ function splitPattern(pattern, where) {
   return { name: checkName(pattern.slice(0, sep), where), range: pattern.slice(sep + 1) }
 }
 
+// By `npm:`, or `yarn:`, whose registry is yarn's own mirror of npm's.
 function aliasOf(range) {
-  if (!range.startsWith('npm:')) return undefined
-  const target = range.slice(4)
+  if (!/^(?:npm|yarn):/u.test(range)) return undefined
+  const target = range.slice(range.indexOf(':') + 1)
   const sep = target.indexOf('@', 1)
   return sep === -1 ? { name: target, range: '' } : { name: target.slice(0, sep), range: target.slice(sep + 1) }
 }
@@ -32,7 +33,7 @@ function isGit(url) {
 }
 
 // The resolver yarn's getExoticResolver picks for a range, in its order; a
-// version, range, tag or `npm:` alias goes to the registry.
+// version, range, tag or alias goes to the registry.
 const SHORTHAND = /^[^:@%/\s.-][^:@%/\s]*\/[^:@\s/%][^:@\s/%#]*(?:#.*)?$/u
 export function sourceOf(range) {
   if (isGit(range)) return 'git'

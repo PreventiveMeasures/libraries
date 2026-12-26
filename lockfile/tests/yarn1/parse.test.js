@@ -242,6 +242,13 @@ describe('what else yarn writes is read', () => {
     assert.ok(read(['"l@link:./l":', `"my-b@https://example.com/b.tgz":\n  version "1.0.0"\n  resolved "https://example.com/b.tgz#${H}"\n\n"l@link:./l":`])['my-b@https://example.com/b.tgz'])
   })
 
+  it('an alias by `yarn:`, which yarn 1.22.22 reads and writes as it does one by `npm:`', () => {
+    const packages = read(['"my-b@npm:b@1.0.0":', '"my-b@npm:b@1.0.0", "my-b@yarn:b@1.0.0", "my-b@yarn:b@^1.0.0":'])
+    assert.equal(packages['my-b@yarn:b@^1.0.0'], packages['my-b@npm:b@1.0.0'])
+    refuses(edit(['"my-b@npm:b@1.0.0":', '"my-b@yarn:c@1.0.0":']), '"https://registry.yarnpkg.com/b/-/b-1.0.0.tgz" is not the registry\'s tarball of c@1.0.0', '["my-b@yarn:c@1.0.0"].resolved')
+    refuses(edit(['"my-b@npm:b@1.0.0":', '"my-b@yarn:b@^2.0.0":']), '1.0.0 does not satisfy "^2.0.0", which only a resolution may excuse, as the manifests would say', '["my-b@yarn:b@^2.0.0"]')
+  })
+
   it('a resolution nothing asks for, which yarn records all the same', () => {
     const text = edit(['b@1.0.0:', `z@1.0.0:\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/z/-/z-1.0.0.tgz#${H}"\n\nb@1.0.0:`])
     assert.equal(parse(text, { ...MANIFESTS, '.': { ...MANIFESTS['.'], resolutions: { z: '1.0.0' } } }).packages['z@1.0.0'].version, '1.0.0')
