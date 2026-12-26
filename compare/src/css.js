@@ -44,6 +44,8 @@ function read(csstree, text) {
   const colors = colorsOf(csstree, tree)
   return JSON.stringify([tree, comments], function form(key, value) {
     if (key === 'loc') return undefined
+    // A `;` that ends no declaration, which CSS passes over and css-tree keeps.
+    if (key === 'children' && this.type === 'Block') return value.filter((child) => !(child.type === 'Raw' && child.value === ';'))
     // An attribute's unquoted value is the string it spells, unless it holds an escape: css-tree
     // decodes those in strings alone.
     if (key === 'value' && this.type === 'AttributeSelector' && value?.type === 'Identifier' && !value.name.includes('\\')) return { type: 'String', value: value.name }

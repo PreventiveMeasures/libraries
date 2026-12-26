@@ -134,6 +134,7 @@ describe('sameCode', () => {
       ['a{b:c}/* x */d{e:f}', 'a {\n  b: c;\n} /* x */\nd {\n  e: f;\n}\n'], ['a{b:url( x )}', 'a {\n  b: url(x);\n}\n'],
       ['a{background:linear-gradient(#ABC,#DEF)}', 'a {\n  background: linear-gradient(#abc, #def);\n}\n'],
       ['/**\n     * a  b\n     */\na{b:c}', '/**\n * a  b\n */\na {\n  b: c;\n}\n'],
+      ['a{;b:c;;/* x */ ;d:e;;}@font-face{;}', 'a {\n  b: c; /* x */\n  d: e;\n}\n@font-face {\n}\n'],
     ]) assert.equal(sameCss(before, after), true, before)
   })
 
@@ -151,7 +152,8 @@ describe('sameCode', () => {
     for (const [before, after, what] of [['.a .b{}', '.a.b {\n}\n', 'a descendant made a compound'], ['* .a{}', '*.a {\n}\n', 'and after `*`'],
       ['.a/**/.b{x:y}', '.a /**/ .b {\n  x: y;\n}\n', 'a compound made a descendant beside a comment'],
       ['a{content:"a b"}', 'a {\n  content: "ab";\n}\n', 'a string\'s spaces'], ['a{content:"A"}', 'a {\n  content: "a";\n}\n', 'its case'],
-      ['a{b:c;d:e}', 'a {\n  b: cd: e;\n}\n', 'two declarations made one'], [':root{--Brand:red}', ':root {\n  --brand: red;\n}\n', 'a custom property\'s case'],
+      ['a{b:c;d:e}', 'a {\n  b: cd: e;\n}\n', 'two declarations made one'], ['a{b:c;;d}', 'a {\n  b: c;\n}\n', 'what is no declaration dropped'],
+      ['a{b:c};d{e:f}', 'a {\n  b: c;\n}\nd {\n  e: f;\n}\n', 'a `;` past a rule, part of the next one\'s selector'], [':root{--Brand:red}', ':root {\n  --brand: red;\n}\n', 'a custom property\'s case'],
       ['.Foo{a:b}', '.foo {\n  a: b;\n}\n', 'a class\'s'], ['.col-2XL{a:b}', '.col-2xl {\n  a: b;\n}\n', 'one that looks like a unit'], ['#Face{a:b}', '#face {\n  a: b;\n}\n', 'an id\'s'], ['a{animation:Spin}', 'a {\n  animation: spin;\n}\n', 'a value\'s'],
       ['a{b:url(A.png)}', 'a {\n  b: url(a.png);\n}\n', 'a URL\'s'], ['clipPath{a:b}', 'clippath {\n  a: b;\n}\n', 'an element\'s'], ['@MEDIA SCREEN{a{b:c}}', '@media screen {\n  a {\n    b: c;\n  }\n}\n', 'a media type\'s'],
       ['#ABC[x=";"]{a:b}', '#abc[x=";"] {\n  a: b;\n}\n', 'an id\'s, a string read past'], ['@media /* KEEP */ screen{a{x:y}}', '@media /* keep */ screen {\n  a {\n    x: y;\n  }\n}\n', 'a comment\'s in a query'],
@@ -395,6 +397,7 @@ describe('format', () => {
 
   it('formats CSS where css-tree is there to check it', async () => {
     assert.deepEqual(await format('a{color:#ABC;margin:.5EM}', 'css'), { code: 'a {\n  color: #abc;\n  margin: 0.5em;\n}\n' })
+    assert.deepEqual(await format('a{color:red;;margin:0;;}', 'css'), { code: 'a {\n  color: red;\n  margin: 0;\n}\n' }, 'a `;` with no declaration dropped')
   })
 
   it('takes published code minified as it is formatted', async () => {
