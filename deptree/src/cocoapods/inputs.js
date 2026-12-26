@@ -1,7 +1,7 @@
 import { utf8fromString } from '@exodus/bytes/utf8.js'
 import { DeptreeError, quote } from '../error.js'
 import { isMapping } from '../manifest.js'
-import { checkHostKeys, checkLeftOut, checkProject, readBytes, readText, typeOf } from '../project.js'
+import { checkFlags, checkHostKeys, checkLeftOut, checkProject, readBytes, readText, typeOf } from '../project.js'
 
 // 1.13 to 1.17 download, clean and lock a pod alike but for the clone's .git, which keepsGit follows
 const VERSION = /^1\.(1[3-7])\.\d+$/u
@@ -24,7 +24,7 @@ export function platformsOf(platforms) {
 }
 
 export function flagsOf({ manifest = false, partial = false }) {
-  for (const [name, value] of Object.entries({ manifest, partial })) if (typeof value !== 'boolean') throw new TypeError(`${name} must be a boolean, or left out`)
+  checkFlags({ manifest, partial })
   return { manifest, partial }
 }
 

@@ -80,7 +80,6 @@ function filter10(walker, entry, partial, base) {
 // `entries` are the directory's own, or, for npm-packlist 5's root where package.json has `files`, what
 // those take.
 function visit(view, walker, entries, engine, result = new Set()) {
-  if (entries.length === 0) return result
   for (const entry of entries) {
     if (walker.ignoreFiles.includes(entry)) engine.readIgnore(walker, entry)
   }

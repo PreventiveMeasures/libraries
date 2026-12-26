@@ -76,7 +76,7 @@ function locOf({ kind, name, version, entry, dir }) {
 }
 
 class Resolver {
-  constructor({ lockfile, workspaces, rules, isDirectory, production = false }) {
+  constructor({ lockfile, workspaces, rules, isDirectory, production }) {
     Object.assign(this, { lockfile, workspaces, rules, isDirectory, production })
     this.patterns = new Map()
     this.byName = new Map()
@@ -103,7 +103,7 @@ class Resolver {
     const kind = kindOf(range, where)
     const entry = this.lockfile.packages[request.pattern]
     if (entry === undefined) throw new DeptreeError('yarn would resolve this pattern anew: the lockfile has no entry for it', where)
-    if (hasVersion && validRange(range) && !satisfies(entry.version, range)) {
+    if (hasVersion && kind === 'range' && !satisfies(entry.version, range)) {
       throw new DeptreeError(`yarn would resolve this pattern anew: the lockfile has ${entry.version}, which the range does not take`, where)
     }
     if (kind !== 'directory') return { kind: 'registry', name, version: entry.version, entry, tag: kind === 'tag' }
@@ -132,10 +132,8 @@ class Resolver {
   }
 
   resolvedOf(name, range, info) {
-    return info.kind === 'directory' ? this.copyOf(name, info.dir) : this.exactMatch(name, validRange(range) ? info.version : range)
-  }
-
-  exactMatch(name, version) {
+    if (info.kind === 'directory') return this.copyOf(name, info.dir)
+    const version = validRange(range) ? info.version : range
     return this.refsOf(name).find((ref) => ref.version === version)
   }
 
@@ -245,7 +243,6 @@ class Resolver {
       if (found) throw new DeptreeError(`yarn installs the directory ${quote(range)} for it, which is not supported`, where)
     }
     waiting[0].left = 1
-    return waiting
   }
 
   // A microtask turn: the requests a check makes start where it stood.
@@ -264,7 +261,7 @@ class Resolver {
   run(request) {
     let strands = [this.start(request)].filter(Boolean)
     while (strands.length > 0) {
-      if (strands.every((strand) => strand.left === Infinity)) strands = this.answer(strands)
+      if (strands.every((strand) => strand.left === Infinity)) this.answer(strands)
       strands = this.turn(strands)
     }
     this.delayed.push(...this.late)
@@ -274,9 +271,8 @@ class Resolver {
   // yarn's resolveToExistingVersion for the delayed, then the diverted.
   settle() {
     for (const request of this.delayed) {
-      const { name } = splitPattern(request.pattern)
-      const info = this.infoOf(request)
-      const ref = info.kind === 'directory' ? this.copyOf(name, info.dir) : this.exactMatch(name, info.version)
+      const { name, range } = splitPattern(request.pattern)
+      const ref = this.resolvedOf(name, range, this.infoOf(request))
       ref.requests.push(request)
       this.addPattern(request.pattern, ref)
       if (!request.optional) ref.optional = false

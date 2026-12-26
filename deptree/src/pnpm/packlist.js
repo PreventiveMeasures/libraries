@@ -3,10 +3,11 @@
 // a link the walk meets, which they treat differently, and a mode no checkout has under umask 022 or 002.
 
 import { utf8fromStringLoose, utf8toString } from '@exodus/bytes/utf8.js'
-import { compareVersions, valid } from '@preventive/upstream/semver.js'
+import { compareVersions, major as majorOf, valid } from '@preventive/upstream/semver.js'
 import { normalize } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { isMapping } from '../manifest.js'
+import { parentsOf, within } from '../mount.js'
 import { readBytes } from '../project.js'
 import { gitignoreGlob, matched, matchedOrParents } from './gitignore.js'
 import { pack10, pack11 } from './npm-packlist.js'
@@ -40,7 +41,7 @@ function viewOf(project, dir, where) {
     // What `rel` is once normalized, as path.join would; nothing outside.
     type(rel) {
       const normal = normalize(rel)
-      if (normal === '..' || normal.startsWith('../')) return undefined
+      if (!within('.', normal)) return undefined
       const parts = normal.split('/').filter((part) => part !== '' && part !== '.')
       for (let i = 1; i < parts.length; i++) if (type(parts.slice(0, i).join('/')) !== 'directory') return undefined
       const found = parts.length === 0 ? 'directory' : type(parts.join('/'))
@@ -96,10 +97,7 @@ function filesOf12(view, files, where) {
 }
 
 function includedBy12(globs, rel, named) {
-  if (globs.some((glob) => glob.whitelist) && !named.has(rel)) {
-    const parts = rel.split('/')
-    for (let i = parts.length - 1; i >= 0; i--) if (matched(globs, parts.slice(0, i).join('/'), true) === 'whitelist') return false
-  }
+  if (globs.some((glob) => glob.whitelist) && !named.has(rel) && ['', ...parentsOf(rel)].some((dir) => matched(globs, dir, true) === 'whitelist')) return false
   return matchedOrParents(globs, rel) === 'ignore'
 }
 
@@ -112,13 +110,13 @@ function walk12(view, { globs }, where) {
   const visit = (rel, stack) => {
     const names = view.entries(rel)
     const own = { dir: rel }
-    for (const [key, name] of [['custom', '.npmignore'], ['git', '.gitignore']]) {
-      if (globs === undefined && (key === 'custom' || useGit) && names.includes(name)) {
+    for (const name of ['.npmignore', '.gitignore']) {
+      if (globs === undefined && (name === '.npmignore' || useGit) && names.includes(name)) {
         const path = rel === '' ? name : `${rel}/${name}`
         const here = `${where}: ${quote(path)}`
         const lines = view.text(path, here).split('\n')
         checkGlobs12(lines, 'an ignore file', here)
-        own[key] = lines.map((line, i) => (i === 0 ? line.replace(/^\uFEFF/u, '') : line).replace(/\r$/u, '')).map((line) => gitignoreGlob(line, here)).filter(Boolean)
+        own[name] = lines.map((line, i) => (i === 0 ? line.replace(/^\uFEFF/u, '') : line).replace(/\r$/u, '')).map((line) => gitignoreGlob(line, here)).filter(Boolean)
       }
     }
     const chain = [own, ...stack]
@@ -126,8 +124,8 @@ function walk12(view, { globs }, where) {
       const path = rel === '' ? name : `${rel}/${name}`
       if ((rel === '' && name === 'node_modules') || VCS.has(name)) continue
       const isDir = view.type(path) === 'directory'
-      const verdict = (key) => chain.values().map((level) => level[key] === undefined ? undefined : matched(level[key], level.dir === '' ? path : path.slice(level.dir.length + 1), isDir)).find(Boolean)
-      if ((verdict('custom') ?? verdict('git')) === 'ignore') continue
+      const verdict = (file) => chain.values().map((level) => level[file] === undefined ? undefined : matched(level[file], level.dir === '' ? path : path.slice(level.dir.length + 1), isDir)).find(Boolean)
+      if ((verdict('.npmignore') ?? verdict('.gitignore')) === 'ignore') continue
       if (isDir) visit(path, chain)
       else found.push(path)
     }
@@ -158,12 +156,12 @@ function pack12(view, manifest, where) {
 
 const bundles = (list) => Boolean(list) && !(Array.isArray(list) && list.length === 0)
 
-function checkManifest(manifest, pnpm, view, where) {
+function checkManifest(manifest, pnpm, major, view, where) {
   const { files, bin } = manifest
   if (bundles(manifest.bundleDependencies) || bundles(manifest.bundledDependencies)) throw new DeptreeError('a directory with bundled dependencies is not supported', where)
   if (files !== undefined && files !== null && !(Array.isArray(files) && files.every((entry) => typeof entry === 'string'))) throw new DeptreeError('its package.json has `files` that is not a list of strings, which is not supported', where)
-  if (Array.isArray(bin) && bin.some((path) => typeof path !== 'string') && !pnpm.startsWith('11.') && !pnpm.startsWith('12.')) throw new DeptreeError('its package.json has a bin list with other than strings, which npm-packlist then reads unnormalized, and which is not supported', where)
-  if (!pnpm.startsWith('11.')) return
+  if (Array.isArray(bin) && bin.some((path) => typeof path !== 'string') && major < 11) throw new DeptreeError('its package.json has a bin list with other than strings, which npm-packlist then reads unnormalized, and which is not supported', where)
+  if (major !== 11) return
   if (bin !== null && typeof bin === 'object' && Object.values(bin).some((path) => typeof path !== 'string')) throw new DeptreeError('its package.json has a bin that is not a string, which pnpm 11 fails on', where)
   if (compareVersions(pnpm, '11.28.0') < 0 && view.text('package.json', where).startsWith('\uFEFF')) throw new DeptreeError('its package.json starts with a byte order mark, which pnpm 11 fails on before 11.28', where)
 }
@@ -172,12 +170,12 @@ function checkManifest(manifest, pnpm, view, where) {
 // is read as 11.28.2.
 export function packDirectory(project, dir, manifest, version, where) {
   const pnpm = valid(version)
+  const major = majorOf(pnpm)
   const view = viewOf(project, dir, where)
-  checkManifest(manifest, pnpm, view, where)
-  const major = Number(pnpm.split('.')[0])
+  checkManifest(manifest, pnpm, major, view, where)
   const kept = major >= 12 ? pack12(view, manifest, where)
     : major === 11 ? pack11(view, manifest, where, compareVersions(pnpm, '11.28.0') >= 0)
-      : pack10(view, view.text('package.json', where).startsWith('\uFEFF') ? undefined : manifest, where, major === 10 && compareVersions(pnpm, '10.31.0') >= 0 ? '5.1.9' : '5.1.6')
+      : pack10(view, view.text('package.json', where).startsWith('\uFEFF') ? undefined : manifest, where, compareVersions(pnpm, '10.31.0') >= 0 ? '5.1.9' : '5.1.6')
   const files = new Map()
   for (const rel of [...new Set([...kept].map((path) => path.replace(/^\.\//u, '')))].sort()) {
     const here = `${where}: ${quote(rel)}`

@@ -69,7 +69,7 @@ const LINE_TERMINATORS = new Set([0x0A, 0x0D, 0x2028, 0x2029])
 // A part as minimatch's regexp matches a name, in time linear in both: `*` any run but `/`, `?` any one unit,
 // the rest caseless. `lookahead` is minimatch 5's `(?=.)`, which takes no empty name nor one opening with a
 // line terminator; `traversal` takes no `.` or `..`.
-function partOf(text, { lookahead = false, traversal = false, empty = true } = {}) {
+function partOf(text, { lookahead = false, traversal = false } = {}) {
   const units = Array.from({ length: text.length }, (_, i) => {
     const unit = unitAt(text, i)
     return unit === 0x2A ? STAR : unit === 0x3F ? ANY : canonical(unit)
@@ -81,7 +81,7 @@ function partOf(text, { lookahead = false, traversal = false, empty = true } = {
   let here = new Uint8Array(units.length + 1)
   let next = new Uint8Array(units.length + 1)
   const test = (name) => {
-    if ((traversal && (name === '.' || name === '..')) || (!empty && name === '')) return false
+    if (traversal && (name === '.' || name === '..')) return false
     if (lookahead && (name === '' || LINE_TERMINATORS.has(name.codePointAt(0)))) return false
     if (!wild && name.length !== units.length) return false
     here.fill(0)
@@ -122,7 +122,7 @@ export function readPart(text, ten = false) {
   if (!ten) return partOf(text, { lookahead: true, traversal: /^[*?]/u.test(text) })
   const fast = FAST.find(([re]) => re.test(text))
   if (fast !== undefined) return { test: fast[1](text.match(fast[0])) }
-  return partOf(text, { traversal: /^\.{0,2}[*?]/u.test(text), empty: !/^\*+$/u.test(text) })
+  return partOf(text, { traversal: /^\.{0,2}[*?]/u.test(text) })
 }
 
 const hit = (part, name) => (typeof part === 'string' ? name === part : part.test(name))
@@ -130,7 +130,7 @@ const traversal = (name) => name === '.' || name === '..'
 
 function ended(file, pattern, fi, pi, partial, end = file.length) {
   if (fi === end) return pi === pattern.length || partial
-  return pi === pattern.length && fi === end - 1 && file[fi] === ''
+  return fi === end - 1 && file[fi] === ''
 }
 
 // minimatch's #matchOne, of `file` as if cut at `end`.
@@ -138,7 +138,7 @@ function matchFlat(file, pattern, partial, fileIndex = 0, end = file.length) {
   let fi = fileIndex
   let pi = 0
   for (; fi < end && pi < pattern.length; fi++, pi++) {
-    if (pattern[pi] === GLOBSTAR || !hit(pattern[pi], file[fi])) return false
+    if (!hit(pattern[pi], file[fi])) return false
   }
   return ended(file, pattern, fi, pi, partial, end)
 }

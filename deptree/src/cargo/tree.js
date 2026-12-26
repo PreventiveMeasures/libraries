@@ -3,7 +3,7 @@ import { parseToml } from '@preventive/lockfile/toml.js'
 import { Vfs } from '@preventive/vfs'
 import { DeptreeError, quote } from '../error.js'
 import { own } from '../manifest.js'
-import { checkNoDir, mount, writeFiles } from '../mount.js'
+import { checkNoDir, checkTarget, mount, writeFiles } from '../mount.js'
 import { decodeUtf8 } from '../project.js'
 import { checkHost, inputsOf } from './inputs.js'
 import { about, fetchCrates, vendoredPackages } from './registry.js'
@@ -87,7 +87,7 @@ function writeTree(crates, vendored, stats) {
 
 export async function buildCargoTree(options) {
   const { host: given, vfs: into } = options ?? {}
-  if (into !== undefined && !(into instanceof Vfs)) throw new TypeError('vfs must be a Vfs, or left out')
+  checkTarget(into)
   const inputs = inputsOf(options ?? {})
   const host = checkHost(given)
   const folded = host.os === 'darwin'

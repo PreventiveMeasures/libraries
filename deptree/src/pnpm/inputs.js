@@ -4,6 +4,7 @@ import { valid } from '@preventive/upstream/semver.js'
 import { normalize } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { isMapping, readManifest } from '../manifest.js'
+import { within } from '../mount.js'
 import { checkHostKeys, checkLeftOut, checkProject, checkTexts, nodeGiven, readText, typeOf } from '../project.js'
 import { pinnedPnpm, readManifests } from './projects.js'
 import { readers } from './readers.js'
@@ -25,7 +26,7 @@ function readPatches(project, configured) {
   const texts = new Map()
   for (const [selector, spec] of Object.entries(configured ?? {})) {
     const path = normalize(spec)
-    if (path === '..' || path.startsWith('../') || path.startsWith('/')) throw new DeptreeError(`the patch ${quote(spec)} is not in the project: it is outside the lockfile's directory`, `patchedDependencies[${quote(selector)}]`)
+    if (!within('.', path)) throw new DeptreeError(`the patch ${quote(spec)} is not in the project: it is outside the lockfile's directory`, `patchedDependencies[${quote(selector)}]`)
     const text = readText(project, `/${path}`, `patches[${quote(path)}]`)
     if (text !== undefined) texts.set(path, text)
   }

@@ -61,7 +61,6 @@ export function hoistedLayout12(lockfile, { skipped, leftOut }) {
 export function hoistedLinks12(lockfile, { placed, direct, links: projectLinked, skipped }, settings, names) {
   const links = new Map()
   for (const [id, deps] of direct) {
-    if (id === '.') continue
     for (const [alias, dir] of deps) {
       const path = `${modulesOf(id)}/${alias}`
       if (dir === `node_modules/${alias}` || dir === path) continue
@@ -84,7 +83,7 @@ export function hoistedLinks12(lockfile, { placed, direct, links: projectLinked,
   for (const [path, target] of links) {
     if (to(target) !== target) throw new DeptreeError(`pnpm 12 links it to ${quote(target)}, which it then moves aside for a project's link, which is not supported`, quote(path))
   }
-  const copies = moved.size === 0 ? placed : new Map(placed.values().map((node) => [to(node.dir), { ...node, dir: to(node.dir), modules: to(node.modules) }]))
+  const copies = new Map(placed.values().map((node) => [to(node.dir), { ...node, dir: to(node.dir), modules: to(node.modules) }]))
   const resolved = [...direct].map(([id, deps]) => ({ modules: modulesOf(id), dirs: [...deps].filter(([alias, dir]) => dir === `${modulesOf(id)}/${alias}` || links.has(`${modulesOf(id)}/${alias}`)).map(([, dir]) => to(dir)) }))
   const resolves = (path) => links.get(path) ?? (copies.has(path) ? path : undefined)
   for (const [id, importer] of Object.entries(lockfile.importers)) {

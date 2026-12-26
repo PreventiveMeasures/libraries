@@ -50,7 +50,7 @@ function gatherDepSet(set, follow) {
   const deps = new Set(set)
   for (const node of deps) for (const edge of node.edgesOut) if (follow(edge)) deps.add(edge.to)
   let changed = true
-  while (changed && deps.size > 0) {
+  while (changed) {
     changed = false
     for (const dep of deps) {
       if (dep.edgesIn.some((edge) => !deps.has(edge.from) && follow(edge))) {
@@ -71,7 +71,7 @@ function optionalSet(node, host, skipped) {
   return gatherDepSet(set, host.reuse ? (edge) => !edge.optional : (edge) => !set.has(edge.to) && !(host.inert && skipped.has(edge.from)))
 }
 
-const whereOf = (node) => `packages[${quote(node.location)}]`
+export const whereOf = (node) => `packages[${quote(node.location)}]`
 
 // npm 11 checks optional packages in inventory order, passing over one an earlier set took, npm 10 all
 // as it extracts; what is beneath one left out goes with it. Of those `omitted` leaves out, npm 10 checks
@@ -96,8 +96,8 @@ export function skippedOf(nodes, host, settings, omitted) {
 }
 
 function withBeneath(nodes, set) {
-  const under = (node) => node.parent !== undefined && (set.has(nodes.get(node.parent)) || under(nodes.get(node.parent)))
-  return new Set(nodes.values().filter((node) => set.has(node) || under(node)))
+  const isLeft = (node) => set.has(node) || (node.parent !== undefined && isLeft(nodes.get(node.parent)))
+  return new Set(nodes.values().filter((node) => isLeft(node)))
 }
 
 // What --omit=dev leaves out: each package the lockfile's flags say only dev

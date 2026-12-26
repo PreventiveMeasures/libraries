@@ -194,14 +194,12 @@ function bundledIn(files) {
 }
 
 export function parseManifest(file, where) {
+  let manifest
   try {
-    const manifest = JSON.parse(decoder.decode(file.data))
-    if (!isMapping(manifest)) throw new Error('not an object')
-    return checkNesting(manifest, where)
-  } catch (error) {
-    if (error instanceof DeptreeError) throw error
-    throw new DeptreeError('a package.json pnpm reads for its bins is not JSON, which pnpm fails on', where)
-  }
+    manifest = JSON.parse(decoder.decode(file.data))
+  } catch {}
+  if (!isMapping(manifest)) throw new DeptreeError('a package.json pnpm reads for its bins is not JSON, which pnpm fails on', where)
+  return checkNesting(manifest, where)
 }
 
 // For a bundled package with no package.json, pnpm 11 reads the bins of any
@@ -215,9 +213,9 @@ export function bundledCommands(node, where, major) {
     if (file !== undefined) {
       const manifest = parseManifest(file, here)
       commands.push(...commandsOf(dir, major >= 12 ? manifest : normalized(manifest, here), node.files, node.dir, here, major))
-    } else if (major >= 11) {
-      if (major < 12) throw new DeptreeError('it bundles a package with no package.json, whose bins pnpm 11 looks for above it', here)
-    } else if (name in RUNTIMES) {
+    } else if (major === 11) {
+      throw new DeptreeError('it bundles a package with no package.json, whose bins pnpm 11 looks for above it', here)
+    } else if (major < 11 && name in RUNTIMES) {
       commands.push({ name, target: `${dir}/${RUNTIMES[name]}`, owner: node.dir, own: true, pkgName: '', pkgVersion: '' })
     }
   }

@@ -5,7 +5,7 @@ import { settled } from './concurrent.js'
 import { DeptreeError, quote } from './error.js'
 import { matchesIntegrity } from './hash.js'
 import { fold, parentsOf } from './mount.js'
-import { decodeUtf8 } from './project.js'
+import { checkFlags, decodeUtf8 } from './project.js'
 
 // What a tarball or a zip may unpack to, as upstream bounds what it
 // downloads: the archive reader makes room for what entries declare.
@@ -72,12 +72,11 @@ const aboutOf = ({ gitHead, repository, homepage, bugs }) => ({ commit: gitHead,
 export const NO_ABOUT = Object.freeze(aboutOf({}))
 
 export function fetchingOf({ metadata = true, cache, sizeEstimateOnly = false, lazy = false }, into) {
-  if (typeof metadata !== 'boolean') throw new TypeError('metadata must be a boolean, or left out')
+  checkFlags({ metadata })
   if (cache !== undefined && cache !== false && (typeof cache?.read !== 'function' || typeof cache?.write !== 'function')) {
     throw new TypeError('cache must be false, or a store with read and write, or left out')
   }
-  if (typeof sizeEstimateOnly !== 'boolean') throw new TypeError('sizeEstimateOnly must be a boolean, or left out')
-  if (typeof lazy !== 'boolean') throw new TypeError('lazy must be a boolean, or left out')
+  checkFlags({ sizeEstimateOnly, lazy })
   if (lazy && sizeEstimateOnly) throw new TypeError('lazy is not taken with sizeEstimateOnly, which fetches no tarball to unpack')
   if (sizeEstimateOnly && into !== undefined) throw new TypeError('vfs is not taken with sizeEstimateOnly, whose tree has no files to mount')
   if (lazy && into !== undefined) throw new TypeError('vfs is not taken with lazy, whose tree is unpacked a package at a time')
