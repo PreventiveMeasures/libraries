@@ -1201,6 +1201,28 @@ describe('buildPnpmTree with a workspace', () => {
     }
   })
 
+  // As each pnpm named installs it: with no dependency, one on a project alone, or a dev one with --prod.
+  it('hoists projects where no package is installed as host.pnpm does', async () => {
+    const e = await tarball('e', '1.0.0')
+    stubRegistry([e])
+    const text = (importer, packages = '') => `lockfileVersion: '9.0'\n\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\n\nimporters:\n\n  .:${importer}\n\n  packages/x: {}\n\n  packages/y: {}\n${packages}`
+    const listing = (kind, name, specifier, version) => `\n    ${kind}:\n      ${name}:\n        specifier: ${specifier}\n        version: ${version}`
+    const cases = {
+      none: [text(' {}'), {}],
+      link: [text(listing('dependencies', 'x', 'link:packages/x', 'link:packages/x')), { dependencies: { x: 'link:packages/x' } }],
+      prod: [text(listing('devDependencies', 'e', '1.0.0', '1.0.0'), `\npackages:\n\n  e@1.0.0:\n    resolution: {integrity: ${e.integrity}}\n\nsnapshots:\n\n  e@1.0.0: {}\n`), { devDependencies: { e: '1.0.0' } }, { production: true }],
+    }
+    const hoistedBy = { '10.12.1': 'link prod', '10.12.2': '', '11.27.1': '', '11.28.0': 'none link prod', '12.4.1': 'prod', '12.4.2': '', '12.5.1': '', '12.6.0': 'none link prod' }
+    for (const [pnpm, hoisted] of Object.entries(hoistedBy)) {
+      const found = []
+      for (const [name, [lock, manifest, options]] of Object.entries(cases)) {
+        const vfs = await build({ lockfile: lock, manifests: { '.': JSON.stringify(manifest), 'packages/x': '{"name":"x"}', 'packages/y': '{"name":"y"}' }, workspace: WORKSPACE, patches: {}, host: { ...HOST, pnpm }, ...options })
+        if (vfs.isSymlink('/node_modules/.pnpm/node_modules/y')) found.push(name)
+      }
+      assert.equal(found.join(' '), hoisted, pnpm)
+    }
+  })
+
   // As pnpm 10.34.10 installs it. t's optional u is left out where t is first reached through mac, which is.
   it('takes the projects as pnpm 10 is done reading their .npmrc files, but for the hoisted layout', async () => {
     const tarballs = await Promise.all([

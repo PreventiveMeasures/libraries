@@ -34,9 +34,10 @@ const THROUGH_M = {
   meta: { 'm@1.0.0': '    os: [darwin]\n' },
   snapshotMeta: { 'k@1.0.0': '    optional: true\n', 'm@1.0.0': '    optional: true\n', 'n@1.0.0': '    optional: true\n' },
 }
-const hoisted = async (lock, { skipped = new Set(), major } = {}) => {
-  const { nodes, direct, hoisting } = await buildGraph(lock, skipped, 120, `${major ?? 10}.0.0`)
-  const links = hoist(new Map([...nodes.values()].map((node) => [node.dir, node])), direct, settings, new Map(), major, hoisting)
+const PNPM = { 10: HOST.pnpm, 11: '11.28.2', 12: '12.8.1' }
+const hoisted = async (lock, { skipped = new Set(), major = 10, pnpm = PNPM[major] } = {}) => {
+  const { nodes, direct, hoisting } = await buildGraph(lock, skipped, 120, pnpm)
+  const links = hoist(new Map([...nodes.values()].map((node) => [node.dir, node])), direct, settings, new Map(), pnpm, hoisting)
   return Object.fromEntries([...links].map(([path, dir]) => [path.slice('node_modules/.pnpm/node_modules/'.length), dir.split('/')[2]]))
 }
 
@@ -219,18 +220,18 @@ describe('hoist for pnpm 12', async () => {
   it('refuses two projects whose names are one folded, both hoisted', async () => {
     const { nodes, direct, hoisting } = await buildGraph(lock, new Set(), 120, '12.0.0')
     const projects = new Map([['packages/a', 'Tool'], ['packages/b', 'tool']])
-    assert.throws(() => hoist(nodes, direct, settings, projects, 12, hoisting), /^DeptreeError: manifests\["packages\/b"\]\.name: its name and "packages\/a"'s are one with their case folded, of which pnpm 12 hoists one by an order not known here$/u)
+    assert.throws(() => hoist(nodes, direct, settings, projects, '12.0.0', hoisting), /^DeptreeError: manifests\["packages\/b"\]\.name: its name and "packages\/a"'s are one with their case folded, of which pnpm 12 hoists one by an order not known here$/u)
     // Where its patterns leave one out, pnpm 12 hoists the other.
-    const one = hoist(nodes, direct, { ...settings, hoistPattern: ['*', '!tool'] }, new Map([['packages/a', 'tool'], ['packages/b', 'Tool']]), 12, hoisting)
+    const one = hoist(nodes, direct, { ...settings, hoistPattern: ['*', '!tool'] }, new Map([['packages/a', 'tool'], ['packages/b', 'Tool']]), '12.0.0', hoisting)
     assert.equal(one.get('node_modules/.pnpm/node_modules/Tool'), 'packages/b')
     assert.equal(one.has('node_modules/.pnpm/node_modules/tool'), false)
   })
 })
 
 describe('hoist by the graph', () => {
-  const links = async (lock, { skipped = new Set(), projects = new Map(), major } = {}) => {
-    const { nodes, direct, hoisting } = await buildGraph(lock, skipped, 120, `${major ?? 10}.0.0`)
-    const hoistedLinks = hoist(new Map([...nodes.values()].map((node) => [node.dir, node])), direct, settings, projects, major, hoisting)
+  const links = async (lock, { skipped = new Set(), projects = new Map(), major = 10, pnpm = PNPM[major] } = {}) => {
+    const { nodes, direct, hoisting } = await buildGraph(lock, skipped, 120, pnpm)
+    const hoistedLinks = hoist(new Map([...nodes.values()].map((node) => [node.dir, node])), direct, settings, projects, pnpm, hoisting)
     return Object.fromEntries([...hoistedLinks].map(([path, dir]) => [path.slice('node_modules/.pnpm/node_modules/'.length), dir.startsWith('node_modules/') ? dir.split('/')[2] : dir]))
   }
 
@@ -249,5 +250,26 @@ describe('hoist by the graph', () => {
     const lock = await lockfile({ root: { dependencies: ['a', 'b', 'u'], optionalDependencies: ['s'] }, graph, snapshotMeta: { 's@1.0.0': '    optional: true\n' } })
     const options = { skipped: new Set(['o@1.0.0', 's@1.0.0']), projects: new Map([['packages/x', 'Q']]) }
     assert.deepEqual(await links(lock, { ...options, major: 10 }), { Q: 'packages/x', l: 'l@1.0.0', o: 'o@2.0.0', q: 'q@1.0.0', s: 's@2.0.0' })
+  })
+
+  // As pnpm 10.0.0 to 10.12.1 hoist: by snapshot key, each alias taken by the first child of that name, left out or
+  // not, a project's name too, and by whatever the root lists.
+  it('hoists from the lockfile for pnpm 10 before 10.12.2', async () => {
+    const graph = {
+      '@a/b@1.0.0': { o: '1.0.0', x: '1.0.0', l: 'link:../l' }, '@a-c/d@1.0.0': { x: '2.0.0' }, 'b@1.0.0': { o: '2.0.0', l: '1.0.0', q: '1.0.0', s: '2.0.0', y: '1.0.0' },
+      'o@1.0.0': {}, 'o@2.0.0': {}, 'l@1.0.0': {}, 'q@1.0.0': {}, 's@1.0.0': {}, 's@2.0.0': {}, 'x@1.0.0': {}, 'x@2.0.0': {}, 'y@1.0.0': {},
+    }
+    const lock = await lockfile({ root: { dependencies: ['@a/b', '@a-c/d', 'b'], optionalDependencies: ['s'] }, graph, snapshotMeta: { 's@1.0.0': '    optional: true\n' } })
+    const options = { skipped: new Set(['o@1.0.0', 's@1.0.0']), projects: new Map([['packages/x', 'Q']]) }
+    assert.deepEqual(await links(lock, { ...options, pnpm: '10.12.1' }), { Q: 'packages/x', x: 'x@2.0.0', y: 'y@1.0.0' })
+    assert.deepEqual(await links(lock, { ...options, pnpm: '10.12.2' }), { Q: 'packages/x', q: 'q@1.0.0', x: 'x@1.0.0', y: 'y@1.0.0', o: 'o@2.0.0', l: 'l@1.0.0', s: 's@2.0.0' })
+  })
+
+  // As pnpm 11.27.1 and 11.28.0 install it.
+  it('hoists a package of a project\'s name in another case for pnpm 11 before 11.28', async () => {
+    const lock = await lockfile({ root: { dependencies: ['a'] }, graph: { 'a@1.0.0': { q: '1.0.0' }, 'q@1.0.0': {} } })
+    const projects = new Map([['packages/x', 'Q']])
+    assert.deepEqual(await links(lock, { projects, pnpm: '11.27.1' }), { Q: 'packages/x', q: 'q@1.0.0' })
+    assert.deepEqual(await links(lock, { projects, pnpm: '11.28.0' }), { Q: 'packages/x' })
   })
 })

@@ -9,7 +9,7 @@ import { checkProject, productionOf } from '../project.js'
 import { NO_ABOUT, REGISTRY, fetchSize, fetchingOf, isOwnUrl } from '../tarball.js'
 import { binReads, binTargets, hoistedBinReads, hoistedBinTargets, hoistedBinTargets12, requiresBuild } from './bins.js'
 import { buildGraph } from './graph.js'
-import { hoist } from './hoist.js'
+import { hoist, hoistsProjects } from './hoist.js'
 import { checkNoneDropped, hoistedBuilds, hoistedLayout, hoistedModules, mayDrop, modulesOf, packageIdOf, prodPackages, workspaceHoists } from './hoisted.js'
 import { checkLocalChildren, checkLocalOverrides, checkLocalPeers, createFreshnessCheck, readDirectoryPackage, readLinked } from './local.js'
 import { hoistedLayout12, hoistedLinks12 } from './hoisted12.js'
@@ -150,14 +150,14 @@ function installedOf(node, dev, patches, sizeEstimateOnly) {
 
 // Later links win: each node's children, then what is hoisted, then each
 // project's direct dependencies.
-function linksOf(byDir, direct, settings, projects, major, hoisting) {
+function linksOf(byDir, direct, settings, projects, { pnpm, major }, hoisting) {
   const links = new Map()
   for (const node of byDir.values()) {
     for (const [alias, dir] of node.children) if (alias !== node.name) links.set(`${node.modules}/${alias}`, dir)
     const self = node.children.get(node.name)
     if (major < 12 && byDir.has(self)) links.set(`${node.dir}/node_modules/${node.name}`, self)
   }
-  for (const [path, dir] of hoist(byDir, direct, settings, projects, major, hoisting)) links.set(path, dir)
+  for (const [path, dir] of hoist(byDir, direct, settings, projects, pnpm, hoisting)) links.set(path, dir)
   for (const [id, children] of direct) {
     for (const [alias, dir] of children) links.set(`${modulesOf(id)}/${alias}`, dir)
   }
@@ -236,7 +236,7 @@ async function buildIsolated({ lockfile, checks, settings, host, project, instal
   const { nodes, direct, hoisting } = await buildGraph(lockfile, skipped, settings.virtualStoreDirMaxLength, host.pnpm)
   for (const node of nodes.values()) checkSource(node, installed)
   const { byDir, tarballs } = await fetchNodes(nodes, checks, project, host, fetching)
-  const links = linksOf(byDir, direct, settings, names, major, hoisting)
+  const links = linksOf(byDir, direct, settings, hoistsProjects(host, { nodes, installing: lockfile, lockfile: checks.lockfile }) ? names : new Map(), host, hoisting)
   const linked = readLinked(links, byDir, manifests, project)
   const prod = reachedInProd(lockfile.importers, nodes, byDir, unwalked)
   const dev = (node) => !prod.has(node.dir)

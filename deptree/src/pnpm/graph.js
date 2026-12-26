@@ -26,6 +26,16 @@ function hoistingOf(lockfile, all) {
   return { nodes, direct }
 }
 
+// What pnpm 10 before 10.12.2 hoists from: the references of the lockfile, here those to no installed package too.
+function earlyHoistingOf(lockfile, nodes) {
+  const referencesOf = (targets) => Object.entries(targets).map(([alias, target]) => [alias, nodes.get(target)?.dir ?? target])
+  return {
+    nodes: new Map(nodes.values().map((node) => [node.dir, { key: node.key, children: new Map(referencesOf({ ...node.pkg.dependencies, ...node.pkg.optionalDependencies })) }])),
+    starts: Object.values(lockfile.importers).flatMap(({ devDependencies, dependencies, optionalDependencies }) => referencesOf({ ...devDependencies, ...dependencies, ...optionalDependencies }).filter(([, to]) => !to.startsWith('link:'))),
+    specifiers: Object.keys(lockfile.importers['.']?.specifiers ?? {}),
+  }
+}
+
 // `direct` has devDependencies first, as pnpm spreads them, for hoisting to
 // walk. pnpm 12 hoists from the snapshots instead, where skipped ones hold
 // directories too.
@@ -47,5 +57,6 @@ export async function buildGraph(lockfile, skipped, maxLength, pnpm) {
     node.children = childrenOf({ ...node.pkg.dependencies, ...node.pkg.optionalDependencies }, nodes, missing)
   }
   const direct = new Map(Object.entries(lockfile.importers).map(([id, importer]) => [id, childrenOf({ ...importer.devDependencies, ...importer.dependencies, ...importer.optionalDependencies }, nodes, missing)]))
-  return { nodes, direct, hoisting: major >= 12 ? hoistingOf(lockfile, all) : undefined }
+  const hoisting = major >= 12 ? hoistingOf(lockfile, all) : compareVersions(pnpm, '10.12.2') < 0 ? earlyHoistingOf(lockfile, nodes) : undefined
+  return { nodes, direct, hoisting }
 }
