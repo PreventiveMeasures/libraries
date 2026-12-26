@@ -195,7 +195,7 @@ function fromOf(tokens, at) {
   return null
 }
 
-// `export A from 'a'`, `export A, { b } from 'a'`: a proposal's syntax, which React Native's Babel presets compile.
+// `export A from` and `export A, { b } from`: a proposal's syntax, which React Native's Babel presets compile.
 function exportsDefaultOf(tokens, k) {
   const [name, after, next] = tokens.slice(k + 1, k + 4)
   return name?.type === 'word' && ((after?.value === 'from' && isString(next)) || (after?.value === ',' && ['{', '*'].includes(next?.value)))
@@ -228,7 +228,7 @@ function argumentOf(tokens, k) {
   return isMethod(tokens, k) ? undefined : null
 }
 
-// TypeScript's `typeof import('a')` and `import('a').B`, types both: a promise has only its methods, and a `default`
+// TypeScript's `typeof import(...)` and `import(...).B`, types both: a promise has only its methods, and a `default`
 // is read off one by mistake.
 function isType(tokens, k) {
   if (tokens[k - 1]?.value === 'typeof') return true

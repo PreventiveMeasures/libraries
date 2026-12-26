@@ -40,6 +40,22 @@ export function handWritten(lines) {
   return [map, lines.map(([, code]) => code).join('\n')]
 }
 
+// The same on one line, as minified: [file, code] pieces, each piece a segment, but for a null file none, as esbuild
+// writes none for code of its own.
+export function minified(pieces) {
+  const sources = [...new Set(pieces.map(([file]) => file).filter(Boolean))]
+  let [column, last, source] = [0, 0, 0]
+  const segments = []
+  for (const [file, code] of pieces) {
+    if (file) {
+      segments.push(vlq(column - last) + vlq(sources.indexOf(file) - source) + vlq(0) + vlq(0))
+      ;[last, source] = [column, sources.indexOf(file)]
+    }
+    column += code.length
+  }
+  return [readSourceMap({ version: 3, sources, mappings: segments.join(',') }), pieces.map(([, code]) => code).join('')]
+}
+
 // An edge as a line: `from -> to [kind]`, or for a target that is no file
 // of the map, what is known of it.
 export function show(edge) {

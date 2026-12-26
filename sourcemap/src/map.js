@@ -194,7 +194,7 @@ export function lineStarts(code) {
 }
 
 // The last index of sorted `array[lo..hi)` at or before `value`, or lo - 1.
-function lastAtOrBefore(array, lo, hi, value) {
+export function lastAtOrBefore(array, lo, hi, value) {
   let [low, high] = [lo, hi]
   while (low < high) {
     const mid = (low + high) >> 1
@@ -227,12 +227,41 @@ export function fileAt(map, starts, offset) {
   return found < 0 || segments.sources[found] < 0 ? null : map.files[segments.sources[found]]
 }
 
+// fileAt, but null for code between two files on a line that no segment of its own `statement`, where that starts,
+// covers: the map says nothing about it, as esbuild leaves the wrapper it writes around a module.
+export function fileOfName(map, starts, offset, statement) {
+  const { columns, sources, starts: lines } = segmentsOf(map)
+  const [line, column] = positionOf(starts, offset)
+  const found = segmentAt(segmentsOf(map), [line, column])
+  if (found < 0 || sources[found] < 0) return null
+  const ends = found + 1 < lines[line + 1] && sources[found + 1] !== sources[found]
+  return ends && starts[line] + columns[found] < statement ? null : map.files[sources[found]]
+}
+
+// The first segment at or after `offset`.
+function indexFrom(segments, starts, offset) {
+  const [line, column] = positionOf(starts, offset)
+  if (line >= segments.starts.length - 1) return segments.columns.length
+  return lastAtOrBefore(segments.columns, segments.starts[line], segments.starts[line + 1], column - 1) + 1
+}
+
+// The one file every segment starting over [start, end) names, or null.
+export function soleFileWithin(map, starts, start, end) {
+  const segments = segmentsOf(map)
+  const to = indexFrom(segments, starts, end)
+  let sole = -1
+  for (let k = indexFrom(segments, starts, start); k < to; k++) {
+    const source = segments.sources[k]
+    if (source < 0 || source === sole) continue
+    if (sole >= 0) return null
+    sole = source
+  }
+  return sole < 0 ? null : map.files[sole]
+}
+
 export function fileAfter(map, starts, offset, skip) {
   const segments = segmentsOf(map)
-  const [first, column] = positionOf(starts, offset)
-  if (first >= segments.starts.length - 1) return null
-  const from = lastAtOrBefore(segments.columns, segments.starts[first], segments.starts[first + 1], column - 1) + 1
-  for (let k = from; k < segments.columns.length; k++) {
+  for (let k = indexFrom(segments, starts, offset); k < segments.columns.length; k++) {
     const file = map.files[segments.sources[k]]
     if (file && !skip(file)) return file
   }

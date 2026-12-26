@@ -1,5 +1,5 @@
 import { edgeList, externalEdge, indexFiles, languageOf, resolveSpecifier } from './files.js'
-import { fileAt, lineStarts } from './map.js'
+import { fileOfName, lastAtOrBefore, lineStarts, soleFileWithin } from './map.js'
 import { metroEdges } from './metro.js'
 import { forEachChild, parse, specifierOf, specifiersOf } from './parser.js'
 import { scanSpecifiers } from './scan.js'
@@ -65,10 +65,11 @@ function scopeFor(node, parent, isFunction, pass) {
   return scope
 }
 
-function declare(scope, pass, identifiers, imported) {
+// `holder`: the declaration whole, whose own code a map may leave out.
+function declare(scope, pass, identifiers, holder, imported) {
   if (!pass.declaring) return
   for (const id of identifiers) {
-    pass.declared.set(id, imported)
+    pass.declared.set(id, { holder, imported })
     if (!scope.names.has(id.name)) scope.names.set(id.name, id)
   }
 }
@@ -79,8 +80,8 @@ function visitFunction(node, scope, pass) {
   const inner = scopeFor(node, scope, true, pass)
   // An ordinary function's own `arguments`, no file's declaration.
   if (pass.declaring && node.type !== 'ArrowFunctionExpression') inner.names.set('arguments', null)
-  if (node.id) declare(node.type === 'FunctionDeclaration' ? scope : inner, pass, [node.id])
-  declare(inner, pass, node.params.flatMap((param) => patternNames(param.type === 'TSParameterProperty' ? param.parameter : param)))
+  if (node.id) declare(node.type === 'FunctionDeclaration' ? scope : inner, pass, [node.id], node)
+  declare(inner, pass, node.params.flatMap((param) => patternNames(param.type === 'TSParameterProperty' ? param.parameter : param)), node)
   for (const param of node.params) visit(param, inner, pass)
   // The body's block is the function's own scope, not one inside it; but
   // with parameters more than names, which may hold initializers, the
@@ -95,17 +96,28 @@ function visitFunction(node, scope, pass) {
 
 function visitClass(node, scope, pass) {
   const inner = scopeFor(node, scope, false, pass)
-  if (node.id) declare(node.type === 'ClassDeclaration' ? scope : inner, pass, [node.id])
+  if (node.id) declare(node.type === 'ClassDeclaration' ? scope : inner, pass, [node.id], node)
   if (node.superClass) visit(node.superClass, inner, pass)
   visit(node.body, inner, pass)
+}
+
+// What esbuild calls for `require` in an ES module, by any name a minifier gave it: `f(function (x) { if (typeof
+// require ...) return require.apply(this, arguments); throw ... })`.
+function isRequireShim({ init }) {
+  const [fn] = init?.type === 'CallExpression' ? init.arguments : []
+  const guard = fn?.type === 'FunctionExpression' ? fn.body.body[0] : null
+  const callee = guard?.type === 'IfStatement' ? guard.consequent.argument?.callee : null
+  return callee?.type === 'MemberExpression' && callee.object.name === 'require' && callee.property.name === 'apply'
 }
 
 // A require() of a `require` the bundle declares is the bundle's own, not
 // left to the runtime.
 function external(node, scope, pass) {
   if (pass.declaring) return
-  const named = specifierOf(node)
-  if (named === null || (named.kind === 'require' && lookup(scope, 'require') !== null)) return
+  const name = pass.shims.size > 0 ? node.callee?.name : undefined
+  const shim = name !== undefined && pass.shims.has(lookup(scope, name))
+  const named = specifierOf(node, shim ? new Set([name]) : undefined)
+  if (named === null || (named.kind === 'require' && !shim && lookup(scope, 'require') !== null)) return
   pass.addExternal(node, named.kind, named.specifier)
 }
 
@@ -116,16 +128,17 @@ function reference(node, scope, pass) {
   if (pass.declaring || pass.declared.has(node)) return
   const binding = lookup(scope, node.name)
   if (binding === null) return
-  const imported = pass.declared.get(binding)
-  if (imported === undefined) {
-    pass.link(pass.at(node), pass.at(binding), 'reference')
+  const declaration = pass.declared.get(binding)
+  if (declaration.imported === undefined) {
+    pass.link(pass.at(node), pass.fileOf(binding, declaration), 'reference')
   } else {
-    pass.addExternal(node, 'import', imported)
+    pass.addExternal(node, 'import', declaration.imported)
   }
 }
 
 function visit(node, scope, pass) {
   if (TYPES.has(node.type)) return
+  if (pass.declaring && /(?:Statement|Declaration)$/u.test(node.type)) pass.statements.push(node.start)
   switch (node.type) {
     case 'Identifier':
       return reference(node, scope, pass)
@@ -139,7 +152,7 @@ function visit(node, scope, pass) {
       return
     }
     case 'ImportDeclaration':
-      declare(scope, pass, node.specifiers.map((specifier) => specifier.local), node.source.value)
+      declare(scope, pass, node.specifiers.map((specifier) => specifier.local), node, node.source.value)
       return external(node, scope, pass)
     case 'ExportAllDeclaration':
       return external(node, scope, pass)
@@ -160,11 +173,14 @@ function visit(node, scope, pass) {
     case 'ClassExpression':
       return visitClass(node, scope, pass)
     case 'VariableDeclaration':
-      declare(node.kind === 'var' ? scope.fn : scope, pass, node.declarations.flatMap((declarator) => patternNames(declarator.id)))
+      for (const declarator of pass.declaring ? node.declarations : []) {
+        declare(node.kind === 'var' ? scope.fn : scope, pass, patternNames(declarator.id), declarator)
+        if (isRequireShim(declarator)) pass.shims.add(declarator.id)
+      }
       return children(node, scope, pass)
     case 'CatchClause': {
       const inner = scopeFor(node, scope, false, pass)
-      if (node.param) declare(inner, pass, patternNames(node.param))
+      if (node.param) declare(inner, pass, patternNames(node.param), node)
       return children(node, inner, pass)
     }
     case 'BlockStatement':
@@ -200,17 +216,24 @@ function visit(node, scope, pass) {
 // A scope-hoisted bundle (esbuild, rollup) drops the imports and leaves one scope where every module's names
 // meet: code from one file naming a declaration from another is that file using the other.
 function referenceEdges(program, map, starts, skip) {
-  const at = (node) => {
-    const file = fileAt(map, starts, node.start)
-    return skip.has(file) ? null : file
+  const kept = (file) => (skip.has(file) ? null : file)
+  const at = ({ start }) => {
+    const { statements } = shared
+    return kept(fileOfName(map, starts, start, statements[lastAtOrBefore(statements, 0, statements.length, start)] ?? 0))
+  }
+  // One whose name the map leaves out is the file all of it that is mapped came from: esbuild's wrapper, its module's.
+  const fileOf = (id, declaration) => {
+    const { start, end } = declaration.holder
+    if (declaration.file === undefined) declaration.file = at(id) ?? kept(soleFileWithin(map, starts, start, end))
+    return declaration.file
   }
   const { edges, add, link } = edgeList()
   const addExternal = (node, kind, specifier) => {
     const from = at(node)
     if (from) add(from, `${kind}\0${JSON.stringify(specifier)}`, externalEdge(from, kind, specifier))
   }
-  const shared = { scopes: new Map(), declared: new Map() }
-  for (const pass of [{ ...shared, declaring: true }, { ...shared, at, link, addExternal }]) {
+  const shared = { scopes: new Map(), declared: new Map(), shims: new Set(), statements: [] }
+  for (const pass of [{ ...shared, declaring: true }, { ...shared, at, fileOf, link, addExternal }]) {
     children(program, scopeFor(program, null, true, pass), pass)
   }
   return edges
