@@ -16,10 +16,14 @@ const MODEL_COMPONENTS = ['OptGuideOnDeviceModel', 'OptGuideManifestModel']
 // holding any.
 const LEDGER_COMPONENT = 'OptimizationGuideModelsManifest'
 
+// Where Chrome on Linux keeps its user data dirs. It takes the first of these that is set, but the
+// Chrome that has the model may have been started without a variable this process has.
+const LINUX_CONFIG_HOMES = [env('CHROME_CONFIG_HOME'), env('XDG_CONFIG_HOME'), `${homedir()}/.config`].filter(Boolean)
+
 // This platform's Chrome user data dirs, and so its component trees, for every channel
 // chromeTarget() takes: dev is google-chrome-unstable on Linux, canary Chrome SxS on Windows and
 // absent on Linux, and any other platform has none. Read only to FIND weights.
-const USER_DATA_DIRS = {
+export const USER_DATA_DIRS = {
   darwin: [
     `${homedir()}/Library/Application Support/Google/Chrome`,
     `${homedir()}/Library/Application Support/Google/Chrome Beta`,
@@ -27,10 +31,13 @@ const USER_DATA_DIRS = {
     `${homedir()}/Library/Application Support/Google/Chrome Canary`,
   ],
   linux: [
-    `${homedir()}/.config/google-chrome`,
-    `${homedir()}/.config/google-chrome-beta`,
-    `${homedir()}/.config/google-chrome-unstable`,
-  ],
+    env('CHROME_USER_DATA_DIR'),
+    ...LINUX_CONFIG_HOMES.flatMap((home) => [
+      `${home}/google-chrome`,
+      `${home}/google-chrome-beta`,
+      `${home}/google-chrome-unstable`,
+    ]),
+  ].filter(Boolean),
   win32: [
     `${env('LOCALAPPDATA')}\\Google\\Chrome\\User Data`,
     `${env('LOCALAPPDATA')}\\Google\\Chrome Beta\\User Data`,

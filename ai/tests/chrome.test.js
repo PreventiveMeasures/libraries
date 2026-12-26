@@ -236,6 +236,30 @@ describe('chrome profile graft', () => {
   })
 })
 
+describe('chrome user data dirs', () => {
+  const skip = process.platform === 'linux' ? false : 'the variables are read on Linux only'
+
+  for (const [variable, moved] of [
+    ['CHROME_USER_DATA_DIR', '/moved'],
+    ['CHROME_CONFIG_HOME', '/moved/google-chrome'],
+    ['XDG_CONFIG_HOME', '/moved/google-chrome'],
+  ]) {
+    it(`are looked for where ${variable} moves them, and where they are without it`, { skip }, async (t) => {
+      const previous = process.env[variable]
+      t.after(() => {
+        if (previous === undefined) delete process.env[variable]
+        else process.env[variable] = previous
+      })
+      process.env[variable] = '/moved'
+      // Listed once, as the module loads, so each case loads its own.
+      const { USER_DATA_DIRS } = await import(`../src/chrome/model.js?${variable}`)
+      for (const dir of [moved, join(homedir(), '.config', 'google-chrome')]) {
+        assert.ok(USER_DATA_DIRS.includes(dir), `${dir} is not in ${USER_DATA_DIRS.join(', ')}`)
+      }
+    })
+  }
+})
+
 describe('chrome missing model', () => {
   it('sends the caller to chrome://on-device-internals rather than downloading', (t) => {
     // The provider does not download, and neither may the browser it
