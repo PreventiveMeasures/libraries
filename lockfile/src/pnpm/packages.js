@@ -147,18 +147,18 @@ const DEEPEST = 32
 // pnpm's dedupePeerDependents, on by default, merges a snapshot into another of its package and patch with every
 // dependency and peer name it has, but leaves the keys it was a peer in as written. So `key` was merged `into` where
 // each of its peers is `into`'s dependency of its name, or merged into it so, or else the same in `into`'s key.
+//
+// Or a peer of it is of another version there: a key names a peer by the first path pnpm gives it, and a dependency is
+// linked by the last (pathsByNodeIdPromises and pathsByNodeId), which differ where it is met beside two versions of a
+// peer of its own. pnpm 9.15.9 and 10.34.10 so lock vue-router for nuxt 3.21.0 beside vue 3.5.25.
 function mergedInto(key, into, packages, depth = 0) {
   if (key === into) return true
   const [merged, kept] = [variantOf(key), variantOf(into)]
-  if (depth > DEEPEST || merged === undefined || kept === undefined || merged.unpeered !== kept.unpeered) return false
+  if (depth > DEEPEST || merged === undefined || kept === undefined) return false
+  if (merged.unpeered !== kept.unpeered) return depth > 0 && nameOf(merged.unpeered) === nameOf(kept.unpeered)
   if (merged.peers === undefined || kept.peers === undefined) return true
-  const { dependencies, optionalDependencies } = packages[into]
-  return merged.peers.entries().every(([name, peer]) => {
-    if (!kept.peers.has(name)) return false
-    const to = dependencies[name] ?? optionalDependencies[name]
-    if (to === undefined) return peer === kept.peers.get(name)
-    return !to.startsWith('link:') && mergedInto(peer, to, packages, depth + 1)
-  })
+  const edges = { ...packages[into]?.dependencies, ...packages[into]?.optionalDependencies }
+  return merged.peers.entries().every(([name, peer]) => kept.peers.has(name) && mergedInto(peer, edges[name] ?? kept.peers.get(name), packages, depth + 1))
 }
 
 // The peers a snapshot key ends in, as pnpm's resolvePeers writes them: a dependency, by key, by name and version

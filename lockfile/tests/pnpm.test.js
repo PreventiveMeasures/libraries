@@ -403,7 +403,10 @@ snapshots:
       a: 1.0.0(${peer})${transitive}
 `
     // Without b; and with an r without s, itself merged into the r with it.
-    for (const peer of ['n@1.0.0(r@1.0.0(q@1.0.0)(s@1.0.0))', 'n@1.0.0(r@1.0.0(q@1.0.0))']) {
+    // And with an r, or an r's q, of another version, as pnpm 9.15.9 and
+    // 10.34.10 write unplugin-vue-router's vue-router with another vue than
+    // the one it leads to, for {"nuxt":"3.21.0","vue":"3.5.25"}.
+    for (const peer of ['n@1.0.0(r@1.0.0(q@1.0.0)(s@1.0.0))', 'n@1.0.0(r@1.0.0(q@1.0.0))', 'n@1.0.0(r@2.0.0)', 'n@1.0.0(r@1.0.0(q@2.0.0))']) {
       assert.equal((await parse(doc(peer))).packages[`a@1.0.0(${peer})`].dependencies.n, into, peer)
     }
     // w resolves n for a alone, which it says it does, by its name.
@@ -412,11 +415,10 @@ snapshots:
       await refuses(doc(resolved, transitive), `snapshots["w@1.0.0(${resolved})"]: the peer "${resolved}" is not one of its dependencies, nor a peer of theirs it resolves`)
     }
     // pnpm merges a snapshot into one of its package with a peer of every
-    // name it has one of, each resolved alike: not one of another version,
-    // nor one with a peer of another name, nor one whose r, or r's q, is of
-    // another version, which leads elsewhere, nor one whose r has a peer the
-    // r n has does not, which no r in the lockfile has both of.
-    for (const peer of ['n@2.0.0(r@1.0.0(q@1.0.0)(s@1.0.0))', 'n@1.0.0(x@1.0.0)', 'n@1.0.0(r@2.0.0)', 'n@1.0.0(r@1.0.0(q@2.0.0))', 'n@1.0.0(r@1.0.0(z@1.0.0))']) {
+    // name it has one of: not one of another version, nor one with a peer of
+    // another name, nor one whose r has a peer the r n has does not, which no
+    // r in the lockfile has both of.
+    for (const peer of ['n@2.0.0(r@1.0.0(q@1.0.0)(s@1.0.0))', 'n@1.0.0(x@1.0.0)', 'n@1.0.0(r@1.0.0(z@1.0.0))']) {
       await refuses(doc(peer), `snapshots["a@1.0.0(${peer})"]: the peer "${peer}" is not one of its dependencies, nor a peer of theirs it resolves`)
     }
   })
