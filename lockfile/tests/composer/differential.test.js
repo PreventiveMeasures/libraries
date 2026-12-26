@@ -212,7 +212,7 @@ describe('against Composer', { skip: !hasComposer() && 'no php, or no Composer p
   // repository's package is set no field but its name and version.
   it('composer.json: refused alike by Composer 2.10\'s schema and RootPackageLoader', { skip: compareVersions(VERSION, '2.10.0') < 0 && `Composer ${VERSION}, of another schema` }, () => {
     const PATHS = [
-      ['version'], ['minimum-stability'], ['prefer-stable'], ['extra'], ['config'], ['config', 'platform'], ['config', 'platform', 'php'], ['config', 'platform', 'ext-x'], ['repositories'],
+      ['version'], ['minimum-stability'], ['prefer-stable'], ['default-branch'], ['extra'], ['config'], ['config', 'platform'], ['config', 'platform', 'php'], ['config', 'platform', 'ext-x'], ['repositories'],
       ...[0, 1, 2, 3].flatMap((index) => [[index], ...['type', 'url', 'name', 'canonical', 'only', 'exclude', 'options', 'filter', 'no-api', 'trunk-path', 'package', 'vendor-alias', 'depot', 'x'].map((key) => [index, key])]),
       ...['reference', 'symlink', 'relative', 'versions', 'x'].map((key) => [0, 'options', key]), [0, 'filter', 'x'], [2, 'package', 'name'], [2, 'package', 'version'], [2, 'package', 0],
     ]

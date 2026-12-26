@@ -524,6 +524,10 @@ describe('with composer.json', () => {
     with_(encode(BASE), at2(self))
     refuses(encode(BASE), 'nothing in the lockfile that composer install --no-dev installs meets it, which composer install refuses', 'composerJson.require["b/lib"]', { composerJson: at2(self, '2.1.x-dev') })
     refuses(encode(BASE), 'expected a string, as Composer reads a branch alias of a dev version', 'composerJson.extra["branch-alias"]["dev-main"]', { composerJson: at2(undefined, 2) })
+    // And of the default branch, which has one without.
+    const byDefault = edit((doc) => link(doc['packages-dev'][0], 'require', 'fixture/root', '9999999-dev'))
+    with_(byDefault, root((json) => Object.assign(json, { version: 'dev-main', 'default-branch': true })))
+    refuses(byDefault, 'nothing in the lockfile meets it', 'packages-dev[0].require["fixture/root"]', { composerJson: root((json) => (json.version = 'dev-main')) })
   })
 
   it('refuses a composer.json Composer does not load', () => {
@@ -567,6 +571,7 @@ describe('with composer.json', () => {
     refuses(encode(BASE), '"master" is not as Composer\'s schema has it', 'composerJson.version', json({ version: 'master' }))
     refuses(encode(BASE), 'expected one of "dev", "alpha", "beta", "rc", "RC", "stable", found the string "Stable"', 'composerJson["minimum-stability"]', json({ 'minimum-stability': 'Stable' }))
     refuses(encode(BASE), 'expected true or false, found the string "yes"', 'composerJson["prefer-stable"]', json({ 'prefer-stable': 'yes' }))
+    refuses(encode(BASE), 'expected true or false, found the bigint 1', 'composerJson["default-branch"]', json({ 'default-branch': 1 }))
     refuses(encode(BASE), 'expected a mapping or a sequence, found the string "x"', 'composerJson.extra', json({ extra: 'x' }))
     refuses(encode(BASE), 'expected a string or true or false, found the bigint 3', 'composerJson.config.platform.php', json({ config: { platform: { php: 3 } } }))
     refuses(encode(BASE), 'expected a mapping, found null', 'composerJson.config.platform', json({ config: { platform: null } }))

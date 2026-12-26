@@ -78,6 +78,7 @@ const FIELDS = {
   version: { type: 'string', pattern: VERSION },
   'minimum-stability': { type: 'string', enum: ['dev', 'alpha', 'beta', 'rc', 'RC', 'stable'] },
   'prefer-stable': BOOLEAN,
+  'default-branch': BOOLEAN,
   extra: { type: ['object', 'array'] },
   config: { type: 'object', properties: { platform: { type: 'object', additionalProperties: PATH } } },
 }
