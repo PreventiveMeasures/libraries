@@ -361,12 +361,14 @@ describe('rn-serve, of a manifest edited', () => {
 
 describe('rn-serve, of an app in a workspace', () => {
   // node_modules hoisted to the workspace's root, and an asset of a package
-  // beside the app, out of its root: at /assets/../shared.
+  // beside the app, out of its root: at /assets/../shared, but in a watch folder.
   const { root, cleanup } = writeTree({
     'node_modules/react-native/package.json': APP['node_modules/react-native/package.json'],
     'node_modules/react-native/src/asset-registry.js': APP['node_modules/react-native/src/asset-registry.js'],
     'node_modules/react-native/src/setup-env.js': '',
+    'node_modules/metro-config': linked('metro-config'),
     'shared/logo.png': png(20, 10),
+    'app/watched.config.js': "module.exports = { watchFolders: [require('path').resolve(__dirname, '..')] }\n",
     'app/package.json': { name: 'app' },
     'app/index.js': "const { getAssetByID } = require('react-native/asset-registry')\nglobalThis.result = getAssetByID(require('../shared/logo.png')).httpServerLocation\n",
   })
@@ -384,6 +386,20 @@ describe('rn-serve, of an app in a workspace', () => {
     const r = await fetchRaw(server.url, { path: '/assets/../shared/logo.png?platform=ios&hash=x' })
     assert.deepEqual([r.status, r.body], [200, Buffer.from(png(20, 10))])
     assert.equal((await fetchRaw(server.url, { path: '/assets/../shared/other.png?platform=ios' })).status, 404)
+  })
+
+  it("serves one of a watch folder at Metro's path of it, which a client that resolves a URL's `..` can ask for", async () => {
+    const watched = await serve(join(root, 'app'), ['--metro-config=watched.config.js'])
+    try {
+      const location = run(String((await fetchRaw(`${watched.url}/index.bundle?platform=ios`)).body)).result
+      assert.equal(location, '/assets/[metro-watchFolders]/1/shared')
+      for (const path of [`${location}/logo.png`, `${location.replace('[', '%5B').replace(']', '%5D')}/logo.png`]) {
+        const r = await fetchRaw(`${watched.url}${path}?platform=ios`)
+        assert.deepEqual([r.status, r.body], [200, Buffer.from(png(20, 10))], path)
+      }
+    } finally {
+      await watched.stop()
+    }
   })
 })
 

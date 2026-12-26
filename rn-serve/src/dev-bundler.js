@@ -14,7 +14,7 @@ import { indexMappings } from './mappings.js'
 import { createModuleBundler, moduleBundled, withBundled } from './modules.js'
 // bundle()'s namespaces (metro-polyfill:, ...).
 export const NAMESPACED = /^metro-[a-z]+:/u
-const NO_METRO = Object.freeze({ assetExts: defaults.assetExts, resolver: {}, blockList: null, polyfills: () => [], runBeforeMain: null, assetRegistryPath: null, minifyRefusal: null, transformRefusal: () => null, inlineRequires: () => Promise.resolve(null) })
+const NO_METRO = Object.freeze({ assetExts: defaults.assetExts, resolver: {}, blockList: null, polyfills: () => [], runBeforeMain: null, assetRegistryPath: null, watchFolders: null, minifyRefusal: null, transformRefusal: () => null, inlineRequires: () => Promise.resolve(null) })
 const refused = (version, text) => ({ ok: false, version, errors: [{ text, location: null }], files: new Set() })
 
 export const inside = (root, path) => {
@@ -208,6 +208,7 @@ function open({ projectRoot, esbuild, targetOptions, host, metro, runtime, injec
     polyfills: metro.polyfills(platform),
     runBeforeMain: metro.runBeforeMain?.(entryPath),
     assetRegistryPath: metro.assetRegistryPath,
+    watchFolders: metro.watchFolders ?? [],
     prelude: prelude(options.define?.__DEV__ ?? String(dev), nodeEnvOf(dev, options.define)),
   }
   const bundler = dev && runtime !== null ? createModuleBundler({ ...common, runtime, injected, ids, builds: cached.modules }) : createBundler({ ...common, outfile: 'rn-serve.bundle.js', sourcemap: true })

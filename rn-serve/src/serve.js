@@ -102,7 +102,7 @@ export function createDevServer({ projectRoot, watchFolders = [projectRoot], esb
     }
     if (url.pathname === '/symbolicate') return serveSymbolicate(request, response, devBundler)
     if (request.method === 'GET' || request.method === 'HEAD') {
-      // The raw path: URL parsing drops the `..` of /assets/../x, an asset outside the project root.
+      // The raw path: URL parsing drops the `..` of /assets/../x, an asset outside the project root and watch folders.
       const rawPath = request.url.split('?')[0]
       // A bundle or map first, as Metro has it: an update names a module of a top-level assets/ directory there.
       if (rawPath.startsWith('/assets/') && !/\.(?:bundle|map)$/u.test(rawPath)) return serveAsset(request, response, rawPath, url.searchParams.get('platform'), devBundler)

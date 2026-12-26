@@ -1,4 +1,4 @@
-import { basename, dirname, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 
 import { assetData, assetModule, assetRecord } from './assets.js'
 import { aliasing } from './babel-aliases.js'
@@ -14,7 +14,7 @@ export const posixRelative = (from, to) => relative(from, to).replaceAll('\\', '
 // made(state) gets the state before react-native's modules are found, which may fail (a package.json of no
 // JSON): the build goes on with it, as with no react-native.
 export function newState(run, read = new Set(), made = () => {}) {
-  const { projectRoot, entry, platform, restrict = null } = run
+  const { projectRoot, watchFolders, entry, platform, restrict = null } = run
   const host = buildHost(run.host, read)
   const resolveModule = run.resolution?.(run.changes ?? null, read) ?? metroResolverOf({ ...run, host })
   const resolution = importResolution(resolveModule, run)
@@ -34,7 +34,7 @@ export function newState(run, read = new Set(), made = () => {}) {
     },
     // The files it reads are noted even if that fails (an empty image).
     assetSource(path) {
-      const make = () => assetDataOf({ projectRoot, platform, host }, path)
+      const make = () => assetDataOf({ projectRoot, watchFolders, platform, host }, path)
       const data = run.assetData == null ? make() : run.assetData(run, path, make, read)
       assets.set(path, data)
       return assetModule(data, registry)
@@ -92,7 +92,15 @@ export function realOf(host, path) {
   }
 }
 
-export const assetDataOf = ({ projectRoot, platform, host }, path) => assetData(path, { urlPath: posixRelative(projectRoot, path), platform, host })
+// Metro's getAssetUrlPath: outside the project, an asset's path in the first watch folder that has it. Metro sees no
+// file outside them; here it keeps its `..`. `path` is a real one, which projectRoot need not be.
+function assetUrlPath(roots, path) {
+  const inRoots = roots.map((root) => posixRelative(root, path))
+  const at = inRoots.findIndex((each) => !each.startsWith('../') && !isAbsolute(each))
+  return at < 1 ? inRoots[0] : `[metro-watchFolders]/${at - 1}/${inRoots[at]}`
+}
+
+export const assetDataOf = ({ projectRoot, watchFolders = [], platform, host }, path) => assetData(path, { urlPath: assetUrlPath([realOf(host, projectRoot), ...watchFolders], path), platform, host })
 
 // Metro's file map has no file `blockList` matches.
 export function metroResolverOf({ host, assetExts, resolver = {}, blockList = null }) {

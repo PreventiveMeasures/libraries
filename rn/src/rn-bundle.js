@@ -141,6 +141,7 @@ async function run(args, { cwd, stderr, closing }) {
     blockList: metro.blockList,
     runBeforeMain: metro.runBeforeMain?.(entryPath) ?? null,
     assetRegistryPath: metro.assetRegistryPath,
+    watchFolders: metro.watchFolders ?? [],
     define,
     minify: args.minify,
     sourcemap,

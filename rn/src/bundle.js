@@ -70,6 +70,8 @@ export function withDefaults(options) {
     assetRegistryPath: null,
     runBeforeMain: null,
     polyfills: [],
+    // Metro's, the project root first, which its URLs of assets outside the project count.
+    watchFolders: [],
     // blockList: RegExps of files Metro doesn't see.
     assetExts: defaults.assetExts,
     resolver: {},

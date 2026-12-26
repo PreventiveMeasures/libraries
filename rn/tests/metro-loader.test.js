@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { symlinkSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 
@@ -93,6 +93,14 @@ describe('createMetroLoader, without a Babel config', () => {
     const testUri = (path) => `module.exports = ${JSON.stringify({ testUri: relative(root, path) })}\n`
     const { ids } = await built(loaderOf({ aliases, assetSource: testUri }), root, 'index.js')
     assert.deepEqual(ids, [{ testUri: 'img/logo.png' }, { testUri: 'img/icon.png' }, { testUri: 'fonts/Inter.ttf' }])
+  })
+
+  it('registers an asset by its path in the project, where projectRoot is a link to it', async () => {
+    const link = join(root, 'link')
+    symlinkSync(root, link)
+    const loader = loaderOf({ projectRoot: link })
+    const { contents } = await loader.load(loader.resolve({ path: './img/logo.png', importer: join(root, 'index.js'), namespace: 'file', kind: 'require-call' }))
+    assert.match(contents, /"httpServerLocation":"\/assets\/img"/u)
   })
 
   it('resolves as Metro does: the empty module of a false redirect, nothing where Metro resolves nothing', async () => {

@@ -328,6 +328,31 @@ describe('rn-bundle with a Metro config', () => {
   })
 })
 
+describe('rn-bundle, of an app in a workspace, with a Metro config', () => {
+  const { root, cleanup } = writeTree({
+    ...METRO_CONFIG,
+    'node_modules/react-native/Libraries/Image/AssetRegistry.js': 'const assets = []\nexports.registerAsset = (asset) => assets.push(asset)\nexports.getAssetByID = (id) => assets[id - 1]\n',
+    'app/metro.config.js': "module.exports = { watchFolders: [require('path').resolve(__dirname, '../shared')] }\n",
+    'app/index.js': "import { getAssetByID } from 'react-native/Libraries/Image/AssetRegistry'\nconsole.log(JSON.stringify([require('./img/a.png'), require('../shared/img/b.png'), require('../apart/c.png')].map((id) => getAssetByID(id).httpServerLocation)))\n",
+    'app/img/a.png': png(1, 1),
+    'shared/img/b.png': png(2, 2),
+    'apart/c.png': png(3, 3),
+  })
+  after(cleanup)
+
+  it("places an asset of a watch folder by the folder's index, as Metro does, the project root its first; one of none by its `..`", async () => {
+    for (const [platform, files] of [
+      ['ios', ['assets/[metro-watchFolders]/1/img/b.png', 'assets/_apart/c.png', 'assets/img/a.png']],
+      ['android', ['drawable-mdpi/_apart_c.png', 'drawable-mdpi/img_a.png', 'drawable-mdpi/metrowatchfolders_1_img_b.png', 'raw/keep.xml']],
+    ]) {
+      const r = await runBundle([`--platform=${platform}`, `--assets-dest=${platform}`, '--output=out.js', 'index.js'], { cwd: join(root, 'app') })
+      assert.equal(r.status, 0, r.stderr)
+      assert.deepEqual(JSON.parse(printed(join(root, 'app/out.js'))), ['/assets/img', '/assets/[metro-watchFolders]/1/img', '/assets/../apart'])
+      assert.deepEqual(listFiles(join(root, 'app', platform)), files)
+    }
+  })
+})
+
 describe('rn-bundle with a Metro config, but no metro-config', () => {
   const { root, cleanup } = writeTree({ ...APP, 'metro.config.js': 'module.exports = {}\n' })
   after(cleanup)
