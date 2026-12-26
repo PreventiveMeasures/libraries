@@ -46,7 +46,7 @@ export function parseSelector(selector, where, patterns = false) {
 }
 
 // Whether one side of a selector is for the package `name`.
-export const selects = ({ name, matches }, given) => (matches === undefined ? given === name : given !== undefined && matches(given))
+export const selects = ({ name, matches }, given) => (matches === undefined ? given === name : typeof given === 'string' && matches(given))
 
 export function replaceReferences(overrides, manifest, where) {
   const deps = { ...manifest.devDependencies, ...manifest.dependencies, ...manifest.optionalDependencies }

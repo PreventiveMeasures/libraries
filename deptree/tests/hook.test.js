@@ -124,6 +124,10 @@ describe('createHook', () => {
     assert.deepEqual(read([['c:prod', '1.1.0'], ['c', '1.0.0']]), { ...as, c: '1.1.0', 'c dev': '1.0.0', 'c peer': '1.0.0' })
     assert.deepEqual(read([['*>@s/a', '1.0.0'], ['x>@s/*', '1.1.0'], ['@s/a', '1.2.0'], ['x*@2>c', '1.0.0'], ['y*>c', '1.0.0']]), { ...as, '@s/a': '1.1.0', '@s/b': '1.1.0' })
     assert.deepEqual(read([['*>c', '1.1.0'], ['c@^1.0.0', '1.0.0']]), { ...as, c: '1.1.0', 'c dev': '1.1.0', 'c peer': '1.1.0' })
+    for (const [name, c] of [['', '2.0.0'], [undefined, '1'], [null, '1'], [5, '1']]) {
+      const { dependencies } = createHook({ overrides: listOverrides({ '*>c': '2.0.0' }, {}, 12, '12.31.0'), ignored: [], major: 12, pnpm: '12.31.0' })({ name, dependencies: { c: '1' } }, 'x')
+      assert.equal(dependencies.c, c, `a wildcard is of no package that has no name: ${name}`)
+    }
   })
 
   it('removes an ignored optional dependency, from dependencies too', () => {
