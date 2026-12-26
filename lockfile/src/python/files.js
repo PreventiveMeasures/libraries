@@ -47,10 +47,11 @@ export function checkHash(value, where, sizes) {
 
 export const checkHttpUrl = checkerOf(text)(isHttpUrl, 'an http(s) URL')
 
-// Never absolute, though pylock.toml's specification takes one.
+// Never absolute, though pylock.toml's specification takes one. uv writes a directory above as
+// `../` or `../../`, the one path it ends with a slash, handed back without it.
 export function checkPath(value, where) {
   if (/^(?:\/|\\|[A-Za-z]:)/u.test(string(value, where))) throw new LockfileError(`${quote(value)} is absolute, and only reads on the machine that wrote it`, where)
-  return checkRelative(value, where)
+  return checkRelative(/^(?:\.\.\/)+$/u.test(value) ? value.slice(0, -1) : value, where)
 }
 
 // An installer joins it to where it unpacks or clones.

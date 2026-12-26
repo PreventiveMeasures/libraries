@@ -26,7 +26,7 @@ export interface UvConflictItem {
  * Where a package comes from: paths are from the workspace root, `/` between segments, and a subdirectory
  * or a git source's `path` is within the repository or the archive. `id` is the source as uv shows it:
  * `registry+URL`, `git+URL`, `direct+URL`, a subdirectory added as `#subdirectory=`, or the kind, `+`,
- * and the path.
+ * and the path. A directory above, which uv writes `../`, is `..`.
  */
 export type UvSource =
   /** A registry by its index URL, or a local one by its directory */

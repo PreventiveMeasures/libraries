@@ -160,6 +160,16 @@ describe('sources', () => {
     refuses(edit(['source = { virtual = "." }', 'source = { virtual = "a/./b" }']), '"a/./b" is not a relative path in normal form', 'package[4].source.virtual')
   })
 
+  it('a directory above, which alone uv ends with a slash', () => {
+    const above = (path) => edit([`name = "c"\nversion = "2.0"\nsource = { ${PYPI} }`, `name = "c"\nversion = "2.0"\nsource = { editable = "${path}" }`], [`version = "2.0", source = { ${PYPI} }`, `version = "2.0", source = { editable = "${path}" }`], ['{ name = "c", marker = "sys_platform == \'win32\'", specifier = ">=2" }', `{ name = "c", editable = "${path}" }`])
+    for (const path of ['..', '../..']) {
+      const lock = parseUvLock(above(`${path}/`))
+      assert.deepEqual({ ...lock.packages[`c==2.0 @ editable+${path}`].source }, { type: 'editable', path, id: `editable+${path}` })
+      assert.deepEqual({ ...lock.packages[PROJECT].metadata.requiresDist[1].source }, { type: 'editable', path })
+    }
+    for (const path of ['../c/', './', '..//']) refuses(above(path), `"${path}" is not a relative path in normal form`, 'package[3].source.editable')
+  })
+
   it('refuses a URL out of normal form, or with credentials', () => {
     refuses(edit([`source = { ${PYPI} }\ndependencies`, 'source = { registry = "https://PyPI.org/simple" }\ndependencies']), '"https://PyPI.org/simple" is not a URL in normal form, of https, http, file', 'package[0].source.registry')
     refuses(edit([`source = { ${PYPI} }\ndependencies`, 'source = { registry = "https://u:p@pypi.org/simple" }\ndependencies']), '"https://u:p@pypi.org/simple" has credentials in it, which uv does not write', 'package[0].source.registry')

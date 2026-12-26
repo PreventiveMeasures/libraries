@@ -163,6 +163,11 @@ describe('where a package comes from', () => {
     refuses(edit(['upload-time = 2026-01-01T00:00:00Z', 'upload-time = 2026-01-01T00:00:00+01:00']), '2026-01-01T00:00:00+01:00 is not in UTC', 'packages[0].sdist["upload-time"]')
   })
 
+  it('a directory above, which uv ends with a slash', () => {
+    assert.equal(parsePylock(edit(['path = "../d"', 'path = "../"'])).packages[4].directory.path, '..')
+    refuses(edit(['path = "../d"', 'path = "../d/"']), '"../d/" is not a relative path in normal form', 'packages[4].directory.path')
+  })
+
   it('refuses a path that is absolute or has backslashes, and a commit but in full', () => {
     refuses(edit(['path = "../d"', 'path = "/home/d"']), '"/home/d" is absolute, and only reads on the machine that wrote it', 'packages[4].directory.path')
     refuses(edit(['path = "../d"', 'path = "..\\\\d"']), '"..\\\\d" is not a relative path in normal form', 'packages[4].directory.path')

@@ -29,7 +29,7 @@ export interface PylockVcs {
   subdirectory: string | undefined;
 }
 
-/** A source tree, by path from the lockfile's directory */
+/** A source tree, by path from the lockfile's directory; one above it, which uv writes `../`, is `..` */
 export interface PylockDirectory {
   path: string;
   editable: boolean;
