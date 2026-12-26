@@ -1,4 +1,4 @@
-import { packageOf, sourcePath } from './files.js'
+import { isEscaped, packageOf, sourcePath, unescapedSource } from './files.js'
 
 export class SourceMapError extends Error {
   name = 'SourceMapError'
@@ -113,14 +113,14 @@ function stringArray(value, field) {
 }
 
 // One file a source string, however many sections or entries list it.
-function intern(read, source, content, ignored) {
+function intern(read, source, content, ignored, escaped) {
   const known = read.bySource.get(source)
   if (known !== undefined) {
     read.files[known].content ??= content
     read.files[known].ignored ||= ignored
     return known
   }
-  const path = source === null ? null : sourcePath(source, read.mapPath)
+  const path = source === null ? null : sourcePath(escaped ? unescapedSource(source) : source, read.mapPath)
   read.files.push({ source, path, package: path === null ? null : packageOf(path), content, ignored })
   if (source !== null) read.bySource.set(source, read.files.length - 1)
   return read.files.length - 1
@@ -137,7 +137,8 @@ function readPlain(json, read, line, column) {
   check(Array.isArray(ignoreList) && ignoreList.every((i) => Number.isInteger(i) && i >= 0 && i < sources.length), 'ignoreList is not a list of indices into sources')
   const ignored = new Set(ignoreList)
   const root = json.sourceRoot ? json.sourceRoot.replace(/\/?$/u, '/') : ''
-  const files = sources.map((source, i) => intern(read, source === null ? null : root + source, contents[i] ?? null, ignored.has(i)))
+  const escaped = sources.some(isEscaped)
+  const files = sources.map((source, i) => intern(read, source === null ? null : root + source, contents[i] ?? null, ignored.has(i), escaped))
   const names = Array.isArray(json.names) ? json.names : []
   read.parts.push({ mappings: json.mappings, files, line, column, names: read.names.length, nameCount: names.length })
   // One by one: a spread's arguments go on the stack, and a large map's names overflow it.

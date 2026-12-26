@@ -42,8 +42,9 @@ export interface SourceFile {
    * The entry as a normalized `/`-separated path, or null for a null entry
    *
    * A relative one is resolved against `ReadOptions.path`, a `../` above it kept; a `webpack://` one is from webpack's
-   * context; a `file:` URL is its path. Other URLs stay URLs, no `..` climbing above their host. A name under any other
-   * scheme (`data:`, a bundler's virtual module) is no file, and kept as it is.
+   * context, its escapes undone where the map shows that esbuild, minifying webpack's bundle, wrote them; a `file:` URL is
+   * its path. Other URLs stay URLs, no `..` climbing above their host. A name under any other scheme (`data:`, a
+   * bundler's virtual module) is no file, and kept as it is.
    */
   path: string | null;
   package: SourcePackage | null;

@@ -186,6 +186,18 @@ describe('several modules in one scope, whose requires webpack writes itself, ma
     ]), ['main.js -> (ext, package ext) [dependency]', 'main.js -> two.js [reference]', 'two.js -> one.js [dependency]'])
   })
 
+  it('an external under the name esbuild escapes it to, minifying webpack\'s bundle, is still no file', () => {
+    for (const external of ['webpack://p/external%20commonjs%20%22ext%22', 'webpack://@fx/webpack/external%20commonjs%20%22ext%22']) {
+      assert.deepEqual(generated([
+        [RUNTIME, '(()=>{var e={'],
+        ['webpack://p/./a%20b.js', '1(e,t,o){o(3)},'],
+        [external, '3(e){e.exports=require("ext")}};'],
+        [RUNTIME, 'function o(r){var n={exports:{}};return e[r](n,n.exports,o),n.exports}'],
+        [RUNTIME, 'o(1)})();'],
+      ]), ['a b.js -> (ext, package ext) [dependency]'])
+    }
+  })
+
   it('one of the table the map says nothing of, as esbuild\'s minifier leaves an external, is not the one before it', () => {
     assert.deepEqual(shown(bundleEdges(...minified([
       [RUNTIME, '(()=>{var e={1(e,t,o){'],

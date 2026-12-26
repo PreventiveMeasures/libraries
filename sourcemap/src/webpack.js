@@ -1,4 +1,4 @@
-import { WEBPACK, edgeList, externalEdge } from './files.js'
+import { WEBPACK, edgeList, externalEdge, isEscaped, unescapedSource } from './files.js'
 import { fileAt, fileBefore, fileOfName, filesAfter, soleFileWithin } from './map.js'
 import { forEachChild } from './parser.js'
 
@@ -9,7 +9,10 @@ import { forEachChild } from './parser.js'
 // A webpack:// (or eval devtools' webpack-internal://) source, after its
 // namespace; webpack's runtime, and its stand-ins for externals, which are
 // no files.
-const inWebpack = (file) => (WEBPACK.test(file?.source ?? '') ? file.source.replace(WEBPACK, '') : '')
+function inWebpack(file) {
+  const source = file?.source ?? ''
+  return WEBPACK.test(source) ? (isEscaped(source) ? unescapedSource(source) : source).replace(WEBPACK, '') : ''
+}
 const externalOf = (file) => /^external (?:[\w-]+ )?"(.+)"$/u.exec(inWebpack(file))?.[1]
 
 export const isWebpack = (map) => map.files.some((file) => WEBPACK.test(file.source ?? ''))

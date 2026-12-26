@@ -61,6 +61,13 @@ function unescaped(text) {
   }
 }
 
+// esbuild from 0.25 on takes a map's sources for URLs, and escapes the path and fragment of each it parses that has a
+// character no URL has. Of webpack's bundle minified so, the names webpack gives with a space tell the map from
+// webpack's own, in which a `%20` is a file's.
+const ESCAPED = /^webpack(?:-internal)?:\/\/(?:@[^/]+\/)?[^/]*\/(?:external|webpack\/runtime\/\w+)%20/u
+export const isEscaped = (source) => source !== null && ESCAPED.test(source)
+export const unescapedSource = (source) => source.replace(/^[^#?]*|#.*$/gsu, unescaped)
+
 // webpack:// paths are from webpack's context, not from the map. A scheme
 // with no root (data:, a virtual module) names no file.
 export function sourcePath(source, mapPath) {

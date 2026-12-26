@@ -26,6 +26,27 @@ describe('a source becomes a path', () => {
     assert.equal(sourcePath('webpack://@fx/webpack/external commonjs "a/b"'), 'external commonjs "a/b"')
   })
 
+  // Each second one is what esbuild 0.28.2 made of the first, minifying a bundle of webpack 5.114.4.
+  it('undoes the escapes of esbuild, by webpack\'s own names with a space, and leaves a `%` of webpack\'s alone', () => {
+    const paths = (...sources) => readSourceMap({ version: 3, sources, mappings: '' }).files.map((file) => file.path)
+    const named = [
+      ['webpack://app/external node-commonjs "node:fs"', 'webpack://app/external%20node-commonjs%20%22node:fs%22'],
+      ['webpack://app/webpack/runtime/define property getters', 'webpack://app/webpack/runtime/define%20property%20getters'],
+      ['webpack://app/./src/a b.js', 'webpack://app/./src/a%20b.js'],
+      ['webpack://app/./src/(g)/[i d]/é.js', 'webpack://app/./src/%28g%29/%5Bi%20d%5D/%C3%A9.js'],
+      ['webpack://app/./src/c#/a b.js', 'webpack://app/./src/c#/a%20b.js'],
+      // No URL, with nothing to escape, and escaped in no query.
+      ['webpack://app/./src/100% b.js', 'webpack://app/./src/100% b.js'],
+      ['webpack://app/./src/[id].js', 'webpack://app/./src/[id].js'],
+      ['webpack://app/./src/a.vue?b=%20c', 'webpack://app/./src/a.vue?b=%20c'],
+    ]
+    assert.deepEqual(paths(...named.map(([, escaped]) => escaped)), paths(...named.map(([raw]) => raw)))
+    for (const own of ['webpack:///external%20%22a%22', 'webpack://@s/app/external%20%22a%22', 'webpack://@fx/webpack/external%20%22a%22', 'webpack://app/webpack/runtime/make%20namespace%20object']) {
+      assert.equal(paths(own, 'webpack://app/./a%20b.js')[1], 'a b.js', own)
+    }
+    assert.deepEqual(paths('webpack://app/external "a"', 'webpack://app/./src/a%20b.js', 'webpack://app/./external%20/a.js'), ['external "a"', 'src/a%20b.js', 'external%20/a.js'])
+  })
+
   it('reads a file:// URL as the path it is', () => {
     assert.equal(sourcePath('file:///home/u/a%20b.js', 'dist/x.map'), '/home/u/a b.js')
     assert.equal(sourcePath('file:///C:/work/a.js'), 'C:/work/a.js')
