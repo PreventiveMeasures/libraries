@@ -36,7 +36,9 @@ export function transformerOf({ corePath, options, profile, fingerprintOf = null
   // loading each file's config. Only the project's own files get Fast Refresh's plugins.
   const dependencyPlugins = [...(given.plugins ?? []), IMPORTS]
   const projectPlugins = ownPlugins.length === 0 ? dependencyPlugins : [...dependencyPlugins, ...ownPlugins]
-  const configOf = (filename) => core.loadOptionsSync({ ...given, filename, ...(given.sourceMaps && { sourceFileName: sourceUrl(basename(filename)) }), ...(finds?.(filename) === false && { babelrc: false }), plugins: filename.includes('node_modules') ? dependencyPlugins : projectPlugins })
+  // The map's source: its name alone, as Babel has it, in which a `:` would end a URL's scheme.
+  const sourceOf = (filename) => sourceUrl(basename(filename)).replaceAll(':', '%3A')
+  const configOf = (filename) => core.loadOptionsSync({ ...given, filename, ...(given.sourceMaps && { sourceFileName: sourceOf(filename) }), ...(finds?.(filename) === false && { babelrc: false }), plugins: filename.includes('node_modules') ? dependencyPlugins : projectPlugins })
   const profiler = profile ? profilerOf(corePath) : null
   // keepPlugins (--self-test's second build) runs every plugin in full.
   const gate = keepPlugins ? () => {} : resolverGate(core, cwd, () => profiler?.skip())
