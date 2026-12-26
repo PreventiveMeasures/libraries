@@ -205,6 +205,23 @@ test('common directories decode URL components once before comparing references'
   }
 })
 
+test('names a file by its path decoded, and links it as it was', () => {
+  for (const [path, file] of [
+    ['app/%28main%29/%5Bid%5D/page.ts', 'app/(main)/[id]/page.ts'],
+    ['app/%5B...slug%5D.ts', 'app/[...slug].ts'],
+    ['caf\u00E9/men\u00FA.js', 'caf\u00E9/men\u00FA.js'],
+    ['src/literal%2520.js', 'src/literal%20.js'],
+    // What a directory is refused for is no name either.
+    ...['bad%', '%FF', 'a%2Fb.js', 'a%5Cb.js', 'a%00.js', 'a%3Fb.js', 'a%3Ab.js', '%20a.js'].map((name) => [`src/${name}`, `src/${name}`]),
+  ]) {
+    const url = `https://github.com/a/a/blob/abcdef012345/${path}#L3`
+    const [report] = parseGenericMarkdownToReports(document.replace('https://github.com/a/a/blob/abcdef012345/c/d/e.js#L100-L110', url))
+    const [finding] = report.data.findings
+    assert.deepEqual([finding.file, finding.line, finding.location], [file, '3', url])
+    assert.deepEqual(finding.evidence, [{ file, line: '3', url }])
+  }
+})
+
 test('rejects malformed or ambiguous encoded directories with an unsupported error', () => {
   for (const path of ['bad%', '%FF', 'foo%2Fbar', 'foo%5Cbar', 'foo%00bar', 'foo%23bar', 'foo%3Fbar', '%20foo']) {
     const text = document.replace('c/d/e.js', `packages/${path}/e.js`)
