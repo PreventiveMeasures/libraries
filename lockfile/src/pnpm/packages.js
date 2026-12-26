@@ -157,8 +157,12 @@ function mergedInto(key, into, packages, depth = 0) {
   if (depth > DEEPEST || merged === undefined || kept === undefined) return false
   if (merged.unpeered !== kept.unpeered) return depth > 0 && nameOf(merged.unpeered) === nameOf(kept.unpeered)
   if (merged.peers === undefined || kept.peers === undefined) return true
-  const edges = { ...packages[into]?.dependencies, ...packages[into]?.optionalDependencies }
-  return merged.peers.entries().every(([name, peer]) => kept.peers.has(name) && mergedInto(peer, edges[name] ?? kept.peers.get(name), packages, depth + 1))
+  const { dependencies, optionalDependencies } = packages[into] ?? {}
+  return merged.peers.entries().every(([name, peer]) => {
+    if (!kept.peers.has(name)) return false
+    const to = dependencies?.[name] ?? optionalDependencies?.[name] ?? kept.peers.get(name)
+    return mergedInto(peer, to, packages, depth + 1)
+  })
 }
 
 // The peers a snapshot key ends in, as pnpm's resolvePeers writes them: a dependency, by key, by name and version

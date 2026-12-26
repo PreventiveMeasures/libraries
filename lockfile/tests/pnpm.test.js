@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { LockfileError, YamlError, packageKeyOf, parsePnpmLockfile } from '../pnpm.js'
 import { YamlError as YamlErrorOfYaml } from '../yaml.js'
@@ -409,6 +410,12 @@ snapshots:
     for (const peer of ['n@1.0.0(r@1.0.0(q@1.0.0)(s@1.0.0))', 'n@1.0.0(r@1.0.0(q@1.0.0))', 'n@1.0.0(r@2.0.0)', 'n@1.0.0(r@1.0.0(q@2.0.0))']) {
       assert.equal((await parse(doc(peer))).packages[`a@1.0.0(${peer})`].dependencies.n, into, peer)
     }
+    // Where n has its r for a peer of another, not as a dependency, r's q is held to that of the r in n's key, r
+    // named as a property of every object too.
+    for (const name of ['r', 'constructor']) {
+      const text = doc('n@1.0.0(r@1.0.0(q@2.0.0))').replace('      r: 1.0.0(q@1.0.0)(s@1.0.0)\n', '    transitivePeerDependencies:\n      - r\n')
+      assert.equal(Object.keys((await parse(text.replaceAll(/\br(?=@|\n)/gu, name))).packages).length, 4, name)
+    }
     // w resolves n for a alone, which it says it does, by its name.
     const resolved = 'n@1.0.0(r@1.0.0(q@1.0.0))'
     for (const transitive of ['', '\n    transitivePeerDependencies:\n      - x']) {
@@ -421,6 +428,30 @@ snapshots:
     for (const peer of ['n@2.0.0(r@1.0.0(q@1.0.0)(s@1.0.0))', 'n@1.0.0(x@1.0.0)', 'n@1.0.0(r@1.0.0(z@1.0.0))']) {
       await refuses(doc(peer), `snapshots["a@1.0.0(${peer})"]: the peer "${peer}" is not one of its dependencies, nor a peer of theirs it resolves`)
     }
+  })
+
+  it('many peers merged into one snapshot of many dependencies, in time linear in the two', async () => {
+    const each = (line) => Array.from({ length: 6000 }, (_, i) => line(i)).join('')
+    const text = `lockfileVersion: '9.0'
+
+importers:
+
+  .: {}
+
+packages:
+${['a', 'n', 'r'].map((name) => `\n  ${name}@1.0.0:\n    resolution: {integrity: ${I}}\n`).join('')}
+snapshots:
+${each((i) => `\n  a@1.0.0(n@1.0.0(r@${i}.0.0)):\n    dependencies:\n      n: 1.0.0(r@1.0.0)\n`)}
+  n@1.0.0(r@1.0.0):
+    dependencies:
+${each((i) => `      r${i}: r@1.0.0\n`)}      r: 1.0.0
+
+  r@1.0.0: {}
+`
+    const start = cpuUsage()
+    await parse(text)
+    const { user, system } = cpuUsage(start)
+    assert.ok(user + system < 5e6, `${(user + system) / 1e6} s`)
   })
 
   it('peers past peersSuffixMaxLength, as the one hash pnpm puts in their place', async () => {
