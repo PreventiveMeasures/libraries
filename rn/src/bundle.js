@@ -139,6 +139,8 @@ export async function linking({ esm, cache, projectRoot }, build) {
 export async function settled(run, graph, build) {
   for (;;) {
     const [made] = await Promise.allSettled([build()])
+    // Of esbuild itself (its process killed, a context disposed of), which would fail each time.
+    if (made.status === 'rejected' && !Array.isArray(made.reason?.errors)) throw made.reason
     const state = graph.state()
     const ran = state?.ran ?? null
     if (ran !== null) run.before = state.reachedBefore(realOf(run.host, resolve(run.projectRoot, run.entry)))

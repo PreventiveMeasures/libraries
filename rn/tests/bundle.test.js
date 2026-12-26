@@ -22,6 +22,7 @@ const APP = {
   'node_modules/dep/package.json': { name: 'dep', main: 'lib/main.js' },
   'node_modules/dep/lib/main.js': "module.exports = 'dep'\n",
   'lib/value.js': 'export const value = 1\n',
+  'lib/before.js': '',
   'lib/typed.ts': "type T = number\n\nexport const typed: T = 2\nexport function fail(): never {\n  throw new Error('typed')\n}\n",
 }
 
@@ -84,6 +85,18 @@ describe('bundle', () => {
       await babel.close()
       removed()
     }
+  })
+
+  it('fails where esbuild itself does, its process killed, though it ran before the entry what its graph has not', async () => {
+    let builds = 0
+    // From its fourth on, to end one that builds again and again.
+    const killed = { ...esbuild, build: async (given) => {
+      const result = ++builds === 1 || builds > 3 ? await esbuild.build(given) : null
+      if (builds > 3) return result
+      throw new Error('The service was stopped')
+    } }
+    await assert.rejects(bundle({ ...options, esbuild: killed, runBeforeMain: [join(root, 'lib/before.js')] }), /^Error: The service was stopped$/u)
+    assert.equal(builds, 1)
   })
 })
 describe('bundle, of an import Metro resolves nothing for', () => {
