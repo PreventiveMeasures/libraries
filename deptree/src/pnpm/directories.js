@@ -45,7 +45,7 @@ function peersOf(read, others = []) {
 // The peers a dependency of the same name is left to: those pnpm installs or one above provides.
 const providedPeers = (ctx, read, scope) => new Set(keysOf(read.peerDependencies).filter((peer) => (ctx.autoInstallPeers && read.peerDependenciesMeta?.[peer]?.optional !== true) || scope.has(peer)))
 
-// recordedPeersMatch. pnpm 12 records, from 12.12.0, a peer a dependency is left to.
+// recordedPeersMatch. pnpm 12 holds the lockfile to have, from 12.15.0, a peer a dependency is left to.
 function peersDiffer(ctx, read, pkg, scope) {
   const { catalogs } = ctx
   const declared = peersOf(read)
@@ -246,7 +246,7 @@ export function createDirectoryCheck(lockfile, { host, hook, project, projects, 
   let everyPeer, nested
   const everyPeerOf = () => (everyPeer ??= [...recorded, ...directories.flatMap(([key, pkg]) => keysOf(readOf(ctx, key, pkg.resolution.directory).peerDependencies))])
   const pnpmWalk = { ...ctx, takesPaths: since('11.28.13'), takesProjects: since('11.29.0'), keyOf: (read, scope) => among(scope, [...keysOf(read.peerDependencies), ...recorded]) }
-  const strictWalk = { ...ctx, strict: true, takesPaths: true, takesProjects: host.major < 12 || since('12.23.0'), recordsProvided: since('12.12.0'), keyOf: (read, scope) => among(scope, everyPeerOf()) }
+  const strictWalk = { ...ctx, strict: true, takesPaths: true, takesProjects: host.major < 12 || since('12.23.0'), recordsProvided: since('12.15.0'), keyOf: (read, scope) => among(scope, everyPeerOf()) }
   return (manifest, importer) => {
     nested ??= nestedOf(packages)
     const starts = startsOf(manifest, importer, nested)

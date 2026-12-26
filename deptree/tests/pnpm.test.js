@@ -1762,8 +1762,14 @@ describe('buildPnpmTree into a given Vfs', () => {
         // The peer pnpm installs is one the lockfile has.
         for (const autoInstallPeers of [true, false]) {
           const taken = built('12.12.0', { dependencies: { p: '1.0.0' }, peerDependencies: { p: '*' } }, { autoInstallPeers })
-          await (autoInstallPeers ? assert.rejects(taken, refused('12.12.0', 'its peer "p" is not in the lockfile')) : taken)
+          await (autoInstallPeers ? assert.rejects(taken, refused('12.12.0', 'its peer "p" is not in the lockfile', { by: 12 })) : taken)
         }
+        // One above provides, not held to the lockfile before 12.15.0: 12.14.0 writes one without it.
+        const two = small(dep('foo', 'file:vendor/foo'), `  bar@file:vendor/bar:\n    resolution: {directory: vendor/bar, type: directory}\n\n${DIRECTORY}    hasBin: true\n\n${entry(p1)}\n`, '  bar@file:vendor/bar:\n    dependencies:\n      p: 1.0.0\n\n  foo@file:vendor/foo:\n    dependencies:\n      bar: file:vendor/bar\n      p: 1.0.0\n\n  p@1.0.0: {}\n', '  foo: file:./vendor/foo\n  bar: file:./vendor/bar\n')
+        const bar = { name: 'bar', version: '1.0.0', dependencies: { p: '1.0.0' }, peerDependencies: { p: '1' } }
+        const below = (pnpm) => built(pnpm, { dependencies: { bar: '^1.0.0', p: '1.0.0' } }, { lockfile: two, fields: fooAlone, overrides: { bar: 'file:./vendor/bar' }, more: { 'vendor/bar/package.json': JSON.stringify(bar) }, autoInstallPeers: false })
+        for (const pnpm of ['12.11.0', '12.14.0']) await below(pnpm)
+        await assert.rejects(below('12.15.0'), refused('12.15.0', 'its peer "p" is not in the lockfile', { key: 'bar@file:vendor/bar' }))
       })
 
       // pnpm 11's own check reads an optional dependency at "" as one of the dependencies.

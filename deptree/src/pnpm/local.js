@@ -154,8 +154,12 @@ function checkFresh(read, pkg, { packages, autoInstallPeers }, where) {
   if (JSON.stringify(optionalNames.filter((name) => Object.hasOwn(recorded, name))) !== JSON.stringify(optionalPeers(pkg.peerDependenciesMeta))) throw outdated('which of its peers are optional is not the lockfile\'s', where)
 }
 
-// From 12.12.0, where pnpm leaves a dependency that is a peer too to the peer, the walk of directories.js holds the rest.
-function checkSpecs(read, pkg, where) {
+// From 12.12.0, where pnpm leaves a dependency that is a peer it installs to the peer, which is then recorded. The walk
+// of directories.js holds the rest.
+function checkSpecs(read, pkg, autoInstallPeers, where) {
+  const isInstalled = (name) => read.peerDependenciesMeta?.[name]?.optional !== true && !Object.hasOwn(read.optionalDependencies ?? {}, name)
+  const unrecorded = Object.keys(read.dependencies ?? {}).find((name) => autoInstallPeers && Object.hasOwn(read.peerDependencies ?? {}, name) && isInstalled(name) && !Object.hasOwn(pkg.peerDependencies, name))
+  if (unrecorded !== undefined) throw outdated(`its peer ${quote(unrecorded)} is not in the lockfile`, where)
   for (const kind of ['dependencies', 'optionalDependencies']) {
     for (const [name, spec] of Object.entries(read[kind] ?? {})) {
       if (own(pkg.dependencies, name) !== undefined || own(pkg.optionalDependencies, name) !== undefined) isHeld(kind, name, spec, where)
@@ -182,7 +186,7 @@ export function createFreshnessCheck(lockfile, { pnpm, major }, extensions, auto
     if (!direct.has(node.key)) return
     const where = quote(node.key)
     if (unextended && extensionsOf(extensions, read, where).length > 0) throw new DeptreeError('a package extension names it, and pnpm 12 before 12.17.0 holds a directory to its package.json without one, which is not supported', where)
-    if (walked) checkSpecs(read, lockfile.packages[node.key], where)
+    if (walked) checkSpecs(read, lockfile.packages[node.key], autoInstallPeers, where)
     else checkFresh(read, lockfile.packages[node.key], { packages: lockfile.packages, autoInstallPeers }, where)
   }
 }
