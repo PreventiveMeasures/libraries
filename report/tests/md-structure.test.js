@@ -1,13 +1,13 @@
-// `report/src/md-structure.js` — where fenced code is. Every structural
-// splitter asks fenceRanges whether a `## ` or `| ` line is the
-// document's or a snippet's, so a fence read wrongly is a heading
-// invented or one swallowed. Each expectation below is the reading of
-// the CommonMark reference implementation (commonmark.js 0.31).
+// `report/src/md-structure.js` — where fenced code is, and where a link
+// is. Every structural splitter asks fenceRanges whether a `## ` or `| `
+// line is the document's or a snippet's, so a fence read wrongly is a
+// heading invented or one swallowed. Each expectation of it below is the
+// reading of the CommonMark reference implementation (commonmark.js 0.31).
 
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { closesFence, fenceRanges, inFence } from '../src/md-structure.js'
+import { closesFence, fenceRanges, findMdLink, inFence } from '../src/md-structure.js'
 
 // Which lines fall inside a fence, fence lines included.
 function fencedLines(lines) {
@@ -19,6 +19,19 @@ function fencedLines(lines) {
     pos += line.length + 1
     return inFence(ranges, start)
   })
+}
+
+// What `run` returns, had within a second of CPU: the time this process
+// spends, not the time on the clock. `node --run test` runs every
+// package's suite at once, and on a busy runner a line of angle brackets
+// below, ~100ms of CPU, took 1.1s to come back.
+function inTime(what, run) {
+  const started = process.cpuUsage()
+  const result = run()
+  const { user, system } = process.cpuUsage(started)
+  const took = (user + system) / 1000
+  assert.ok(took < 1000, `${what} took ${took.toFixed(0)}ms of CPU`)
+  return result
 }
 
 describe('fenceRanges — a fence is its whole run', () => {
@@ -185,17 +198,12 @@ describe('closesFence', () => {
 
 // The splitters ask inFence per line or per match, so a scan of every
 // range per question was quadratic in the fences: these 300k lines past
-// 50k fences took ~30s. The bound is CPU time, as findMdLink's are
-// (parse-md.test.js), and loose — a search takes ~0.3s here.
+// 50k fences took ~30s. The bound is loose — a search takes ~0.3s here.
 describe('inFence — a question per line, past many fences', () => {
   it('answers every line in time', () => {
     const lines = Array.from({ length: 50_000 }, () => ['x', '', '```', '## y', '```', '']).flat()
-    const started = process.cpuUsage()
-    const fenced = fencedLines(lines)
-    const { user, system } = process.cpuUsage(started)
-    const took = (user + system) / 1000
+    const fenced = inTime(`${lines.length} lines`, () => fencedLines(lines))
     assert.ok(fenced.every((inside, i) => inside === (i % 6 >= 2 && i % 6 <= 4)))
-    assert.ok(took < 1000, `${lines.length} lines took ${took.toFixed(0)}ms of CPU`)
   })
 })
 
@@ -217,5 +225,97 @@ describe('fenceRanges — items opened on one line', () => {
       assert.deepEqual(fenceRanges(`${line}\n\`\`\`\ncode\n\`\`\``), [[line.length + 1, line.length + 13]], unit)
       assert.ok(performance.now() - started < 500, `${JSON.stringify(unit)} took ${performance.now() - started} ms`)
     }
+  })
+})
+
+// The compatibility property every reading of a bracketed path
+// (parse-md.test.js) exists to keep: a line the expression this replaced
+// could read still reads the same way. That expression is the reference
+// below — it is the whole of what parse-md.js did before `findMdLink`, so
+// wherever it matched, the scanner has to match at the same place with the
+// same label.
+//
+// The url is compared with `startsWith` rather than for equality,
+// because the one thing the scanner is allowed to do better is finish
+// a url the old class cut short: `…/a(foo(bar)).ts#L7` came back as
+// `…/a(foo(bar` (the class stopped at the first `)`), and now comes
+// back whole. Every other shape has to be untouched.
+describe('findMdLink — nothing the old expression read reads differently', () => {
+  const OLD = /\[([^\]]+)\]\(([^)\s]+)\)/u
+
+  const labels = [
+    'src/a.ts:7', 'app/(main)/x.ts:7', 'app/(main)/[id]/x.ts:7', 'src/[id.ts:7', 'src/a]b.ts:7',
+    'a/b/\\[id\\]/x.ts:7', '`src/[id.ts:7`', '`app/(main)/[id]/x.ts:7`', 'a/b/\\_c\\_/x.ts:10', 'x', '',
+  ]
+  const urls = [
+    'https://e.com/a.ts#L7', 'https://e.com/app/(main)/a.ts#L7', 'https://e.com/a(foo(bar)).ts#L7',
+    'https://e.com/src/(legacy/a.ts#L7', 'https://e.com/%28main%29/%5Bid%5D/a.ts#L7-L9',
+    'https://e.com/a.ts', '',
+  ]
+  // The positions a reference turns up in: alone on the line, behind
+  // prose (bracketed or not), ahead of it, as a list item — and behind
+  // another LINK, which is how a badge sits at the head of a row and
+  // the dimension whose absence here let an empty one through.
+  const around = [
+    (l) => l, (l) => `[context] see ${l}`, (l) => `${l} and more`, (l) => `see ${l} here`, (l) => `- ${l}`,
+    (l) => `![](badge.svg) ${l}`, (l) => `![badge](b.svg) ${l}`, (l) => `[]() ${l}`, (l) => `[x](y) ${l}`,
+    // …and a link whose destination is no destination: a space the
+    // backslash can't escape, and an angle bracket nothing closes.
+    (l) => `[badge](not\\ a-url) ${l}`, (l) => `[b](<unterminated ${l}`,
+  ]
+
+  it('matches where it matched, on every shape these spell', () => {
+    let read = 0
+    for (const label of labels) {
+      for (const url of urls) {
+        for (const place of around) {
+          const line = place(`[${label}](${url})`)
+          const old = OLD.exec(line)
+          if (!old) continue
+          read++
+          const now = findMdLink(line)
+          assert.ok(now, `no link read in ${JSON.stringify(line)}`)
+          assert.equal(now.index, old.index, line)
+          assert.equal(now.label, old[1], line)
+          assert.ok(now.url.startsWith(old[2]), `${JSON.stringify(now.url)} does not extend ${JSON.stringify(old[2])}`)
+        }
+      }
+    }
+    // A guard on the guard: if the shapes above stop reaching the old
+    // expression, the loop asserts nothing and says so.
+    assert.ok(read > 300, `only ${read} of these shapes reached the old expression`)
+  })
+})
+
+// A reference is a short line; a malformed document's need not be, and
+// every reading here is a scan to the end when nothing closes it. Read
+// per candidate, that was quadratic — 50k of `[` and nothing else took
+// ~3s to come back null, and a run of `[x](` with no `)` in it ~10s,
+// each bracket paying for the remainder of the line again. The closing
+// positions are read off the text once instead.
+//
+// The bound is loose, so this fails on the shape of the work rather than
+// on how busy the machine is. Quadratic would need ~50s here.
+describe('findMdLink — a malformed line is read once, not per bracket', () => {
+  const rejects = (text) => assert.equal(inTime(`${text.length} characters`, () => findMdLink(text)), null)
+
+  it('rejects a line of nothing but brackets', () => rejects('['.repeat(50_000)))
+  it('rejects a line of openings that never close', () => rejects('[x]('.repeat(12_500)))
+  it('rejects a line of nested openings', () => rejects('([x]('.repeat(10_000)))
+
+  it('rejects a line of angle destinations that never close', () => {
+    // Read per candidate, each `<` scanned the rest of the line for a
+    // `>` that never comes: ~1s of CPU over 800k characters, which a fast
+    // machine could bring under the bound, and ~4s over these 1.6M.
+    rejects('[x](<'.repeat(320_000))
+  })
+
+  it('rejects a line of code fences that never close', () => {
+    // Runs of growing length, so no run closes any other: read per
+    // run, each one scanned the rest of the line for a fence of its
+    // own length, which took ~5s over 20k characters.
+    let text = ''
+    for (let n = 1; text.length < 20_000; n++) text += `${'`'.repeat(n)}x`
+    rejects(text)
   })
 })
