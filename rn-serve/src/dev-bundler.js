@@ -14,7 +14,7 @@ import { createModuleBundler, moduleBundled, withBundled } from './modules.js'
 // bundle()'s namespaces (metro-polyfill:, ...).
 export const NAMESPACED = /^metro-[a-z]+:/u
 const NO_METRO = Object.freeze({ assetExts: defaults.assetExts, resolver: {}, blockList: null, polyfills: () => [], runBeforeMain: null, assetRegistryPath: null, minifyRefusal: null, transformRefusal: () => null, inlineRequires: () => Promise.resolve(null) })
-const refused = (version, text) => ({ ok: false, version, errors: [{ text, location: null }], files: new Set() })
+const refused = (text) => ({ ok: false, errors: [{ text, location: null }] })
 
 export const inside = (root, path) => {
   const rel = relative(root, path)
@@ -54,13 +54,13 @@ export function createDevBundler({ projectRoot, esbuild, targetOptions, host = d
   // Null where the request names no entry here. A `shallow` request is a module's, from the last build.
   const get = async (request, { onProgress = null } = {}) => {
     if (request.shallow) return moduleOutcome(builds, request, projectRoot)
-    if (request.minify && metro.minifyRefusal !== null) return refused(version, metro.minifyRefusal)
+    if (request.minify && metro.minifyRefusal !== null) return refused(metro.minifyRefusal)
     const entryPath = entryOf(config, request)
     if (entryPath === null) return null
     // As Metro asks the config for each bundle.
     const target = { platform: request.platform, dev: request.dev }
     const [transformRefusal, inlineRequires] = await Promise.all([metro.transformRefusal(entryPath, target), metro.inlineRequires(entryPath, target)])
-    if (transformRefusal !== null) return refused(version, transformRefusal)
+    if (transformRefusal !== null) return refused(transformRefusal)
     const key = [entryPath, request.platform, request.dev, request.minify].join('\0')
     // Its `changes`, a watcher's since its last build started; null, a full build: its first, or one asked for.
     const build = builds.get(key) ?? { request, entryPath, ...open(config, request, entryPath, inlineRequires), last: null, good: null, version: null, outcome: Promise.resolve(), waiting: new Set(), changes: null }
@@ -221,9 +221,9 @@ async function run({ projectRoot, onBuild }, build, at) {
       at,
     )
     // Not js or map: a module bundler's are getters, each made when a client first asks for it.
-    const { outputFiles, modules, entryId, scripts, assets, files, warnings = [], bundled = null } = result
+    const { outputFiles, modules, scripts, assets, files, warnings, bundled } = result
     const text = (ext) => outputFiles.find(({ path }) => path.endsWith(ext)).text
-    const built = modules === undefined ? { js: text('.js'), map: text('.map') } : { modules, entryId, scripts }
+    const built = modules === undefined ? { js: text('.js'), map: text('.map') } : { modules, scripts }
     build.last = withIndex({ ok: true, version: at, ...built, assets, files: new Set(files), warnings }, projectRoot, bundled)
     build.good = build.last
   } catch (error) {
@@ -239,7 +239,7 @@ function moduleOutcome(builds, { entryFile, platform, dev, minify }, projectRoot
   for (const { request, last } of [...builds.values()].toReversed()) {
     if (request.platform !== platform || request.dev !== dev || request.minify !== minify || last?.modules === undefined) continue
     const record = last.modules.values().find((each) => each.name === name)
-    if (record !== undefined) return withIndex({ ok: true, version: last.version, assets: [], files: new Set() }, projectRoot, moduleBundled(record))
+    if (record !== undefined) return withIndex({ ok: true }, projectRoot, moduleBundled(record))
   }
   return null
 }

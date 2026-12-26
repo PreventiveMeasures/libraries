@@ -128,7 +128,7 @@ const stateOf = (path, read) =>
 function inputsOf(modules, options, reads, look) {
   const own = new Set(modules)
   const looked = [...own].toSorted().map((path) => [path, look(path)])
-  const others = [...reads].filter(([path]) => !own.has(path)).map(([path, read]) => [path, stateOf(path, read)])
+  const others = reads.filter(([path]) => !own.has(path)).map(([path, read]) => [path, stateOf(path, read)])
   const fallback = looked.some(([, value]) => value === null) ? lockfilesOf(options.cwd ?? process.cwd()) : null
   return [options, envOf(options.processEnv), looked, others.toSorted(([a], [b]) => (a < b ? -1 : 1)), fallback]
 }
