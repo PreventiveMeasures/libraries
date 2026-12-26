@@ -175,6 +175,23 @@ function writeTree(placed, fetched) {
   return { vfs, links, locations, copies, installed, ...counted }
 }
 
+// yarn makes the directory a link goes in as it plans what to copy. A package it finds in place then, for that
+// directory in it, has what is not its own deleted at the end: the directory with its links, but for one that a
+// package is copied into. Which of the two comes first varies.
+function checkNestedLinks(links, copies) {
+  const upTo = (path) => {
+    const dirs = []
+    let dir = dirname(path)
+    for (; dir !== '.' && !copies.has(dir); dir = dirname(dir)) dirs.push(dir)
+    return { dirs, within: dir }
+  }
+  const filled = new Set(copies.keys().flatMap((path) => upTo(path).dirs))
+  for (const path of links.keys()) {
+    const { dirs, within } = upTo(path)
+    if (within !== '.' && !dirs.every((dir) => filled.has(dir))) throw new DeptreeError('yarn keeps this link to a workspace or deletes it, by what it comes to first, which varies, and which is not supported', quote(path))
+  }
+}
+
 const said = (about) => Object.fromEntries(Object.entries(about).filter(([, value]) => value !== undefined))
 
 function listInstalled(copies, fetched, asked, hoister) {
@@ -207,6 +224,7 @@ export async function buildYarn1Tree(options) {
   const { packages, fetched, manifestOf } = await fetchChecked(resolved, host, inputs.settings, inputs.project, fetching)
   const { placed, hoister } = layout({ resolved, manifestOf, asked, workspaces })
   const { vfs, links, locations, copies, installed, files, bytes } = writeTree(placed, fetched)
+  checkNestedLinks(links, copies)
   checkBinLinks({ placed, patterns: resolved.patterns, locations, copies, realOf: (path) => realOf(links, path) })
   const stats = {
     packages,

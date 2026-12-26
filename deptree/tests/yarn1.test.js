@@ -285,6 +285,30 @@ describe('buildYarn1Tree', () => {
     await assert.rejects(buildYarn1Tree({ project: bins, host: HOST }), { name: 'DeptreeError', message: /yarn fails on finding no copy of "a" at "packages\/d\/node_modules\/a" to link the bins of$/u })
   })
 
+  // yarn 1.22.22 deletes a package's node_modules with links alone in most installs, and keeps it in some.
+  it('refuses a workspace linked in a package\'s node_modules, unless a package is copied there too', async () => {
+    const more = await Promise.all([
+      tarball('d', '2.0.0'),
+      tarball('r', '1.0.0', {}, { manifest: { dependencies: { d: '1.0.0' }, peerDependencies: { b: '^2.0.0' } } }),
+    ])
+    stubRegistry([...TARBALLS, ...more])
+    const [d2, r] = more.map(({ name, version, bytes, integrity }) => `${name}@${version}:\n  version "${version}"\n  resolved "${yarnpkg(name, version)}#${sha1(bytes)}"\n  integrity ${integrity}\n`)
+    const peered = (name, ...lock) => buildYarn1Tree({
+      project: projectOf({
+        'yarn.lock': lockfile(entry('b@1.0.0', 'b@1.0.0'), d2, ...lock),
+        'package.json': { name: 'root', version: '1.0.0', private: true, workspaces: ['packages/*'], dependencies: { b: '1.0.0', d: '2.0.0' } },
+        'packages/b/package.json': { name: 'b', version: '2.0.0' },
+        'packages/u/package.json': { name: 'u', version: '1.0.0', dependencies: { b: '^2.0.0', [name]: '1.0.0' } },
+        'packages/v/package.json': { name: 'v', version: '1.0.0', dependencies: { [name]: '1.0.0' } },
+      }),
+      host: HOST,
+    })
+    await assert.rejects(peered('p', entry('p@1.0.0', 'p@1.0.0')), { name: 'DeptreeError', message: '"node_modules/p/node_modules/b": yarn keeps this link to a workspace or deletes it, by what it comes to first, which varies, and which is not supported' })
+    const { vfs } = await peered('r', entry('d@1.0.0', 'd@1.0.0'), `${r}  dependencies:\n    d "1.0.0"\n`)
+    assert.deepEqual(vfs.readdir('/node_modules/r/node_modules'), ['b', 'd'])
+    assert.equal(vfs.readlink('/node_modules/r/node_modules/b'), '../../../packages/b')
+  })
+
   // node-glob's `**` takes no name as well as several, so a glob may spell
   // a dot directory right below where it starts.
   it('finds a workspace in a dot directory a glob spells, as yarn does', () => {
