@@ -93,36 +93,50 @@ function fromBundle(code, map) {
 const isScript = (file) => file.path !== null && !['json', null].includes(languageOf(file.path))
 const isAsset = (file) => file.path !== null && languageOf(file.path) === null
 
-// The helper modules Babel's binding `name` stands for: `_classCallCheck2`
-// for one it imports, or one its module transform or JSX imports; the
-// `_callSuper` it writes in place calls two it imports.
-function helpersOf(name) {
-  const imported = /^_([A-Za-z]+)\d+$/u.exec(name)?.[1]
-  if (imported) return [imported, 'interopRequireDefault']
-  const own = /^_(interopRequire(?:Default|Wildcard)|jsx(?:Dev)?Runtime|callSuper)$/u.exec(name)?.[1]
-  if (own === 'callSuper') return ['getPrototypeOf', 'possibleConstructorReturn', 'interopRequireDefault']
-  return own ? [own] : []
+// What React Native's and Expo's configurations of Metro have an asset require to register itself.
+const REGISTRIES = new Set(['react-native/src/asset-registry.js', '@react-native/assets-registry/registry.js', 'react-native/Libraries/Image/AssetRegistry.js'])
+
+// Where other code required it before any asset, the walk reached it then; else right after the first asset, where
+// one of any other name is looked for.
+function registryOf(files) {
+  const next = files[files.findIndex(isAsset) + 1]
+  const known = files.filter((file) => file.package && REGISTRIES.has(`${file.package.name}/${file.package.path}`))
+  return known.length === 0 || known.includes(next) ? next : known[0]
 }
 
-const HELPER_MODULES = { jsxRuntime: 'react/jsx-runtime', jsxDevRuntime: 'react/jsx-dev-runtime' }
+const JSX_MODULES = new Map([['jsxRuntime', 'react/jsx-runtime'], ['jsxDevRuntime', 'react/jsx-dev-runtime']])
 
-// Not one a prebuilt file declares for itself.
+// The modules Babel's binding `name` stands for: `_classCallCheck2` a helper an ES module imports, `_classCallCheck`
+// one a CommonJS module requires, or Babel's module transform; the `_callSuper` it writes in place, along with
+// `_isNativeReflectConstruct`, calls two it imports. `bundled`: the helpers the map has; React's `_currentValue2` is none.
+function helpersOf(name, bundled) {
+  const [, helper, digits] = /^_([A-Za-z]+)(\d*)$/u.exec(name) ?? []
+  if (JSX_MODULES.has(helper)) return [helper]
+  if (helper === 'callSuper' && digits === '') return ['getPrototypeOf', 'possibleConstructorReturn']
+  if (!bundled.has(helper) || helper === 'isNativeReflectConstruct') return []
+  return digits === '' ? [helper] : [helper, 'interopRequireDefault']
+}
+
+// Not one a prebuilt file declares for itself, or names at all: a method of its own, `this._get()`.
 function helperRequests(map) {
   const { sources, names, nameList } = segmentsOf(map)
+  const bundled = new Set(map.files.flatMap(({ package: of }) => (of?.name === '@babel/runtime' ? /^helpers\/(\w+)\.js$/u.exec(of.path)?.[1] ?? [] : [])))
   const helpers = new Map()
   const shapes = new Map()
   const bindings = map.files.map(() => new Set())
   for (let k = 0; k < names.length; k++) {
     if (names[k] < 0 || sources[k] < 0) continue
-    if (!shapes.has(names[k])) shapes.set(names[k], helpersOf(nameList[names[k]]).length > 0)
+    if (!shapes.has(names[k])) shapes.set(names[k], helpersOf(nameList[names[k]], bundled).length > 0)
     if (shapes.get(names[k])) bindings[sources[k]].add(nameList[names[k]])
   }
   for (const [i, named] of bindings.entries()) {
     if (named.size === 0) continue
     const file = map.files[i]
-    const declared = new Set((file.content ?? '').matchAll(/(?:function|var|let|const)\s+(_[A-Za-z]+\d*)\b/gu).map((match) => match[1]))
-    const modules = [...named].filter((name) => !declared.has(name) && !declared.has(name.replace(/\d+$/u, ''))).flatMap(helpersOf)
-    if (modules.length > 0) helpers.set(file, modules.map((module) => HELPER_MODULES[module] ?? `@babel/runtime/helpers/${module}`))
+    const content = file.content ?? ''
+    const declared = new Set(content.matchAll(/(?:function|var|let|const)\s+(_[A-Za-z]+)\b/gu).map((match) => match[1]))
+    const isOwn = (name) => declared.has(name.replace(/\d+$/u, '')) || new RegExp(`(?<![\\w$])${name}(?![\\w$])`, 'u').test(content)
+    const modules = [...named].filter((name) => !isOwn(name)).flatMap((name) => helpersOf(name, bundled))
+    if (modules.length > 0) helpers.set(file, modules.map((module) => JSX_MODULES.get(module) ?? `@babel/runtime/helpers/${module}`))
   }
   return helpers
 }
@@ -155,9 +169,8 @@ function fromMap(map) {
   // Sources carried empty are sources still; Metro's own alone say nothing.
   if (!map.files.some((file) => file.content !== null && !isPrelude(file) && !isModuleSystem(file))) throw new Error('bundleEdges: the Metro map carries no sourcesContent, which its edges are read from; pass the bundle as `code`')
   const index = indexFiles(map.files)
-  // An asset's one import, the registry, the walk reached right after the
-  // first asset; an import() also imports Metro's asyncRequire.
-  const registry = map.files[map.files.findIndex(isAsset) + 1]
+  // An import() also imports Metro's asyncRequire.
+  const registry = registryOf(map.files)
   const asyncRequire = map.files.find((file) => isRuntime(file, 'src/modules/asyncRequire.js'))
   const scanned = new Map(map.files.filter((file) => file.content !== null && isScript(file)).map((from) => [from, scanSpecifiers(from.content)]))
   const helpers = helperRequests(map)

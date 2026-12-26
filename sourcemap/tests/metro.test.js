@@ -225,6 +225,34 @@ for (const [door, read] of DOORS) {
         'node_modules/pkg/lib/module/index.js -> node_modules/pkg/lib/module/View.js',
       ])
     })
+
+    it('a CommonJS module\'s helpers, named with no digit, and none for a name of the source\'s own', () => {
+      const map = metroMap([
+        ['__prelude__', ''],
+        ['/app/a.js', 'module.exports = class extends B {}', ['_classCallCheck', '_inherits', '_callSuper', '_isNativeReflectConstruct']],
+        ['/app/node_modules/@babel/runtime/helpers/classCallCheck.js', ''],
+        ['/app/node_modules/@babel/runtime/helpers/inherits.js', ''],
+        ['/app/node_modules/@babel/runtime/helpers/getPrototypeOf.js', ''],
+        ['/app/node_modules/@babel/runtime/helpers/possibleConstructorReturn.js', ''],
+        ['/app/node_modules/@babel/runtime/helpers/isNativeReflectConstruct.js', ''],
+        ['/app/node_modules/@babel/runtime/helpers/get.js', ''],
+        ['/app/node_modules/@babel/runtime/helpers/interopRequireDefault.js', ''],
+        ['/app/react.js', 'context._currentValue2 = 1', ['_currentValue2']],
+        ['/app/store.js', 'module.exports = { _get() {}, _constructor2() {} }', ['_get', '_constructor2']],
+      ])
+      assert.deepEqual(shown(read, map).toSorted(), ['classCallCheck', 'getPrototypeOf', 'inherits', 'possibleConstructorReturn'].map((helper) => `a.js -> node_modules/@babel/runtime/helpers/${helper}.js`))
+    })
+
+    it('an asset\'s registry by its file, where other code required it before the first asset', () => {
+      const map = metroMap([
+        ['__prelude__', ''],
+        ['/app/index.js', "import '@react-native/assets-registry/registry'\nrequire('./logo.png')\nimport './theme'"],
+        ['/app/node_modules/@react-native/assets-registry/registry.js', ''],
+        ['/app/logo.png', ''],
+        ['/app/theme.js', ''],
+      ])
+      assert.deepEqual(shown(read, map).filter((edge) => edge.startsWith('logo.png')), ['logo.png -> node_modules/@react-native/assets-registry/registry.js'])
+    })
   })
 }
 
