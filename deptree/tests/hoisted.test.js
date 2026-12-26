@@ -44,6 +44,7 @@ const TARBALLS = await Promise.all([
   tarball('uses-ms', '1.0.0', {}, { manifest: { peerDependencies: { ms: '^2.1.0' } } }),
   tarball('wraps', '1.0.0', {}, { manifest: { dependencies: { 'uses-ms': '1.0.0' } } }),
   tarball('has-ms', '1.0.0', {}, { manifest: { dependencies: { ms: '2.1.3' }, peerDependencies: { ms: '^2.1.0' } } }),
+  tarball('bundles', '1.0.0', { 'node_modules/tool/package.json': '{"name":"tool","version":"1.0.0","bin":{"x":"cli.js"}}', 'node_modules/tool/cli.js': CRLF_BIN }, { manifest: { dependencies: { ms: '2.0.0', tool: '1.0.0' }, bundledDependencies: ['tool'] } }),
   tarball('needs-tool', '1.0.0', {}, { manifest: { dependencies: { tool: '1.0.0' } } }),
 ])
 const byKey = new Map(TARBALLS.map((t) => [`${t.name}@${t.version}`, t]))
@@ -97,6 +98,7 @@ function workspace({ projects, snapshots, patched, patch = PATCH, major = 10, au
     const t = byKey.get(base)
     lines.push(`  ${base}:`, `    resolution: {integrity: ${t.integrity}}`)
     if (t.bin) lines.push('    hasBin: true')
+    if (t.bundled) lines.push('    bundledDependencies:', ...t.bundled.map((name) => `      - ${name}`))
     if (t.os) lines.push(`    os: [${t.os.join(', ')}]`)
     if (t.peers) lines.push('    peerDependencies:', ...Object.entries(t.peers).map(([name, range]) => `      ${name}: '${range}'`))
     lines.push('')
@@ -121,6 +123,7 @@ function workspace({ projects, snapshots, patched, patch = PATCH, major = 10, au
 // and what each version's document says of its size.
 for (const [i, t] of TARBALLS.entries()) {
   if (['tool', 'zzz'].includes(t.name)) t.bin = true
+  if (t.name === 'bundles') t.bundled = ['tool']
   if (t.name === 'mac' && t.version === '1.0.0') t.os = ['darwin']
   if (['uses-ms', 'has-ms'].includes(t.name)) t.peers = { ms: '^2.1.0' }
   t.dist = { unpackedSize: 1000 * (i + 1) }
@@ -206,6 +209,23 @@ describe('buildPnpmTree with the hoisted linker', () => {
     assert.deepEqual(vfs.readdir('/node_modules'), ['needs-zzz', 'tool', 'zzz'])
     assert.equal(vfs.stat('/node_modules/tool/cli.js').mode, 0o755)
     assert.equal(vfs.readText('/node_modules/tool/cli.js'), '#!/usr/bin/env node\nconsole.log(1)\r\n')
+  })
+
+  // bundles has a node_modules of its own in its tarball, where pnpm puts ms
+  // 2.0.0 too where the root has another.
+  it('fixes the commands of what a package bundles', async () => {
+    for (const ms of ['2.0.0', '2.1.3']) {
+      const spec = { projects: { '.': { dependencies: { bundles: 'bundles@1.0.0', ms: `ms@${ms}` } } }, snapshots: { 'bundles@1.0.0': { dependencies: { ms: 'ms@2.0.0' } }, 'ms@2.0.0': {}, [`ms@${ms}`]: {} } }
+      for (const builder of [build, build11]) {
+        const { vfs } = await builder(spec)
+        assert.deepEqual(vfs.readdir('/node_modules/bundles/node_modules'), ms === '2.0.0' ? ['tool'] : ['ms', 'tool'])
+        assert.equal(vfs.stat('/node_modules/bundles/node_modules/tool/cli.js').mode, 0o755)
+        assert.equal(vfs.readText('/node_modules/bundles/node_modules/tool/cli.js'), '#!/usr/bin/env node\nconsole.log(1)\r\n')
+        const lazy = await builder({ ...spec, lazy: true })
+        await lazy.unpack(['node_modules/bundles'])
+        assert.equal(lazy.vfs.stat('/node_modules/bundles/node_modules/tool/cli.js').mode, 0o755)
+      }
+    }
   })
 
   // A node_modules is linked first with what pnpm copied there alone; a project linked into it comes in on

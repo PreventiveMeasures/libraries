@@ -185,8 +185,9 @@ export function normalized(manifest, where) {
 function bundledIn(files) {
   const names = new Set()
   for (const path of files.keys()) {
+    if (!path.startsWith('node_modules/')) continue
     const parts = path.split('/')
-    if (parts[0] !== 'node_modules' || parts.length < 3 || parts[1].startsWith('.')) continue
+    if (parts.length < 3 || parts[1].startsWith('.')) continue
     if (!parts[1].startsWith('@')) names.add(parts[1])
     else if (parts.length > 3) names.add(`${parts[1]}/${parts[2]}`)
   }

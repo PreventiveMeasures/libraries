@@ -236,21 +236,25 @@ export function hoistedBinReads({ nodes, building, packages }) {
   return reads
 }
 
-// pnpm's hoisted linker links each node_modules' bins as it fills it, then each project's again, its own
-// dependencies first; between, where a patch is configured, each of `builds` links its dependencies' and
-// its own. `modules` are those node_modules, with their packages by alias and a project's package.json.
+// pnpm's hoisted linker links each node_modules' bins as it fills it, with those of the packages the copy it is in
+// came with there, listed as bundled or not; then each project's again, its own dependencies first; between, where
+// a patch is configured, each of `builds` links its dependencies' and its own. `modules` are those node_modules pnpm
+// put any in, with their packages by alias and a project's package.json.
 export function hoistedBinTargets({ nodes, projects, modules, builds, hardlinks, keepsModules, idOf, major }) {
   const commandsOfDir = commandReader(nodes, projects, major)
   const filling = linker(major)
   const projectsAgain = linker(major)
+  const bundled = new Map(nodes.values().map((node) => [`${node.dir}/node_modules`, bundledCommands(node, quote(node.key), major)]))
   for (const { dir, entries, manifest } of modules) {
     const where = quote(dir)
     if (manifest === undefined) {
-      filling.link(entries.flatMap(([, target]) => commandsOfDir(target)), { ordered: false, where })
+      filling.link([...entries.flatMap(([, target]) => commandsOfDir(target)), ...bundled.get(dir) ?? []], { ordered: false, where })
+      bundled.delete(dir)
       continue
     }
     projectsAgain.link(preferOwn(entries, manifest, commandsOfDir), { ordered: false, where })
   }
+  for (const [dir, commands] of bundled) filling.link(commands, { ordered: false, where: quote(dir) })
   // A package's dependencies are built first, but where they depend on each other
   const pkgs = new Map(nodes.values().map((node) => [idOf(node.key), node.pkg]))
   const edges = (id) => Object.values({ ...pkgs.get(id)?.dependencies, ...pkgs.get(id)?.optionalDependencies }).map(idOf)
