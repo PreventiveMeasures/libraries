@@ -328,6 +328,16 @@ describe('what a key asks for, against what it resolves to', () => {
     assert.equal(packages['root@workspace:.'].dependencies.w2, 'w2@workspace:packages/a%20b')
   })
 
+  // As yarn 4.19 writes it for `"workspaces": ["../b"]`.
+  it('a workspace beside the root, out of its directory', () => {
+    const root = workspace('root', '.', { dependencies: { b: 'workspace:*' } })
+    const b = workspace('b', '../b').replace('"b@workspace:../b":', '"b@workspace:*, b@workspace:../b":')
+    const { packages, workspaces } = parse(lockfile([root, b]))
+    assert.deepEqual(plain(workspaces), { '.': 'root@workspace:.', '../b': 'b@workspace:../b' })
+    assert.deepEqual(plain(packages['b@workspace:*'].source), { type: 'workspace', directory: '../b' })
+    refuses(lockfile([ROOT, workspace('b', 'a/../b')]), '["b@workspace:a/../b"].resolution', /is not a relative path in normal form/u)
+  })
+
   it('refused where two workspaces share a name', () => {
     refuses(lockfile([ROOT, workspace('a', 'packages/a'), workspace('a', 'packages/b')]), '["a@workspace:packages/b"]', /the name of the workspace "packages\/a" too/u)
   })

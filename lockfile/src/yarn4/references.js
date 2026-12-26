@@ -1,7 +1,7 @@
 // An entry's `resolution`, a locator, read as the yarn 4 resolver for its protocol forms it.
 
 import { LockfileError, quote } from '../error.js'
-import { checkHttpUrl, checkRepo, checkVersion, checkWithin, checker, isCommit, isWithin } from '../names.js'
+import { checkHttpUrl, checkRelative, checkRepo, checkVersion, checker, isCommit, isWithin } from '../names.js'
 import { parseRange, readParams, splitStruct } from './structs.js'
 
 // plugin-git's URL patterns, and normalizeRepoUrl, which makes GitHub shorthands URLs. The `[^#]+\/` of a .git
@@ -130,7 +130,7 @@ function readSource(reference, where) {
     case 'git': return readGit(reference, where)
     case 'tarball': return { type: 'tarball', url: checkHttpUrl(reference, where) }
     case 'npm:': return readNpm(range, where)
-    case 'workspace:': return { type: 'workspace', directory: checkWithin(reference.slice(kind.length), where) }
+    case 'workspace:': return { type: 'workspace', directory: checkRelative(reference.slice(kind.length), where) }
     case 'patch:': return readPatch(range, where)
     case 'link:': case 'portal:':
       expectParams(range, ['locator'], where)

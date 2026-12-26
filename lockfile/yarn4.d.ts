@@ -34,7 +34,8 @@ export type Target = string;
 
 /**
  * A resolution, by protocol. A `path`, and a relative patch, is from the directory of `parent`, the locator
- * of what asks for it; `~/` in `patches` is the project's. `archiveUrl` is set off the registry's usual URL.
+ * of what asks for it; `~/` in `patches` is the project's. A workspace's `directory` is from the root's, and
+ * starts with `../` where it is outside it. `archiveUrl` is set off the registry's usual URL.
  */
 export type Yarn4Source =
   | { type: 'npm'; version: string; archiveUrl: string | undefined }
