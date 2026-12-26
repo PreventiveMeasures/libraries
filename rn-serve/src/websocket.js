@@ -100,6 +100,11 @@ export function acceptWebSocket(request, socket, head, connect) {
     }
   }
   socket.on('data', read)
+  // A client gone without a close frame, as an app killed: node:http leaves our side of the connection open.
+  socket.on('end', () => {
+    socket.end()
+    ended()
+  })
   socket.on('error', ended)
   socket.on('close', ended)
   if (head.length > 0) read(head)

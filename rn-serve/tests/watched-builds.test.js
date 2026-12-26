@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
 import { cpSync, existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { connect } from 'node:net'
 import { basename, join, relative } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -465,6 +467,29 @@ describe('a dev server, of /reload', () => {
       assert.deepEqual([response.status, await response.text(), calls], [200, 'OK', []])
     } finally {
       server.close()
+    }
+  })
+})
+
+describe("a dev server, of an app's WebSockets", () => {
+  it('has an app killed go, though its connection ends of no close frame', async () => {
+    const { server, broadcast, close } = createDevServer({ projectRoot: process.cwd(), esbuild, devBundler: {}, gate: () => null })
+    await new Promise((done) => {
+      server.listen(0, '127.0.0.1', done)
+    })
+    try {
+      const { port } = server.address()
+      const app = connect({ port, host: '127.0.0.1' })
+      app.write(`GET /message HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${Buffer.alloc(16, 7).toString('base64')}\r\n\r\n`)
+      await once(app, 'data')
+      assert.equal(broadcast('devMenu'), 1)
+      await once(app, 'data')
+      app.end()
+      // Of the server's side ended in turn.
+      await once(app, 'end', { signal: AbortSignal.timeout(2000) })
+      assert.equal(broadcast('devMenu'), 0)
+    } finally {
+      close()
     }
   })
 })
