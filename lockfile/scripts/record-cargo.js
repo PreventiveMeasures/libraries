@@ -22,8 +22,9 @@ import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const OUT = new URL('../tests/cargo/fixtures/', import.meta.url).pathname
+const OUT = fileURLToPath(new URL('../tests/cargo/fixtures/', import.meta.url))
 const env = { ...process.env, __CARGO_TEST_CHANNEL_OVERRIDE_DO_NOT_USE_THIS: 'nightly', CARGO_TERM_COLOR: 'never' }
 const run = (cwd, command, args, input) => execFileSync(command, args, { cwd, env, input, maxBuffer: 1 << 28, stdio: ['pipe', 'pipe', 'inherit'] }).toString()
 
