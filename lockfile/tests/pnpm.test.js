@@ -1003,6 +1003,16 @@ describe("pnpm's current lockfile, with `current`", () => {
     await refusesCurrent(editCurrent(installed, ['      a: 1.0.0(t@1.0.0)\n', '      a: 1.0.0(t@1.0.0)\n      t: 1.0.0\n'], ['  w@1.0.0(t@1.0.0):', '  t@1.0.0: {}\n\n  w@1.0.0(t@1.0.0):']), unexplained('a@1.0.0(t@1.0.0)', 't@1.0.0'))
   })
 
+  // As pnpm 9 to 12 write it of `pnpm install --no-optional`, chokidar@3.6.0's fsevents dropped but in its
+  // snapshot, and there t, an optional dependency of the project's, a's peer.
+  it('leaves out what an install without optional dependencies dropped', async () => {
+    const text = editCurrent(['  a@1.0.0(t@1.0.0): {}', '  a@1.0.0(t@1.0.0):\n    optionalDependencies:\n      b: 1.0.0(n@1.0.0(t@1.0.0))(t@1.0.0)\n      f: 2.3.3\n      l: link:l\n      my-g: g@1.0.0\n      t: 1.0.0'])
+    const { lockfile } = await parsePnpmLockfile(text, { current: true })
+    assert.deepEqual(plain(lockfile.packages['a@1.0.0(t@1.0.0)'].optionalDependencies), { b: 'b@1.0.0(n@1.0.0(t@1.0.0))(t@1.0.0)', l: 'link:l' })
+    await refuses(text, 'snapshots["a@1.0.0(t@1.0.0)"].optionalDependencies.f: "2.3.3" leads to "f@2.3.3", which is not in snapshots')
+    await refusesCurrent(text.replace('    optionalDependencies:', '    dependencies:'), 'snapshots["a@1.0.0(t@1.0.0)"].dependencies.f: "2.3.3" leads to "f@2.3.3", which is not in snapshots')
+  })
+
   it('is an option of a boolean, among no others', async () => {
     await assert.rejects(parsePnpmLockfile(CURRENT, { current: 1 }), { name: 'TypeError', message: 'current: expected a boolean' })
     await assert.rejects(parsePnpmLockfile(CURRENT, { prod: true }), { name: 'TypeError', message: 'unknown option "prod", of current' })

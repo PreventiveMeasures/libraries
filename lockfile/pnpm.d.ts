@@ -16,7 +16,8 @@ export interface PnpmOptions {
   /**
    * Read pnpm's current lockfile, node_modules/.pnpm/lock.yaml, rather than a pnpm-lock.yaml (default:
    * false): from pnpm 11.28 and 12.7.0, after an install without devDependencies, a snapshot's key there
-   * may keep an optional peer whose snapshot is dropped
+   * may keep an optional peer whose snapshot is dropped; and after one with `--no-optional`, what a snapshot
+   * has as optional and the install dropped is left out of its `optionalDependencies`
    */
   current?: boolean;
 }

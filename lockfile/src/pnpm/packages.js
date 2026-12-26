@@ -94,16 +94,28 @@ export function target(ref, alias, base, snapshots, where) {
 // A snapshot's links are read from the lockfile's directory, as pnpm's installer reads them, though its writer
 // leaves one a directory dependency asks for as written. One into the package's own directory, `link:<root>/`, is
 // refused, as no directory from the lockfile's names it; an importer's is a directory named `<root>`.
-const readTargets = (value, where, snapshots) => mapping(orEmpty(value), where, (ref, here, alias) => {
-  const read = text(ref, here)
-  if (read === 'link:<root>' || read.startsWith('link:<root>/')) throw new LockfileError(`${quote(read)} leads into the package that asks for it, which is not supported`, here)
-  return target(read, checkName(alias, here), '.', snapshots, here)
-})
+function readTargets(value, where, snapshots, gaps) {
+  const missing = []
+  const targets = mapping(orEmpty(value), where, (ref, here, alias) => {
+    const read = text(ref, here)
+    if (read === 'link:<root>' || read.startsWith('link:<root>/')) throw new LockfileError(`${quote(read)} leads into the package that asks for it, which is not supported`, here)
+    checkName(alias, here)
+    if (gaps && !read.startsWith('link:') && !(refToKey(read, alias) in snapshots)) {
+      missing.push(alias)
+      return undefined
+    }
+    return target(read, alias, '.', snapshots, here)
+  })
+  for (const alias of missing) delete targets[alias]
+  return targets
+}
 
-function readSnapshot(entry, where, snapshots) {
+// An install with `--no-optional` drops an optional dependency's snapshot from the current lockfile, and leaves the
+// reference to it.
+function readSnapshot(entry, where, snapshots, current) {
   record(entry, where, SNAPSHOT)
   return {
-    ...readLists(entry, where, (value, here) => readTargets(value, here, snapshots)),
+    ...readLists(entry, where, (value, here, kind) => readTargets(value, here, snapshots, current && kind === 'optionalDependencies')),
     optional: flag(entry.optional, at(where, 'optional')),
     transitivePeerDependencies: field(entry, 'transitivePeerDependencies', where, names) ?? [],
   }
@@ -242,7 +254,7 @@ export function readPackages(doc, prefix, patches, current) {
     }
     seen.add(base)
     if (key.includes(':')) versioned.delete(base)
-    const snapshot = readSnapshot(entry, where, snapshots)
+    const snapshot = readSnapshot(entry, where, snapshots, current)
     checkPeers(peers, snapshot, info, infos, known, merges, where, current)
     return { ...info, patchHash, ...snapshot }
   })

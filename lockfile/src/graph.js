@@ -3,7 +3,7 @@ import { LockfileError, at } from './error.js'
 export const KINDS = ['dependencies', 'devDependencies', 'optionalDependencies']
 
 export function readLists(holder, where, read) {
-  const [dependencies, optionalDependencies] = ['dependencies', 'optionalDependencies'].map((kind) => read(holder[kind], at(where, kind)))
+  const [dependencies, optionalDependencies] = ['dependencies', 'optionalDependencies'].map((kind) => read(holder[kind], at(where, kind), kind))
   const both = Object.keys(optionalDependencies).find((alias) => alias in dependencies)
   if (both !== undefined) throw new LockfileError('listed under dependencies too', at(at(where, 'optionalDependencies'), both))
   return { dependencies, optionalDependencies }
