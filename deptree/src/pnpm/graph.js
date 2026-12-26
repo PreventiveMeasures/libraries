@@ -1,14 +1,14 @@
 // The graph a pnpm install links, as @pnpm/deps.graph-builder builds it from a frozen lockfile.
 
-import { major as majorOf } from '@preventive/upstream/semver.js'
+import { compareVersions, major as majorOf } from '@preventive/upstream/semver.js'
 import { compareNames } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { depPathToFilename } from './filename.js'
 
 const VIRTUAL_STORE = 'node_modules/.pnpm'
 
-// Where pnpm 10 and 11 link a `file:` package they do not install, as the host cannot run it: to the path
-// of its reference, any peers it is resolved with included, which an alias of another name has not.
+// Where pnpm 10 from 10.12.0 and 11 link a `file:` package they do not install, as the host cannot run it: to the
+// path of its reference, any peers it is resolved with included, which an alias of another name has not.
 const referencedDir = (alias, target) => (target.startsWith(`${alias}@file:`) ? target.slice(alias.length + '@file:'.length) || '.' : undefined)
 
 // Every target but a `link:` is a snapshot, as the lockfile reader ensures.
@@ -42,7 +42,7 @@ export async function buildGraph(lockfile, skipped, maxLength, pnpm) {
     all.set(key, { key, pkg, name: pkg.name, dir, modules: `${store}/node_modules` })
   }
   const nodes = new Map(all.entries().filter(([key]) => !skipped.has(key)))
-  const missing = major < 12 ? referencedDir : undefined
+  const missing = major < 12 && compareVersions(pnpm, '10.12.0') >= 0 ? referencedDir : undefined
   for (const node of nodes.values()) {
     node.children = childrenOf({ ...node.pkg.dependencies, ...node.pkg.optionalDependencies }, nodes, missing)
   }

@@ -1484,9 +1484,9 @@ describe('buildPnpmTree into a given Vfs', () => {
       }
     })
 
-    // As pnpm 10.34.10, 11.29.1 and 12.31.0 have it, for a dependency by its name alone. The path pnpm
-    // links has its peers in it where it is resolved with any, and leads nowhere then.
-    it('links an optional directory the host cannot run itself, as pnpm 10 and 11 do, and leaves it out as pnpm 12 does', async () => {
+    // As pnpm 10.11.1, 10.12.0, 10.34.10, 11.29.1 and 12.31.0 have it, for a dependency by its name alone. The
+    // path pnpm links has its peers in it where it is resolved with any, and leads nowhere then.
+    it('links an optional directory the host cannot run itself, as pnpm 10 from 10.12.0 and 11 do, and leaves it out as pnpm 12 does', async () => {
       const pkg = await tarball('app', '1.0.0', {}, { manifest: { optionalDependencies: { al: '1.0.0', foo: '^1.0.0' } } })
       stubRegistry([pkg])
       const fields = { dependencies: { app: '1.0.0' }, optionalDependencies: { foo: '^1.0.0' } }
@@ -1495,15 +1495,16 @@ describe('buildPnpmTree into a given Vfs', () => {
       const peered = written('file:vendor/foo(app@1.0.0)', "    peerDependencies:\n      app: '*'\n", '    dependencies:\n      app: 1.0.0\n')
       const overrides = { al: 'file:./vendor/foo', foo: 'file:./vendor/foo' }
       const later = 'overrides:\n  al: file:./vendor/foo\n  foo: file:./vendor/foo\n'
-      for (const [host, manifest, workspace] of [[HOST, rootWith({ ...fields, pnpm: { overrides } })], [HOST_11, rootWith(fields), later], [HOST_12, rootWith(fields), later]]) {
+      const early = rootWith({ ...fields, pnpm: { overrides } })
+      for (const [host, manifest, workspace] of [[{ ...HOST, pnpm: '10.11.1' }, early], [{ ...HOST, pnpm: '10.12.0' }, early], [HOST_11, rootWith(fields), later], [HOST_12, rootWith(fields), later]]) {
         const built = (given, peers) => buildPnpmTree({ lockfile: given, manifests: { '.': manifest }, workspace, host, ...both({ 'package.json': manifest, ...mac(peers) }) })
         const { vfs, stats } = await built(written('file:vendor/foo'))
-        const links = host === HOST_12 ? [] : ['foo']
+        const links = host === HOST_12 || host.pnpm === '10.11.1' ? [] : ['foo']
         assert.deepEqual(vfs.readdir('/node_modules'), ['.pnpm', 'app', ...links], host.pnpm)
         assert.deepEqual(vfs.readdir('/node_modules/.pnpm/app@1.0.0/node_modules'), ['app', ...links], host.pnpm)
         for (const at of links) for (const dir of ['', '/.pnpm/app@1.0.0/node_modules']) assert.equal(vfs.realpath(`/node_modules${dir}/${at}`), '/vendor/foo', host.pnpm)
         assert.deepEqual([stats.installed, stats.skipped], [1, 1], host.pnpm)
-        if (host !== HOST_12) await assert.rejects(built(peered, { app: '*' }), /^DeptreeError: "node_modules\/\.pnpm\/app@1\.0\.0\/node_modules\/foo": "vendor\/foo\(app@1\.0\.0\)" is not in the project given$/u, host.pnpm)
+        if (links.length > 0) await assert.rejects(built(peered, { app: '*' }), /^DeptreeError: "node_modules\/\.pnpm\/app@1\.0\.0\/node_modules\/foo": "vendor\/foo\(app@1\.0\.0\)" is not in the project given$/u, host.pnpm)
       }
     })
 
