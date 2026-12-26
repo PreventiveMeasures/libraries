@@ -372,6 +372,15 @@ describe('parseCargoConfig', () => {
     assert.equal(merged['crates-io'].y.version, '2')
   })
 
+  // cargo 1.100 takes x from own.toml, b.toml, a.toml and above.toml, in
+  // that order, by which of them have it.
+  it('takes the files a config includes after it, the last first, as cargo merges them', () => {
+    const own = 'include = ["a.toml", "b.toml"]\n'
+    const [a, b, above] = ['a', 'b', 'above'].map((path) => `[patch.crates-io]\nx = { path = "${path}" }\n`)
+    const pathOf = (...texts) => patchOf(...texts)['crates-io'].x.source.path
+    assert.deepEqual([pathOf(own, b, a, above), pathOf(own, '', a, above), pathOf(own, '', '', above)], ['b', 'a', 'above'])
+  })
+
   it('looks into nothing but [patch]', () => {
     const config = `[alias]
 b = "build"

@@ -249,9 +249,12 @@ export function parseCargoManifest(text: string, workspace?: CargoManifest): Car
  *
  * They are merged as cargo merges them; a table or array against another kind of value is refused. The
  * rest is not read: [source] changes where a package is fetched from, not what the lockfile names it by.
+ * Nor is `include` followed, which cargo 1.94 and later do: a [patch] in a file one names is read only
+ * where `texts` has the file.
  *
  * @param texts - The closest to where cargo runs first: `.cargo/config.toml` there, then in each directory
- *   up, then in cargo's home, with a `--config` value before them all
+ *   up, then in cargo's home, with a `--config` value before them all; and after each, the files its
+ *   `include` names, the last of them first, each with its own after it
  */
 export function parseCargoConfig(texts: string[]): CargoConfig;
 
