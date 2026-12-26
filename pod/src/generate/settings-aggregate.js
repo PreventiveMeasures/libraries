@@ -3,13 +3,15 @@
 
 import { compareVersions } from '../order.js'
 import { publicSearchPaths } from './headers.js'
-import { BUILD_DIR, COMMON, configOf, intermediate, linkerFlags, mergedXcconfigs, swiftFlags, uniqueSorted } from './settings.js'
+import { BUILD_DIR, COMMON, DEVELOPER_FRAMEWORKS, configOf, intermediate, linkerFlags, mergedXcconfigs, swiftFlags, uniqueSorted } from './settings.js'
+
+const TEST_BUNDLES = new Set(['unit_test_bundle', 'ui_test_bundle'])
 
 // BuildSettings#_ld_runpath_search_paths, of iOS.
 function runpaths(aggregate, pods) {
   const dynamic = pods.some((pod) => !pod.static || pod.settings.vendored.dynamicFrameworks.length + pod.settings.vendored.dynamicLibraries.length > 0 || pod.settings.xcframeworks.some((one) => one.framework && one.dynamic))
   if (!dynamic) return undefined
-  const paths = pods.some((pod) => pod.usesSwift) ? ['/usr/lib/swift'] : []
+  const paths = pods.some((pod) => pod.usesSwift) ? ['/usr/lib/swift', ...(TEST_BUNDLES.has(aggregate.userTarget.productType) ? [DEVELOPER_FRAMEWORKS] : [])] : []
   paths.push("'@executable_path/Frameworks'", "'@loader_path/Frameworks'")
   if (aggregate.requiresHostTarget) paths.push("'@executable_path/../../Frameworks'")
   return paths
@@ -32,7 +34,8 @@ function settingsOf(aggregate, pods, sandbox) {
   const moduleMaps = uniqueSorted(pods.map((pod) => pod.settings.moduleMapFileToImport).filter((file) => file !== undefined))
   const usesSwift = pods.some((pod) => pod.usesSwift)
   const embedsSwift = !aggregate.requiresHostTarget && usesSwift
-  const modern = aggregate.swiftVersion === undefined || compareVersions(aggregate.swiftVersion, '2.3') >= 0
+  // A target with no SWIFT_VERSION is of version 0 to CocoaPods.
+  const modern = compareVersions(aggregate.swiftVersion ?? '0', '2.3') >= 0
   // The public headers of every pod, whichever app target takes it; none where this one's are all frameworks.
   const headerPaths = aggregate.framework && pods.every((pod) => pod.shouldBuild) ? [] : publicSearchPaths(sandbox.pods)
   headerPaths.push(...pods.filter((pod) => pod.framework && pod.shouldBuild).map((pod) => pod.settings.frameworkHeaderSearchPath))

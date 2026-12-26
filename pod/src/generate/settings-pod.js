@@ -5,11 +5,10 @@ import { basename, extname, posix } from 'node:path'
 import { byBytes, compareVersions } from '../order.js'
 import { isDynamic, readXcframework } from './binaries.js'
 import { privateSearchPaths, publicSearchPaths } from './headers.js'
-import { BUILD_DIR, COMMON, configOf, intermediate, lazy, linkerFlags, mergedXcconfigs, sorted, swiftFlags, uniqueSorted } from './settings.js'
+import { BUILD_DIR, COMMON, DEVELOPER_FRAMEWORKS, configOf, intermediate, lazy, linkerFlags, mergedXcconfigs, sorted, swiftFlags, uniqueSorted } from './settings.js'
 
 const stem = (path) => basename(path, extname(path))
 const linkerName = (path) => stem(path).replace(/^lib/u, '')
-const DEVELOPER_FRAMEWORKS = '$(PLATFORM_DIR)/Developer/Library/Frameworks'
 const DEVELOPER_LIBRARIES = '$(PLATFORM_DIR)/Developer/usr/lib'
 const developerPaths = (frameworks) => (frameworks.includes('XCTest') || frameworks.includes('SenTestingKit') ? [DEVELOPER_FRAMEWORKS] : [])
 

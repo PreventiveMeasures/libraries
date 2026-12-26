@@ -30,3 +30,30 @@ describe('the build settings a podspec gives', () => {
     assert.deepEqual(mergedXcconfigs([{ OTHER_LDFLAGS: ['-lz', '-lc'] }, { OTHER_LDFLAGS: ['-lz', '-lc'] }, { OTHER_LDFLAGS: '-lq' }]), { OTHER_LDFLAGS: '-lz -lc -lq' })
   })
 })
+
+describe('the build settings of an app target whose pods have Swift', () => {
+  it('has the frameworks XCTest is among in the runpaths of a test bundle, and of no other target', async () => {
+    const input = await inputOf('dynamic')
+    const pathsOf = (label) => settingsOf(input, label).LD_RUNPATH_SEARCH_PATHS
+    assert.equal(pathsOf('Pods-defaults-App'), `$(inherited) /usr/lib/swift '@executable_path/Frameworks' '@loader_path/Frameworks'`)
+    assert.equal(pathsOf('Pods-defaults-Ext'), `$(inherited) /usr/lib/swift '@executable_path/Frameworks' '@loader_path/Frameworks' '@executable_path/../../Frameworks'`)
+    const target = input.user.targets.find((one) => one.name === 'Ext')
+    target.scripts = ['Pods-defaults-Ext/Pods-defaults-Ext-frameworks.sh']
+    const tests = `$(inherited) /usr/lib/swift "$(PLATFORM_DIR)/Developer/Library/Frameworks" '@executable_path/Frameworks' '@loader_path/Frameworks'`
+    for (const productType of ['unit_test_bundle', 'ui_test_bundle']) {
+      target.productType = productType
+      assert.equal(pathsOf('Pods-defaults-Ext'), tests, productType)
+    }
+  })
+
+  it('has the app embed the libraries of Swift by its version, one of none as below 2.3', async () => {
+    const input = await inputOf('frameworks')
+    const target = input.user.targets.find((one) => one.name === 'App')
+    const embeds = (swiftVersion) => {
+      target.swiftVersion = swiftVersion
+      const { ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES: always, EMBEDDED_CONTENT_CONTAINS_SWIFT: contains } = settingsOf(input, 'Pods-defaults-App')
+      return [always, contains]
+    }
+    assert.deepEqual(['5.0', '2.3', '2.2', undefined].map(embeds), [['YES', undefined], ['YES', undefined], [undefined, 'YES'], [undefined, 'YES']])
+  })
+})
