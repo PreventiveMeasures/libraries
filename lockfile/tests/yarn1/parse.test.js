@@ -801,6 +801,11 @@ describe('a resolution to a source, where it applies to every request', () => {
       refuses(text, `"b@${range}" is given what the resolution "a/b" resolves to, ${applies}`, '["d@file:./d"].dependencies.b', resolving({ 'a/b': '1.0.0' }))
     }
     refuses(asked('npm:B!@1.0.0'), '"B!" is not a package name', '["b@1.0.0"]', resolving({ b: '1.0.0' }))
+    // The root's own too, where it has workspaces, whatever version an alias asks for.
+    for (const range of ['git+https://example.com/b.git', 'link:./b', 'npm:c@^2.0.0', 'npm:b@^2.0.0']) {
+      const text = edit(['b@1.0.0:', `b@1.0.0, "b@${range}":`])
+      assert.equal(parse(text, resolving({ b: '1.0.0' }, { dependencies: { ...MANIFESTS['.'].dependencies, b: range } })).packages[`b@${range}`].version, '1.0.0')
+    }
     const root = { dependencies: { ...MANIFESTS['.'].dependencies, b: URL }, workspaces: undefined }
     delete root.dependencies.w
     refuses(asked(URL).replace(', a@^1.1.0', ''), `"b@${URL}" is given what the resolution "b" resolves to, which yarn applies to no dependency of the root's own`, 'manifests["."].dependencies.b', { '.': resolving({ b: '1.0.0' }, root)['.'] })
@@ -817,6 +822,21 @@ describe('a resolution to a source, where it applies to every request', () => {
     const packages = resolved({ b: 'link:./stub' }, link)
     assert.equal(packages['d@file:./d'].dependencies.b, 'b@link:./stub')
     assert.equal(`b@${git}` in packages, false)
+  })
+
+  // yarn 1.22.22 --frozen-lockfile links ./stub all the same, whatever its
+  // entry has, as it asks for a resolution's own pattern from the root.
+  it('refuses a resolution given what another resolves to, itself', () => {
+    const own = (path, other) => [`"b@${path}" is given what the resolution "${other}" resolves to, which yarn applies to no resolution's own`, 'manifests["."].resolutions.b']
+    for (const range of ['link:./stub', 'file:./b', 'npm:c@^1.0.0', 'git+https://example.com/b.git']) {
+      const text = edit(['b@1.0.0:', `b@1.0.0, "b@${range}":`])
+      for (const path of ['x/b', '**/x/b']) refuses(text, ...own(range, path), resolving({ [path]: '1.0.0', b: range }))
+    }
+    refuses(RESOLVED.replace(`"b@${URL}":`, `"b@${URL}", "b@npm:b@1.0.0":`), ...own('npm:b@1.0.0', 'x/b'), resolving({ 'x/b': URL, b: 'npm:b@1.0.0' }))
+    const apart = edit([`b@1.0.0:\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/b/-/b-1.0.0.tgz#${H}"\n  integrity ${H1}`, 'b@1.0.0:\n  version "1.0.0"\n\n"b@link:./stub":\n  version "0.0.0"\n  uid ""'])
+    refuses(apart, ...own('1.0.0', '**/b'), resolving({ b: '1.0.0', '**/b': 'link:./stub' }))
+    // yarn gives a range the source it has resolved of that name and version.
+    assert.equal(resolved({ b: URL, 'x/b': '^1.0.0' }, RESOLVED.replace('b@1.0.0, ', 'b@1.0.0, b@^1.0.0, '))['b@^1.0.0'].resolution.tarball, URL)
   })
 
   it('refuses a source no resolution names, and a glob not read here', () => {

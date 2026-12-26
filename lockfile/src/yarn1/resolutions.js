@@ -39,6 +39,16 @@ function askedOf(packages, patterns, explained, semver) {
   }
 }
 
+// yarn asks for a resolution's own pattern from the root, where no other
+// rewrites it. A range may be given a source of its version there.
+function checkOwn(rules, packages, explained, semver) {
+  for (const { pattern, range, where } of rules) {
+    const mixed = explained.get(packages[pattern])
+    if (mixed === undefined || mixed.sources.has(pattern) || (!mixed.apart && isRange(range, semver))) continue
+    throw new LockfileError(`${quote(pattern)} is given what the resolution ${quote(mixed.rule.path)} resolves to, which yarn applies to no resolution's own`, where)
+  }
+}
+
 // Each request, on each path yarn may make it by, leads where the first rule
 // to match resolves it.
 function checkApplied(packages, patterns, { importers, workspaces, rules, aggregated }, explained, semver) {
@@ -130,12 +140,13 @@ function checkApplied(packages, patterns, { importers, workspaces, rules, aggreg
 }
 
 // yarn takes an entry whose version a range of it does not satisfy as
-// outdated, where no resolution applies, or where it asks before one does.
+// outdated, where no resolution applies, or where it asks before one does: an
+// alias it holds to no range, and writes otherwise only where one applies.
 function checkRanges(packages, patterns, applied, semver, manifests) {
   for (const pattern of patterns) {
     const { key, range, source, alias } = pattern
     const rule = applied?.own.get(key)
-    if (source !== 'registry' || (rule === undefined && applied?.plain.has(key) === false)) continue
+    if (source !== 'registry' || (rule === undefined ? applied?.plain.has(key) === false : alias !== undefined)) continue
     const { version } = packages[key]
     if (takes(pattern, version, semver)) continue
     let why = manifests ? 'and no resolution gives it' : 'which only a resolution may excuse, as the manifests would say'
@@ -174,6 +185,7 @@ export function checkResolutions({ packages, patterns, mixed }, project, semver)
     if (rule === undefined) throw refusal ?? new LockfileError(`${quote(registry)} asks for the registry, and is given what ${quote(sources[0])} names, which no resolution does`, where)
     explained.set(pkg, { sources: new Set(sources), rule })
   }
+  if (project !== undefined) checkOwn(project.rules, packages, explained, semver)
   const applied = project !== undefined && project.rules.length > 0 ? checkApplied(packages, patterns, project, explained, semver) : undefined
   if (semver !== undefined) checkRanges(packages, patterns, applied, semver, project !== undefined)
   for (const [pkg, { apart }] of explained) if (apart) delete packages[pkg.patterns[0]]
