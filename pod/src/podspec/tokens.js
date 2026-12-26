@@ -117,7 +117,7 @@ function literal(t, rest) {
     push(t, 'command', t.source.slice(t.at, end + 1))
     t.line += t.source.slice(t.at, end).split('\n').length - 1
     t.at = end + 1
-  } else if (symbols && (match = /^:([A-Za-z_]\w*(?:[?!](?!=)|=(?![~>=]))?)(?!:)/u.exec(rest)) !== null) {
+  } else if (symbols && (match = /^:([A-Za-z_]\w*(?:[?!](?!=)|=(?![~>=]))?)/u.exec(rest)) !== null) {
     push(t, 'symbol', match[1])
     t.at += match[0].length
   } else if (symbols && rest.startsWith(':"')) {

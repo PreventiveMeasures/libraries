@@ -37,7 +37,7 @@ describe('podspecJson', () => {
   })
 
   it('keeps a hash as it was where it was given, but the lists in it as they come to be', () => {
-    const body = "  list = ['a']\n  config = { 'A' => { 'B' => '1' }, 'L' => list }\n  s.pod_target_xcconfig = config\n  config['A'] = '2'\n  list << 'b'\n  config['C'] = '3'\n  s.subspec 'Core' do |ss|\n    ss.pod_target_xcconfig = config\n  end\n"
+    const body = "  list = ['a']\n  inner = { 'B' => '1' }\n  config = { 'A' => inner, 'L' => list }\n  s.pod_target_xcconfig = config\n  inner['B'] = '0'\n  config['A'] = '2'\n  list << 'b'\n  config['C'] = '3'\n  s.subspec 'Core' do |ss|\n    ss.pod_target_xcconfig = config\n  end\n"
     const { pod_target_xcconfig: root, subspecs: [core] } = JSON.parse(convert(spec(body))[1])
     assert.deepEqual([root, core.pod_target_xcconfig], [{ A: { B: '1' }, L: ['a', 'b'] }, { A: '2', L: ['a', 'b'], C: '3' }])
   })
@@ -47,6 +47,7 @@ describe('podspecJson', () => {
     assert.equal(description('    One\n\u3000\u3000Two\n    three'), 'One\n\u3000\u3000Two\n    three', 'a full-width space is no indentation, but a character')
     assert.equal(description('    \u3000One\n    \u3000Two'), '\u3000One\n\u3000Two')
     assert.equal(description('    One\u2028  two\n    three'), 'One\u2028  two\nthree', 'a line separator begins no line')
+    assert.equal(description('    One\u2028    two\n    three'), 'One\u2028    two\nthree')
   })
 
   it('tells a test spec from a library in a JSON podspec by its test_type, not by its list', () => {
@@ -71,9 +72,9 @@ describe('podspecJson', () => {
   })
 
   it('reads a hash written without its spaces, and tells a symbol from a `:` after a value', () => {
-    const body = "  url = 'c'\n  yes = true\n  s.source = {:http=>'a', :sha256=>\"b\", git:\"c\", tag:url, \"commit\":\"d\", branch: yes ? url:\"e\", type: yes ? 'f':\"g\", flatten: !yes ? :a : :b}\n  s.summary = [:a==:a, :a!=:a].join(' ')\n"
+    const body = "  url = 'c'\n  yes = true\n  s.source = {:http=>'a', :sha256=>\"b\", git:\"c\", tag:url, \"commit\":\"d\", branch: yes ? url:\"e\", type: yes ? 'f':\"g\", flatten: !yes ? :a : :b, path: yes ? :ab:'c'}\n  s.summary = [:a==:a, :a!=:a].join(' ')\n"
     const { source, summary } = JSON.parse(convert(spec(body))[1])
-    assert.deepEqual([source, summary], [{ http: 'a', sha256: 'b', git: 'c', tag: 'c', commit: 'd', branch: 'c', type: 'f', flatten: 'b' }, 'true false'])
+    assert.deepEqual([source, summary], [{ http: 'a', sha256: 'b', git: 'c', tag: 'c', commit: 'd', branch: 'c', type: 'f', flatten: 'b', path: 'ab' }, 'true false'])
   })
 
   it('reads on from a line that ends with what needs a value', () => {
@@ -158,7 +159,7 @@ describe('podspecJson', () => {
     const body = "  if ENV['X']\n    Pod::UI.puts `tput cols` + /x/ if tty? { |io| io.end }\n    s.dependency 'A' unless a?\n    list.each do |one|\n      puts one\n    end\n  else\n    s.summary = 'B'\n  end\n"
     assert.throws(() => convert(spec(body)), /line 4: `\/x\/`/u, 'what is no word of a podspec is not passed over')
     const passable = body.replace(' + /x/', '')
-    const blocks = "  if ENV['X']\n    a = x ? b.select do |c|\n      c\n    end : []\n    d = x ? if y then 1 else 2 end : { end: 1, if: 2 }\n    e(do:1)\n  end\n  s.summary = 'C'\n"
+    const blocks = "  if ENV['X']\n    a = x ? b.select do |c|\n      c\n    end : []\n    d = x ? if y then 1 else 2 end : { end: 1, if: 2 }\n    e(do:1)\n    f = %w(a\n      b) if y\n    g = 'a' \\\n      unless y\n  end\n  s.summary = 'C'\n"
     assert.equal(JSON.parse(convert(spec(blocks))[1]).summary, 'C', 'a word is a key only where its `:` is right after it')
     assert.equal(JSON.parse(convert(spec(passable))[1]).summary, 'B')
     assert.throws(() => convert(spec(passable), {}, { env: new Map([['X', '1']]), prebuilt: {} }), /line 4: `tty\?`/u)

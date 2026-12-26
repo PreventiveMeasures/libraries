@@ -13,7 +13,7 @@ import { tokenize } from './tokens.js'
 
 const SPECS = { subspec: 'library', test_spec: 'test', app_spec: 'app' }
 const DEFAULT_NAMES = { test: 'Tests', app: 'App' }
-// What a value ends with, which makes an `if` after it on its line a modifier; and the words that are no value.
+// What a value ends with, which makes an `if` after it a modifier; and the words that are no value.
 const ENDS = new Set(['name', 'global', 'string', 'symbol', 'number', 'words', 'command', ')', ']', '}'])
 const WORDS = new Set(['then', 'else', 'elsif', 'do', 'and', 'or', 'not'])
 // The blocks whose `end` is not told from their words alone, which a branch passed over may not have.
@@ -195,7 +195,7 @@ function pass(p, braces = false) {
     if (braces && token.type === '{') depth++
     if (braces || token.type !== 'name' || before.type === '.' || token.label) continue
     if (BLOCKS.has(token.value)) fail(p, `\`${token.value}\` where a condition does not hold`)
-    const modifies = before.line === token.line && ENDS.has(before.type) && !WORDS.has(before.value)
+    const modifies = ENDS.has(before.type) && !WORDS.has(before.value)
     if (token.value === 'do' || ((token.value === 'if' || token.value === 'unless') && !modifies)) depth++
     else if (depth === 0 && branchEnds(p)) return
     else if (token.value === 'end') depth--
