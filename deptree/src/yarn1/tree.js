@@ -11,7 +11,7 @@ import { checkBinLinks } from './bins.js'
 import { incompatibility } from './compat.js'
 import { Hoister } from './hoist.js'
 import { checkHost, inputsOf } from './inputs.js'
-import { checkRoot, fixLists, resolveRelative } from './manifest.js'
+import { checkRoot, fixLists, hasNohoist, resolveRelative } from './manifest.js'
 import { checkSha1, checkShared, fetchYarnPackage, readYarnDirectory, registryTarball } from './package.js'
 import { resolvePeers } from './peers.js'
 import { AGGREGATOR, aggregatorOf, rulesOf, topRequests, workspacesOf } from './requests.js'
@@ -106,6 +106,8 @@ async function fetchChecked(resolved, host, settings, project, fetching) {
     }
     const bundled = manifest.bundleDependencies ?? manifest.bundledDependencies
     if (bundled && !(Array.isArray(bundled) && bundled.length === 0)) throw new DeptreeError('a package with bundled dependencies is not supported', whereOf(ref))
+    // yarn's hoister reads it of every package, a workspace or not, but passes over one's that is not private.
+    if (manifest.private && hasNohoist(manifest)) throw new DeptreeError('nohoist is not supported', whereOf(ref))
     manifestOf.set(ref, manifest)
   }
   for (const ref of order) {

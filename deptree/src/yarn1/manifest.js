@@ -64,6 +64,8 @@ export function globsOf({ workspaces }) {
   return globs.map((glob) => String(glob).replace(/^(?:\.\/)+|\/+$/gu, ''))
 }
 
+export const hasNohoist = ({ workspaces }) => Array.isArray(workspaces?.nohoist) && workspaces.nohoist.length > 0
+
 // What normalize-manifest fails on in the root's name and version, which the lockfile reader does not read.
 const NAME = /[/@\s+%:]/u
 const validName = (name) => !NAME.test(name) && encodeURIComponent(name) === name
@@ -79,6 +81,5 @@ export function checkRoot(root) {
   }
   if (root.installConfig?.pnp) throw new DeptreeError('Plug\'n\'Play is not supported', 'manifests["."].installConfig.pnp')
   if (root.flat) throw new DeptreeError('a flat install is not supported', 'manifests["."].flat')
-  const nohoist = root.workspaces?.nohoist
-  if (Array.isArray(nohoist) && nohoist.length > 0) throw new DeptreeError('nohoist is not supported', 'manifests["."].workspaces.nohoist')
+  if (hasNohoist(root)) throw new DeptreeError('nohoist is not supported', 'manifests["."].workspaces.nohoist')
 }

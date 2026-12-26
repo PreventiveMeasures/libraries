@@ -779,4 +779,16 @@ describe('buildYarn1Tree refuses', () => {
     await refuses({ project: project({ 'package.json': { ...ROOT, name: '.root' } }) }, /^DeptreeError: manifests\["\."\]\.name: "\.root" is a name yarn fails on$/u)
     await refuses({ project: project({ 'package.json': { ...ROOT, workspaces: { packages: [], nohoist: ['**'] } } }) }, /nohoist is not supported/u)
   })
+
+  it('nohoist in a private workspace or file: directory, which yarn follows there too', async () => {
+    stubRegistry(TARBALLS)
+    const nohoist = { workspaces: { nohoist: ['b', 'b/**'] } }
+    const root = { name: 'root', version: '1.0.0', private: true, workspaces: ['packages/*'] }
+    const workspace = (more) => projectOf({ 'yarn.lock': lockfile(entry('b@^1.0.0', 'b@1.0.0')), 'package.json': root, 'packages/w/package.json': { name: 'w', version: '1.0.0', dependencies: { b: '^1.0.0' }, ...more } })
+    await refuses({ project: workspace({ ...nohoist, private: true }) }, /^DeptreeError: "w@1\.0\.0": nohoist is not supported$/u)
+    const { vfs } = await buildYarn1Tree({ project: workspace(nohoist), host: HOST })
+    assert.equal(vfs.isDirectory('/node_modules/b'), true, 'yarn warns of one not private, and passes over it')
+    const directory = projectOf({ 'yarn.lock': lockfile('"l@file:./l":\n  version "1.0.0"\n'), 'package.json': { name: 'root', version: '1.0.0', dependencies: { l: 'file:./l' } }, 'l/package.json': { name: 'l', version: '1.0.0', private: true, ...nohoist } })
+    await refuses({ project: directory }, /^DeptreeError: "l@file:\.\/l": nohoist is not supported$/u)
+  })
 })
