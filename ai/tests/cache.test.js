@@ -232,6 +232,33 @@ suite('renamed type migration', () => {
   })
 })
 
+suite('an entry in the legacy tree', () => {
+  it('answers two lookups at once, of which one moves it', async () => {
+    const opts = uniqueCacheOpts()
+    const subdir = await modelSubdir(opts.type, opts.model, opts.systemPrompt)
+    const name = `${await cacheKey(opts.systemPrompt, 'legacy')}.md`
+    await mkdir(join(CACHE_DIR, 'old', subdir), { recursive: true })
+    await writeFile(join(CACHE_DIR, 'old', subdir, name), 'legacy answer')
+    const entries = await Promise.all([getCached('legacy', opts), getCached('legacy', opts)])
+    assert.deepEqual(entries.map((entry) => entry.text), ['legacy answer', 'legacy answer'])
+    assert.equal(await readFile(join(CACHE_DIR, subdir, name), 'utf8'), 'legacy answer')
+  })
+})
+
+suite('takePartial', () => {
+  it('takes a partial once, and the same request\'s in another cache directory once too', async (t) => {
+    t.after(() => setCacheDir(CACHE_DIR))
+    const opts = uniqueCacheOpts()
+    const history = (from) => [{ request: {}, response: { from }, messages: [], toolCalls: [], results: [] }]
+    for (const from of ['one', 'two']) {
+      setCacheDir(join(CACHE_DIR, from))
+      await setPartial('asked', history(from), opts)
+      assert.equal((await takePartial('asked', opts))[0].response.from, from)
+      assert.equal(await takePartial('asked', opts), null)
+    }
+  })
+})
+
 suite('bundleId cache keying', () => {
   it('varies the key for identical userContent (so the model message can drop the hash)', async () => {
     const base = uniqueCacheOpts()
