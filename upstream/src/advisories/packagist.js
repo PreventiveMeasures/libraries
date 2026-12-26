@@ -25,10 +25,18 @@ function ghsaOf({ sources, link }) {
 
 // As `composer audit` matches. A constraint or version Composer can't read
 // is covered: a missed advisory is worse than a spare one.
-const versionsIn = coveredBy((constraints) => {
-  const parsed = parseConstraints(constraints)
+const versionsBy = (parse) => coveredBy((constraints) => {
+  const parsed = parse(constraints)
   return parsed && ((normal) => normal === undefined || allows(parsed, normal))
 }, normalize)
+const versionsIn = versionsBy(parseConstraints)
+
+// A repository's range is of versions as Composer orders them. As a constraint, `<1.2.0` would end below 1.2.0's
+// pre-releases, and `>=1.2.0` begin there; as `1.2.0-stable` neither does, a pre-release being in a range around it as
+// for every ecosystem here.
+const PLAIN_BOUND = /(<|>=)\s*(v?\d+(?:\.\d+)*)(?=[\s,|]|$)/giu
+export const parseRange = (range) => parseConstraints(range.replaceAll(PLAIN_BOUND, '$1$2-stable'))
+export const versionsInRange = versionsBy(parseRange)
 
 function toRow(name, advisory, asked) {
   const ghsa = ghsaOf(advisory)

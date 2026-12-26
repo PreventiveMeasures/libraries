@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { boundGemRange, boundPypiRange, boundSemverRange } from '../src/advisories/patched.js'
+import { boundComposerRange, boundGemRange, boundPypiRange, boundSemverRange } from '../src/advisories/patched.js'
+import { versionsInRange } from '../src/advisories/packagist.js'
 import { readRange as readPypiRange } from '../src/pypi/version.js'
 import { readRange as readGemRange } from '../src/rubygems/version.js'
 import { satisfies } from '../src/semver.js'
@@ -67,6 +68,32 @@ describe('a range with no end of its own, ended below its patched versions', () 
       ['>= 1.0.0', undefined, ['>= 1.0.0']],
       ['>= 1.0.0', Array.from({ length: 200 }, (_, i) => `${i}.0.1`).join(', '), ['>= 1.0.0']],
     ])
+  })
+
+  it('reads a Composer package\'s in Composer\'s order, a line from its `-dev`', () => {
+    check(boundComposerRange, [
+      ['>= 2.4.0', '2.4.6-p3', ['>= 2.4.0, < 2.4.6-p3']],
+      ['>= 2.4.6', '2.4.6-p3', ['>= 2.4.6, < 2.4.6-p3']],
+      ['>= 2.4.6-p3', '2.4.6', ['>= 2.4.6-p3']],
+      ['', '1.7.8.3', ['< 1.7.8.3']],
+      ['*', 'v1.7.8', ['*, < v1.7.8']],
+      ['>=9.5.0', '16.1.7, 15.5.13', ['>=9.5.0, < 15.5.13', '>= 16.0.0-dev, < 16.1.7']],
+      ['', '6.6.10.18, 6.7.10.1', ['< 6.6.10.18', '>= 6.7.0-dev, < 6.7.10.1']],
+      // One line, its patches by number.
+      ['>= 2.4.0', '2.4.6-p10, 2.4.6-p9', ['>= 2.4.0, < 2.4.6-p10']],
+      ['>= 16.0.0', '15.5.13, 16.1.7', ['>= 16.0.0, < 16.1.7']],
+      ['>= 2.0.0', '2.0.0', ['>= 2.0.0']],
+      ['>= 1.0.0, < 2.0.0', '1.5.0', ['>= 1.0.0, < 2.0.0']],
+      ['^1.0', '1.5.0', ['^1.0']],
+      ['>= 1.0 || >= 2.0', '3.0.0', ['>= 1.0 || >= 2.0']],
+      ['before 1.5.0', '1.5.0', ['before 1.5.0']],
+      ['>= 1.0', 'dev-main', ['>= 1.0']],
+      ['>= 1.0', '2.x-dev', ['>= 1.0']],
+      ['>= 1.0', '1.5.0 as 1.6.0', ['>= 1.0']],
+    ])
+    const [first, second] = boundComposerRange('>=9.5.0', '16.1.7, 15.5.13')
+    const asked = ['9.4.0', '9.5.0', '15.5.12', '15.5.13', '16.0.0-dev', '16.0.0-alpha1', '16.1.6-p1', '16.1.7-RC1', '16.1.7', '17.0.0-beta1']
+    assert.deepEqual([first, second].map((range) => versionsInRange(asked, range)), [['9.5.0', '15.5.12'], ['16.0.0-dev', '16.0.0-alpha1', '16.1.6-p1', '16.1.7-RC1']])
   })
 
   it('reads a gem\'s as Gem::Requirement does, a line from below any prerelease of it', () => {

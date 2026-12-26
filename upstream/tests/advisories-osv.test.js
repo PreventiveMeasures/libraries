@@ -861,7 +861,7 @@ describe('cargo and composer, with a GitHub client', () => {
     assert.deepEqual(calls.map(({ url }) => url), [BATCH])
   })
 
-  it('reads a Composer version past its `v`, and takes one semver cannot read as every version', async () => {
+  it('reads a Composer version past its `v`, or of four numbers, and takes a range Composer cannot read as every version', async () => {
     const calls = stubAll({
       hits: { 'monolog/monolog@v1.2.3': ['GHSA-f57v-q966-7fh6'] },
       records: { 'GHSA-f57v-q966-7fh6': { id: 'GHSA-f57v-q966-7fh6', aliases: [], summary: 'Header injection', severity: [{ type: 'CVSS_V3', score: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H' }] } },
@@ -872,6 +872,7 @@ describe('cargo and composer, with a GitHub client', () => {
             { cvss_severities: { cvss_v3: { vector_string: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N', score: 6.1 }, cvss_v4: { vector_string: null, score: null } } }),
           repoAdvisory('GHSA-bbbb-bbbb-bbbb', [vuln('composer', 'monolog/monolog', '>= 1.0.0, < 1.3.0')]),
           repoAdvisory('GHSA-cccc-cccc-cccc', [vuln('composer', 'monolog/monolog', '>= 2.0.0')]),
+          repoAdvisory('GHSA-dddd-dddd-dddd', [vuln('composer', 'monolog/monolog', 'before 1.0.0')]),
         ],
       },
     })
@@ -882,7 +883,7 @@ describe('cargo and composer, with a GitHub client', () => {
     assert.deepEqual(found.map(({ source, id, severity, range, versions }) => [source, id, severity, range, versions]), [
       ['osv', 'GHSA-f57v-q966-7fh6', 'critical', '< 9.0.0', ['1.2.3.4', 'v1.2.3']],
       ['repository', 'GHSA-bbbb-bbbb-bbbb', 'moderate', '>= 1.0.0, < 1.3.0', ['1.2.3.4', 'v1.2.3']],
-      ['repository', 'GHSA-cccc-cccc-cccc', 'moderate', '>= 2.0.0', ['1.2.3.4']],
+      ['repository', 'GHSA-dddd-dddd-dddd', 'moderate', 'before 1.0.0', ['1.2.3.4', 'v1.2.3']],
     ])
     // Each source's score comes with its own vector, the higher kept: OSV's
     // record's 9.8, which its one vector scores, not the listing's 6.1.
@@ -890,6 +891,32 @@ describe('cargo and composer, with a GitHub client', () => {
     assert.deepEqual(calls.filter(({ url }) => url.startsWith('https://repo.packagist.org/')).map(({ url }) => url).toSorted(), [
       'https://repo.packagist.org/p2/acme/private.json',
       'https://repo.packagist.org/p2/monolog/monolog.json',
+    ])
+  })
+
+  it("holds a Composer version to a repository's range in Composer's order: a patch, `-p1`, after its release, four numbers as four", async () => {
+    const advisoryOf = (id, range, patched) => repoAdvisory(id, [{ ...vuln('composer', 'acme/shop', range), patched_versions: patched }])
+    stubAll({
+      listings: {
+        'acme/shop': [
+          // As Composer's own Comparator tells each of these.
+          advisoryOf('GHSA-aaaa-aaaa-aaaa', '>= 2.4.6, < 2.4.7', '2.4.7'),
+          advisoryOf('GHSA-bbbb-bbbb-bbbb', '< 2.4.6', '2.4.6'),
+          advisoryOf('GHSA-cccc-cccc-cccc', '>= 2.4.0', '2.4.6-p3'),
+          // As Shopware numbers its releases (GHSA-7w52-7jvm-m9vw).
+          advisoryOf('GHSA-dddd-dddd-dddd', '>= 6.6.0.0, < 6.6.10.18', '6.6.10.18'),
+        ],
+      },
+    })
+    const versions = ['2.4.6-beta1', '2.4.6', '2.4.6-p1', '2.4.6-p3', '2.4.6-p10', '6.6.5.0', '6.6.10.2', '6.6.10.18']
+    const found = await advisories([{ ecosystem: 'composer', name: 'acme/shop', github: 'acme/shop', versions }], { github, repoAdvisories: true })
+    const inOrder = (affected) => versions.filter((version) => affected.includes(version))
+    assert.deepEqual(found.map(({ id, range, versions: affected }) => [id, range, inOrder(affected)]), [
+      ['GHSA-aaaa-aaaa-aaaa', '>= 2.4.6, < 2.4.7', ['2.4.6', '2.4.6-p1', '2.4.6-p3', '2.4.6-p10']],
+      // A pre-release is in a range around it, as Composer's `<2.4.6`, a constraint, would not have it.
+      ['GHSA-bbbb-bbbb-bbbb', '< 2.4.6', ['2.4.6-beta1']],
+      ['GHSA-cccc-cccc-cccc', '>= 2.4.0, < 2.4.6-p3', ['2.4.6-beta1', '2.4.6', '2.4.6-p1']],
+      ['GHSA-dddd-dddd-dddd', '>= 6.6.0.0, < 6.6.10.18', ['6.6.5.0', '6.6.10.2']],
     ])
   })
 

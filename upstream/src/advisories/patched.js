@@ -1,7 +1,10 @@
+import { allows, normalize } from '@preventive/lockfile/composer-semver.js'
+
 import { compareVersions as comparePypiVersions, isVersion as isPypiVersion, lowerBoundsBelow as pypiBoundsBelow, releaseOf as pypiRelease, readRange as readPypiRange } from '../pypi/version.js'
 import { compareVersions as compareGemVersions, exclusionsOf, lowerBoundsBelow as gemBoundsBelow, releaseOf as gemRelease, isVersion as isGemVersion, meetsLowerBounds } from '../rubygems/version.js'
 import { compareVersions as compareSemver, isExactVersion } from '../semver.js'
 import { inRange, isOpenAbove, isReadable, npmRange, overlap } from './common.js'
+import { parseRange } from './packagist.js'
 
 function lineAt(a, b) {
   for (const at of [0, 1]) if ((a[at] ?? 0n) !== (b[at] ?? 0n)) return at
@@ -43,6 +46,26 @@ export const boundSemverRange = endBelow({
   lowest: (release) => `${[...release, 0n, 0n].slice(0, 3).join('.')}-0`,
   opensBelow: (range, version) => isReadable(npmRange(range)) && isOpenAbove(npmRange(range)) && overlap(npmRange(range), `< ${version}`),
   above: (range, version) => inRange(version, npmRange(range)),
+})
+
+const meetsComposer = (version, operator, bound) => allows({ operator, version: normalize(bound) }, normalize(version))
+// The four numbers of a release, or a pre-release or patch of it; none of a branch, or a date alone.
+const composerRelease = (version) => /^(\d+(?:\.\d+){3})(?!.*-dev$)/u.exec(normalize(version) ?? '')?.[1].split('.').map(BigInt)
+// A constraint's bounds where it has lower ones alone.
+const lowerBounds = (constraint) => {
+  if (constraint?.all) return []
+  if (constraint?.conjunctive) return constraint.multi.flatMap(lowerBounds)
+  return [constraint?.operator?.startsWith('>') ? constraint.version : undefined]
+}
+
+// From `-dev`, below any pre-release.
+export const boundComposerRange = endBelow({
+  isVersion: (version) => /^v?\d[\w.+-]*$/iu.test(version) && composerRelease(version) !== undefined,
+  compare: (a, b) => Number(meetsComposer(a, '>', b)) - Number(meetsComposer(a, '<', b)),
+  release: composerRelease,
+  lowest: (release) => `${[...release, 0n, 0n].slice(0, 3).join('.')}-dev`,
+  opensBelow: (range, version) => lowerBounds(parseRange(range)).every((bound) => bound !== undefined && meetsComposer(bound, '<', version)),
+  above: (range, version) => allows(parseRange(range), normalize(version)),
 })
 
 // From `.A`, below any letters a prerelease has: Ruby orders them by byte.
