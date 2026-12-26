@@ -48,7 +48,7 @@ export function createDevBundler({ projectRoot, esbuild, targetOptions, host = d
     return Promise.all(dropped)
   }
 
-  // Null where the request names no entry here. A `shallow` request is a module's, from the last build. `served`:
+  // Null where the request names no entry here. A `shallow` request is a module's, from the last good build. `served`:
   // the bundle goes to an app, to run.
   const get = async (request, { onProgress = null, served = false } = {}) => {
     if (request.shallow) return moduleOutcome(builds, request, projectRoot)
@@ -247,10 +247,11 @@ async function run({ projectRoot, onBuild }, build, at) {
 
 function moduleOutcome(builds, { entryFile, platform, dev, minify }, projectRoot) {
   const name = moduleName(entryFile)
-  for (const { request, last } of [...builds.values()].toReversed()) {
-    if (request.platform !== platform || request.dev !== dev || request.minify !== minify || last?.modules === undefined) continue
-    const record = last.modules.values().find((each) => each.name === name)
-    if (record !== undefined) return withIndex({ ok: true, version: last.version, assets: [], files: new Set() }, projectRoot, moduleBundled(record))
+  // Of the last good build, as an app runs that while a rebuild fails.
+  for (const { request, good } of [...builds.values()].toReversed()) {
+    if (request.platform !== platform || request.dev !== dev || request.minify !== minify || good?.modules === undefined) continue
+    const record = good.modules.values().find((each) => each.name === name)
+    if (record !== undefined) return withIndex({ ok: true, version: good.version, assets: [], files: new Set() }, projectRoot, moduleBundled(record))
   }
   return null
 }

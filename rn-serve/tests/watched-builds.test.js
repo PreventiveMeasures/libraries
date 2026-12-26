@@ -727,3 +727,24 @@ describe('a dev bundler, serving assets', () => {
     }
   })
 })
+
+describe('a dev bundler, serving a module alone', () => {
+  it('serves that of the last good build while a rebuild fails, as its app runs that', async () => {
+    const { root, cleanup } = writeTree({ 'index.js': "require('./label')\nrequire('./other')\n", 'label.js': "module.exports = 'label'\n", 'other.js': '1\n' })
+    const runtime = createRequire(import.meta.url).resolve('metro-runtime/src/polyfills/require.js')
+    const bundler = createDevBundler({ projectRoot: root, esbuild, runtime, targetOptions: () => ({ define: {} }) })
+    const request = { kind: 'bundle', entryFile: './index', platform: 'ios', dev: true, minify: false }
+    const label = async () => (await bundler.get({ ...request, entryFile: './label.js', shallow: true }))?.index().sources
+    try {
+      assert.equal((await bundler.get(request)).ok, true)
+      assert.deepEqual(await label(), [join(root, 'label.js')])
+      writeFileSync(join(root, 'other.js'), 'const broken = (\n')
+      bundler.changed(join(root, 'other.js'), 'change')
+      assert.equal((await bundler.get(request)).ok, false)
+      assert.deepEqual(await label(), [join(root, 'label.js')])
+    } finally {
+      await bundler.dispose()
+      cleanup()
+    }
+  })
+})
