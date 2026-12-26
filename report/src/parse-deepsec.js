@@ -34,7 +34,7 @@ export function parseDeepsecFindings(content) {
 
   const findings = []
   for (let i = 1; i < parts.length; i += 2) {
-    const sev = TIERS.get(parts[i].toUpperCase()) ?? 'medium'
+    const sev = TIERS.get(parts[i]) ?? 'medium'
     for (const block of splitUnfenced(parts[i + 1], /^### /gmu).slice(1)) {
       const f = parseBlock(block, sev)
       if (!f) continue
@@ -95,5 +95,5 @@ function parseBlock(block, severity) {
     if (fields.reasoning) finding.revalidateVerdict = fields.reasoning.replaceAll('**', '')
   }
   if (fields.slug) finding.slug = fields.slug
-  return normalizeFindingSeverity(finding, severity === 'informative' ? 'medium' : severity)
+  return normalizeFindingSeverity(finding, 'medium')
 }

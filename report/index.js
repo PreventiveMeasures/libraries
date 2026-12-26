@@ -56,8 +56,9 @@ export function readReport(content) {
   let jsonError
   try {
     const data = JSON.parse(content)
-    if (reportEntries(data)) {
-      for (const finding of flattenFindings(reportEntries(data))) normalizeFindingSeverity(finding)
+    const entries = reportEntries(data)
+    if (entries) {
+      for (const finding of flattenFindings(entries)) normalizeFindingSeverity(finding)
       return { data, format: 'json', reason: null }
     }
     return { data: null, format: null, reason: 'JSON, but not a report: no findings array' }

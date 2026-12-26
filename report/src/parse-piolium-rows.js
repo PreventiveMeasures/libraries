@@ -7,21 +7,25 @@ import {
 
 export function indexRowOf(obj) {
   return {
-    id: idCell(obj.id || ''),
+    id: idCell(obj.id),
     title: cellValue(obj.title),
     severity: cellValue(obj.severity),
     pocStatus: cellValue(obj['poc status'] || obj.poc),
     status: cellValue(obj.status),
-    parent: idCell(cellValue(obj.parent || '')),
+    parent: idCell(cellValue(obj.parent)),
     location: cellValue(obj.location),
   }
 }
 
+function copyRowFields(finding, row) {
+  for (const key of ['pocStatus', 'status', 'parent']) if (row?.[key]) finding[key] = row[key]
+}
+
 // Without a location, `piolium:<id>`, or two rows alike in title and tier would share a uuid and dedupe to one.
-export function fromIndexRow(row, sevFallback = '') {
+export function fromIndexRow(row, sevFallback) {
   const { severity, identitySeverity } = resolveSeverity(mapSeverity(row.severity), sevFallback, severityFromId(row.id))
-  const finding = locatedFinding({ ref: row.location || '', id: row.id, severity, identitySeverity, description: stripBold(row.title || row.id) })
-  for (const key of ['pocStatus', 'status', 'parent']) if (row[key]) finding[key] = row[key]
+  const finding = locatedFinding({ ref: row.location, id: row.id, severity, identitySeverity, description: stripBold(row.title || row.id) })
+  copyRowFields(finding, row)
   return normalizeFindingSeverity(finding)
 }
 
@@ -69,14 +73,14 @@ export function listFindings(body, sev, index) {
     if (id) finding.location = `piolium:${id}`
     else if (link) finding.location = link
     if (link.endsWith('report.md')) finding.reportPath = link
-    for (const key of ['pocStatus', 'status', 'parent']) if (row?.[key]) finding[key] = row[key]
+    copyRowFields(finding, row)
     out.push({ id, finding: normalizeFindingSeverity(finding, identitySeverity) })
   }
   return out
 }
 
 // Registered as index rows, so a variant's own `#### <id>` entry adopts their fields.
-export function variantFindings(tableText, index, parentId, sevFallback = '') {
+export function variantFindings(tableText, index, parentId, sevFallback) {
   const out = []
   for (const obj of tableObjects(tableText)) {
     const row = indexRowOf(obj)

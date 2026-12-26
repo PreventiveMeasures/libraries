@@ -36,7 +36,9 @@ function buildContext(doc, hooks, cases) {
   const names = new Set(cases.map((f) => hooks.report(f)).filter(Boolean))
   return {
     hooks,
+    reports,
     analyzerOf,
+    analyzers: [...analyzers].filter(Boolean),
     severityMode: doc.view?.severityMode === 'original' ? 'original' : 'corrected',
     revalidation,
     showAnalyzer: analyzers.size > 1,
@@ -72,19 +74,18 @@ function includedText(counts) {
 
 // `Analyzer` is left out where it would say exactly what `Source` does; the reader takes a single analyzer as
 // every finding's.
-function headerList(doc, ctx, cases) {
+function headerList(doc, ctx) {
   const rows = []
   const add = (label, value) => { if (value) rows.push(`- **${label}:** ${value}`) }
-  const reports = Array.isArray(doc.reports) ? doc.reports : []
-  const sources = [...new Set(reports.map((r) => SOURCE_LABELS[r?.source] ?? '').filter(Boolean))]
+  const { reports, analyzers } = ctx
+  const sources = [...new Set(reports.map((r) => SOURCE_LABELS[r.source]).filter(Boolean))]
   add('Source', sources.join(', '))
-  const names = reports.map((r) => r?.name).filter(Boolean)
+  const names = reports.map((r) => r.name).filter(Boolean)
   add(names.length === 1 ? 'Report' : 'Reports', names.map((n) => code(n)).join(', '))
   add('Workspace', typeof doc.workspace === 'string' ? doc.workspace.trim() : '')
-  if (ctx.repo) add('Repository', repoRef(ctx.repo))
-  const analyzers = [...new Set(cases.map(ctx.analyzerOf).filter(Boolean))]
+  add('Repository', repoRef(ctx.repo))
   const saidAlready = analyzers.length === sources.length && analyzers.every((a) => sources.includes(a))
-  if (analyzers.length > 0 && !saidAlready) add(analyzers.length === 1 ? 'Analyzer' : 'Analyzers', analyzers.join('; '))
+  if (!saidAlready) add(analyzers.length === 1 ? 'Analyzer' : 'Analyzers', analyzers.join('; '))
   if (doc.generatedAt) add('Exported', formatTimestamp(doc.generatedAt))
   add('View', viewText(doc.view))
   if (Array.isArray(doc.filters)) {
@@ -108,13 +109,6 @@ function documentEntries(groups, ctx) {
     }
   }
   return entries
-}
-
-// In entry order, which is ladder order.
-function severityCounts(entries) {
-  const counts = new Map()
-  for (const e of entries) counts.set(e.severity, (counts.get(e.severity) ?? 0) + 1)
-  return counts
 }
 
 const ANNOTATION_COUNTS = [
@@ -146,10 +140,10 @@ function indexTable(entries) {
   return table(headers, rows, ['right'])
 }
 
-function summaryBlocks(entries, ctx) {
+function summaryBlocks(entries, bySeverity, ctx) {
   const blocks = [heading(2, 'Summary')]
   if (entries.length === 0) return [...blocks, 'No findings are included.']
-  const rows = [...severityCounts(entries)].map(([s, n]) => [severityLabel(s), String(n)])
+  const rows = [...bySeverity].map(([severity, own]) => [severityLabel(severity), String(own.length)])
   rows.push(['**Total**', `**${entries.length}**`])
   blocks.push(table(['Severity', 'Findings'], rows, ['left', 'right']))
   const notes = annotationSummary(entries, ctx)
@@ -159,18 +153,11 @@ function summaryBlocks(entries, ctx) {
 }
 
 // Within a tier, findings keep the caller's sort.
-function severitySections(entries, ctx) {
-  const counts = severityCounts(entries)
-  const blocks = []
-  let current = null
-  for (const e of entries) {
-    if (e.severity !== current) {
-      current = e.severity
-      blocks.push(heading(2, `${severityLabel(current)} (${counts.get(current)})`))
-    }
-    blocks.push(groupSection(e.group, ctx, { headingText: e.headingText, depth: 3 }))
-  }
-  return blocks
+function severitySections(bySeverity, ctx) {
+  return [...bySeverity].flatMap(([severity, own]) => [
+    heading(2, `${severityLabel(severity)} (${own.length})`),
+    ...own.map((e) => groupSection(e.group, ctx, e.headingText)),
+  ])
 }
 
 export function writeMarkdown(doc = {}, hooks = {}) {
@@ -182,12 +169,14 @@ export function writeMarkdown(doc = {}, hooks = {}) {
   const cases = groups.flat()
   const ctx = buildContext(doc, h, cases)
   const entries = documentEntries(groups, ctx)
+  // In entry order, which is ladder order.
+  const bySeverity = Map.groupBy(entries, (e) => e.severity)
   const blocks = [
     DOCUMENT_MARKER,
     heading(1, typeof doc.title === 'string' && doc.title.trim() ? doc.title.trim() : 'Findings'),
-    headerList(doc, ctx, cases),
-    ...summaryBlocks(entries, ctx),
-    ...severitySections(entries, ctx),
+    headerList(doc, ctx),
+    ...summaryBlocks(entries, bySeverity, ctx),
+    ...severitySections(bySeverity, ctx),
   ]
   return `${joinBlocks(blocks)}\n`
 }

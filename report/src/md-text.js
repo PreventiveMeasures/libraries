@@ -52,7 +52,7 @@ export function anchorSlug(text, taken) {
 }
 
 export function heading(depth, text) {
-  return `${'#'.repeat(Math.min(6, Math.max(1, depth)))} ${text}`
+  return `${'#'.repeat(depth)} ${text}`
 }
 
 // Every cell comes escaped by the caller.
