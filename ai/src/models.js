@@ -45,6 +45,7 @@ const MODEL_ALIASES = new Map([
   ['openai/gpt-5.6', 'openai/gpt-5.6-sol'],
   ['kimi-k3', 'moonshotai/kimi-k3'],
   ['kimi-k3.1-pro', 'moonshotai/kimi-k3.1-pro'],
+  ['kimi-k3.2-flash', 'moonshotai/kimi-k3.2-flash'],
 ])
 
 export function resolveModel(model) {

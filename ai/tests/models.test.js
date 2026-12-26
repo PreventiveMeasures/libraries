@@ -532,6 +532,7 @@ describe('no-think wire form', () => {
     // opt-out on either route, so omitting the effort field is all we can do.
     ['moonshotai/kimi-k3', false, false],
     ['moonshotai/kimi-k3.1-pro', false, false],
+    ['moonshotai/kimi-k3.2-flash', false, false],
     // Astra, 6.1 Sol, both 6.2 models and 6.3 Astra reject `reasoning_effort: 'none'`
     // and floor at `low`, so thinking cannot be turned off on any of these
     // rows — pro least of all, since pro IS a reasoning mode.
@@ -1514,6 +1515,37 @@ describe('Kimi K3.1 Pro (moonshotai/kimi-k3.1-pro)', () => {
   })
 })
 
+describe('Kimi K3.2 Flash (moonshotai/kimi-k3.2-flash)', () => {
+  const MODEL = 'moonshotai/kimi-k3.2-flash'
+  const bill = (legs) => calculateCost(MODEL, { ...emptyUsage(), ...legs })
+
+  it("prices at Moonshot's $0.30 / $1.20 per Mtok, with no tier past any context length", () => {
+    assert.equal(bill({ input: 1_000_000 }), 0.3)
+    assert.equal(bill({ output: 1_000_000 }), 1.2)
+  })
+
+  it('bills cache hits at $0.006, 0.02x input, a 5-minute write at the input rate, and a 1-hour one at 2x', () => {
+    assert.equal(bill({ cacheRead: 1_000_000 }), 0.006)
+    assert.equal(bill({ cacheWrite5m: 1_000_000 }), 0.3)
+    assert.equal(bill({ cacheWrite1h: 1_000_000 }), 0.6)
+  })
+
+  it("caps output at Moonshot's max_completion_tokens default", () => {
+    assert.equal(getMaxTokens(MODEL), 131_072)
+  })
+
+  it('always reasons, at five levels where K3.1 Pro and K3 have three', () => {
+    assert.equal(canThink(MODEL), true)
+    assert.equal(canDisableThink(MODEL), false)
+    assert.deepEqual(effortsFor(MODEL), ['low', 'medium', 'high', 'xhigh', 'max'])
+  })
+
+  it('resolves the bare id Moonshot\'s docs use', () => {
+    assert.equal(resolveModel('kimi-k3.2-flash'), MODEL)
+    assert.equal(isRecognizedModel('kimi-k3.2-flash'), true)
+  })
+})
+
 describe('Kimi K3 (moonshotai/kimi-k3)', () => {
   const MODEL = 'moonshotai/kimi-k3'
 
@@ -2102,6 +2134,8 @@ describe('supportedModels', () => {
       ['anthropic/claude-sonnet-5.6', 'anthropic/claude-haiku-5.5'],
       ['anthropic/claude-opus-5.5', 'anthropic/claude-sonnet-5.5'],
       ['anthropic/claude-sonnet-5.5', 'anthropic/claude-fable-5.1'],
+      ['moonshotai/kimi-k3.1-pro', 'moonshotai/kimi-k3.2-flash'],
+      ['moonshotai/kimi-k3.2-flash', 'moonshotai/kimi-k3'],
       ['x-ai/grok-4.7', 'x-ai/grok-4.6'],
       ['x-ai/grok-4.6', 'x-ai/grok-4.5'],
     ]) {
@@ -2210,7 +2244,10 @@ describe('supportedModels', () => {
     for (const { id, efforts } of supportedModels({ provider: 'chrome' })) assert.deepEqual(efforts, [], id)
   })
 
-  it('gives moonshot the rows under its own namespace', () => {
+  it('gives moonshot the rows under its own namespace, less the one its platform has yet to open', () => {
+    // Moonshot sells K3.2 Flash through OpenRouter, and through its own API
+    // only on request ("isn't available on the Kimi API Platform yet").
+    assert.ok(ids('openrouter').includes('moonshotai/kimi-k3.2-flash'))
     assert.deepEqual(supportedModels({ provider: 'moonshot' }), [
       { id: 'moonshotai/kimi-k3.1-pro', efforts: ['low', 'high', 'max'] },
       { id: 'moonshotai/kimi-k3', efforts: ['low', 'high', 'max'] },
