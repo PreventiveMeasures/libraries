@@ -1000,9 +1000,9 @@ describe('buildPnpmTree for pnpm 11', () => {
     assert.ok(calls.every((url) => url.endsWith('.tgz') || /^https:\/\/registry\.npmjs\.org\/[^/]+\/\d[^/]*$/u.test(url)), calls.join(', '))
   })
 
-  // With engineStrict, pnpm 11 passes over the engines the lockfile
-  // records of a patched package, and holds its package.json, patched, to
-  // the Node instead; pnpm 10 holds the lockfile's.
+  // With engineStrict, pnpm 11 from 11.28.1 and 12 from 12.8.0 pass over the
+  // engines the lockfile records of a patched package, and hold its
+  // package.json, patched, to the Node instead; those before, the lockfile's.
   it('holds a patched package to its engines once patched, with engineStrict', async () => {
     const json = (node) => `{"name":"p","version":"1.0.0","engines":{"node":"${node}"}}\n`
     const p = await tarball('p', '1.0.0', { 'index.js': 'module.exports = 1\n', 'package.json': json('>=99') })
@@ -1021,7 +1021,8 @@ describe('buildPnpmTree for pnpm 11', () => {
     assert.equal((await built(ANY)).vfs.readText('/node_modules/p/package.json'), json('*'))
     await assert.rejects(built(PATCH), /^DeptreeError: "p@1\.0\.0\(patch_hash=[\da-f]{64}\)": its package\.json, patched, has an engines\.node, ">=99", that does not take Node 24\.15\.0, which pnpm 11 refuses with engineStrict/u)
     assert.equal((await built(PATCH, { workspace: PATCHED_IN_YAML })).vfs.readText('/node_modules/p/index.js'), 'module.exports = 2\n')
-    await assert.rejects(built(ANY, { host: HOST }), /^DeptreeError: "p@1\.0\.0\(patch_hash=[\da-f]{64}\)": the host does not take its engines\.node, which engineStrict refuses$/u)
+    for (const pnpm of [HOST.pnpm, '11.0.0', '11.28.0', '12.0.0', '12.7.0']) await assert.rejects(built(ANY, { host: { ...HOST, pnpm } }), /^DeptreeError: "p@1\.0\.0\(patch_hash=[\da-f]{64}\)": the host does not take its engines\.node, which engineStrict refuses$/u, pnpm)
+    for (const pnpm of ['11.28.1', '12.8.0']) assert.equal((await built(ANY, { host: { ...HOST, pnpm } })).vfs.readText('/node_modules/p/package.json'), json('*'), pnpm)
   })
 
   // pnpm 11 writes an env document before the lockfile, for config

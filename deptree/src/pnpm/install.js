@@ -82,9 +82,9 @@ export function checkSure12(range, where, host, what = 'its engines.node') {
 
 const nodeOf = ({ host, settings }) => settings.nodeVersion ?? settings.runtimeNodeVersion ?? host.node
 
-// With engineStrict, pnpm 11 checks a patched snapshot's engines from its
-// package.json, once patched, rather than from the lockfile.
-const patchedLater = ({ host, settings }) => host.major >= 11 && settings.engineStrict === true
+// With engineStrict, pnpm checks a patched snapshot's engines from its package.json, once patched,
+// rather than from the lockfile, as from 11.28.1 and 12.8.0.
+const patchedLater = ({ host, settings }) => settings.engineStrict === true && compareVersions(host.pnpm, host.major >= 12 ? '12.8.0' : '11.28.1') >= 0
 
 // A package.json's os, cpu or libc as pnpm's checkList, and the lockfile reader, reads one.
 export function platformList(value, where) {
