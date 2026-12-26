@@ -262,6 +262,14 @@ describe('packDirectory by the version that installs', () => {
     })
   })
 
+  // Whatever `files`, main or bin name; below the top, or named otherwise, it is a file as any other.
+  it('leaves out for pnpm 11 from 11.28.11 a lockfile being written at the top', () => {
+    const files = ['a.js', '.pnpm-lock.yaml.12.ab.tmp', '.pnpm-lock.yaml.34.cd-1.tmp', '.pnpm-lock.yaml.5.dir.tmp/x', '.pnpm-lock.yaml.x.ab.tmp', '.pnpm-lock.yaml.12.a.b.tmp', '.pnpm-lock.yaml.12..tmp', 'lib/.pnpm-lock.yaml.12.ab.tmp']
+    const kept = ['.pnpm-lock.yaml.12..tmp', '.pnpm-lock.yaml.12.a.b.tmp', '.pnpm-lock.yaml.x.ab.tmp', 'a.js', 'lib/.pnpm-lock.yaml.12.ab.tmp', 'package.json']
+    keeps(files, {}, { '10.34.10 11.28.2 11.28.10': [...files, 'package.json'], '11.28.11 11.29.1 12.31.0': kept })
+    keeps(files, { main: '.pnpm-lock.yaml.12.ab.tmp', bin: '.pnpm-lock.yaml.34.cd-1.tmp', files: ['*.*', '.pnpm-lock.yaml.12.ab.tmp', 'lib'] }, { '11.28.10': [...files.filter((path) => !path.endsWith('/x')), 'package.json'], '11.28.11 11.29.1 12.31.0': kept })
+  })
+
   it('reads the version as semver does, with a `v` or spaces', () => {
     const files = ['lib/a.js', 'package.yaml', 'test/t.js']
     for (const given of [`v${V11}`, ` ${V11} `]) assert.deepEqual(pack(files, given, { files: ['lib'] }), ['lib/a.js', 'package.json', 'package.yaml'], given)

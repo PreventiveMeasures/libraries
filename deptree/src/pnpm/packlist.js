@@ -189,7 +189,7 @@ export function packDirectory(project, dir, manifest, version, where) {
   const major = Number(pnpm.split('.')[0])
   const since = (from) => compareVersions(pnpm, from) >= 0
   const kept = major >= 12 ? (since('12.15.0') ? pack12 : packEarly12)(view, manifest, where, since)
-    : major === 11 ? pack11(view, manifest, where, { alternates: since('11.28.0'), namesBin: since('11.28.10') })
+    : major === 11 ? pack11(view, manifest, where, { alternates: since('11.28.0'), namesBin: since('11.28.10'), skipsStaged: since('11.28.11') })
       : pack10(view, view.text('package.json', where).startsWith('\uFEFF') ? undefined : manifest, where, major === 10 && since('10.31.0') ? '5.1.9' : '5.1.6')
   const files = new Map()
   for (const rel of [...new Set([...kept].map((path) => path.replace(/^\.\//u, '')))].sort()) {

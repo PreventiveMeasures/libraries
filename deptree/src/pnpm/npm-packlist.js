@@ -183,11 +183,15 @@ function processPackage(view, walker, pkg, where, alternates) {
   walker.rules.set(STRICT, rulesOf([...strict, ...fields, ...alternates ? ['!/package.yaml', '!/package.json5'] : []], '10.2', where))
 }
 
+// The name pnpm writes a lockfile under, before it renames it.
+const STAGED_LOCKFILE = /^\.pnpm-lock\.yaml\.\d+\.[^.]+\.tmp$/u
+
 // pnpm's normalizePackage: `./` taken off main, browser and each bin. From 11.28.10, `namesBin`, it gives a bin
 // that is a string a name; before, npm-packlist takes the string's characters for the paths of its bins.
+// From 11.28.11, `skipsStaged`, a lockfile being written at the top is none of the package's.
 const stripDotSlash = (path) => (typeof path === 'string' ? path.replace(/^\.[/\\]/u, '') : path)
 
-export function pack11(view, manifest, where, { alternates, namesBin }) {
+export function pack11(view, manifest, where, { alternates, namesBin, skipsStaged }) {
   const bin = namesBin && typeof manifest.bin === 'string' ? { bin: manifest.bin } : manifest.bin
   const pkg = {
     ...manifest,
@@ -218,13 +222,12 @@ export function pack11(view, manifest, where, { alternates, namesBin }) {
       requiredFiles: parent.requiredFiles.map(normalize).filter((path) => dirname(path) === entry).map((path) => basename(path)),
     }),
   }
-  return visit(view, root, view.entries(''), engine)
+  return visit(view, root, view.entries('').filter((entry) => !(skipsStaged && STAGED_LOCKFILE.test(entry))), engine)
 }
 
 // pnpm 12's lists of names, which no rule takes back: at any depth, and at the top.
 export const VCS = new Set(['.git', '.svn', '.hg', 'CVS'])
 const TOP_12 = new Set(['node_modules', 'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lockb'])
-const STAGED_LOCKFILE = /^\.pnpm-lock\.yaml\.\d+\.[^.]+\.tmp$/u
 
 // The path of a field or of `files` as pnpm 12 reads it, and whether that stays inside.
 export const fieldPath = (path) => path.replace(/^(?:\.\/)+/u, '').replace(/^\/+/u, '')
