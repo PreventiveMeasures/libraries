@@ -48,7 +48,7 @@ export function anthropicShape(modelId) {
         body.context_management = { edits: [{ type: 'compact_20260112', trigger: { type: 'input_tokens', value: compactThreshold } }] }
       }
       // The conversation tail, at the default 5-minute TTL.
-      if (cachesConversation({ turn })) body.cache_control = { type: 'ephemeral' }
+      if (cachesConversation(turn)) body.cache_control = { type: 'ephemeral' }
       if (think) {
         if (canAdaptive(model) && effort !== 'manual') {
           body.thinking = { type: 'adaptive' }
@@ -77,7 +77,7 @@ export function anthropicShape(modelId) {
 
     // Comma-separated, as the API reads several betas from one header. Compaction's goes with the
     // body that asks for it, so a caller passing no `body` gets the task budget's alone.
-    extraHeaders({ taskBudget = false, body } = {}) {
+    extraHeaders({ taskBudget, body }) {
       const betas = []
       if (taskBudget) betas.push(TASK_BUDGET_BETA)
       if (body?.context_management) betas.push(COMPACTION_BETA)

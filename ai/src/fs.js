@@ -1,7 +1,6 @@
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
 
-export { join }
+export { join } from 'node:path'
 export { rename as move } from 'node:fs/promises'
 
 const isMissing = (err) => err.code === 'ENOENT'

@@ -67,7 +67,7 @@ function owner(dir) {
 // process still writing it.
 export function sweepStaleProfiles() {
   const now = Date.now()
-  let dirs = []
+  let dirs
   try { dirs = readdirSync(profileRoot()).filter((n) => n.startsWith(PROFILE_PREFIX)) } catch { return }
   for (const name of dirs) {
     const dir = join(profileRoot(), name)

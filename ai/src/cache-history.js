@@ -10,7 +10,7 @@ function serializeWith(history, wrap) {
     return wrap(slim)
   } catch (err) {
     if (!isMaxStringLengthError(err)) throw err
-    return wrap(stripThinkingSignatures(slim, 10))
+    return wrap(stripThinkingSignatures(slim))
   }
 }
 

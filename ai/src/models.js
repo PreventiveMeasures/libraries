@@ -13,11 +13,10 @@ const OWN_NAMESPACE = { anthropic: 'anthropic/', openai: 'openai/', moonshot: 'm
 
 function servedRows(provider, free) {
   if (free) return provider === undefined || provider === 'openrouter' ? FREE_MODELS : []
-  const rows = [...MAIN_MODELS, ...LOCAL_MODELS]
-  if (provider === undefined) return rows
+  if (provider === undefined) return [...MAIN_MODELS, ...LOCAL_MODELS]
   if (provider === 'openrouter') return MAIN_MODELS.filter(([, row]) => !row.vendorOnly)
-  if (provider === 'ollama') return ollamaModels().map((id) => [id, MODELS.get(id)])
-  if (provider === 'chrome') return rows.filter(([id]) => baseModelFor(id))
+  if (provider === 'ollama') return ollamaModels().map((id) => [id])
+  if (provider === 'chrome') return LOCAL_MODELS.filter(([, row]) => row.baseModel)
   return MAIN_MODELS.filter(([id, row]) => id.startsWith(OWN_NAMESPACE[provider]) && !row.openRouterOnly)
 }
 
@@ -68,8 +67,7 @@ export function unknownModelMessage(model, flag) {
 
 export function validateModel(model, { free = false } = {}) {
   assert(!BLOCKED.has(model), `Model ${model} is not supported. Use claude-opus-4.5 or newer.`)
-  const info = MODELS.get(model)
-  const isFree = info ? info.free : model.endsWith(':free')
+  const isFree = model.endsWith(':free')
   if (free) {
     assert(isFree, `Model ${model} is not free. Use a :free model with --free.`)
   } else {
@@ -299,7 +297,7 @@ export function resolveThinkEffort(model, think, effort) {
     throw new Error(known ? '--effort is not supported by model or --think is not enabled' : unknownModelMessage(model, '--effort'))
   }
   const allowed = effortsFor(model)
-  if (useEffort && allowed && !allowed.includes(useEffort)) {
+  if (useEffort && !allowed.includes(useEffort)) {
     throw new Error(`--effort ${useEffort} is not supported by model. Use: ${allowed.join(', ')}`)
   }
   return { useThink, useEffort }

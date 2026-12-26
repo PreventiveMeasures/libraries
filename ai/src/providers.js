@@ -154,7 +154,7 @@ const isOpenAIRoute = (model) => model.startsWith('openai/')
 // The namespace picks the upstream, whose own endpoint, body, headers and parsing the route speaks
 // (Cloudflare AI Gateway and LiteLLM serve Anthropic natively only). `origin` is the part before
 // `/v1`.
-function gatewayAdapter({ origin, apiUrlEnv, apiKeyEnv }) {
+function gatewayAdapter(origin) {
   // The id stays namespaced: on a gateway it is the routing key the operator configured, not a
   // model name the upstream API resolves.
   const messages = anthropicShape((model) => model)
@@ -162,7 +162,7 @@ function gatewayAdapter({ origin, apiUrlEnv, apiKeyEnv }) {
   const chat = CHAT_COMPLETIONS_SHAPE
   const shapes = { messages, responses, chat }
   // OpenAI takes Responses, as chat completions caps effort below `max` and has no
-  // `reasoning.mode`. A missing model, which public buildRequestHeaders allows, takes the chat
+  // `reasoning.mode`. A missing model, which buildRequestHeaders allows, takes the chat
   // route, not a TypeError.
   const routeOf = (model) => (isAnthropicRoute(model ?? '') ? 'messages' : isOpenAIRoute(model ?? '') ? 'responses' : 'chat')
   const routesMessages = (model) => routeOf(model) === 'messages'
@@ -176,11 +176,11 @@ function gatewayAdapter({ origin, apiUrlEnv, apiKeyEnv }) {
     // For setProvider's "is this gateway configured" check; urlFor is what goes on the wire.
     url: urls.chat,
     urlFor: (model) => urls[routeOf(model)],
-    apiUrlEnv,
+    apiUrlEnv: 'AI_GATEWAY_API_URL',
     // Bearer, plus x-api-key on the Messages route: a pass-through gateway forwards the latter,
     // LiteLLM and Portkey check the former, and neither rejects the spare.
     authHeader: (key, model) => ({ ...bearerAuth(key), ...(routesMessages(model) ? anthropicAuthHeader(key) : null) }),
-    apiKey: () => env(apiKeyEnv),
+    apiKey: () => env('AI_GATEWAY_API_KEY'),
     // Names the wire format in the resumable-history stamp: one provider name covers three shapes
     // here, so the name alone can't tell a partial written on one route apart from another.
     wireRoute: routeOf,
@@ -188,13 +188,13 @@ function gatewayAdapter({ origin, apiUrlEnv, apiKeyEnv }) {
     buildRequestBody: (model, ...rest) => shapes[routeOf(model)].buildRequestBody(model, ...rest),
     buildInitialUserMessage: (model, ...rest) => shapes[routeOf(model)].buildInitialUserMessage(model, ...rest),
     // The beta headers (task budget, compaction) belong to the Messages route only.
-    extraHeaders: (opts = {}) => (routesMessages(opts.model) ? messages.extraHeaders(opts) : null),
+    extraHeaders: (opts) => (routesMessages(opts.model) ? messages.extraHeaders(opts) : null),
 
     checkResponse: (json) => parse(json).checkResponse(json),
     extractResponseText: (json) => parse(json).extractResponseText(json),
     extractToolCalls: (json) => parse(json).extractToolCalls(json),
-    countCompactions: (json) => parse(json).countCompactions?.(json) ?? 0,
-    unhandledOutputTypes: (json) => parse(json).unhandledOutputTypes?.(json) ?? [],
+    countCompactions: (json) => parse(json).countCompactions?.(json),
+    unhandledOutputTypes: (json) => parse(json).unhandledOutputTypes?.(json),
     appendToolResults: (thread, json, toolCalls, results) => parse(json).appendToolResults(thread, json, toolCalls, results),
   }
 }
@@ -209,7 +209,7 @@ const CHAT_COMPLETIONS_SHAPE = {
     // Same request-level field the Anthropic adapter sends, gated the same way -- a gateway forwards
     // it verbatim, so an Anthropic model caches its conversation identically either way it is
     // reached. Anthropic-backed routes only: no other provider we route reads this field.
-    if (isAnthropicRoute(model) && cachesConversation({ turn: opts.turn })) body.cache_control = { type: 'ephemeral' }
+    if (isAnthropicRoute(model) && cachesConversation(opts.turn)) body.cache_control = { type: 'ephemeral' }
     return body
   },
 
@@ -248,11 +248,7 @@ const ADAPTERS = {
   },
 
   // A gateway of your own: LiteLLM, Portkey, a self-hosted proxy. No default origin.
-  gateway: gatewayAdapter({
-    origin: env('AI_GATEWAY_API_URL'),
-    apiUrlEnv: 'AI_GATEWAY_API_URL',
-    apiKeyEnv: 'AI_GATEWAY_API_KEY',
-  }),
+  gateway: gatewayAdapter(env('AI_GATEWAY_API_URL')),
 
   // Ollama's OpenAI-compatible endpoint, serving models already pulled onto this machine. Local and
   // keyless: OLLAMA_API_KEY exists only for one reached through a proxy that wants auth.
@@ -404,7 +400,7 @@ export function usageSteps(data) {
 // With the compaction beta, every response lists its steps there, and an entry of that type appears
 // only when the request summarised. A re-applied summary costs nothing, and lists none.
 function compactionSteps(data) {
-  const iterations = data?.usage?.iterations
+  const { iterations } = data.usage
   if (!Array.isArray(iterations)) return []
   return iterations.filter((step) => step?.type === 'compaction').map((step) => ({
     input: step.input_tokens ?? 0,
