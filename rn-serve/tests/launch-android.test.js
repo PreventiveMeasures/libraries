@@ -59,7 +59,7 @@ describe('launchAndroid', () => {
   const ENV = { ANDROID_HOME: '' }
   // The commands it runs, each answered as the SDK's would. `online`, the serials `adb devices` lists,
   // each call the next of them (the last thereafter); `avds`, the emulator's AVDs and, by serial, those running.
-  const runner = ({ online = [['emulator-5554']], avds = { list: ['Pixel_8'], running: { 'emulator-5554': 'Pixel_8' } }, activity = 'com.example.app/.MainActivity', started = 'Starting: Intent { cmp=com.example.app/.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: com.example.app/.MainActivity\nTotalTime: 812\nWaitTime: 815\nComplete', booted = ['1'], aapt2 = '' } = {}) => {
+  const runner = ({ online = [['emulator-5554']], avds = { list: ['Pixel_8'], running: { 'emulator-5554': 'Pixel_8' } }, activity = 'com.example.app/.MainActivity', started = 'Starting: Intent { cmp=com.example.app/.MainActivity }\nStatus: ok\nLaunchState: COLD\nActivity: com.example.app/.MainActivity\nTotalTime: 812\nWaitTime: 815\nComplete', booted = ['1'], aapt2 = '', activities = [] } = {}) => {
     const calls = []
     let listed = 0
     let polled = 0
@@ -75,6 +75,7 @@ describe('launchAndroid', () => {
       if (line.endsWith('emu avd name')) return `${avds.running[args[1]]}\r\nOK\r\n`
       if (line.endsWith('getprop sys.boot_completed')) return `${booted[Math.min(polled++, booted.length - 1)]}\n`
       if (line.includes('resolve-activity')) return `priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\n${activity}\n`
+      if (line.includes('query-activities')) return activities.length === 0 ? 'No activities found\n' : `${activities.length} activities found:\n${activities.map((each, i) => `  Activity #${i}:\n    priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\n    ${each}\n`).join('')}`
       if (line.includes(' am start ')) return `${started}\n`
       return ''
     }
@@ -138,6 +139,15 @@ describe('launchAndroid', () => {
     await assert.rejects(launched({}, { device: 'Phone' }), { message: 'no Android device or emulator "Phone": of emulator-5554, Pixel_8' })
     await assert.rejects(launched({ online: [[]], avds: { list: [], running: {} } }), { message: 'no Android device online, and no emulator to start: emulator -list-avds lists none' })
     await assert.rejects(launched({ online: [[]] }, { timeouts: { online: 0, booted: 0 } }), { message: 'the emulator Pixel_8 to come online took longer than 0 s' })
+  })
+
+  // As ResolveIntentHelper's chooseBestActivity() answers of activities alike, and PackageManagerShellCommand prints them.
+  it("starts the first of an app's launcher activities where it has several, as LeakCanary adds one, which Android resolves to its chooser", async () => {
+    const { calls } = await launched({ activity: 'android/com.android.internal.app.ResolverActivity', activities: ['com.example.app/.MainActivity', 'com.example.app/leakcanary.internal.activity.LeakLauncherActivity'] })
+    assert.deepEqual(calls.slice(-2), [
+      ['adb', '-s', 'emulator-5554', 'shell', 'cmd', 'package', 'query-activities', '--brief', ...MAIN, 'com.example.app'],
+      ['adb', '-s', 'emulator-5554', 'shell', 'am', 'start', '-W', '-n', 'com.example.app/.MainActivity', ...MAIN],
+    ])
   })
 
   // With -W, am start says of an error on stdout, as of its start (ActivityManagerShellCommand's runStartActivity).

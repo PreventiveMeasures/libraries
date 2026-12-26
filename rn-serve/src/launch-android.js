@@ -106,12 +106,17 @@ export async function launchAndroid({ apkPath, applicationId = null, device = nu
     log(`rn-serve: launching ${id} (${basename(apkPath)}) on ${serial}`)
     await run(adb, ['-s', serial, 'install', '-r', '-d', apkPath])
     await run(adb, ['-s', serial, 'reverse', `tcp:${port}`, `tcp:${port}`])
-    const resolved = (await run(adb, ['-s', serial, 'shell', 'cmd', 'package', 'resolve-activity', '--brief', ...MAIN, id])).trim().split('\n').at(-1).trim()
-    if (!resolved.startsWith(`${id}/`)) throw new Error(`${id} has no launcher activity on ${serial}: ${resolved}`)
+    const asked = async (command) => (await run(adb, ['-s', serial, 'shell', 'cmd', 'package', command, '--brief', ...MAIN, id])).trim().split('\n').map((line) => line.trim())
+    const ofApp = (line) => line.startsWith(`${id}/`)
+    const resolved = await asked('resolve-activity')
+    // Of several (LeakCanary adds its own to a debug build) it is Android's chooser. They are listed in the manifest's
+    // order, whose first run-android starts.
+    const activity = resolved.find(ofApp) ?? (await asked('query-activities')).find(ofApp)
+    if (activity === undefined) throw new Error(`${id} has no launcher activity on ${serial}: ${resolved.at(-1)}`)
     // -W: waits for the activity to start, and says of what fails on stdout (else stderr, which exec drops
     // where the command exits 0, as am start does of an error).
-    const started = await run(adb, ['-s', serial, 'shell', 'am', 'start', '-W', '-n', resolved, ...MAIN])
-    if (/^Error/mu.test(started)) throw new Error(`am start -n ${resolved} on ${serial}: ${started.trim()}`)
+    const started = await run(adb, ['-s', serial, 'shell', 'am', 'start', '-W', '-n', activity, ...MAIN])
+    if (/^Error/mu.test(started)) throw new Error(`am start -n ${activity} on ${serial}: ${started.trim()}`)
   }
   return { applicationId: id, devices }
 }
