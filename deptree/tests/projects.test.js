@@ -311,7 +311,16 @@ describe('checkProjects for pnpm 12', () => {
     assert.throws(() => check12(manifest, { lockfile: cataloged('1.2.0', '1.3.0'), host: at('12.26.0') }), stale('r', '1.3.0'))
   })
 
-  // pnpm compares dependenciesMeta whole, and the lockfile reader refuses either flag in it.
+  // pnpm compares dependenciesMeta whole.
+  it('holds dependenciesMeta to the importer, with what pnpm only copies', () => {
+    const lockfile = cloned()
+    lockfile.importers['.'].dependenciesMeta = { q: { injected: false, node: undefined, optional: true, built: false } }
+    const meta = (item) => ({ ...MANIFEST, dependenciesMeta: { q: item } })
+    check(meta({ optional: true, built: false }), { lockfile })
+    for (const item of [{ built: false }, { optional: true }, { optional: true, built: true }]) assert.throws(() => check(meta(item), { lockfile }), /dependenciesMeta differs$/u)
+  })
+
+  // The lockfile reader refuses `tool`.
   it('refuses dependenciesMeta.*.optional from pnpm 12.29.0, and .tool from 12.30.0', () => {
     const flagged = (flags) => ({ ...MANIFEST, dependenciesMeta: { q: flags } })
     const unsupported = (flag, why) => new RegExp(`^DeptreeError: manifests\\["\\."\\]\\.dependenciesMeta\\["q"\\]\\.${flag}: not supported: ${why}$`, 'u')

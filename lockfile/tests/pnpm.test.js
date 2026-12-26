@@ -200,7 +200,16 @@ describe('what else pnpm writes is read', () => {
 
   it('the Node executable a dependency\'s bins run with', async () => {
     const lock = await read(['    devDependencies:', '    dependenciesMeta:\n      d:\n        node: /usr/local/bin/node18\n        injected: false\n    devDependencies:'])
-    assert.deepEqual(plain(lock.importers['.'].dependenciesMeta), { d: { injected: false, node: '/usr/local/bin/node18' } })
+    assert.deepEqual(plain(lock.importers['.'].dependenciesMeta), { d: { injected: false, node: '/usr/local/bin/node18', optional: false, built: undefined } })
+  })
+
+  // As pnpm 9 to 12 copy them, `built` in angular-cli's manifest.
+  it('a dependency optional or built by its meta', async () => {
+    const lock = await read(['    devDependencies:', '    dependenciesMeta:\n      d:\n        optional: true\n      e:\n        built: false\n    devDependencies:'])
+    assert.deepEqual(plain(lock.importers['.'].dependenciesMeta), {
+      d: { injected: false, node: undefined, optional: true, built: undefined },
+      e: { injected: false, node: undefined, optional: false, built: false },
+    })
   })
 
   it('the version of a registry package in a field too, where a snapshot of it has a source in its peers', async () => {
@@ -843,6 +852,7 @@ describe('an importer is held to what pnpm writes', () => {
     await refuses(edit(['    devDependencies:', '    dependenciesMeta:\n      d:\n        patch: x.patch\n    devDependencies:']), 'importers["."].dependenciesMeta.d: unsupported field "patch"')
     await refuses(edit(['    devDependencies:', '    dependenciesMeta:\n      d:\n        node: 18\n    devDependencies:']), 'importers["."].dependenciesMeta.d.node: expected a string, found the number 18')
     await refuses(edit(['    devDependencies:', '    dependenciesMeta:\n      d:\n        injected: yes\n    devDependencies:']), 'importers["."].dependenciesMeta.d.injected: expected true or false, found the string "yes"')
+    await refuses(edit(['    devDependencies:', '    dependenciesMeta:\n      d:\n        built: yes\n    devDependencies:']), 'importers["."].dependenciesMeta.d.built: expected true or false, found the string "yes"')
     await refuses(edit(['    devDependencies:', '    linkDirectory: true\n    devDependencies:']), 'importers["."].linkDirectory: expected false, the only value pnpm writes')
     for (const directory of ['../../x/../y', '/x', 'a\\b']) {
       await refuses(edit(['    devDependencies:', `    publishDirectory: ${directory}\n    devDependencies:`]), `importers["."].publishDirectory: ${JSON.stringify(directory)} is not a relative path in normal form`)

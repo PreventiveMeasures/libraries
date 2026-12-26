@@ -26,7 +26,13 @@ function readDependencies(importer, kinds, id, where, snapshots) {
   return result
 }
 
-const readMeta = byName(['injected', 'node'], (item, here) => ({ injected: field(item, 'injected', here, boolean) ?? false, node: field(item, 'node', here, text) }))
+// As the manifest has it, `built` too, which only Yarn reads.
+const readMeta = byName(['injected', 'node', 'optional', 'built'], (item, here) => ({
+  injected: field(item, 'injected', here, boolean) ?? false,
+  node: field(item, 'node', here, text),
+  optional: field(item, 'optional', here, boolean) ?? false,
+  built: field(item, 'built', here, boolean),
+}))
 
 // As the manifest has it, `./dist` and `dist/` too.
 function readDirectory(value, where) {

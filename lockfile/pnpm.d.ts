@@ -53,8 +53,11 @@ export interface PnpmImporter {
   dependencies: Record<string, Target>;
   devDependencies: Record<string, Target>;
   optionalDependencies: Record<string, Target>;
-  /** `injected`: copied rather than linked; `node`: the Node its bins run on */
-  dependenciesMeta: Record<string, { injected: boolean; node: string | undefined }>;
+  /**
+   * `injected`: copied rather than linked; `node`: the Node its bins run on; `optional`: from pnpm 12.29, taken as an
+   * optional dependency; `built`: Yarn's, which pnpm only copies
+   */
+  dependenciesMeta: Record<string, { injected: boolean; node: string | undefined; optional: boolean; built: boolean | undefined }>;
   /** The subdirectory linked in its place, unless `linkDirectory` is false; as the manifest has it, so maybe `./dist` */
   publishDirectory: string | undefined;
   linkDirectory: boolean;
