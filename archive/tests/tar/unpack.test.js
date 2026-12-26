@@ -363,6 +363,36 @@ describe('a symlink above the archive, where a caller lets one', () => {
   })
 })
 
+describe('symlink chains, where a caller takes them', () => {
+  const link = (name, target) => header({ typeflag: 0x32, name: utf8(name), linkname: utf8(target) })
+  const directory = (name) => header({ typeflag: 0x35, name: utf8(`${name}/`) })
+  // As tar writes a macOS framework: links through Versions/Current before it is one.
+  const framework = archive(
+    directory('F.framework'), link('F.framework/F', 'Versions/Current/F'), directory('F.framework/Versions'),
+    link('F.framework/Versions/Current', 'A'), directory('F.framework/Versions/A'), header({ name: utf8('F.framework/Versions/A/F') }),
+    header({ typeflag: 0x31, name: utf8('F.framework/G'), linkname: utf8('F.framework/F') }),
+  )
+  it("takes a macOS framework's links, a hard link to one too, as stored, and refuses them unless asked", () => {
+    for (const options of [undefined, {}, { symlinkChains: false }]) assert.throws(() => unpack(framework, options), /"F\.framework\/Versions\/Current" is already a directory, so it cannot be a symlink at byte 1536/u)
+    assert.deepEqual(unpack(framework, { symlinkChains: true }).filter(({ linkname }) => linkname !== '').map(({ name, type, linkname }) => [name, type, linkname]), [
+      ['F.framework/F', 'symlink', 'Versions/Current/F'], ['F.framework/Versions/Current', 'symlink', 'A'], ['F.framework/G', 'hardlink', 'F.framework/F'],
+    ])
+  })
+  it('refuses, once every entry is read, a chain that leads out, through a file, or round', () => {
+    const refused = (parts, message) => assert.throws(() => unpack(archive(...parts), { symlinkChains: true }), message)
+    refused([link('a/b/c', '../../x'), link('l', 'a/b/c/../..')], /^ArchiveError: symlink "l" leads outside the archive through the symlinks it passes$/u)
+    refused([link('d/l', '..'), link('m', 'd/l'), header({ typeflag: 0x31, name: utf8('h'), linkname: utf8('m') }), link('n', 'h/..')], /^ArchiveError: symlink "n" leads outside the archive through the symlinks it passes$/u)
+    refused([link('l', 'f/x'), header({ name: utf8('f') })], /the target of symlink "l" passes through "f", which is not a directory/u)
+    refused([link('a', 'b'), link('b', 'a')], /symlink "a" leads through a loop of symlinks/u)
+    refused([link('d', 'e'), header({ name: utf8('d/x') })], /"d\/x" is inside "d", which is not a directory/u)
+  })
+  it('takes a boolean, and from unpack() alone', async () => {
+    for (const bad of [1, 'true', null]) assert.throws(() => unpack(framework, { symlinkChains: bad }), /symlinkChains .+ is not a boolean/u, String(bad))
+    await assert.rejects(Array.fromAsync(unpackStream([framework], { symlinkChains: true })), /symlinkChains is taken by unpack\(\) alone, which answers no entry before every one is read/u)
+    await assert.rejects(Array.fromAsync(unpackStream([framework], { symlinkChains: false })), /cannot be a symlink/u)
+  })
+})
+
 describe('a bound on its entries, where a caller sets one', () => {
   const three = () => pack([{ name: 'a' }, { name: 'd', type: 'directory' }, { name: 'd/l', type: 'symlink', linkname: '../a' }])
   it('reads up to it, every kind of entry counted', () => {

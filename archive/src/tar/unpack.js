@@ -58,11 +58,13 @@ class Unpacker {
   #trailingGlobal
   #emptySegments
 
-  constructor(keep, { symlinksAbove, maxEntries = Infinity, trailingGlobal = false, emptySegments = false } = {}) {
+  constructor(keep, { symlinksAbove, symlinkChains = false, maxEntries = Infinity, trailingGlobal = false, emptySegments = false } = {}) {
     if (maxEntries !== Infinity && !(Number.isSafeInteger(maxEntries) && maxEntries >= 0)) throw new ArchiveError(`maxEntries ${String(maxEntries)} is not a whole number of entries`)
     if (typeof trailingGlobal !== 'boolean') throw new ArchiveError(`trailingGlobal ${String(trailingGlobal)} is not a boolean`)
     if (typeof emptySegments !== 'boolean') throw new ArchiveError(`emptySegments ${String(emptySegments)} is not a boolean`)
-    this.#names = new Names(keep, symlinksAbove)
+    if (typeof symlinkChains !== 'boolean') throw new ArchiveError(`symlinkChains ${String(symlinkChains)} is not a boolean`)
+    if (symlinkChains && !keep) throw new ArchiveError('symlinkChains is taken by unpack() alone, which answers no entry before every one is read')
+    this.#names = new Names(keep, symlinksAbove, symlinkChains)
     this.#maxEntries = maxEntries
     this.#trailingGlobal = trailingGlobal
     this.#emptySegments = emptySegments
@@ -86,7 +88,10 @@ class Unpacker {
   }
 
   end() {
-    if (this.#zeros === 2) return
+    if (this.#zeros === 2) {
+      this.#names.settle()
+      return
+    }
     if (this.#position === 0 && this.#buffered === 0) throw new ArchiveError('the archive is empty')
     if (this.#awaiting === null && this.#buffered === 0) throw new ArchiveError(this.#zeros ? 'the archive ends with a lone zero block' : 'the archive has no end marker', this.#position)
     throw new ArchiveError('the archive is truncated', this.#position)

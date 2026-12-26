@@ -615,6 +615,27 @@ describe('archiveOf', () => {
   }
   const U = (mode) => mode * 0x10000
 
+  it("extracts a macOS framework's links, which lead through its Versions/Current, from a tar and a zip", async () => {
+    const entries = [
+      { name: 'F.framework/F', type: 'symlink', linkname: 'Versions/Current/F' },
+      { name: 'F.framework/Headers', type: 'symlink', linkname: 'Versions/Current/Headers' },
+      { name: 'F.framework/Versions/A/F', data: Buffer.from('binary'), mode: 0o755 },
+      { name: 'F.framework/Versions/A/Headers/F.h', data: Buffer.from('h') },
+      { name: 'F.framework/Versions/Current', type: 'symlink', linkname: 'A' },
+    ]
+    const out = {
+      dirs: [],
+      files: { 'F.framework/Versions/A/F': '755', 'F.framework/Versions/A/Headers/F.h': '644' },
+      links: { 'F.framework/F': 'Versions/Current/F', 'F.framework/Headers': 'Versions/Current/Headers', 'F.framework/Versions/Current': 'A' },
+    }
+    // Each entry packed alone, without the end of its archive: pack() refuses such links together.
+    const tar = Buffer.concat([...entries.map((entry) => pack([entry], { blocking: 1 }).subarray(0, -1024)), Buffer.alloc(1024)])
+    assert.deepEqual(await unzipped(tar, { ...tgz, flatten: false }), out)
+    assert.deepEqual(await unzipped(rawZip(entries.map(({ name, type, linkname, data, mode = 0o644 }) => ({ name, data: data ?? linkname, attributes: U(type === 'symlink' ? 0o120777 : 0o100000 | mode) })))), out)
+    const outside = rawZip([{ name: 'a/b', data: '..', attributes: U(0o120777) }, { name: 'l', data: 'a/b/..', attributes: U(0o120777) }])
+    await assert.rejects(unzipped(outside), /^DeptreeError: pod: its archive cannot be read: symlink "l" leads outside the archive through the symlinks it passes$/u)
+  })
+
   it('extracts a zip as unzip does, a Unix maker\'s modes as they are but for the special bits, flattened only where asked', async () => {
     const made = await zip([
       { name: 'Pod-1.0/', type: 'directory', mode: 0o700 },

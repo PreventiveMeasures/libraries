@@ -87,6 +87,12 @@ export interface UnpackOptions extends SymlinkOptions {
    * `a/b//c` is `/c` once two are.
    */
   emptySegments?: boolean;
+  /**
+   * Whether a symlink's target may pass through other symlinks, as a macOS framework's do (default: false)
+   *
+   * Each chain is followed once every entry is read, and held to the same rules. `unpackStream()` refuses this.
+   */
+  symlinkChains?: boolean;
 }
 
 /** A pax header of an entry's own, a global one, or GNU's long name or long link */
