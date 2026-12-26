@@ -16,6 +16,10 @@ const rangeStart = (start, count) => (count === 0 ? Number(start) : Number(start
 const isNoNewline = (line) => line?.startsWith('\\')
 const chop = (text) => text.replace(/\n$/u, '')
 
+// A context or normal diff puts a blank between a line's mark and its text, which --suppress-blank-empty leaves
+// out where the text is empty
+const textOf = (raw) => raw.slice(raw[1] === '\n' ? 1 : 2)
+
 export function parseDiff(text) {
   const lines = splitRecords(text)
   const files = []
@@ -112,7 +116,7 @@ function parseNormal(lines, at) {
       const raw = lines[i]
       if (raw === undefined) throw new PatchError('the patch ends inside a hunk', i)
       if (raw[0] !== mark) throw new PatchError(`${JSON.stringify(mark)} expected`, i)
-      let text = raw.slice(2)
+      let text = textOf(raw)
       if (isNoNewline(lines[i + 1])) { text = chop(text); i++ }
       hunk.lines.push({ tag, text })
     }
@@ -164,7 +168,7 @@ function newShown(lines, at, newHead, oldShown, old) {
   if (!oldShown || old.both) return true
   const context = old.lines.filter((l) => l.tag === ' ').length
   if (newHead[2] !== undefined) return sideCount(newHead, at) > context
-  return context === 0 && /^[!+] /u.test(lines[at + 1] ?? '')
+  return context === 0 && /^[!+][ \n]/u.test(lines[at + 1] ?? '')
 }
 
 function readSide(lines, at, count, tag) {
@@ -179,7 +183,7 @@ function readSide(lines, at, count, tag) {
     const mark = raw === '\n' ? ' ' : raw[0]
     if (mark !== ' ' && mark !== '!' && mark !== '-' && mark !== '+') throw new PatchError(`a hunk line begins with ${JSON.stringify(mark)}`, i)
     if (mark === '!') both = true
-    let text = raw === '\n' ? raw : raw.slice(2)
+    let text = raw === '\n' ? raw : textOf(raw)
     if (isNoNewline(lines[i + 1])) { text = chop(text); i++ }
     out.push({ tag: mark === ' ' ? ' ' : tag, text })
   }

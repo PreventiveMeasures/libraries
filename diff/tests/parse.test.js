@@ -161,6 +161,25 @@ describe('a patch with CRLF line ends is not read', () => {
   }
 })
 
+// Recorded from GNU diff 3.10 with --suppress-blank-empty, which writes no blank
+// before the text of an empty line. A mark alone on its line once read as a line
+// with no newline, so the empty lines a patch adds were lost.
+describe('a mark with no blank after it marks an empty line', () => {
+  for (const [name, a, b, patch] of [
+    ['normal', 'x\n\nz\n', 'x\nz\n\n\n', '2d1\n<\n3a3,4\n>\n>\n'],
+    ['context', 'x\n\nz\n', 'x\nz\n\n\n', '***************\n*** 1,3 ****\n  x\n-\n  z\n--- 1,4 ----\n  x\n  z\n+\n+\n'],
+    ['context, no lines around', 'x\n\nz\n', 'x\nz\n\n\n', '***************\n*** 2 ****\n-\n--- 1 ----\n***************\n*** 3 ****\n--- 3,4 ----\n+\n+\n'],
+    ['context, a line changed to or from an empty one', 'x\n\n\nq\ny\n', 'x\nw\n\nq\n\n', '***************\n*** 1,5 ****\n  x\n!\n\n  q\n! y\n--- 1,5 ----\n  x\n! w\n\n  q\n!\n'],
+    ['unified', 'x\n\nz\n', 'x\nz\n\n\n', '@@ -1,3 +1,4 @@\n x\n-\n z\n+\n+\n'],
+  ]) {
+    it(name, () => {
+      const [file] = parseDiff(patch)
+      assert.equal(applyChangeSet(a, file.blocks), b)
+      assert.deepEqual(file.blocks.map((block) => block.remove.join('')), file.blocks.map((block) => splitRecords(a).slice(block.a0, block.a1).join('')))
+    })
+  }
+})
+
 // A CR before a line's newline is that line's text, as diff writes it and as a
 // pnpm patch of a file with CRLF line ends carries it, and so it is written.
 describe('a CR in a line is its content', () => {

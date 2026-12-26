@@ -60,6 +60,13 @@ describe('a diff is recognised by its own markers', () => {
     assert.deepEqual(styled(unified).slice(2, 5), [['@@ -1,2 +1,2 @@ int main() {', 'cyan'], ['-x', 'red'], ['+y', 'green']])
   })
 
+  it('paints an empty line --suppress-blank-empty leaves the blank out of', () => {
+    assert.deepEqual(styled('2d1\n<\n3a3\n>'), [['2d1', 'cyan'], ['<', 'red'], ['3a3', 'cyan'], ['>', 'green']])
+    assert.deepEqual(styled('***************\n*** 1,3 ****\n-\n  x\n!\n--- 1,3 ----\n  x\n! y\n+').slice(2), [
+      ['-', 'red'], ['  x', null], ['!', 'yellow'], ['--- 1,3 ----', 'cyan'], ['  x', null], ['! y', 'yellow'], ['+', 'green'],
+    ])
+  })
+
   it('marks a missing newline apart from the line it follows', () => {
     assert.deepEqual(styled('@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+a\n').at(-2), ['+a', 'green'])
     assert.deepEqual(styled('@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+a\n')[2], ['\\ No newline at end of file', 'gray'])

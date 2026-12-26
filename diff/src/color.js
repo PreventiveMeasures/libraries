@@ -2,7 +2,8 @@
 
 import { CONTEXT_FENCE, NORMAL_COMMAND, UNIFIED_HUNK } from './markers.js'
 
-// Longest prefix first, so `---` is a file header rather than a removed line
+// Longest prefix first, so `---` is a file header rather than a removed line. --suppress-blank-empty leaves a mark
+// alone on its line where the line it marks is empty.
 const RULES = {
   unified: [
     [/^--- /u, 'bold'], [/^\+\+\+ /u, 'bold'], [UNIFIED_HUNK, 'cyan'],
@@ -11,10 +12,10 @@ const RULES = {
   context: [
     [CONTEXT_FENCE, 'cyan'], [/^\*{3} \d/u, 'cyan'], [/^--- \d/u, 'cyan'],
     [/^\*{3} /u, 'bold'], [/^--- /u, 'bold'],
-    [/^! /u, 'yellow'], [/^\+ /u, 'green'], [/^- /u, 'red'],
+    [/^!(?: |$)/u, 'yellow'], [/^\+(?: |$)/u, 'green'], [/^-(?: |$)/u, 'red'],
   ],
   normal: [
-    [NORMAL_COMMAND, 'cyan'], [/^< /u, 'red'], [/^> /u, 'green'], [/^---$/u, 'gray'],
+    [NORMAL_COMMAND, 'cyan'], [/^<(?: |$)/u, 'red'], [/^>(?: |$)/u, 'green'], [/^---$/u, 'gray'],
   ],
 }
 
