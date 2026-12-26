@@ -4,12 +4,13 @@ import { LockfileError, quote } from '../error.js'
 import { checkHttpUrl, checkRepo, checkVersion, checkWithin, checker, isCommit, isWithin } from '../names.js'
 import { parseRange, readParams, splitStruct } from './structs.js'
 
-// plugin-git's URL patterns, and normalizeRepoUrl, which makes GitHub shorthands URLs.
+// plugin-git's URL patterns, and normalizeRepoUrl, which makes GitHub shorthands URLs. The `[^#]+\/` of a .git
+// URL ends here at the first `/` it can, as trying each takes quadratic time.
 const GITHUB = '(?!\\.{1,2}\\/)([\\w.-]+)\\/(?!\\.{1,2}(?:#|$))([\\w.-]+?)'
 const GITHUB_TARBALL = new RegExp(`^https:\\/\\/github\\.com\\/${GITHUB}\\/tarball\\/(.+)?$`, 'u')
 const GITHUB_REPO = new RegExp(`^(?:github:|https:\\/\\/github\\.com\\/|git:\\/\\/github\\.com\\/)?${GITHUB}(?:\\.git)?(#.*)?$`, 'u')
 const GIT = [
-  /^ssh:/u, /^git(?:\+[^:]+)?:/u, /^(?:git\+)?https?:[^#]+\/[^#]+\.git(?:#.*)?$/u, /^git@[^#]+\/[^#]+\.git(?:#.*)?$/u,
+  /^ssh:/u, /^git(?:\+[^:]+)?:/u, /^(?:git\+)?https?:[^#][^#/]*\/[^#]+\.git(?:#.*)?$/u, /^git@[^#][^#/]*\/[^#]+\.git(?:#.*)?$/u,
   new RegExp(`^(?:github:|https:\\/\\/github\\.com\\/)?${GITHUB}(?:\\.git)?(?:#.*)?$`, 'u'),
   GITHUB_TARBALL,
 ]
@@ -20,12 +21,13 @@ export const normalizeRepo = (url) => url
   .replace(GITHUB_REPO, 'https://github.com/$1/$2.git$3')
   .replace(GITHUB_TARBALL, 'https://github.com/$1/$2.git#$3')
 
-// yarn's http resolver: an http(s) URL to a .tgz, a .tar.gz, or a last segment without a dot.
+// yarn's http resolver: an http(s) URL to a .tgz, a .tar.gz, or a last segment without a dot. Its `\/[^.]+$`
+// stops here at the next `/`, as running on from each to the end takes quadratic time.
 function isTarballUrl(range) {
   // A cheap test first; the URL parser lets spaces precede the scheme.
   if (!/^ *https?:/iu.test(range)) return false
   const url = URL.parse(range)
-  return url !== null && (url.protocol === 'http:' || url.protocol === 'https:') && /(?:\.tar\.gz|\.tgz|\/[^.]+)$/u.test(url.pathname)
+  return url !== null && (url.protocol === 'http:' || url.protocol === 'https:') && /(?:\.tar\.gz|\.tgz|\/[^./]*[^.])$/u.test(url.pathname)
 }
 
 const SOFT = new Set(['workspace', 'link', 'portal'])

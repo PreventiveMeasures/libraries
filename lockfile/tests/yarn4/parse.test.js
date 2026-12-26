@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { compareKeys } from '../../src/yarn4/syntax.js'
 import { LockfileError, parseYarn4Lockfile } from '../../yarn4.js'
@@ -491,4 +492,28 @@ describe('the syntax yarn writes', () => {
     ]
     for (const [document, message] of cases) refuses(document, undefined, message)
   })
+})
+
+describe('in time linear in its length, whatever a key holds', () => {
+  // Each ten seconds or more at this length where its time is quadratic. Read or refused, either within a second.
+  const long = 200000
+  const keys = {
+    'a run of spaces': `a@npm:^1.0.0${' '.repeat(long)}x`,
+    'a URL of many `/`': `a@https://github.com/${'x/'.repeat(long / 2)}`,
+    'a URL of many `/`, and a `.` after': `a@https://example.com/${'x/'.repeat(long / 2)}.a`,
+    'an scp-like repository of many `/`': `a@git@example.com:${'x/'.repeat(long / 2)}`,
+  }
+  for (const [name, key] of Object.entries(keys)) {
+    it(name, () => {
+      const text = lockfile([ROOT, `? ${JSON.stringify(key)}\n${npm('a@npm:1.0.0', 'a', '1.0.0').replace(/^.*(?=:\n)/u, '')}`])
+      const start = cpuUsage()
+      try {
+        parse(text)
+      } catch (error) {
+        assert.ok(error instanceof LockfileError, error.stack)
+      }
+      const { user, system } = cpuUsage(start)
+      assert.ok(user + system < 1_000_000, `${Math.round((user + system) / 1000)} ms`)
+    })
+  }
 })
