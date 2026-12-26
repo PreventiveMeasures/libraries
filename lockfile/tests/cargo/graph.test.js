@@ -480,6 +480,15 @@ describe('resolveCargoFeatures', () => {
     assert.deepEqual({ ...resolveCargoFeatures(v1, { packages: ['a 0.1.0'], features: ['extra'], host: HOST }) }, { 'a 0.1.0': { normal: ['extra'], host: undefined } })
   })
 
+  it('refuses `dep:` after a member\'s name, under any resolver', () => {
+    for (const [edition, asker] of [['2015', 'features'], ['2021', 'app 0.1.0']]) {
+      const named = link({ change: { 'app 0.1.0': MANIFESTS['app 0.1.0'].replace('edition = "2021"', `edition = "${edition}"`), 'a 0.1.0': MANIFESTS['a 0.1.0'].replace('b?/fast', 'dep:b') } })
+      const built = (feature) => resolveCargoFeatures(named, { packages: MEMBERS, features: [feature], host: HOST })
+      assert.deepEqual(built('a/extra')['a 0.1.0'].normal, ['extra'])
+      assert.throws(() => built('a/dep:b'), refusedWith(`${asker}: "dep:b" is asked of "a 0.1.0", which has no such feature`))
+    }
+  })
+
   it('refuses a package built that depends on one package by two names, where the build turns both on', () => {
     const twice = (spec) => link({ change: { 'app 0.1.0': `${MANIFESTS['app 0.1.0']}bb = { package = "b", version = "2"${spec} }\n` } })
     const message = `app 0.1.0: depends on "${B2}" as both "b" and "bb", which cargo refuses to build`
