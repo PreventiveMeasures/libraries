@@ -32,6 +32,17 @@ export function peers(cwd, fail) {
   return { fromProject, locate, load: fromHere, peer }
 }
 
+// -> puts process.env's `names` back as they are now.
+export function keptEnv(names) {
+  const before = names.map((name) => [name, process.env[name]])
+  return () => {
+    for (const [name, value] of before) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+  }
+}
+
 export function nodeEnvOf(dev, define) {
   try {
     const defined = JSON.parse(define?.['process.env.NODE_ENV'])
@@ -97,7 +108,7 @@ function babelConfigOf(cwd, project) {
   const babelrc = firstIn(cwd, ['.babelrc', '.babelrc.js'])
   if (babelrc !== undefined) return { options: { configFile: false, extends: babelrc }, what: babelrc }
   const preset = ofTransformer(project, '@react-native/babel-preset')
-  return preset === null ? null : { options: { configFile: false }, what: '@react-native/babel-preset', preset }
+  return preset === null ? null : { options: { configFile: false }, preset }
 }
 
 // Metro's transform profiles, as `react-native bundle --unstable-transform-profile` takes them.
@@ -131,21 +142,18 @@ export function projectBabel(cwd, project, fail, { sourceMaps = false, profile =
     const ownEnv = isOwnEnv(processEnv)
     const underEnv = (read) => {
       if (ownEnv) return read()
-      const before = Object.fromEntries(Object.keys(processEnv).map((name) => [name, process.env[name]]))
+      const restore = keptEnv(Object.keys(processEnv))
       Object.assign(process.env, processEnv)
       try {
         return read()
       } finally {
-        for (const [name, value] of Object.entries(before)) {
-          if (value === undefined) delete process.env[name]
-          else process.env[name] = value
-        }
+        restore()
       }
     }
     const targetOptions = (given) => {
       if (ownEnv) return loadOptions(given)
       try {
-        return Promise.resolve(underEnv(() => loadCore().loadOptionsSync(given)))
+        return underEnv(() => loadCore().loadOptionsSync(given))
       } catch (error) {
         if (!/top-level await/u.test(error?.message ?? '')) throw error
         return loadOptions(given)

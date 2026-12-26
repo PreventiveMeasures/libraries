@@ -5,7 +5,7 @@ import { ANY } from './bundle.js'
 export async function differences(esbuild, ours, kept) {
   const found = []
   for (const path of [...new Set([...ours.keys(), ...kept.keys()])].toSorted()) {
-    const [a, b] = [ours, kept].map((cache) => cache.get(path)?.result?.contents)
+    const [a, b] = [ours, kept].map((cache) => cache.get(path)?.result.contents)
     if (a === b) continue
     if (a === undefined || b === undefined) {
       found.push({ path, line: null, ours: a === undefined ? null : '', kept: b === undefined ? null : '' })

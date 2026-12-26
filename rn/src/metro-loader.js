@@ -30,9 +30,8 @@ export function createMetroLoader(options) {
   if (assetSource !== null && typeof assetSource !== 'function') refuse("assetSource is a function of an asset's path to its module's source")
   const project = peers(projectRoot, fail)
   const define = defines(dev, [], fail)
-  const shellBabelEnv = process.env.BABEL_ENV
-  const envFor = (forDev) => buildEnvOf(forDev, defines(forDev, [], fail), shellBabelEnv)
-  const target = projectBabel(projectRoot, project, fail, { sourceMaps: sourcemap, transformProfile, oneBuild: true, warm: aliases === null && bigBuild(project), envFor })?.({ platform, dev }) ?? null
+  const env = buildEnvOf(dev, define, process.env.BABEL_ENV)
+  const target = projectBabel(projectRoot, project, fail, { sourceMaps: sourcemap, transformProfile, oneBuild: true, warm: aliases === null && bigBuild(project), envFor: () => env })?.({ platform, dev }) ?? null
   if (target !== null && aliases !== null) {
     target.babel.close()
     fail("aliases map the imports where no Babel runs: the project's Babel config has its aliases")
