@@ -222,14 +222,18 @@ const decorated = (code) => code.includes('__decoratorStart(')
 // Declared with a name ending in a digit.
 const NUMBERED = /\b(?:function\*?|class|const|let|var) ([^\s({[][^\s(=,;]*\d)(?=[\s(,;])/gu
 
+const WORDS = /[\p{ID_Continue}$]+/gu
 // esbuild numbers a name that shadows one around it (`const Row = memo(function Row() {})`: Row2), and so the
 // function's `name`: as `contents` has it again, each column kept. Only where the code then is the same to esbuild,
 // numbered anew: its own variables may be named so too.
 async function unnumbered(esbuild, code, contents) {
-  const names = new Set([...code.matchAll(NUMBERED)].map(([, name]) => name).filter((name) => !contents.includes(name) && contents.includes(name.slice(0, -1))))
+  const declared = new Set(code.matchAll(NUMBERED).map(([, name]) => name))
+  if (declared.size === 0) return code
+  // Of thousands of names in a prebuilt bundle: each word is looked up, not each name searched for.
+  const own = new Set(contents.match(WORDS))
+  const names = new Map([...declared].filter((name) => !own.has(name) && own.has(name.slice(0, -1))).map((name) => [name, name.slice(0, -1).padEnd(name.length)]))
   if (names.size === 0) return code
-  const words = new RegExp(String.raw`(?<![\p{ID_Continue}$])(?:${[...names].map((name) => RegExp.escape(name)).join('|')})(?![\p{ID_Continue}$])`, 'gu')
-  const named = code.replace(words, (name) => name.slice(0, -1).padEnd(name.length))
+  const named = code.replace(WORDS, (word) => names.get(word) ?? word)
   const numbered = (source) => esbuild.transform(source, { loader: 'jsx', jsx: 'preserve', logLevel: 'silent', charset: 'utf8' })
   try {
     const [before, after] = await Promise.all([numbered(code), numbered(named)])
