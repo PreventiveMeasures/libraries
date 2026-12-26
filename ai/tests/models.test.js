@@ -64,6 +64,14 @@ describe('canEffort on the package entry', () => {
   })
 })
 
+describe('getMaxTokens', () => {
+  it('is the cap Anthropic and OpenAI publish: 64K and 128K there are thousands, not powers of two', () => {
+    // Anthropic refuses a request over it, even by one token: "max_tokens: 64001 > 64000", a 400.
+    for (const model of ['anthropic/claude-opus-4.5', 'anthropic/claude-sonnet-4.5', 'anthropic/claude-haiku-4.5']) assert.equal(getMaxTokens(model), 64_000, model)
+    for (const model of ['gpt-5.5', 'gpt-5.5-pro', 'gpt-5.4', 'gpt-5.4-pro', 'gpt-5.4-mini', 'gpt-5.4-nano', 'gpt-5.3-codex']) assert.equal(getMaxTokens(`openai/${model}`), 128_000, model)
+  })
+})
+
 describe('normalizeThinkEffort', () => {
   it('think=false on any model: no think, no effort', () => {
     assert.deepEqual(normalizeThinkEffort('anthropic/claude-opus-4.7', false), { useThink: false, useEffort: undefined })
@@ -2298,7 +2306,7 @@ describe('compactThresholdFor', () => {
 
   it('takes the row\'s own output cap when the request names none', () => {
     assert.equal(compactThresholdFor('openai/gpt-6-astra'), 922_000 - 128_000)
-    assert.equal(compactThresholdFor('openai/gpt-5.3-codex'), 272_000 - 128 * 1024)
+    assert.equal(compactThresholdFor('openai/gpt-5.3-codex'), 272_000 - 128_000)
   })
 
   it('is never under half the cap, however much output a request asks for', () => {
