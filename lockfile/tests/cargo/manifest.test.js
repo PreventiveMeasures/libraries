@@ -117,6 +117,24 @@ describe('parseCargoManifest', () => {
     assert.deepEqual({ ...member.package.features }, { serde: ['dep:serde'] })
   })
 
+  // Each as cargo 1.100 has it, by the edition of the member.
+  it('turns the default features of an inherited dependency off for a 2024 edition member alone, and on for any', () => {
+    const inherited = (spec, edition, entry) => {
+      const workspace = parseCargoManifest(`[workspace]\nmembers = ["m"]\n\n[workspace.dependencies]\nd = ${spec}\n`)
+      return parseCargoManifest(`[package]\nname = "m"\nedition = "${edition}"\n\n[dependencies]\nd = { workspace = true${entry} }\n`, workspace).package.dependencies[0].defaultFeatures
+    }
+    const entries = ['', ', default-features = true', ', default-features = false', ', default_features = true', ', default_features = false']
+    const [on, off] = ['"1"', '{ version = "1", default-features = false }']
+    assert.deepEqual(entries.map((entry) => inherited(on, '2021', entry)), [true, true, true, true, true])
+    assert.deepEqual(entries.map((entry) => inherited(off, '2021', entry)), [false, true, false, true, false])
+    assert.deepEqual(entries.map((entry) => inherited(on, '2024', entry)), [true, true, false, true, false])
+    assert.deepEqual(entries.map((entry) => inherited(off, '2024', entry)), [false, true, false, true, false])
+    const old = '{ version = "1", default_features = false }'
+    assert.equal(inherited(old, '2021', ''), false)
+    const message = 'dependencies.d: [workspace.dependencies] gives it `default_features`, not supported in the 2024 edition: use "default-features"'
+    assert.throws(() => inherited(old, '2024', ', default-features = false'), (error) => error instanceof LockfileError && error.message === message)
+  })
+
   it('reads a virtual manifest', () => {
     const virtual = parseCargoManifest('[workspace]\nmembers = ["a"]\nresolver = "2"\n')
     assert.deepEqual([virtual.package, virtual.workspace.resolver], [undefined, 2])

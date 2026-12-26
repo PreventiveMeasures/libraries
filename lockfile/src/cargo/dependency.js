@@ -57,6 +57,10 @@ function readFeatures(value, where, edition) {
   return { features, defaultFeatures: optional(boolean)(dashed(value, where, 'default-features', edition), at(where, 'default-features')) }
 }
 
+// The specs written with `default_features`: one in [workspace.dependencies] is refused only where a package of the
+// 2024 edition inherits it.
+const UNDERSCORED = new WeakSet()
+
 export function readSpec(value, where, name, edition) {
   if (typeof value === 'string') {
     parseRequirement(value, where)
@@ -89,7 +93,9 @@ export function readSpec(value, where, name, edition) {
     source = { type: 'git', url: git, branch: read('branch', string), tag: read('tag', string), rev: read('rev', string) }
   }
   const { features, defaultFeatures = true } = readFeatures(value, where, edition)
-  return { package: read('package', checkCrateName) ?? name, version, source, optional: read('optional', boolean) ?? false, defaultFeatures, features }
+  const spec = { package: read('package', checkCrateName) ?? name, version, source, optional: read('optional', boolean) ?? false, defaultFeatures, features }
+  if (value.default_features !== undefined) UNDERSCORED.add(spec)
+  return spec
 }
 
 export function checkInherits(value, where, fields, workspace) {
@@ -98,19 +104,19 @@ export function checkInherits(value, where, fields, workspace) {
   if (workspace === undefined) throw new LockfileError('inherits from a workspace, and no workspace root is given', where)
 }
 
-// An inheriting entry can add features, but not turn the default ones off.
+// An inheriting entry adds features. Its `default-features` overrides the workspace's from the 2024 edition on, and
+// before can turn the default ones on, but not off. It may be `default_features` in any edition, as cargo reads it.
 function inherit(value, where, name, context) {
   checkInherits(value, where, INHERITED, context.workspace)
   const spec = context.workspace.dependencies[name]
   if (spec === undefined) throw new LockfileError(`${quote(name)} is not in [workspace.dependencies]`, where)
-  const { features, defaultFeatures } = readFeatures(value, where, context.edition)
-  if (defaultFeatures === false && spec.defaultFeatures && context.edition === '2024') {
-    throw new LockfileError('`default-features = false` cannot turn off the workspace\'s default features', where)
-  }
+  const latest = context.edition === '2024'
+  if (latest && UNDERSCORED.has(spec)) throw new LockfileError('[workspace.dependencies] gives it `default_features`, not supported in the 2024 edition: use "default-features"', where)
+  const { features, defaultFeatures } = readFeatures(value, where)
   return {
     ...spec,
     features: [...spec.features, ...features],
-    defaultFeatures: defaultFeatures === true || spec.defaultFeatures,
+    defaultFeatures: latest ? defaultFeatures ?? spec.defaultFeatures : defaultFeatures === true || spec.defaultFeatures,
     optional: field(value, 'optional', where, boolean) ?? false,
     inherited: true,
   }
