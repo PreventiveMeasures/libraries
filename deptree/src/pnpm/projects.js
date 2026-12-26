@@ -6,7 +6,7 @@ import { DeptreeError, difference, quote } from '../error.js'
 import { isMapping, own, readManifest } from '../manifest.js'
 import { createMatcher } from '../matcher.js'
 import { extensionsOf } from './extensions.js'
-import { KINDS, checkCatalogResolutions, checkLinkTargets, checkLinkedPackages, checkLinkedProjects, indexProjects, resolvedOf, sameSpecifier } from './frozen.js'
+import { KINDS, checkCatalogResolutions, checkLinkTargets, checkLinkedPackages, checkLinkedProjects, indexProjects, projectsByDir, resolvedOf, sameSpecifier } from './frozen.js'
 import { checkProject } from './install.js'
 import { validForOldPackages } from './overrides.js'
 import { checkProjectId } from './workspace.js'
@@ -249,6 +249,7 @@ export function checkProjects(lockfile, manifests, { hook, extensions = [], host
   checkPackageManager(manifests.get('.'), host, settings, env)
   const ignored = createMatcher(settings.ignoredOptionalDependencies ?? [])
   let index
+  let byDir
   for (const [id, manifest] of manifests) {
     const where = `manifests[${quote(id)}]`
     const root = id === '.'
@@ -269,7 +270,10 @@ export function checkProjects(lockfile, manifests, { hook, extensions = [], host
       index ??= indexProjects(manifests)
       checkLinkedPackages({ manifest: hooked, importer, index, linkWorkspacePackages: settings.linkWorkspacePackages }, where)
     }
-    if (compareVersions(host.pnpm, '12.15.0') >= 0) checkLinkedProjects({ importer, projects: manifests, plain: settings.linkWorkspacePackages && compareVersions(host.pnpm, '12.19.0') >= 0 }, where)
+    if (compareVersions(host.pnpm, '12.15.0') >= 0) {
+      byDir ??= projectsByDir(manifests)
+      checkLinkedProjects({ importer, byDir, plain: settings.linkWorkspacePackages && compareVersions(host.pnpm, '12.19.0') >= 0 }, where)
+    }
     directories?.(hooked, importer)
   }
 }

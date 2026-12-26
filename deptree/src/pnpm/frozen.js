@@ -167,8 +167,7 @@ export function indexProjects(projects) {
 // pnpm 12's check_importer_link_freshness, less the paths, which checkLinkTargets checks: from 12.15 the project a
 // `workspace:` range is linked to has to have the name and a version it asks for, and from 12.19 the one a plain range
 // is, where linkWorkspacePackages is set. A directory of no project is taken, as pnpm takes one the checkout lacks.
-export function checkLinkedProjects({ importer, projects, plain }, where) {
-  const byDir = projectsByDir(projects)
+export function checkLinkedProjects({ importer, byDir, plain }, where) {
   for (const kind of KINDS) {
     for (const [alias, target] of Object.entries(importer[kind])) {
       const spec = importer.specifiers[alias]
