@@ -94,6 +94,9 @@ describe('a path through node_modules names its package', () => {
   it('by the last node_modules on it', () => {
     assert.deepEqual(pkg('node_modules/dep/index.js'), ['dep', null, 'node_modules/dep', 'index.js'])
     assert.deepEqual(pkg('../node_modules/@scope/dep/lib/a.js'), ['@scope/dep', null, '../node_modules/@scope/dep', 'lib/a.js'])
+    // `_` may lead a scope, or the name after one.
+    assert.deepEqual(pkg('node_modules/.pnpm/@_ts+max@5.9.2/node_modules/@_ts/max/lib/typescript.js'), ['@_ts/max', '5.9.2', 'node_modules/.pnpm/@_ts+max@5.9.2/node_modules/@_ts/max', 'lib/typescript.js'])
+    assert.equal(packageOf('node_modules/@s/_b/a.js').name, '@s/_b')
     assert.deepEqual(pkg('/app/node_modules/a/node_modules/b/x/y.js'), ['b', null, '/app/node_modules/a/node_modules/b', 'x/y.js'])
     // A URL's by its path, a query its file's own.
     assert.deepEqual(pkg('https://cdn.example/node_modules/dep/a.js?v=1'), ['dep', null, 'https://cdn.example/node_modules/dep', 'a.js?v=1'])
@@ -120,7 +123,7 @@ describe('a path through node_modules names its package', () => {
 
   it('and none for a tool\'s own directory, a bare package directory, or no node_modules', () => {
     // npm's own rule, ASCII alone: no `_`-led name, no Kelvin sign for a `k`.
-    for (const path of ['node_modules/.vite/deps/react.js', 'node_modules/.bin/tsc', 'node_modules/dep', 'node_modules/@scope', 'src/node_modules.js', 'src/a.js', 'node_modules/dep/', 'node_modules/_x/a.js', 'node_modules/\u212Aoa/a.js']) {
+    for (const path of ['node_modules/.vite/deps/react.js', 'node_modules/.bin/tsc', 'node_modules/dep', 'node_modules/@scope', 'src/node_modules.js', 'src/a.js', 'node_modules/dep/', 'node_modules/_x/a.js', 'node_modules/@s/.x/a.js', 'node_modules/\u212Aoa/a.js']) {
       assert.equal(packageOf(path), null, path)
     }
   })

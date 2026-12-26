@@ -85,8 +85,9 @@ export function sourcePath(source, mapPath) {
 }
 
 // npm's rule, as lockfile holds it: ASCII, and never `.`- or `_`-led, which
-// leaves out the tools' own directories (.bin, .pnpm, .vite).
-const NAME = /^(?:@[\dA-Za-z~-][\w.~-]*\/)?[\dA-Za-z~-][\w.~-]*$/u
+// leaves out the tools' own directories (.bin, .pnpm, .vite); a scope, or the
+// name after one, may start with `_`, as in `@_ts/max`.
+const NAME = /^(?:@[\w~-][\w.~-]*\/[\w~-]|[\dA-Za-z~-])[\w.~-]*$/u
 
 function packageName(specifier) {
   const name = specifier.split('/').slice(0, specifier.startsWith('@') ? 2 : 1).join('/')

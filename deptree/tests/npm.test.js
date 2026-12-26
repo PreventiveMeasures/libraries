@@ -458,6 +458,8 @@ describe('the project held to the lockfile', () => {
     await refuses(given({ lock, root, host: NPM10 }), 'overrides, which npm 10 applies otherwise than npm 11, are not supported with npm 10', 'manifests["."].overrides')
     await buildNpmTree(given({ root: { ...ROOT, overrides: {} } }))
     await buildNpmTree(given({ root: { ...ROOT, overrides: { '.': '1.0.0' } }, host: NPM10 }))
+    // A name after a scope, and the scope, may start with `_`.
+    await buildNpmTree(given({ root: { ...ROOT, overrides: { '@_ts/max': '1.0.0', '@s/_b@1': '1.0.0' } } }))
     // npm 11.14 and later pass them on to a workspace at times, where a@2.0.0 meets none.
     const ref = { ...ROOT, overrides: { a: '$a' } }
     await buildNpmTree(given({ root: ref }))
@@ -479,7 +481,7 @@ describe('the project held to the lockfile', () => {
     const at = (overrides, message, key) => refuses(given({ root: { ...ROOT, overrides } }), message, `manifests["."].overrides${key === undefined ? '' : `[${JSON.stringify(key)}]`}`)
     await at('1.0.0', 'expected a mapping of names to specs, which npm reads otherwise')
     await at({ b: { '.': '1.0.0' } }, 'a nested override, which npm\'s releases apply otherwise, is not supported', 'b')
-    await at({ '.b': '1.0.0' }, '".b" is not a package name, which npm fails on', '.b')
+    for (const name of ['.b', '_b', '@s/.b']) await at({ [name]: '1.0.0' }, `"${name}" is not a package name, which npm fails on`, name)
     await at({ 'b@latest': '1.0.0' }, '"latest" is a range npm compares no version with, and fails on', 'b@latest')
     await at({ 'b@1.x.0': '1.0.0' }, '"1.x.0" has a wildcard before a number, which npm\'s releases read otherwise', 'b@1.x.0')
     await at({ b: '1.x.0' }, '"1.x.0" has a wildcard before a number, which npm\'s releases read otherwise', 'b')

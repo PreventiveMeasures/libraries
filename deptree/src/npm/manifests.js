@@ -14,7 +14,7 @@ const where = (dir) => `manifests[${quote(dir)}]`
 // semver 7.8.4 (npm 11.17 on) reads `1.x.0` otherwise.
 export const WILDCARD = /(?:^|[^\w-])[*Xx]\.\d/u
 
-const NAME = /^(?:@[\dA-Za-z~-][\w.~-]*\/)?[\dA-Za-z~-][\w.~-]*$/u
+const NAME = /^(?:@[\w~-][\w.~-]*\/[\w~-]|[\dA-Za-z~-])[\w.~-]*$/u
 
 // The root's flat overrides for the lockfile reader, or undefined for none; `.` at the top npm passes over.
 export function overridesOf(manifests, host) {
