@@ -247,6 +247,14 @@ describe('packDirectory by the version that installs', () => {
     })
   })
 
+  // Before it, npm-packlist 10 has the characters of one for its bins.
+  it('keeps a bin that is a string for pnpm from 11.28.10', () => {
+    keeps(['cli.js', 'lib/a.js', 'c', 'x'], { bin: './cli.js', files: ['lib'] }, {
+      '11.28.9': ['c', 'lib/a.js', 'package.json'],
+      '11.28.10 11.29.1': ['cli.js', 'lib/a.js', 'package.json'],
+    })
+  })
+
   it('keeps a package.yaml and a package.json5 for pnpm from 11.28', () => {
     keeps(['lib/a.js', 'package.yaml', 'PACKAGE.JSON5', 'other.yaml'], { files: ['lib'] }, {
       [`${V10} 11.27.0`]: ['lib/a.js', 'package.json'],

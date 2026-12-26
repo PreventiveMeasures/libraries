@@ -181,11 +181,12 @@ function processPackage(view, walker, pkg, where, alternates) {
   walker.rules.set(STRICT, rulesOf([...strict, ...fields, ...alternates ? ['!/package.yaml', '!/package.json5'] : []], '10.2', where))
 }
 
-// pnpm's normalizePackage: `./` taken off main, browser and each bin.
+// pnpm's normalizePackage: `./` taken off main, browser and each bin. From 11.28.10, `namesBin`, it gives a bin
+// that is a string a name; before, npm-packlist takes the string's characters for the paths of its bins.
 const stripDotSlash = (path) => (typeof path === 'string' ? path.replace(/^\.[/\\]/u, '') : path)
 
-export function pack11(view, manifest, where, alternates) {
-  const { bin } = manifest
+export function pack11(view, manifest, where, { alternates, namesBin }) {
+  const bin = namesBin && typeof manifest.bin === 'string' ? { bin: manifest.bin } : manifest.bin
   const pkg = {
     ...manifest,
     main: stripDotSlash(manifest.main),
