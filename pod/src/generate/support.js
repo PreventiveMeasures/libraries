@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { basename, join, posix } from 'node:path'
 
 import { byBytes, compareVersions } from '../order.js'
-import { licenseOf } from './files.js'
+import { licenseOf, specLicense } from './files.js'
 
 const script = (name) => readFileSync(new URL(`scripts/${name}`, import.meta.url), 'utf8')
 
@@ -67,7 +67,7 @@ export function infoPlist(version, type, extra = {}) {
 function licenseText(target) {
   const { license } = target.root
   if (typeof license.text === 'string') return license.text
-  const file = typeof license.file === 'string' ? (target.list.files.includes(license.file) ? license.file : undefined) : licenseOf(target.list, {})
+  const file = typeof license.file === 'string' ? specLicense(target) : licenseOf(target)
   return file === undefined ? undefined : readFileSync(join(target.dir, file), 'utf8')
 }
 

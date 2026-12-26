@@ -444,3 +444,23 @@ describe('generate, of a Swift pod\'s resource bundle', () => {
     })
   })
 })
+
+describe('generate, of a podspec\'s licence file', () => {
+  it('finds it by a path from the pod\'s directory, above it too, as CocoaPods does', async () => {
+    // As the pods of a monorepo name it: `pod install` 1.16.2 prints both, and has the first in the pod's group.
+    await inCopy('libraries', async (root, add) => {
+      add('local/LICENSE', 'The monorepo\'s\n')
+      add('local/Overlap/LICENSE', 'Its own\n')
+      const input = await load(root)
+      attributesOf(input, 'Local').license = { type: 'MIT', file: '../LICENSE' }
+      attributesOf(input, 'Overlap').license = { type: 'MIT', file: './LICENSE' }
+      const { files } = generate(input)
+      const text = Buffer.from(files.get('Target Support Files/Pods-App/Pods-App-acknowledgements.markdown')).toString('utf8')
+      assert.ok(text.includes('\n## Local\n\nThe monorepo\'s\n\n'))
+      assert.ok(text.includes('\n## Overlap\n\nIts own\n\n'))
+      const named = (group, name) => group.children.find((child) => (child.name ?? child.path) === name)
+      const developed = ['Development Pods', 'Local', 'Pod'].reduce(named, projectOf(files).mainGroup)
+      assert.equal(named(developed, 'LICENSE').path, '../LICENSE')
+    })
+  })
+})

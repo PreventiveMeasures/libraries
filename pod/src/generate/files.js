@@ -1,6 +1,7 @@
 // What a spec's FileAccessor makes of a pod's files, as pathlist.js lists them. Paths are from the pod's directory.
 
-import { extname, posix } from 'node:path'
+import { existsSync } from 'node:fs'
+import { extname, join, posix } from 'node:path'
 
 import { glob } from '../pathlist.js'
 
@@ -44,18 +45,20 @@ export function accessorOf(list, consumer) {
   }
 }
 
-// FileAccessor#license: the root's `license.file` where it is there, else the first `licen{c,s}e{*,.*}`.
-export function licenseOf(list, license) {
-  if (typeof license.file === 'string' && list.files.includes(license.file)) return license.file
-  return glob(list, ['licen{c,s}e{*,.*}'])[0]
+// FileAccessor#spec_license: the root's `license.file` where it is there, be it above the pod's directory, as in a
+// monorepo.
+export function specLicense(target) {
+  const { file } = target.root.license
+  return typeof file === 'string' && existsSync(join(target.dir, file)) ? posix.normalize(file) : undefined
 }
+// FileAccessor#license: that, else the first `licen{c,s}e{*,.*}`.
+export const licenseOf = (target) => specLicense(target) ?? glob(target.list, ['licen{c,s}e{*,.*}'])[0]
 
 // FileAccessor#developer_files of a local pod.
 export function developerFiles(target) {
   const { list } = target
   const podspecs = glob(list, ['*.{podspec,podspec.json}'])
   const own = target.accessors.flatMap((accessor) => [accessor.moduleMap, accessor.prefixHeader])
-  const license = licenseOf(list, target.root.license)
-  const rest = podspecs.length <= 1 ? [license, glob(list, ['readme{*,.*}'])[0], ...podspecs, ...glob(list, ['doc{s}{*,.*}/**/*'])] : [podspecs.find((path) => posix.basename(path, posix.extname(path)) === target.name), license]
+  const rest = podspecs.length <= 1 ? [licenseOf(target), glob(list, ['readme{*,.*}'])[0], ...podspecs, ...glob(list, ['doc{s}{*,.*}/**/*'])] : [podspecs.find((path) => posix.basename(path, posix.extname(path)) === target.name), specLicense(target)]
   return [...new Set([...own, ...rest].filter((path) => path !== undefined))].sort()
 }
