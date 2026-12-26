@@ -14,6 +14,11 @@ describe('a source becomes a path', () => {
     assert.equal(sourcePath('webpack:///./node_modules/x/i.js', 'dist/main.js.map'), 'node_modules/x/i.js')
     assert.equal(sourcePath('webpack-internal:///./src/a.js'), 'src/a.js')
     assert.equal(sourcePath('webpack://fx/external module "ext"'), 'external module "ext"')
+    // A scoped package's name is its scope too; `@fx` alone is a name only a configuration gives.
+    assert.equal(sourcePath('webpack://@fx/app/./src/a.js'), 'src/a.js')
+    assert.equal(sourcePath('webpack://@fx/app/webpack/bootstrap'), 'webpack/bootstrap')
+    assert.equal(sourcePath('webpack://@fx/./src/a.js'), 'src/a.js')
+    assert.equal(sourcePath('webpack://@fx/../lib/a.js'), '../lib/a.js')
   })
 
   it('reads a file:// URL as the path it is', () => {

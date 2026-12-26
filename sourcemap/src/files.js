@@ -1,4 +1,5 @@
-export const WEBPACK = /^webpack(?:-internal)?:\/\/[^/]*\//u
+// webpack's scheme and namespace, by default the bundled package's name, which may have a scope.
+export const WEBPACK = /^webpack(?:-internal)?:\/\/(?:@[^/]+\/(?!\.{1,2}\/)[^/]+|[^/]*)\//u
 const SCHEME = /^[a-z][\d+.a-z-]*:/iu
 const FILE = /^file:/iu
 // The URL Standard's special schemes, whose URLs have a host however
