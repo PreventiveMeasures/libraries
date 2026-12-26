@@ -79,6 +79,14 @@ describe('getRepo', () => {
     }
   })
 
+  // js-video-url-parser's, and one of an Enterprise Managed User.
+  it('takes an owner whose login ends in `-` or in `_` and a shortcode, wherever it is named', () => {
+    for (const github of ['Zod-/jsVideoUrlParser', 'mona_octo/app']) {
+      const url = `https://github.com/${github}`
+      for (const pkg of [{ repository: `git+${url}.git` }, { repository: github }, { bugs: `${url}/issues` }, { homepage: `${url}#readme` }]) assert.deepEqual(getRepo(pkg), { github, url }, JSON.stringify(pkg))
+    }
+  })
+
   it('takes any directory git could have, but no traversal', () => {
     const at = (directory) => getRepo({ repository: { url: 'https://github.com/acme/mono', directory } }).directory
     for (const directory of ['packages/@scope/pkg', 'packages/café', 'my dir/pkg', '.github/actions/x', 'a+b/c~d', ' packages/pkg', 'packages/pkg ']) assert.equal(at(directory), directory)

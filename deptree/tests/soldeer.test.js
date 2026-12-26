@@ -266,6 +266,7 @@ describe('buildSoldeerTree', () => {
       assert.equal(githubRepoOf(url), 'acme/lib', url)
     }
     assert.equal(githubRepoOf('https://github.com/OpenZeppelin/openzeppelin-contracts.git'), 'OpenZeppelin/openzeppelin-contracts')
+    for (const repo of ['Zod-/jsVideoUrlParser', 'chris--young/LA', 'mona-cat_octo/lib']) assert.equal(githubRepoOf(`https://github.com/${repo}.git`), repo)
     // Soldeer has git refuse http and git://; another host, a path past the
     // repo, a user, or an owner or name GitHub does not take is no repo.
     for (const url of ['http://github.com/acme/lib.git', 'git://github.com/acme/lib.git', 'https://gitlab.com/acme/lib.git', 'https://github.com.evil/acme/lib', 'https://github.com/acme/lib/tree/main', 'https://user@github.com/acme/lib.git', 'https://github.com/acme', 'https://github.com/acme/..', 'https://github.com/-acme/lib', 'file:///repos/acme/lib.git']) {

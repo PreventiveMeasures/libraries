@@ -61,9 +61,19 @@ describe('arguments, before any request', () => {
     ])
   })
 
+  // `git ls-remote https://github.com/Zod-/jsVideoUrlParser` answers; the last is GitHub's own example of an
+  // Enterprise Managed User's login.
+  it('takes an owner no one could sign up as now, which GitHub has', async () => {
+    for (const repo of ['Zod-/jsVideoUrlParser', 'chris--young/LA', 'A----/moment-transform', 'mona-cat_octo/app']) {
+      const calls = stubGitHub(() => json({ full_name: repo }))
+      assert.deepEqual(await client().getRepo({ repo }), { full_name: repo })
+      assert.deepEqual(calls.map((c) => c.url), [`https://api.github.com/repos/${repo}`])
+    }
+  })
+
   it('refuses a repo that is not `owner/name` by GitHub rules', async () => {
     const calls = forbidRequests()
-    const bad = ['octocat', 'a/b/c', '../x', 'a/..', 'a/.', 'git.hub/x', '-acme/x', 'acme-/x', 'ac--me/x', `${'a'.repeat(40)}/x`, `a/${'x'.repeat(101)}`, 'a/b?c', 'a/b#c', 'a/b c', '', undefined, ['acme/app']]
+    const bad = ['octocat', 'a/b/c', '../x', 'a/..', 'a/.', 'git.hub/x', '-acme/x', '_acme/x', 'ac_me/x', 'a_acme_corp/x', '\u212Aelvin/x', `${'a'.repeat(40)}/x`, `a/${'x'.repeat(101)}`, 'a/b?c', 'a/b#c', 'a/b c', '', undefined, ['acme/app']]
     for (const repo of bad) {
       await assert.rejects(client().getRepo({ repo }), /getRepo: repo must be "owner\/name"/u, String(repo))
     }
@@ -599,7 +609,7 @@ describe('getCollaboratorPermission', () => {
     stubGitHub(() => json({ permission: 'admin', user: { login: 'someone-else', id: 2 } }))
     await assert.rejects(client().getCollaboratorPermission({ repo: 'acme/app', username: 'octocat' }), /answered for "someone-else", not octocat/u)
     const calls = forbidRequests()
-    for (const username of ['', '../admin', 'a/b', 'octo cat', '-octo', 'x'.repeat(40), undefined]) {
+    for (const username of ['', '../admin', 'a/b', 'octo cat', '-octo', '_octo', 'x'.repeat(40), undefined]) {
       await assert.rejects(client().getCollaboratorPermission({ repo: 'acme/app', username }), /username must be a GitHub login/u, String(username))
     }
     assert.deepEqual(calls, [])
