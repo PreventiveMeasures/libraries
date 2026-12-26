@@ -150,11 +150,13 @@ function checkDependencies(manifest, read, pkg, packages, where, drops) {
 // What is held of a package's files once fetched, for one of its snapshots:
 // its package.json, as the hook has it, asks for what the snapshot gives it,
 // as `lockfile` has it, though the tree has fewer of its edges.
-export function checkFetched(node, got, { lockfile, hook, fresh, drops }) {
+export function checkFetched(node, got, { lockfile, hook, fresh, drops, unsure }) {
   if (got.manifest === undefined) return
   got.read ??= hook(got.manifest, `${quote(packageKeyOf(node.key))}: package.json`)
   checkDependencies(got.manifest, got.read, lockfile.packages[node.key], lockfile.packages, quote(node.key), drops)
   fresh?.(node, got.read)
+  const own = unsure?.get(node.key)?.find((alias) => Object.hasOwn(got.read.dependencies ?? {}, alias))
+  if (own !== undefined) throw new DeptreeError(`not supported: ${quote(own)} is a dependency of its own and an optional peer, which pnpm 12 installs with devDependencies left out by what the hash in its key stands for`, quote(node.key))
 }
 
 export async function fetchPackage(pkg, where, major, fetching) {

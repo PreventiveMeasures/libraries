@@ -120,6 +120,13 @@ function refusalOf(edges, all, fixed, packages) {
   return new DeptreeError(`pnpm 12 before 12.7.0 walks its edge to its optional peer ${quote(edge.alias)}, which pnpm 12.7.0 on does not, and installs otherwise with devDependencies left out, which is not supported`, `snapshots[${quote(edge.parent)}]`)
 }
 
+// By snapshot, the aliases left out that pnpm 12 may walk: it recovers the peers a hash stands for, and an edge
+// under `dependencies` is to none of them where the package.json asks for it too (checkFetched).
+function doubtful(edges, picked, packages) {
+  const inDoubt = ([key, aliases]) => [key, [...aliases].filter((alias) => alias in packages[key].dependencies && !picked.has(packages[key].dependencies[alias]))]
+  return new Map([...edges].filter(([key]) => picked.has(key) && boundOf(key, 12) === undefined).map(inDoubt))
+}
+
 // `installing` is the snapshots reached, each less its unwalked edges to snapshots not reached; `skippedOf`
 // is given every snapshot less those edges, to leave out what the host cannot run. No importer keeps its
 // devDependencies.
@@ -135,7 +142,7 @@ export function productionLockfile(lockfile, peers, skippedOf) {
   const rule = ruleOf(peers.pnpm, peers.major)
   const edges = rule === undefined ? new Map() : satisfactionEdges(lockfile, rule.bound, peers)
   const fixed = filtered(edges)
-  if (!rule?.refused || edges.size === 0) return fixed
+  if (!rule?.refused || edges.size === 0) return peers.major >= 12 && rule.bound ? { ...fixed, unsure: doubtful(edges, fixed.picked, lockfile.packages) } : fixed
   // Where walking every edge reaches the same snapshots and leaves out the
   // same, it lays out the same tree.
   const all = filtered(new Map())

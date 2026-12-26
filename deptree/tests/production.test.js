@@ -165,6 +165,28 @@ describe('buildPnpmTree with production', () => {
     }
   })
 
+  // pnpm 12.15.0 and 12.31.0 install the first ajv, 12.14.0 and 11.29.1 neither: its edge is ajv-formats' own.
+  it('refuses, for pnpm 12.15 on, an edge left out that a hashed key has as its own, not as its optional peer', async () => {
+    const hash = '(2083576c5af8054927640b4788059806)'
+    const own = AJV.replace('        version: 3.0.1\n', `        version: 3.0.1${hash}\n`).replace('\n  ajv-formats@3.0.1:\n    dependencies', `\n  ajv-formats@3.0.1${hash}:\n    dependencies`)
+    const bound = own.replace('my-ajv:\n        specifier: npm:ajv@8.17.1\n        version: ajv@8.17.1', 'ajv:\n        specifier: 8.17.1\n        version: 8.17.1').replace(`${hash}:\n    dependencies`, `${hash}:\n    optionalDependencies`)
+    const run = (pnpm, lockfile, options) => {
+      stubRegistry(PNPM_TARBALLS)
+      const manifest = lockfile === own ? AJV_ROOT : AJV_ROOT.replace('"my-ajv":"npm:ajv@8.17.1"', '"ajv":"8.17.1"')
+      return buildPnpmTree({ lockfile, manifests: { '.': manifest }, host: { ...HOST, pnpm }, production: true, ...options })
+    }
+    const names = async (...args) => (await run(...args)).installed.map(({ name }) => name)
+    const refused = /^DeptreeError: "ajv-formats@3\.0\.1\([\da-f]{32}\)": not supported: "ajv" is a dependency of its own and an optional peer, which pnpm 12 installs with devDependencies left out by what the hash in its key stands for$/u
+    for (const pnpm of ['11.29.1', '12.14.0']) assert.deepEqual(await names(pnpm, own), ['ajv-formats'], pnpm)
+    for (const pnpm of ['12.15.0', '12.31.0']) {
+      await assert.rejects(run(pnpm, own), refused, pnpm)
+      const { unpack, installed } = await run(pnpm, own, { lazy: true })
+      await assert.rejects(unpack([installed[0].path]), refused, pnpm)
+      assert.deepEqual(await names(pnpm, own, { production: false }), ['ajv-formats', 'ajv'], pnpm)
+      assert.deepEqual(await names(pnpm, bound), ['ajv-formats'], pnpm)
+    }
+  })
+
   // As pnpm 10.34.10, 11.29.1, 12.4.1, 12.4.2 and 12.31.0 left .pnpm, but for the lock.yaml most keep in it.
   it('makes no .pnpm where pnpm leaves none, as it installs nothing', async () => {
     const lockfile = (importer, rest) => `lockfileVersion: '9.0'\n\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\n\nimporters:\n\n  .:${importer}\n${rest}`

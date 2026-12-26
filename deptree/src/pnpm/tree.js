@@ -310,11 +310,11 @@ export async function buildPnpmTree(options) {
   const names = settings.hoistWorkspacePackages ? workspaceNames(manifests) : new Map()
   const skippedOf = (walked) => skippedSnapshots(walked, { host, settings })
   const peers = { ...host, resolvePeersFromWorkspaceRoot: settings.resolvePeersFromWorkspaceRoot }
-  const { installing, skipped, incompatible } = production ? productionLockfile(lockfile, peers, skippedOf) : { installing: lockfile, ...skippedOf(lockfile) }
+  const { installing, skipped, incompatible, unsure } = production ? productionLockfile(lockfile, peers, skippedOf) : { installing: lockfile, ...skippedOf(lockfile) }
   const unwalked = production ? new Map() : unwalkedEdges(lockfile, peers)
   const hoisted = settings.nodeLinker === 'hoisted'
   if (hoisted) checkHoisted(settings, host)
-  const checks = { lockfile, hook, fresh, drops }
+  const checks = { lockfile, hook, fresh, drops, unsure }
   const { byDir, links, fixes, reads, builds, early, tarballs, dev, left = skipped } = await (hoisted ? (major >= 12 ? buildHoisted12 : buildHoisted) : buildIsolated)({ lockfile: installing, checks, settings, host, project, installed, manifests, names, patched, skipped, unwalked, fetching })
   const laidOut = fetching.sizeEstimateOnly || fetching.lazy
   const { targets, executable } = laidOut ? { targets: new Map(), executable: new Map() } : fixes()
