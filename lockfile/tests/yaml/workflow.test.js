@@ -378,6 +378,14 @@ async function parseManyLines(index) {
 }
 
 describe('workflow: what it costs', () => {
+  // Read as one text, where V8's regex engine runs out of stack some 2^23 characters into a scalar: a RangeError.
+  it('a plain scalar or a flow collection of past 2^22 characters over its lines, refused', () => {
+    const line = `  ${'x'.repeat(2 ** 20 - 3)}\n`
+    assert.equal(parse(`a:\n${line.repeat(4)}`).a.length, 2 ** 22 - 9)
+    refuses(`a:\n${line.repeat(8)}`, /^a value of more than 4194304 characters over its lines at line 6$/u, 5)
+    refuses(`a: [\n${line.repeat(8)}]\n`, /^a value of more than 4194304 characters over its lines at line 6$/u, 5)
+  })
+
   // As without it: lines read as the parser gets to them, a run of blank ones
   // inside a block or a plain scalar counted rather than kept.
   it('millions of blank and comment lines, in a heap of 64 MiB', () => {

@@ -1,8 +1,16 @@
+import { MAX_LINE } from '../lines.js'
 import { YamlError, excerpt } from './error.js'
 import { unescapeDouble } from './scalar.js'
 
 const MAX_EXPANDED = 2 ** 20
 const MAX_EXPANDED_DEPTH = 128
+// Lines joined into one text are held, as each line is, to what V8's regex engine reads without running out of
+// stack, which half as much again could.
+const MAX_JOINED = 4 * MAX_LINE
+
+function checkJoined(text, line) {
+  if (text.length > MAX_JOINED) throw new YamlError(`a value of more than ${MAX_JOINED} characters over its lines`, line.number)
+}
 
 const isMarker = (line) => line.indent === 0 && /^(?:---|\.\.\.)(?: |$)/u.test(line.text)
 
@@ -115,6 +123,7 @@ export function readPlainLines(doc, first, indent) {
     if (line.indent <= indent || line.text.startsWith('#') || isMarker(line)) break
     noTab(line)
     text += `${breaks > 0 ? '\n'.repeat(breaks) : ' '}${trimSpaces(line.text)}`
+    checkJoined(text, line)
     breaks = 0
     if (/ #/u.test(line.text)) { doc.advance(); break }
   }
@@ -163,6 +172,7 @@ export function readFlowLines(doc, first, owner, indent) {
       if (goesOn && line.indent <= indent) throw new YamlError('bad indentation of a plain scalar in a flow collection', line.number)
       if (text !== '') text += goesOn && breaks > 1 ? '\n'.repeat(breaks - 1) : ' '
       text += kept
+      checkJoined(text, line)
       breaks = 0
       last = scan.last
       plain = last === 'plain'
