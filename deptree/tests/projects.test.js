@@ -274,6 +274,38 @@ describe('checkProjects for pnpm 12', () => {
     check({ ...MANIFEST, os: ['win32'], engines: { pnpm: '>=12' } })
   })
 
+  // As pnpm 12.14.0, 12.15.0, 12.18.0, 12.19.0 and 12.31.0 installed each, or refused it as an outdated local dependency.
+  it('holds a project linked by a range to that range and its name, from 12.15, and by a plain one from 12.19', async () => {
+    const at = (version, more) => ({ name: 'a', ...(version === undefined ? {} : { version }), ...more })
+    const published = { publishConfig: { directory: 'dist' } }
+    const linked = [
+      ['workspace:^', at('9.0.0')], ['workspace:*', at()], ['workspace:*', at('2.0.0-rc.1')], ['workspace:latest', at('2.0.0')],
+      ['workspace:^1.0.0', at('1.5.0')], ['workspace:^1.0.0-rc.1', at('1.0.0-rc.3')], ['workspace:a@^1.0.0', at('1.2.0'), { alias: 'b' }],
+      ['workspace:./a', { name: 'c' }], ['link:./a', { name: 'c' }], ['file:./a', { name: 'c' }],
+      ['workspace:^1.0.0', at('1.0.0', published), { target: 'a/dist' }],
+      ['^1.0.0', at('2.0.0'), { linkWorkspacePackages: false }], ['^1.0.0', at('1.3.0')], ['*', at('2.0.0-rc.1')], ['npm:a@^1.0.0', at('1.2.0'), { alias: 'b' }], ['catalog:', at('2.0.0')],
+    ]
+    const stale = [
+      ['workspace:^1.0.0', at('2.0.0')], ['workspace:^1.0.0', at()], ['workspace:^1.0.0', at('1.1.0-rc.1')], ['workspace:^1.0.0-rc.1', at('1.1.0-rc.3')],
+      ['workspace:*', { name: 'c', version: '1.0.0' }], ['workspace:*', { version: '1.0.0' }], ['workspace:~', { name: 'c', version: '1.0.0' }], ['workspace:a@^1.0.0', at('2.0.0'), { alias: 'b' }], ['workspace:a@*', { name: 'b', version: '1.0.0' }, { alias: 'b' }],
+      ['workspace:^1.0.0', at('2.0.0', published), { target: 'a/dist' }], ['workspace:^1.0.0', at('2.0.0'), { kind: 'devDependencies' }], ['workspace:^1.0.0', at('2.0.0'), { kind: 'optionalDependencies' }],
+      ['^1.0.0', at('2.0.0')], ['^1.0.0', at('2.0.0'), { linkWorkspacePackages: 'deep' }], ['npm:a@^1.0.0', at('2.0.0'), { alias: 'b' }],
+    ]
+    const holds = async (pnpm, [spec, project, { alias = 'a', kind = 'dependencies', target = 'a', linkWorkspacePackages = true } = {}]) => {
+      const { lockfile } = await parsePnpmLockfile(`lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    ${kind}:\n      ${alias}:\n        specifier: '${spec}'\n        version: link:${target}\n\n  a:${project.publishConfig ? '\n    publishDirectory: dist' : ' {}'}\n`)
+      const manifests = readManifests({ '.': JSON.stringify({ [kind]: { [alias]: spec } }), a: JSON.stringify(project) }, lockfile)
+      checkProjects(lockfile, manifests, { hook: createHook({ overrides: [], ignored: [] }), host: { ...HOST_12, pnpm }, settings: { ...SETTINGS, linkWorkspacePackages } })
+    }
+    for (const item of linked) for (const pnpm of ['12.14.0', '12.15.0', '12.31.0']) await assert.doesNotReject(holds(pnpm, item), JSON.stringify([pnpm, item]))
+    for (const item of stale) {
+      const refused = /^DeptreeError: manifests\["\."\]: the lockfile is not up to date with this package\.json, which pnpm 12 refuses a frozen install for: [ab] is linked to "a(?:\/dist)?", which is "[abc]?@[^"]*", not "[^"]*"$/u
+      const since = item[0].startsWith('workspace:') ? ['12.14.0', '12.15.0'] : ['12.18.0', '12.19.0']
+      await assert.doesNotReject(holds(since[0], item), JSON.stringify(item))
+      for (const pnpm of [since[1], '12.31.0']) await assert.rejects(holds(pnpm, item), refused, JSON.stringify([pnpm, item]))
+    }
+    await assert.rejects(holds('12.31.0', ['workspace:*', at('1.0.0'), { target: 'c' }]), /^DeptreeError: manifests\["\."\]\.dependencies\.a: it is linked to "c", which is no project, and whose package\.json pnpm 12 reads$/u)
+  })
+
   it('takes a project the lockfile has no importer for where it has no dependencies, peers aside', () => {
     run({ peerDependencies: { q: '^1.0.0' } })
     run({ optionalDependencies: { gone: '1.0.0' } }, { ignoredOptionalDependencies: ['gone'] })

@@ -1,5 +1,5 @@
-// What pnpm 11's frozen install checks of each project that pnpm 10 checks only
-// when it resolves (@pnpm/lockfile.verification).
+// What pnpm 11's and 12's frozen installs check of each project that pnpm 10
+// checks only when it resolves (@pnpm/lockfile.verification).
 
 import { packageKeyOf } from '@preventive/lockfile/pnpm.js'
 import { satisfies, valid, validRange } from '@preventive/upstream/semver.js'
@@ -112,7 +112,7 @@ const inRange = (version, range) => range === '*' || range === '^' || range === 
 export const isTag = (range) => valid(range, { loose: true }) === null && validRange(range, { loose: true }) === null && encodeURIComponent(range) === range
 
 // resolveWorkspaceRange, of a project's name too.
-export const isPicked = ({ name, version = '' }, wanted) => name === wanted.name && (['', '*', '^', '~', version].includes(wanted.range) || satisfies(version, wanted.range))
+export const isPicked = ({ name, version = '' }, wanted) => name === wanted.name && (['', '*', '^', '~', version].includes(wanted.range) || (typeof version === 'string' && satisfies(version, wanted.range)))
 
 export const KINDS = ['optionalDependencies', 'dependencies', 'devDependencies']
 
@@ -166,17 +166,19 @@ export function indexProjects(projects) {
 
 // pnpm 12's check_importer_link_freshness, less the paths, which checkLinkTargets checks: from 12.15 the project a
 // `workspace:` range is linked to has to have the name and a version it asks for, and from 12.19 the one a plain range
-// is, where linkWorkspacePackages is set. A directory of no project is taken, as pnpm takes one the checkout lacks.
+// is, where linkWorkspacePackages is set.
 export function checkLinkedProjects({ importer, byDir, plain }, where) {
   for (const kind of KINDS) {
     for (const [alias, target] of Object.entries(importer[kind])) {
       const spec = importer.specifiers[alias]
-      const project = target.startsWith('link:') ? byDir.get(target.slice('link:'.length)) : undefined
-      if (project === undefined || pathOf(spec) !== undefined) continue
+      if (!target.startsWith('link:') || pathOf(spec) !== undefined) continue
       const wanted = parseSpec(spec, alias)
-      if (spec.startsWith('workspace:') ? isTag(wanted.range) : !plain || validRange(wanted.range) === null) continue
+      if (spec.startsWith('workspace:') ? wanted.range !== '~' && isTag(wanted.range) : !plain || validRange(wanted.range) === null) continue
+      const dir = target.slice('link:'.length)
+      const project = byDir.get(dir)
+      if (project === undefined) throw new DeptreeError(`it is linked to ${quote(dir)}, which is no project, and whose package.json pnpm 12 reads`, `${where}.${kind}.${alias}`)
       if (!isPicked(project, wanted)) {
-        throw new DeptreeError(`the lockfile is not up to date with this package.json, which pnpm 12 refuses a frozen install for: ${alias} is linked to ${quote(target.slice('link:'.length))}, which is ${quote(`${project.name ?? ''}@${project.version ?? ''}`)}, not ${quote(spec)}`, where)
+        throw new DeptreeError(`the lockfile is not up to date with this package.json, which pnpm 12 refuses a frozen install for: ${alias} is linked to ${quote(dir)}, which is ${quote(`${project.name ?? ''}@${project.version ?? ''}`)}, not ${quote(spec)}`, where)
       }
     }
   }
