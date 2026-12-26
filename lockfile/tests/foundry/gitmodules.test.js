@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { LockfileError, parseGitmodules } from '../../foundry.js'
+import { parseGitmodules } from '../../foundry.js'
+import { plain, refusal } from '../helpers.js'
 
 // .gitmodules as git writes it, and as people write it by hand in the forms
 // git reads alike; then each thing git refuses, ignores, reads two ways, or
@@ -16,17 +17,14 @@ const BASE = `[submodule "lib/a"]
 \tbranch = main
 `
 
-const plain = (value) => structuredClone(value)
+const LOOSE = { checkUrls: false }
 
-const refuses = (text, message, options) => {
-  assert.throws(() => parseGitmodules(text, options), (error) => {
-    assert.ok(error instanceof LockfileError, error)
-    assert.equal(error.message, message)
-    return true
-  })
-}
+const refuses = (text, message, where, options) => assert.throws(() => parseGitmodules(text, options), refusal(message, where))
 
 const add = (lines) => `${BASE}${lines}\n`
+// BASE and a submodule `c` of these lines.
+const addC = (...lines) => add(['[submodule "c"]', ...lines].join('\n\t'))
+const addFrom = (url) => addC('path = c', `url = ${url}`)
 
 describe('.gitmodules, as git reads it', () => {
   it('reads each submodule by name: its path, url and branch', () => {
@@ -62,9 +60,8 @@ describe('.gitmodules, as git reads it', () => {
   })
 
   it('reads any url, and none, with checkUrls false', () => {
-    const from = (lines) => parseGitmodules(add(`[submodule "c"]\n\tpath = c${lines}`), { checkUrls: false }).c
-    for (const url of ['../c.git', './c', '/srv/c.git', 'file:///srv/c.git', 'c', 'x:o/a', 'https://x.example/c']) assert.equal(from(`\n\turl = ${url}`).url, url)
-    assert.deepEqual(plain(from('')), { path: 'c', url: undefined, branch: undefined })
+    for (const url of ['../c.git', './c', '/srv/c.git', 'file:///srv/c.git', 'c', 'x:o/a', 'https://x.example/c']) assert.equal(parseGitmodules(addFrom(url), LOOSE).c.url, url)
+    assert.deepEqual(plain(parseGitmodules(addC('path = c'), LOOSE).c), { path: 'c', url: undefined, branch: undefined })
   })
 
   it('reads every boolean git reads, its integers among them', () => {
@@ -74,7 +71,7 @@ describe('.gitmodules, as git reads it', () => {
   })
 
   it('reads `.` for a branch, git\'s for the superproject\'s own', () => {
-    assert.equal(parseGitmodules(add('[submodule "c"]\n\tpath = c\n\turl = https://x.example/c\n\tbranch = .')).c.branch, '.')
+    assert.equal(parseGitmodules(addC('path = c', 'url = https://x.example/c', 'branch = .')).c.branch, '.')
   })
 
   it('reads nothing, and a byte order mark git skips', () => {
@@ -108,9 +105,9 @@ describe('.gitmodules, of what git does not read alike', () => {
   })
 
   it('refuses a key given twice, of which git config reads the last and git submodule the first', () => {
-    refuses(add('\turl = https://x.example/b'), '["lib/b"].url: twice, of which git\'s submodule commands read the first and git config the last, at line 8')
-    refuses(add('\tURL = https://x.example/b'), '["lib/b"].url: twice, of which git\'s submodule commands read the first and git config the last, at line 8')
-    refuses(add('[submodule "lib/a"]\n\tbranch = main'), '["lib/a"]: a second section, at line 8, where git writes one')
+    refuses(add('\turl = https://x.example/b'), 'twice, of which git\'s submodule commands read the first and git config the last, at line 8', '["lib/b"].url')
+    refuses(add('\tURL = https://x.example/b'), 'twice, of which git\'s submodule commands read the first and git config the last, at line 8', '["lib/b"].url')
+    refuses(add('[submodule "lib/a"]\n\tbranch = main'), 'a second section, at line 8, where git writes one', '["lib/a"]')
   })
 
   it('refuses sections and keys but of submodules', () => {
@@ -119,88 +116,86 @@ describe('.gitmodules, of what git does not read alike', () => {
     refuses(add('[submodule.c]\n\tpath = c'), 'a section of the form [submodule.name], whose name git lowercases, where .gitmodules has [submodule "name"] alone, at line 8')
     refuses(add('[submodule]\n\tpath = c'), 'a section of [submodule] where .gitmodules has [submodule "name"] alone, at line 8')
     refuses(add('[remote "origin"]\n\turl = x'), 'a section of [remote "origin"] where .gitmodules has [submodule "name"] alone, at line 8')
-    refuses(add('\tdepth = 1'), '["lib/b"]: unsupported field "depth"')
+    refuses(add('\tdepth = 1'), 'unsupported field "depth"', '["lib/b"]')
   })
 
   it('refuses a name git ignores the submodule for', () => {
-    refuses(add('[submodule "../c"]\n\tpath = c\n\turl = https://x.example/c'), '["../c"]: a name git ignores the submodule for, empty or with a ".." in it')
-    refuses(add('[submodule "a\\\\..\\\\c"]\n\tpath = c\n\turl = https://x.example/c'), '["a\\\\..\\\\c"]: a name git ignores the submodule for, empty or with a ".." in it')
-    refuses(add('[submodule ""]\n\tpath = c\n\turl = https://x.example/c'), '[""]: a name git ignores the submodule for, empty or with a ".." in it')
+    for (const name of ['../c', 'a\\\\..\\\\c', '']) {
+      refuses(add(`[submodule "${name}"]\n\tpath = c\n\turl = https://x.example/c`), 'a name git ignores the submodule for, empty or with a ".." in it', `["${name}"]`)
+    }
   })
 
   it('refuses a value git does not read, or dies on', () => {
-    refuses(add('[submodule "c"]\n\turl = https://x.example/c\n\tpath'), 'c.path: a key alone, where git expects a value')
-    refuses(add('\tupdate = none'), '["lib/b"].update: "none" is not a value git reads here')
-    refuses(add('\tupdate = !rm -rf x'), '["lib/b"].update: "!rm -rf x" is not a value git reads here')
-    refuses(add('\tshallow = maybe'), '["lib/b"].shallow: "maybe" is not a value git reads here')
+    refuses(addC('url = https://x.example/c', 'path'), 'a key alone, where git expects a value', 'c.path')
+    refuses(add('\tupdate = none'), '"none" is not a value git reads here', '["lib/b"].update')
+    refuses(add('\tupdate = !rm -rf x'), '"!rm -rf x" is not a value git reads here', '["lib/b"].update')
+    refuses(add('\tshallow = maybe'), '"maybe" is not a value git reads here', '["lib/b"].shallow')
     // git's case is ASCII's: `ſ` is no `s` to it.
-    refuses(add('\tshallow = ye\u017F'), '["lib/b"].shallow: "ye\u017F" is not a value git reads here')
+    refuses(add('\tshallow = ye\u017F'), '"ye\u017F" is not a value git reads here', '["lib/b"].shallow')
     for (const value of ['2147483648', '-2147483648', '08', '0x', '2g', '1.0', '1kk', '0b1']) {
-      refuses(add(`\tshallow = ${value}`), `["lib/b"].shallow: "${value}" is not a value git reads here`)
+      refuses(add(`\tshallow = ${value}`), `"${value}" is not a value git reads here`, '["lib/b"].shallow')
     }
-    refuses(add('\tignore = everything'), '["lib/b"].ignore: "everything" is not a value git reads here')
-    refuses(add('\tfetchRecurseSubmodules = sometimes'), '["lib/b"].fetchrecursesubmodules: "sometimes" is not a value git reads here')
+    refuses(add('\tignore = everything'), '"everything" is not a value git reads here', '["lib/b"].ignore')
+    refuses(add('\tfetchRecurseSubmodules = sometimes'), '"sometimes" is not a value git reads here', '["lib/b"].fetchrecursesubmodules')
   })
 
   it('refuses a submodule without a path or a url', () => {
-    refuses(add('[submodule "c"]\n\turl = https://x.example/c'), 'c.path: expected a path, without which git has no submodule')
-    refuses(add('[submodule "c"]\n\tpath = c'), 'c.url: expected a url, without which git cannot clone the submodule')
+    refuses(addC('url = https://x.example/c'), 'expected a path, without which git has no submodule', 'c.path')
+    refuses(addC('path = c'), 'expected a url, without which git cannot clone the submodule', 'c.url')
   })
 
   it('refuses a path but below the repository\'s root, in normal form', () => {
-    const at = (path) => add(`[submodule "c"]\n\tpath = ${path}\n\turl = https://x.example/c`)
-    refuses(at('../c'), 'c.path: "../c" is outside the repository, where git writes no submodule')
-    refuses(at('.'), 'c.path: "." is no submodule\'s path, but a directory it would be in')
-    refuses(at('lib//c'), 'c.path: "lib//c" is not a relative path in normal form')
-    refuses(at('lib/c/'), 'c.path: "lib/c/" is not a relative path in normal form')
-    refuses(at('/c'), 'c.path: "/c" is not a relative path in normal form')
-    refuses(at('.GIT/c'), 'c.path: ".GIT/c" is in a ".git", where git writes no submodule')
+    const at = (path) => addC(`path = ${path}`, 'url = https://x.example/c')
+    refuses(at('../c'), '"../c" is outside the repository, where git writes no submodule', 'c.path')
+    refuses(at('.'), '"." is no submodule\'s path, but a directory it would be in', 'c.path')
+    refuses(at('lib//c'), '"lib//c" is not a relative path in normal form', 'c.path')
+    refuses(at('lib/c/'), '"lib/c/" is not a relative path in normal form', 'c.path')
+    refuses(at('/c'), '"/c" is not a relative path in normal form', 'c.path')
+    refuses(at('.GIT/c'), '".GIT/c" is in a ".git", where git writes no submodule', 'c.path')
     // As NTFS and HFS+ read a name, which git refuses wherever it runs.
     for (const path of ['.git./c', 'lib/.GIT  /c', 'GIT~1/c', 'lib/.g\u200Cit/c', '\uFEFF.git']) {
-      refuses(at(JSON.stringify(path)), `c.path: ${JSON.stringify(path)} is in a ".git", where git writes no submodule`)
+      refuses(at(JSON.stringify(path)), `${JSON.stringify(path)} is in a ".git", where git writes no submodule`, 'c.path')
     }
-    refuses(at('-c'), 'c.path: "-c" starts with "-", which git ignores the path for')
-    refuses(at('"lib/c\\n"'), 'c.path: "lib/c\\n" is not a relative path in normal form')
+    refuses(at('-c'), '"-c" starts with "-", which git ignores the path for', 'c.path')
+    refuses(at('"lib/c\\n"'), '"lib/c\\n" is not a relative path in normal form', 'c.path')
   })
 
   it('refuses two submodules at one path, or one inside another', () => {
-    refuses(add('[submodule "c"]\n\tpath = lib/a\n\turl = https://x.example/c'), 'c.path: the path of the submodule "lib/a" too')
-    refuses(add('[submodule "c"]\n\tpath = lib/a/lib/c\n\turl = https://x.example/c'), 'c.path: inside the submodule "lib/a", at "lib/a"')
+    refuses(addC('path = lib/a', 'url = https://x.example/c'), 'the path of the submodule "lib/a" too', 'c.path')
+    refuses(addC('path = lib/a/lib/c', 'url = https://x.example/c'), 'inside the submodule "lib/a", at "lib/a"', 'c.path')
   })
 
   it('refuses a URL but of a host', () => {
-    const from = (url) => add(`[submodule "c"]\n\tpath = c\n\turl = ${url}`)
-    refuses(from('../c.git'), 'c.url: "../c.git" is relative to the superproject\'s remote, which only a clone of it knows')
-    refuses(from('./c'), 'c.url: "./c" is relative to the superproject\'s remote, which only a clone of it knows')
-    for (const url of ['/srv/c.git', 'file:///srv/c.git', 'ext::sh -c x', 'c', 'ftp://x.example/c', '[a/b]:c', 'git@[]:c', 'a/b:c']) {
-      const shown = JSON.stringify(url.replaceAll('\\\\', '\\'))
-      refuses(from(url.includes(' ') ? `"${url}"` : url), url.includes(' ') ? `c.url: ${shown} is not a repository URL` : `c.url: ${shown} is not a URL of a host that git fetches from: http(s), ssh, git, or user@host:path`)
+    refuses(addFrom('../c.git'), '"../c.git" is relative to the superproject\'s remote, which only a clone of it knows', 'c.url')
+    refuses(addFrom('./c'), '"./c" is relative to the superproject\'s remote, which only a clone of it knows', 'c.url')
+    for (const url of ['/srv/c.git', 'file:///srv/c.git', 'c', 'ftp://x.example/c', '[a/b]:c', 'git@[]:c', 'a/b:c']) {
+      refuses(addFrom(url), `"${url}" is not a URL of a host that git fetches from: http(s), ssh, git, or user@host:path`, 'c.url')
     }
-    refuses(from('"https://x.example/c "'), 'c.url: "https://x.example/c " is not a repository URL')
-    for (const url of ['-uhttps://x.example/c', '-x:o/a']) refuses(from(url), `c.url: "${url}" starts with "-", which git ignores the url for`)
+    refuses(addFrom('"ext::sh -c x"'), '"ext::sh -c x" is not a repository URL', 'c.url')
+    refuses(addFrom('"https://x.example/c "'), '"https://x.example/c " is not a repository URL', 'c.url')
+    for (const url of ['-uhttps://x.example/c', '-x:o/a']) refuses(addFrom(url), `"${url}" starts with "-", which git ignores the url for`, 'c.url')
     for (const url of ['x:o/a', 'C:\\\\c', '1:/srv/a', '_:o/a', '\u00E9:o/a']) {
-      refuses(from(url), `c.url: ${JSON.stringify(url.replaceAll('\\\\', '\\'))} is a path on a drive to git on Windows, and a host's to git elsewhere`)
+      refuses(addFrom(url), `"${url}" is a path on a drive to git on Windows, and a host's to git elsewhere`, 'c.url')
     }
   })
 
   it('refuses a url git ignores, or does not take, with checkUrls false too', () => {
-    const loose = { checkUrls: false }
-    refuses(add('[submodule "c"]\n\tpath = c\n\turl = -x:o/a'), 'c.url: "-x:o/a" starts with "-", which git ignores the url for', loose)
-    refuses(add('[submodule "c"]\n\tpath = c\n\turl = "../c d.git"'), 'c.url: "../c d.git" is not a repository URL', loose)
-    for (const options of [{}, loose]) {
-      for (const url of ['fd::17', 'x::y', 'ext::sh%20-c%20x']) refuses(add(`[submodule "c"]\n\tpath = c\n\turl = ${url}`), `c.url: "${url}" names a remote helper of git's, which is not supported`, options)
-      for (const url of ['ssh://-oProxyCommand=x/c', 'ssh://u@-oProxyCommand=x/c', 'git@-oProxyCommand=x:c']) refuses(add(`[submodule "c"]\n\tpath = c\n\turl = ${url}`), `c.url: "${url}" has a "-" where git or ssh would read an option`, options)
+    refuses(addFrom('-x:o/a'), '"-x:o/a" starts with "-", which git ignores the url for', 'c.url', LOOSE)
+    refuses(addFrom('"../c d.git"'), '"../c d.git" is not a repository URL', 'c.url', LOOSE)
+    for (const options of [{}, LOOSE]) {
+      for (const url of ['fd::17', 'x::y', 'ext::sh%20-c%20x']) refuses(addFrom(url), `"${url}" names a remote helper of git's, which is not supported`, 'c.url', options)
+      for (const url of ['ssh://-oProxyCommand=x/c', 'ssh://u@-oProxyCommand=x/c', 'git@-oProxyCommand=x:c']) refuses(addFrom(url), `"${url}" has a "-" where git or ssh would read an option`, 'c.url', options)
     }
-    refuses(add('[submodule "c"]\n\tpath = c\n\turl'), 'c.url: a key alone, where git expects a value', loose)
+    refuses(addC('path = c', 'url'), 'a key alone, where git expects a value', 'c.url', LOOSE)
   })
 
   it('refuses a branch name git does not take', () => {
-    refuses(add('[submodule "c"]\n\tpath = c\n\turl = https://x.example/c\n\tbranch = a..b'), 'c.branch: "a..b" is not a branch or tag name git takes')
-    refuses(add('[submodule "c"]\n\tpath = c\n\turl = https://x.example/c\n\tbranch = ""'), 'c.branch: expected a non-empty string')
+    refuses(addC('path = c', 'url = https://x.example/c', 'branch = a..b'), '"a..b" is not a branch or tag name git takes', 'c.branch')
+    refuses(addC('path = c', 'url = https://x.example/c', 'branch = ""'), 'expected a non-empty string', 'c.branch')
   })
 
   it('refuses what is not a string, and options it does not take', () => {
-    const type = (text, options, message) => assert.throws(() => parseGitmodules(text, options), (error) => error instanceof TypeError && error.message === message)
+    const type = (text, options, message) => assert.throws(() => parseGitmodules(text, options), { name: 'TypeError', message })
     type(undefined, undefined, 'expected a string')
     type(BASE, null, 'expected an options object')
     type(BASE, { directory: '.' }, 'unknown option "directory", of checkUrls')

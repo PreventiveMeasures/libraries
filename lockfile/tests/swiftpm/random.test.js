@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { LockfileError, parsePackageResolved } from '../../swiftpm.js'
+import { cpuMs } from '../helpers.js'
 import { random } from '../random.js'
 import { FIXTURES } from './fixtures.js'
 import { readPin, write } from './write.js'
@@ -62,10 +63,6 @@ describe('the fixtures edited at random', () => {
     assert.ok(read > 100 && read < 2000, `${read} read`)
   })
 })
-
-// Milliseconds of CPU spent since `start`: what the work cost, which a
-// machine busy with other tests stretches on the clock and not here.
-const cpuMs = (start) => { const { user, system } = cpuUsage(start); return (user + system) / 1000 }
 
 describe('the work, bound by the file', () => {
   const REV = 'e3da04078777e6a1b72ce19981fbd6539b0847d8'

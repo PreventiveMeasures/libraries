@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { parseComposerLock } from '../../composer.js'
+import { plainJson } from '../helpers.js'
 import { fixtureNames, fixture as text } from './fixtures.js'
 
 // Real lockfiles, as Composer writes them, each beside the composer.json it
@@ -11,7 +12,6 @@ import { fixtureNames, fixture as text } from './fixtures.js'
 // fixtures.json.br; its header says how.
 
 const read = (name, options) => parseComposerLock(text(`${name}.lock`), options)
-const plain = (value) => JSON.parse(JSON.stringify(value))
 
 const NAMES = fixtureNames.filter((name) => name.endsWith('.lock')).map((name) => name.slice(0, -'.lock'.length))
 
@@ -34,11 +34,11 @@ describe('Composer 2.10', () => {
     assert.equal(lock.pluginApiVersion, '2.9.0')
     assert.match(lock.contentHash, /^[\da-f]{32}$/u)
     assert.equal(lock.minimumStability, 'stable')
-    assert.deepEqual(plain(lock.stabilityFlags), { 'doctrine/cache': 'stable', 'fixture/vcs': 'dev', 'symfony/var-dumper': 'beta' })
+    assert.deepEqual(plainJson(lock.stabilityFlags), { 'doctrine/cache': 'stable', 'fixture/vcs': 'dev', 'symfony/var-dumper': 'beta' })
     assert.deepEqual([lock.preferStable, lock.preferLowest], [true, false])
-    assert.deepEqual(plain(lock.platform), { php: '>=8.1', 'ext-json': '*' })
-    assert.deepEqual(plain(lock.platformDev), { 'ext-mbstring': '*' })
-    assert.deepEqual(plain(lock.platformOverrides), { php: '8.3.0' })
+    assert.deepEqual(plainJson(lock.platform), { php: '>=8.1', 'ext-json': '*' })
+    assert.deepEqual(plainJson(lock.platformDev), { 'ext-mbstring': '*' })
+    assert.deepEqual(plainJson(lock.platformOverrides), { php: '8.3.0' })
   })
 
   it('packages, then packages-dev, by name', () => {
@@ -51,14 +51,14 @@ describe('Composer 2.10', () => {
   it('a git repository at its default branch, under a branch alias and the root\'s', () => {
     const vcs = packages['fixture/vcs']
     assert.deepEqual([vcs.version, vcs.normalized, vcs.stability, vcs.defaultBranch], ['dev-main', 'dev-main', 'dev', true])
-    assert.deepEqual(plain(vcs.source), { type: 'git', url: './repos/vcs', reference: vcs.source.reference, mirrors: [] })
+    assert.deepEqual(plainJson(vcs.source), { type: 'git', url: './repos/vcs', reference: vcs.source.reference, mirrors: [] })
     assert.match(vcs.source.reference, /^[\da-f]{40}$/u)
     assert.equal(vcs.dist, undefined)
     assert.deepEqual(vcs.aliases, [
       { version: '1.0.x-dev', normalized: '1.0.9999999.9999999-dev', root: false },
       { version: '1.1.0', normalized: '1.1.0.0', root: true },
     ])
-    assert.deepEqual(plain(lock.aliases), [{ package: 'fixture/vcs', version: 'dev-main', alias: '1.1.0', aliasNormalized: '1.1.0.0' }])
+    assert.deepEqual(plainJson(lock.aliases), [{ package: 'fixture/vcs', version: 'dev-main', alias: '1.1.0', aliasNormalized: '1.1.0.0' }])
     assert.equal(vcs.time, '2026-01-01T00:00:00+00:00')
   })
 
@@ -66,8 +66,8 @@ describe('Composer 2.10', () => {
     const local = packages['fixture/local']
     assert.deepEqual([local.dist.type, local.dist.url, local.dist.shasum], ['path', './packages/local', undefined])
     assert.deepEqual(local.bin, ['bin/local'])
-    assert.deepEqual(plain(local.transportOptions), { relative: true })
-    assert.deepEqual(plain(local.require), {
+    assert.deepEqual(plainJson(local.transportOptions), { relative: true })
+    assert.deepEqual(plainJson(local.require), {
       php: { constraint: '>=8.1', platform: true, targets: [] },
       'psr/log': { constraint: '^3.0', platform: false, targets: ['psr/log'] },
     })
@@ -75,8 +75,8 @@ describe('Composer 2.10', () => {
 
   it('a package defined inline: a zip with a sha1, and a git tag', () => {
     const inline = packages['fixture/inline']
-    assert.deepEqual(plain(inline.dist), { type: 'zip', url: 'https://example.com/inline-2.0.0.zip', shasum: '0123456789abcdef0123456789abcdef01234567', mirrors: [] })
-    assert.deepEqual(plain(inline.source), { type: 'git', url: 'https://example.com/inline.git', reference: 'v2.0.0', mirrors: [] })
+    assert.deepEqual(plainJson(inline.dist), { type: 'zip', url: 'https://example.com/inline-2.0.0.zip', shasum: '0123456789abcdef0123456789abcdef01234567', mirrors: [] })
+    assert.deepEqual(plainJson(inline.source), { type: 'git', url: 'https://example.com/inline.git', reference: 'v2.0.0', mirrors: [] })
   })
 
   it('Packagist\'s, from GitHub with no sha1, and what Composer passes on', () => {
@@ -88,19 +88,19 @@ describe('Composer 2.10', () => {
     assert.deepEqual(guzzle.license, ['MIT'])
     assert.ok(guzzle.keywords.includes('http client'))
     assert.ok(Array.isArray(guzzle.authors) && Array.isArray(guzzle.funding))
-    assert.deepEqual(plain(guzzle.autoload), { files: ['src/functions_include.php'], 'psr-4': { 'GuzzleHttp\\': 'src/' } })
+    assert.deepEqual(plainJson(guzzle.autoload), { files: ['src/functions_include.php'], 'psr-4': { 'GuzzleHttp\\': 'src/' } })
   })
 
   it('what meets a requirement: a provide, a replace at self.version, and the platform', () => {
     assert.deepEqual(packages['monolog/monolog'].provide['psr/log-implementation'], '3.0.0')
     assert.deepEqual(packages['ramsey/uuid'].replace['rhumsaa/uuid'], 'self.version')
     assert.deepEqual(packages['guzzlehttp/psr7'].require['psr/http-message'].targets, ['psr/http-message'])
-    assert.deepEqual(plain(packages['symfony/var-dumper'].require['symfony/polyfill-mbstring']), { constraint: '~1.0', platform: false, targets: ['symfony/polyfill-mbstring'] })
+    assert.deepEqual(plainJson(packages['symfony/var-dumper'].require['symfony/polyfill-mbstring']), { constraint: '~1.0', platform: false, targets: ['symfony/polyfill-mbstring'] })
     assert.deepEqual(packages['symfony/polyfill-mbstring'].provide['ext-mbstring'], '*')
   })
 
   it('conflicts, and abandoned packages', () => {
-    assert.deepEqual(plain(packages['symfony/var-dumper'].conflict), { 'symfony/console': '<6.4' })
+    assert.deepEqual(plainJson(packages['symfony/var-dumper'].conflict), { 'symfony/console': '<6.4' })
     assert.equal(packages['doctrine/cache'].abandoned, true)
     assert.equal(packages['php-http/message-factory'].abandoned, 'psr/http-factory')
     assert.equal(packages['guzzlehttp/guzzle'].abandoned, undefined)

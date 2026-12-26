@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
-import { LockfileError, parseFoundryLockfile, parseGitmodules } from '../../foundry.js'
+import { parseFoundryLockfile, parseGitmodules } from '../../foundry.js'
+import { plain, refusal } from '../helpers.js'
 
 // The baseline: real lockfiles, each with the .gitmodules of its repository.
 // forge 1.3.0, which writes its keys in no order, and 1.8.3 wrote a project
@@ -17,8 +18,6 @@ const FIXTURES = new URL('fixtures/', import.meta.url)
 const lockfile = (name) => readFileSync(new URL(`${name}.lock`, FIXTURES), 'utf8')
 const gitmodules = (name) => readFileSync(new URL(`${name}.gitmodules`, FIXTURES), 'utf8')
 const read = (name, directory) => parseFoundryLockfile(lockfile(name), { gitmodules: gitmodules(name), directory })
-
-const plain = (value) => structuredClone(value)
 
 const FORGE_STD = 'https://github.com/foundry-rs/forge-std'
 const SOLMATE = 'https://github.com/transmissions11/solmate'
@@ -86,8 +85,8 @@ describe('a project in a monorepo, as forge 1.8.3 writes it', () => {
   })
 
   it('refused with .gitmodules but not where the project is in the repository', () => {
-    assert.throws(() => read(name), (error) => error instanceof LockfileError && error.where === '["../../other/lib/solmate"]')
-    assert.throws(() => read(name, 'packages'), (error) => error instanceof LockfileError && error.message === '["../../other/lib/solmate"]: outside the repository, from the lockfile\'s directory "packages" in it')
+    assert.throws(() => read(name), refusal('outside the repository, from the lockfile\'s directory "." in it', '["../../other/lib/solmate"]'))
+    assert.throws(() => read(name, 'packages'), refusal('outside the repository, from the lockfile\'s directory "packages" in it', '["../../other/lib/solmate"]'))
   })
 
   it('read alone, without the repository', () => {
@@ -110,8 +109,8 @@ describe('what forge leaves', () => {
 
   it('a commit by a short hash, which forge build --locked refuses', () => {
     for (const options of [{}, { gitmodules: gitmodules('forge-1.8.3-short') }]) {
-      assert.throws(() => parseFoundryLockfile(lockfile('forge-1.8.3-short'), options), (error) => error instanceof LockfileError
-        && error.message === '["lib/short"].rev: "c93f771" is not a full commit hash, which forge build --locked compares the submodule\'s with')
+      assert.throws(() => parseFoundryLockfile(lockfile('forge-1.8.3-short'), options),
+        refusal('"c93f771" is not a full commit hash, which forge build --locked compares the submodule\'s with', '["lib/short"].rev'))
     }
   })
 })

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { LockfileError, parseYarn1Lockfile } from '../../yarn1.js'
+import { checkFlags, flagsOf } from '../flags.js'
+import { plain } from '../helpers.js'
 import { semver } from './semver.js'
-import { flagsOf, npmFlags } from '../flags.js'
 
 // The baseline: real lockfiles, each with the manifests it was written
 // for, by directory. yarn 1.22.22 and 1.22.19 wrote one workspace that
@@ -26,7 +27,6 @@ const text = (name) => readFileSync(new URL(`${name}.lock`, FIXTURES), 'utf8')
 const manifests = (name) => JSON.parse(readFileSync(new URL(`${name}.json`, FIXTURES), 'utf8'))
 const read = (name) => parse(text(name), manifests(name))
 
-const plain = (value) => structuredClone(value)
 const unique = (lock) => [...new Set(Object.values(lock.packages))]
 
 // Refused with the manifests with `message`, and without them with `alone`.
@@ -260,11 +260,7 @@ describe('how each package is depended on, as npm\'s flags say', () => {
       'yarn-1.22.22', 'yarn-1.9.4-plain', 'yarn-1.22.19-plain', 'yarn-1.22.22-plain', 'yarn-1.22.22-aliases', 'yarn-1.22.22-linked',
       'yarn-1.22.22-resolution-aggregated', 'yarn-1.22.22-resolution-nested', 'yarn-1.22.22-resolution-workspace', 'yarn-1.22.22-resolutions',
     ]
-    for (const name of names) {
-      const lock = read(name)
-      const expected = npmFlags(lock)
-      for (const [key, pkg] of Object.entries(lock.packages)) assert.deepEqual(flagsOf(pkg), expected.get(pkg), `${name} ${key}`)
-    }
+    for (const name of names) checkFlags(name, read(name))
   })
 
   it('in the workspace: mkdirp by devDependencies alone, two of them, and the optional packages by optional ones', () => {

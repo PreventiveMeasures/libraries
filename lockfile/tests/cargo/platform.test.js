@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { LockfileError, matchCargoPlatform } from '../../cargo.js'
+import { matchCargoPlatform } from '../../cargo.js'
+import { refusal } from '../helpers.js'
 
 // A Linux platform as known in full, and as a bundler knows one: what the
 // target sets, and not what rustflags or a profile may add.
@@ -8,8 +9,6 @@ import { LockfileError, matchCargoPlatform } from '../../cargo.js'
 const LINUX = { name: 'x86_64-unknown-linux-gnu', cfg: ['unix', 'target_family="unix"', 'target_os="linux"', 'debug_assertions'] }
 const TARGET = ['unix', 'windows', 'target_family', 'target_os']
 const PART = { name: LINUX.name, cfg: LINUX.cfg.filter((line) => TARGET.includes(line.split('=')[0])), decides: TARGET }
-
-const refusedWith = (message) => (error) => error instanceof LockfileError && error.message === message
 
 describe('matchCargoPlatform', () => {
   it('matches a platform known in full as cargo does', () => {
@@ -53,9 +52,9 @@ describe('matchCargoPlatform', () => {
   })
 
   it('refuses a table\'s platform cargo does not read, and a platform that is not one', () => {
-    assert.throws(() => matchCargoPlatform(LINUX)('cfg(not(a, b))'), refusedWith('"cfg(not(a, b))" is neither a target\'s name nor a cfg(…) cargo reads'))
-    assert.throws(() => matchCargoPlatform({ name: undefined, cfg: ['a b'] }), refusedWith('platform: "a b" is not a line of `rustc --print cfg`'))
-    assert.throws(() => matchCargoPlatform({ name: undefined, cfg: [], decides: ['target_os="linux"'] }), refusedWith('platform.decides: "target_os=\\"linux\\"" is not the name of a cfg'))
+    assert.throws(() => matchCargoPlatform(LINUX)('cfg(not(a, b))'), refusal('"cfg(not(a, b))" is neither a target\'s name nor a cfg(…) cargo reads'))
+    assert.throws(() => matchCargoPlatform({ name: undefined, cfg: ['a b'] }), refusal('"a b" is not a line of `rustc --print cfg`', 'platform'))
+    assert.throws(() => matchCargoPlatform({ name: undefined, cfg: [], decides: ['target_os="linux"'] }), refusal('"target_os=\\"linux\\"" is not the name of a cfg', 'platform.decides'))
   })
 
   it('throws a TypeError for anything but a platform, and a table\'s platform that is not a string', () => {

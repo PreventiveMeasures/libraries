@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { LockfileError, parseCargoChecksum, parseCargoLock, readCargoVendor } from '../../cargo.js'
+import { refusal } from '../helpers.js'
 
 // A lockfile with two versions of one package from crates.io, a git package
 // and a path one, and a vendor directory as `cargo vendor` writes it for
@@ -47,6 +48,9 @@ const VENDOR = {
   log: { manifest: manifest('log', '0.4.0'), checksum: checksum(null) },
   unused: { manifest: manifest('unused', '1.0.0'), checksum: checksum(SUM) },
 }
+// VENDOR with another manifest or other checksums in the git package's
+// directory.
+const withLog = (change) => ({ ...VENDOR, log: { ...VENDOR.log, ...change } })
 
 describe('readCargoVendor', () => {
   it('finds each package by the name and version inside, not the directory\'s name', () => {
@@ -58,7 +62,7 @@ describe('readCargoVendor', () => {
   })
 
   it('takes the $comment cargo 1.9x writes', () => {
-    const vendor = { ...VENDOR, log: { ...VENDOR.log, checksum: JSON.stringify({ $comment: 'not a security mechanism', files: {}, package: null }) } }
+    const vendor = withLog({ checksum: JSON.stringify({ $comment: 'not a security mechanism', files: {}, package: null }) })
     assert.equal(readCargoVendor(lock, vendor)[`log 0.4.0 (${GIT})`].directory, 'log')
   })
 
@@ -72,26 +76,32 @@ describe('readCargoVendor', () => {
   })
 
   const refused = [
-    ['one version in two directories', { ...VENDOR, 'rand-0.7.3': VENDOR.rand }, 'rand-0.7.3: "rand" holds "rand 0.7.3" too, and cargo would read either'],
-    ['a package missing', { ...VENDOR, log: undefined }, `log 0.4.0 (${GIT}): no directory holds "log 0.4.0"`],
-    ['a checksum not the lockfile\'s', { ...VENDOR, rand: { ...VENDOR.rand, checksum: checksum(OTHER) } }, `rand 0.7.3 (${CRATES}): "rand" holds it with checksum ${OTHER}, where the lockfile has ${SUM}`],
-    ['a checksum on a git package', { ...VENDOR, log: { ...VENDOR.log, checksum: checksum(SUM) } }, `log 0.4.0 (${GIT}): "log" holds it with checksum ${SUM}, where the lockfile has none`],
-    ['a directory starting with .', { ...VENDOR, '.git': VENDOR.log }, '.git: ".git" is not a directory a directory source reads'],
-    ['a manifest that inherits', { ...VENDOR, log: { ...VENDOR.log, manifest: '[package]\nname = "log"\nversion.workspace = true\n' } }, 'log["Cargo.toml"].package.version: a vendored package inherits nothing from a workspace'],
-    ['checksums that are not JSON', { ...VENDOR, log: { ...VENDOR.log, checksum: '{' } }, /^log\[".cargo-checksum.json"\]: not JSON: /u],
-    ['a key given twice', { ...VENDOR, log: { ...VENDOR.log, checksum: `{"package":"${SUM}","files":{},"package":null}` } }, 'log[".cargo-checksum.json"]: a key is given twice'],
-    ['a file given twice', { ...VENDOR, log: { ...VENDOR.log, checksum: `{"package":null,"files":{"a":"${SUM}","a":"${SUM}"}}` } }, 'log[".cargo-checksum.json"]: a key is given twice'],
-    ['a key it does not know', { ...VENDOR, log: { ...VENDOR.log, checksum: JSON.stringify({ files: {}, package: null, signed: true }) } }, 'log[".cargo-checksum.json"]: expected "files" and "package", and nothing else'],
-    ['a path out of the directory', { ...VENDOR, log: { ...VENDOR.log, checksum: checksum(null, { '../x': SUM }) } }, 'log[".cargo-checksum.json"]: "../x" is not a path within the package'],
-    ['a path on a drive, out of the directory on Windows', { ...VENDOR, log: { ...VENDOR.log, checksum: checksum(null, { 'C:x.rs': SUM }) } }, 'log[".cargo-checksum.json"]: "C:x.rs" is not a path within the package'],
-    ['a file checksum that is not a sha256', { ...VENDOR, log: { ...VENDOR.log, checksum: checksum(null, { 'a.rs': 'x' }) } }, 'log[".cargo-checksum.json"]: expected a sha256 for "a.rs"'],
+    ['one version in two directories', { ...VENDOR, 'rand-0.7.3': VENDOR.rand }, '"rand" holds "rand 0.7.3" too, and cargo would read either', 'rand-0.7.3'],
+    ['a package missing', { rand: VENDOR.rand, 'rand-0.8.5': VENDOR['rand-0.8.5'] }, 'no directory holds "log 0.4.0"', `log 0.4.0 (${GIT})`],
+    ['a checksum not the lockfile\'s', { ...VENDOR, rand: { ...VENDOR.rand, checksum: checksum(OTHER) } }, `"rand" holds it with checksum ${OTHER}, where the lockfile has ${SUM}`, `rand 0.7.3 (${CRATES})`],
+    ['a checksum on a git package', withLog({ checksum: checksum(SUM) }), `"log" holds it with checksum ${SUM}, where the lockfile has none`, `log 0.4.0 (${GIT})`],
+    ['a directory starting with .', { ...VENDOR, '.git': VENDOR.log }, '".git" is not a directory a directory source reads', '.git'],
+    ['a manifest that inherits', withLog({ manifest: '[package]\nname = "log"\nversion.workspace = true\n' }), 'a vendored package inherits nothing from a workspace', 'log["Cargo.toml"].package.version'],
   ]
-  for (const [title, vendor, message] of refused) {
-    it(`refuses ${title}`, () => {
-      const present = Object.fromEntries(Object.entries(vendor).filter(([, entry]) => entry !== undefined))
-      assert.throws(() => readCargoVendor(lock, present), (error) => error instanceof LockfileError && (typeof message === 'string' ? error.message === message : message.test(error.message)))
-    })
+  for (const [title, vendor, message, where] of refused) {
+    it(`refuses ${title}`, () => assert.throws(() => readCargoVendor(lock, vendor), refusal(message, where)))
   }
+
+  const refusedChecksums = [
+    ['a key given twice', `{"package":"${SUM}","files":{},"package":null}`, 'a key is given twice'],
+    ['a file given twice', `{"package":null,"files":{"a":"${SUM}","a":"${SUM}"}}`, 'a key is given twice'],
+    ['a key it does not know', JSON.stringify({ files: {}, package: null, signed: true }), 'expected "files" and "package", and nothing else'],
+    ['a path out of the directory', checksum(null, { '../x': SUM }), '"../x" is not a path within the package'],
+    ['a path on a drive, out of the directory on Windows', checksum(null, { 'C:x.rs': SUM }), '"C:x.rs" is not a path within the package'],
+    ['a file checksum that is not a sha256', checksum(null, { 'a.rs': 'x' }), 'expected a sha256 for "a.rs"'],
+  ]
+  for (const [title, text, message] of refusedChecksums) {
+    it(`refuses ${title}`, () => assert.throws(() => readCargoVendor(lock, withLog({ checksum: text })), refusal(message, 'log[".cargo-checksum.json"]')))
+  }
+
+  it('refuses checksums that are not JSON', () => {
+    assert.throws(() => readCargoVendor(lock, withLog({ checksum: '{' })), (error) => error instanceof LockfileError && error.message.startsWith('log[".cargo-checksum.json"]: not JSON: '))
+  })
 })
 
 describe('parseCargoChecksum', () => {
@@ -115,13 +125,14 @@ describe('parseCargoChecksum', () => {
     ['a file checksum that is not a string', checksum(null, { 'a.rs': null }), 'expected a sha256 for "a.rs"'],
     ['a path out of the directory', checksum(null, { '../a.rs': SUM }), '"../a.rs" is not a path within the package'],
     ['no files', JSON.stringify({ package: null }), 'expected "files" and "package", and nothing else'],
-    ['text that is not JSON', '{', /^not JSON: /u],
   ]
   for (const [title, text, message] of refused) {
-    it(`refuses ${title}`, () => {
-      assert.throws(() => parseCargoChecksum(text), (error) => error instanceof LockfileError && (typeof message === 'string' ? error.message === message : message.test(error.message)))
-    })
+    it(`refuses ${title}`, () => assert.throws(() => parseCargoChecksum(text), refusal(message)))
   }
+
+  it('refuses text that is not JSON', () => {
+    assert.throws(() => parseCargoChecksum('{'), (error) => error instanceof LockfileError && error.message.startsWith('not JSON: '))
+  })
 
   it('throws a TypeError for anything but a text', () => {
     assert.throws(() => parseCargoChecksum({ files: {}, package: null }), TypeError)

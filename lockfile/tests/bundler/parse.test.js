@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { LockfileError, parseGemfileLock } from '../../bundler.js'
+import { plainJson, refusal, replaced } from '../helpers.js'
 
 const H = 'a'.repeat(64)
 const C = 'c'.repeat(40)
@@ -56,29 +57,16 @@ BUNDLED WITH
   4.0.22
 `
 
-function edit(...edits) {
-  let text = BASE
-  for (const [from, to] of edits) {
-    assert.ok(text.includes(from), `BASE has no ${JSON.stringify(from)}`)
-    text = text.replace(from, to)
-  }
-  return text
-}
+const edit = (...edits) => replaced(BASE, ...edits)
+const parsed = (...edits) => parseGemfileLock(edit(...edits))
 
-const refuses = (text, message, where) => assert.throws(() => parseGemfileLock(text), (error) => {
-  assert.ok(error instanceof LockfileError, error.stack)
-  assert.equal(error.message, where === undefined ? message : `${where}: ${message}`)
-  assert.equal(error.where, where)
-  return true
-})
-
-const plain = (value) => JSON.parse(JSON.stringify(value))
+const refuses = (text, message, where) => assert.throws(() => parseGemfileLock(text), refusal(message, where))
 
 describe('a lockfile of Bundler 4', () => {
   const lock = parseGemfileLock(BASE)
 
   it('each source, in order', () => {
-    assert.deepEqual(plain(lock.sources), [
+    assert.deepEqual(plainJson(lock.sources), [
       { type: 'git', remote: 'https://github.com/o/g.git', revision: C, branch: 'main', submodules: false },
       { type: 'path', path: '.' },
       { type: 'gem', remote: 'https://rubygems.org/' },
@@ -87,24 +75,25 @@ describe('a lockfile of Bundler 4', () => {
 
   it('each gem by full name, and the gems of each name', () => {
     assert.deepEqual(Object.keys(lock.specs), ['g-1.0.0', 'app-0.1.0', 'a-1.2.0', 'n-1.0.0', 'n-1.0.0-x86_64-linux'])
-    assert.deepEqual(plain(lock.specs['n-1.0.0-x86_64-linux']), { name: 'n', version: '1.0.0', platform: 'x86_64-linux', source: 2, dependencies: { a: ['~> 1.2'] }, checksum: `sha256=${H}` })
-    assert.deepEqual(plain(lock.specs['app-0.1.0']), { name: 'app', version: '0.1.0', platform: 'ruby', source: 1, dependencies: { a: ['>= 1.0', '< 2'] } })
-    assert.deepEqual(plain(lock.gems), { g: ['g-1.0.0'], app: ['app-0.1.0'], a: ['a-1.2.0'], n: ['n-1.0.0', 'n-1.0.0-x86_64-linux'] })
+    assert.deepEqual(plainJson(lock.specs['n-1.0.0-x86_64-linux']), { name: 'n', version: '1.0.0', platform: 'x86_64-linux', source: 2, dependencies: { a: ['~> 1.2'] }, checksum: `sha256=${H}` })
+    assert.deepEqual(plainJson(lock.specs['app-0.1.0']), { name: 'app', version: '0.1.0', platform: 'ruby', source: 1, dependencies: { a: ['>= 1.0', '< 2'] } })
+    assert.deepEqual(plainJson(lock.gems), { g: ['g-1.0.0'], app: ['app-0.1.0'], a: ['a-1.2.0'], n: ['n-1.0.0', 'n-1.0.0-x86_64-linux'] })
   })
 
   it('the platforms, what the Gemfile asks for, and the versions', () => {
     assert.deepEqual(lock.platforms, ['ruby', 'x86_64-linux'])
-    assert.deepEqual(plain(lock.dependencies), {
+    assert.deepEqual(plainJson(lock.dependencies), {
       app: { requirements: [], pinned: true },
       g: { requirements: [], pinned: true },
       n: { requirements: ['= 1.0.0'], pinned: false },
       t: { requirements: [], pinned: false },
     })
-    assert.deepEqual([lock.checksums, plain(lock.bundlerChecksum), lock.rubyVersion, lock.bundledWith], [true, { version: '4.0.22', checksum: `sha256=${H}` }, 'ruby 3.3.6', '4.0.22'])
+    assert.deepEqual([lock.checksums, plainJson(lock.bundlerChecksum), lock.rubyVersion, lock.bundledWith], [true, { version: '4.0.22', checksum: `sha256=${H}` }, 'ruby 3.3.6', '4.0.22'])
   })
 
-  it('refuses anything but a string with a TypeError', () => {
+  it('refuses anything but a string with a TypeError, and what Bundler does not write with a LockfileError', () => {
     assert.throws(() => parseGemfileLock(Buffer.from(BASE)), TypeError)
+    assert.throws(() => parseGemfileLock(''), LockfileError)
   })
 })
 
@@ -119,7 +108,7 @@ describe('the layout', () => {
   })
 
   it('as Bundler 2.2 to 4.0 write it, and no other', () => {
-    for (const version of ['2.2.0', '2.7.2', '4.0.0.beta1', '4.0.22']) assert.equal(parseGemfileLock(edit(['\n  4.0.22\n', `\n  ${version}\n`])).bundledWith, version)
+    for (const version of ['2.2.0', '2.7.2', '4.0.0.beta1', '4.0.22']) assert.equal(parsed(['\n  4.0.22\n', `\n  ${version}\n`]).bundledWith, version)
     for (const version of ['1.17.3', '2.1.4', '2.10.0', '3.0.0', '4.1.0', '99.0.0']) {
       refuses(edit(['\n  4.0.22\n', `\n  ${version}\n`]), `"${version}" is not a version of Bundler from 2.2 to 4.0, which this reader reads`, 'bundledWith')
     }
@@ -181,15 +170,15 @@ describe('the layout', () => {
 
 describe('sources', () => {
   it('a git repository at a full commit, as asked for', () => {
-    const lock = parseGemfileLock(edit(['  branch: main\n', `  ref: ${C}\n  tag: v1.0\n  submodules: true\n  glob: */*.gemspec\n`]))
-    assert.deepEqual(plain(lock.sources[0]), { type: 'git', remote: 'https://github.com/o/g.git', revision: C, ref: C, tag: 'v1.0', submodules: true, glob: '*/*.gemspec' })
-    assert.equal(parseGemfileLock(edit(['remote: https://github.com/o/g.git', 'remote: git@github.com:o/g.git'])).sources[0].remote, 'git@github.com:o/g.git')
+    const lock = parsed(['  branch: main\n', `  ref: ${C}\n  tag: v1.0\n  submodules: true\n  glob: */*.gemspec\n`])
+    assert.deepEqual(plainJson(lock.sources[0]), { type: 'git', remote: 'https://github.com/o/g.git', revision: C, ref: C, tag: 'v1.0', submodules: true, glob: '*/*.gemspec' })
+    assert.equal(parsed(['remote: https://github.com/o/g.git', 'remote: git@github.com:o/g.git']).sources[0].remote, 'git@github.com:o/g.git')
     refuses(edit([`revision: ${C}`, 'revision: cccccc']), '"cccccc" is not a full commit hash', 'sources[0].revision')
     refuses(edit([`revision: ${C}`, `revision: ${C.toUpperCase()}`]), `"${C.toUpperCase()}" is not a full commit hash`, 'sources[0].revision')
     refuses(edit(['  branch: main', `  ref: ${'d'.repeat(40)}`]), `the commit ${'d'.repeat(40)}, and the revision another`, 'sources[0].ref')
     refuses(edit(['  branch: main', '  ref: a b']), '"a b" is not a reference git reads', 'sources[0].ref')
     refuses(edit(['  branch: main', '  branch: a..b']), '"a..b" is not a branch or tag name git takes', 'sources[0].branch')
-    assert.equal(parseGemfileLock(edit(['remote: https://github.com/o/g.git', 'remote: ../my repo'])).sources[0].remote, '../my repo')
+    assert.equal(parsed(['remote: https://github.com/o/g.git', 'remote: ../my repo']).sources[0].remote, '../my repo')
     refuses(edit(['g.git\n', 'g.git/\n']), '"https://github.com/o/g.git/" ends in "/", which Bundler 2.4 and later drop as they read it, and 2.2 and 2.3 keep', 'sources[0].remote')
     refuses(edit(['  branch: main', '  submodules: false']), 'expected "true", found "false"', 'sources[0].submodules')
     refuses(edit(['  branch: main', '  glob: {,*,*/*}.gemspec']), '"{,*,*/*}.gemspec", which Bundler reads by where none is written, and does not write', 'sources[0].glob')
@@ -214,39 +203,42 @@ describe('sources', () => {
   })
 
   it('a directory from the lockfile\'s', () => {
-    assert.deepEqual(plain(parseGemfileLock(edit(['  remote: .\n', '  remote: ../vendor/app\n  glob: app.gemspec\n'])).sources[1]), { type: 'path', path: '../vendor/app', glob: 'app.gemspec' })
-    refuses(edit(['  remote: .\n', '  remote: /home/app\n']), '"/home/app" is an absolute path, which is the path on one machine alone', 'sources[1].path')
-    for (const path of ['~/app', '~', '~me/app']) {
-      refuses(edit(['  remote: .\n', `  remote: ${path}\n`]), `${JSON.stringify(path)} is a path from a home directory, which Bundler writes from the lockfile's`, 'sources[1].path')
+    const path = (value) => edit(['  remote: .\n', `  remote: ${value}\n`])
+    assert.deepEqual(plainJson(parseGemfileLock(path('../vendor/app\n  glob: app.gemspec')).sources[1]), { type: 'path', path: '../vendor/app', glob: 'app.gemspec' })
+    assert.equal(parseGemfileLock(path('app~')).sources[1].path, 'app~')
+    refuses(path('/home/app'), '"/home/app" is an absolute path, which is the path on one machine alone', 'sources[1].path')
+    for (const value of ['~/app', '~', '~me/app']) {
+      refuses(path(value), `"${value}" is a path from a home directory, which Bundler writes from the lockfile's`, 'sources[1].path')
     }
-    assert.equal(parseGemfileLock(edit(['  remote: .\n', '  remote: app~\n'])).sources[1].path, 'app~')
-    refuses(edit(['  remote: .\n', '  remote: ./app\n']), '"./app" is not a relative path in normal form', 'sources[1].path')
-    refuses(edit(['  remote: .\n', '  remote: .\n  remote: .\n']), 'a second remote at line 11')
+    refuses(path('./app'), '"./app" is not a relative path in normal form', 'sources[1].path')
+    refuses(path('.\n  remote: .'), 'a second remote at line 11')
   })
 
+  const server = (url) => edit(['https://rubygems.org/', url])
+  const takesServer = (url) => assert.equal(parseGemfileLock(server(url)).sources[2].remote, url)
+  const refusesServer = (url, why) => refuses(server(url), `"${url}" ${why}`, 'sources[2].remote')
+  const NOT_NORMAL = 'is not an http(s) URL, or a file: or s3: URL in normal form'
+  const NOT_ENDED = 'does not end in "/", as Bundler writes a source'
+
   it('a gem server, by one URL, with a "/" at the end', () => {
-    assert.equal(parseGemfileLock(edit(['https://rubygems.org/', 'https://user:secret@gems.example.com/private/'])).sources[2].remote, 'https://user:secret@gems.example.com/private/')
-    refuses(edit(['https://rubygems.org/', 'https://rubygems.org']), '"https://rubygems.org" does not end in "/", as Bundler writes a source', 'sources[2].remote')
-    refuses(edit(['https://rubygems.org/', 'ftp://rubygems.org/']), '"ftp://rubygems.org/" is not an http(s) URL, or a file: or s3: URL in normal form', 'sources[2].remote')
+    takesServer('https://user:secret@gems.example.com/private/')
+    refusesServer('https://rubygems.org', NOT_ENDED)
+    refusesServer('ftp://rubygems.org/', NOT_NORMAL)
+    refuses(server('https://rubygems.org/\n  remote: https://gem.coop/'), 'a second remote: Bundler fetches each gem of the source from either, and the lockfile does not say which at line 17')
+    refuses(edit(['  remote: https://rubygems.org/\n', '']), 'from sources[2], which has no remote: Bundler takes it from the gems installed where it runs', 'specs["a-1.2.0"]')
   })
 
   it('an S3 bucket of gems, by an s3: URL in normal form, as `source "s3://bucket/gems"` writes it', () => {
-    assert.equal(parseGemfileLock(edit(['https://rubygems.org/', 's3://bucket/gems/'])).sources[2].remote, 's3://bucket/gems/')
-    for (const remote of ['s3:///gems/', 'S3://bucket/gems/', 's3://bucket/a/../gems/', 's3://bucket/my gems/']) {
-      refuses(edit(['https://rubygems.org/', remote]), `${JSON.stringify(remote)} is not an http(s) URL, or a file: or s3: URL in normal form`, 'sources[2].remote')
-    }
-    refuses(edit(['https://rubygems.org/', 's3://bucket/gems']), '"s3://bucket/gems" does not end in "/", as Bundler writes a source', 'sources[2].remote')
+    takesServer('s3://bucket/gems/')
+    for (const url of ['s3:///gems/', 'S3://bucket/gems/', 's3://bucket/a/../gems/', 's3://bucket/my gems/']) refusesServer(url, NOT_NORMAL)
+    refusesServer('s3://bucket/gems', NOT_ENDED)
   })
 
   it('a directory of gems, by a file: URL in normal form, as `source "file:///srv/gems"` writes it', () => {
-    assert.equal(parseGemfileLock(edit(['https://rubygems.org/', 'file:///srv/gems/'])).sources[2].remote, 'file:///srv/gems/')
-    assert.equal(parseGemfileLock(edit(['https://rubygems.org/', 'file:///srv/my%20gems/'])).sources[2].remote, 'file:///srv/my%20gems/')
-    for (const remote of ['file://localhost/srv/gems/', 'file:/srv/gems/', 'file://host/srv/gems/', 'file:///srv/my gems/', 'file:///srv/../gems/']) {
-      refuses(edit(['https://rubygems.org/', remote]), `${JSON.stringify(remote)} is not an http(s) URL, or a file: or s3: URL in normal form`, 'sources[2].remote')
-    }
-    refuses(edit(['https://rubygems.org/', 'file:///srv/gems']), '"file:///srv/gems" does not end in "/", as Bundler writes a source', 'sources[2].remote')
-    refuses(edit(['  remote: https://rubygems.org/\n', '  remote: https://rubygems.org/\n  remote: https://gem.coop/\n']), 'a second remote: Bundler fetches each gem of the source from either, and the lockfile does not say which at line 17')
-    refuses(edit(['  remote: https://rubygems.org/\n', '']), 'from sources[2], which has no remote: Bundler takes it from the gems installed where it runs', 'specs["a-1.2.0"]')
+    takesServer('file:///srv/gems/')
+    takesServer('file:///srv/my%20gems/')
+    for (const url of ['file://localhost/srv/gems/', 'file:/srv/gems/', 'file://host/srv/gems/', 'file:///srv/my gems/', 'file:///srv/../gems/']) refusesServer(url, NOT_NORMAL)
+    refusesServer('file:///srv/gems', NOT_ENDED)
   })
 
   it('in Bundler\'s order, as far as the lockfile says it, and a GEM source always', () => {
@@ -263,7 +255,7 @@ describe('sources', () => {
     // Bundler sorts it by its URL less the token, which the lockfile keeps.
     assert.equal(parseGemfileLock(moved(edit(['https://github.com', 'https://user:token@github.com']))).sources[1].type, 'git')
     refuses(edit(['\nPLATFORMS\n', '\nGEM\n  specs:\n\nPLATFORMS\n']), 'a GEM source of no remote after one of a remote, where Bundler writes it first at line 24')
-    assert.deepEqual(plain(parseGemfileLock(edit(['\nGEM\n', '\nGEM\n  specs:\n\nGEM\n'], ['  n (= 1.0.0)', '  n (= 1.0.0)!'])).sources[2]), { type: 'gem' })
+    assert.deepEqual(plainJson(parsed(['\nGEM\n', '\nGEM\n  specs:\n\nGEM\n'], ['  n (= 1.0.0)', '  n (= 1.0.0)!']).sources[2]), { type: 'gem' })
     refuses('PLATFORMS\n  ruby\n\nDEPENDENCIES\n', 'no GEM source, which Bundler always writes')
     refuses(edit(['\nGEM\n', '\nGEM\n  specs:\n\nGEM\n  specs:\n\nGEM\n']), 'a second GEM source of no remote, where Bundler writes one, the Gemfile\'s own at line 18')
   })
@@ -276,7 +268,7 @@ describe('gems', () => {
     refuses(edit(['    a (1.2.0)', '    a (1.2.0-ruby)']), 'the platform ruby, which Bundler leaves out of a gem of no platform', 'specs["a-1.2.0"]')
     refuses(edit(['    a (1.2.0)', '    a (1.2.0-i686-linux)']), '"i686-linux" is not a platform as RubyGems writes one', 'specs["a-1.2.0-i686-linux"]')
     refuses(edit(['  x86_64-linux\n', '  darwin-x86_64\n']), '"darwin-x86_64" is not a platform as RubyGems writes one', 'platforms[1]')
-    assert.deepEqual(parseGemfileLock(edit(['  x86_64-linux\n', '  x86_64-linux\n  x86_64-linux-musl\n'])).platforms, ['ruby', 'x86_64-linux', 'x86_64-linux-musl'])
+    assert.deepEqual(parsed(['  x86_64-linux\n', '  x86_64-linux\n  x86_64-linux-musl\n']).platforms, ['ruby', 'x86_64-linux', 'x86_64-linux-musl'])
   })
 
   it('refuses a gem twice, out of order, or Bundler\'s own', () => {
@@ -292,18 +284,18 @@ describe('gems', () => {
     refuses(edit(['(>= 1.0, < 2)', '(>= 1.0,< 2)']), '">= 1.0,< 2" is not a requirement as Bundler writes one, "op version"', where)
     refuses(edit(['(>= 1.0, < 2)', '(< 2, >= 1.0)']), '">= 1.0" after "< 2", where Bundler sorts them backwards', where)
     // As Bundler 4.0.17 writes `">= 1", ">=1"`, in a gemspec or the Gemfile.
-    assert.deepEqual(parseGemfileLock(edit(['(>= 1.0, < 2)', '(>= 1.0, >= 1.0)'])).specs['app-0.1.0'].dependencies.a, ['>= 1.0', '>= 1.0'])
-    assert.deepEqual(parseGemfileLock(edit(['  n (= 1.0.0)', '  n (= 1.0.0, = 1.0.0)'])).dependencies.n.requirements, ['= 1.0.0', '= 1.0.0'])
+    assert.deepEqual(parsed(['(>= 1.0, < 2)', '(>= 1.0, >= 1.0)']).specs['app-0.1.0'].dependencies.a, ['>= 1.0', '>= 1.0'])
+    assert.deepEqual(parsed(['  n (= 1.0.0)', '  n (= 1.0.0, = 1.0.0)']).dependencies.n.requirements, ['= 1.0.0', '= 1.0.0'])
     refuses(edit(['(>= 1.0, < 2)', '(>= 0)']), '">= 0", which Bundler leaves out, as any version', where)
     refuses(edit(['(>= 1.0, < 2)', '(>= 1.0-beta)']), '">= 1.0-beta" is not a requirement as Bundler writes one, "op version"', where)
     refuses(edit(['      a (~> 1.0)\n', '      b\n      a (~> 1.0)\n']), 'after "b", where Bundler sorts a gem\'s dependencies by name', 'specs["g-1.0.0"].dependencies.a')
     refuses(edit(['      a (~> 1.0)\n', '      a (~> 1.0)\n      a\n']), 'listed twice, where Bundler sorts a gem\'s dependencies by name', 'specs["g-1.0.0"].dependencies.a')
-    assert.deepEqual(parseGemfileLock(edit(['(>= 1.0, < 2)', '(>= 0, < 2)'])).specs['app-0.1.0'].dependencies.a, ['>= 0', '< 2'])
+    assert.deepEqual(parsed(['(>= 1.0, < 2)', '(>= 0, < 2)']).specs['app-0.1.0'].dependencies.a, ['>= 0', '< 2'])
   })
 
   it('what the Gemfile names no source of, from one default source, as Bundler takes it', () => {
     // A lone `path "."`, which Bundler 2 takes as the default source.
-    assert.equal(parseGemfileLock(edit(['  app!\n', '  app\n'], ['  n (= 1.0.0)', '  n (= 1.0.0)!'])).dependencies.app.pinned, false)
+    assert.equal(parsed(['  app!\n', '  app\n'], ['  n (= 1.0.0)', '  n (= 1.0.0)!']).dependencies.app.pinned, false)
     const coop = (text) => text.replace('\nGEM\n', '\nGEM\n  remote: https://gem.coop/\n  specs:\n    r (1.0.0)\n\nGEM\n').replace('  n (= 1.0.0)\n', '  n (= 1.0.0)\n  r!\n').replace(`  n (1.0.0-x86_64-linux) sha256=${H}\n`, `  n (1.0.0-x86_64-linux) sha256=${H}\n  r (1.0.0)\n`)
     assert.equal(parseGemfileLock(coop(BASE)).specs['r-1.0.0'].source, 2)
     refuses(coop(BASE).replace('  r!\n', '  r\n'), 'from sources[2], and "n" from sources[3], where Bundler takes what the Gemfile names no source of from its default alone', 'dependencies.r')
@@ -337,7 +329,7 @@ describe('gems', () => {
     refuses(edit(['  t\n', '  t\n  t\n']), 'listed twice, where Bundler sorts the dependencies by name', 'dependencies.t')
     refuses(edit(['  g!\n', '  g\n']), 'from a git source, without the "!" Bundler writes of it', 'dependencies.g')
     refuses(edit(['  app!\n', '  app\n']), 'from sources[2], and "app" from sources[1], where Bundler takes what the Gemfile names no source of from its default alone', 'dependencies.n')
-    assert.equal(parseGemfileLock(edit(['  n (= 1.0.0)', '  n (= 1.0.0)!'])).dependencies.n.pinned, true)
+    assert.equal(parsed(['  n (= 1.0.0)', '  n (= 1.0.0)!']).dependencies.n.pinned, true)
     refuses(edit(['  n (= 1.0.0)', '  n!(= 1.0.0)']), 'expected a dependency as "name" or "name (requirement)", found "n!(= 1.0.0)" at line 31')
   })
 })
@@ -347,7 +339,7 @@ describe('the graph', () => {
     refuses(edit(['      a (~> 1.0)\n', '      a (~> 1.0)\n      b\n']), 'names no gem of the sources', 'specs["g-1.0.0"].dependencies.b')
     refuses(edit(['      a (~> 1.0)', '      a (~> 1.3)']), '"~> 1.3" is not met by "a-1.2.0"', 'specs["g-1.0.0"].dependencies.a')
     refuses(edit(['  n (= 1.0.0)', '  n (= 1.0)'], ['    n (1.0.0-x86_64-linux)', '    n (1.0.1-x86_64-linux)'], ['  n (1.0.0-x86_64-linux)', '  n (1.0.1-x86_64-linux)']), '"= 1.0" is not met by "n-1.0.1-x86_64-linux"', 'dependencies.n')
-    const lock = parseGemfileLock(edit(['      a (~> 1.0)\n', '      a (~> 1.0)\n      bundler (>= 99)\n'], ['  app!\n', '  app!\n  bundler (>= 99)\n']))
+    const lock = parsed(['      a (~> 1.0)\n', '      a (~> 1.0)\n      bundler (>= 99)\n'], ['  app!\n', '  app!\n  bundler (>= 99)\n'])
     assert.deepEqual(lock.specs['g-1.0.0'].dependencies.bundler, ['>= 99'])
     assert.equal(lock.gems.bundler, undefined)
   })
@@ -369,12 +361,12 @@ describe('checksums', () => {
     refuses(edit([`  a (1.2.0) sha256=${H}`, `  a (1.2.0) sha256=${H.toUpperCase()}`]), `"sha256=${H.toUpperCase()}" is not a checksum as Bundler writes one, "sha256=" and the hex digest`, 'specs["a-1.2.0"].checksum')
     refuses(edit(['  a (1.2.0) sha256', '   a (1.2.0) sha256']), 'expected 2 spaces of indentation, found 3 at line 35')
     refuses(edit([`  a (1.2.0) sha256=${H}\n`, `  a (1.2.0)\n  a (1.2.0) sha256=${H}\n`]), '"a (1.2.0)" a second time, where Bundler lists each gem once at line 36')
-    assert.equal(parseGemfileLock(edit([`  a (1.2.0) sha256=${H}`, '  a (1.2.0)'])).specs['a-1.2.0'].checksum, undefined)
+    assert.equal(parsed([`  a (1.2.0) sha256=${H}`, '  a (1.2.0)']).specs['a-1.2.0'].checksum, undefined)
   })
 
   it('Bundler\'s own, with its checksum, of whichever version wrote it', () => {
-    assert.deepEqual(plain(parseGemfileLock(edit(['  bundler (4.0.22)', '  bundler (4.0.17)'])).bundlerChecksum), { version: '4.0.17', checksum: `sha256=${H}` })
-    assert.equal(parseGemfileLock(edit([`  bundler (4.0.22) sha256=${H}\n`, ''])).bundlerChecksum, undefined)
+    assert.deepEqual(plainJson(parsed(['  bundler (4.0.22)', '  bundler (4.0.17)']).bundlerChecksum), { version: '4.0.17', checksum: `sha256=${H}` })
+    assert.equal(parsed([`  bundler (4.0.22) sha256=${H}\n`, '']).bundlerChecksum, undefined)
     refuses(edit([`  bundler (4.0.22) sha256=${H}`, '  bundler (4.0.22)']), 'Bundler itself, without the checksum Bundler writes it with at line 37')
     refuses(edit(['  bundler (4.0.22)', '  bundler (4.0.22-java)']), '"bundler (4.0.22-java)" is no gem of the sources at line 37')
   })
@@ -383,7 +375,7 @@ describe('checksums', () => {
 describe('Ruby and Bundler', () => {
   it('the Ruby as Bundler writes it, with an engine where not Ruby', () => {
     for (const ruby of ['ruby 3.3.6p108', 'ruby 3.4.0.preview2', 'ruby 3.3.0p-1', 'ruby 3.1.4p0 (jruby 9.4.5.0)', 'ruby 3.2.2 (truffleruby 24.1.1)']) {
-      assert.equal(parseGemfileLock(edit(['  ruby 3.3.6\n', `  ${ruby}\n`])).rubyVersion, ruby)
+      assert.equal(parsed(['  ruby 3.3.6\n', `  ${ruby}\n`]).rubyVersion, ruby)
     }
     for (const ruby of ['ruby 3.3', 'ruby  3.3.6', 'ruby 3.3.6p0108', 'ruby 3.3.6 (ruby 3.3.6)', 'jruby 9.4.5.0', 'ruby 3.3.6-p108']) {
       refuses(edit(['  ruby 3.3.6\n', `  ${ruby}\n`]), `${JSON.stringify(ruby)} is not a Ruby as Bundler writes one, "ruby 3.3.6p108"`, 'rubyVersion')
@@ -391,8 +383,8 @@ describe('Ruby and Bundler', () => {
   })
 
   it('the Bundler it was locked with', () => {
-    assert.equal(parseGemfileLock(edit(['\n  4.0.22\n', '\n  4.0.0.dev\n'])).bundledWith, '4.0.0.dev')
-    const stripped = parseGemfileLock(edit(['\nRUBY VERSION\n  ruby 3.3.6\n\nBUNDLED WITH\n  4.0.22\n', '']))
+    assert.equal(parsed(['\n  4.0.22\n', '\n  4.0.0.dev\n']).bundledWith, '4.0.0.dev')
+    const stripped = parsed(['\nRUBY VERSION\n  ruby 3.3.6\n\nBUNDLED WITH\n  4.0.22\n', ''])
     assert.deepEqual([stripped.rubyVersion, stripped.bundledWith], [undefined, undefined])
     refuses(edit(['\n  4.0.22\n', '\n  4.0.22-dev\n']), '"4.0.22-dev" is not a version as RubyGems writes one', 'bundledWith')
   })

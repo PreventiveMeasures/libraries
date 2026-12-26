@@ -11,8 +11,8 @@
 // in Node 24.15) can read one escaped key as another that an earlier parse
 // met in the same place: after `{"a":1,"\\":2}`, `{"a":1,"\n":2}` comes
 // back with a backslash for its key.
-import { spawnSync } from 'node:child_process'
 import { TomlDateTime, TomlFloat } from '../../toml.js'
+import { askReference } from '../helpers.js'
 
 const SCRIPT = `
 import datetime, json, struct, sys, tomllib
@@ -45,11 +45,7 @@ for text in json.load(sys.stdin):
 json.dump(results, sys.stdout)
 `
 
-export function tomllib(texts) {
-  const run = spawnSync('python3', ['-c', SCRIPT], { input: JSON.stringify(texts), encoding: 'utf8', maxBuffer: 1 << 28 })
-  if (run.error !== undefined || run.status !== 0) return undefined
-  return JSON.parse(run.stdout)
-}
+export const tomllib = (texts) => askReference('python3', ['-c', SCRIPT], texts)
 
 export const hasTomllib = () => tomllib(['a = 1'])?.[0]?.value?.a === 1
 
@@ -70,11 +66,11 @@ function bits(number) {
 }
 
 // A parsed document as tomllib's JSON has it.
-export function plain(value) {
+export function asTomllib(value) {
   if (value instanceof TomlDateTime) return { $datetime: instant(value) }
   if (value instanceof TomlFloat) return { $float: Number.isNaN(value.value) ? 'nan' : bits(value.value) }
   if (typeof value === 'bigint') return { $int: String(value) }
-  if (Array.isArray(value)) return value.map(plain)
-  if (typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [keyOf(key), plain(item)]))
+  if (Array.isArray(value)) return value.map(asTomllib)
+  if (typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [keyOf(key), asTomllib(item)]))
   return value
 }

@@ -5,7 +5,7 @@
 // process. RUBY names the interpreter, ruby by
 // default, which finds cocoapods-core where gem does, by GEM_PATH among
 // others; undefined comes back where either is missing.
-import { spawnSync } from 'node:child_process'
+import { askReference } from '../helpers.js'
 
 const SCRIPT = String.raw`
 require 'json'
@@ -80,11 +80,6 @@ $stdout.write(JSON.generate(results))
 `
 
 // Each case is [kind, input]; each result { value } or { error }.
-export function cocoapods(cases) {
-  const env = { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' }
-  const run = spawnSync(process.env.RUBY ?? 'ruby', ['-e', SCRIPT], { input: JSON.stringify(cases), encoding: 'utf8', env, maxBuffer: 1 << 28 })
-  if (run.error !== undefined || run.status !== 0) return undefined
-  return JSON.parse(run.stdout)
-}
+export const cocoapods = (cases) => askReference(process.env.RUBY ?? 'ruby', ['-e', SCRIPT], cases, { ...process.env, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8' })
 
 export const coreVersion = () => cocoapods([['version', null]])?.[0]?.value

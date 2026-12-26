@@ -2,10 +2,7 @@ import assert from 'node:assert/strict'
 import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { TomlDateTime, TomlError, TomlFloat, isInlineTable, parseToml } from '../../toml.js'
-
-// Milliseconds of CPU spent since `start`: what the work cost, which a
-// machine busy with other tests stretches on the clock and not here.
-const cpuMs = (start) => { const { user, system } = cpuUsage(start); return (user + system) / 1000 }
+import { cpuMs } from '../helpers.js'
 
 // Tables come back with a null prototype, which strict deepEqual holds
 // against a literal; structuredClone gives them Object.prototype back and
@@ -217,29 +214,14 @@ describe('what is not supported is refused by name', () => {
 
 describe('what is not TOML is refused', () => {
   it('malformed values', () => {
+    for (const value of ['01', '1__0', '_1', '1_', 'True', '.5', '1.', '1e', '1._5', '1e_5', '01.5', '1.5.3', 'Inf', 'NaN', '+0x1', '-0o7', '0X1F', '0x', '0x_1', '0b12', '0o8']) {
+      refuses(`k = ${value}\n`, `expected a value, found "${value}"`, 0)
+    }
+    for (const value of ['2023-02-29T00:00:00Z', '2024-04-31T00:00:00Z', '1979-05-27T07:60:00Z', '1979-05-27T07:32:00+24:00']) {
+      refuses(`k = ${value}\n`, `"${value}" is not a date-time of the form YYYY-MM-DDTHH:MM:SS[.fraction](Z|±HH:MM)`, 0)
+    }
     for (const [value, message] of [
-      ['01', 'expected a value, found "01"'],
-      ['1__0', 'expected a value, found "1__0"'],
-      ['_1', 'expected a value, found "_1"'],
-      ['1_', 'expected a value, found "1_"'],
-      ['True', 'expected a value, found "True"'],
       ['', 'expected a value, found the end of the line'],
-      ['.5', 'expected a value, found ".5"'],
-      ['1.', 'expected a value, found "1."'],
-      ['1e', 'expected a value, found "1e"'],
-      ['1._5', 'expected a value, found "1._5"'],
-      ['1e_5', 'expected a value, found "1e_5"'],
-      ['01.5', 'expected a value, found "01.5"'],
-      ['1.5.3', 'expected a value, found "1.5.3"'],
-      ['Inf', 'expected a value, found "Inf"'],
-      ['NaN', 'expected a value, found "NaN"'],
-      ['+0x1', 'expected a value, found "+0x1"'],
-      ['-0o7', 'expected a value, found "-0o7"'],
-      ['0X1F', 'expected a value, found "0X1F"'],
-      ['0x', 'expected a value, found "0x"'],
-      ['0x_1', 'expected a value, found "0x_1"'],
-      ['0b12', 'expected a value, found "0b12"'],
-      ['0o8', 'expected a value, found "0o8"'],
       ['"""a\u0001b"""', 'U+0001 is not allowed in a string'],
       ["'''a\u007Fb'''", 'U+007F is not allowed in a string'],
       ['"""a\\ b"""', 'unsupported escape "\\\\ "'],
@@ -250,10 +232,6 @@ describe('what is not TOML is refused', () => {
       ["'open", 'unterminated string'],
       ['"a\u0001b"', 'U+0001 is not allowed in a string'],
       ["'a\u007Fb'", 'U+007F is not allowed in a string'],
-      ['2023-02-29T00:00:00Z', '"2023-02-29T00:00:00Z" is not a date-time of the form YYYY-MM-DDTHH:MM:SS[.fraction](Z|±HH:MM)'],
-      ['2024-04-31T00:00:00Z', '"2024-04-31T00:00:00Z" is not a date-time of the form YYYY-MM-DDTHH:MM:SS[.fraction](Z|±HH:MM)'],
-      ['1979-05-27T07:60:00Z', '"1979-05-27T07:60:00Z" is not a date-time of the form YYYY-MM-DDTHH:MM:SS[.fraction](Z|±HH:MM)'],
-      ['1979-05-27T07:32:00+24:00', '"1979-05-27T07:32:00+24:00" is not a date-time of the form YYYY-MM-DDTHH:MM:SS[.fraction](Z|±HH:MM)'],
       ['[1 2]', 'expected "," or "]", found "2]"'],
       ['[,]', 'expected a value, found ",]"'],
       ['[1,,2]', 'expected a value, found ",2]"'],

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { LockfileError, TomlError, parseUvLock } from '../../uv.js'
+import { plain, refusal, replaced } from '../helpers.js'
 
 const H = 'a'.repeat(64)
 const C = 'c'.repeat(40)
 const PYPI = 'registry = "https://pypi.org/simple"'
+const GIT = `git = "https://github.com/o/b?tag=v2#${C}"`
 
 // A project of each kind of edge: a name alone, a name of two packages by
 // its version and source, an extra; a registry package with its files, a
@@ -33,7 +35,7 @@ x = [
 [[package]]
 name = "b"
 version = "2.0.0"
-source = { git = "https://github.com/o/b?tag=v2#${C}" }
+source = { ${GIT} }
 
 [[package]]
 name = "c"
@@ -61,22 +63,9 @@ requires-dist = [
 ]
 `
 
-// BASE with each `[from, to]` replaced, once; `from` has to be there.
-function edit(...edits) {
-  let text = BASE
-  for (const [from, to] of edits) {
-    assert.ok(text.includes(from), `BASE has no ${JSON.stringify(from)}`)
-    text = text.replace(from, to)
-  }
-  return text
-}
+const edit = (...edits) => replaced(BASE, ...edits)
 
-const refuses = (text, message, where) => assert.throws(() => parseUvLock(text), (error) => {
-  assert.ok(error instanceof LockfileError, error.stack)
-  assert.equal(error.message, where === undefined ? message : `${where}: ${message}`)
-  assert.equal(error.where, where)
-  return true
-})
+const refuses = (text, message, where) => assert.throws(() => parseUvLock(text), refusal(message, where))
 
 const A = 'a==1.0.0 @ registry+https://pypi.org/simple'
 const C1 = 'c==1.0 @ registry+https://pypi.org/simple'
@@ -93,11 +82,11 @@ describe('the graph', () => {
   })
 
   it('an edge by its name alone, by its version and source, with an extra and a marker', () => {
-    assert.deepEqual(structuredClone(lock.packages[PROJECT].dependencies), [
+    assert.deepEqual(plain(lock.packages[PROJECT].dependencies), [
       { package: A, extras: ['x'], marker: undefined },
       { package: C2, extras: [], marker: "sys_platform == 'win32'" },
     ])
-    assert.deepEqual(structuredClone(lock.packages[A].optionalDependencies.x), [{ package: C1, extras: [], marker: undefined }])
+    assert.deepEqual(plain(lock.packages[A].optionalDependencies.x), [{ package: C1, extras: [], marker: undefined }])
   })
 
   it('a registry package\'s files, and a git source taken apart', () => {
@@ -111,7 +100,7 @@ describe('the graph', () => {
 
   it('the metadata a package was locked with', () => {
     const { requiresDist } = lock.packages[PROJECT].metadata
-    assert.deepEqual(structuredClone(requiresDist[1]), { name: 'c', extras: [], groups: [], marker: "sys_platform == 'win32'", source: { type: 'registry', specifier: '>=2', index: undefined, conflict: undefined } })
+    assert.deepEqual(plain(requiresDist[1]), { name: 'c', extras: [], groups: [], marker: "sys_platform == 'win32'", source: { type: 'registry', specifier: '>=2', index: undefined, conflict: undefined } })
   })
 
   it('the defaults of what is left out', () => {
@@ -142,31 +131,37 @@ describe('the format', () => {
     refuses(edit(['requires-python = ">=3.11"', 'requires-python = ">=3.11,"']), '">=3.11," is not a list of version specifiers', 'requires-python')
   })
 
-  it('refuses a TypeError for anything but a string, and hands a TomlError on', () => {
+  it('a TypeError for anything but a string, a TomlError on, and a LockfileError for the rest', () => {
     assert.throws(() => parseUvLock(Buffer.from(BASE)), TypeError)
+    assert.throws(() => parseUvLock(''), LockfileError)
     assert.throws(() => parseUvLock('version = '), TomlError)
   })
 })
 
+// BASE with another source of the package a, of b and of the project.
+const sourceOfA = (source) => edit([`source = { ${PYPI} }\ndependencies`, `source = { ${source} }\ndependencies`])
+const sourceOfB = (source) => edit([`source = { ${GIT} }`, `source = { ${source} }`])
+const sourceOfProject = (source) => edit(['source = { virtual = "." }', `source = { ${source} }`])
+
 describe('sources', () => {
   it('refuses a source of no kind or two, and a subdirectory but of a URL', () => {
-    refuses(edit(['source = { virtual = "." }', 'source = {}']), 'expected one of registry, git, url, path, directory, editable, virtual, found none', 'package[4].source')
-    refuses(edit(['source = { virtual = "." }', 'source = { virtual = ".", editable = "." }']), 'expected one of registry, git, url, path, directory, editable, virtual, found editable and virtual', 'package[4].source')
-    refuses(edit(['source = { virtual = "." }', 'source = { virtual = ".", subdirectory = "x" }']), 'a subdirectory, which uv reads of a URL alone', 'package[4].source.subdirectory')
+    refuses(sourceOfProject(''), 'expected one of registry, git, url, path, directory, editable, virtual, found none', 'package[4].source')
+    refuses(sourceOfProject('virtual = ".", editable = "."'), 'expected one of registry, git, url, path, directory, editable, virtual, found editable and virtual', 'package[4].source')
+    refuses(sourceOfProject('virtual = ".", subdirectory = "x"'), 'a subdirectory, which uv reads of a URL alone', 'package[4].source.subdirectory')
   })
 
   it('refuses a path that is absolute or out of normal form', () => {
-    refuses(edit(['source = { virtual = "." }', 'source = { virtual = "/home/x" }']), '"/home/x" is absolute, and only reads on the machine that wrote it', 'package[4].source.virtual')
-    refuses(edit(['source = { virtual = "." }', 'source = { virtual = "a/./b" }']), '"a/./b" is not a relative path in normal form', 'package[4].source.virtual')
+    refuses(sourceOfProject('virtual = "/home/x"'), '"/home/x" is absolute, and only reads on the machine that wrote it', 'package[4].source.virtual')
+    refuses(sourceOfProject('virtual = "a/./b"'), '"a/./b" is not a relative path in normal form', 'package[4].source.virtual')
   })
 
   it('refuses a URL out of normal form, or with credentials', () => {
-    refuses(edit([`source = { ${PYPI} }\ndependencies`, 'source = { registry = "https://PyPI.org/simple" }\ndependencies']), '"https://PyPI.org/simple" is not a URL in normal form, of https, http, file', 'package[0].source.registry')
-    refuses(edit([`source = { ${PYPI} }\ndependencies`, 'source = { registry = "https://u:p@pypi.org/simple" }\ndependencies']), '"https://u:p@pypi.org/simple" has credentials in it, which uv does not write', 'package[0].source.registry')
+    refuses(sourceOfA('registry = "https://PyPI.org/simple"'), '"https://PyPI.org/simple" is not a URL in normal form, of https, http, file', 'package[0].source.registry')
+    refuses(sourceOfA('registry = "https://u:p@pypi.org/simple"'), '"https://u:p@pypi.org/simple" has credentials in it, which uv does not write', 'package[0].source.registry')
     // What starts with a scheme is a URL to uv, though not in normal form,
     // and is refused rather than read as a path.
     for (const registry of ['https:/pypi.org/simple', 'file:/srv/index']) {
-      refuses(edit([`source = { ${PYPI} }\ndependencies`, `source = { registry = "${registry}" }\ndependencies`]), `"${registry}" is not a URL in normal form, of https, http, file`, 'package[0].source.registry')
+      refuses(sourceOfA(`registry = "${registry}"`), `"${registry}" is not a URL in normal form, of https, http, file`, 'package[0].source.registry')
     }
   })
 
@@ -180,7 +175,7 @@ describe('sources', () => {
   })
 
   it('refuses a git source without its commit, or with one other than rev= names', () => {
-    const git = (url) => edit([`source = { git = "https://github.com/o/b?tag=v2#${C}" }`, `source = { git = "${url}" }`])
+    const git = (url) => sourceOfB(`git = "${url}"`)
     refuses(git('https://github.com/o/b?tag=v2'), '"https://github.com/o/b?tag=v2" is not a git source: expected "#" and the full commit it resolved to', 'package[1].source.git')
     refuses(git(`https://github.com/o/b?rev=${'d'.repeat(40)}#${C}`), `"https://github.com/o/b?rev=${'d'.repeat(40)}#${C}" is not a git source: rev= names another commit than the one it resolved to`, 'package[1].source.git')
     refuses(git(`https://github.com/o/b?tag=v2&branch=main#${C}`), `"https://github.com/o/b?tag=v2&branch=main#${C}" is not a git source: more than one of branch=, tag= and rev=`, 'package[1].source.git')
@@ -191,12 +186,11 @@ describe('sources', () => {
   })
 
   it('refuses a subdirectory out of the repository or the archive, and a host git reads as an option', () => {
-    const source = (text) => edit([`source = { git = "https://github.com/o/b?tag=v2#${C}" }`, `source = { ${text} }`])
     for (const key of ['subdirectory', 'path']) {
-      refuses(source(`git = "https://github.com/o/b?${key}=../x&tag=v2#${C}"`), '"../x" climbs out of the directory it is in', 'package[1].source.git')
+      refuses(sourceOfB(`git = "https://github.com/o/b?${key}=../x&tag=v2#${C}"`), '"../x" climbs out of the directory it is in', 'package[1].source.git')
     }
-    refuses(source(`git = "ssh://git@-oProxyCommand=x/b?tag=v2#${C}"`), `"ssh://git@-oProxyCommand=x/b?tag=v2#${C}" has a "-" where git or ssh would read an option`, 'package[1].source.git')
-    refuses(source('url = "https://files.example.com/b-2.0.0.tar.gz", subdirectory = "../x"'), '"../x" climbs out of the directory it is in', 'package[1].source.subdirectory')
+    refuses(sourceOfB(`git = "ssh://git@-oProxyCommand=x/b?tag=v2#${C}"`), `"ssh://git@-oProxyCommand=x/b?tag=v2#${C}" has a "-" where git or ssh would read an option`, 'package[1].source.git')
+    refuses(sourceOfB('url = "https://files.example.com/b-2.0.0.tar.gz", subdirectory = "../x"'), '"../x" climbs out of the directory it is in', 'package[1].source.subdirectory')
   })
 
   it('refuses a package without a version but of a source tree', () => {
@@ -209,14 +203,17 @@ describe('sources', () => {
 describe('files', () => {
   const WHEEL = `{ url = "https://files.example.com/a-1.0.0-py3-none-any.whl", hash = "sha256:${H}", size = 10, upload-time = "2026-01-01T00:00:00.5Z" }`
 
+  // The package a from `url`, of no sdist and of `wheel`.
+  const fromUrl = (url, wheel) => edit([`source = { ${PYPI} }\ndependencies`, `source = { url = "${url}" }\ndependencies`], [WHEEL, wheel]).replace(/^sdist = .*\n/mu, '')
+
   it('refuses an sdist or wheels a source of the kind has none of', () => {
     refuses(edit(['source = { virtual = "." }', 'source = { virtual = "." }\nsdist = { hash = "x" }']), 'an sdist, which a virtual source has none of', 'package[4].sdist')
-    refuses(edit([`source = { git = "https://github.com/o/b?tag=v2#${C}" }`, `source = { git = "https://github.com/o/b?tag=v2#${C}" }\nwheels = []`]), 'wheels, which a git source has none of', 'package[1].wheels')
+    refuses(edit([`source = { ${GIT} }`, `source = { ${GIT} }\nwheels = []`]), 'wheels, which a git source has none of', 'package[1].wheels')
   })
 
   it('a URL with a "^" in its path, which the url crate leaves as it is, as written', () => {
     const url = 'https://files.example.com/a^b/a-1.0.0-py3-none-any.whl'
-    const text = edit([`source = { ${PYPI} }\ndependencies`, `source = { url = "${url}" }\ndependencies`], [WHEEL, `{ url = "${url}", hash = "sha256:${H}" }`]).replace(/^sdist = .*\n/mu, '')
+    const text = fromUrl(url, `{ url = "${url}", hash = "sha256:${H}" }`)
     const [a] = Object.values(parseUvLock(text).packages)
     assert.deepEqual([a.source.url, a.wheels[0].url], [url, url])
     refuses(text.replaceAll('a^b', 'a%5Eb').replace('a%5Eb', 'a^b'), '"https://files.example.com/a%5Eb/a-1.0.0-py3-none-any.whl" is not the URL the source names', 'package[0].wheels[0].url')
@@ -224,13 +221,12 @@ describe('files', () => {
 
   it('refuses the file of a URL without its hash', () => {
     const url = 'https://files.example.com/a-1.0.0-py3-none-any.whl'
-    const text = edit([`source = { ${PYPI} }\ndependencies`, `source = { url = "${url}" }\ndependencies`], [WHEEL, `{ url = "${url}" }`])
-    refuses(text.replace(/^sdist = .*\n/mu, ''), 'expected a hash, which uv writes for a file of a url source', 'package[0].wheels[0]')
+    refuses(fromUrl(url, `{ url = "${url}" }`), 'expected a hash, which uv writes for a file of a url source', 'package[0].wheels[0]')
   })
 
   it('refuses a key uv does not write for the kind of source', () => {
     const url = 'https://files.example.com/a-1.0.0-py3-none-any.whl'
-    refuses(edit([`source = { ${PYPI} }\ndependencies`, `source = { url = "${url}" }\ndependencies`], [WHEEL, `{ url = "${url}", hash = "sha256:${H}", size = 10 }`]).replace(/^sdist = .*\n/mu, ''), 'unsupported key "size"', 'package[0].wheels[0]')
+    refuses(fromUrl(url, `{ url = "${url}", hash = "sha256:${H}", size = 10 }`), 'unsupported key "size"', 'package[0].wheels[0]')
     refuses(edit([WHEEL, `{ filename = "a-1.0.0-py3-none-any.whl", hash = "sha256:${H}" }`]), 'unsupported key "filename"', 'package[0].wheels[0]')
   })
 
@@ -280,8 +276,11 @@ describe('edges', () => {
 })
 
 describe('what uv resolved from', () => {
+  // BASE with `text` after its first lines.
+  const among = (text) => edit(['requires-python = ">=3.11"\n', `requires-python = ">=3.11"\n${text}`])
+
   it('options, conflicts and the manifest', () => {
-    const lock = parseUvLock(edit(['requires-python = ">=3.11"\n', `requires-python = ">=3.11"
+    const lock = parseUvLock(among(`\
 conflicts = [[{ package = "project", extra = "x" }, { package = "project", group = "y" }]]
 
 [options]
@@ -300,35 +299,35 @@ overrides = [{ name = "c", url = "https://files.example.com/c-2.0.tar.gz" }]
 
 [manifest.dependency-groups]
 dev = [{ name = "b", git = "https://github.com/o/b?tag=v2" }]
-`]))
-    assert.deepEqual(structuredClone(lock.conflicts), [[{ package: 'project', extra: 'x', group: undefined }, { package: 'project', extra: undefined, group: 'y' }]])
+`))
+    assert.deepEqual(plain(lock.conflicts), [[{ package: 'project', extra: 'x', group: undefined }, { package: 'project', extra: undefined, group: 'y' }]])
     assert.deepEqual([lock.options.resolutionMode, lock.options.excludeNewer, lock.options.excludeNewerSpan], ['lowest', undefined, 'P3W'])
-    assert.deepEqual(structuredClone(lock.options.excludeNewerPackage), { a: false, c: { timestamp: '0001-01-01T00:00:00Z', span: 'P1D' } })
+    assert.deepEqual(plain(lock.options.excludeNewerPackage), { a: false, c: { timestamp: '0001-01-01T00:00:00Z', span: 'P1D' } })
     assert.deepEqual(lock.members, [PROJECT])
     assert.equal(lock.manifest.overrides[0].source.type, 'url')
     assert.equal(lock.manifest.dependencyGroups.dev[0].source.commit, undefined)
   })
 
   it('conflicts of whole packages, as uv writes for workspace members, and none of no package', () => {
-    const conflicts = (sets) => edit(['requires-python = ">=3.11"\n', `requires-python = ">=3.11"\nconflicts = ${sets}\n`])
+    const conflicts = (sets) => among(`conflicts = ${sets}\n`)
     const lock = parseUvLock(conflicts('[[{ package = "a" }, { package = "b" }]]'))
-    assert.deepEqual(structuredClone(lock.conflicts), [[{ package: 'a', extra: undefined, group: undefined }, { package: 'b', extra: undefined, group: undefined }]])
+    assert.deepEqual(plain(lock.conflicts), [[{ package: 'a', extra: undefined, group: undefined }, { package: 'b', extra: undefined, group: undefined }]])
     refuses(conflicts('[[{ extra = "x" }, { package = "b" }]]'), 'expected a string, found nothing', 'conflicts[0][0].package')
     refuses(conflicts('[[{ package = "a", extra = "x", group = "y" }, { package = "b" }]]'), 'an extra and a group, of which uv takes one', 'conflicts[0][0]')
     refuses(conflicts('[[{ package = "a" }]]'), 'a set of conflicts of fewer than two, which uv refuses', 'conflicts[0]')
   })
 
   it('refuses an option it does not know, or a value uv does not write', () => {
-    refuses(edit(['requires-python = ">=3.11"\n', 'requires-python = ">=3.11"\n\n[options]\nresolution-mode = "newest"\n']), 'expected one of highest, lowest, lowest-direct', 'options["resolution-mode"]')
-    refuses(edit(['requires-python = ">=3.11"\n', 'requires-python = ">=3.11"\n\n[options]\nexclude-newer-span = "3 weeks"\n']), '"3 weeks" is not an ISO 8601 duration', 'options["exclude-newer-span"]')
+    refuses(among('\n[options]\nresolution-mode = "newest"\n'), 'expected one of highest, lowest, lowest-direct', 'options["resolution-mode"]')
+    refuses(among('\n[options]\nexclude-newer-span = "3 weeks"\n'), '"3 weeks" is not an ISO 8601 duration', 'options["exclude-newer-span"]')
   })
 
   it('refuses a member the lockfile has no package of', () => {
-    refuses(edit(['requires-python = ">=3.11"\n', 'requires-python = ">=3.11"\n\n[manifest]\nmembers = ["other"]\n']), '"other" is no package of a directory in the lockfile', 'manifest.members[0]')
+    refuses(among('\n[manifest]\nmembers = ["other"]\n'), '"other" is no package of a directory in the lockfile', 'manifest.members[0]')
   })
 
   it('refuses an override of one package\'s dependencies, and a requirement of two sources', () => {
-    refuses(edit(['requires-python = ">=3.11"\n', 'requires-python = ">=3.11"\n\n[manifest]\noverrides = [{ package = { name = "a" }, dependencies = [] }]\n']), 'an override of one package\'s dependencies, which is not read here', 'manifest.overrides[0]')
+    refuses(among('\n[manifest]\noverrides = [{ package = { name = "a" }, dependencies = [] }]\n'), 'an override of one package\'s dependencies, which is not read here', 'manifest.overrides[0]')
     refuses(edit(['{ name = "a", extras = ["x"] }', '{ name = "a", extras = ["x"], specifier = ">=1", path = "a" }']), 'more than one source: path, specifier', 'package[4].metadata["requires-dist"][0]')
   })
 })

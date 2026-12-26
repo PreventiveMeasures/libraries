@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { LockfileError } from '../../npm.js'
-import { fixture, parse, plain } from './base.js'
+import { plain, refusal, replaced } from '../helpers.js'
+import { fixture, flags, parse } from './base.js'
 
 // The baseline: real lockfiles. npm 9, 10, 11 and 12 wrote one workspace
 // that pulls in every kind of dependency a lockfile records; npm 11 a plain
@@ -18,8 +18,6 @@ import { fixture, parse, plain } from './base.js'
 
 const read = (name, options) => parse(fixture(name), options)
 const VERSIONS = ['npm-9', 'npm-10', 'npm-11', 'npm-12']
-
-const flags = (node) => ['dev', 'optional', 'devOptional', 'peer'].filter((flag) => node[flag])
 
 describe('every version reads to the same workspace', () => {
   const locks = Object.fromEntries(VERSIONS.map((name) => [name, read(name)]))
@@ -163,7 +161,7 @@ describe('a directory out of the project', () => {
 
 describe('an override, which the lockfile does not record', () => {
   it('refused where versions are checked, and read where not', () => {
-    assert.throws(() => read('npm-11-overrides'), (error) => error instanceof LockfileError && error.message === 'packages["node_modules/react-dom"].dependencies.scheduler: "^0.23.0" is not satisfied by "node_modules/scheduler", 0.20.2, so npm would install another')
+    assert.throws(() => read('npm-11-overrides'), refusal('"^0.23.0" is not satisfied by "node_modules/scheduler", 0.20.2, so npm would install another', 'packages["node_modules/react-dom"].dependencies.scheduler'))
     assert.equal(read('npm-11-overrides', { checkVersions: false }).packages['node_modules/scheduler'].version, '0.20.2')
   })
 })
@@ -189,8 +187,8 @@ describe('a lockfile of version 2, as npm writes it beside one of version 3', ()
   })
 
   it('refused with the tree for npm 6 otherwise than npm writes it', () => {
-    const text = fixture('npm-11-v2').replace('"from": "isarray@git+https://github.com/juliangruber/isarray.git#v2.0.5"', '"from": "isarray@*"')
-    assert.throws(() => parse(text), (error) => error instanceof LockfileError && error.where === 'dependencies.isarray.from')
+    const from = 'isarray@git+https://github.com/juliangruber/isarray.git#v2.0.5'
+    assert.throws(() => parse(replaced(fixture('npm-11-v2'), [`"from": "${from}"`, '"from": "isarray@*"'])), refusal(`expected "${from}", found the string "isarray@*", as npm writes it of "node_modules/isarray"`, 'dependencies.isarray.from'))
   })
 })
 

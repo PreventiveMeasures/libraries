@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { describe, it } from 'node:test'
-import { LockfileError } from '../../src/error.js'
 import { readConfig } from '../../src/foundry/config.js'
-import { gitConfig, hasGit } from './reference.js'
+import { outcome } from '../helpers.js'
 import { random } from '../random.js'
+import { gitConfig, hasGit } from './reference.js'
 
 // git's own reader against this one, over documents made at random: the
 // fixtures' .gitmodules with edits, and documents put together from what git
@@ -15,7 +15,7 @@ import { random } from '../random.js'
 // are fixed, so a failure names its document and comes back on a rerun.
 
 const FIXTURES = new URL('fixtures/', import.meta.url)
-const FILES = readdirSync(FIXTURES).filter((name) => name.endsWith('.gitmodules')).sort()
+const FILES = readdirSync(FIXTURES).filter((name) => name.endsWith('.gitmodules')).sort().map((name) => readFileSync(new URL(name, FIXTURES), 'utf8'))
 const TWO_WAYS = /which git reads as a space before 2\.45 and as itself since/u
 
 const HEADERS = [
@@ -69,6 +69,7 @@ function edit({ next, pick }, text) {
 }
 
 const nameOf = ({ section, subsection, key }) => [section, subsection, key].filter((part) => part !== undefined).join('.')
+const entriesOf = (text) => readConfig(text, undefined).map((entry) => [nameOf(entry), entry.value])
 
 // How many of the documents both read.
 function compare(docs) {
@@ -76,13 +77,9 @@ function compare(docs) {
   let read = 0
   for (const [index, doc] of docs.entries()) {
     const git = reference[index]
-    let mine
-    try {
-      mine = readConfig(doc, undefined).map((entry) => [nameOf(entry), entry.value])
-    } catch (error) {
-      assert.ok(error instanceof LockfileError, `${JSON.stringify(doc)}: ${error}`)
-      if (TWO_WAYS.test(error.message)) continue
-      assert.ok(git.error, `${JSON.stringify(doc)} is refused here, ${error.message}, and git reads it as ${JSON.stringify(git.entries)}`)
+    const { value: mine, refusal } = outcome(entriesOf, doc)
+    if (refusal !== undefined) {
+      if (!TWO_WAYS.test(refusal)) assert.ok(git.error, `${JSON.stringify(doc)} is refused here, ${refusal}, and git reads it as ${JSON.stringify(git.entries)}`)
       continue
     }
     assert.ok(!git.error, `${JSON.stringify(doc)} is read here as ${JSON.stringify(mine)}, and git refuses it`)
@@ -94,13 +91,12 @@ function compare(docs) {
 
 describe('git config against the reader of .gitmodules', { skip: !hasGit && 'no git' }, () => {
   it('reads the fixtures as git does', () => {
-    const docs = FILES.map((name) => readFileSync(new URL(name, FIXTURES), 'utf8'))
-    assert.equal(compare(docs), docs.length)
+    assert.equal(compare(FILES), FILES.length)
   })
 
   it('reads the fixtures with an edit as git does, or refuses them as git does', () => {
     const rand = random(0x9175)
-    const bases = FILES.map((name) => readFileSync(new URL(name, FIXTURES), 'utf8')).filter((text) => text !== '')
+    const bases = FILES.filter((text) => text !== '')
     const docs = Array.from({ length: 1000 }, () => edit(rand, rand.pick(bases)))
     assert.ok(compare(docs) > 300)
   })
