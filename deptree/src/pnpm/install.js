@@ -71,8 +71,8 @@ const nodeOf = ({ host, settings }) => settings.nodeVersion ?? settings.runtimeN
 // package.json, once patched, rather than from the lockfile.
 const patchedLater = ({ host, settings }) => host.major >= 11 && settings.engineStrict === true
 
-// A package.json's os, cpu or libc as pnpm's checkList reads one.
-function platformList(value, where) {
+// A package.json's os, cpu or libc as pnpm's checkList, and the lockfile reader, reads one.
+export function platformList(value, where) {
   if (value == null) return undefined
   if (typeof value === 'string') return [value]
   if (Array.isArray(value)) return value.filter((item) => typeof item === 'string')

@@ -545,6 +545,16 @@ describe('buildPnpmTree reads a package.json as pnpm writes the lockfile', () =>
     await assert.rejects(only([n], { fields: '    os: [linux]\n    libc: [glibc]\n' }), /^DeptreeError: "n@1\.0\.0": package\.json's libc is not the lockfile's$/u)
   })
 
+  // As sass-embedded-linux-x64's package.json has libc, and oxc-parser 0.8.0's bindings theirs.
+  it('takes an os, cpu or libc given as a string, or with a null', async () => {
+    const s = await tarball('s', '1.0.0', {}, { manifest: { os: 'linux', cpu: ['x64', null], libc: 'glibc' } })
+    for (const fields of ['    os: linux\n    cpu: [x64, null]\n    libc: glibc\n', '    os: [linux]\n    cpu: [x64]\n']) {
+      const { vfs } = await only([s], { fields })
+      assert.ok(vfs.isFile('/node_modules/s/package.json'), fields)
+    }
+    await assert.rejects(only([s], { fields: '    os: linux\n    cpu: [x64]\n    libc: musl\n' }), /^DeptreeError: "s@1\.0\.0": package\.json's libc is not the lockfile's$/u)
+  })
+
   it('passes over the specifier of a dependency it bundles', async () => {
     const m = await tarball('m', '1.0.0', { 'node_modules/x/package.json': '{"name":"x","version":"1.0.0"}' }, { manifest: { dependencies: { x: 'file:../../x' }, bundledDependencies: ['x'] } })
     const { vfs } = await only([m], { fields: '    bundledDependencies: [x]\n' })

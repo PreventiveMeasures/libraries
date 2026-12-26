@@ -8,6 +8,7 @@ import { DeptreeError, quote } from '../error.js'
 import { checkNesting, isMapping } from '../manifest.js'
 import { isInside } from '../mount.js'
 import { fetchTarball, sameFile } from '../tarball.js'
+import { platformList } from './install.js'
 import { localOf } from './overrides.js'
 
 function nameOf(stored) {
@@ -86,7 +87,7 @@ function readManifest(files, pkg, where) {
 export function checkManifest(manifest, pkg, where, major, registry = false) {
   for (const field of ['os', 'cpu', 'libc']) {
     if (registry && field === 'libc' && pkg.libc === undefined) continue
-    if (!same(manifest[field], pkg[field])) throw new DeptreeError(`package.json's ${field} is not the lockfile's`, where)
+    if (!same(platformList(manifest[field], `${where}: package.json: ${field}`), pkg[field])) throw new DeptreeError(`package.json's ${field} is not the lockfile's`, where)
   }
   const has = hasBin(manifest, major)
   if (has !== undefined && has !== pkg.hasBin) throw new DeptreeError(`package.json ${pkg.hasBin ? 'has no bins, and the lockfile says it has' : 'has bins, and the lockfile says it has none'}`, where)

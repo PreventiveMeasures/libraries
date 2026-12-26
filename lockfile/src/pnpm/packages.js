@@ -1,7 +1,7 @@
 import { LockfileError, at, attempt, quote } from '../error.js'
 import { readLists } from '../graph.js'
 import { checkName, checkRegistryTarball, checkVersion, isVersion, joinRelative } from '../names.js'
-import { entries, field, flag, mapping, orEmpty, record, text, textMap, texts } from '../shape.js'
+import { entries, field, flag, mapping, orEmpty, record, sequence, text, textMap, texts } from '../shape.js'
 import { isBareHash, packageKeyOf, refToKey, splitPackageKey, splitSnapshotKey } from './key.js'
 import { readRelative, readResolution } from './resolution.js'
 
@@ -49,6 +49,10 @@ function readVersion(name, ref, entry, resolution, where) {
 
 const names = (value, where) => texts(value, where, checkName)
 
+// Written as the manifest has it: pnpm takes a string (sass-embedded's `libc: glibc`) for a list of one, and passes
+// over a null (oxc-parser 0.8.0's `libc: [null]`).
+const platforms = (value, where) => texts(typeof value === 'string' ? [value] : sequence(value, where).filter((item) => item !== null), where)
+
 function readInfo(key, entry, where) {
   record(entry, where, INFO)
   const { name, ref } = splitPackageKey(key, where)
@@ -60,9 +64,9 @@ function readInfo(key, entry, where) {
     version: readVersion(name, ref, entry, resolution, where),
     resolution,
     engines: textMap(orEmpty(entry.engines), at(where, 'engines')),
-    os: field(entry, 'os', where, texts),
-    cpu: field(entry, 'cpu', where, texts),
-    libc: field(entry, 'libc', where, texts),
+    os: field(entry, 'os', where, platforms),
+    cpu: field(entry, 'cpu', where, platforms),
+    libc: field(entry, 'libc', where, platforms),
     deprecated: field(entry, 'deprecated', where, text),
     hasBin: flag(entry.hasBin, at(where, 'hasBin')),
     bundledDependencies: bundled === undefined || bundled === true ? bundled : names(bundled, at(where, 'bundledDependencies')),

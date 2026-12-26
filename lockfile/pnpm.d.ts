@@ -104,11 +104,11 @@ export interface PnpmPackage {
   devOptional: boolean;
   transitivePeerDependencies: string[];
   engines: Record<string, string>;
-  /** Absent means any */
+  /** Absent or empty means any */
   os: string[] | undefined;
-  /** Absent means any */
+  /** Absent or empty means any */
   cpu: string[] | undefined;
-  /** Absent means any */
+  /** Absent or empty means any */
   libc: string[] | undefined;
   deprecated: string | undefined;
   hasBin: boolean;

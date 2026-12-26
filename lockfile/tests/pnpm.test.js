@@ -262,6 +262,9 @@ describe('what else pnpm writes is read', () => {
     assert.deepEqual(plain(pkg.peerDependenciesMeta), { c: { optional: true } })
     assert.deepEqual(plain(pkg.engines), { 0: 'node >=0.6.0', node: '>=18' })
     assert.deepEqual([pkg.os, pkg.cpu, pkg.libc, pkg.deprecated, pkg.hasBin, pkg.bundledDependencies], [['linux', '!win32'], ['x64'], ['musl'], 'gone', true, ['x', '@s/y']])
+    // As the manifests of a directory and of oxc-parser 0.8.0's bindings have them.
+    const loose = (await read(['  b@1.0.0:\n', '  b@1.0.0:\n    os: linux\n    cpu: [x64, null]\n    libc: [null]\n'])).packages[`b@1.0.0(patch_hash=${P})`]
+    assert.deepEqual([loose.os, loose.cpu, loose.libc], [['linux'], ['x64'], []])
     assert.equal((await read(['  b@1.0.0:\n', '  b@1.0.0:\n    bundledDependencies: true\n'])).packages[`b@1.0.0(patch_hash=${P})`].bundledDependencies, true)
   })
 
@@ -768,7 +771,8 @@ describe('a package is held to what pnpm writes', () => {
   it('with what the manifest says in the shape pnpm writes it', async () => {
     const add = (lines) => edit(['  b@1.0.0:\n', `  b@1.0.0:\n${lines}`])
     await refuses(add('    hasBin: false\n'), 'packages["b@1.0.0"].hasBin: expected true, found the boolean false')
-    await refuses(add('    os: linux\n'), 'packages["b@1.0.0"].os: expected a sequence, found the string "linux"')
+    await refuses(add('    os: {linux: true}\n'), 'packages["b@1.0.0"].os: expected a sequence, found a mapping')
+    await refuses(add("    libc: ''\n"), 'packages["b@1.0.0"].libc[0]: expected a non-empty string')
     await refuses(add("    cpu: ['']\n"), 'packages["b@1.0.0"].cpu[0]: expected a non-empty string')
     await refuses(add('    engines: {node: 18}\n'), 'packages["b@1.0.0"].engines.node: expected a string, found the number 18')
     await refuses(add('    deprecated: false\n'), 'packages["b@1.0.0"].deprecated: expected a string, found the boolean false')
