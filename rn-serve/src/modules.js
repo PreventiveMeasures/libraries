@@ -148,7 +148,7 @@ async function loaded(run, state, path) {
   if (kept !== undefined) run.store?.note('memory')
   const source = kept ?? (await loadCached({ ...run, sourcemap: true }, path, run.host.readFile(path)))
   if (source.errors !== undefined) throw Object.assign(new Error('load'), { errors: source.errors })
-  if (source.pluginData?.module !== undefined) state.esModules?.set(path, source.pluginData.module)
+  if (source.pluginData?.module !== undefined) state.esModules.set(path, source.pluginData.module)
   return source
 }
 

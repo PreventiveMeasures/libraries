@@ -292,7 +292,7 @@ function createHot(clientLog) {
     }
   }
   // With `recovered`, even where nothing changed, as an app shows a build error until an update.
-  const update = (request, before, after, { recovered } = {}) => {
+  const update = (request, before, after, { recovered }) => {
     const key = bundleKey(request)
     let sent = 0
     for (const [client, bundles] of clients) {
