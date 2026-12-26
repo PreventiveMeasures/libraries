@@ -302,7 +302,8 @@ describe('rn-bundle with a Metro config', () => {
     const r = await bundleWith(['--metro-config=serializer.config.js'], 'serializer.js')
     assert.equal(r.status, 0, r.stderr)
     assert.deepEqual(outputOf(), { later: 'mjs' })
-    assert.match(readFileSync(join(root, 'config-out.js'), 'utf8'), /"polyfill"\)[\s\S]*"extra"\)[\s\S]*"before"\)/u)
+    // Where each is run: esbuild prints before.js, which the entry requires, in a wrapper above them all.
+    assert.match(readFileSync(join(root, 'config-out.js'), 'utf8'), /"polyfill"\)[\s\S]*"extra"\)[\s\S]*require_before\(\)[\s\S]*order = \[\]/u)
     const blocked = await bundleWith(['--metro-config=serializer.config.js'], 'blocked.js')
     assert.equal(blocked.status, 1)
     assert.match(blocked.stderr, /esbuild resolved lib\/blocked\/hidden\.js where Metro resolves nothing/u)
