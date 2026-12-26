@@ -329,6 +329,9 @@ describe('checkProjects for pnpm 12', () => {
     }
     ignoring(both({}), HOST_12)
     ignoring(MANIFEST, HOST_12)
+    // As pnpm 12.0.0 and 12.31.0 install it: an override took the optional dependency out first.
+    const removed = createHook({ overrides: listOverrides({ 'q@2': '-' }, {}, 12), ignored: ['q'], major: 12 })
+    check(both({ optionalDependencies: { q: '2.0.0' } }), { hook: removed, host: HOST_12, ignoredOptionalDependencies: ['q'] })
   })
 
   // From 12.30.0 only a lockfile that records resolvePlatforms may lack one, and the lockfile reader refuses that.

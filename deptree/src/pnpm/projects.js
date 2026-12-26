@@ -30,13 +30,13 @@ export function readManifests(manifests, lockfile) {
 
 const omit = (deps, names) => Object.fromEntries(Object.entries(deps).filter(([name]) => !names.has(name)))
 
-// The hook has held each of these fields to a mapping of strings. `ignored` are the optional dependencies it
-// left out, which pnpm 12 has no peer count beside, so it refuses the lockfile it writes with that peer.
-function wantedOf(manifest, autoInstallPeers, unresolved, ignored) {
+// The hook has held each of these fields to a mapping of strings. `uncounted` are the optional dependencies it
+// dropped, which pnpm 12 has no peer count beside, so it refuses the lockfile it writes with that peer.
+function wantedOf(manifest, autoInstallPeers, unresolved, uncounted) {
   const kinds = Object.fromEntries(KINDS.map((kind) => [kind, manifest[kind] ?? {}]))
   let all = omit({ ...kinds.devDependencies, ...kinds.dependencies, ...kinds.optionalDependencies }, unresolved)
   if (autoInstallPeers) {
-    const peers = omit(manifest.peerDependencies ?? {}, ignored)
+    const peers = omit(manifest.peerDependencies ?? {}, uncounted)
     const unlisted = Object.fromEntries(Object.entries(peers).filter(([name]) => !Object.hasOwn(all, name)))
     kinds.dependencies = { ...unlisted, ...kinds.dependencies }
     all = { ...peers, ...all }
@@ -92,13 +92,13 @@ const META_FLAGS = [
 
 // Why pnpm finds `importer` out of date: of the specifiers, the first
 // difference, as pnpm's diffFlatRecords finds.
-function mismatch(importer, manifest, { autoInstallPeers, ignored }, host, where) {
+function mismatch(importer, manifest, { autoInstallPeers, dropped }, host, where) {
   const { major } = host
   // An optional dependency the importer lacks is let go, by pnpm 12 only before 12.30 and then only where
   // the lockfile records resolvePlatforms, which the lockfile reader refuses.
   const unlocked = major >= 11 && compareVersions(host.pnpm, '12.30.0') < 0
   const unresolved = new Set(unlocked ? Object.keys(manifest.optionalDependencies ?? {}).filter((name) => importer.specifiers[name] === undefined) : [])
-  const { kinds, all } = wantedOf(manifest, autoInstallPeers, unresolved, ignored)
+  const { kinds, all } = wantedOf(manifest, autoInstallPeers, unresolved, major >= 12 ? dropped : new Set())
   const specified = difference(importer.specifiers, all, ['the lockfile', 'package.json'], (a, b) => sameSpecifier(a, b, major))
   if (specified !== undefined) return `the specifiers differ: ${specified}`
   const directory = manifest.publishConfig?.directory
@@ -237,18 +237,18 @@ function checkRuntimes(manifest, where, { host, root, onFail }) {
   }
 }
 
-const keysOf = (deps) => (deps !== null && typeof deps === 'object' ? Object.keys(deps) : [])
-
 // pnpm 12 counts no ignored optional dependency, nor any peer.
-function dependsOn(manifest, optional) {
-  return keysOf(manifest.devDependencies).length > 0 || [...keysOf(manifest.dependencies), ...keysOf(manifest.optionalDependencies)].some((name) => !optional.has(name))
+function dependsOn(manifest, ignored) {
+  const names = (deps) => (deps !== null && typeof deps === 'object' ? Object.keys(deps) : [])
+  const optional = new Set(names(manifest.optionalDependencies).filter((name) => ignored(name)))
+  return names(manifest.devDependencies).length > 0 || [...names(manifest.dependencies), ...names(manifest.optionalDependencies)].some((name) => !optional.has(name))
 }
 
 // pnpm extends a project's package.json too, which is refused: not every
 // place one is read in here is read through the hook.
 export function checkProjects(lockfile, manifests, { hook, extensions = [], host, settings, env, directories }) {
   checkPackageManager(manifests.get('.'), host, settings, env)
-  const isIgnored = createMatcher(settings.ignoredOptionalDependencies ?? [])
+  const ignored = createMatcher(settings.ignoredOptionalDependencies ?? [])
   let index
   let byDir
   for (const [id, manifest] of manifests) {
@@ -258,13 +258,13 @@ export function checkProjects(lockfile, manifests, { hook, extensions = [], host
     checkProject(manifest, where, { host, settings })
     checkRuntimes(manifest, where, { host, root, onFail: root ? settings.runtimeOnFail : undefined })
     const importer = lockfile.importers[id]
-    const ignored = new Set(host.major >= 12 ? keysOf(manifest.optionalDependencies).filter((name) => isIgnored(name)) : [])
     if (host.major >= 12 && importer.made) {
       if (dependsOn(manifest, ignored)) throw new DeptreeError('the lockfile has no importer for this project, which has dependencies, and pnpm 12 refuses it', where)
       continue
     }
-    const hooked = hook(manifest, where, { dir: id })
-    const reason = mismatch(importer, hooked, { autoInstallPeers: settings.autoInstallPeers, ignored }, host, where)
+    const dropped = new Set()
+    const hooked = hook(manifest, where, { dir: id, dropped })
+    const reason = mismatch(importer, hooked, { autoInstallPeers: settings.autoInstallPeers, dropped }, host, where)
     if (reason !== undefined) throw new DeptreeError(`the lockfile is not up to date with this package.json, which a frozen install refuses: ${reason}`, where)
     checkLinkTargets({ id, manifest: hooked, importer }, where)
     if (host.major === 11 || compareVersions(host.pnpm, '12.26.0') >= 0) checkCatalogResolutions(importer, lockfile.catalogs, where, host.major)

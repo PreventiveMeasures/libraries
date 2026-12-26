@@ -59,7 +59,8 @@ function checkFields(manifest, where) {
 }
 
 // The hook's `dir` is a project's directory, which directory overrides are
-// written relative to; undefined for a package.
+// written relative to; undefined for a package. `dropped` is given each name
+// ignoredOptionalDependencies leaves out.
 export function createHook({ overrides, extensions = [], ignored, major = 10, pnpm = `${major}.0.0`, catalogs }) {
   // Whether an override's range is held to the entry a `catalog:` specifier names, or to its text.
   const readsCatalogs = compareVersions(pnpm, major === 11 ? '11.28.12' : '12.20.0') >= 0
@@ -71,7 +72,7 @@ export function createHook({ overrides, extensions = [], ignored, major = 10, pn
   const converging = new Map(overrides.filter(({ converge }) => converge).map(({ target, spec }) => [target.name, spec]))
   const isIgnored = createMatcher(ignored)
   const mostSpecific = major < 11 ? mostSpecific10 : mostSpecific11(overrides)
-  return (manifest, where, { dir } = {}) => {
+  return (manifest, where, { dir, dropped } = {}) => {
     checkFields(manifest, where)
     const copy = structuredClone(checkNesting(manifest, where))
     extend(copy, extensionsOf(extensions, copy, where))
@@ -106,6 +107,7 @@ export function createHook({ overrides, extensions = [], ignored, major = 10, pn
     }
     for (const name of Object.keys(copy.optionalDependencies ?? {})) {
       if (!isIgnored(name)) continue
+      dropped?.add(name)
       delete copy.optionalDependencies[name]
       delete copy.dependencies?.[name]
     }
