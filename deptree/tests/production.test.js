@@ -3,7 +3,7 @@ import { afterEach, describe, it } from 'node:test'
 import { DeptreeError, buildPnpmTree } from '../pnpm.js'
 import { buildNpmTree } from '../npm.js'
 import { buildYarn1Tree } from '../yarn1.js'
-import { HOST, stubRegistry, tarball, url } from './registry.js'
+import { HOST, sha256, stubRegistry, tarball, url } from './registry.js'
 
 // `production`: trees of the shapes real installs made with pnpm 9.15.9,
 // 10.33.4, 11.28.6, 11.28.9, 12.14.0, 12.15.0 and 12.16.1 `install --prod`,
@@ -141,6 +141,29 @@ describe('buildPnpmTree with production', () => {
       assert.deepEqual(layout(vfs), expected)
     })
   }
+
+  // As pnpm 11.29.1, 12.15.0 and 12.31.0 installed: with dedupePeers a key has a patched peer's version alone.
+  it('leaves out, for pnpm 12, a patched devDependency only there to satisfy an optional peer, with dedupePeers too', async () => {
+    const patch = 'diff --git a/ADDED.md b/ADDED.md\nnew file mode 100644\n--- /dev/null\n+++ b/ADDED.md\n@@ -0,0 +1 @@\n+added\n'
+    const patched = `8.17.1(patch_hash=${sha256(patch)})`
+    const lockfileOf = (dedupePeers) => {
+      const suffix = `(ajv@${dedupePeers ? '8.17.1' : patched})`
+      return AJV.replace('  excludeLinks', `${dedupePeers ? '  dedupePeers: true\n' : ''}  excludeLinks`)
+        .replace('\nimporters:\n', `\npatchedDependencies:\n  ajv@8.17.1: ${sha256(patch)}\n\nimporters:\n`)
+        .replace('        version: 3.0.1\n', `        version: 3.0.1${suffix}\n`)
+        .replace('      my-ajv:\n        specifier: npm:ajv@8.17.1\n        version: ajv@8.17.1\n', `      ajv:\n        specifier: 8.17.1\n        version: ${patched}\n`)
+        .replace('  ajv-formats@3.0.1:\n    dependencies:\n      ajv: 8.17.1\n\n  ajv@8.17.1: {}\n', `  ajv-formats@3.0.1${suffix}:\n    optionalDependencies:\n      ajv: ${patched}\n\n  ajv@${patched}: {}\n`)
+    }
+    const manifests = { '.': JSON.stringify({ name: 'root', version: '1.0.0', dependencies: { 'ajv-formats': '3.0.1' }, devDependencies: { ajv: '8.17.1' } }) }
+    for (const [pnpm, dedupePeers, installs] of [['11.29.1', false, false], ['11.29.1', true, true], ['12.15.0', false, false], ['12.15.0', true, false], ['12.31.0', true, false]]) {
+      stubRegistry(PNPM_TARBALLS)
+      const options = { lockfile: lockfileOf(dedupePeers), manifests, workspace: `dedupePeers: ${dedupePeers}\npatchedDependencies:\n  ajv@8.17.1: ajv.patch\n`, patches: { 'ajv.patch': patch }, host: { ...HOST, pnpm } }
+      const { installed } = await buildPnpmTree({ ...options, production: true })
+      assert.deepEqual(installed.map(({ name }) => name), installs ? ['ajv-formats', 'ajv'] : ['ajv-formats'], `${pnpm} ${dedupePeers}`)
+      const full = await buildPnpmTree(options)
+      assert.deepEqual(full.installed.map(({ name, dev }) => [name, dev]), [['ajv-formats', false], ['ajv', !installs]], `${pnpm} ${dedupePeers}`)
+    }
+  })
 
   it('lays out with sizeEstimateOnly and lazy what it builds', async () => {
     const { vfs } = await build('11.28.9')

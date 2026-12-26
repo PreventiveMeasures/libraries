@@ -35,31 +35,33 @@ export function groupsOf(key) {
 
 const PATCH = 'patch_hash='
 
-// pnpm's removePeersSuffix: a key with its patch hash and without its peers.
-function withoutPeers(key) {
+// A key without its peers, and in pnpm 12 without its patch hash too: with dedupePeers, a key has a patched
+// peer's name and version alone, which pnpm 12 takes to bind it and pnpm 11 does not.
+function withoutPeers(key, major) {
+  if (major >= 12) return packageKeyOf(key)
   const [first] = groupsOf(key)
   return packageKeyOf(key) + (first?.startsWith(PATCH) ? `(${first})` : '')
 }
 
 // pnpm's getBoundPeerProviders: null where the key has no peers, undefined
-// where it has a hash in their place, else each peer it binds.
-function boundOf(key) {
+// where it has a hash in their place, though pnpm 12 recovers them from it where it can, else each peer it binds.
+function boundOf(key, major) {
   const peers = groupsOf(key).filter((group) => !group.startsWith(PATCH))
   if (peers.length === 0) return null
   if (peers.length === 1 && /^[\da-f]{32}$/u.test(peers[0])) return undefined
-  return new Set(peers.filter((peer) => peer.indexOf('@', 1) !== -1).map(withoutPeers))
+  return new Set(peers.filter((peer) => peer.indexOf('@', 1) !== -1).map((peer) => withoutPeers(peer, major)))
 }
 
 // `bound` holds a snapshot's edges to its optional peers to the peers its key binds.
-function optionalPeerEdges(packages, bound) {
+function optionalPeerEdges(packages, bound, major) {
   const entries = []
   for (const [parent, pkg] of Object.entries(packages)) {
-    const providers = bound ? boundOf(parent) : undefined
+    const providers = bound ? boundOf(parent, major) : undefined
     if (providers === null) continue
     for (const deps of [pkg.dependencies, pkg.optionalDependencies]) {
       for (const [alias, target] of Object.entries(deps)) {
         if (target.startsWith('link:') || !Object.hasOwn(pkg.peerDependencies, alias) || pkg.peerDependenciesMeta[alias]?.optional !== true) continue
-        if (providers === undefined || providers.has(withoutPeers(target))) entries.push({ parent, alias, target })
+        if (providers === undefined || providers.has(withoutPeers(target, major))) entries.push({ parent, alias, target })
       }
     }
   }
@@ -71,12 +73,12 @@ const directOf = ({ dependencies, devDependencies, optionalDependencies }) => ed
 // pnpm's collectPeerSatisfactionEdges: by target, the projects that do not list it (none, where it is the
 // root's devDependency under resolvePeersFromWorkspaceRoot); an edge is skipped where nothing they list
 // reaches its snapshot
-function satisfactionEdges(lockfile, rule, fromRoot) {
-  const entries = optionalPeerEdges(lockfile.packages, rule.bound)
+function satisfactionEdges(lockfile, bound, { major, resolvePeersFromWorkspaceRoot }) {
+  const entries = optionalPeerEdges(lockfile.packages, bound, major)
   const edges = new Map()
   if (entries.length === 0) return edges
   const direct = Object.values(lockfile.importers).map((importer) => new Set(directOf(importer)))
-  const rootDev = fromRoot && lockfile.importers['.'] !== undefined ? new Set(edgesOf(lockfile.importers['.'].devDependencies)) : new Set()
+  const rootDev = resolvePeersFromWorkspaceRoot && lockfile.importers['.'] !== undefined ? new Set(edgesOf(lockfile.importers['.'].devDependencies)) : new Set()
   const next = (key) => (key in lockfile.packages ? prodEdgesOf(lockfile.packages[key]) : [])
   const groups = Map.groupBy(entries, ({ target }) => (rootDev.has(target) ? '' : direct.flatMap((keys, i) => (keys.has(target) ? [] : [i])).join(',')))
   for (const [listing, group] of groups) {
@@ -92,9 +94,9 @@ function satisfactionEdges(lockfile, rule, fromRoot) {
 }
 
 // By snapshot, the aliases --prod does not walk; pnpm 12 before 12.7.0 walks them all.
-export function unwalkedEdges(lockfile, { pnpm, major, resolvePeersFromWorkspaceRoot }) {
-  const rule = ruleOf(pnpm, major)
-  return rule === undefined || rule.refused ? new Map() : satisfactionEdges(lockfile, rule, resolvePeersFromWorkspaceRoot)
+export function unwalkedEdges(lockfile, peers) {
+  const rule = ruleOf(peers.pnpm, peers.major)
+  return rule === undefined || rule.refused ? new Map() : satisfactionEdges(lockfile, rule.bound, peers)
 }
 
 // With no prototype, as the lockfile reader's maps have, so an alias as `constructor` reads nothing inherited.
@@ -121,7 +123,7 @@ function refusalOf(edges, all, fixed, packages) {
 // `installing` is the snapshots reached, each less its unwalked edges to snapshots not reached; `skippedOf`
 // is given every snapshot less those edges, to leave out what the host cannot run. No importer keeps its
 // devDependencies.
-export function productionLockfile(lockfile, { pnpm, major, resolvePeersFromWorkspaceRoot }, skippedOf) {
+export function productionLockfile(lockfile, peers, skippedOf) {
   const importers = Object.fromEntries(Object.entries(lockfile.importers).map(([id, importer]) => [id, { ...importer, devDependencies: {} }]))
   const starts = Object.values(importers).flatMap(prodEdgesOf)
   const filtered = (edges) => {
@@ -130,8 +132,8 @@ export function productionLockfile(lockfile, { pnpm, major, resolvePeersFromWork
     const packages = Object.fromEntries(Object.entries(lockfile.packages).filter(([key]) => picked.has(key)))
     return { picked, installing: { ...lockfile, importers, packages: without(packages, edges, (target) => !picked.has(target)) }, ...skippedOf(walked) }
   }
-  const rule = ruleOf(pnpm, major)
-  const edges = rule === undefined ? new Map() : satisfactionEdges(lockfile, rule, resolvePeersFromWorkspaceRoot)
+  const rule = ruleOf(peers.pnpm, peers.major)
+  const edges = rule === undefined ? new Map() : satisfactionEdges(lockfile, rule.bound, peers)
   const fixed = filtered(edges)
   if (!rule?.refused || edges.size === 0) return fixed
   // Where walking every edge reaches the same snapshots and leaves out the
