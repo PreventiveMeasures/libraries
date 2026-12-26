@@ -293,7 +293,7 @@ export async function buildPnpmTree(options) {
   const hook = createHook({ overrides, extensions, ignored: settings.ignoredOptionalDependencies, major })
   const fresh = createFreshnessCheck(lockfile, host, extensions, settings.autoInstallPeers)
   const drops = createPeerDrop(host, settings.autoInstallPeers)
-  const directories = createDirectoryCheck(lockfile, { host, hook, project, installed, settings, fresh, drops })
+  const directories = createDirectoryCheck(lockfile, { host, hook, project, projects: manifests, installed, settings, fresh, drops })
   checkProjects(lockfile, manifests, { hook, extensions, host, settings, env, directories })
   checkOptional(lockfile)
   if (major >= 11) checkLocalChildren(lockfile, { overrides, extensions })

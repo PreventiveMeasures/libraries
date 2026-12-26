@@ -1652,14 +1652,15 @@ describe('buildPnpmTree into a given Vfs', () => {
       const locked = async (fooSnapshot = '    dependencies:\n      p: 1.0.0\n', { fooEntry, overrides = '', withP = true } = {}) => small(dep('app') + dep('foo', 'file:vendor/foo'), await pkgs(fooEntry, withP), `  app@1.0.0:\n    dependencies:\n      foo: file:vendor/foo\n\n  foo@file:vendor/foo:\n${fooSnapshot}${withP ? '\n  p@1.0.0: {}\n' : ''}`, `  foo: file:./vendor/foo\n${overrides}`)
       const foo = (fields, more = {}) => ({ ...vendored, 'vendor/foo/package.json': JSON.stringify({ name: 'foo', version: '1.5.0', bin: { foo: 'cli.js' }, ...fields }), ...more })
       // pnpm 10 reads its overrides from package.json.
-      const built = async (pnpm, fields, { lockfile: given, overrides = {}, more, fields: rootFields = {}, autoInstallPeers = true } = {}) => {
+      const built = async (pnpm, fields, { lockfile: given, overrides = {}, more, fields: rootFields = {}, autoInstallPeers = true, projects = {} } = {}) => {
         stubRegistry(await served())
         const all = { foo: 'file:./vendor/foo', ...overrides }
         const early = pnpm.startsWith('10.')
         const manifest = rootWith({ ...rootFields, ...early ? { pnpm: { overrides: all, autoInstallPeers } } : {} })
-        const workspace = early ? undefined : `autoInstallPeers: ${autoInstallPeers}\noverrides:\n${Object.entries(all).map(([name, spec]) => `  ${name}: ${spec}\n`).join('')}`
+        const deep = Object.keys(projects).length > 0 ? 'packages:\n  - packages/*\nlinkWorkspacePackages: deep\n' : ''
+        const workspace = early ? deep : `${deep}autoInstallPeers: ${autoInstallPeers}\noverrides:\n${Object.entries(all).map(([name, spec]) => `  ${name}: ${spec}\n`).join('')}`
         const written = (given ?? await locked()).replace('autoInstallPeers: true', `autoInstallPeers: ${autoInstallPeers}`)
-        return buildPnpmTree({ lockfile: written, manifests: { '.': manifest }, workspace, host: at(pnpm), project: createVfs({ 'package.json': manifest, ...foo(fields, more) }) })
+        return buildPnpmTree({ lockfile: written, manifests: { '.': manifest, ...projects }, workspace, host: at(pnpm), project: createVfs({ 'package.json': manifest, ...foo(fields, more) }) })
       }
       const escape = (text) => text.replaceAll(/[.*+?^${}()|[\]\\/]/gu, '\\$&')
       const PHRASES = {
@@ -1790,19 +1791,37 @@ describe('buildPnpmTree into a given Vfs', () => {
         }
       })
 
-      // From 11.28.7 pnpm refuses even the lockfile it writes for this; before,
-      // the link has to be where the path leads.
-      it('refuses a link to a path alone an override gives, as pnpm does from 11.28.7', async () => {
+      // From 11.28.7 to 11.28.12 pnpm refuses even the lockfile it writes for this;
+      // else, the link has to be where the path leads.
+      it('refuses a link to a path alone an override gives, as pnpm does from 11.28.7 to 11.28.12', async () => {
         const linked = async (pnpm, spec) => {
           const written = await locked('    dependencies:\n      p: link:vendor/p\n', { overrides: `  p: ${spec}\n`, withP: false })
-          return built(pnpm, { dependencies: { p: '1.0.0' } }, { lockfile: written, overrides: { p: spec }, more: { 'vendor/p/package.json': '{"name":"p","version":"3.0.0"}' } })
+          return built(pnpm, { dependencies: { p: '1.0.0' } }, { lockfile: written, overrides: { p: spec }, more: { 'vendor/p/package.json': '{"name":"p","version":"3.0.0"}', 'vendor/q/package.json': '{"name":"p"}' } })
         }
         const linkOf = (result) => result.vfs.readlink('/node_modules/.pnpm/foo@file+vendor+foo/node_modules/p')
-        for (const pnpm of STRICT) assert.equal(linkOf(await linked(pnpm, './vendor/p')), '../../../../vendor/p', pnpm)
+        for (const pnpm of [...STRICT, '11.28.13', '11.29.1']) assert.equal(linkOf(await linked(pnpm, './vendor/p')), '../../../../vendor/p', pnpm)
+        await assert.rejects(linked('11.28.13', './vendor/q'), refused('11.28.13', 'dependencies.p is linked to "vendor/p", which is not where "../q" leads', { by: 'pnpm' }))
         for (const pnpm of PNPM_11) {
           await assert.rejects(linked(pnpm, './vendor/p'), refused(pnpm, 'dependencies.p is linked to "vendor/p", and pnpm 11 holds "../p", which is neither link: nor file:, to a package the lockfile resolves, refusing even the lockfile it writes'), pnpm)
           assert.equal(linkOf(await linked(pnpm, 'link:./vendor/p')), '../../../../vendor/p', pnpm)
         }
+      })
+
+      // By real installs: pnpm refuses the lockfile it writes for this from 11.28.7 and in 12, and from 11.29.0 and
+      // 12.23.0 holds the project to the range.
+      it('takes a dependency linkWorkspacePackages: deep links to a project it is in the range of', async () => {
+        const written = (await locked('    dependencies:\n      c: link:packages/c\n', { withP: false })).replace('\npackages:\n', '\n  packages/c: {}\n\npackages:\n')
+        const linked = (pnpm, project = {}, spec = '^1.0.0') => built(pnpm, { dependencies: { c: spec } }, { lockfile: written, projects: { 'packages/c': JSON.stringify({ name: 'c', version: '1.2.0', ...project }) } })
+        for (const pnpm of [...STRICT, '11.29.0', '12.23.0', '12.31.0']) {
+          for (const spec of ['^1.0.0', '1.2.0', 'latest']) assert.equal((await linked(pnpm, {}, spec)).vfs.readlink('/node_modules/.pnpm/foo@file+vendor+foo/node_modules/c'), '../../../../packages/c', pnpm)
+          const by = pnpm === '11.29.0' ? 'pnpm' : 'strict'
+          await assert.rejects(linked(pnpm, { version: '2.0.0' }), refused(pnpm, 'dependencies.c is linked to "packages/c", which is "c@2.0.0", not "^1.0.0"', { by }), pnpm)
+          await assert.rejects(linked(pnpm, { name: 'd' }), refused(pnpm, 'dependencies.c is linked to "packages/c", which is "d@1.2.0", not "^1.0.0"', { by }), pnpm)
+        }
+        for (const pnpm of [...PNPM_11, '11.28.13', '12.12.0', '12.22.0']) {
+          await assert.rejects(linked(pnpm), refused(pnpm, `dependencies.c is linked to "packages/c", and pnpm ${pnpm.slice(0, 2)} holds "^1.0.0", which is neither link: nor file:, to a package the lockfile resolves, refusing even the lockfile it writes`, { by: 'pnpm' }), pnpm)
+        }
+        await assert.rejects(linked('12.11.0'), refused('12.11.0', 'dependencies.c is not resolved as it asks', { by: 12 }))
       })
 
       it('holds a directory to what a package extension adds to it', async () => {

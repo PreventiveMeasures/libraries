@@ -109,7 +109,10 @@ export function parseSpec(spec, alias) {
 const inRange = (version, range) => range === '*' || range === '^' || range === '~' || (typeof version === 'string' && satisfies(version, range, { loose: true }))
 
 // version-selector-type's tag: a name that is no version or range.
-const isTag = (range) => valid(range, { loose: true }) === null && validRange(range, { loose: true }) === null && encodeURIComponent(range) === range
+export const isTag = (range) => valid(range, { loose: true }) === null && validRange(range, { loose: true }) === null && encodeURIComponent(range) === range
+
+// resolveWorkspaceRange, of a project's name too.
+export const isPicked = ({ name, version = '' }, wanted) => name === wanted.name && (['', '*', '^', '~', version].includes(wanted.range) || satisfies(version, wanted.range))
 
 export const KINDS = ['optionalDependencies', 'dependencies', 'devDependencies']
 
@@ -139,7 +142,7 @@ export function checkLinkTargets({ id, manifest, importer }, where) {
 }
 
 // pnpm 11 and 12 link a project from its publishConfig.directory too.
-function projectsByDir(projects) {
+export function projectsByDir(projects) {
   const byDir = new Map()
   for (const [dir, project] of projects) {
     byDir.set(dir, project)
@@ -171,11 +174,10 @@ export function checkLinkedProjects({ importer, projects, plain }, where) {
       const spec = importer.specifiers[alias]
       const project = target.startsWith('link:') ? byDir.get(target.slice('link:'.length)) : undefined
       if (project === undefined || pathOf(spec) !== undefined) continue
-      const { name, range } = parseSpec(spec, alias)
-      if (spec.startsWith('workspace:') ? isTag(range) : !plain || validRange(range) === null) continue
-      const { version = '' } = project
-      if (project.name !== name || !(['', '*', '^', '~', version].includes(range) || satisfies(version, range))) {
-        throw new DeptreeError(`the lockfile is not up to date with this package.json, which pnpm 12 refuses a frozen install for: ${alias} is linked to ${quote(target.slice('link:'.length))}, which is ${quote(`${project.name ?? ''}@${version}`)}, not ${quote(spec)}`, where)
+      const wanted = parseSpec(spec, alias)
+      if (spec.startsWith('workspace:') ? isTag(wanted.range) : !plain || validRange(wanted.range) === null) continue
+      if (!isPicked(project, wanted)) {
+        throw new DeptreeError(`the lockfile is not up to date with this package.json, which pnpm 12 refuses a frozen install for: ${alias} is linked to ${quote(target.slice('link:'.length))}, which is ${quote(`${project.name ?? ''}@${project.version ?? ''}`)}, not ${quote(spec)}`, where)
       }
     }
   }

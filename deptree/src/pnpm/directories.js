@@ -6,7 +6,7 @@ import { packageKeyOf } from '@preventive/lockfile/pnpm.js'
 import { compareVersions, satisfies, valid, validRange } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
 import { own } from '../manifest.js'
-import { KINDS, specPath } from './frozen.js'
+import { KINDS, isPicked, isTag, parseSpec, projectsByDir, specPath } from './frozen.js'
 import { manifestAt } from './local.js'
 import { catalogEntry, catalogOf } from './overrides.js'
 
@@ -78,14 +78,23 @@ function childrenOf(ctx, read, scope, where) {
   return Object.entries({ ...optional, ...deps }).filter(([alias]) => !left.has(alias)).map(([alias, spec]) => ({ alias, spec, optional: ctx.strict ? own(optional, alias) !== undefined : Boolean(own(optional, alias)) }))
 }
 
+// A path alone an override gives, which pnpm 10 reads from the lockfile's
+// directory, or a project linkWorkspacePackages: deep links a range to.
+function linkedChild(ctx, { kind, alias }, spec, to, { dir, where }) {
+  const target = to.slice('link:'.length)
+  const linked = `${kind}.${alias} is linked to ${quote(target)}`
+  const isPath = BARE_PATH.test(spec)
+  if (!(isPath ? ctx.takesPaths : ctx.takesProjects)) throw outdated(`${linked}, and pnpm ${ctx.major} holds ${quote(spec)}, which is neither link: nor file:, to a package the lockfile resolves, refusing even the lockfile it writes`, { pnpm: ctx.pnpm }, where)
+  if (isPath) return (ctx.strict ? [dir, '.'] : [dir]).some((base) => specPath(base, spec, where) === target) ? undefined : `${linked}, which is not where ${quote(spec)} leads`
+  const project = ctx.projects.get(target)
+  if (project === undefined) return `${linked}, which is no project`
+  const { name, range } = parseSpec(spec, alias)
+  return isPicked(project, { name, range: isTag(range) ? '*' : range }) ? undefined : `${linked}, which is ${quote(`${project.name ?? ''}@${project.version ?? ''}`)}, not ${quote(spec)}`
+}
+
 // lockedVersionSatisfies, which checks only a range strict semver reads; the
-// strict walk checks a loose one too. pnpm refuses even the link it wrote for a
-// path alone an override gives; pnpm 10 reads that path from the lockfile's.
-function registryChild(ctx, { kind, alias }, spec, to, { dir, where }) {
-  if (to.startsWith('link:')) {
-    if (!ctx.strict) return `${kind}.${alias} is linked to ${quote(to.slice(5))}, and pnpm 11 holds ${quote(spec)}, which is neither link: nor file:, to a package the lockfile resolves, refusing even the lockfile it writes`
-    return BARE_PATH.test(spec) && [dir, '.'].some((base) => specPath(base, spec, where) === to.slice(5)) ? undefined : `${kind}.${alias} is linked to ${quote(to.slice(5))}, which is not where ${quote(spec)} leads`
-  }
+// strict walk checks a loose one too.
+function registryChild(ctx, { kind, alias }, spec, to, { where }) {
   let wanted = { name: alias, range: spec }
   if (spec.startsWith('npm:')) {
     const raw = spec.slice('npm:'.length)
@@ -141,7 +150,7 @@ function walkChildren(ctx, { key, pkg, dir, read }, scope, visited) {
     const local = spec !== undefined && /^(?:link|file|workspace):/u.test(spec)
     const why = to === undefined ? missing(ctx, dep, pkg, read)
       : spec === undefined ? `${dep.kind}.${child.alias}, ${quote(child.spec)}, names no catalog entry pnpm takes`
-      : (local ? localChild : registryChild)(ctx, dep, spec, to, { dir, where })
+      : (local ? localChild : to.startsWith('link:') ? linkedChild : registryChild)(ctx, dep, spec, to, { dir, where })
     if (why !== undefined) throw outdated(why, ctx, where)
     if (local && !to.startsWith('link:')) walk(ctx, to, inner, visited)
   }
@@ -225,17 +234,17 @@ function startsOf(manifest, importer, nested) {
 
 // `fresh` is pnpm 12's own check (local.js), run first for its message.
 // Gives no check where no package is from a directory, as only those are held to one.
-export function createDirectoryCheck(lockfile, { host, hook, project, installed, settings, fresh, drops }) {
+export function createDirectoryCheck(lockfile, { host, hook, project, projects, installed, settings, fresh, drops }) {
   const since = (version) => compareVersions(host.pnpm, version) >= 0
   const { packages } = lockfile
   if (!Object.values(packages).some((pkg) => pkg.resolution.type === 'directory')) return undefined
-  const ctx = { packages, hook, project, installed, drops, pnpm: host.pnpm, autoInstallPeers: settings.autoInstallPeers, catalogs: settings.catalogs ?? {}, reads: new Map(), plain: new Map() }
+  const ctx = { packages, hook, project, projects: projectsByDir(projects), installed, drops, ...host, autoInstallPeers: settings.autoInstallPeers, catalogs: settings.catalogs ?? {}, reads: new Map(), plain: new Map() }
   const recorded = [...new Set(Object.values(packages).flatMap((pkg) => keysOf(pkg.peerDependencies)))]
   const directories = Object.entries(packages).filter(([, pkg]) => pkg.resolution.type === 'directory' && installed.has(pkg.resolution.directory))
   let everyPeer, nested
   const everyPeerOf = () => (everyPeer ??= [...recorded, ...directories.flatMap(([key, pkg]) => keysOf(readOf(ctx, key, pkg.resolution.directory).peerDependencies))])
-  const pnpmWalk = { ...ctx, keyOf: (read, scope) => among(scope, [...keysOf(read.peerDependencies), ...recorded]) }
-  const strictWalk = { ...ctx, strict: true, recordsProvided: since('12.12.0'), keyOf: (read, scope) => among(scope, everyPeerOf()) }
+  const pnpmWalk = { ...ctx, takesPaths: since('11.28.13'), takesProjects: since('11.29.0'), keyOf: (read, scope) => among(scope, [...keysOf(read.peerDependencies), ...recorded]) }
+  const strictWalk = { ...ctx, strict: true, takesPaths: true, takesProjects: host.major < 12 || since('12.23.0'), recordsProvided: since('12.12.0'), keyOf: (read, scope) => among(scope, everyPeerOf()) }
   return (manifest, importer) => {
     nested ??= nestedOf(packages)
     const starts = startsOf(manifest, importer, nested)
