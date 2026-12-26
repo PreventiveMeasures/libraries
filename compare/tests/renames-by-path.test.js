@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { compareTrees, formatPatch } from '../compare.js'
 
@@ -47,6 +48,15 @@ describe('renames by path', () => {
   it('pairs nothing by family where a file has two partners', () => {
     assert.deepEqual(renames({ 'src/a.js': SOURCE }, { 'dist/a.js': FIFTH, 'esm/a.js': FIFTH }), ['added dist/a.js', 'added esm/a.js', 'deleted src/a.js'])
     assert.deepEqual(renames({ 'dist/a.js': SOURCE, 'esm/a.js': SOURCE }, { 'out/a.js': FIFTH }), ['deleted dist/a.js', 'deleted esm/a.js', 'added out/a.js'])
+  })
+
+  it('reads a path of a tar\'s longest, thousands of directories deep, at a cost of its length', () => {
+    // A key a directory, each as long as the path, would be 16 MB a file.
+    const deep = (top, name) => `${top}/${'a/'.repeat(2000)}${name}`, names = Array.from({ length: 20 }, (_, i) => `f${i}.js`)
+    const side = (top) => Object.fromEntries(names.map((name) => [deep(top, name), top === 'lib' ? SOURCE : FIFTH])), start = cpuUsage()
+    assert.deepEqual(renames(side('lib'), side('dist'), { renameLimit: 0 }).toSorted(), names.map((name) => `${deep('lib', name)} -> ${deep('dist', name)} 20%`).toSorted())
+    const { user, system } = cpuUsage(start)
+    assert.ok(user + system < 2_500_000)
   })
 
   it('gives way to a candidate halfway closer to 100% than the pair, on either side', () => {

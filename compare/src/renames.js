@@ -56,15 +56,31 @@ function buildKey(path) {
   return JSON.stringify([dirs.map((dir) => (dir === 'lib' || dir === 'src' ? null : dir)), stem, SCRIPTS.get(extension) ?? extension])
 }
 
-// As triage's Compare has them; no directory is left open up to the last node_modules and its package's name,
-// which a group keeps.
-function familyKeys(path) {
+// A number for each step from another, the same step the same number: a run of names is then as short a key as one.
+function stepIds() {
+  const ids = new Map()
+  return (from, name) => {
+    const step = `${from}/${name}`
+    return ids.get(step) ?? ids.set(step, ids.size + 1).get(step)
+  }
+}
+
+// As triage's Compare has them: a file's stem, family and directories, whole, then with each directory left open, as the
+// ids of those above it, from the root down, and of the rest, from the stem up, so that a path's keys grow as its depth,
+// not its square. None is left open up to the last node_modules and its package's name, which a group keeps.
+function familyKeys(path, idOf) {
   const { dirs, stem, extension } = splitPath(path)
-  const head = [stem, FAMILIES.get(extension) ?? extension]
   const modules = dirs.lastIndexOf('node_modules')
   const first = modules === -1 ? 0 : modules + (dirs[modules + 1]?.startsWith('@') ? 3 : 2)
-  const keys = [JSON.stringify([...head, dirs])]
-  for (let i = first; i < dirs.length; i++) keys.push(JSON.stringify([...head, dirs.toSpliced(i, 1, null)]))
+  const below = [idOf(idOf('stem', stem), FAMILIES.get(extension) ?? extension)]
+  for (const dir of dirs.toReversed()) below.push(idOf(below.at(-1), dir))
+  const keys = [`${below.pop()}`]
+  let above = 0
+  for (const [i, dir] of dirs.entries()) {
+    const rest = below.pop()
+    if (i >= first) keys.push(`${above} ${rest}`)
+    above = idOf(above, dir)
+  }
   return keys
 }
 
@@ -89,22 +105,27 @@ function buildRenames(context, left, weigh, minimum) {
 // As triage's Compare pairs them (its detectRenames).
 function familyRenames(context, left, weigh, minimum) {
   const { sources, dests, pairs, used, record, scoreOf, pathed } = context
-  const buckets = new Map()
+  const buckets = new Map(), idOf = stepIds()
   const keyed = (files, indices, side) => new Map(indices.filter((i) => files[i].type === 'file').map((i) => {
-    const keys = familyKeys(files[i].path)
+    const keys = familyKeys(files[i].path, idOf)
     for (const key of keys) {
-      (buckets.get(key) ?? buckets.set(key, { sources: [], dests: [] }).get(key))[side].push(i)
+      const bucket = buckets.get(key) ?? buckets.set(key, { sources: null, dests: null }).get(key)
+      bucket[side] = bucket[side] === null ? i : -1
     }
     return [i, keys]
   }))
   const destKeys = keyed(dests, left.open.filter((d) => !pairs.has(d)), 'dests')
   const sourceKeys = keyed(sources, left.remaining.filter((s) => !used.has(s) && pathed(s)), 'sources')
-  // The one file a side holds under the keys, or -1: given up at a second, as a key with a directory left open may
-  // gather many.
+  // The one file a side holds under the keys, or -1, as a bucket has it where it met a second.
   const partner = (keys, side) => {
-    const met = new Set()
-    for (const key of keys) for (const i of buckets.get(key)[side]) if (met.add(i).size > 1) return -1
-    return met.size === 1 ? [...met][0] : -1
+    let one = -1
+    for (const key of keys) {
+      const met = buckets.get(key)[side]
+      if (met === null || met === one) continue
+      if (met === -1 || one !== -1) return -1
+      one = met
+    }
+    return one
   }
   for (const [s, keys] of sourceKeys) {
     const d = partner(keys, 'dests')
