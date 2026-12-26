@@ -235,10 +235,20 @@ describe('read from a project', () => {
     }
   })
 
-  it('found whatever the case on macOS, as glob finds them there', () => {
+  // npm's map-workspaces, on macOS, finds packages/W for the first glob, Packages/w for the next two, Packages/W for
+  // the two after, and nothing for the last.
+  it('refused on macOS in another case than a glob has it, but where a wildcard would take it', () => {
     const vfs = project({ 'packages/w/package.json': undefined, 'Packages/W/package.json': json(WORKSPACE) })
-    assert.deepEqual(findNpmWorkspaces({ project: vfs }), ['.'])
-    assert.deepEqual(findNpmWorkspaces({ project: vfs, os: 'darwin' }), ['.', 'Packages/W'])
+    const found = (workspaces, os) => {
+      vfs.writeFile('/package.json', json({ ...ROOT, workspaces }))
+      return findNpmWorkspaces({ project: vfs, os })
+    }
+    const respelled = (glob) => ({ name: 'DeptreeError', message: `"Packages/W": a workspace in another case than "${glob}" has it is not supported` })
+    assert.deepEqual(found(['packages/*']), ['.'])
+    assert.throws(() => found(['packages/*'], 'darwin'), respelled('packages/*'))
+    assert.throws(() => found(['Packages/*', 'Packages/w'], 'darwin'), respelled('Packages/w'))
+    assert.deepEqual(found(['Packages/*', '*/W'], 'darwin'), ['.', 'Packages/W'])
+    assert.deepEqual(found(['packages/w*'], 'darwin'), ['.'])
   })
 
   it('not given with it', async () => {

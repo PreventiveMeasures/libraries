@@ -28,7 +28,7 @@ function globsOf(root) {
 
 // As map-workspaces globs.
 function findWorkspaces(project, globs, nocase) {
-  return walkWorkspaces(project, globs, { manager: 'npm', fold: nocase ? (path) => path.toLowerCase() : undefined, skip: (name) => name === 'node_modules' })
+  return walkWorkspaces(project, globs, { manager: 'npm', nocase, skip: (name) => name === 'node_modules' })
 }
 
 const where = (dir) => `manifests[${quote(dir)}]`

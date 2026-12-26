@@ -117,7 +117,7 @@ export type NpmLazyOptions = NpmTreeOptions & { lazy: true; sizeEstimateOnly?: f
 /** What findNpmWorkspaces reads */
 export interface NpmWorkspacesOptions {
   project: NpmProject;
-  /** `darwin` matches the globs whatever the case, as npm's glob does on macOS */
+  /** `darwin` refuses a workspace in another case than a glob has it, which npm finds on macOS */
   os?: string;
 }
 
