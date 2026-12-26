@@ -170,6 +170,13 @@ describe('getRepo', () => {
     }
   })
 
+  it("reads a long run of slashes in a homepage's tree path in linear time", { timeout: 10_000 }, () => {
+    const started = cpuUsage()
+    assert.deepEqual(getRepo({ homepage: `https://github.com/acme/app/tree/main/x${'/'.repeat(100_000)}y` }), { github: 'acme/app', url: 'https://github.com/acme/app' })
+    assert.equal(getRepo({ homepage: `https://github.com/acme/app/tree/main/x${'/'.repeat(100_000)}` }).directory, 'x')
+    assert.ok(cpuMs(started) < 1000)
+  })
+
   it('throws only for what is not a package.json object', () => {
     for (const value of [null, undefined, 'package.json', ['a'], 42]) {
       assert.throws(() => getRepo(value), /getRepo: expected a package.json object/u, String(value))

@@ -30,9 +30,9 @@ function repositoryRepo(url) {
   return repoIn(shorthandRegex, repo) ?? githubRepoOfUrl(repo)
 }
 
-// Spaces are kept: git allows them at either end of a name.
+// Spaces are kept: git allows them at either end of a name. Trailing slashes are tried once a run, not from each of it.
 function repoSubdirectory(value) {
-  const path = str(value).replace(/^(?:\.\/|\/)+/u, '').replace(/\/+$/u, '')
+  const path = str(value).replace(/^(?:\.\/|\/)+/u, '').replace(/(?<!\/)\/+$/u, '')
   return isRepoPath(path) ? path : undefined // No empty, `.`, `..` or `.git` part: a path inside the repo.
 }
 
