@@ -31,7 +31,8 @@
 //
 // pip: `pip lock` of registry packages, a directory, a git commit, and an
 // sdist and a wheel by URL. pdm: PDM's export of a project with extras and
-// groups, whose markers test `dependency_groups`.
+// groups, whose markers test `dependency_groups`; it runs with the versions
+// its `locked` extra pins, as it cannot with hishel 2, which it allows.
 //
 // uv's runs exclude what was uploaded after 2026-09-30; the others resolve
 // against PyPI as it is, and record what it has that day.
@@ -299,8 +300,8 @@ const RUNS = {
   },
   'pdm-2.29.2': (dir) => {
     writeFileSync(join(dir, 'pyproject.toml'), PDM)
-    tool('pdm==2.29.2', 'pdm', ['lock'], dir)
-    tool('pdm==2.29.2', 'pdm', ['export', '--format', 'pylock', '--output', 'pylock.toml'], dir)
+    tool('pdm[locked]==2.29.2', 'pdm', ['lock'], dir)
+    tool('pdm[locked]==2.29.2', 'pdm', ['export', '--format', 'pylock', '--output', 'pylock.toml'], dir)
     keep('pylock/fixtures', join(dir, 'pylock.toml'), 'pdm-2.29.2.toml')
   },
 }
