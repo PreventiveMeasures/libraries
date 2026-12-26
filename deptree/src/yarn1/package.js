@@ -39,12 +39,22 @@ function entriesOf(entries, where) {
     }
     if (entry.type !== 'file' && entry.type !== 'contiguous-file') throw new DeptreeError(`${quote(entry.storedName)} is a ${entry.type}, which is not supported`, where)
     if (path === '') throw new DeptreeError(`${quote(entry.storedName)} is a file at the top of the tarball`, where)
+    if ((entry.mode & 0o7000) !== 0) throw new DeptreeError(`${quote(entry.storedName)} has a setuid, setgid or sticky bit, which is not supported`, where)
     const file = { data: entry.data, mode: (entry.mode | 0o644) & ~UMASK & 0o777 }
     const earlier = files.get(path)
     if (earlier !== undefined && !sameFile(earlier, file)) throw new DeptreeError(`${quote(path)} is in the tarball twice`, where)
     files.set(path, file)
   }
   return withDirs(files, where, dirs)
+}
+
+// yarn takes a package's manifest from its .yarn-metadata.json, where that holds one, as each in yarn's cache
+// does: a package published from there has it. It fails on a file: directory that has it so.
+function checkMetadata(files, where) {
+  const file = files.get('.yarn-metadata.json')
+  if (file === undefined) return
+  const metadata = readManifest(decodeUtf8(file.data, '.yarn-metadata.json is not UTF-8', where), `${where}: .yarn-metadata.json`)
+  if (metadata.manifest !== undefined) throw new DeptreeError('its .yarn-metadata.json has a manifest, which yarn takes for its package.json, and which is not supported', where)
 }
 
 const decoder = new TextDecoder('utf-8', { fatal: true })
@@ -100,6 +110,7 @@ export async function fetchYarnPackage({ name, version, integrity, sha1: pinned 
   const sha1 = await sha1Hex(fetched.bytes)
   checkSha1(pinned, sha1, where)
   const { files, dirs } = entriesOf(fetched.entries, where)
+  checkMetadata(files, where)
   const file = files.get('package.json')
   if (file === undefined) throw new DeptreeError('the tarball has no package.json', where)
   let text
@@ -136,6 +147,7 @@ export function readYarnDirectory(project, { name, version, entry, dir }, where)
     }
   }
   walk('')
+  checkMetadata(files, where)
   const file = files.get('package.json')
   if (file === undefined) throw new DeptreeError(`${quote(dir)} has no package.json, where yarn makes one up`, where)
   const manifest = readManifest(decodeUtf8(file.data, 'package.json is not UTF-8', where), `${where}: package.json`)

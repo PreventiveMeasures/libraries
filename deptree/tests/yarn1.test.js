@@ -739,6 +739,34 @@ describe('buildYarn1Tree refuses', () => {
     await refuses(at('shadow', [entry('shadow@1.0.0', 'shadow@1.0.0', '  dependencies:\n    b "^1.0.0"\n'), entry('b@^1.0.0', 'b@1.0.0')]), /^DeptreeError: "shadow@1\.0\.0": "package\/Node_Modules\/b\/index\.js" is in the package's own node_modules, where yarn installs its dependencies, which is not supported$/u)
   })
 
+  // Each installed by yarn 1.22.22 with these bits, but for a umask of 0o022.
+  it('a file with a setuid, setgid or sticky bit', async () => {
+    for (const bits of [0o4755, 0o2755, 0o1644]) {
+      const special = await tarball('d', '1.0.0', { 'run.sh': { data: 'd', mode: bits } })
+      stubRegistry([special])
+      const lock = lockfile(entry('d@1.0.0', 'd@1.0.0', '', { hash: sha1(special.bytes) }).replace(T['d@1.0.0'].integrity, special.integrity))
+      await refuses({ project: projectOf({ 'yarn.lock': lock, 'package.json': { name: 'root', version: '1.0.0', dependencies: { d: '1.0.0' } } }) }, /^DeptreeError: "d@1\.0\.0": "package\/run\.sh" has a setuid, setgid or sticky bit, which is not supported$/u)
+    }
+  })
+
+  // As a fork published from yarn's cache has: yarn took bins, engines and peers from its manifest.
+  it('a package whose .yarn-metadata.json has a manifest, but not one with it below its top', async () => {
+    const metadata = JSON.stringify({ manifest: { name: 'original', version: '1.0.0' } })
+    const refusal = /: its \.yarn-metadata\.json has a manifest, which yarn takes for its package\.json, and which is not supported$/u
+    const fork = async (path, text = metadata) => {
+      const t = await tarball('fork', '1.0.0', { [path]: text })
+      stubRegistry([t])
+      const lock = lockfile(`fork@1.0.0:\n  version "1.0.0"\n  resolved "${yarnpkg('fork', '1.0.0')}#${sha1(t.bytes)}"\n  integrity ${t.integrity}\n`)
+      return buildYarn1Tree({ project: projectOf({ 'yarn.lock': lock, 'package.json': { name: 'root', version: '1.0.0', dependencies: { fork: '1.0.0' } } }), host: HOST })
+    }
+    await assert.rejects(fork('.yarn-metadata.json'), refusal)
+    await assert.rejects(fork('.yarn-metadata.json', 'x'), /^DeptreeError: "fork@1\.0\.0": \.yarn-metadata\.json: not JSON: /u)
+    assert.deepEqual((await fork('.yarn-metadata.json', '{}')).vfs.readdir('/node_modules/fork'), ['package.json'])
+    assert.deepEqual((await fork('test/.yarn-metadata.json')).vfs.readdir('/node_modules/fork'), ['package.json', 'test'])
+    const directory = projectOf({ 'yarn.lock': lockfile('"l@file:./l":\n  version "1.0.0"\n'), 'package.json': { name: 'root', version: '1.0.0', dependencies: { l: 'file:./l' } }, 'l/package.json': { name: 'l', version: '1.0.0' }, 'l/.yarn-metadata.json': metadata })
+    await refuses({ project: directory }, refusal)
+  })
+
   it('a package the host cannot run, where it is not optional', async () => {
     stubRegistry(TARBALLS)
     const root = { ...ROOT, dependencies: { ...ROOT.dependencies, mac: '1.0.0' }, optionalDependencies: undefined }
