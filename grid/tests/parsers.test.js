@@ -180,4 +180,14 @@ describe('score', () => {
     assert.ok(!isQuoted('-verbose', 'the verbose flag'), 'a flag is not its bare word')
     assert.ok(!isQuoted('"..."', entry), 'nothing left to find is not found')
   })
+
+  it('reads an elision with or without brackets around it, and holds every part of the quote to the entry', () => {
+    const entry = 'The red barn stands by the river, under old oaks. Call it as log(...args).'
+    for (const mark of ['...', '…', '[...]', '[…]', '(...)', '[ … ]']) {
+      assert.ok(isQuoted(`The red barn ${mark} under old oaks`, entry), mark)
+      assert.ok(!isQuoted(`The red barn ${mark} under young oaks`, entry), mark)
+      assert.ok(!isQuoted(mark, entry), mark)
+    }
+    assert.ok(isQuoted('Call it as log(...args)', entry))
+  })
 })

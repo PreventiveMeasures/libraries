@@ -21,6 +21,8 @@ function readScore(text) {
 const fold = (text) => text.toLowerCase().replace(/[‘’]/gu, "'").replace(/[“”]/gu, '"').replace(/\s+/gu, ' ')
 const WRAPPING = /^[\s"'`«»]+|[\s"'`«»]+$/gu
 const STOP = /[.,;:!?]+$/u
+// With the brackets an editor puts around it: `[...]`, `[…]`, `(...)`
+const ELISION = /[[(]? ?(?:\.{3}|…) ?[\])]?/u
 
 function unwrap(span) {
   let current = span
@@ -33,7 +35,7 @@ function unwrap(span) {
 
 export function isQuoted(evidence, entry) {
   const haystack = fold(entry)
-  const spans = fold(evidence).split(/\.{3}|…/u).map(unwrap).filter(Boolean)
+  const spans = fold(evidence).split(ELISION).map(unwrap).filter(Boolean)
   return spans.length > 0 && spans.every((span) => haystack.includes(span))
 }
 
