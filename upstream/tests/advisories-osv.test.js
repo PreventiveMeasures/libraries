@@ -905,10 +905,14 @@ describe('cargo and composer, with a GitHub client', () => {
           advisoryOf('GHSA-cccc-cccc-cccc', '>= 2.4.0', '2.4.6-p3'),
           // As Shopware numbers its releases (GHSA-7w52-7jvm-m9vw).
           advisoryOf('GHSA-dddd-dddd-dddd', '>= 6.6.0.0, < 6.6.10.18', '6.6.10.18'),
+          advisoryOf('GHSA-eeee-eeee-eeee', '>= 6.6, < 6.6.5', '6.6.5'),
+          // Ones only semver reads.
+          advisoryOf('GHSA-ffff-ffff-ffff', '<= 2.x', '6.5.0'),
+          advisoryOf('GHSA-gggg-gggg-gggg', '< 2.4.6-lts', '2.4.6-lts'),
         ],
       },
     })
-    const versions = ['2.4.6-beta1', '2.4.6', '2.4.6-p1', '2.4.6-p3', '2.4.6-p10', '6.6.5.0', '6.6.10.2', '6.6.10.18']
+    const versions = ['2.4.6-beta1', '2.4.6', '2.4.6-p1', '2.4.6-p3', '2.4.6-p10', '6.5.8.0', '6.6.0.0-RC1', '6.6.5.0', '6.6.10.2', '6.6.10.18']
     const found = await advisories([{ ecosystem: 'composer', name: 'acme/shop', github: 'acme/shop', versions }], { github, repoAdvisories: true })
     const inOrder = (affected) => versions.filter((version) => affected.includes(version))
     assert.deepEqual(found.map(({ id, range, versions: affected }) => [id, range, inOrder(affected)]), [
@@ -916,7 +920,12 @@ describe('cargo and composer, with a GitHub client', () => {
       // A pre-release is in a range around it, as Composer's `<2.4.6`, a constraint, would not have it.
       ['GHSA-bbbb-bbbb-bbbb', '< 2.4.6', ['2.4.6-beta1']],
       ['GHSA-cccc-cccc-cccc', '>= 2.4.0, < 2.4.6-p3', ['2.4.6-beta1', '2.4.6', '2.4.6-p1']],
-      ['GHSA-dddd-dddd-dddd', '>= 6.6.0.0, < 6.6.10.18', ['6.6.5.0', '6.6.10.2']],
+      // From the first pre-release on, as Composer has both and semver `>=6.6`.
+      ['GHSA-dddd-dddd-dddd', '>= 6.6.0.0, < 6.6.10.18', ['6.6.0.0-RC1', '6.6.5.0', '6.6.10.2']],
+      ['GHSA-eeee-eeee-eeee', '>= 6.6, < 6.6.5', ['6.6.0.0-RC1']],
+      // Each version semver can't read is in them.
+      ['GHSA-ffff-ffff-ffff', '<= 2.x', ['2.4.6-beta1', '2.4.6', '2.4.6-p1', '2.4.6-p3', '2.4.6-p10', ...versions.slice(5)]],
+      ['GHSA-gggg-gggg-gggg', '< 2.4.6-lts', ['2.4.6-beta1', ...versions.slice(5)]],
     ])
   })
 

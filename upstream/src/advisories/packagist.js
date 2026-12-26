@@ -33,9 +33,10 @@ const versionsIn = versionsBy(parseConstraints)
 
 // A repository's range is of versions as Composer orders them. As a constraint, `<1.2.0` would end below 1.2.0's
 // pre-releases, and `>=1.2.0` begin there; as `1.2.0-stable` neither does, a pre-release being in a range around it as
-// for every ecosystem here.
-const PLAIN_BOUND = /(<|>=)\s*(v?\d+(?:\.\d+)*)(?=[\s,|]|$)/giu
-export const parseRange = (range) => parseConstraints(range.replaceAll(PLAIN_BOUND, '$1$2-stable'))
+// for every ecosystem here. A lower bound of not three numbers is left to begin there, as semver's `>=1.2` does too:
+// Shopware's 6.7.0.0-RC1 is in `>= 6.7.0.0`.
+const PLAIN_BOUND = /(<\s*v?\d+(?:\.\d+)*|>=\s*v?\d+(?:\.\d+){2})(?=[\s,|]|$)/giu
+export const parseRange = (range) => parseConstraints(range.replaceAll(PLAIN_BOUND, '$1-stable'))
 export const versionsInRange = versionsBy(parseRange)
 
 function toRow(name, advisory, asked) {

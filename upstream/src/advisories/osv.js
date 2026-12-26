@@ -9,9 +9,10 @@ import { compareVersions as compareGemVersions, readRange as readGemRange } from
 import { absorbInto, advisoryUrl, coveredBy, detailsOf, isCve, isId, isText, metrics, order, worst } from './common.js'
 import { cvssScore, ratingOf } from './cvss.js'
 import { withStatedVector } from './dos-only.js'
+import { bySemver } from './github.js'
 import { outsideGithubRanges, rangeOf } from './osv-ranges.js'
 import { boundComposerRange, boundGemRange, boundPypiRange } from './patched.js'
-import { packagistRows, versionsInRange } from './packagist.js'
+import { packagistRows, parseRange, versionsInRange } from './packagist.js'
 import { composerRepos, crateRepos, gemRepos, pypiRepos } from './repos.js'
 import { rubysecRows, sameIds } from './rubysec.js'
 
@@ -68,9 +69,10 @@ export const COMPOSER = {
   // otherwise be exponential in a run of letters or digits.
   assertName: assertion('a Composer package name', matches(/^(?=.{3,256}$)[a-z\d]+(?:[_.-][a-z\d]+)*\/[a-z\d]+(?:(?:[_.]|-{1,2})[a-z\d]+)*$/u)),
   assertVersion: assertion('a Composer release version', matches(/^(?=.{1,64}$)v?\d+(?:\.\d+){0,3}(?:[._-]?(?:stable|beta|b|RC|alpha|a|patch|pl|p)\d*(?:[.-]\d+)*)?(?:\+[!-~]+)?$/iu)),
-  // Semver can't read 1.2.3.4, and has 1.0.0-p1 before 1.0.0.
+  // Semver can't read 1.2.3.4, and has 1.0.0-p1 before 1.0.0. A range Composer can't read, `<= 5.x` or `< 4.24.0-lts`,
+  // is as semver reads it, where it can.
   bound: boundComposerRange,
-  versionsIn: versionsInRange,
+  versionsIn: (asked, range) => (parseRange(range) === undefined ? bySemver()(asked, range) : versionsInRange(asked, range)),
   advisories: async (asked, options) => {
     const [osv, packagist] = await Promise.all([osvRows(COMPOSER, asked, options), packagistRows(asked)])
     return [...osv, ...sameIds(packagist, osv)]
