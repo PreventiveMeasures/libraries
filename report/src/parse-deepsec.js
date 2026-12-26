@@ -2,7 +2,7 @@
 // sections of `### Title` findings, each a `- **Field:** value` list, then prose and a `**Recommendation:**`.
 
 import { fingerprintOf } from './finding-id.js'
-import { labelledValues, normalizeNewlines, splitHeadingLine, splitUnfenced } from './md-structure.js'
+import { labelledValues, normalizeNewlines, readFences, splitHeadingLine, splitUnfenced } from './md-structure.js'
 import { frozenIdBasis } from './parse-deepsec-id.js'
 import { SEVERITY_WORDS, normalizeFindingSeverity } from './severity.js'
 
@@ -31,6 +31,12 @@ const REVALIDATION = new Map([
 // The writer prints a finding's fields first, a line each. Every bold bullet after them is the report's own.
 const FIELDS_RE = /^(?:- \*\*.*(?:\n|$))+/mu
 
+// The writer puts these two on their label's line, so a snippet one opens on has its opening fence behind the label,
+// where markdown reads none, and takes the closing one for an opening one. Read without the label, and padded to the
+// line's width, as the ranges are of the text as written.
+const FENCED_VALUE_RE = /^(?:\*\*Recommendation|- \*\*Reasoning):\*\* (?=`{3}|~{3})/u
+const fencesOf = (text) => readFences(text, (line) => line.replace(FENCED_VALUE_RE, '').padEnd(line.length)).ranges
+
 // What an `INFORMATIVE` tier was read as before the ladder had it.
 const identitySeverity = (severity) => (severity === 'informative' ? 'medium' : severity)
 
@@ -42,7 +48,7 @@ export function parseDeepsecFindings(content) {
   const findings = []
   for (let i = 1; i < parts.length; i += 2) {
     const sev = TIERS.get(parts[i].toUpperCase()) ?? 'medium'
-    for (const block of splitUnfenced(parts[i + 1], /^### /gmu).slice(1)) {
+    for (const block of splitUnfenced(parts[i + 1], /^### /gmu, fencesOf(parts[i + 1])).slice(1)) {
       const f = parseBlock(block, sev)
       if (!f) continue
       // The fence-blind split this replaced ended a finding at any `### ` line, a snippet's too. Where that cut one

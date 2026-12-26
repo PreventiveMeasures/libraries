@@ -456,6 +456,26 @@ describe('parseDeepsecFindings — a `### ` line in fenced code', () => {
     assert.deepEqual(parseDeepsecFindings(md).findings.map((f) => f.file), ['a.js', 'b.js'])
   })
 
+  // DeepSec writes `**Recommendation:** ${recommendation}`, so the opening fence is behind the label.
+  it('keeps a snippet that a recommendation or a reasoning opens on in its finding', async () => {
+    const plain = (title) => [`### ${title}`, '', `- **File:** \`${title}.js\``, '', `${title} text`]
+    const end = ['', '---', '']
+    for (const fence of ['```', '~~~~']) {
+      const md = build('HIGH (4)', [
+        ...plain('A'), '', `**Recommendation:** ${fence}md`, '### Usage', fence, '', 'Then **test** it.', ...end,
+        '### B', '', '- **File:** `B.js`', '- **Revalidation:** confirmed', `- **Reasoning:** ${fence}js`, 'hit(x)', fence, '', 'B text', ...end,
+        ...plain('C'), '', '**Recommendation:** ```x``` it.', ...end,
+        ...plain('D'), '', '**Recommendation:** Escape.', ...end,
+      ].join('\n'))
+      const { findings } = parseDeepsecFindings(md)
+      assert.deepEqual(findings.map((f) => f.file), ['A.js', 'B.js', 'C.js', 'D.js'])
+      assert.equal(findings[0].recommendation, `${fence}md\n### Usage\n${fence}\n\nThen test it.`)
+      assert.equal(findings[2].recommendation, '```x``` it.')
+      const [alone] = parseDeepsecFindings(build('HIGH (1)', plain('A').join('\n'))).findings
+      assert.equal(await deriveFindingId(findings[0]), await deriveFindingId(alone))
+    }
+  })
+
   it('stamps nothing on a finding the fence-blind split read whole', () => {
     const [f] = parseDeepsecFindings(build('HIGH (1)', '### Plain\n\n- **File:** `src/b.js`\n\nNothing fenced.')).findings
     assert.equal(f._idBasis, undefined)
