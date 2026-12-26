@@ -75,9 +75,9 @@ export interface NpmManifest {
   /** By name */
   edges: Record<string, NpmEdge>;
   bundleDependencies: string[];
-  /** Old packages list engines in an array, in which npm finds none */
+  /** Old packages list engines in an array, or in one string, given as an array of it: npm finds none in either */
   engines: Record<string, string> | string[];
-  /** Absent means any */
+  /** Absent means any; one string, of `cpu` and `libc` too, is given as an array of it, as npm reads it */
   os: string[] | undefined;
   /** Absent means any */
   cpu: string[] | undefined;
@@ -88,6 +88,7 @@ export interface NpmManifest {
   /** Old packages list licenses in an array, of names or of a type and a URL each */
   license: string | (string | { type: string | undefined; url: string | undefined })[] | undefined;
   funding: NpmFunding | NpmFunding[] | undefined;
+  /** The message, `true` where the registry has `true` in place of one, as npm prints it */
   deprecated: string | undefined;
   hasInstallScript: boolean;
   dev: boolean;

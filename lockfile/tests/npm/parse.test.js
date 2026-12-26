@@ -178,6 +178,20 @@ describe('what else npm writes is read', () => {
     assert.deepEqual(plain(b.funding), [{ type: 'github', url: 'https://github.com/sponsors/b' }, 'https://b.example'])
   })
 
+  // npm 11 and 12 write sass-embedded-linux-x64's `"libc": "glibc"` so.
+  it('an os, a cpu or a libc as one string, which npm reads as a list of it', () => {
+    const b = parse(edit((l) => Object.assign(l.packages['node_modules/b'], { os: '!win32', cpu: 'x64', libc: 'glibc' }))).packages['node_modules/b']
+    assert.deepEqual([b.os, b.cpu, b.libc], [['!win32'], ['x64'], ['glibc']])
+    refuses(edit((l) => (l.packages['node_modules/b'].libc = '')), 'expected a non-empty string', `${P('node_modules/b')}.libc`)
+    refuses(edit((l) => (l.packages['node_modules/b'].libc = true)), 'expected a sequence, found the boolean true', `${P('node_modules/b')}.libc`)
+  })
+
+  // As intl-relativeformat 6.4.3 is, of which npm prints "true".
+  it('a package deprecated with `true` for the message', () => {
+    assert.equal(parse(edit((l) => (l.packages['node_modules/b'].deprecated = true))).packages['node_modules/b'].deprecated, 'true')
+    refuses(edit((l) => (l.packages['node_modules/b'].deprecated = 1)), 'expected a string, found the number 1', `${P('node_modules/b')}.deprecated`)
+  })
+
   it('of funding, the type and URL npm reads', () => {
     const funding = (value) => plain(parse(edit((l) => (l.packages['node_modules/b'].funding = value))).packages['node_modules/b'].funding)
     assert.deepEqual(funding({ url: 'https://b.example', custom: { a: 1 } }), { type: undefined, url: 'https://b.example' })
@@ -251,8 +265,9 @@ describe('what else npm writes is read', () => {
     assert.equal(parse(edit((l) => (l.packages['node_modules/a'].dependencies['my-q'] = '^1.0.0'))).packages['node_modules/a'].edges['my-q'].target, 'node_modules/my-q')
   })
 
-  it('engines in a sequence, as old packages have them', () => {
-    assert.deepEqual(parse(edit((l) => (l.packages['node_modules/b'].engines = ['node >=0.6.0']))).packages['node_modules/b'].engines, ['node >=0.6.0'])
+  // As qs 5.2.0 has them in one string.
+  it('engines in a sequence, or in one string, as old packages have them', () => {
+    for (const engines of [['node >=0.6.0'], 'node >=0.6.0']) assert.deepEqual(parse(edit((l) => (l.packages['node_modules/b'].engines = engines))).packages['node_modules/b'].engines, ['node >=0.6.0'])
   })
 
   it('a version a spec accepts besides, by acceptDependencies', () => {

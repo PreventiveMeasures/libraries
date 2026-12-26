@@ -38,6 +38,12 @@ const readName = (value, where) => checkName(text(value, where), where)
 const names = (value, where) => texts(filled(value, where), where, checkName)
 const strings = (value, where) => texts(filled(value, where), where)
 
+// One string in place of a sequence, which npm writes as the package has it.
+const orOne = (read) => (value, where) => (typeof value === 'string' ? [text(value, where)] : read(value, where))
+
+// npm-install-checks takes one string for a list of it.
+const platforms = orOne(strings)
+
 // A sequence of what `item` reads, or else what `read` does.
 const listOr = (item, read) => (value, where) => (Array.isArray(value) ? arrayOf(item)(filled(value, where), where) : read(value, where))
 
@@ -88,14 +94,15 @@ const READERS = Object.entries({
   acceptDependencies: specs,
   bundleDependencies: names,
   funding: readFunding,
-  // Engines in a sequence npm finds none in.
-  engines: stringsOr((value, where) => textMap(filled(value, where), where)),
-  os: strings,
-  cpu: strings,
-  libc: strings,
+  // Engines in a sequence, or in one string, as qs 5.2.0 has them, npm finds none in.
+  engines: orOne(stringsOr((value, where) => textMap(filled(value, where), where))),
+  os: platforms,
+  cpu: platforms,
+  libc: platforms,
   license: readLicense,
   bin: filledMapping(readBin),
-  deprecated: text,
+  // The registry has `true` for the message of a few, which npm writes, and prints as the message.
+  deprecated: (value, where) => (value === true ? 'true' : text(value, where)),
   workspaces: readWorkspaces,
 })
 
