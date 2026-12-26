@@ -138,21 +138,47 @@ export function checkLinkTargets({ id, manifest, importer }, where) {
   }
 }
 
-// pnpm 11 links a project from its publishConfig.directory too.
-export function indexProjects(projects) {
-  const byName = new Map()
+// pnpm 11 and 12 link a project from its publishConfig.directory too.
+function projectsByDir(projects) {
   const byDir = new Map()
   for (const [dir, project] of projects) {
     byDir.set(dir, project)
     const directory = project.publishConfig?.directory
     if (typeof directory === 'string' && project.publishConfig.linkDirectory !== false) byDir.set(join(dir, directory), project)
+  }
+  return byDir
+}
+
+export function indexProjects(projects) {
+  const byName = new Map()
+  for (const [dir, project] of projects) {
     if (!project.name) continue
     if (!byName.has(project.name)) byName.set(project.name, new Map())
     const version = project.version ?? '0.0.0'
     if (byName.get(project.name).has(version)) throw new DeptreeError(`${quote(String(project.name))} at ${quote(String(version))} is another project's name and version too, which leaves which pnpm 11 checks a dependency against to the order it finds them in`, `manifests[${quote(dir)}]`)
     byName.get(project.name).set(version, dir)
   }
-  return { projects, byName, byDir }
+  return { projects, byName, byDir: projectsByDir(projects) }
+}
+
+// pnpm 12's check_importer_link_freshness, less the paths, which checkLinkTargets checks: from 12.15 the project a
+// `workspace:` range is linked to has to have the name and a version it asks for, and from 12.19 the one a plain range
+// is, where linkWorkspacePackages is set. A directory of no project is taken, as pnpm takes one the checkout lacks.
+export function checkLinkedProjects({ importer, projects, plain }, where) {
+  const byDir = projectsByDir(projects)
+  for (const kind of KINDS) {
+    for (const [alias, target] of Object.entries(importer[kind])) {
+      const spec = importer.specifiers[alias]
+      const project = target.startsWith('link:') ? byDir.get(target.slice('link:'.length)) : undefined
+      if (project === undefined || pathOf(spec) !== undefined) continue
+      const { name, range } = parseSpec(spec, alias)
+      if (spec.startsWith('workspace:') ? isTag(range) : !plain || validRange(range) === null) continue
+      const { version = '' } = project
+      if (project.name !== name || !(['', '*', '^', '~', version].includes(range) || satisfies(version, range))) {
+        throw new DeptreeError(`the lockfile is not up to date with this package.json, which pnpm 12 refuses a frozen install for: ${alias} is linked to ${quote(target.slice('link:'.length))}, which is ${quote(`${project.name ?? ''}@${version}`)}, not ${quote(spec)}`, where)
+      }
+    }
+  }
 }
 
 // checkLinkedPackagesAreUpToDate on the hooked package.json, less the

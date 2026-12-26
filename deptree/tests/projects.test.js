@@ -311,6 +311,37 @@ describe('checkProjects for pnpm 12', () => {
     assert.throws(() => check12(manifest, { lockfile: cataloged('1.2.0', '1.3.0'), host: at('12.26.0') }), stale('r', '1.3.0'))
   })
 
+  // Before 12.15.0 pnpm 12 links whatever is there.
+  it('holds a linked project to the range it is linked for, a workspace: one from pnpm 12.15.0 and a plain one from 12.19.0', () => {
+    const linked = (spec, project, { pnpm = '12.31.0', alias = 'l', ...settings } = {}) => {
+      const lockfile = cloned()
+      lockfile.importers['.'] = { ...lockfile.importers['.'], specifiers: { [alias]: spec }, dependencies: { [alias]: 'link:packages/l' }, devDependencies: {} }
+      lockfile.importers['packages/l'] = { ...cloned().importers['.'], specifiers: {}, dependencies: {}, devDependencies: {} }
+      const manifests = new Map([['.', { dependencies: { [alias]: spec } }], ['packages/l', project]])
+      checkProjects(lockfile, manifests, { hook: createHook({ overrides: [], ignored: [] }), host: at(pnpm), settings: { ...SETTINGS, ...settings } })
+    }
+    const outdated = (is, spec) => new RegExp(`^DeptreeError: manifests\\["\\."\\]: the lockfile is not up to date with this package\\.json, which pnpm 12 refuses a frozen install for: \\w+ is linked to "packages/l", which is "${RegExp.escape(is)}", not "${RegExp.escape(spec)}"$`, 'u')
+    const plain = { linkWorkspacePackages: true }
+    linked('workspace:^1.0.0', { name: 'l', version: '2.0.0' }, { pnpm: '12.14.0' })
+    linked('^1.0.0', { name: 'l', version: '2.0.0' }, { ...plain, pnpm: '12.18.0' })
+    linked('^1.0.0', { name: 'l', version: '2.0.0' })
+    for (const [spec, project, options] of [
+      ['workspace:^1.0.0', { name: 'l', version: '2.0.0' }, { pnpm: '12.15.0' }],
+      ['workspace:^1.0.0', { name: 'l', version: '1.1.0-rc.0' }],
+      ['workspace:^1.0.0', { name: 'l' }],
+      ['workspace:*', { name: 'm', version: '1.0.0' }],
+      ['workspace:l@^1.0.0', { name: 'l', version: '2.0.0' }, { alias: 'other' }],
+      ['^1.0.0', { name: 'l', version: '2.0.0' }, { ...plain, pnpm: '12.19.0' }],
+      ['^1.0.0', { name: 'm', version: '1.0.0' }, plain],
+      ['npm:l@^1.0.0', { name: 'l', version: '2.0.0' }, { ...plain, alias: 'other' }],
+    ]) assert.throws(() => linked(spec, project, options), outdated(`${project.name}@${project.version ?? ''}`, spec), spec)
+    for (const spec of ['workspace:*', 'workspace:^', 'workspace:~', 'workspace:', 'workspace:next', 'workspace:^1.0.0-rc.0', 'workspace:./packages/l', 'link:packages/l', '*', 'next']) {
+      linked(spec, { name: 'l', version: '1.0.0-rc.1' }, plain)
+    }
+    for (const spec of ['workspace:*', 'workspace:^']) linked(spec, { name: 'l' })
+    linked('npm:l@^1.0.0', { name: 'l', version: '1.2.0' }, { ...plain, alias: 'other' })
+  })
+
   // pnpm compares dependenciesMeta whole.
   it('holds dependenciesMeta to the importer, with what pnpm only copies', () => {
     const lockfile = cloned()
