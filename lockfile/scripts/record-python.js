@@ -32,7 +32,8 @@
 // pip: `pip lock` of registry packages, a directory, a git commit, and an
 // sdist and a wheel by URL. pdm: PDM's export of a project with extras and
 // groups, whose markers test `dependency_groups`; it runs with the versions
-// its `locked` extra pins, as it cannot with hishel 2, which it allows.
+// its `locked` extra pins, as it allows hishel 2 and unearth 0.19, and can
+// run with neither.
 //
 // uv's runs exclude what was uploaded after 2026-09-30; the others resolve
 // against PyPI as it is, and record what it has that day.
