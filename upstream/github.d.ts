@@ -31,6 +31,9 @@ export type PullRequestStatus = 'open' | 'draft' | 'closed' | 'merged';
 /**
  * An entry of a tree, as git has it: a file (`100644`, `100755` executable) or a symlink (`120000`) is a blob, a
  * directory (`040000`) a tree, a submodule (`160000`) the commit it is at
+ *
+ * A few trees of 2005 to 2012 have modes git writes no more: one with a `100664` file, or with `040000` for some of
+ * its directories and `40000` for others, is refused as if GitHub's listing or tarball were not it.
  */
 export interface RepoDirEntry {
   path: string;

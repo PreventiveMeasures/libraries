@@ -11,7 +11,7 @@ import { createClient } from '../github.js'
 import { setCacheDir } from '../npm.js'
 import { gitTreeOfTarball } from '../src/tree.js'
 import { SHA, forbidRequests, json, stubGitHub } from './github-stub.js'
-import { CRLF, CRLF_ANDROID, CRLF_TGZ, EMPTIES, EMPTIES_D, EMPTIES_N, EMPTIES_TGZ, LISTINGS, NESTED, NESTED_COMMIT, NESTED_LIB, NESTED_TGZ, SUBMODULE, SUBMODULE_COMMIT, SUBMODULE_TGZ, TREE, TREE_LIB, TREE_TGZ } from './tree-fixtures.js'
+import { CRLF, CRLF_ANDROID, CRLF_TGZ, EMPTIES, EMPTIES_D, EMPTIES_N, EMPTIES_TGZ, LISTINGS, NESTED, NESTED_COMMIT, NESTED_LIB, NESTED_TGZ, PADDED, PADDED_TGZ, SUBMODULE, SUBMODULE_COMMIT, SUBMODULE_TGZ, TREE, TREE_LIB, TREE_TGZ } from './tree-fixtures.js'
 
 const CACHE_DIR = join(tmpdir(), `upstream-github-tree-test-${process.pid}`)
 setCacheDir(CACHE_DIR)
@@ -95,6 +95,12 @@ describe('getRepoTreeTarball', () => {
     const calls = stub({ tarballs: { [EMPTIES]: EMPTIES_TGZ }, listings })
     assert.deepEqual(Buffer.from(await client().getRepoTreeTarball({ repo: 'acme/app', tree: EMPTIES })), EMPTIES_TGZ)
     assert.deepEqual(urls(calls), [`${API}/tarball/${EMPTIES}`, ...[EMPTIES, EMPTIES_D, EMPTIES_N].map((id) => `${API}/git/trees/${id}`)])
+  })
+
+  it("takes a tree with one under it that has a zero before its subtrees' modes", async () => {
+    const calls = stub({ tarballs: { [PADDED]: PADDED_TGZ }, listings: { [PADDED]: { tree: LISTINGS[PADDED] } } })
+    assert.deepEqual(Buffer.from(await client().getRepoTreeTarball({ repo: 'acme/app', tree: PADDED })), PADDED_TGZ)
+    assert.deepEqual(urls(calls), [`${API}/tarball/${PADDED}`, `${API}/git/trees/${PADDED}`])
   })
 
   it('takes a file GitHub has with CRLF for `eol=crlf` as a checkout writes it, held to the blob the listing has with LF', async () => {

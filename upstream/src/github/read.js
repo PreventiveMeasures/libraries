@@ -187,7 +187,7 @@ async function getRepoTreeTarball(headers, options) {
 // Not recursive: GitHub cuts short a recursive listing of a large tree.
 async function listTree(method, headers, repo, tree) {
   const entries = (await call(headers, repoApi(repo, ['git', 'trees', tree])))?.tree
-  assert.ok(Array.isArray(entries) && gitTreeOfListing(entries) === tree, `${method}: GitHub's listing of tree ${tree} in ${repo} is not that tree`)
+  assert.ok(Array.isArray(entries) && gitTreeOfListing(entries, tree) === tree, `${method}: GitHub's listing of tree ${tree} in ${repo} is not that tree`)
   return entries.map(({ path, mode, type, sha }) => ({ path, mode, type, sha }))
 }
 
@@ -224,7 +224,7 @@ async function listTreeDeep(method, headers, repo, tree) {
     dir?.listed.push({ path: path.slice(at), mode, type, sha })
     return dir !== undefined
   })
-  assert.ok(filed && [...dirs.values()].every(({ sha, listed }) => gitTreeOfListing(listed) === sha), `${method}: GitHub's listing of tree ${tree} in ${repo}, with the trees under it, is not that tree`)
+  assert.ok(filed && [...dirs.values()].every(({ sha, listed }) => gitTreeOfListing(listed, sha) === sha), `${method}: GitHub's listing of tree ${tree} in ${repo}, with the trees under it, is not that tree`)
   return entries
 }
 

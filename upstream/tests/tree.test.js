@@ -4,7 +4,7 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 import { describe, it } from 'node:test'
 
 import { gitTreeOfListing, gitTreeOfTarball } from '../src/tree.js'
-import { COMMIT_TGZ, CRLF, CRLF_ANDROID, CRLF_TGZ, EMPTIES, EMPTIES_D, EMPTIES_N, EMPTIES_TGZ, INJECTED_TGZ, LISTINGS, MIXED, MIXED_TGZ, SUBMODULE, SUBMODULE_COMMIT, SUBMODULE_TGZ, TREE, TREE_LIB, TREE_TGZ } from './tree-fixtures.js'
+import { COMMIT_TGZ, CRLF, CRLF_ANDROID, CRLF_TGZ, EMPTIES, EMPTIES_D, EMPTIES_N, EMPTIES_TGZ, INJECTED_TGZ, LISTINGS, MIXED, MIXED_TGZ, PADDED, PADDED_LIB, PADDED_TGZ, SUBMODULE, SUBMODULE_COMMIT, SUBMODULE_TGZ, TREE, TREE_LIB, TREE_TGZ } from './tree-fixtures.js'
 
 // A header's checksum, over the header with the field itself read as spaces.
 const sign = (tar, start) => {
@@ -241,6 +241,25 @@ describe('gitTreeOfTarball', () => {
     }
   })
 
+  it("is the id expected of a tree with a zero before its subtrees' modes, or with one under it, listed only then", async () => {
+    const asked = []
+    const list = (sha) => {
+      asked.push(sha)
+      return LISTINGS[sha]
+    }
+    const lib = [header('top/', '5', 0, 0o775), header('top/g', '0', 2), body('g\n'), header('top/sub/', '5', 0, 0o775), header('top/sub/h', '0', 2)]
+    assert.equal(await gitTreeOfTarball(tarball(...lib, body('h\n')), { expected: PADDED_LIB, list }), PADDED_LIB)
+    assert.deepEqual(asked, [])
+    assert.equal(await gitTreeOfTarball(PADDED_TGZ, { expected: PADDED, list }), PADDED)
+    assert.deepEqual(asked, [PADDED])
+    assert.notEqual(await gitTreeOfTarball(PADDED_TGZ), PADDED)
+    for (const [given, expected] of [[tarball(...lib, body('H\n')), PADDED_LIB], [edited(PADDED_TGZ, 'h\n\0', 'H'), PADDED], [edited(PADDED_TGZ, 'g\n\0', 'G'), PADDED]]) {
+      const id = await gitTreeOfTarball(given, { expected, list })
+      assert.match(id, /^[\da-f]{40}$/u)
+      assert.notEqual(id, expected)
+    }
+  })
+
   it('puts back no subtree a file is in, where the tarball has it or not', async () => {
     const EMPTY = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
     const top = header('top/', '5', 0, 0o775)
@@ -323,6 +342,18 @@ describe('gitTreeOfListing', () => {
   it("is the id of the tree GitHub's listing names, submodules, symlinks and non-ASCII names included", () => {
     for (const id of [TREE, TREE_LIB, SUBMODULE]) assert.equal(gitTreeOfListing(LISTINGS[id]), id)
     assert.equal(gitTreeOfListing(LISTINGS[TREE].toReversed()), TREE)
+  })
+
+  // handlebars.js at f0bb7b57, merged on GitHub in 2010, whose tree has both its subtrees as `040000`.
+  it("is the id expected of a tree with a zero before its subtrees' modes", () => {
+    const id = '64241add6b4e3d69a30a20dc2642e7ce3d0ae959'
+    const entries = [
+      { path: 'TODO.markdown', mode: '100644', type: 'blob', sha: 'b62ee6e865cf75cea68103275c56cbae9d8a879a' },
+      { path: 'lib', mode: '040000', type: 'tree', sha: 'e737af4f82040cf8a9f4bb769ef2f2f4a8f34f44' },
+      { path: 'test', mode: '040000', type: 'tree', sha: 'a5d51f99ec153c0e5db66207c3be4fd0dbcddc20' },
+    ]
+    assert.equal(gitTreeOfListing(entries, id), id)
+    for (const changed of [entries.slice(1), at(entries, 1, { sha: 'f'.repeat(40) }), at(entries, 0, { mode: '100755' })]) assert.notEqual(gitTreeOfListing(changed, id), id)
   })
 
   it('is another id for an entry left out, renamed, pointed elsewhere or with its exec bit dropped', () => {

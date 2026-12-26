@@ -31,14 +31,18 @@ function emptyDirs(dir, prefix = '') {
   })
 }
 
-// Git sorts a subtree as if its name ended in `/`.
-function treeId(dir) {
+// Git sorts a subtree as if its name ended in `/`. `treeMode` is how the tree spells its own subtrees' mode.
+function treeId(dir, treeMode = '40000') {
   const keyed = [...dir].map(([name, entry]) => {
     const own = entry instanceof Map ? { mode: '40000', name, id: treeId(entry) } : { ...entry, name }
-    return [own.mode === '40000' ? `${name}/` : name, own]
+    return own.mode === '40000' ? [`${name}/`, { ...own, mode: treeMode }] : [name, own]
   }).sort(([a], [b]) => (a < b ? -1 : Number(a > b)))
   return objectId('tree', Buffer.concat(keyed.flatMap(([, { mode, name, id }]) => [Buffer.from(`${mode} ${name}\0`, 'latin1'), id])))
 }
+
+// Git writes a subtree's mode `40000`, and reads `040000` too, as GitHub's own merges wrote it from 2010 to 2012. A
+// tree that has both is rarer still, and not looked for.
+const isTree = (dir, id) => ['40000', '040000'].some((treeMode) => treeId(dir, treeMode).toString('hex') === id)
 
 const EMPTY_TREE = objectId('tree', Buffer.alloc(0)).toString('hex')
 const isName = matches(/^[^\0/]+$/u)
@@ -53,7 +57,7 @@ const subtree = (sha) => ({ mode: '40000', id: Buffer.from(sha, 'hex') })
 async function holdsNothing(sha, listed) {
   if (sha === EMPTY_TREE) return true
   const entries = await listed(sha)
-  if (treeId(new Map(entries.map((entry) => [entry.name, subtree(entry.sha)]))).toString('hex') !== sha) return false
+  if (!isTree(new Map(entries.map((entry) => [entry.name, subtree(entry.sha)])), sha)) return false
   for (const entry of entries) if (!await holdsNothing(entry.sha, listed)) return false
   return true
 }
@@ -88,20 +92,24 @@ function crlfBlobId(written) {
 
 // Where a directory's id is not the one listed, what `git archive` wrote otherwise: a subtree with no file in it,
 // which it leaves out, put back once its listings show it holds nothing; and a file it wrote with CRLF for
-// `eol=crlf`, hashed as the blob listed where that blob writes those bytes and .gitattributes say so.
+// `eol=crlf`, hashed as the blob listed where that blob writes those bytes and .gitattributes say so. Whether it is
+// the tree of that id then.
 async function mend(dir, sha, listed, base = '', above = []) {
   const own = dir.get('.gitattributes')
   const attributes = withAttributes(above, base, own && (own.body ?? null))
   for (const entry of await listed(sha)) {
     const here = dir.get(entry.name)
     if (entry.type === 'tree') {
-      if (here instanceof Map && treeId(here).toString('hex') !== entry.sha) await mend(here, entry.sha, listed, `${base}${entry.name}/`, attributes)
-      else if (here === undefined && await holdsNothing(entry.sha, listed)) dir.set(entry.name, subtree(entry.sha))
+      const same = here instanceof Map
+        ? isTree(here, entry.sha) || await mend(here, entry.sha, listed, `${base}${entry.name}/`, attributes)
+        : here === undefined && await holdsNothing(entry.sha, listed)
+      if (same) dir.set(entry.name, subtree(entry.sha))
     } else if (entry.type === 'blob' && here?.body && here.id.toString('hex') !== entry.sha
       && crlfBlobId(here.body)?.toString('hex') === entry.sha && writtenWithCrlf(attributes, `${base}${entry.name}`, here.body)) {
       dir.set(entry.name, { ...here, id: Buffer.from(entry.sha, 'hex') })
     }
   }
+  return isTree(dir, sha)
 }
 
 function take(root, { storedName, storedLinkname, typeflag, storedMode, uid, gid, uname, gname, data, pax, extended, magic, octal }, top) {
@@ -169,18 +177,17 @@ export async function gitTreeOfTarball(gzipped, { expected, list, symlinksAbove 
     if (!isSha1(sha)) return `no tree: an empty directory, ${JSON.stringify(path)}, and no submodule there`
     dir.set(name, { mode: '160000', id: Buffer.from(sha, 'hex') })
   }
-  const id = treeId(root).toString('hex')
-  if (id === expected) return id
-  await mend(root, expected, listed)
-  return treeId(root).toString('hex')
+  return isTree(root, expected) || await mend(root, expected, listed) ? expected : treeId(root).toString('hex')
 }
 
 // GitHub lists a subtree's mode as `040000`, which git writes `40000`.
 const LISTED = new Set(['100644 blob', '100755 blob', '120000 blob', '040000 tree', '160000 commit'])
 
-// The id of the tree a listing such as GitHub's names, its entries { path, mode, type, sha }.
-export function gitTreeOfListing(entries) {
+// The id of the tree a listing such as GitHub's names, its entries { path, mode, type, sha }: `expected` where they
+// are that tree's.
+export function gitTreeOfListing(entries, expected) {
   if (!entries.every((entry) => isEntry(entry) && LISTED.has(`${entry.mode} ${entry.type}`))) return null
   const dir = new Map(entries.map(({ path, mode, sha }) => [nameOf(path), { mode: mode.replace(/^0/u, ''), id: Buffer.from(sha, 'hex') }]))
-  return dir.size === entries.length ? treeId(dir).toString('hex') : null
+  if (dir.size !== entries.length) return null
+  return isTree(dir, expected) ? expected : treeId(dir).toString('hex')
 }

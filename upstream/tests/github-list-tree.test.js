@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { createClient } from '../github.js'
 import { objectId } from '../src/tree.js'
 import { SHA, SHA2, deepOf, forbidRequests, json, stubGitHub, stubTrees, treeOf } from './github-stub.js'
+import { LISTINGS, PADDED, PADDED_LIB } from './tree-fixtures.js'
 
 const realFetch = globalThis.fetch
 afterEach(() => {
@@ -42,6 +43,13 @@ describe('listRepoTree', () => {
     assert.deepEqual(await list(), { entries: DEEP, cut: false })
     assert.deepEqual(urls(calls), [`/git/commits/${SHA}`, `/git/trees/${REPO.tree}?recursive=1`])
     assert.deepEqual(await list({ paths: [] }), { entries: DEEP, cut: false })
+  })
+
+  it("takes a tree under the root with a zero before its subtrees' modes", async () => {
+    stubTrees({ tree: PADDED, listings: LISTINGS })
+    assert.deepEqual((await list()).entries.map(({ path }) => path), ['f', 'lib', 'lib/g', 'lib/sub', 'lib/sub/h'])
+    stubTrees({ tree: PADDED, listings: LISTINGS }, { truncated: [PADDED, PADDED_LIB] })
+    assert.equal((await list()).entries.length, 5)
   })
 
   it('lists a tree GitHub cuts short by its own listing, then each tree in it the same way', async () => {

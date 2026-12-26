@@ -40,6 +40,12 @@ const MIXED_SUB = 'e2bc20d59db3ad7ccc5ca99504c862364e51f125'
 const MIXED_DOCS = '63e18324d7a8da399104d642bba0ce3b5d598333'
 export const MIXED_TGZ = Buffer.from('H4sIAAAAAAACA+2a32qDMBSHvRZ8h8DuClUTNV4V9irRxs7hmqIRHGPvvsQNtunWsmHTlf0+EBv/UMrxO8k5VZQPci0Oh7UoSsqSNPKWJzbkeTbuDdP9+JlmjMc8Z4wyc5wmPKZe5jmg77RozVe2Sulj1506P/1xV4KYxj/c1Vpo3dZFr2W3WPw5T7+NP2XpNP48zakXI/5nZ0W0HPRG9Fr5q7AQehwTqZpN2TaVOVY+bD8Oi3pPzCbaR3+ryi4aQnP+8z0e8K7Wf2EfguXz/zH/Y8an/qdZnMN/B9zK8k4RVVWBL4dak6ggcQCD/6//pU34jv2n6Rf+J/DfAWbSDnzRqL2E9fDf+L8N9eB6/jfOz/zPOPx3EX+78LfLd9gP/0f/bVF38f5PmiXo/1wu/raod5n/Z/WfCT/qPxfcEBvwwG9qrACR/43/le3w/YH6j6L+c8FbK7eqGwn74X8a7cL7znPt/7z+S1D/uen/DAfVavL0DPvhv/W/64voDP7/tP5Lcob671LxX/gdgF+s/3IzQv53wOt//mt0AJH/3/0vln0H4LT/yaz/w+x8Af/PTiMr7YuO1B30BwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAroUXu9nH5wBQAAA=', 'base64')
 export const INJECTED_TGZ = Buffer.from('H4sIAAAAAAACA+2a0WqDMBSGvRb6DoHdFaomxnhV2KtEGzuHa4pGcIy9+xI32Ga3jhWbruz/oNhoSymn38k5p8ryQa3kfr+SRUlZyuNgfhJLnmfj0TI9js9pxkQicsYos+dpKhIaZIEH+s7I1n5kq7U59rqfrk+/3JUgp/GPtrWRxrR10RvVzRZ/Ifi38aeMT+MveE6DBPE/O0ti1GDWsjc6XEaFNOOaKN2sy7ap7LnyYfNxWdQ7Yh+yfQw3uuziIbLXP78nAMHV+i/dj2D+/H/M/4SJqf88S3L474FbVd5poqtqEaqhNiQuSLKAwf/X/9IlfM/+U/6F/yn894DdtBehbPROwXr4b/3fRGbwvf9b5w/8zwT89xF/V/i78h32w//Rf9fUXXz+w7MU85/Lxd819T7z/0H/Z8OP/s8HN8QFfBE2NSpA5H/rf+UmfH+g/6Po/3zwNsqt6kbBfvjP42103wW+/U8P/E8z7P9e5j/DXreGPD1j84f/zv+uL+Iz+P/b/i/NGfq/S8V/5nsATqj/crtC/vfA63/+K0wAkf/f/S/mvQfghPovY26/gP9np1GVCWVH6g76AwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA18ILpQBrcABQAAA=', 'base64')
+// PADDED: `f`, `lib/g` and `lib/sub/h`, with `lib/sub` as mode `040000` in the tree of `lib` (PADDED_LIB), which
+// `git hash-object --literally` wrote: git itself, as in every other tree here, writes `40000`.
+export const PADDED = '8207125e0ec14f94721dfe42e7257a563832bd09'
+export const PADDED_LIB = '124ce162461c8f75829ec1919c0edac4e781e12c'
+const PADDED_SUB = '94de4b7b311b8d640349319df4ce0770021a730d'
+export const PADDED_TGZ = Buffer.from('H4sIAAAAAAACA+3V3QqCMBjG8R13L6JrH17PlNKgUPyALr/l4QSjUEf1/51MdCDj8X105e2UuLZNXFHKo9KpWF/m5bmZVi9cp2tplFR+kzTP+1LZzAgjdjD2g+v8K7umGZb2vXoeHu5LuDD/8zb5W6sX8j/O8s+1/17If3P3g8Afm83/9VKkG8z/m/2vlVH0f6z8q+j9r43U9P8OKvqf/g/nvx9X/Qd80P9+/DX9HzP/Omr/G5VZ+n8HNf0PAAAAAAAAAMDPeQBZNs0RACgAAA==', 'base64')
 // GitHub's listings of the trees above and their subtrees, TREE's `lib`
 // (TREE_LIB) among them, as `git ls-tree -l` gives them: { path, mode,
 // type, sha }, and a size for a blob.
@@ -85,6 +91,17 @@ export const LISTINGS = {
   ],
   [MIXED_DOCS]: [
     { path: 'x.md', mode: '100644', type: 'blob', sha: 'b1bd6c0692e2fdf1ca6b3b39aa817443af4e9a58', size: 12 },
+  ],
+  [PADDED]: [
+    { path: 'f', mode: '100644', type: 'blob', sha: '587be6b4c3f93f93c489c0111bba5596147a26cb', size: 2 },
+    { path: 'lib', mode: '040000', type: 'tree', sha: '124ce162461c8f75829ec1919c0edac4e781e12c' },
+  ],
+  [PADDED_LIB]: [
+    { path: 'g', mode: '100644', type: 'blob', sha: '01058d844a98d293a3b03a8615a34700e4ed2be3', size: 2 },
+    { path: 'sub', mode: '040000', type: 'tree', sha: '94de4b7b311b8d640349319df4ce0770021a730d' },
+  ],
+  [PADDED_SUB]: [
+    { path: 'h', mode: '100644', type: 'blob', sha: '6e9f0da13f19b444ec3a9c3d6e795ad35c0554a2', size: 2 },
   ],
   [SUBMODULE]: [
     { path: '.gitmodules', mode: '100644', type: 'blob', sha: '454c1e4897c73f969927180de8349a69396de7d4', size: 126 },
