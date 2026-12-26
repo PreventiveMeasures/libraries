@@ -98,12 +98,16 @@ function extras(raw, at) {
   return fields
 }
 
-// The mtime of the extended timestamp among `fields`, if they hold one
+// The mtime of the extended timestamp among `fields`, if they hold one: the last's, as unzip reads several
 function stampOf(fields, at) {
-  const stamp = fields.find((field) => field.id === TIMESTAMP_EXTRA)?.data
-  if (stamp === undefined || !(stamp[0] & 1)) return undefined
-  if (stamp.length < 5) throw new ArchiveError('an extended timestamp is cut short', at)
-  return view(stamp).getInt32(1, true)
+  let stamp
+  for (const { id, data } of fields) {
+    if (id !== TIMESTAMP_EXTRA) continue
+    const timed = (data[0] & 1) !== 0
+    if (timed && data.length < 5) throw new ArchiveError('an extended timestamp is cut short', at)
+    stamp = timed ? view(data).getInt32(1, true) : undefined
+  }
+  return stamp
 }
 
 async function readCentral(read, at) {

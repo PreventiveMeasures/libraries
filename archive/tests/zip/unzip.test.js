@@ -150,6 +150,12 @@ describe('what it reads', () => {
       assert.equal((await unzip(archive([entry('a', utf8('x'), { extra, centralExtra })])))[0].mtime, mtime)
     }
   })
+  it('the last of several extended timestamps, as unzip does', async () => {
+    const twice = concat([ut(T + 1), ut(T + 2)])
+    for (const [extra, centralExtra] of [[twice, twice], [twice, ut(T + 2)], [ut(T + 2), twice]]) {
+      assert.equal((await unzip(archive([entry('a', utf8('x'), { extra, centralExtra })])))[0].mtime, T + 2)
+    }
+  })
   it('a symlink by its Unix mode, with its target as its data', async () => {
     const [l] = await unzip(archive([entry('l', utf8('a/b'), { attributes: 0o120777 * 0x10000 })]))
     assert.deepEqual([l.type, l.linkname, l.data.length], ['symlink', 'a/b', 0])
@@ -267,6 +273,7 @@ describe('what it refuses', () => {
     ['a local header with a descriptor bit the central directory lacks', () => archive([entry('a', utf8('x'), { localFlags: 8, localCrc: 0, localCsize: 0, localUsize: 0, descriptor: record([[4, crc32(utf8('x'))], [4, 1], [4, 1]]) })]), /the local header has different flags/u],
     ['a local header with another time', () => archive([entry('a', utf8('x'), { localTime: 1 })]), /the local header has a different time/u],
     ['a local header with another extended timestamp, which unzip sets', () => archive([entry('a', utf8('x'), { extra: ut(T + 1), centralExtra: ut(T) })]), /the local header has a different extended timestamp at byte 0/u],
+    ['a local header whose last extended timestamp is another', () => archive([entry('a', utf8('x'), { extra: concat([ut(T), ut(T + 1)]), centralExtra: ut(T) })]), /the local header has a different extended timestamp at byte 0/u],
     ['a compression method it does not have', () => archive([entry('a', utf8('x'), { method: 12, localMethod: 12 })]), /compression method 12 is not stored or deflate/u],
     ['a local header naming another entry', () => archive([entry('a', utf8('x'), { localName: utf8('b') })]), /the local header names a different entry/u],
     ['a local header with another method', () => archive([entry('a', utf8('x'), { localMethod: 8 })]), /the local header has a different compression method/u],
@@ -295,6 +302,8 @@ describe('what it refuses', () => {
     ['a DOS time without a date', () => archive([entry('a', utf8('x'), { date: 0, time: 1 })]), /an entry has an invalid DOS time/u],
     ['an extra field past its room', () => archive([entry('a', utf8('x'), { extra: record([[2, 0x5455], [2, 9], [1, 1]]) })]), /an extra field runs past its room/u],
     ['an extended timestamp cut short', () => archive([entry('a', utf8('x'), { extra: record([[2, 0x5455], [2, 1], [1, 1]]) })]), /an extended timestamp is cut short/u],
+    ['an extended timestamp cut short in the local header', () => archive([entry('a', utf8('x'), { extra: record([[2, 0x5455], [2, 1], [1, 1]]), centralExtra: ut(T) })]), /an extended timestamp is cut short at byte 0/u],
+    ['an extended timestamp cut short ahead of a whole one', () => archive([entry('a', utf8('x'), { extra: concat([record([[2, 0x5455], [2, 1], [1, 1]]), ut(T)]) })]), /an extended timestamp is cut short/u],
     // unzip takes the name in this field over the one in the header when its
     // CRC-32 matches that header name, so the name checked here is not the
     // name extracted. Every name here is UTF-8 already, so it can only differ.
