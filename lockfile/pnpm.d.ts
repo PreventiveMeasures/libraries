@@ -130,7 +130,7 @@ export interface PnpmLockfile {
   overrides: Record<string, string>;
   /**
    * By selector, `foo@1.0.0` or `foo` (a range is refused): `path` from the lockfile's directory, absent
-   * from pnpm 11
+   * from pnpm 11. One may patch no package here, with `allowUnusedPatches` or in a current lockfile.
    */
   patchedDependencies: Record<string, { hash: string; path: string | undefined }>;
   /** Set where packageExtensions rewrote manifests: then a package's dependencies may not be what it publishes */

@@ -456,6 +456,16 @@ snapshots:
     assert.deepEqual([importer.publishDirectory, importer.linkDirectory], ['dist', false])
   })
 
+  // As pnpm 9 to 12 write one with allowUnusedPatches (allowNonAppliedPatches), and in the current lockfile of an
+  // install that left the package out; a frozen install takes it with neither setting on.
+  it('a patch of no package', async () => {
+    const source = edit([`  b@1.0.0: ${P}`, `  b@1.0.0: ${P}\n  x@9.9.9: ${P2}`])
+    for (const current of [false, true]) {
+      const { lockfile } = await parsePnpmLockfile(source, { current })
+      assert.deepEqual(plain(lockfile.patchedDependencies), { 'b@1.0.0': { hash: P, path: undefined }, 'x@9.9.9': { hash: P2, path: undefined } })
+    }
+  })
+
   // As pnpm 9 to 12 copy publishConfig.directory.
   it('an importer\'s publishDirectory, in any form', async () => {
     for (const directory of ['./dist', 'dist/', './/a/./b', '.', './', '../dist']) {
@@ -597,10 +607,9 @@ describe('the header is held to what pnpm writes', () => {
     await refuses(edit([`  b@1.0.0: ${P}`, `  b@1.0.0:\n    hash: ${P}\n    path: p\n    extra: 1`]), 'patchedDependencies["b@1.0.0"]: unsupported field "extra"')
     await refuses(edit([`  b@1.0.0: ${P}`, `  b@1.0.0: ${P2}`]), `snapshots["b@1.0.0(patch_hash=${P})"]: expected the patch hash "${P2}", of patchedDependencies["b@1.0.0"], found "${P}"`)
     // As pnpm finds a package's patch: by its name and version, else its
-    // name; a package with none patched, and a patch of no package, refused.
+    // name; a package with none patched refused.
     assert.equal((await parse(edit([`  b@1.0.0: ${P}`, `  b: ${P}`]))).packages[`b@1.0.0(patch_hash=${P})`].patchHash, P)
     await refuses(edit([`b: 1.0.0(patch_hash=${P})`, 'b: 1.0.0'], [`  b@1.0.0(patch_hash=${P}): {}`, '  b@1.0.0: {}']), `snapshots["b@1.0.0"]: expected the patch hash "${P}", of patchedDependencies["b@1.0.0"], found none`)
-    await refuses(edit([`  b@1.0.0: ${P}`, `  b@1.0.0: ${P}\n  x@9.9.9: ${P}`]), 'patchedDependencies["x@9.9.9"]: patches no package in the lockfile, which pnpm refuses to install with')
     await refuses(edit([`  b@1.0.0: ${P}`, `  x@9.9.9: ${P}`]), `snapshots["b@1.0.0(patch_hash=${P})"]: expected the patch hash none, as patchedDependencies patches no such package, found "${P}"`)
     await refuses(edit([`  b@1.0.0: ${P}`, `  b@^1.0.0: ${P}`]), 'patchedDependencies["b@^1.0.0"]: "b@^1.0.0" is not a name and a version, or a name alone, which is not supported')
   })

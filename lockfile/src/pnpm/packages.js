@@ -229,14 +229,12 @@ export function readPackages(doc, prefix, patches, current) {
   let named
   const known = () => (named ??= new Set([...Object.keys(snapshots), ...infos.keys(), ...infos.values().map((info) => `${info.name}@${info.version}`)]))
   const seen = new Set()
-  const used = new Set()
   const merges = []
   const packages = mapping(snapshots, snapshotsAt, (entry, where, key) => {
     const { base, patchHash, peers } = splitSnapshotKey(key, where)
     const info = infos.get(base)
     if (info === undefined) throw new LockfileError(`${quote(base)} is not in packages`, where)
     const selector = patchOf(info, patches, where)
-    if (selector !== undefined) used.add(selector)
     const expected = selector === undefined ? undefined : patches.get(selector).hash
     if (expected !== patchHash) {
       const wanted = selector === undefined ? 'none, as patchedDependencies patches no such package' : `${quote(expected)}, of patchedDependencies[${quote(selector)}]`
@@ -251,8 +249,6 @@ export function readPackages(doc, prefix, patches, current) {
   checkMerges(merges, packages)
   const unseen = infos.keys().find((key) => !seen.has(key))
   if (unseen !== undefined) throw new LockfileError('no snapshot is of this package', at(packagesAt, unseen))
-  const unused = patches.keys().find((selector) => !used.has(selector))
-  if (unused !== undefined) throw new LockfileError('patches no package in the lockfile, which pnpm refuses to install with', at(at(prefix, 'patchedDependencies'), unused))
   const [versionedAt] = versioned.values()
   if (versionedAt !== undefined) throw new LockfileError('a registry package has its version in its key, except where a snapshot of it has a source in its peers', versionedAt)
   return { packages, snapshots }
