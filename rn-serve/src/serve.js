@@ -297,8 +297,9 @@ function createHot(devBundler, clientLog) {
     }
     return { onMessage, onClose: () => clients.delete(client) }
   }
-  // Its bundle of a build. By the build its request names now: a file added may make that another.
-  const named = (bundles, key) => bundles.values().find(({ request }) => devBundler.keyOf(request) === key)
+  // Its bundle of a build. By the build its request names now, as a file added may make that another; where it names
+  // none, its entry removed, by the build it named.
+  const named = (bundles, key) => bundles.values().find((bundle) => (devBundler.keyOf(bundle.request) ?? bundle.key) === key)
   const error = (body, keys) => {
     for (const key of keys) errors.set(key, body)
     for (const [client, bundles] of clients) {

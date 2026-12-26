@@ -493,8 +493,9 @@ describe('a dev server, of /reload', () => {
 describe('a dev server, of the build each app with Fast Refresh runs', () => {
   const runtime = createRequire(import.meta.url).resolve('metro-runtime/src/polyfills/require.js')
   const label = (n) => `module.exports = 'label ${n}'\n`
-  // -> { launch(path), edit(file, text), refresh(), stop() }. launch() gets an app its bundle; -> register(), which
-  // connects it to /hot; -> told(), what it was told since: each error, each update's [isInitialUpdate, ...labels].
+  // -> { launch(path), edit(file, text), remove(file), refresh(), stop() }. launch() gets an app its bundle; ->
+  // register(), which connects it to /hot; -> told(), what it was told since: each error, each update's
+  // [isInitialUpdate, ...labels].
   const serving = async () => {
     const { root, cleanup } = writeTree({ 'index.js': "require('./label')\nrequire('./other')\n", 'label.js': label(1), 'other.js': label(1) })
     const devBundler = createDevBundler({ projectRoot: root, esbuild, runtime, targetOptions: () => ({ define: {} }) })
@@ -515,6 +516,7 @@ describe('a dev server, of the build each app with Fast Refresh runs', () => {
         })
         await once(app, 'open')
         app.send(JSON.stringify({ type: 'register-entrypoints', entryPoints: [entryPoint] }))
+        while (messages.at(-1) !== 'bundle-registered') await once(app, 'message')
         return async () => {
           // Answered after what was sent before it.
           app.send(JSON.stringify({ type: 'heartbeat' }))
@@ -528,6 +530,10 @@ describe('a dev server, of the build each app with Fast Refresh runs', () => {
       edit: (file, text) => {
         writeFileSync(join(root, file), text)
         devBundler.changed(join(root, file), 'change')
+      },
+      remove: (file) => {
+        rmSync(join(root, file))
+        devBundler.changed(join(root, file), 'rename')
       },
       refresh: async () => {
         for (const { key, before, after: built, good } of await devBundler.refresh()) {
@@ -600,6 +606,21 @@ describe('a dev server, of the build each app with Fast Refresh runs', () => {
       edit('label.js', 'const broken = (\n')
       await refresh()
       assert.deepEqual(await told(), ['error'])
+    } finally {
+      await stop()
+    }
+  })
+
+  it('tells an app of the error of its entry removed, which its URL then names no build of', async () => {
+    const { launch, edit, remove, refresh, stop } = await serving()
+    try {
+      const told = await (await launch())()
+      remove('index.js')
+      await refresh()
+      assert.deepEqual(await told(), ['error'])
+      edit('index.js', "require('./label')\nrequire('./other')\n")
+      await refresh()
+      assert.deepEqual(await told(), [[false]])
     } finally {
       await stop()
     }
