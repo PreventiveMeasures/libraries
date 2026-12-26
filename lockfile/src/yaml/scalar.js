@@ -96,7 +96,7 @@ function readFlow(src, closer) {
         const item = readItem(src)
         if (closer === ']') collection.push(item)
         else if (take(src, PAIR) === null) throw new YamlError(`expected ": " after the key, found ${found(src)}`, src.line)
-        else setKey(collection, item, readItem(src), src.line)
+        else setKey(collection, item, readItem(src, true), src.line)
       }
       take(src, SPACES)
     } while (take(src, COMMA) !== null)
@@ -107,9 +107,11 @@ function readFlow(src, closer) {
   return collection
 }
 
-function readItem(src) {
+// pnpm writes whatever is under a key named `cpu`, `engines`, `libc`, `os` or `resolution` on one line, so the
+// mappings of a project in `engines/`, or of a catalog named `os`, one in another.
+function readItem(src, nested = src.workflow) {
   const char = src.text[src.pos]
-  if (src.workflow && (char === '[' || char === '{')) return readFlow(src, char === '[' ? ']' : '}')
+  if (nested && (char === '[' || char === '{')) return readFlow(src, char === '[' ? ']' : '}')
   return readScalar(src, 'flow')
 }
 

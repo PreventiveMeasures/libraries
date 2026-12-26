@@ -40,6 +40,13 @@ describe('the shapes pnpm writes', () => {
     assert.deepEqual(parse('a: [x,y]\nb: [1 2]\n'), { a: ['x', 'y'], b: ['1 2'] })
   })
 
+  // As pnpm 9 to 12 write a project in `engines/`, and a catalog named `os`.
+  it('flow mappings within a flow mapping', () => {
+    assert.deepEqual(parse('importers:\n\n  engines: {dependencies: {is-number: {specifier: 7.0.0, version: 7.0.0}}, linkDirectory: false}\n'), { importers: { engines: { dependencies: { 'is-number': { specifier: '7.0.0', version: '7.0.0' } }, linkDirectory: false } } })
+    assert.deepEqual(parse('os: {a: {}, b: [x, y], c: {d: 1}}\n'), { os: { a: {}, b: ['x', 'y'], c: { d: 1 } } })
+    refuses(`a: ${'{b: '.repeat(65)}1${'}'.repeat(65)}`, /^nested too deep at line 1$/u, 0)
+  })
+
   it('quoted scalars', () => {
     assert.deepEqual(parse("a: 'it''s'\nb: ''\nc: '9.0'\nd: 'a: b # c'\n"), { a: "it's", b: '', c: '9.0', d: 'a: b # c' })
     assert.deepEqual(parse('a: "x\\ty\\n\\"z\\" \\\\ \\/ \\0 \\a \\b \\e \\f \\r \\v \\N \\_ \\L \\P \\ "\n'), { a: 'x\ty\n"z" \\ / \u0000 \u0007 \b \u001B \f \r \v \u0085 \u00A0 \u2028 \u2029  ' })
@@ -253,9 +260,9 @@ describe('what it refuses', () => {
     ['a: |\n  x\n y', /bad indentation in the block scalar at line 3/u, 2],
     ['a: |2\n x', /bad indentation in the block scalar/u, 1],
     ['a: |\n    \n  x', /bad indentation in the block scalar at line 3/u, 2],
-    // Flow collections: one line, one level, scalars only, no trailing comma.
+    // Flow collections: one line, in a sequence scalars only, no trailing comma.
     ['a: {b: 1,\n  c: 2}', /expected a scalar, found the end of the line/u, 0],
-    ['a: {b: {c: 1}}', /expected a scalar, found "\{c: 1\}\}"/u, 0],
+    ['a: [{b: 1}]', /expected a scalar, found "\{b: 1\}\]"/u, 0],
     ['a: [[1]]', /expected a scalar, found "\[1\]\]"/u, 0],
     ['a: [1, 2,]', /expected a scalar, found "\]"/u, 0],
     ['a: {b: 1} c', /unexpected " c" after the value/u, 0],
