@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { join, sep } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { createContext, runInContext } from 'node:vm'
 
 import esbuild from 'esbuild'
 
@@ -18,7 +16,7 @@ import { createDevBundler } from '../src/dev-bundler.js'
 import { moduleUrls } from '../src/hot.js'
 import { servedSourceMap, sourceOfRequest, sourceRoutes } from '../src/source-map.js'
 import { createWatcher } from '../src/watch.js'
-import { writeTree } from './fixtures.js'
+import { RUNTIME, run, writeTree } from './fixtures.js'
 
 describe('the gate', () => {
   const gate = createGate({ hostnames: ['my-mac', 'my-mac.local'] })
@@ -112,7 +110,8 @@ describe('bundle URLs', () => {
 
   it("reads how its map names sources as Metro does: the app's sourcePaths=url-server and excludeSource where RN DevTools are on, else absolute", () => {
     const request = (query) => bundleRequest(new URL(`http://h/index.map?platform=ios&${query}`))
-    assert.deepEqual([request('excludeSource=true&sourcePaths=url-server')].map(({ sourcePaths, excludeSource }) => [sourcePaths, excludeSource]), [['url-server', true]])
+    const { sourcePaths, excludeSource } = request('excludeSource=true&sourcePaths=url-server')
+    assert.deepEqual([sourcePaths, excludeSource], ['url-server', true])
     for (const query of ['sourcePaths=absolute', 'sourcePaths=other', '']) assert.equal(request(query).sourcePaths, 'absolute', query)
   })
 
@@ -127,9 +126,14 @@ describe('bundle URLs', () => {
 })
 
 describe("an app's console, as Metro's terminal prints it", () => {
-  it('labels each line by its level, inverse, colored by it; of its mode where not the bridge; its data as console.log formats it', () => {
+  // The lines printed, each color's text between tags of its format.
+  const printed = () => {
     const lines = []
-    const log = createClientLog((line) => lines.push(line), (format, text) => `<${format.join(',')}>${text}</>`)
+    return { lines, log: createClientLog((line) => lines.push(line), (format, text) => `<${format.join(',')}>${text}</>`) }
+  }
+
+  it('labels each line by its level, inverse, colored by it; of its mode where not the bridge; its data as console.log formats it', () => {
+    const { lines, log } = printed()
     log('log', 'BRIDGE', ['a', 1, { b: 2 }])
     log('warn', undefined, ['%s!', 'careful'])
     log('error', 'NOBRIDGE', ['bad  \n'])
@@ -149,8 +153,7 @@ describe("an app's console, as Metro's terminal prints it", () => {
   })
 
   it('shows each control character of its data and mode escaped but its colors, which it resets', () => {
-    const lines = []
-    const log = createClientLog((line) => lines.push(line), (format, text) => `<${format.join(',')}>${text}</>`)
+    const { lines, log } = printed()
     log('log', 'BRIDGE', ['\u001B]52;c;ZWNobw==\u0007', '\u001B[32mok'])
     log('warn', 'NO\u001B[2JBRIDGE', ['%s', 'x\ry'])
     log('log', 'BRIDGE', [{ text: '\u001B[2J' }])
@@ -265,8 +268,7 @@ describe('symbolication', () => {
   it('draws a code frame as @babel/code-frame does, uncolored', () => {
     const source = ['one', 'two', 'three', '\tfour()', 'five', 'six', 'seven', 'eight', 'nine', 'ten'].join('\n')
     assert.equal(drawCodeFrame(source, 4, 2), [' 2 | two', ' 3 | three', '>4 | \tfour()', '   | \t ^', ' 5 | five', ' 6 | six', ' 7 | seven'].join('\n'))
-    assert.equal(drawCodeFrame(source, 9, null).split('\n').at(2), '> 9 | nine')
-    assert.equal(drawCodeFrame(source, 9, null).split('\n').at(-1), ' 10 | ten')
+    assert.equal(drawCodeFrame(source, 9, null), ['  7 | seven', '  8 | eight', '> 9 | nine', ' 10 | ten'].join('\n'))
   })
 
   it('takes a stack as Metro does, and refuses what it does not', () => {
@@ -277,13 +279,9 @@ describe('symbolication', () => {
   })
 
   it("collapses React Native's own frames, and frames it has no map of stay", () => {
-    const { stack, codeFrame } = symbolicate([
-      { file: '/app/node_modules/react-native/Libraries/Core/ExceptionsManager.js', lineNumber: 1, column: 0 },
-      { file: 'http://h/other.bundle', lineNumber: 3, column: 4, methodName: 'm' },
-    ], new Map(), () => null)
-    assert.deepEqual(stack.map(({ collapse }) => collapse), [true, false])
-    assert.deepEqual(stack[1], { file: 'http://h/other.bundle', lineNumber: 3, column: 4, methodName: 'm', collapse: false })
-    assert.equal(codeFrame, null)
+    const own = { file: '/app/node_modules/react-native/Libraries/Core/ExceptionsManager.js', lineNumber: 1, column: 0 }
+    const other = { file: 'http://h/other.bundle', lineNumber: 3, column: 4, methodName: 'm' }
+    assert.deepEqual(symbolicate([own, other], new Map(), () => null), { stack: [{ ...own, collapse: true }, { ...other, collapse: false }], codeFrame: null })
   })
 
   // Its patterns take time quadratic in a name's length.
@@ -485,60 +483,40 @@ describe('the dev bundler, in the module format', () => {
     'app/config.json': '{ "of": "json" }\n',
     'shared/Shared.js': "export const shared = 'shared'\n",
   })
-  after(cleanup)
   const projectRoot = join(root, 'app')
-  const runtime = createRequire(import.meta.url).resolve('metro-runtime/src/polyfills/require.js')
+  const devBundler = createDevBundler({ projectRoot, esbuild, runtime: RUNTIME, targetOptions: () => ({ define: {} }) })
+  after(async () => {
+    await devBundler.dispose()
+    cleanup()
+  })
+  const index = (minify = false) => devBundler.get({ kind: 'bundle', entryFile: './index', platform: 'ios', dev: true, minify })
+  // A module alone, asked for at the URL an update of the bundle names it by.
+  const alone = (name, minify = false) => devBundler.get(bundleRequest(new URL(toNormalUrl(moduleUrls(`http://localhost:8081/index.bundle?platform=ios&minify=${minify}`, name).sourceURL))))
 
   it("runs: each module's exports, a JSON file's too, as Metro wraps it; a default import as Babel's interop takes it, of an ES module of Node's too", async () => {
-    const devBundler = createDevBundler({ projectRoot, esbuild, runtime, targetOptions: () => ({ define: {} }) })
-    try {
-      const outcome = await devBundler.get({ kind: 'bundle', entryFile: './index', platform: 'ios', dev: true, minify: false })
-      const context = createContext({})
-      runInContext(outcome.js, context)
-      assert.deepEqual(JSON.parse(JSON.stringify(context.result)), ['shared', { of: 'json' }, 'json', 'js', 'def', 'def'])
-      // Each mapped to its file, as it is named.
-      const { sources } = outcome.index()
-      assert.ok(sources.includes(join(projectRoot, 'esm.mjs')) && !sources.some((source) => source.endsWith('.mjs.js')), String(sources))
-    } finally {
-      await devBundler.dispose()
-    }
+    const outcome = await index()
+    assert.deepEqual(run(outcome.js), ['shared', { of: 'json' }, 'json', 'js', 'def', 'def'])
+    // Each mapped to its file, as it is named.
+    const { sources } = outcome.index()
+    assert.ok(sources.includes(join(projectRoot, 'esm.mjs')) && !sources.some((source) => source.endsWith('.mjs.js')), String(sources))
   })
 
   it('serves a module out of the project root, alone, at the URL an update names it by', async () => {
-    const devBundler = createDevBundler({ projectRoot, esbuild, runtime, targetOptions: () => ({ define: {} }) })
-    try {
-      const outcome = await devBundler.get({ kind: 'bundle', entryFile: './index', platform: 'ios', dev: true, minify: false })
-      const record = [...outcome.modules.values()].find(({ name }) => name === '../shared/Shared.js')
-      const { sourceURL } = moduleUrls('http://localhost:8081/index.bundle?platform=ios', record.name)
-      const shallow = await devBundler.get(bundleRequest(new URL(toNormalUrl(sourceURL))))
-      assert.ok(shallow?.js.startsWith('__d(function'), sourceURL)
-      assert.ok(shallow.js.includes(`,${record.id},[],"../shared/Shared.js");`))
-      assert.deepEqual(shallow.index().sources, [join(root, 'shared/Shared.js')])
-    } finally {
-      await devBundler.dispose()
-    }
+    const { id } = [...(await index()).modules.values()].find(({ name }) => name === '../shared/Shared.js')
+    const shared = await alone('../shared/Shared.js')
+    assert.ok(shared.js.startsWith('__d(function'), shared.js)
+    assert.ok(shared.js.includes(`,${id},[],"../shared/Shared.js");`), shared.js)
+    assert.deepEqual(shared.index().sources, [join(root, 'shared/Shared.js')])
   })
 
   it('tells modules of one name but their extension apart', async () => {
-    const devBundler = createDevBundler({ projectRoot, esbuild, runtime, targetOptions: () => ({ define: {} }) })
-    try {
-      await devBundler.get({ kind: 'bundle', entryFile: './index', platform: 'ios', dev: true, minify: false })
-      const shallow = async (name) => (await devBundler.get(bundleRequest(new URL(toNormalUrl(moduleUrls('http://localhost:8081/index.bundle?platform=ios', name).sourceURL))))).index().sources
-      assert.deepEqual([await shallow('config.js'), await shallow('config.json')], [[join(projectRoot, 'config.js')], [join(projectRoot, 'config.json')]])
-    } finally {
-      await devBundler.dispose()
-    }
+    await index()
+    for (const name of ['config.js', 'config.json']) assert.deepEqual((await alone(name)).index().sources, [join(projectRoot, name)])
   })
 
   it("serves a module of the bundle its URL's minify names, whichever was asked for last", async () => {
-    const devBundler = createDevBundler({ projectRoot, esbuild, runtime, targetOptions: () => ({ define: {} }) })
-    try {
-      for (const minify of [false, true]) await devBundler.get({ kind: 'bundle', entryFile: './index', platform: 'ios', dev: true, minify })
-      const shallow = (minify) => devBundler.get(bundleRequest(new URL(toNormalUrl(moduleUrls(`http://localhost:8081/index.bundle?platform=ios&minify=${minify}`, '../shared/Shared.js').sourceURL))))
-      assert.match((await shallow(false)).js, /var shared = "shared";/u)
-      assert.doesNotMatch((await shallow(true)).js, /var shared = /u)
-    } finally {
-      await devBundler.dispose()
-    }
+    for (const minify of [false, true]) await index(minify)
+    assert.match((await alone('../shared/Shared.js', false)).js, /var shared = "shared";/u)
+    assert.doesNotMatch((await alone('../shared/Shared.js', true)).js, /var shared = /u)
   })
 })

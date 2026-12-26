@@ -13,12 +13,6 @@ const CORE = fileURLToPath(import.meta.resolve('@babel/core'))
 // rn's Babel workers fingerprint with it, as rn-serve's cache has them.
 const FINGERPRINTER = fileURLToPath(new URL('../src/fingerprint.js', import.meta.url))
 
-// () => the thread a transform's file is transformed in (thread.cjs's): 0, the main thread.
-const threader = (transform) => {
-  let files = 0
-  return async () => Number(/(\d+);$/u.exec((await transform('a()', `/t${files++}.js`)).code)[1])
-}
-
 describe('babelWorkers, asked for a fingerprint', () => {
   const { root, cleanup } = writeTree({
     'mark.cjs': "module.exports = ({ types: t }) => ({ name: 'mark', visitor: { Program: { exit(path) { path.pushContainer('body', t.expressionStatement(t.stringLiteral('marked'))) } } } })\n",
@@ -37,19 +31,18 @@ describe('babelWorkers, asked for a fingerprint', () => {
   })
 
   it("transforms in band still, but gives a worker's: of what Babel loaded, not of what the main thread has", async () => {
-    const { threadOf, fingerprintOf } = (() => {
-      const transform = babelWorkers(CORE, { ...options, plugins: [...options.plugins, join(root, 'thread.cjs')], fingerprinter: FINGERPRINTER }, null, 1)
-      return { threadOf: threader(transform), fingerprintOf: () => transform.fingerprint() }
-    })()
+    const threaded = () => babelWorkers(CORE, { ...options, plugins: [...options.plugins, join(root, 'thread.cjs')], fingerprinter: FINGERPRINTER }, null, 1)
+    const transform = threaded()
+    // The thread it transforms a file in (thread.cjs's): 0, the main thread.
+    const threadOf = async (path) => Number(/(\d+);$/u.exec((await transform('a()', path)).code)[1])
     // esbuild's, CommonJS, which the main thread has loaded, Babel not.
     const require = createRequire(import.meta.url)
     const esbuild = require.resolve('esbuild')
     require(esbuild)
-    assert.deepEqual(await Promise.all([threadOf(), threadOf()]), [0, 0])
-    const { fingerprint, modules } = await fingerprintOf()
+    assert.deepEqual(await Promise.all([threadOf('/a.js'), threadOf('/b.js')]), [0, 0])
+    const { fingerprint, modules } = await transform.fingerprint()
     assert.ok(modules.includes(join(root, 'thread.cjs')) && !modules.includes(esbuild), String(modules))
-    const fresh = babelWorkers(CORE, { ...options, plugins: [...options.plugins, join(root, 'thread.cjs')], fingerprinter: FINGERPRINTER }, null, 1)
-    assert.equal((await fresh.fingerprint()).fingerprint, fingerprint)
+    assert.equal((await threaded().fingerprint()).fingerprint, fingerprint)
   })
 })
 
@@ -62,7 +55,7 @@ describe("Babel's workers, of plugins switched on", () => {
   after(cleanup)
 
   it("have the fingerprint of the files a plugin added reads as Babel loads it, as of the config's", () => {
-    const { fingerprint } = transformerOf({ corePath: createRequire(import.meta.url).resolve('@babel/core'), options: { cwd: root, root, babelrc: false, configFile: false, switches: [['./plugins/reads.js', true]] }, profile: false, fingerprintOf: workerFingerprint })
+    const { fingerprint } = transformerOf({ corePath: CORE, options: { cwd: root, root, babelrc: false, configFile: false, switches: [['./plugins/reads.js', true]] }, profile: false, fingerprintOf: workerFingerprint })
     assert.ok(fingerprint.reads.some(([path]) => path === join(root, 'data.txt')), JSON.stringify(fingerprint.reads))
   })
 })
