@@ -119,6 +119,22 @@ describe('createHook', () => {
     }
   })
 
+  // As pnpm 11.28.7, 12.15.0 and later record it. Before, the path is the project's own.
+  it('writes an override to a `workspace:` path relative to a project, for pnpm from 11.28.7 and 12.15', () => {
+    const read = (spec, pnpm, dir) => {
+      const major = Number(pnpm.split('.')[0])
+      return createHook({ overrides: listOverrides({ lib: spec }, {}, major, pnpm), ignored: [], major, pnpm })({ dependencies: { lib: '1' } }, 'x', { dir }).dependencies.lib
+    }
+    for (const pnpm of ['11.28.7', '11.29.1', '12.15.0', '12.31.0']) {
+      const dirs = ['.', 'packages/a', 'packages/lib/sub', 'packages', undefined]
+      assert.deepEqual(dirs.map((dir) => read('workspace:./packages/lib/', pnpm, dir)), ['workspace:./packages/lib', 'workspace:../lib', 'workspace:..', 'workspace:./lib', 'workspace:./packages/lib/'], pnpm)
+      assert.equal(read('workspace:.', pnpm, 'packages/a'), 'workspace:../..', pnpm)
+      for (const range of ['workspace:*', 'workspace:^1.0.0']) assert.equal(read(range, pnpm, 'packages/a'), range, pnpm)
+      assert.throws(() => read('workspace:../lib', pnpm, '.'), /is not a directory under the lockfile's/u, pnpm)
+    }
+    for (const pnpm of ['10.34.10', '11.28.6', '12.14.0']) assert.equal(read('workspace:./packages/lib', pnpm, 'packages/a'), 'workspace:./packages/lib', pnpm)
+  })
+
   it('leaves the package.json it is given as it was', () => {
     const manifest = { dependencies: { chalk: '4.1.2' } }
     hook({ chalk: '4.1.1' })(manifest, 'x')

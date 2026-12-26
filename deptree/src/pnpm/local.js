@@ -14,10 +14,11 @@ export function manifestAt(project, dir, where) {
   return readManifest(text, where)
 }
 
+// One by `workspace:` names a project mostly, and is read where it is linked (readLinked).
 export function checkLocalOverrides(overrides, project) {
   const installed = new Set()
   for (const { selector, local } of overrides) {
-    if (local === undefined) continue
+    if (local === undefined || local.protocol === 'workspace:') continue
     const where = `overrides[${quote(selector)}]`
     if (project === undefined) throw new DeptreeError(`an override to a directory, ${quote(local.dir)}, is read only from a project given`, where)
     if (local.protocol === 'file:' && typeOf(project, `/${local.dir}`) === 'file') throw new DeptreeError(`${quote(local.dir)} is a file in the project given, and an override to a tarball is not supported`, where)

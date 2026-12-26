@@ -286,7 +286,7 @@ export async function buildPnpmTree(options) {
   if (empty !== undefined) throw new DeptreeError('pnpm 12 refuses as broken a lockfile with `file:` and an empty path', quote(empty))
   const settings = readSettings({ workspace, npmrc: inputs.npmrc, manifest: manifests.get('.'), major, pinned: pinsPnpm(manifests.get('.'), host.pnpm) })
   checkWorkspace(Object.keys(lockfile.importers), settings.packages, major)
-  const overrides = listOverrides(settings.overrides, settings.catalogs, major)
+  const overrides = listOverrides(settings.overrides, settings.catalogs, major, host.pnpm)
   const extensions = listExtensions(settings.packageExtensions, major)
   const installed = checkLocalOverrides(overrides, project)
   const patched = await checkUpToDate(lockfile, settings, { overrides, extensions }, patchesOf(inputs, settings.patchedDependencies), host)

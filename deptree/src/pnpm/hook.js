@@ -31,7 +31,7 @@ const isPeerRange = (spec) => validRange(spec) !== null || spec.includes('worksp
 
 function localSpec({ protocol, dir: to }, dir) {
   const path = relative(dir, to) || '.'
-  return protocol === '' && !path.startsWith('.') ? `./${path}` : `${protocol}${path}`
+  return `${protocol}${['', 'workspace:'].includes(protocol) && !path.startsWith('.') ? './' : ''}${path}`
 }
 
 function checkFields(manifest, where) {

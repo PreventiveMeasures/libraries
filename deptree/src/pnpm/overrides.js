@@ -1,7 +1,7 @@
 // Overrides as pnpm's parseOverrides reads them, held by a frozen install only to the lockfile's. pnpm 11 reads
 // `name@` and an exact version as converging: a dependency whose range takes it gets it, where none is chosen.
 
-import { valid } from '@preventive/upstream/semver.js'
+import { compareVersions, valid } from '@preventive/upstream/semver.js'
 import { join } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { own } from '../manifest.js'
@@ -75,7 +75,13 @@ export function localOf(spec, where) {
   return { protocol, dir }
 }
 
-export function listOverrides(overrides, catalogs, major = 10) {
+// A `workspace:` path to a directory, which pnpm from 11.28.7 and 12.15 reads from the lockfile's as it does a
+// `link:` one, and before from the project it is written into.
+const WORKSPACE = 'workspace:'
+const workspacePathOf = (spec, where) => (spec.startsWith(`${WORKSPACE}.`) ? { ...localOf(spec.slice(WORKSPACE.length), where), protocol: WORKSPACE } : undefined)
+
+export function listOverrides(overrides, catalogs, major = 10, pnpm = `${major}.0.0`) {
+  const readsWorkspace = compareVersions(pnpm, major === 11 ? '11.28.7' : '12.15.0') >= 0
   const seen = new Set()
   return Object.entries(overrides ?? {}).map(([raw, given]) => {
     const where = `overrides[${quote(raw)}]`
@@ -84,7 +90,7 @@ export function listOverrides(overrides, catalogs, major = 10) {
     seen.add(selector)
     const { parent, target } = parseSelector(selector, where)
     const spec = fromCatalog(catalogs, given, target.name, where, major)
-    if (major < 11 || (target.range !== '' && parent?.range !== '')) return { selector, parent, target, spec, local: localOf(spec, where) }
+    if (major < 11 || (target.range !== '' && parent?.range !== '')) return { selector, parent, target, spec, local: localOf(spec, where) ?? (readsWorkspace ? workspacePathOf(spec, where) : undefined) }
     if (parent !== undefined) throw new DeptreeError('an empty range with a parent is refused by pnpm 11', where)
     if (valid(spec) === null) throw new DeptreeError(`${quote(spec)} is not the exact version pnpm 11 holds a converging override to`, where)
     return { selector, target, spec, converge: true }
