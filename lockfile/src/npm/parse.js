@@ -20,8 +20,7 @@ function readOptions(options) {
   if (typeof legacyPeerDeps !== 'boolean') throw new TypeError('legacyPeerDeps: expected a boolean')
   if (npm !== undefined && !(/^\d+\.\d+\.\d+$/u.test(npm) && Number(npm.split('.')[0]) >= 9)) throw new TypeError('npm: expected a version of npm 9 or later, such as 11.12.1')
   if (npm === '11.6.1' || npm === '11.6.2') throw new TypeError(`npm: ${npm} works the flags out in a way not read here`)
-  const { rules, forwards } = readOverrides(options.overrides, checked, npm)
-  return { semver: checked, legacyPeerDeps, npm, rules, forwards }
+  return { semver: checked, legacyPeerDeps, npm, overrides: readOverrides(options.overrides, checked, npm) }
 }
 
 const FIELDS_V1 = ['name', 'version', 'lockfileVersion', 'requires', 'dependencies']
@@ -81,18 +80,18 @@ function manifestOf(node) {
 
 export function parseNpmLockfile(source, options = {}) {
   if (typeof source !== 'string') throw new TypeError('expected a string')
-  const { semver, legacyPeerDeps, npm, rules, forwards } = readOptions(options)
+  const { semver, legacyPeerDeps, npm, overrides } = readOptions(options)
   const doc = readJson(source)
   const lockfileVersion = readVersion(doc)
   if (lockfileVersion === 1) {
-    if (rules.length > 0) throw new LockfileError('1, as npm 6 writes it, which reads no overrides: not read with them here', 'lockfileVersion')
+    if (overrides.rules.length > 0) throw new LockfileError('1, as npm 6 writes it, which reads no overrides: not read with them here', 'lockfileVersion')
     return readVersion1(doc, semver)
   }
   const nodes = readNodes(doc.packages)
   const root = nodes.get('')
   const workspaces = readWorkspaces(nodes, text(doc.name, 'name'))
   loadGraph(nodes, workspaces, legacyPeerDeps)
-  applyOverrides(nodes, rules, semver, forwards)
+  applyOverrides(nodes, overrides, semver)
   checkEdges(nodes, semver)
   checkFlags(nodes, npm)
   checkBundles(nodes)

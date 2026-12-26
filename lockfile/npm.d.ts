@@ -34,7 +34,8 @@ export interface NpmOptions {
   /**
    * The project's package.json `overrides`, which npm does not write into the lockfile, applied as npm 11.6.4 and
    * later apply them; they need `checkVersions`, and nested ones or an `npm` before 11.6.4 are a TypeError. A
-   * dependency met or not by where npm reaches it from, or by npm's release, is refused.
+   * dependency met or not by where npm reaches it from is refused, and so is one by npm's release, where `npm` does
+   * not say which: npm 12 overrides what the project bundles, and npm 11 does not.
    */
   overrides?: Record<string, string>;
 }

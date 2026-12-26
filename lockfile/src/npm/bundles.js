@@ -19,7 +19,7 @@ function bundlerOf(node, path = new Set()) {
 // A bundler lists what it bundles, so a node under none comes in none.
 const underBundler = ({ parent }) => parent !== undefined && (parent.bundleDependencies !== undefined || underBundler(parent))
 
-const bundlerIn = (node) => (underBundler(node) ? bundlerOf(node) : undefined)
+export const bundlerIn = (node) => (underBundler(node) ? bundlerOf(node) : undefined)
 
 export function inDepBundle(node, root) {
   const bundler = bundlerIn(node)

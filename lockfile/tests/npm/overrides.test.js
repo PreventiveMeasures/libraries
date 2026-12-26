@@ -152,6 +152,38 @@ describe('a directory a link leads to', () => {
   })
 })
 
+describe('a bundled package', () => {
+  // As npm 11.12.1 and 12.2.3 do of what `npm ci` is given.
+  it('the project\'s own, overridden by npm 12 and not by npm 11, so by neither where it is not known which', () => {
+    const bundling = (nested) => {
+      const lock = project({ nested })
+      lock.packages[''].bundleDependencies = ['a']
+      for (const name of ['node_modules/a', 'node_modules/a/node_modules/b']) lock.packages[name].inBundle = true
+      return lock
+    }
+    const lock = bundling('2.6.6')
+    assert.equal(parse(lock, OVERRIDES, { npm: '12.0.0' }).packages['node_modules/a/node_modules/b'].version, '2.6.6')
+    const why = (npm, of = lock) => refusalOf(of, OVERRIDES, { npm })?.message
+    assert.equal(why('11.21.3'), `${at('node_modules/a')}: "2.2.3" is not satisfied by "node_modules/a/node_modules/b", 2.6.6, so npm would install another`)
+    assert.equal(why(undefined), `${at('node_modules/a')}: "2.2.3" is met by the override "b@2" and not without an override, either of which npm may apply by where it reaches the package from or by its release, which is not followed here`)
+    const own = bundling('2.2.3')
+    assert.equal(why('11.21.3', own), undefined)
+    assert.match(why('12.0.0', own), /, overridden by "b@2" as "\^2\.6\.5", is not satisfied by /u)
+  })
+
+  it('a dependency\'s, by neither', () => {
+    const lock = (b) => lockOf({ t: '1.0.0' }, {
+      'node_modules/t': { ...pkg('t', '1.0.0', { b: '*', x: '1.0.0' }), bundleDependencies: ['b', 'x'] },
+      'node_modules/t/node_modules/b': { version: b, inBundle: true },
+      'node_modules/t/node_modules/x': { version: '1.0.0', inBundle: true, dependencies: { b: '2.2.3' } },
+    })
+    for (const npm of ['11.21.3', '12.0.0', undefined]) {
+      assert.ok(parse(lock('2.2.3'), OVERRIDES, { npm }))
+      assert.equal(refusalOf(lock('2.6.6'), OVERRIDES, { npm })?.message, `${at('node_modules/t/node_modules/x')}: "2.2.3" is not satisfied by "node_modules/t/node_modules/b", 2.6.6, so npm would install another`)
+    }
+  })
+})
+
 describe('of version 2, the tree for npm 6', () => {
   it('asks for what the override makes a package ask for', () => {
     const lock = structuredClone(BASE_V2)

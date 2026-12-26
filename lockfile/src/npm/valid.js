@@ -69,9 +69,8 @@ function passedOver(child, requested) {
 }
 
 // Edge#satisfiedBy of one candidate: met by the override's spec, or by the edge's own and not the override's range.
-// A bundled package takes no override.
 function verdict(edge, candidate, whyNot) {
-  const { spec, keySpec, key } = overrideOf(edge, edge.to.inBundle ? undefined : candidate)
+  const { spec, keySpec, key } = overrideOf(edge, candidate?.bundled ? undefined : candidate)
   const why = whyNot(spec)
   if (why === undefined || (edge.accept !== undefined && whyNot(edge.accept) === undefined)) return undefined
   if (keySpec === undefined) return `${quote(spec)} ${why}`
@@ -80,7 +79,7 @@ function verdict(edge, candidate, whyNot) {
   return whyNot(keySpec, false) === undefined ? `${detail}, which is within the override's range ${quote(keySpec)}` : undefined
 }
 
-const describeOverride = (candidate) => (candidate === undefined ? 'without an override' : `by the override ${quote(candidate.key)}`)
+const describeOverride = (candidate) => (candidate === undefined || candidate.bundled ? 'without an override' : `by the override ${quote(candidate.key)}`)
 
 // Edge#valid, of the edge's spec or else acceptDependencies', by each override npm may apply.
 function problem(edge, semver, strict) {
