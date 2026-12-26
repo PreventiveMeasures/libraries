@@ -352,6 +352,17 @@ describe('the graph', () => {
     assert.equal(lock.gems.bundler, undefined)
   })
 
+  // As `gem "http_parser.rb", "~> 0.6.0", platforms: [:jruby]` of a new Jekyll site, which Bundler 2.5.22 and
+  // 4.0.18 lock beside the http_parser.rb 0.8.1 em-websocket depends on.
+  it('the Gemfile\'s for a platform not locked, not met by a gem another gem depends on', () => {
+    const lock = parseGemfileLock(edit(['  app!\n', '  a (~> 0.6.0)\n  app!\n']))
+    assert.deepEqual([lock.dependencies.a.requirements, lock.gems.a], [['~> 0.6.0'], ['a-1.2.0']])
+    refuses(edit(['  n (= 1.0.0)', '  n (= 2.0.0)']), '"= 2.0.0" is not met by "n-1.0.0"', 'dependencies.n')
+    // Two that depend on each other alone.
+    const pair = ['    n (1.0.0)\n      a (~> 1.2)\n    n (1.0.0-x86_64-linux)\n', '    m (1.0.0)\n      n\n    n (1.0.0)\n      m\n    n (1.0.0-x86_64-linux)\n']
+    refuses(edit(pair, ['  n (= 1.0.0)', '  m (= 2.0.0)\n  n (= 2.0.0)']), '"= 2.0.0" is not met by "m-1.0.0"', 'dependencies.m')
+  })
+
   it('every gem reached from what the Gemfile asks for, and each name from one source', () => {
     refuses(edit(['  n (= 1.0.0)\n', '']), 'nothing depends on it, and Bundler locks what it resolves alone', 'specs["n-1.0.0"]')
     refuses(edit(['    app (0.1.0)\n      a (>= 1.0, < 2)\n', '    a (1.2.0)\n    app (0.1.0)\n      a (>= 1.0, < 2)\n'], ['  a (1.2.0) sha256', '  a (1.2.0)\n  a (1.2.0) sha256']), 'listed twice, of which Bundler keeps the last alone, at line 19', 'specs["a-1.2.0"]')

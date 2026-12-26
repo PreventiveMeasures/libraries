@@ -87,16 +87,22 @@ function checkDefaultSource({ specs, gems, dependencies, sources, local }) {
 
 // Every gem locked under a name must meet it, as Bundler may install any of
 // them, by its platform.
-function checkMet(name, requirements, { specs, gems, versions }, where) {
+function isMet(name, requirements, { versions }) {
   const set = versions.get(name)
-  if (set === undefined || requirements.every((text) => satisfiedByAll(set, parseRequirement(text)))) return
+  return set === undefined || requirements.every((text) => satisfiedByAll(set, parseRequirement(text)))
+}
+
+function checkMet(name, requirements, lock, where) {
+  if (isMet(name, requirements, lock)) return
+  const { specs, gems } = lock
   for (const key of gems[name]) {
     const unmet = requirements.find((text) => !satisfies(specs[key].version, parseRequirement(text)))
     if (unmet !== undefined) throw new LockfileError(`${quote(unmet)} is not met by ${quote(key)}`, where)
   }
 }
 
-// The Gemfile's may name no gem, where Bundler leaves out a platform's.
+// Bundler leaves out the Gemfile's for a platform not locked: one may name no
+// gem, or one another gem asks for, at a version the Gemfile's does not take.
 function checkGraph({ specs, gems, dependencies }) {
   const versions = new Map(Object.entries(gems).map(([name, keys]) => [name, versionSet(keys.map((key) => specs[key].version))]))
   const lock = { specs, gems, versions }
@@ -106,9 +112,10 @@ function checkGraph({ specs, gems, dependencies }) {
     if (name in gems && !reached.has(name)) queue.push(name)
     reached.add(name)
   }
+  const unmet = []
   for (const [name, { requirements }] of Object.entries(dependencies)) {
-    checkMet(name, requirements, lock, at('dependencies', name))
-    visit(name)
+    if (isMet(name, requirements, lock)) visit(name)
+    else unmet.push(name)
   }
   while (queue.length > 0) {
     for (const key of gems[queue.pop()]) {
@@ -122,6 +129,9 @@ function checkGraph({ specs, gems, dependencies }) {
         visit(name)
       }
     }
+  }
+  for (const name of unmet) {
+    if (!reached.has(name)) checkMet(name, dependencies[name].requirements, lock, at('dependencies', name))
   }
   const stray = Object.keys(gems).find((name) => !reached.has(name))
   if (stray !== undefined) throw new LockfileError('nothing depends on it, and Bundler locks what it resolves alone', at('specs', gems[stray][0]))

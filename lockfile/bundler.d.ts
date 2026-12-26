@@ -75,7 +75,10 @@ export interface GemfileLock {
    * `x86_64-linux-gnu` of `x86_64-linux`, `arm64-darwin` of `arm64-darwin-23`.
    */
   platforms: string[];
-  /** What the Gemfile asks for, by name; one for a platform not locked has no gem */
+  /**
+   * What the Gemfile asks for, by name; one for a platform not locked has no gem, or the one another gem
+   * depends on, at a version that may not meet its requirements
+   */
   dependencies: Record<string, BundlerDependency>;
   /**
    * Whether there is a CHECKSUMS section, which Bundler 2.6 and later write where asked, and 4.0 for a new
@@ -94,8 +97,9 @@ export interface GemfileLock {
  * Read a Gemfile.lock, or a gems.locked
  *
  * Refuses what Bundler would not write, or would read otherwise, and a lock that leaves what is installed
- * open: a GEM source of two remotes, a gem from one of none, a git source without its full commit, a
- * dependency a gem locked under its name does not meet, a gem nothing depends on.
+ * open: a GEM source of two remotes, a gem from one of none, a git source without its full commit, a gem
+ * nothing depends on, a dependency a gem locked under its name does not meet, but for one of the Gemfile's
+ * where another gem depends on that gem.
  *
  * @throws LockfileError whose `where` is a path into the result, `specs["rack-2.2.8"].dependencies`, or
  *   undefined where the message gives the line; TypeError for anything but a string
