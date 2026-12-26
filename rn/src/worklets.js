@@ -9,16 +9,17 @@ const PACKAGES = new Map([
 ])
 // Holds the plugin files Babel loaded for the config.
 const LOADED = createRequire(import.meta.url).cache
-// Calls whose callbacks the plugin makes worklets.
+// Calls whose callbacks the plugin makes worklets, and what a chain of such starts from (SharedTransition.custom()).
 const NAMES = [
   'useFrameCallback', 'useAnimatedStyle', 'useAnimatedProps', 'createAnimatedPropAdapter', 'useDerivedValue', 'useAnimatedScrollHandler',
   'useAnimatedReaction', 'useWorkletCallback', 'useAnimatedGestureHandler', 'withTiming', 'withSpring', 'withDecay', 'withRepeat', 'withCallback',
   'runOnUI', 'executeOnUIRuntimeSync', 'scheduleOnUI', 'runOnUISync', 'runOnUIAsync', 'runOnRuntime', 'runOnRuntimeSync', 'runOnRuntimeAsync',
   'scheduleOnRuntime', 'runOnRuntimeSyncWithId', 'scheduleOnRuntimeWithId', 'useTapGesture', 'usePanGesture', 'usePinchGesture',
   'useRotationGesture', 'useFlingGesture', 'useLongPressGesture', 'useNativeGesture', 'useManualGesture', 'useHoverGesture', 'Gesture',
+  'SharedTransition', 'registerCustomSerializable',
 ]
 // More such names, as quoted in the plugin's own code, for versions newer than NAMES.
-const NAMED = /(["'])((?:use|with|run|schedule|execute|create)[A-Z][A-Za-z]*)\1/gu
+const NAMED = /(["'])((?:use|with|run|schedule|execute|create|register)[A-Z][A-Za-z]*)\1/gu
 // The plugin's isRelease(), which decides whether it warns of `.value` read in an inline style:
 // Reanimated 3 reads BABEL_ENV or NODE_ENV, 4 Babel's envName first.
 const RELEASE = /prod|release|stag[ei]/iu
