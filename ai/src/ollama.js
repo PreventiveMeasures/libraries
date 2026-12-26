@@ -11,7 +11,7 @@ export function ollamaOrigin() {
 // to list its models is treated as having none.
 const PROBE_TIMEOUT_MS = 2000
 
-// One probe per origin, for the life of the process. A model pulled mid-run is not noticed, which
+// One answer per origin, for the life of the process. A model pulled mid-run is not noticed, which
 // costs a substitution rather than a turn.
 const probes = new Map()
 
@@ -22,13 +22,18 @@ export function forgetInstalledTags() {
 
 async function probe(origin) {
   try {
-    const res = await fetch(`${origin}/api/tags`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) })
-    if (!res.ok) return new Set()
+    // A proxy that wants auth for the turn wants it here too.
+    const key = env('OLLAMA_API_KEY')
+    const headers = key ? { Authorization: `Bearer ${key}` } : {}
+    const res = await fetch(`${origin}/api/tags`, { headers, signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) })
+    if (!res.ok) throw new Error(`API ${res.status}`)
     const json = await res.json()
     return new Set((json?.models ?? []).map((entry) => entry?.name).filter(Boolean))
   } catch {
     // Never fatal. The tag asked for is still a real tag, and the request about to be made reports
-    // a down server better than a probe can.
+    // a down server better than a probe can. Not kept either: a model held only under a shorter name
+    // would be missing for every later turn, long after the server came up.
+    probes.delete(origin)
     return new Set()
   }
 }

@@ -8,8 +8,14 @@ import { forgetInstalledTags, installedTags, preferredTag, resolveOllamaTag } fr
 // A stand-in Ollama, listing whatever the case wants installed. A real socket
 // rather than a stubbed fetch: the thing under test is that we speak to a
 // server correctly, which a stub would assume rather than check.
-function serving(names, { status = 200, body, seen } = {}) {
+function serving(names, options = {}) {
+  const { body, seen, key } = options
   const server = createServer((req, res) => {
+    if (key && req.headers.authorization !== `Bearer ${key}`) {
+      res.writeHead(401)
+      res.end()
+      return
+    }
     if (req.url === '/v1/chat/completions') {
       const chunks = []
       req.on('data', (c) => chunks.push(c))
@@ -25,7 +31,8 @@ function serving(names, { status = 200, body, seen } = {}) {
       res.end()
       return
     }
-    res.writeHead(status, { 'Content-Type': 'application/json' })
+    // Read per request, so a case can bring the server up half way.
+    res.writeHead(options.status ?? 200, { 'Content-Type': 'application/json' })
     res.end(body ?? JSON.stringify({ models: names.map((name) => ({ name, model: name })) }))
   })
   return new Promise((resolve) => {
@@ -157,6 +164,27 @@ describe('ollama alternatives — the same model under another tag', () => {
       else process.env.OLLAMA_API_URL = previous
       forgetInstalledTags()
     }
+  })
+
+  it('asks again after a probe that failed, as a server still coming up fails one', async () => {
+    const options = { status: 503 }
+    await withServer([PLAIN, TWIN], options, async () => {
+      assert.equal(await resolveOllamaTag(PLAIN), PLAIN)
+      options.status = 200
+      assert.equal(await resolveOllamaTag(PLAIN), TWIN)
+    })
+  })
+
+  it('sends OLLAMA_API_KEY, without which a proxy that wants it lists nothing', async (t) => {
+    const previous = process.env.OLLAMA_API_KEY
+    t.after(() => {
+      if (previous === undefined) delete process.env.OLLAMA_API_KEY
+      else process.env.OLLAMA_API_KEY = previous
+    })
+    process.env.OLLAMA_API_KEY = 'k'
+    await withServer([PLAIN, TWIN], { key: 'k' }, async () => {
+      assert.equal(await resolveOllamaTag(PLAIN), TWIN)
+    })
   })
 
   it('asks once per origin, not once per turn', async () => {
