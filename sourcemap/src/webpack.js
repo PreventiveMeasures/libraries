@@ -152,8 +152,8 @@ export function webpackEdges(program, map, starts, names, link) {
     // An external's inlined require webpack maps to its stand-in.
     const at = isRequire ? null : fileAt(map, starts, call.start)
     const to = isRequire && ids.has(id) ? roots.get(ids.get(id)) : at
-    // What a module the map says nothing of requires is no file's.
-    if ((!isRequire && !externalOf(at)) || (factory && !roots.get(factory))) continue
+    // A module of another chunk is no file here, and what one the map says nothing of requires is no file's.
+    if (!to || (!isRequire && !externalOf(at)) || (factory && !roots.get(factory))) continue
     const sole = soles.get(factory)
     requests.push({ call, to, ...(sole ? { file: sole } : placeOf(call)) })
   }
