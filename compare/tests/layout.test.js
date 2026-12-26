@@ -26,6 +26,7 @@ describe('renameParts', () => {
     assert.equal(label('src/a.js', 'lib/a.js'), '{src -> lib}/a.js')
     assert.equal(label('x/src/y/a.js', 'x/lib/y/a.js'), 'x/{src -> lib}/y/a.js')
     assert.equal(label('node_modules/a/src/x.ts', 'node_modules/a/lib/x.js'), 'node_modules/a/{src/x.ts -> lib/x.js}')
+    assert.equal(label('a/b/x.js', 'a/x.js'), 'a/{b/x.js -> x.js}', 'both paths in full, where git writes `a/{b => }/x.js`')
   })
 
   it('spells both paths in full, for paths made at random', () => {

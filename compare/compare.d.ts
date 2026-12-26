@@ -295,6 +295,9 @@ export function hidesMixedWhitespace(
 /**
  * A rename as `git diff --stat` writes one, in parts for a view to color
  *
+ * The parts spell both paths in full: a file moved a directory up or down is `a/{b/x.js => x.js}`, where git lets what
+ * comes before and after the braces share a slash (`a/{b => }/x.js`).
+ *
  * @param options - `extension`: unless false, a change of extension alone is narrowed to the extension
  * @returns The directories both share (`head`), what changed (`from`, `to`), and the rest (`tail`)
  */
