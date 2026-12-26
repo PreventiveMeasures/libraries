@@ -131,10 +131,11 @@ function derive(get) {
     peersSuffixMaxLength: get('peersSuffixMaxLength') ?? 1000,
     packages: get('packages'),
     linkWorkspacePackages: get('linkWorkspacePackages') ?? false,
-    // What pnpm 12 records in the lockfile: the first two where on, the rest where it is to.
+    // What pnpm 12 records in the lockfile: the first two where on, the second not with dedupePeerDependents
+    // off, which leaves it no effect; the rest where it is to.
     recorded: {
       addMissingPeerTypes: get('addMissingPeerTypes') || undefined,
-      projectScopedOptionalPeers: get('projectScopedOptionalPeers') || undefined,
+      projectScopedOptionalPeers: (get('dedupePeerDependents') !== false && get('projectScopedOptionalPeers')) || undefined,
       ...(get('lockfile')?.includeResolutionSettings && {
         autoDedupe: get('autoDedupe') ?? false,
         dedupeInjectedDeps: get('dedupeInjectedDeps') ?? true,
