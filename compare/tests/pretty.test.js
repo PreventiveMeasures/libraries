@@ -230,6 +230,19 @@ describe('sameCode', () => {
       ['f(x=>{return a// c\n})', 'f((x) => a);\n', 'a comment in its block'], ['f(function(){return a})', 'f(() => a);\n', 'a function']]) assert.equal(sameCode(before, after), false, what)
   })
 
+  it('takes the text between JSX tags as JSX reads it, blanks holding a line break as one space, or as none beside a tag', () => {
+    for (const [before, after, what] of [['x=<a>\n    <b/>\n    c\td\n    e\n</a>', 'x = (\n  <a>\n    <b />\n    c\td e\n  </a>\n);\n', 'lines indented otherwise, and joined'],
+      ['x=<><b/><c/></>', 'x = (\n  <>\n    <b />\n    <c />\n  </>\n);\n', 'in a fragment'], ['x=<a>b\r\n\r\n  {c}\r\n</a>', 'x = (\n  <a>\n    b\n    {c}\n  </a>\n);\n', 'line breaks as CRLF'],
+      ['x=<a> <b/> c {d}</a>', "x = (\n  <a>\n    {' '}\n    <b />\n    {' '}\n    c{' '}\n    {d}\n  </a>\n);\n", 'a space beside one written out'], ['x=<a>b{" "}c</a>', 'x = <a>b c</a>;\n', 'and one no longer so']]) {
+      assert.equal(sameCode(before, after, 'jsx'), true, what)
+    }
+    for (const [before, after, what] of [['x=<a><b/> c</a>', 'x = (\n  <a>\n    <b />\n    c\n  </a>\n);\n', 'a space lost at a line break'], ['x=<a><b/>c</a>', 'x = (\n  <a>\n    <b /> c\n  </a>\n);\n', 'one added'],
+      ['x=<a>b  c</a>', 'x = <a>b c</a>;\n', 'two made one, on a line'], ['x=<a>{"  "}b</a>', 'x = <a> b</a>;\n', 'and written out'], ['x=<a>b\n c</a>', 'x = <a>bc</a>;\n', 'two words made one'], ['x=<a>b&nbsp;c</a>', 'x = <a>b c</a>;\n', 'an entity'],
+      ['x=<a b={" "}/>', 'x = <a b={""} />;\n', 'a space given an attribute'],
+      // Babel keeps it where TypeScript takes it for one of the line's blanks.
+      [`x=<a>b${String.fromCodePoint(0xA0)}\n c</a>`, `x = (\n  <a>\n    b${String.fromCodePoint(0xA0)}\n    c\n  </a>\n);\n`, 'a no-break space at a line\'s end, read otherwise by compilers']]) assert.equal(sameCode(before, after, 'jsx'), false, what)
+  })
+
   it('takes no other kind of file', () => {
     assert.equal(sameCode('a', 'a', 'md'), false)
     assert.equal(sameCode('a: 1', 'a: 1', 'yaml'), false)
@@ -328,6 +341,11 @@ describe('format', () => {
     const { code } = await format(wide, 'js')
     assert.ok(code.split('\n').length > 3)
     assert.deepEqual(await format(wide.replace('{ ', '{\n'), 'js'), { code }, 'one too wide for a line wraps alike')
+  })
+
+  it('lays out JSX\'s children, a space at a line break written `{\' \'}`', async () => {
+    assert.deepEqual(await format('const a = (\n    <div>\n        <b />\n        text\n        more\n    </div>\n)\n', 'tsx'), { code: 'const a = (\n  <div>\n    <b />\n    text more\n  </div>\n);\n' })
+    assert.deepEqual(await format('x=<ul>{y}<li>one</li> <li>two</li> </ul>', 'jsx'), { code: 'x = (\n  <ul>\n    {y}\n    <li>one</li> <li>two</li>{\' \'}\n  </ul>\n);\n' })
   })
 
   it('drops an import\'s empty braces after its default, as TypeScript leaves `import a, { type B } from "x"`', async () => {

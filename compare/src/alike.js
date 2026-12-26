@@ -25,6 +25,23 @@ export function literal(node, reads, held) {
   return reads.templates && !held && plainTemplate(node) ? { type: 'Literal', value: node.quasis[0].value.cooked } : node
 }
 
+// The text between JSX tags as JSX reads it: blanks holding a line break as one space, or as none beside a tag or `{`;
+// but where another blank is among them, a no-break space say, which compilers don't read alike.
+const jsxText = (raw) => raw.replaceAll(/\s+/gu, (run, at) => (!/[\n\r]/u.test(run) || /[^\t\n\r ]/u.test(run) ? run : at === 0 || at + run.length === raw.length ? '' : ' '))
+// A space as oxfmt writes one there (`{' '}`), or drops one elsewhere.
+export const jsxSpace = (node, reads) => node?.type === 'JSXExpressionContainer' && literal(node.expression, reads, false).value === ' '
+
+// A list but for its empty statements, a JSX element's children with the text and the spaces beside it joined.
+export function itemsOf(list, reads) {
+  const items = []
+  for (const node of list) {
+    const text = node?.type === 'JSXText' ? jsxText(node.raw) : jsxSpace(node, reads) ? ' ' : null
+    if (text !== null && typeof items.at(-1) === 'string') items.push(items.pop() + text)
+    else if (text !== '' && node?.type !== 'EmptyStatement') items.push(text ?? node)
+  }
+  return items
+}
+
 // A union or intersection of one type, led by its `|` or `&`, is that type.
 export function aloneType(node) {
   let type = node

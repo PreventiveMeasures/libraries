@@ -1,5 +1,5 @@
 import { getOxc } from '#oxc'
-import { BOOLEANS, aloneType, booleanRaw, heldIn, literal, templateString } from './alike.js'
+import { BOOLEANS, aloneType, booleanRaw, heldIn, itemsOf, jsxSpace, literal, templateString } from './alike.js'
 import { bracesAside, brokenBare, conciseArrow, unbrace, unbraced } from './braces.js'
 import { blanksFrom, comments, empty, emptyComments, unempty } from './comments.js'
 import { indentless, sameCss } from './css.js'
@@ -90,7 +90,7 @@ function sameTree(a, b, reads) {
     if (x === y) continue
     if (typeof x !== 'object' || typeof y !== 'object' || x === null || y === null || Array.isArray(x) !== Array.isArray(y)) return false
     let pairs
-    if (Array.isArray(x)) pairs = [x, y].map((list) => list.filter((node) => node?.type !== 'EmptyStatement'))
+    if (Array.isArray(x)) pairs = [itemsOf(x, reads), itemsOf(y, reads)]
     else if (x.type === 'LogicalExpression' && y.type === 'LogicalExpression' && x.operator === y.operator) pairs = [chain(x, x.operator), chain(y, y.operator)]
     else {
       const keys = fields(x)
@@ -164,6 +164,7 @@ function respelled(text, program, types, reads, extra) {
     const short = longhand(text, node)
     if (short) edits.push(short)
     edits.push(...bracesAside(node))
+    if (node.type === 'JSXElement' || node.type === 'JSXFragment') for (const child of node.children) if (jsxSpace(child, reads)) edits.push([child.start, child.end, ''])
     if (!types) return
     const members = node.type === 'TSTypeLiteral' ? node.members : node.type === 'TSInterfaceBody' ? node.body : []
     for (const member of members) if (text[member.end - 1] === ',') edits.push([member.end - 1, member.end, ';'])
