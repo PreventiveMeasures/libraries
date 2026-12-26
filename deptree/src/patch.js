@@ -183,24 +183,31 @@ export function parsePatch(text, where) {
   })
 }
 
+// `pnpm patch-commit` has git take a last line with a newline for one without, which it then writes as context in
+// either form, and drops the no-newline mark a patch ends with. Every pnpm passes over the newline of what it
+// matches, and leaves the file's end as it is where no line deleted or added is marked.
 function applyTo(text, { hunks, blocks, where }) {
-  const records = text.split(/(?<=\n)/u)
+  const unended = text !== '' && !text.endsWith('\n') && !hunks.some((hunk) => hunk.lines.some((line) => !line.text.endsWith('\n')))
+  const whole = unended ? `${text}\n` : text
+  const records = whole.split(/(?<=\n)/u)
   let end = 0
   for (const hunk of hunks) {
     const kept = hunk.lines.filter((line) => line.tag !== '+')
     if (hunk.oldStart < end || (kept.length === 0 && hunk.oldStart !== 0)) throw new DeptreeError('hunks out of order, or one with no context', where)
     // A line with no newline is its side's last, and the file's; one the hunk keeps matches the last alone.
     const made = hunk.lines.filter((line) => line.tag !== '-')
-    const unended = made.findIndex((line) => !line.text.endsWith('\n'))
-    if (unended !== -1 && (unended !== made.length - 1 || hunk.oldStart + kept.length !== (text === '' ? 0 : records.length))) {
+    const marked = made.findIndex((line) => !line.text.endsWith('\n'))
+    if (marked !== -1 && (marked !== made.length - 1 || hunk.oldStart + kept.length !== (text === '' ? 0 : records.length))) {
       throw new DeptreeError(`the hunk at line ${hunk.oldStart + 1} ends a line with no newline away from the file's end, where pnpm drops the file's last newline instead, which is not supported`, where)
     }
     for (const [index, line] of kept.entries()) {
-      if (records[hunk.oldStart + index] !== line.text) throw new DeptreeError(`the hunk at line ${hunk.oldStart + 1} does not apply`, where)
+      const record = records[hunk.oldStart + index]
+      if (record !== line.text && !(line === hunk.lines.at(-1) && line.tag === ' ' && record === `${line.text}\n`)) throw new DeptreeError(`the hunk at line ${hunk.oldStart + 1} does not apply`, where)
     }
     end = hunk.oldStart + kept.length
   }
-  return applyChangeSet(text, blocks)
+  const applied = applyChangeSet(whole, blocks)
+  return unended ? applied.replace(/\n$/u, '') : applied
 }
 
 function bytesOf(text, where) {

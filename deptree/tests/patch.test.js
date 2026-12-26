@@ -141,6 +141,25 @@ describe('applyPatch', () => {
     assert.deepEqual([...apply(nested(), `${deletion('a/b/c.js')}${create('a/b/d.js')}`, 12).keys()].sort(), ['a/b/d.js', 'd/e.js', 'd/f/g.js', 'package.json'])
   })
 
+  // As pnpm 10.28.0, 11.0.0, 11.29.1, 12.0.0, 12.17.0 and 12.31.0 install them.
+  it('leaves a file\'s end as it is, with a newline or none, where the patch marks no line deleted or added', () => {
+    const at = (before, hunk) => {
+      const files = pkg()
+      files.set('lib/x.js', { data: encoder.encode(before), mode: 0o644 })
+      return text(apply(files, MODIFY.replace(/@@[^]*$/u, hunk)), 'lib/x.js')
+    }
+    const mark = '\\ No newline at end of file\n'
+    assert.equal(at('a\nb\nc', '@@ -1,3 +1,3 @@\n-a\n+A\n b\n c\n'), 'A\nb\nc')
+    assert.equal(at('a\nb\nc\n', `@@ -1,3 +1,3 @@\n-a\n+A\n b\n c\n${mark}`), 'A\nb\nc\n')
+    assert.equal(at('a\nb', '@@ -1,2 +1,4 @@\n a\n b\n+c\n+d\n'), 'a\nb\nc\nd')
+    assert.equal(at('a\nb', '@@ -1,2 +1,2 @@\n a\n-b\n+B\n'), 'a\nB')
+    assert.equal(at('a\nb', '@@ -1,2 +1 @@\n a\n-b\n'), 'a')
+    // pnpm 10.34.10 and 12.17.0 drop the line added, and 11.29.1 and 12.31.0 keep it.
+    assert.throws(() => at('a\nb', `@@ -1,2 +1,3 @@\n a\n b\n+c\n${mark}`), /the hunk at line 1 does not apply/u)
+    // pnpm 12.0.0 and 12.5.0 fail on the mark of a line kept before one deleted, and pnpm 11 and 12.8.0 pass over it.
+    assert.throws(() => at('a\nb\n', `@@ -1,2 +1 @@\n a\n${mark}-b\n`), /the hunk at line 1 does not apply/u)
+  })
+
   it('takes a carriage return in a hunk\'s lines as the file\'s own', () => {
     assert.equal(text(apply(crlf(), MODIFY_CRLF), 'lib/x.js'), FILE.replaceAll('\n', '\r\n').replace('four', 'FOUR'))
     assert.equal(text(apply(pkg(), MODIFY.replace('+FOUR\n', '+FOUR\r\n')), 'lib/x.js'), FILE.replace('four', 'FOUR\r'))
