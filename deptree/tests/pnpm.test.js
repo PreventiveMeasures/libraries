@@ -1773,7 +1773,7 @@ describe('buildPnpmTree into a given Vfs', () => {
     // 11.28.7 to 11.28.11 refuse it. Refused here for any pnpm.
     describe('held to its package.json', () => {
       const at = (pnpm) => ({ ...HOST, pnpm })
-      const tarballs = Promise.all([app, tarball('p', '1.0.0'), tarball('q', '1.0.0')])
+      const tarballs = Promise.all([app, tarball('p', '1.0.0'), tarball('q', '1.0.0'), tarball('above', '1.0.0', undefined, { manifest: { dependencies: { mid: '^1.0.0' } } })])
       const served = () => tarballs
       const pkgs = async (fooEntry = '', withP = true) => `${entry(await app)}\n${DIRECTORY}    hasBin: true\n${fooEntry}\n${withP ? `${entry((await tarballs)[1])}\n` : ''}`
       const locked = async (fooSnapshot = '    dependencies:\n      p: 1.0.0\n', { fooEntry, overrides = '', withP = true } = {}) => small(dep('app') + dep('foo', 'file:vendor/foo'), await pkgs(fooEntry, withP), `  app@1.0.0:\n    dependencies:\n      foo: file:vendor/foo\n\n  foo@file:vendor/foo:\n${fooSnapshot}${withP ? '\n  p@1.0.0: {}\n' : ''}`, `  foo: file:./vendor/foo\n${overrides}`)
@@ -1892,9 +1892,26 @@ describe('buildPnpmTree into a given Vfs', () => {
         // The root provides it, and not packages/x, whose app depends on the directory too.
         const above = small(`${dep('foo', 'file:vendor/foo(p@1.0.0)', 'file:vendor/foo')}${dep('p')}\n  packages/x:\n    dependencies:\n${dep('app', '1.0.0(p@1.0.0)', '1.0.0')}`, `${entry(await app)}\n${DIRECTORY}    hasBin: true\n${recorded}\n${entry(p1)}\n`, `  app@1.0.0(p@1.0.0):\n    dependencies:\n      foo: file:vendor/foo(p@1.0.0)\n    transitivePeerDependencies:\n      - p\n\n${suffixed('p@1.0.0', '1.0.0')}\n  p@1.0.0: {}\n`, '  foo: file:./vendor/foo\n')
         const provided = (pnpm, fields) => built(pnpm, { dependencies: { p: '^1.0.0' }, ...fields }, { lockfile: above, fields: { dependencies: { foo: '^1.0.0', p: '1.0.0' } }, projects: { 'packages/x': JSON.stringify({ dependencies: { app: '1.0.0' } }) } })
-        for (const pnpm of ['12.14.0', '12.17.0', '12.31.0']) {
+        for (const pnpm of ['12.14.0', '12.15.0', '12.16.0', '12.17.0', '12.31.0']) {
           const { vfs } = await provided(pnpm, optional)
           assert.equal(vfs.realpath('/node_modules/.pnpm/foo@file+vendor+foo_p@1.0.0/node_modules/p'), '/node_modules/.pnpm/p@1.0.0/node_modules/p', pnpm)
+        }
+        // Reached from packages/x by the directory app, or by the directory mid of a package of the registry, pnpm
+        // holds foo to that path, refusing the lockfile it wrote.
+        const transitive = '    transitivePeerDependencies:\n      - p\n'
+        const [,,, over] = await served()
+        const reached = (name) => {
+          const [project, pkg, snapshot] = name === 'app' ? [dep('app', 'file:vendor/app(p@1.0.0)', 'file:../../vendor/app'), '', '']
+            : [dep('above', '1.0.0(p@1.0.0)', '1.0.0'), `${entry(over)}\n`, `  above@1.0.0(p@1.0.0):\n    dependencies:\n      mid: file:vendor/mid(p@1.0.0)\n${transitive}\n`]
+          const nested = small(`${dep('foo', 'file:vendor/foo(p@1.0.0)', 'file:vendor/foo')}${dep('p')}\n  packages/x:\n    dependencies:\n${project}`,
+            `${pkg}  ${name}@file:vendor/${name}:\n    resolution: {directory: vendor/${name}, type: directory}\n\n${DIRECTORY}    hasBin: true\n${recorded}\n${entry(p1)}\n`,
+            `${snapshot}  ${name}@file:vendor/${name}(p@1.0.0):\n    dependencies:\n      foo: file:vendor/foo(p@1.0.0)\n${transitive}\n${suffixed('p@1.0.0', '1.0.0')}\n  p@1.0.0: {}\n`, `  foo: file:./vendor/foo\n  ${name}: file:./vendor/${name}\n`)
+          return (pnpm) => built(pnpm, { dependencies: { p: '^1.0.0' }, ...optional }, { lockfile: nested, fields: { dependencies: { foo: '^1.0.0', p: '1.0.0' } }, overrides: { [name]: `file:./vendor/${name}` }, projects: { 'packages/x': JSON.stringify({ dependencies: { [name === 'app' ? 'app' : 'above']: '1.0.0' } }) }, more: { [`vendor/${name}/package.json`]: JSON.stringify({ name, version: '1.0.0', dependencies: { foo: '1.0.0' } }) } })
+        }
+        for (const [name, taking, refusing] of [['app', ['12.14.0'], ['12.15.0', '12.17.0', '12.31.0']], ['mid', ['12.14.0', '12.16.0'], ['12.17.0', '12.31.0']]]) {
+          const install = reached(name)
+          for (const pnpm of taking) await install(pnpm)
+          for (const pnpm of refusing) await assert.rejects(install(pnpm), refused(pnpm, 'dependencies.p is among the lockfile\'s optionalDependencies', { key: 'foo@file:vendor/foo(p@1.0.0)', by: 'pnpm' }))
         }
       })
 

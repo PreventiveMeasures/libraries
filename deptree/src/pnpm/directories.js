@@ -126,13 +126,16 @@ function localChild(ctx, { kind, alias }, spec, to, { dir, where }) {
 // A frozen install lets an optional one go unresolved, but for pnpm 12 from
 // 12.30.0, and before 12.15.0 one in both lists. `ctx.drops` says where pnpm
 // leaves out one that is an optional peer too (package.js).
-function missing(ctx, { kind, alias, optional }, pkg, read) {
+function missing(ctx, { kind, alias, optional }, pkg, read, where) {
   const unresolved = ctx.major < 12 || (compareVersions(ctx.pnpm, '12.30.0') < 0 && (compareVersions(ctx.pnpm, '12.15.0') >= 0 || own(read.dependencies, alias) === undefined))
   if (optional ? unresolved && own(pkg.dependencies, alias) === undefined : ctx.drops?.(read, alias)) return undefined
-  // Resolved as the optional peer it is too, which another path to the directory provides.
-  if (ctx.strict && !optional && own(pkg.peerDependenciesMeta, alias)?.optional === true && own(pkg.optionalDependencies, alias) !== undefined) return undefined
   const other = optional ? 'dependencies' : 'optionalDependencies'
-  return own(pkg[other], alias) === undefined ? `${kind}.${alias} is not in the lockfile` : `${kind}.${alias} is among the lockfile's ${other}`
+  if (own(pkg[other], alias) === undefined) return `${kind}.${alias} is not in the lockfile`
+  const why = `${kind}.${alias} is among the lockfile's ${other}`
+  if (!ctx.strict || optional || own(pkg.peerDependenciesMeta, alias)?.optional !== true) return why
+  // Resolved as the optional peer it is too, which another path to the directory provides.
+  if (ctx.holdsPath) throw outdated(why, { pnpm: ctx.pnpm }, where)
+  return undefined
 }
 
 function outdated(why, { pnpm, strict }, where) {
@@ -156,7 +159,7 @@ function walkChildren(ctx, { key, pkg, dir, read }, scope, visited) {
     if (to === undefined && ctx.takesSelf && child.spec.startsWith('file:') && specPath(dir, child.spec.slice(5), where) === specPath('.', dir, where)) continue
     const spec = to === undefined ? undefined : fromCatalog(ctx.catalogs, child.alias, child.spec)
     const local = spec !== undefined && /^(?:link|file|workspace):/u.test(spec)
-    const why = to === undefined ? missing(ctx, dep, pkg, read)
+    const why = to === undefined ? missing(ctx, dep, pkg, read, where)
       : spec === undefined ? `${dep.kind}.${child.alias}, ${quote(child.spec)}, names no catalog entry pnpm takes`
       : (local ? localChild : to.startsWith('link:') ? linkedChild : registryChild)(ctx, dep, spec, to, { dir, where })
     if (why !== undefined) throw outdated(why, ctx, where)
@@ -193,9 +196,12 @@ function walk(ctx, key, scope, visited) {
 // keying by those that are any directory's peers holds every path it may take.
 const among = (scope, names) => [...new Set(names)].filter((name) => scope.has(name)).sort().join('\0')
 
+const targetsOf = (importer) => KINDS.flatMap((kind) => Object.values(importer[kind]))
+
 // findNestedDirectoryPackages: each directory a package not from a directory
-// depends on, with the packages above it and the aliases they depend by.
-function nestedOf(packages) {
+// depends on, with the packages above it and the aliases they depend by, and
+// the lowest project that reaches it.
+function nestedOf({ packages, importers }) {
   const isDirectory = (key) => packages[key].resolution.type === 'directory'
   const edges = (pkg) => [...Object.entries(pkg.dependencies), ...Object.entries(pkg.optionalDependencies)].filter(([, to]) => !to.startsWith('link:'))
   const nested = new Set()
@@ -217,7 +223,8 @@ function nestedOf(packages) {
         queue.push(parent)
       }
     }
-    return { key, above, aliases: [...above].flatMap((parent) => edges(packages[parent]).map(([alias]) => alias)) }
+    const lowest = Object.keys(importers).sort().find((id) => targetsOf(importers[id]).some((to) => to === key || above.has(to)))
+    return { key, above, lowest: importers[lowest], aliases: [...above].flatMap((parent) => edges(packages[parent]).map(([alias]) => alias)) }
   })
 }
 
@@ -233,9 +240,9 @@ function startsOf(manifest, importer, nested) {
       if (own(manifest[kind], alias) && !to.startsWith('link:') && direct) starts.push({ key: to, scope, direct: true })
     }
   }
-  const reached = new Set(KINDS.flatMap((kind) => Object.values(importer[kind])))
-  for (const { key, above, aliases } of nested) {
-    if (reached.has(key) || [...above].some((parent) => reached.has(parent))) starts.push({ key, scope: new Set([...aliases, ...scope]), direct: false })
+  const reached = new Set(targetsOf(importer))
+  for (const { key, above, lowest, aliases } of nested) {
+    if (reached.has(key) || [...above].some((parent) => reached.has(parent))) starts.push({ key, scope: new Set([...aliases, ...scope]), direct: false, isLowest: lowest === importer })
   }
   return starts
 }
@@ -253,8 +260,12 @@ export function createDirectoryCheck(lockfile, { host, hook, project, projects, 
   const everyPeerOf = () => (everyPeer ??= [...recorded, ...directories.flatMap(([key, pkg]) => keysOf(readOf(ctx, key, pkg.resolution.directory).peerDependencies))])
   const pnpmWalk = { ...ctx, takesPaths: since('11.28.13'), takesProjects: since('11.29.0'), keyOf: (read, scope) => among(scope, [...keysOf(read.peerDependencies), ...recorded]) }
   const strictWalk = { ...ctx, strict: true, takesPaths: true, takesProjects: host.major < 12 || since('12.23.0'), recordsProvided: since('12.15.0'), takesSelf: !since(host.major < 12 ? '11.28.7' : '12.8.0'), keyOf: (read, scope) => among(scope, everyPeerOf()) }
+  // From 12.15.0 pnpm 12 holds a directory to each path to it from a project that depends on it by `file:`, and from
+  // 12.17.0 to that of the lowest project where a package from no directory is on it, refusing a lockfile it wrote.
+  const pathWalk = { ...strictWalk, holdsPath: true }
+  const isHeld = ({ direct, isLowest }) => (direct ? since('12.15.0') : isLowest && since('12.17.0'))
   return (manifest, importer) => {
-    nested ??= nestedOf(packages)
+    nested ??= nestedOf(lockfile)
     const starts = startsOf(manifest, importer, nested)
     if (host.major === 11 && since('11.28.7')) {
       // Before 11.28.9 each dependency of a project has a walk of its own.
@@ -268,6 +279,7 @@ export function createDirectoryCheck(lockfile, { host, hook, project, projects, 
       if (direct && resolution.type === 'directory' && installed.has(resolution.directory)) fresh({ key }, readOf(ctx, key, resolution.directory, true))
     }
     const every = new Map()
-    for (const { key, scope } of starts) walk(strictWalk, key, scope, every)
+    const held = new Map()
+    for (const start of starts) walk(...(isHeld(start) ? [pathWalk, start.key, start.scope, held] : [strictWalk, start.key, start.scope, every]))
   }
 }
