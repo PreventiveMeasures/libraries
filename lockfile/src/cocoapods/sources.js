@@ -3,6 +3,7 @@
 
 import { LockfileError, quote } from '../error.js'
 import { checkRefName, checkRepo, isCommit, isHexSha1, isHexSha256, isHttpUrl } from '../names.js'
+import { checkerOf } from '../shape.js'
 import { checker, entriesOf, itemsOf, refuse, scalarOf, textOf } from './shape.js'
 
 // cocoapods-downloader's strategies, each with the options it takes.
@@ -18,8 +19,9 @@ export const DOWNLOADS = {
 export const fieldOf = (option) => (option === 'type' ? 'fileType' : option)
 
 const BOOLEANS = new Set(['submodules', 'flatten', 'externals', 'checkout'])
-// What RemoteFile extracts, by `:type`.
+// What RemoteFile extracts, by `:type`, which it takes as a symbol or a string alike.
 const FILE_TYPES = new Set(['zip', 'tgz', 'tar', 'tbz', 'txz', 'dmg'])
+const symbolOrText = (node, where) => (node.type === 'symbol' ? node.value : textOf(node, where))
 
 export const readSha1 = checker(isHexSha1, 'a sha1 in lowercase hex')
 
@@ -27,7 +29,7 @@ const FORMS = {
   __proto__: null,
   sha1: readSha1,
   sha256: checker(isHexSha256, 'a sha256 in lowercase hex'),
-  type: checker((type) => FILE_TYPES.has(type), 'a type of file CocoaPods extracts'),
+  type: checkerOf(symbolOrText)((type) => FILE_TYPES.has(type), 'a type of file CocoaPods extracts'),
 }
 
 // `given`, as a Podfile may: a hash, short too and in either case, or svn's

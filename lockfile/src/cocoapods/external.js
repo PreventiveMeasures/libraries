@@ -19,7 +19,7 @@ const optionsOf = (source) => [[source.type, source.url], ...DOWNLOADS[source.ty
 const inspectValue = (value) => (typeof value === 'boolean' ? String(value) : inspect(value))
 
 const STRING = String.raw`"(?:[^"\\]|\\.)*"`
-const ENTRY = new RegExp(String.raw`(?::(\w+)=>|(\w+): )(${STRING}|true|false|\[(?:${STRING}(?:, ${STRING})*)?\])(?:, |$)`, 'uy')
+const ENTRY = new RegExp(String.raw`(?::(\w+)=>|(\w+): )(${STRING}|:\w+|true|false|\[(?:${STRING}(?:, ${STRING})*)?\])(?:, |$)`, 'uy')
 const ITEMS = new RegExp(STRING, 'gu')
 
 // Ruby's Hash#inspect of symbol keys, `{:http=>"..."}`, or from Ruby 3.4
@@ -49,7 +49,8 @@ function matchesInspected(description, source) {
   return options.every(([name, value]) => {
     const written = entries.get(name)
     if (written === undefined) return false
-    return Array.isArray(value) ? written.startsWith('[') && sameItems(written, value) : written === inspectValue(value)
+    if (Array.isArray(value)) return written.startsWith('[') && sameItems(written, value)
+    return written === inspectValue(value) || (name === 'type' && written === `:${value}`)
   })
 }
 

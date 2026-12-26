@@ -396,6 +396,19 @@ describe('external sources', () => {
     await assert.rejects(() => describedBy(`{:http=>"${URL}", :type=>"zip", :headers=>["Accept: */*", "X-Token: a+b"]}`), /is not the options of EXTERNAL SOURCES/u)
   })
 
+  // As CocoaPods 1.16.2 writes `:type => :tgz` with Ruby 3.3: cocoapods-downloader takes to_sym of either.
+  it('a file whose type the Podfile gives as a symbol', async () => {
+    const URL = 'https://example.com/Git'
+    const typed = (type, inspected, checkout = type) => external({ http: URL, type }, `\`${inspected}\``, { http: URL, type: checkout })
+    const { external: source, checkout } = (await parsePodfileLock(typed(':tgz', `{:http=>"${URL}", :type=>:tgz}`))).roots.Git
+    assert.deepEqual([source.fileType, checkout.fileType], ['tgz', 'tgz'])
+    await parsePodfileLock(typed(':tgz', `{http: "${URL}", type: :tgz}`))
+    await refuses(typed(':rar', `{:http=>"${URL}", :type=>:rar}`), '"rar" is not a type of file CocoaPods extracts', '["EXTERNAL SOURCES"].Git[":type"]')
+    await assert.rejects(() => parsePodfileLock(typed(':tgz', `{:http=>"${URL}", :type=>:zip}`)), /is not the options of EXTERNAL SOURCES/u)
+    await assert.rejects(() => parsePodfileLock(typed(':tgz', `{:http=>:tgz, :type=>:tgz}`)), /is not the options of EXTERNAL SOURCES/u)
+    await refuses(typed(':tgz', `{:http=>"${URL}", :type=>:tgz}`, ':zip'), 'other than the options EXTERNAL SOURCES has, which CocoaPods keeps as they are of a file', '["CHECKOUT OPTIONS"].Git')
+  })
+
   it('refuses an argument of hg or svn either reads as an option, as cocoapods-downloader refuses one of hg\'s', async () => {
     const at = '["EXTERNAL SOURCES"].Git'
     for (const [type, option, value] of [['hg', 'branch', '--config=x'], ['hg', 'revision', '-r'], ['hg', 'tag', 'v1 --config=x'], ['svn', 'folder', '-x'], ['svn', 'tag', '--depth=empty']]) {

@@ -47,7 +47,8 @@ export interface Pod {
  * What cocoapods-downloader fetches a pod by, an option left out undefined
  *
  * A git commit or an hg revision is a hash in hex, short where the Podfile gives it so, and an svn
- * revision a number. `sha1` and `sha256` are the file's in hex, and `fileType` is `:type`.
+ * revision a number. `sha1` and `sha256` are the file's in hex, and `fileType` is `:type`, whether the
+ * Podfile gives a symbol or a string.
  */
 export type PodDownload =
   | {
