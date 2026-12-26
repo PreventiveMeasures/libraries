@@ -206,8 +206,10 @@ export function parseManifest(file, where) {
 }
 
 // For a bundled package with no package.json, pnpm 11 reads the bins of any
-// directory above it, up to /, whose publishConfig.directory it is.
-export function bundledCommands(node, where, major) {
+// directory above it, up to /, whose publishConfig.directory it is. Where it fills
+// a node_modules of the hoisted layout (`filling`), pnpm 10 and 11 read a package.json
+// unnormalized, or else a package.json5 or package.yaml; what is above is not looked at here then.
+export function bundledCommands(node, where, major, { filling = false } = {}) {
   const commands = []
   for (const name of bundledIn(node.files)) {
     const here = `${where}: node_modules/${name}`
@@ -215,9 +217,13 @@ export function bundledCommands(node, where, major) {
     const dir = `${node.dir}/node_modules/${name}`
     if (file !== undefined) {
       const manifest = parseManifest(file, here)
-      commands.push(...commandsOf(dir, major >= 12 ? manifest : normalized(manifest, here), node.files, node.dir, here, major))
-    } else if (major >= 11) {
-      if (major < 12) throw new DeptreeError('it bundles a package with no package.json, whose bins pnpm 11 looks for above it', here)
+      commands.push(...commandsOf(dir, major >= 12 || filling ? manifest : normalized(manifest, here), node.files, node.dir, here, major))
+      continue
+    }
+    const other = filling ? ['package.json5', 'package.yaml'].find((base) => node.files.has(`node_modules/${name}/${base}`)) : undefined
+    if (other !== undefined) throw new DeptreeError(`it bundles a package whose bins pnpm reads from its ${other}, which is not supported`, here)
+    if (major >= 11) {
+      if (major < 12 && !filling) throw new DeptreeError('it bundles a package with no package.json, whose bins pnpm 11 looks for above it', here)
     } else if (name in RUNTIMES) {
       commands.push({ name, target: `${dir}/${RUNTIMES[name]}`, owner: node.dir, own: true, pkgName: '', pkgVersion: '' })
     }

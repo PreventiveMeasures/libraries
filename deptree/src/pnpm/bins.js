@@ -247,7 +247,7 @@ export function hoistedBinReads({ nodes, building, packages }) {
 export function hoistedBinTargets({ nodes, projects, modules, builds, hardlinks, keepsModules, idOf, major }) {
   const commandsOfDir = commandReader(nodes, projects, major)
   const [filling, projectsAgain] = [linker(major, TWICE(major)), linker(major, TWICE(major))]
-  const bundled = new Map(nodes.values().map((node) => [`${node.dir}/node_modules`, bundledCommands(node, quote(node.key), major)]))
+  const bundled = new Map(nodes.values().map((node) => [`${node.dir}/node_modules`, bundledCommands(node, quote(node.key), major, { filling: true })]))
   for (const { dir, entries, manifest } of modules) {
     const where = quote(dir)
     if (manifest === undefined) {

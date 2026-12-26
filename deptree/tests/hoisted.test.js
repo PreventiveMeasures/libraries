@@ -48,6 +48,7 @@ const TARBALLS = await Promise.all([
   tarball('bundles', '1.0.0', { 'node_modules/tool/package.json': '{"name":"tool","version":"1.0.0","bin":{"x":"cli.js"}}', 'node_modules/tool/cli.js': CRLF_BIN }, { manifest: { dependencies: { ms: '2.0.0', tool: '1.0.0' }, bundledDependencies: ['tool'] } }),
   tarball('reads-ms', '1.0.0', {}, { manifest: { peerDependencies: { ms: '*', 'ms-next': 'npm:ms@*' } } }),
   tarball('holds', '1.0.0', {}, { manifest: { dependencies: { 'reads-ms': '1.0.0' } } }),
+  tarball('odd', '1.0.0', { 'node_modules/tool/package.json': '{"name":"a tool","version":"x","bin":{"x":"cli.js"}}', 'node_modules/tool/cli.js': CRLF_BIN, 'node_modules/bare/cli.js': CRLF_BIN }),
   tarball('needs-tool', '1.0.0', {}, { manifest: { dependencies: { tool: '1.0.0' } } }),
 ])
 const byKey = new Map(TARBALLS.map((t) => [`${t.name}@${t.version}`, t]))
@@ -229,6 +230,16 @@ describe('buildPnpmTree with the hoisted linker', () => {
         await lazy.unpack(['node_modules/bundles'])
         assert.equal(lazy.vfs.stat('/node_modules/bundles/node_modules/tool/cli.js').mode, 0o755)
       }
+    }
+  })
+
+  // Not normalized, a name or version pnpm fails on elsewhere is none here, nor is a package with no package.json.
+  it('fixes the commands of what a package came with, whatever its package.json', async () => {
+    const spec = { projects: { '.': { dependencies: { odd: 'odd@1.0.0' } } }, snapshots: { 'odd@1.0.0': {} } }
+    for (const builder of [build, build11]) {
+      const { vfs } = await builder(spec)
+      assert.equal(vfs.stat('/node_modules/odd/node_modules/tool/cli.js').mode, 0o755)
+      assert.equal(vfs.stat('/node_modules/odd/node_modules/bare/cli.js').mode, 0o644)
     }
   })
 
