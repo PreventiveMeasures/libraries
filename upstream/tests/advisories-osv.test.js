@@ -11,6 +11,7 @@ import { setCacheDir } from '../npm.js'
 
 const BATCH = 'https://api.osv.dev/v1/querybatch'
 const VULN = 'https://api.osv.dev/v1/vulns/'
+const REVIEWED = /^https:\/\/raw\.githubusercontent\.com\/github\/advisory-database\/main\/advisories\/github-reviewed\/2026\/01\/(GHSA-[\w-]+)\/\1\.json$/u
 // Packagist's, which every composer call asks too: none here.
 const PACKAGIST = 'https://packagist.org/api/security-advisories/'
 const none = () => Promise.resolve(Response.json({ advisories: [] }))
@@ -24,10 +25,12 @@ afterEach(() => {
 const as = (ecosystem) => (pairs, options) => advisories(pairs.map(({ name, version, ...rest }) => ({ ecosystem, name, versions: [version], ...rest })), options)
 const cargo = as('cargo')
 const composer = as('composer')
+const pypi = as('pypi')
 
 // OSV, for a fixed set of hits (`name@version` → ids) and records (id →
-// record). `calls` is every request, with its parsed body.
-function stubOsv(hits, records) {
+// record), and the aliases GitHub's own records name (id → ids). `calls` is
+// every request, with its parsed body.
+function stubOsv(hits, records, onGithub = {}) {
   const calls = []
   globalThis.fetch = (url, init = {}) => {
     if (String(url) === PACKAGIST) {
@@ -43,6 +46,8 @@ function stubOsv(hits, records) {
       })
       return Promise.resolve(Response.json({ results }))
     }
+    const reviewed = REVIEWED.exec(url)?.[1]
+    if (onGithub[reviewed]) return Promise.resolve(Response.json({ id: reviewed, aliases: onGithub[reviewed] }))
     const id = String(url).slice(VULN.length)
     return Promise.resolve(Object.hasOwn(records, id) ? Response.json(records[id]) : Response.json({ code: 5, message: 'Bug not found.' }, { status: 404 }))
   }
@@ -349,6 +354,51 @@ describe('cargo', () => {
     assert.deepEqual(found.map(({ id, dosOnly, ...rest }) => [id, dosOnly, ['cvss', 'cvssVector', 'statedVector'].filter((key) => Object.hasOwn(rest, key))]), [
       ['RUSTSEC-2026-0004', true, []],
     ])
+  })
+})
+
+describe("GHSAs OSV joins and GitHub's records tell apart", () => {
+  // Each record naming every id of both, as OSV has them, and GitHub's each its own CVE.
+  const A = 'GHSA-aaaa-aaaa-aaaa'
+  const B = 'GHSA-bbbb-bbbb-bbbb'
+  const onGithub = { [A]: ['CVE-2026-0001'], [B]: ['CVE-2026-0002'] }
+  const joined = (id, ...others) => ghsa(id, { aliases: ['CVE-2026-0001', 'CVE-2026-0002', ...[A, B].filter((other) => other !== id), ...others], published: '2026-01-02T00:00:00Z', modified: '2026-01-03T00:00:00Z', database_specific: { severity: id === A ? 'LOW' : 'HIGH', github_reviewed: true } })
+  const shown = ({ id, aliases, related, severity, versions }) => [id, aliases, related, severity, versions]
+
+  it('reports each, though a PYSEC- record names both, and a version of neither under that record', async () => {
+    // As python-jose's PYSEC-2024-232 names GHSA-3qf3-8w2g-rqmx and GHSA-6c5p-j8vq-pqhj.
+    const PYSEC = 'PYSEC-2026-1'
+    const hits = { 'jose@1.0.0': [A, PYSEC, B], 'jose@2.0.0': [B, PYSEC], 'jose@3.0.0': [PYSEC] }
+    const records = { [A]: joined(A, PYSEC), [B]: joined(B, PYSEC), [PYSEC]: { id: PYSEC, aliases: ['CVE-2026-0001', 'CVE-2026-0002', A, B] } }
+    const asked = ['1.0.0', '2.0.0', '3.0.0'].map((version) => ({ name: 'jose', version }))
+    stubOsv(hits, records, onGithub)
+    assert.deepEqual((await pypi(asked)).map(shown), [
+      [A, ['CVE-2026-0001', PYSEC], ['CVE-2026-0002', B], 'low', ['1.0.0']],
+      [B, ['CVE-2026-0002', PYSEC], ['CVE-2026-0001', A], 'high', ['1.0.0', '2.0.0']],
+      [PYSEC, ['CVE-2026-0001', 'CVE-2026-0002', A, B], undefined, 'high', ['3.0.0']],
+    ])
+    stubOsv(hits, records, onGithub)
+    assert.deepEqual((await pypi(asked, { githubAliases: false })).map(({ id, versions }) => [id, versions]), [[A, ['1.0.0']], [B, ['2.0.0']], [PYSEC, ['3.0.0']]], 'as OSV joins them')
+  })
+
+  it('reports both under a RUSTSEC- record naming both, and each beyond it', async () => {
+    const RUSTSEC = 'RUSTSEC-2026-0001'
+    stubOsv({ 'wasmtime@1.0.0': [A, B, RUSTSEC], 'wasmtime@2.0.0': [A, B] }, { [A]: joined(A, RUSTSEC), [B]: joined(B, RUSTSEC), [RUSTSEC]: rustsec(RUSTSEC, { aliases: ['CVE-2026-0001', 'CVE-2026-0002', A, B], severity: [] }) }, onGithub)
+    assert.deepEqual((await cargo(['1.0.0', '2.0.0'].map((version) => ({ name: 'wasmtime', version })))).map(shown), [
+      [A, ['CVE-2026-0001', RUSTSEC], ['CVE-2026-0002', B], 'low', ['2.0.0']],
+      [B, ['CVE-2026-0002', RUSTSEC], ['CVE-2026-0001', A], 'high', ['2.0.0']],
+      [RUSTSEC, ['CVE-2026-0001', 'CVE-2026-0002', A, B], undefined, 'high', ['1.0.0']],
+    ])
+  })
+
+  it("takes no `related` from OSV's own field of a record, which may name the record's own CVE", async () => {
+    // As sinatra's GHSA-2x8x-jmrp-phxw is related to CVE-2022-45442, its own.
+    for (const githubAliases of [true, false]) {
+      stubOsv({ 'smallvec@1.0.0': [A] }, { [A]: ghsa(A, { aliases: ['CVE-2026-0001'], related: ['CVE-2026-0001', 'CVE-2026-0003'] }) })
+      // eslint-disable-next-line no-await-in-loop -- one stub at a time
+      const [found] = await cargo([{ name: 'smallvec', version: '1.0.0' }], { githubAliases })
+      assert.deepEqual([found.aliases, Object.hasOwn(found, 'related')], [['CVE-2026-0001'], false])
+    }
   })
 })
 

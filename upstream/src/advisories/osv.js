@@ -33,6 +33,14 @@ const categoriesOf = (record, entries) => (record.id.startsWith('RUSTSEC-')
 const rank = (id) => (id.startsWith('RUSTSEC-') ? 0 : (isGhsa(id) ? 1 : 2))
 const first = (a, b) => rank(a.id) - rank(b.id) || order(a.id, b.id)
 const named = (a, b) => a.aliases.includes(b.id) || b.aliases.includes(a.id)
+// One and those of `records` it is of one advisory with, through naming each other as aliases.
+function groupOf(record, records) {
+  const group = [record]
+  for (const member of group) group.push(...records.filter((other) => !group.includes(other) && named(member, other)))
+  return group
+}
+// Told apart by GitHub's record of either, whatever other record names both.
+const toldApart = (a, b) => a.related?.includes(b.id) || b.related?.includes(a.id)
 // GitHub's advisory database, its records by whether GitHub reviewed them,
 // then the year and month each was published:
 // advisories/github-reviewed/2026/03/GHSA-37ch-88jc-xwx2/GHSA-37ch-88jc-xwx2.json.
@@ -183,7 +191,9 @@ export async function getVuln(id) {
   assert.ok(record?.id === id, `advisories: OSV answered for ${show(record?.id)}, not ${id}`)
   assert.ok((record.aliases === undefined || isStrings(record.aliases)) && (record.summary === undefined || isText(record.summary))
     && (record.withdrawn === undefined || typeof record.withdrawn === 'string'), `advisories: malformed OSV record ${id}`)
-  return { ...record, aliases: (record.aliases ?? []).filter(isId) }
+  // OSV's own `related` may name the record's own CVE: a row's is what `apart` tells, alone.
+  const { related: _, ...rest } = record
+  return { ...rest, aliases: (record.aliases ?? []).filter(isId) }
 }
 
 // The ids GitHub's own record of a GHSA names, found in its advisory database by OSV's `published` and
@@ -272,7 +282,8 @@ function withGhsaSeverity(row, group) {
 
 // OSV's batch query answers ids only, each record fetched after and told apart unless `githubAliases` is false.
 // Records of one advisory, naming each other as aliases, are one group: each version is reported under its
-// first, the rest its aliases.
+// first, the rest its aliases. One naming GHSAs told apart, as PYSEC-2024-232 does python-jose's two, is of each's
+// group, neither GHSA of the other's; a RUSTSEC- one, which stands for all it names, is still their first.
 export async function osvRows({ osv }, asked, { details, cache, githubAliases }) {
   const list = [...asked].flatMap(([name, versions]) => versions.map((version) => ({ name, version })))
   const hits = new Map() // id -> name -> versions, in `list` order
@@ -295,15 +306,17 @@ export async function osvRows({ osv }, asked, { details, cache, githubAliases })
   const groups = new Map()
   for (const record of records) {
     if (groups.has(record)) continue
-    const group = [record]
-    for (const member of group) group.push(...records.filter((other) => !group.includes(other) && named(member, other)))
-    for (const member of group) groups.set(member, group)
+    const group = groupOf(record, records)
+    for (const member of group) {
+      const same = group.filter((other) => !toldApart(member, other))
+      groups.set(member, same.length === group.length ? group : groupOf(member, same))
+    }
   }
   const rows = []
   const absorbed = []
   for (const record of records) {
     const group = groups.get(record)
-    const above = group.filter((other) => first(other, record) < 0)
+    const above = group.filter((other) => first(other, record) < 0 && groups.get(other).includes(record))
     const aliases = [...new Set([...record.aliases, ...group.map((other) => other.id)])].filter((id) => id !== record.id)
     for (const [name, versions] of hits.get(record.id)) {
       const rest = [...versions].filter((version) => !above.some((other) => hits.get(other.id).get(name)?.has(version)))
