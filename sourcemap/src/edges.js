@@ -143,7 +143,7 @@ function reference(node, scope, pass) {
 
 function visit(node, scope, pass) {
   if (TYPES.has(node.type)) return
-  if (pass.declaring && /(?:Statement|Declaration)$/u.test(node.type)) pass.statements.push(node.start)
+  if (pass.declaring && /(?:Statement|Declaration)$/u.test(node.type)) pass.bounds.push(node.start, node.end)
   switch (node.type) {
     case 'Identifier':
       return reference(node, scope, pass)
@@ -224,8 +224,8 @@ function referenceEdges(program, map, starts) {
   const skip = new Set(map.files.filter(isWebpackOwn))
   const kept = (file) => (skip.has(file) ? null : file)
   const at = ({ start }) => {
-    const { statements } = shared
-    return kept(fileOfName(map, starts, start, statements[lastAtOrBefore(statements, 0, statements.length, start)] ?? 0))
+    const { bounds } = shared
+    return kept(fileOfName(map, starts, start, bounds[lastAtOrBefore(bounds, 0, bounds.length, start)] ?? 0))
   }
   // One whose name the map leaves out is the file all of it that is mapped came from: esbuild's wrapper, its module's.
   const fileOf = (id, declaration) => {
@@ -238,11 +238,12 @@ function referenceEdges(program, map, starts) {
     const from = at(node)
     if (from) add(from, `${kind}\0${JSON.stringify(specifier)}`, externalEdge(from, kind, specifier))
   }
-  const shared = { scopes: new Map(), declared: new Map(), shims: new Set(), statements: [] }
+  const shared = { scopes: new Map(), declared: new Map(), shims: new Set(), bounds: [] }
   const names = isWebpack(map) ? { of: new Map(), uses: new Map(), at } : null
-  for (const pass of [{ ...shared, declaring: true }, { ...shared, at, fileOf, link, addExternal, names }]) {
-    children(program, scopeFor(program, null, true, pass), pass)
-  }
+  const walk = (pass) => children(program, scopeFor(program, null, true, pass), pass)
+  walk({ ...shared, declaring: true })
+  shared.bounds.sort((a, b) => a - b)
+  walk({ ...shared, at, fileOf, link, addExternal, names })
   if (!names) return edges
   const dependencies = webpackEdges(program, map, starts, names, link)
   return [...dependencies, ...edges]

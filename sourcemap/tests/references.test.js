@@ -145,6 +145,17 @@ describe('on one line, code no segment of its own covers is not the file\'s befo
     ])).edges), ['last.js -> user.js [reference]', 'user.js -> second.js [reference]'])
   })
 
+  it('nor is one further on in the statement the file\'s wrapper is in, once that has ended', () => {
+    assert.deepEqual(shown(bundleEdges(...minified([
+      [null, 'var a=w(n=>{'],
+      ['first.js', 'n.x=1'],
+      [null, '}),b=w(n=>{'],
+      ['second.js', 'n.y=2'],
+      [null, '});'],
+      ['last.js', 'b()'],
+    ])).edges), ['last.js -> second.js [reference]'])
+  })
+
   it('and a wrapper around several files is none of them', () => {
     assert.deepEqual(shown(bundleEdges(...minified([
       ['first.js', 'f();'],

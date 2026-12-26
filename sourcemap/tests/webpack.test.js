@@ -3,7 +3,7 @@ import { describe, it } from 'node:test'
 import { bundleEdges } from '@preventive/sourcemap/edges.js'
 import { bundleEdges as liteEdges } from '@preventive/sourcemap/edges-lite.js'
 import { bundle as fixture } from './fixtures.js'
-import { handWritten, shown } from './helpers.js'
+import { handWritten, minified, shown } from './helpers.js'
 
 // webpack keeps a module apart as a factory in a table by its id, and its
 // require calls name that id, so an edge is exact; the modules it
@@ -173,6 +173,16 @@ describe('several modules in one scope, whose requires webpack writes itself, ma
       ['webpack://p/./main.js', 'log(i(),x());'],
       [RUNTIME, '})();'],
     ]), ['main.js -> (ext, package ext) [dependency]', 'main.js -> two.js [reference]', 'two.js -> one.js [dependency]'])
+  })
+
+  it('one of the table the map says nothing of, as esbuild\'s minifier leaves an external, is not the one before it', () => {
+    assert.deepEqual(shown(bundleEdges(...minified([
+      [RUNTIME, '(()=>{var e={'],
+      ['webpack://p/./a.js', '1(e,t,o){o(2);o(3)}'],
+      [null, ',2(e){e.exports=require("ext")},4(e,t,o){o(3)},'],
+      ['webpack://p/./b.js', '3(e,t,o){o(2)}'],
+      [RUNTIME, '};})();'],
+    ])).edges), ['a.js -> b.js [dependency]'])
   })
 
   it('in a module of the table too, which others require as the last of them', () => {
