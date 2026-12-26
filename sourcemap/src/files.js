@@ -66,7 +66,7 @@ function unescaped(text) {
 // webpack's own, in which a `%20` is a file's.
 const ESCAPED = /^webpack(?:-internal)?:\/\/(?:@[^/]+\/)?[^/]*\/(?:external|webpack\/runtime\/\w+)%20/u
 export const isEscaped = (source) => source !== null && ESCAPED.test(source)
-export const unescapedSource = (source) => source.replace(/^[^#?]*|#.*$/gsu, unescaped)
+export const unescapedSource = (source) => (WEBPACK.test(source) ? source.replace(/^[^#?]*|#.*$/gsu, unescaped) : source)
 
 // webpack:// paths are from webpack's context, not from the map. A scheme
 // with no root (data:, a virtual module) names no file.

@@ -45,6 +45,9 @@ describe('a source becomes a path', () => {
       assert.equal(paths(own, 'webpack://app/./a%20b.js')[1], 'a b.js', own)
     }
     assert.deepEqual(paths('webpack://app/external "a"', 'webpack://app/./src/a%20b.js', 'webpack://app/./external%20/a.js'), ['external "a"', 'src/a%20b.js', 'external%20/a.js'])
+    // A source beside them that is not webpack's is read as in any map: a file: URL's escapes once, another's never.
+    const others = ['file:///x/100%2525.js', 'https://cdn.example/a%2Fb%23c.js', 'virtual:a%20b', '../src/a%20b.js']
+    assert.deepEqual(paths('webpack://app/external%20%22a%22', ...others).slice(1), paths(...others))
   })
 
   it('reads a file:// URL as the path it is', () => {
