@@ -67,15 +67,16 @@ function walk(source) {
   }
 }
 
-// The last 22 bytes and the comment they count, read with the 20 before, where a zip64 locator would be
+// The last 22 bytes and the comment they count, read with the 20 before, where a zip64 locator would be.
+// The last signature decides, as unzip, Python and Rust's zip crate take one in the comment, bytes after it or not.
 async function findEnd(source) {
   const { size } = source
   const r = await source.window(Math.max(0, size - 22 - 0xffff - 20), size)
   for (let at = size - 22; at >= Math.max(0, size - 22 - 0xffff); at--) {
-    if (r.u32(at) === END && at + 22 + r.u16(at + 20) === size) {
-      if (at >= 20 && r.u32(at - 20) === ZIP64_LOCATOR) throw new ArchiveError('zip64 is not supported', at - 20)
-      return { end: at, r }
-    }
+    if (r.u32(at) !== END) continue
+    if (at + 22 + r.u16(at + 20) !== size) break
+    if (at >= 20 && r.u32(at - 20) === ZIP64_LOCATOR) throw new ArchiveError('zip64 is not supported', at - 20)
+    return { end: at, r }
   }
   throw new ArchiveError('no end of central directory record')
 }

@@ -102,7 +102,7 @@ export function zip(entries: Iterable<EntryInput>, options?: ZipOptions): Promis
  * Read a zip archive
  *
  * Takes unencrypted stored or deflated entries alone, and refuses an archive whose headers, sizes or CRCs
- * disagree, or with bytes outside its entries.
+ * disagree, with bytes outside its entries, or with a second end record in its comment.
  *
  * @returns The entries, in central directory order
  */

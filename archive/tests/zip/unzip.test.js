@@ -291,6 +291,16 @@ describe('what it refuses', () => {
       await assert.rejects(unzip(bytes()), message)
     })
   }
+  it('refuses a comment holding a second archive, which unzip and others read instead', async () => {
+    const base = archive([x()]).length
+    const other = entry('a', utf8('y'), { offset: base })
+    const second = archive([other], { end: { start: base + other.local.length } })
+    // Whether the second one's own comment ends the archive, or falls a byte short of it
+    await assert.rejects(unzip(archive([x()], { end: { comment: second } })), /bytes belong to no entry at byte 0/u)
+    const short = archive([x()], { end: { comment: concat([second, utf8('\n')]) } })
+    await assert.rejects(unzip(short), /no end of central directory record/u)
+    await assert.rejects(Array.fromAsync(unzipStream(new Blob([short]))), /no end of central directory record/u)
+  })
   it('refuses bytes that belong to no entry, and entries that overlap', async () => {
     await assert.rejects(unzip(archive([x()], { gap: new Uint8Array(1) })), /bytes belong to no entry at byte 32/u)
     await assert.rejects(unzip(archive([entry('a', utf8('x'), { offset: 1 })])), /bytes belong to no entry at byte 0/u)
