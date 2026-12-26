@@ -31,6 +31,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
+import { descriptionSections, splitDescription } from '../src/finding.js'
 import { findMdLink } from '../src/md-structure.js'
 import { parseMarkdownFindings } from '../src/parse-md.js'
 
@@ -153,6 +154,15 @@ describe('parseMarkdownFindings — sections', () => {
   it('keeps ** bold markers in the recommendation', () => {
     const md = '# T\n\n## Recommended fix\nUse **safeMerge()**.\n\n---\n**Severity:** medium\n'
     assert.equal(parseMarkdownFindings(md).findings[0].recommendation, 'Use **safeMerge()**.')
+  })
+
+  // Behind its label a fence is inline code, which the snippet's own blank
+  // line would tear apart.
+  it('starts an Impact opening on a snippet on a line of its own', () => {
+    const impact = '```sh\ncurl /a\n\ncurl /b\n```'
+    const f = parseMarkdownFindings(`# T\n\n## Impact\n${impact}\n\nRCE.\n\n---\n**Severity:** low\n`).findings[0]
+    assert.equal(f.description, `T\n\n**Impact:**\n${impact}\n\nRCE.`)
+    assert.deepEqual(descriptionSections(splitDescription(f).body), [{ label: 'Impact', body: impact }, { label: null, body: 'RCE.' }])
   })
 
   it('skips missing sections silently', () => {
@@ -370,6 +380,27 @@ describe('parseMarkdownFindings — evidence section', () => {
     assert.equal(f.evidence[1].url, 'https://example.com/b.ts#L20')
   })
 
+  it('keeps a diff and a list under a row in its note', () => {
+    const f = parseMarkdownFindings(md(
+      '1. [src/a.ts:10](https://example.com/a.ts#L10)',
+      '   The old call is:',
+      '   ```diff',
+      '   - run(a)',
+      '   + run(escape(a))',
+      '   ```',
+      '2. [src/b.ts:20](https://example.com/b.ts#L20)',
+      '   Two ways in:',
+      '   - the query string',
+      '   - the body',
+      ' 3. src/c.ts:30',
+    )).findings[0]
+    assert.deepEqual(f.evidence.map((row) => [row.file, row.text]), [
+      ['src/a.ts', 'The old call is:\n```diff\n- run(a)\n+ run(escape(a))\n```'],
+      ['src/b.ts', 'Two ways in:\n- the query string\n- the body'],
+      ['src/c.ts', undefined],
+    ])
+  })
+
   it('never takes a row\'s prose as the location', () => {
     const f = parseMarkdownFindings(md(
       '1. [src/a.ts:10](https://example.com/a.ts#L10)',
@@ -447,6 +478,13 @@ describe('parseMarkdownFindings — metadata', () => {
     assert.equal(f.dateCreated, '2026-01-15')
     assert.equal(f.status, 'Open')
     assert.equal(f.category, 'vulnerability')
+  })
+
+  it('reads an empty value as none, not as the line under it', () => {
+    const f = parseMarkdownFindings('# T\n\n---\n**Status:**\n**Severity:** high\n**Branch:** \n**Repository:** o/r\n').findings[0]
+    assert.equal(f.severity, 'high')
+    assert.deepEqual(f.repo, { github: 'o/r' })
+    assert.ok(!('status' in f) && !('branch' in f))
   })
 
   it('keeps the category as the report wrote it, under its own name — not as the analyzer type', () => {
@@ -842,6 +880,15 @@ describe('parseMarkdownFindings — reproduction steps', () => {
   it('keeps the lines under the item it rewrote', () => {
     assert.equal(repro('1. 1) A 2) B\nTrailing prose.'), '1. A\n2. B\nTrailing prose.')
   })
+
+  // Four columns are the item's text or so, and without it indented code.
+  it('takes a snippet out of the item with its step', () => {
+    const snippet = '\n    ```sh\n    if a; then\n      b\n    fi\n    ```\nDone.'
+    assert.equal(repro(`10. Run:\n${snippet}`), 'Run:\n\n```sh\nif a; then\n  b\nfi\n```\nDone.')
+    assert.equal(repro(`1. Run:\n${snippet}`), 'Run:\n\n ```sh\n if a; then\n   b\n fi\n ```\nDone.')
+    // Still an item's where the steps are a list.
+    assert.equal(repro('1. 1) A 2) Run:\n\n   ```sh\n   b\n   ```'), '1. A\n2. Run:\n\n   ```sh\n   b\n   ```')
+  })
 })
 
 // A `# comment` in a fenced shell or Python snippet is code. Read as a
@@ -899,5 +946,33 @@ describe('parseMarkdownFindings — a `# ` line in fenced code', () => {
   it('takes a line opening on inline code for text, not a fence', () => {
     const { findings } = parseMarkdownFindings(['# A', '', '## Details', '```x``` is called on input.', '', '---', '**Severity:** high', '', '# B', '', '---', '**Severity:** low'].join('\n'))
     assert.deepEqual(findings.map((f) => f.description.split('\n')[0]), ['A', 'B'])
+  })
+})
+
+// A `---` opening a quoted YAML file ended the finding's sections there:
+// a critical finding read as medium, and its Impact and repository were
+// gone. A `## ` comment in a script dropped the rest of its section.
+describe('parseMarkdownFindings — a rule or a `## ` line in fenced code', () => {
+  const quoting = (...snippet) => parseMarkdownFindings([
+    '# YAML loader', '', '## Details', 'The file:', '', ...snippet, '', 'is trusted.', '',
+    '## Impact', 'RCE.', '', '---', '**Severity:** critical', '**Repository:** a/b',
+  ].join('\n')).findings[0]
+
+  for (const [name, snippet] of [
+    ['a YAML document', ['```yaml', '---', 'a: 1', '---', 'b: 2', '```']],
+    ['a `## ` comment', ['```sh', '## build', 'npm run x', '```']],
+  ]) {
+    it(`stays in its section: ${name}`, () => {
+      const f = quoting(...snippet)
+      assert.equal(f.severity, 'critical')
+      assert.deepEqual(f.repo, { github: 'a/b' })
+      assert.equal(f.description, `YAML loader\n\nThe file:\n\n${snippet.join('\n')}\n\nis trusted.\n\n**Impact:** RCE.`)
+    })
+  }
+
+  it('does not lose the severity to a fence nothing closes', () => {
+    const f = quoting('```yaml', 'a: 1')
+    assert.equal(f.severity, 'critical')
+    assert.match(f.description, /\*\*Impact:\*\* RCE\.$/u)
   })
 })

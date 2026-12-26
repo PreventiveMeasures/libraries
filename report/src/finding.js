@@ -152,6 +152,12 @@ export function titledDescription(f) {
 // (`label` null), so their spacing survives.
 const SECTION_LABEL_RE = /^\*\*([^*\n]+):\*\*[ \t]*/u
 
+// A fence starts a line, so a body opening on one can't follow the label on its own.
+export function labelledParagraph(label, body) {
+  const [first] = body.split('\n', 1)
+  return `**${label}:**${fenceRanges(first).length > 0 ? '\n' : ' '}${body}`
+}
+
 export function descriptionSections(body) {
   const sections = []
   // Blank lines outside a fence only: a snippet's own blank line would tear it in two, leaving each half a bare

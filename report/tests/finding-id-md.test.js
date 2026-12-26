@@ -400,3 +400,18 @@ describe('markdown finding ids — a `# ` line in fenced code', () => {
     assert.deepEqual(await idsOf(md), ['32d366c7-6cef-4dbc-af04-7f8a64683b3a'])
   })
 })
+
+// The same of a `---` or a `## ` line: the body is split on neither in
+// fenced code now, and the frozen parse still is on both. Golden values,
+// captured from the parser before that change.
+describe('markdown finding ids — a rule or a `## ` line in fenced code', () => {
+  const quoting = (...snippet) => [
+    '# YAML loader', '', '## Details', 'The file:', '', ...snippet, '', 'is trusted.', '',
+    '## Impact', 'RCE.', '', '---', '**Severity:** critical', '**Repository:** a/b',
+  ].join('\n')
+
+  it('derives the ids the fence-blind reading gave them', async () => {
+    assert.deepEqual(await idsOf(quoting('```yaml', '---', 'a: 1', '```')), ['14f5f4a7-2e8b-44f3-8876-5fa66c3a3ec4'])
+    assert.deepEqual(await idsOf(quoting('```sh', '## build', 'npm run x', '```')), ['72eeaf5d-4ba6-4469-96c7-2dc422a5e744'])
+  })
+})

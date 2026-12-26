@@ -76,7 +76,14 @@ function quotedText(line, paragraph) {
   return text.trim() !== '' && !opens && /^ */u.exec(text)[0].length < 4
 }
 
+// Without a fence nothing closes, for a splitter that would lose the rest of a finding, its severity too, to one.
+export function closedFences(text) {
+  const { ranges, dangling } = readFences(text)
+  return dangling ? ranges.slice(0, -1) : ranges
+}
+
 // `closer` is the line that would close a fence or HTML block the text leaves open, at its item's margin, or null.
+// `dangling` is whether the last range is such a fence.
 export function readFences(text) {
   const ranges = []
   // `inside` is the margin of the item the open fence or HTML block sits in, 0 at the top level.
@@ -146,7 +153,7 @@ export function readFences(text) {
   }
   if (open !== -1) ranges.push([open, text.length])
   const close = open === -1 ? html?.close : marker
-  return { ranges, closer: close ? ' '.repeat(inside) + close : null }
+  return { ranges, closer: close ? ' '.repeat(inside) + close : null, dangling: open !== -1 }
 }
 
 // Indentation is the caller's.

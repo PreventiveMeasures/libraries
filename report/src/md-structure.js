@@ -3,7 +3,7 @@
 
 import { fenceRanges, inFence } from './md-fence.js'
 
-export { LIST_MARKER_RE, closesFence, fenceRanges, inFence, readFences } from './md-fence.js'
+export { LIST_MARKER_RE, closedFences, closesFence, fenceRanges, inFence, readFences } from './md-fence.js'
 
 export function normalizeNewlines(text) {
   return String(text ?? '').replaceAll(/\r\n?/gu, '\n')
@@ -22,13 +22,12 @@ export function isCommitHash(s) {
   return /^[0-9a-f]{7,64}$/iu.test(s)
 }
 
-function unfencedMatches(text, re) {
-  const ranges = fenceRanges(text)
+export function unfencedMatches(text, re, ranges = fenceRanges(text)) {
   return [...text.matchAll(re)].filter((m) => !inFence(ranges, m.index))
 }
 
-export function splitUnfenced(text, re) {
-  const marks = unfencedMatches(text, re)
+export function splitUnfenced(text, re, ranges = fenceRanges(text)) {
+  const marks = unfencedMatches(text, re, ranges)
   return [text.slice(0, marks[0]?.index), ...marks.map((m, i) => text.slice(m.index + m[0].length, marks[i + 1]?.index))]
 }
 
