@@ -6,6 +6,11 @@ import { chatCompletionsBase } from '../wire-formats.js'
 // tool inside the page rather than in the caller. So tools ride `responseConstraint`: prose, a list
 // of calls, or both.
 
+// A `#/...` reference is read from the root of its document, which here would be the constraint, and
+// Chrome refuses one that leads nowhere. An `$id` makes the tool's schema a document of its own again;
+// one it came with does that already.
+const embeddedSchema = (schema, i) => (JSON.stringify(schema).includes('"$ref"') ? { $id: `tool:${i}`, ...schema } : schema)
+
 export function toolConstraint(tools) {
   return {
     type: 'object',
@@ -17,11 +22,11 @@ export function toolConstraint(tools) {
         // straight to the caller's handler, so a shared `arguments: { type: 'object' }` reaches
         // real tools unchecked.
         items: {
-          anyOf: tools.map((tool) => ({
+          anyOf: tools.map((tool, i) => ({
             type: 'object',
             properties: {
               name: { type: 'string', enum: [tool.name] },
-              arguments: tool.input_schema ?? { type: 'object' },
+              arguments: embeddedSchema(tool.input_schema ?? { type: 'object' }, i),
             },
             required: ['name', 'arguments'],
           })),

@@ -783,6 +783,25 @@ describe('chrome tool schema helpers', () => {
     assert.deepEqual(listDir.properties.arguments, TOOLS[1].input_schema)
   })
 
+  it('keeps the references inside a tool\'s schema to that schema', () => {
+    // `#/$defs/Range`, as pydantic and zod write a nested model, points at the
+    // root of the document it is in: the constraint, once embedded, which has
+    // no $defs. Chrome's constraint engine (llguidance) then refuses the whole
+    // constraint. An $id is what JSON Schema starts a new document with.
+    const Range = { type: 'object', properties: { from: { type: 'integer' } } }
+    const withRef = { type: 'object', $defs: { Range }, properties: { range: { $ref: '#/$defs/Range' } } }
+    const tools = [TOOLS[0], ...[withRef, withRef, { $id: 'https://example.com/t', ...withRef }]
+      .map((input_schema, i) => ({ name: `ranged_${i}`, description: 'd', input_schema }))]
+    const schemas = toolConstraint(tools).properties.tool_calls.items.anyOf.map((b) => b.properties.arguments)
+    assert.deepEqual(schemas[0], TOOLS[0].input_schema)
+    assert.deepEqual(schemas.slice(1), [
+      { $id: 'tool:1', ...withRef },
+      { $id: 'tool:2', ...withRef },
+      { $id: 'https://example.com/t', ...withRef },
+    ])
+    assert.equal('$id' in withRef, false, 'the caller\'s schema is theirs')
+  })
+
   it('cannot be satisfied by an empty object', () => {
     // `{}` validating would become a successful turn with no text and no
     // tool calls — a silent dead end rather than an answer.
