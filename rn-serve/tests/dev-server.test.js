@@ -436,6 +436,36 @@ describe('watching', () => {
     }
   })
 
+  it('tells of what changed as a build ran, of a path another read that began after the change and was done before it', () => {
+    const { root, cleanup } = writeTree({ 'index.js': '', 'shared.js': '' })
+    const at = (name) => join(root, name)
+    const fake = fakeWatch()
+    const changes = []
+    const watcher = createWatcher(root, (path, event) => changes.push([path, event]), { watch: fake.watch, recursive: false })
+    try {
+      const minutesAgo = (n) => Date.now() - n * 60_000
+      const [first, edited, second] = [minutesAgo(3), minutesAgo(2), minutesAgo(1)]
+      for (const name of ['index.js', '.']) utimesSync(at(name), new Date(minutesAgo(9)), new Date(minutesAgo(9)))
+      utimesSync(at('shared.js'), new Date(edited), new Date(edited))
+      const built = ['index.js', 'shared.js'].map(at)
+      watcher.update(built, second)
+      assert.deepEqual(changes, [])
+      watcher.update(built, first)
+      assert.deepEqual(changes, [[at('shared.js'), 'rename']])
+      // Once.
+      watcher.update(built, first)
+      assert.equal(changes.length, 1)
+      // Nor of one never there, in a directory changed but known all along: what was added or removed there was told of.
+      const later = Date.now() + 60_000
+      utimesSync(root, new Date(later), new Date(later))
+      watcher.update([...built, at('shared.android.js')], later)
+      assert.equal(changes.length, 1)
+    } finally {
+      watcher.close()
+      cleanup()
+    }
+  })
+
   it('sees edits in a directory removed and made again, as a checkout or a generator does', async () => {
     const { root, cleanup } = writeTree({ 'index.js': '', 'gen/a.js': '1' })
     const dir = join(root, 'gen')

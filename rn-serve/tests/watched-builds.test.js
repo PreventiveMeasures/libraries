@@ -85,6 +85,23 @@ describe('keptLookups', () => {
   })
 })
 
+describe('keptLookups, of many changes in a directory', () => {
+  it('lists it anew once', () => {
+    const { root, cleanup } = writeTree({ 'a/x.js': '' })
+    try {
+      let listed = 0
+      const kept = keptLookups({ ...diskHost, dirents: (dir) => (listed++, diskHost.dirents(dir)) })
+      const missing = Array.from({ length: 20 }, (_, i) => join(root, `a/m${i}.ios.js`))
+      for (const path of missing) assert.equal(kept.host.isFile(path), false)
+      assert.equal(listed, 1)
+      assert.equal(kept.keeps(missing.map((path) => ({ path, event: 'rename' }))), true)
+      assert.equal(listed, 2)
+    } finally {
+      cleanup()
+    }
+  })
+})
+
 describe('resolutionOf', () => {
   it('resolves each import once across watcher-caused builds, and anew of a full build or of changes it no longer holds after', () => {
     const { root, cleanup } = writeTree({ 'index.js': '', 'a.js': '', 'package.json': '{}' })

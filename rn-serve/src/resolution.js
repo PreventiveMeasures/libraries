@@ -23,12 +23,14 @@ export function keptLookups(host) {
       read?.add(path)
     },
   })
-  const keeps = ({ path, event }) => {
+  // `listed`: the directories listed anew for the changes before, once for all of a directory's.
+  const keeps = (listed) => ({ path, event }) => {
     if (basename(path) === 'package.json') return false
     if (event === 'change') return true
     if (under.has(path)) return false
     const before = made.entry(path)
-    made.forget(dirname(path))
+    if (!listed.has(dirname(path))) made.forget(dirname(path))
+    listed.add(dirname(path))
     if (!seen.has(path)) return true
     const now = made.entry(path)
     // By what it was told, as `before` may be read since: of two changes in a directory.
@@ -41,7 +43,7 @@ export function keptLookups(host) {
       read = buildRead
       for (const path of seen) buildRead.add(path)
     },
-    keeps: (changes) => changes.every(keeps),
+    keeps: (changes) => changes.every(keeps(new Set())),
   }
 }
 

@@ -6,7 +6,7 @@ import { watch as fsWatch, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 
 import { inside } from './dev-bundler.js'
-import { attempt } from './fingerprint.js'
+import { attempt, memo } from './fingerprint.js'
 
 const RECURSIVE = process.platform === 'darwin' || process.platform === 'win32'
 // What a file's mtime may lag the clock by: a tick of the kernel's coarse clock. Not more, as an edit just before a
@@ -30,8 +30,15 @@ function dirsOf(projectRoot, files) {
 // `event` is fs.watch()'s: 'change' of a file's contents, 'rename' of one added, removed or renamed.
 export function createWatcher(projectRoot, onChange, { watch = fsWatch, recursive = RECURSIVE, onError = () => {} } = {}) {
   const watchers = new Map()
-  let read = new Set()
-  let dirs = new Set()
+  // Each path a build read, and since when it is known as one, as Date.now(): 0 once told of, which each build under way
+  // hears.
+  let read = new Map()
+  const tell = (path, event) => {
+    if (read.has(path)) read.set(path, 0)
+    onChange(path, event)
+  }
+  // Each directory they are in, and since when it is known as one.
+  let dirs = new Map()
   // Those watched each on its own.
   let wanted = new Set()
   // The recursive watch of the root has the directories inside it.
@@ -55,7 +62,7 @@ export function createWatcher(projectRoot, onChange, { watch = fsWatch, recursiv
         // Only the build's directories count, of all the recursive watch sees. There, edits count only to files a build
         // read (a log written beside them mustn't rebuild); adds, removes and renames count for any, as they may change resolution.
         if (!dirs.has(dirname(path)) && !dirs.has(path)) return
-        if (event !== 'change' || read.has(path)) onChange(path, event)
+        if (event !== 'change' || read.has(path)) tell(path, event)
       })
       // A watch that fails (its directory removed, say) counts as a change.
       watcher.on('error', () => {
@@ -68,27 +75,29 @@ export function createWatcher(projectRoot, onChange, { watch = fsWatch, recursiv
       if (error.code !== 'ENOENT') onError(error)
     }
   }
-  // What a build read or looked up may have changed as it ran, unseen: before its directory's watch began, or, of a path
-  // no build before read, its edit then taken for that of a file none reads. So has a path whose mtime is no earlier
-  // than the build's start (`since`, as Date.now()), or one missing from a directory changed since (a lookup of a path
-  // never there, in one unchanged, is no change). Told of as fs.watch() tells of a path added, removed or saved over,
-  // for the build's lookups of it to be checked.
-  const unseen = (paths, since) => {
+  // What a build read or looked up may have changed as it ran, unseen: before its directory was known, or its watch began
+  // (`watched`, those begun just now); or, an edit, before a build done had read the path, then taken for that of a file
+  // none reads. So has a path whose mtime is no earlier than the build's start (`since`, as Date.now()), or one missing
+  // from such a directory changed since (a lookup of a path never there, in one unchanged, is no change). Told of as
+  // fs.watch() tells of a path added, removed or saved over, for the build's lookups of it to be checked.
+  const unseen = (watched, since) => {
     const dirTimes = new Map()
-    for (const path of paths) {
+    for (const [path, known] of read) {
       const dir = dirname(path)
-      if (!dirTimes.has(dir)) dirTimes.set(dir, mtimeOf(dir))
-      const mtime = mtimeOf(path) ?? dirTimes.get(dir)
-      if (mtime !== null && mtime >= since - SLACK_MS) onChange(path, 'rename')
+      const anew = watched.size > 0 && watched.has(watchedBy(dir))
+      if (known < since && !anew) continue
+      const mtime = mtimeOf(path) ?? (anew || dirs.get(dir) >= since ? memo(dirTimes, dir, () => mtimeOf(dir)) : null)
+      if (mtime !== null && mtime >= since - SLACK_MS) tell(path, 'rename')
     }
   }
   return {
     // `since`: when the build that read `files` started, as Date.now(); null to look for no change made as it ran.
     update(files, since = null) {
-      const was = read
-      read = new Set(files)
-      dirs = dirsOf(projectRoot, read)
-      wanted = new Set(dirs.values().map(watchedBy))
+      const now = Date.now()
+      const knownOf = (was, keys) => new Map(keys.values().map((key) => [key, was.get(key) ?? now]))
+      read = knownOf(read, new Set(files))
+      dirs = knownOf(dirs, dirsOf(projectRoot, read.keys()))
+      wanted = new Set(dirs.keys().map(watchedBy))
       for (const [dir, watcher] of watchers) {
         if (wanted.has(dir)) continue
         watcher.close()
@@ -100,7 +109,7 @@ export function createWatcher(projectRoot, onChange, { watch = fsWatch, recursiv
         add(dir)
         if (watchers.has(dir)) watched.add(dir)
       }
-      if (since !== null) unseen(watched.size === 0 ? read.difference(was) : read.values().filter((path) => !was.has(path) || watched.has(watchedBy(dirname(path)))), since)
+      if (since !== null) unseen(watched, since)
     },
     close() {
       for (const watcher of watchers.values()) watcher.close()
