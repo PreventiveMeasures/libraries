@@ -8,9 +8,10 @@ import { checkerOf, text } from './shape.js'
 export const checker = checkerOf(text)
 
 // npm's rule for a name, less the `'!()*` it stopped taking in new names: `(` would start a peer suffix in a
-// pnpm key. Capitals stay, as old names have them; none starts with `.` or `_`, so none is `..` or `__proto__`.
+// pnpm key. Capitals stay, as old names have them. None starts with `.` or `_`, so none is `..` or `__proto__`; the
+// parts of one with a scope may start with `_`, as `@_ts/max`.
 // ASCII alone, as npm takes: `/k/iu` takes the Kelvin sign, which a file system that normalizes names makes `K`.
-const NAME = /^(?:@[\dA-Za-z~-][\w.~-]*\/)?[\dA-Za-z~-][\w.~-]*$/u
+const NAME = /^(?:@[\w~-][\w.~-]*\/[\w~-]|[\dA-Za-z~-])[\w.~-]*$/u
 
 export const isName = (name) => name.length <= 214 && NAME.test(name)
 
