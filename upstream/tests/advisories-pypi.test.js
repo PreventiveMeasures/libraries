@@ -79,6 +79,22 @@ describe("pypi, OSV's ranges", () => {
       ['typing_extensions', 'GHSA-aaaa-aaaa-aaaa', '< 4.1.0', ['4.0.0']],
     ])
   })
+
+  it("holds a version without its local part to GitHub's own range", async () => {
+    // GHSA-rrmf-rvhw-rf47 as OSV has it. A post-release is above the range.
+    const versions = ['2.12.1', '2.12.1+cpu', '2.12.1.post1+cpu']
+    stubAll({
+      hits: Object.fromEntries(versions.map((version) => [`torch@${version}`, ['GHSA-rrmf-rvhw-rf47']])),
+      records: {
+        'GHSA-rrmf-rvhw-rf47': ghsa('GHSA-rrmf-rvhw-rf47', {
+          aliases: [],
+          affected: [{ package: { name: 'torch', ecosystem: 'PyPI' }, ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '0' }, { fixed: '2.13.0' }] }], database_specific: { last_known_affected_version_range: '<= 2.12.1' } }],
+        }),
+      },
+    })
+    const found = await advisories([pkg('torch', versions)])
+    assert.deepEqual(found.map(({ id, range, versions: affected }) => [id, range, affected]), [['GHSA-rrmf-rvhw-rf47', '<= 2.12.1', ['2.12.1', '2.12.1+cpu']]])
+  })
 })
 
 describe('pypi', () => {
@@ -143,6 +159,13 @@ describe('pypi, with a GitHub client', () => {
     ])
     // The newest version asked is looked up, as PyPI has it for that version alone.
     assert.deepEqual(calls.filter(({ url }) => url.startsWith(PYPI)).map(({ url }) => url), [`${PYPI}Django/4.2.11/json`])
+  })
+
+  it('reads a local version as in the ranges its release is in, but for one naming a local part', async () => {
+    const ranges = ['<= 2.7.1', '= 2.7.1', '>= 2.7.1', '< 2.7.1', '> 2.7.1', '= 2.7.1+cu118', '= 2.7.1+cpu']
+    stubAll({ listings: { 'pytorch/pytorch': [repoAdvisory('GHSA-aaaa-aaaa-aaaa', ranges.map((range) => vuln('torch', range)))] } })
+    const found = await advisories([pkg('torch', ['2.7.1+cu118'], { github: 'pytorch/pytorch' })], options)
+    assert.deepEqual(found.map(({ range }) => range), ['<= 2.7.1 || = 2.7.1 || >= 2.7.1 || = 2.7.1+cu118'])
   })
 
   it("takes a link of the project's source first, then its homepage, home_page, then any other in a repository's tree; none, or no such version, asks no repository", async () => {
