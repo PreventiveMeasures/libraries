@@ -93,6 +93,30 @@ function read(program, names, rootOf) {
   return { ids, factories, calls, requires, held, wrapped, dropped }
 }
 
+const addTo = (lists, key, item) => (lists.get(key) ?? lists.set(key, []).get(key)).push(item)
+
+// The files that use each of `declarations`, by way of others or not: from each file back, once, to all it uses.
+function usersOf(declarations, uses, placeOf) {
+  const reached = new Set(declarations.filter(Boolean))
+  const usedIn = new Map()
+  for (const declaration of reached) {
+    for (const use of uses.get(declaration) ?? []) {
+      const { file, holder } = placeOf(use)
+      if (holder) reached.add(holder)
+      if (file ?? holder) addTo(usedIn, file ?? holder, declaration)
+    }
+  }
+  const users = new Map()
+  for (const file of usedIn.keys().filter((place) => !reached.has(place))) {
+    const used = new Set(usedIn.get(file))
+    for (const declaration of used) {
+      addTo(users, declaration, file)
+      for (const inner of usedIn.get(declaration) ?? []) used.add(inner)
+    }
+  }
+  return users
+}
+
 // `names`: each name's declaration (`of`), each declaration's `uses`, and the file a name is in, null for webpack's
 // own code (`at`), as the scope-hoisted reading has them; `link`, which adds to its edges.
 export function webpackEdges(program, map, starts, names, link) {
@@ -112,29 +136,15 @@ export function webpackEdges(program, map, starts, names, link) {
     add(from, external ?? to, external ? externalEdge(from, 'dependency', external) : { from, to, kind: 'dependency' })
   }
   const after = (node) => fileAfter(map, starts, node.end, isWebpackOwn)
-  // Modules in one scope take from each other through declarations of webpack's own, `b = require(1)`, `c =
-  // require.n(b)`, unmapped and written where the module taken from runs, which may be ahead of a third one's code.
-  // So the users are the files whose code names what is declared, by way of any number of these; or where none does,
-  // as with a module run for its effects alone, the file that follows.
-  const usersOf = (used) => {
-    const found = new Set()
-    const nodes = new Set(used)
-    const seen = new Set()
-    for (const node of nodes) {
-      const holder = held.get(node)
-      const file = names.at(node) ?? (wrapped.has(holder) ? wrapped.get(holder).root : holder && names.at(holder))
-      if (file) {
-        found.add(file)
-      } else if (!holder) {
-        // In an expression a minifier put it in.
-        if (!dropped.has(node)) found.add(after(node))
-      } else if (!seen.has(holder)) {
-        seen.add(holder)
-        for (const use of names.uses.get(holder) ?? []) nodes.add(use)
-      }
-    }
-    return found.size > 0 ? found : used.slice(0, 1).map(after)
+  // The file a name or a call is in, or else the declaration, or null.
+  const placeOf = (node) => {
+    const holder = held.get(node)
+    const file = names.at(node) ?? (wrapped.has(holder) ? wrapped.get(holder).root : holder && names.at(holder))
+    // In an expression a minifier put it in.
+    if (!file && !holder && !dropped.has(node)) return { file: after(node) }
+    return { file, holder: file ? null : holder }
   }
+  const requests = []
   for (const [call, factory] of calls) {
     const { require, id } = requested(call)
     const declaration = names.of.get(require)
@@ -145,8 +155,14 @@ export function webpackEdges(program, map, starts, names, link) {
     // What a module the map says nothing of requires is no file's.
     if ((!isRequire && !externalOf(at)) || (factory && !roots.get(factory))) continue
     const sole = soles.get(factory)
-    for (const from of sole ? [sole] : usersOf([call])) depend(from, to)
+    requests.push({ call, to, ...(sole ? { file: sole } : placeOf(call)) })
   }
-  for (const { name, root } of wrapped.values()) for (const from of usersOf(names.uses.get(name) ?? [])) link(from, root, 'reference')
+  // Modules in one scope take from each other through declarations of webpack's own, `b = require(1)`, `c =
+  // require.n(b)`, unmapped and written where the module taken from runs, which may be ahead of a third one's code.
+  // So the users are the files whose code names what is declared, by way of any number of these; or where none does,
+  // as with a module run for its effects alone, the file that follows.
+  const users = usersOf([...requests.map(({ holder }) => holder), ...wrapped.values().map(({ name }) => name)], names.uses, placeOf)
+  for (const { call, to, file, holder } of requests) for (const from of file ? [file] : users.get(holder) ?? [after(call)]) depend(from, to)
+  for (const { name, root } of wrapped.values()) for (const from of users.get(name) ?? names.uses.get(name)?.slice(0, 1).map(after) ?? []) link(from, root, 'reference')
   return edges
 }

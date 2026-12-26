@@ -247,10 +247,12 @@ function referenceEdges(program, map, starts) {
   const kept = (file) => (skip.has(file) ? null : file)
   const at = ({ start }) => kept(fileOfName(map, starts, start, shared.within))
   // One whose name the map leaves out is the file all of it that is mapped came from: esbuild's wrapper, its module's.
-  const fileOf = (id, declaration) => {
-    const { start, end } = declaration.holder
-    if (declaration.file === undefined) declaration.file = at(id) ?? kept(soleFileWithin(map, starts, start, end))
-    return declaration.file
+  // Kept by declaration, as one may hold any number of names.
+  const soles = new Map()
+  const fileOf = (id, { holder }) => {
+    const file = at(id)
+    if (!file && !soles.has(holder)) soles.set(holder, kept(soleFileWithin(map, starts, holder.start, holder.end)))
+    return file ?? soles.get(holder)
   }
   const { edges, add, link } = edgeList()
   const addExternal = (node, kind, specifier) => {
