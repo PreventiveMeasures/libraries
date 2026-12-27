@@ -143,10 +143,11 @@ export function findWorkspace(project, config, folded) {
   const context = contextOf(project, folded)
   const others = loadMembers(context)
   const patches = patchesOf(context.root, config)
-  others.push(...patches)
-  while (others.length > 0) {
-    const { dir, where } = others.shift()
-    if (!context.packages.has(dir)) others.push(...load(context, dir, false, where))
+  for (const patch of patches) others.push(patch)
+  // Those pushed on the way among them; shift() copies a long array.
+  for (const { dir, where } of others) {
+    if (context.packages.has(dir)) continue
+    for (const link of load(context, dir, false, where)) others.push(link)
   }
   for (const { dir, name, where } of patches) {
     const found = context.packages.get(dir).manifest.package?.name

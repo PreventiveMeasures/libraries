@@ -212,7 +212,7 @@ export function bundledCommands(node, where, major) {
     const dir = `${node.dir}/node_modules/${name}`
     if (file !== undefined) {
       const manifest = parseManifest(file, here)
-      commands.push(...commandsOf(dir, major >= 12 ? manifest : normalized(manifest, here), node.files, node.dir, here, major))
+      for (const command of commandsOf(dir, major >= 12 ? manifest : normalized(manifest, here), node.files, node.dir, here, major)) commands.push(command)
     } else if (major === 11) {
       throw new DeptreeError('it bundles a package with no package.json, whose bins pnpm 11 looks for above it', here)
     } else if (major < 11 && name in RUNTIMES) {

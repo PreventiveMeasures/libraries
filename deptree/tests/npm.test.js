@@ -422,6 +422,23 @@ describe('the packages', () => {
     assert.deepEqual(listing((await buildNpmTree(mirrored)).vfs), NPM_11)
   })
 
+  // The lockfile, and the links, npm 11.12.1 writes of these.
+  it('links a workspace whose scope ends in node_modules', async () => {
+    const names = { v: '@node_modules/w', w: '@x_node_modules/w' }
+    const root = { name: 'proj', version: '1.0.0', workspaces: ['packages/*'] }
+    const w = { name: names.w, version: '1.0.0', dependencies: { [names.v]: '1.0.0' } }
+    const v = { name: names.v, version: '1.0.0' }
+    const packages = {
+      '': root,
+      [`node_modules/${names.v}`]: { resolved: 'packages/v', link: true },
+      [`node_modules/${names.w}`]: { resolved: 'packages/w', link: true },
+      'packages/v': v,
+      'packages/w': w,
+    }
+    const { vfs } = await buildNpmTree({ lockfile: write({ name: 'proj', version: '1.0.0', lockfileVersion: 3, requires: true, packages }), manifests: { '.': json(root), 'packages/v': json(v), 'packages/w': json(w) }, host: HOST })
+    assert.deepEqual(Object.values(names).map((name) => vfs.readlink(`/node_modules/${name}`)), ['../../packages/v', '../../packages/w'])
+  })
+
   it('refused: a link but to a workspace, one elsewhere', async () => {
     const lock = LOCK()
     lock.packages['node_modules/b'] = { resolved: 'node_modules/x', link: true }

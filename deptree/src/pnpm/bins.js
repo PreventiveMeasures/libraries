@@ -110,9 +110,9 @@ export function binTargets({ nodes, projects, direct, links, publicHoist, buildi
     if (major >= 12) {
       // The order its children come in is a map's, which varies.
       const commands = children.filter(mayHaveBin).flatMap((dir) => commandsOfDir(dir))
-      if (node.pkg.bundledDependencies !== undefined) commands.push(...bundledCommands(node, where, major))
-      if (mayHaveBin(node.dir)) commands.push(...commandsOfDir(node.dir))
-      link(commands, { ordered: false, where })
+      const bundled = node.pkg.bundledDependencies === undefined ? [] : bundledCommands(node, where, major)
+      const own = mayHaveBin(node.dir) ? commandsOfDir(node.dir) : []
+      link([...commands, ...bundled, ...own], { ordered: false, where })
       continue
     }
     const withBins = children.filter((dir) => nodes.get(dir)?.pkg.hasBin).flatMap((dir) => commandsOfDir(dir))

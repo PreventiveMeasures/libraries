@@ -26,7 +26,9 @@ function readPatches(project, configured) {
   const texts = new Map()
   for (const [selector, spec] of Object.entries(configured ?? {})) {
     const path = normalize(spec)
-    if (!within('.', path)) throw new DeptreeError(`the patch ${quote(spec)} is not in the project: it is outside the lockfile's directory`, `patchedDependencies[${quote(selector)}]`)
+    const where = `patchedDependencies[${quote(selector)}]`
+    if (!within('.', path)) throw new DeptreeError(`the patch ${quote(spec)} is not in the project: it is outside the lockfile's directory`, where)
+    if (path.includes('\0')) throw new DeptreeError(`the patch ${quote(spec)} has a NUL in its path, which no file's has`, where)
     const text = readText(project, `/${path}`, `patches[${quote(path)}]`)
     if (text !== undefined) texts.set(path, text)
   }
