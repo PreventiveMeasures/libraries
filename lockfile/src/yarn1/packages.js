@@ -122,10 +122,10 @@ function checkNames(patterns, fields, where) {
   const registry = patterns.filter((pattern) => pattern.source === 'registry').map((pattern) => [pattern, pattern.alias === undefined ? pattern.name : checkName(pattern.alias.name, where)])
   const names = new Set(registry.map(([, name]) => name))
   const aliased = registry.filter(([, name]) => name !== first.name)
-  if (names.size === 2 && names.has(first.name)) return { asks: aliased[0][1], aliased: aliased.map(([pattern]) => pattern) }
+  if (names.size === 2 && names.has(first.name)) return { asks: aliased[0][1], aliased: new Set(aliased.map(([pattern]) => pattern)) }
   const two = registry.find(([, name]) => name !== registry[0][1])
   if (two !== undefined) throw new LockfileError(`${quote(registry[0][0].key)} and ${quote(two[0].key)} ask for two packages, ${quote(registry[0][1])} and ${quote(two[1])}`, where)
-  return { asks: registry[0]?.[1], aliased: [] }
+  return { asks: registry[0]?.[1], aliased: new Set() }
 }
 
 function resolvesFrom({ range, source }, resolution) {
@@ -155,16 +155,16 @@ function checkDirectories(patterns, where) {
 // An entry with registry patterns beside patterns that name a source is
 // handed back, for a resolution to explain.
 function checkSources(patterns, resolution, { asks, aliased, version }, where) {
-  const sources = patterns.filter((pattern) => pattern.source !== 'registry' || aliased.includes(pattern))
+  const sources = patterns.filter((pattern) => pattern.source !== 'registry' || aliased.has(pattern))
   const strayed = sources.find((pattern) => !resolvesFrom(pattern, resolution))
   if (strayed !== undefined) throw new LockfileError(`${quote(strayed.key)} resolves to another source than it names`, at(where, 'resolved'))
   checkDirectories(patterns, where)
-  const registry = patterns.find((pattern) => pattern.source === 'registry' && !aliased.includes(pattern))
+  const registry = patterns.find((pattern) => pattern.source === 'registry' && !aliased.has(pattern))
   const hashed = sources.length === 0 || sources.some((pattern) => pattern.source === 'tarball' || pattern.source === 'registry')
   if (hashed && resolution?.type === 'tarball' && resolution.sha1 === undefined && resolution.integrity === undefined) {
     throw new LockfileError('a tarball with no hash, neither a sha1 after "#" nor an integrity, where yarn writes the sha1', at(where, 'resolved'))
   }
-  if (aliased.length > 0) checkRegistryTarball(resolution.tarball, asks, version, at(where, 'resolved'))
+  if (aliased.size > 0) checkRegistryTarball(resolution.tarball, asks, version, at(where, 'resolved'))
   if (registry === undefined) return undefined
   if (sources.length > 0) return { registry: registry.key, sources: sources.map((pattern) => pattern.key) }
   // What a resolution to a workspace gives a request, written apart.

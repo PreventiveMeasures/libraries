@@ -837,6 +837,17 @@ describe('in time linear in its length, whatever a key or a manifest holds', () 
     quick(`${BASE}\nx@a/${'b'.repeat(long)}:\n  version "1.0.0"\n  resolved "https://codeload.github.com/a/b/tar.gz/${H}"\n`)
   })
 
+  // As many as a line may have, of a megabyte; the plain pattern last, for
+  // each alias to be passed over on the way.
+  it('an entry of many aliases of another package', () => {
+    const aliases = Array.from({ length: 60000 }, (_, index) => `"z@npm:b@${index}"`)
+    const text = `${BASE}\n${aliases.join(', ')}, z@1.0.0:\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/b/-/b-1.0.0.tgz#${H}"\n`
+    const start = cpuUsage()
+    refuses(text, '"z@1.0.0" asks for the registry, and is given what "z@npm:b@0" names, which only a resolution may, as the manifests would say', '["z@npm:b@0"]', undefined, crude)
+    const took = cpuMs(start)
+    assert.ok(took < 1000, `${Math.round(took)} ms`)
+  })
+
   const roots = {
     'a resolution to a run of `#`': { resolutions: { a: `a/${'#'.repeat(long)}\n` } },
     'a resolution of a run of `*`': { resolutions: { [`${'*'.repeat(long)}x`]: '1.0.0' } },
