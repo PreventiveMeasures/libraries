@@ -95,6 +95,8 @@ function templateEnd(text, at, braces) {
   return text.length
 }
 
+// A word's or a punctuator's text is its `value`; a string's is its `cooked`, null for one cut off or with something put
+// in it, so that no comparison of a `value` takes the string `'}'` for a `}`.
 function lex(text) {
   const tokens = []
   const braces = []
@@ -117,7 +119,7 @@ function lex(text) {
       i = end < 0 ? text.length : end + 2
     } else if (c === '"' || c === "'") {
       const [value, end] = quoted(text, i)
-      tokens.push({ type: 'string', value })
+      tokens.push({ type: 'string', cooked: value })
       i = end
     } else if (c === '`' || (c === '}' && braces.at(-1) === 'template')) {
       if (c === '}') braces.pop()
@@ -125,7 +127,7 @@ function lex(text) {
       const end = templateEnd(text, i + 1, braces)
       // A template with nothing put in it is the string it spells.
       const whole = c === '`' && braces.length === depth && text[end - 1] === '`'
-      tokens.push({ type: 'string', value: whole ? cooked(text.slice(i + 1, end - 1)) : null })
+      tokens.push({ type: 'string', cooked: whole ? cooked(text.slice(i + 1, end - 1)) : null })
       if (braces.length > depth) tokens.push({ type: 'punctuator', value: '${' })
       i = end
     } else if (c === '/' && regexAllowed(tokens.at(-1))) {
@@ -150,7 +152,7 @@ function lex(text) {
   return tokens
 }
 
-const isString = (token) => token?.type === 'string' && token.value !== null
+const isString = (token) => token?.type === 'string' && token.cooked !== null
 const TYPE_WORDS = new Set(['type', 'typeof'])
 
 // `type` before a name, `type A`, `type as as a`, is a modifier; alone or
@@ -172,7 +174,7 @@ function fromOf(tokens, at) {
   for (let j = at; j < tokens.length; j++) {
     const { value } = tokens[j]
     if (value === ';' || (j > at && (value === 'import' || value === 'export'))) return null
-    if (value === 'from' && isString(tokens[j + 1])) return tokens[j + 1].value
+    if (value === 'from' && isString(tokens[j + 1])) return tokens[j + 1].cooked
   }
   return null
 }
@@ -180,7 +182,7 @@ function fromOf(tokens, at) {
 function declared(tokens, k) {
   const [keyword, next, after] = [tokens[k].value, tokens[k + 1], tokens[k + 2]]
   const kind = keyword === 'import' ? 'import' : 'export-from'
-  if (keyword === 'import' && isString(next)) return { kind, specifier: next.value }
+  if (keyword === 'import' && isString(next)) return { kind, specifier: next.cooked }
   if (TYPE_WORDS.has(next?.value) && ![',', 'from'].includes(after?.value)) return null
   if (next?.value === '{' && onlyTypes(tokens, k + 1)) return null
   if (keyword === 'export' && !['{', '*'].includes(next?.value)) return null
@@ -194,7 +196,7 @@ function declared(tokens, k) {
 function argumentOf(tokens, k) {
   const [argument, after] = [tokens[k + 2], tokens[k + 3]]
   if (argument?.value === ')') return undefined
-  return isString(argument) && [')', ','].includes(after?.value) ? argument.value : null
+  return isString(argument) && [')', ','].includes(after?.value) ? argument.cooked : null
 }
 
 export function scanSpecifiers(text, callees = new Set()) {

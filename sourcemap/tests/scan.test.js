@@ -60,6 +60,26 @@ describe('a source\'s module requests, read with no parser', () => {
     assert.deepEqual(scanned("const a = value++ / require('one') / 2\nconst b = value-- / require('two') / 2\nconst c = {} / require('three') / 2\nfunction f() { return { x } / require('four') }\nfor (;;) { break\nx / require('five') }\n`${{} / require('six')}`"), ['require one', 'require two', 'require three', 'require four', 'require five', 'require six'])
   })
 
+  it('dividing after a string that spells a brace, a parenthesis, or a word a regular expression follows', () => {
+    for (const string of ["'}'", '"}"', '`}`', "')'", "'('", "'return'"]) assert.deepEqual(scanned(`x = ${string} / require('a') / 2`), ['require a'], string)
+    assert.deepEqual(scanned("x = 'for'\nawait (a) / require('after-for') / 2"), ['require after-for'])
+    assert.deepEqual(scanned("<b>'break' and/or {require('after-break')}</b>"), ['require after-break'])
+  })
+
+  it('a string for no punctuator or keyword it spells', () => {
+    for (const string of ["'.'", "'#'", "'function'", '`.`']) assert.deepEqual(scanned(`x = ${string}\nrequire('a')`), ['require a'], string)
+    for (const [text, ...found] of [
+      ["import 'type'\nT = require('a')", 'import type', 'require a'],
+      ["x = 'import'\ntype\nT = require('a')", 'require a'],
+      ["require(')'); import '('", 'require )', 'import ('],
+      ["import { ';' as a } from 'a'; import { 'import' as b } from 'b'; export { 'export' as c } from 'c'", 'import a', 'import b', 'export-from c'],
+      ["export { type A as '}', b } from 'a'; export { 'type' as 'b' } from 'b'", 'export-from a', 'export-from b'],
+      ["export { type A as ',', type B } from 'types-only'"],
+      ["export { a }\nx = 'from'\n'no-module'"],
+      ["x = '='\n{ a }\n/require('in-a-regex')/.test(x)"],
+    ]) assert.deepEqual(scanned(text), found, text)
+  })
+
   it('past a quote in JSX text, which ends with its line', () => {
     assert.deepEqual(scanned("const e = <Text>Don't</Text>\nconst m = require('after-jsx')"), ['require after-jsx'])
   })
