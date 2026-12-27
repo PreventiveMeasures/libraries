@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
+import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { parseCargoManifest } from '../../cargo.js'
-import { refusal, replaced } from '../helpers.js'
+import { cpuMs, outcome, refusal, replaced } from '../helpers.js'
+import { random } from '../random.js'
 
 // A workspace root with a package of its own, and a member that inherits
 // from it, with a dependency of every source and kind; then one edit at a
@@ -282,4 +284,86 @@ describe('parseCargoManifest', () => {
       assert.throws(() => parseCargoManifest(inPackage(`build = '${path}'`)), refusal(`${JSON.stringify(path)} names no file, which cargo crashes on`, 'package.build'))
     })
   }
+})
+
+describe('one dependency name given for many targets', () => {
+  const at = (index) => `target.t${index}.dependencies.q`
+  const given = (values) => `[package]\nname = "p"\nversion = "0.1.0"\n${values.map((value, index) => `\n[target.t${index}.dependencies]\nq = ${value}\n`).join('')}`
+  const path = (text) => `{ path = '${text}' }`
+  const refuses = (values, message, index, root) => assert.throws(() => parseCargoManifest(given(values), root), refusal(message, at(index)))
+
+  // `a` may be either of the others, from a directory `x` or `y`, by `/` or,
+  // on Windows, by `\`; the two are not one.
+  it('refuses a path that differs from any before it, and not from the first alone', () => {
+    for (const paths of [['a', '../x/a', '../y/a'], ['../x/a', 'a', '../y/a'], ['../x/a', 'a', 'a', '..\\x\\a', '../y/a'], ['a', '..\\x\\a', '..\\y\\a']]) {
+      assert.equal(parseCargoManifest(given(paths.slice(0, -1).map(path))).package.dependencies.length, paths.length - 1)
+      refuses(paths.map(path), anotherSource('q'), paths.length - 1)
+    }
+    const root = parseCargoManifest("[workspace]\n\n[workspace.dependencies]\nq = { path = 'a' }\n")
+    refuses([path('../x/a'), '{ workspace = true }', '{ workspace = true }', path('../y/b')], anotherSource('q'), 3, root)
+  })
+
+  it('refuses a path beside a source of another kind, whatever is between', () => {
+    refuses([path('C:q'), path('C:r'), '"1"'], anotherSource('q'), 2)
+    refuses(['"1"', '"2"', path('q')], anotherSource('q'), 2)
+    refuses(['"1"', '{ version = "1", registry = "crates-io" }', '{ version = "1", registry = "corp" }'], anotherSource('q'), 2)
+  })
+
+  it('refuses the first that is wrong, by its source or otherwise', () => {
+    const wrong = '"!" is not a version requirement'
+    refuses(['"1"', path('q'), '"!"'], anotherSource('q'), 1)
+    refuses(['"1"', '"!"', path('q')], wrong, 1)
+  })
+
+  it('takes or refuses a list of paths as it does each two of them', () => {
+    const { next, pick } = random(1)
+    const some = (count, make) => Array.from({ length: 1 + Math.floor(next() * count) }, make)
+    const make = () => `${pick(['', '', '', '/', '\\', 'C:/', 'D:\\', 'C:', '//s/t/', '../', '../../'])}${some(3, () => pick(['..', '..', 'x', 'y', '.', 'x\\..', '..\\..'])).join(pick(['/', '\\']))}${pick(['', '/a', '\\a'])}`
+    const refusals = new Map()
+    const differs = (a, b) => {
+      const text = given([path(a), path(b)])
+      if (!refusals.has(text)) refusals.set(text, outcome(parseCargoManifest, text).refusal !== undefined)
+      return refusals.get(text)
+    }
+    const counts = { taken: 0, refused: 0 }
+    for (let round = 0; round < 4000; round++) {
+      const pool = some(4, make)
+      const paths = [...some(8, () => pick(pool)), pick(pool)]
+      const index = paths.findIndex((b, end) => paths.slice(0, end).some((a) => differs(a, b)))
+      const { refusal: message } = outcome(parseCargoManifest, given(paths.map(path)))
+      assert.equal(message, index === -1 ? undefined : `${at(index)}: ${anotherSource('q')}`, JSON.stringify(paths))
+      counts[index === -1 ? 'taken' : 'refused']++
+    }
+    assert.ok(counts.taken > 1000 && counts.refused > 1000, JSON.stringify(counts))
+  })
+
+  // `index` in names between which a `/` or a `\` is a bit of it: as many
+  // paths, all one on Windows.
+  const bits = (index) => Array.from({ length: 15 }, (_, bit) => `d${(index >> bit) & 1 ? '/' : '\\'}`).join('')
+  const many = {
+    'one version': () => '"1"',
+    'one git repository': () => '{ git = "https://example.com/q" }',
+    'one path': () => path('../q'),
+    'paths from a drive\'s own directory': (index) => path(`C:q${index}`),
+    'paths that are one on Windows alone': (index) => path(`${bits(index)}q`),
+    'paths that are one but on Windows': (index) => path(`x\\..\\y${index}\\z/../a`),
+    'paths of both': (index) => path(index % 2 === 0 ? `../x${index}\\..\\..\\y/a` : `x\\..\\..\\..\\y${index}\\z/../a`),
+  }
+  for (const [name, value] of Object.entries(many)) {
+    it(`reads ${name}, in time linear in how many`, () => {
+      const text = given(Array.from({ length: 20000 }, (_, index) => value(index)))
+      const start = cpuUsage()
+      assert.equal(parseCargoManifest(text).package.dependencies.length, 20000)
+      const took = cpuMs(start)
+      assert.ok(took < 2000, `${Math.round(took)} ms`)
+    })
+  }
+
+  it('reads an inherited path once, however long', () => {
+    const root = parseCargoManifest(`[workspace]\n\n[workspace.dependencies]\nq = { path = "${'../x/'.repeat(20000)}" }\n`)
+    const start = cpuUsage()
+    assert.equal(parseCargoManifest(given(Array.from({ length: 5000 }, () => '{ workspace = true }')), root).package.dependencies.length, 5000)
+    const took = cpuMs(start)
+    assert.ok(took < 2000, `${Math.round(took)} ms`)
+  })
 })

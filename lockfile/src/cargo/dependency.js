@@ -6,7 +6,7 @@ import { isTable } from '../toml/value.js'
 import { boolean, checkCrateName, checkFeature, entries, refuse, string, strings, stringsOf, table, tableOf } from './shape.js'
 import { isBase } from './lock.js'
 import { checkPlatform } from './platform.js'
-import { differ, sourceOf } from './sources.js'
+import { Sources } from './sources.js'
 
 export const NIGHTLY = 'which only a nightly cargo reads, is not supported'
 
@@ -121,10 +121,9 @@ function readDependencies(value, where, kind, target, context) {
     checkCrateName(name, here)
     const spec = isTable(item) && 'workspace' in item ? inherit(item, here, name, context) : { ...readSpec(item, here, name, context.edition), inherited: false }
     if (spec.optional && kind === 'dev') throw new LockfileError('a dev-dependency cannot be optional', here)
-    const source = sourceOf(spec.source, spec.inherited)
-    const seen = context.sources.get(name) ?? []
-    if (seen.some((other) => differ(other, source))) throw new LockfileError(`${quote(name)} is given another source elsewhere, which cargo refuses`, here)
-    context.sources.set(name, [...seen, source])
+    const sources = context.sources.get(name) ?? new Sources()
+    context.sources.set(name, sources)
+    if (!sources.add(spec.source, spec.inherited)) throw new LockfileError(`${quote(name)} is given another source elsewhere, which cargo refuses`, here)
     context.list.push({ name, kind, target, ...spec })
   }
 }
