@@ -17,7 +17,7 @@ function compile(glob) {
   })
 }
 
-function placesOf(glob, path) {
+export function placesOf(glob, path) {
   if (!compiled.has(glob)) compiled.set(glob, compile(glob))
   return reach(compiled.get(glob), path === '' ? [] : path.split('/'))
 }

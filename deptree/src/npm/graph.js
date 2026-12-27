@@ -2,7 +2,7 @@
 
 import { DeptreeError, quote } from '../error.js'
 
-const IN_NODE_MODULES = /^(?:(.+)\/)?node_modules\/(?:@[^/]+\/)?[^/]+$/u
+const IN_NODE_MODULES = /^(?:(.+)\/)?node_modules\/((?:@[^/]+\/)?[^/]+)$/u
 
 function parentOf(location, nodes) {
   const found = IN_NODE_MODULES.exec(location)
@@ -22,9 +22,8 @@ const childKey = (parent, name) => `${parent}\n${name.toLowerCase()}`
 function childrenOf(nodes) {
   const children = new Map()
   for (const node of nodes.values()) {
-    const { location } = node
-    const found = IN_NODE_MODULES.exec(location)
-    if (found !== null) children.set(childKey(found[1] ?? '', location.slice(location.lastIndexOf('node_modules/') + 'node_modules/'.length)), node)
+    const found = IN_NODE_MODULES.exec(node.location)
+    if (found !== null) children.set(childKey(found[1] ?? '', found[2]), node)
   }
   return children
 }

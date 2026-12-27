@@ -1,12 +1,19 @@
 import assert from 'node:assert/strict'
 import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
+import { createVfs } from '@preventive/vfs'
 import { DeptreeError } from '../src/error.js'
 import { own, readManifest, readManifests } from '../src/manifest.js'
 import { createMatcher } from '../src/matcher.js'
 import { matchesGlob } from '../src/glob.js'
+import { findWorkspace } from '../src/cargo/workspace.js'
+import { PodTree } from '../src/cocoapods/podtree.js'
+import { binTargets } from '../src/pnpm/bins.js'
+import { reachable } from '../src/pnpm/nm-hoist-graph.js'
 import { checkWorkspace } from '../src/pnpm/workspace.js'
 import { Hoister } from '../src/yarn1/hoist.js'
+import { resolvePeers } from '../src/yarn1/peers.js'
+import { resolve } from '../src/yarn1/resolve.js'
 import { cpuMs } from './helpers.js'
 
 // What a project's own files may make of a builder, held to bounds: no
@@ -67,5 +74,54 @@ describe('a chain of dependencies', () => {
   it('hoisted by yarn up to a depth no package graph has', () => {
     new Hoister(chain(1000), () => []).prepass(['p0@1.0.0'])
     assert.throws(() => new Hoister(chain(20_000), () => []).prepass(['p0@1.0.0']), /^DeptreeError: "p1000@1\.0\.0": a chain of more than 1000 dependencies is not supported$/u)
+  })
+})
+
+// Spread into a call, some 125,000 items run it out of stack.
+describe('a list of 150,000', () => {
+  const N = 150_000
+  const all = Array.from({ length: N }, (_, i) => `p${i}`)
+
+  it('of what a package leads to', () => {
+    assert.equal(reachable(['a'], (name) => (name === 'a' ? all : [])).size, N + 1)
+  })
+
+  it('of the dependencies of a package yarn resolves', () => {
+    const packages = Object.fromEntries(all.map((name) => [`${name}@1.0.0`, { name, version: '1.0.0', dependencies: {} }]))
+    packages['a@1.0.0'] = { name: 'a', version: '1.0.0', dependencies: Object.fromEntries(all.map((name) => [name, `${name}@1.0.0`])) }
+    const { patterns } = resolve({ lockfile: { packages }, workspaces: new Map(), rules: [], isDirectory: () => false, top: [{ pattern: 'a@1.0.0', optional: false }] })
+    assert.equal(patterns.size, N + 1)
+  })
+
+  it('of the patterns yarn finds a peer by', () => {
+    const peer = { name: 'b', version: '1.0.0', patterns: all.map((_, i) => `b@<=${i + 1}`), requests: [{}], asked: [] }
+    const ref = { requests: [{}], asked: [] }
+    resolvePeers({ patterns: new Map([['b@<=1', peer]]), byName: new Map([['b', ['b@<=1']]]) }, new Map([[ref, { peerDependencies: { b: '*' } }]]))
+    assert.equal(ref.asked.length, N)
+  })
+
+  it('of the bins of a package, and of one it bundles, pnpm 12 links', () => {
+    const dir = 'node_modules/.pnpm/x@1.0.0/node_modules/x'
+    const manifestOf = (name, prefix) => ({ name, version: '1.0.0', bin: Object.fromEntries(all.map((bin) => [`${prefix}${bin}`, './cli.js'])) })
+    const manifest = manifestOf('x', 'x')
+    const read = { 'package.json': manifest, 'cli.js': 'x', 'node_modules/y/package.json': manifestOf('y', 'y'), 'node_modules/y/cli.js': 'y' }
+    const files = new Map(Object.entries(read).map(([path, value]) => [path, { data: new TextEncoder().encode(JSON.stringify(value)), mode: 0o644 }]))
+    const node = { key: 'x@1.0.0', dir, modules: 'node_modules/.pnpm/x@1.0.0/node_modules', pkg: { hasBin: true, bundledDependencies: ['y'], dependencies: {}, optionalDependencies: {} }, children: new Map(), manifest, files }
+    const fixed = binTargets({ nodes: new Map([[dir, node]]), projects: new Map(), direct: new Map(), links: new Map(), publicHoist: new Map(), building: false, peers: true, major: 12 })
+    assert.deepEqual([...fixed.get(dir)].sort(), ['cli.js', 'node_modules/y/cli.js'])
+  })
+
+  it('of the segments of a link\'s target in a pod', () => {
+    const links = new Map([['link', `${'./'.repeat(N)}file`]])
+    const tree = new PodTree({ dirs: [], files: new Map([['file', { data: new Uint8Array(), mode: 0o644 }]]), links }, false, 'p')
+    assert.equal(tree.exists('link'), true)
+  })
+
+  it('of the path dependencies, and of the patches, of a Cargo.toml', () => {
+    const crate = (name) => `[package]\nname = "${name}"\nversion = "1.0.0"\n`
+    const listed = all.map((name) => `${name} = { path = "../b", package = "b" }\n`).join('')
+    const files = { 'Cargo.toml': `${crate('r')}[dependencies]\na = { path = "a" }\n[patch.crates-io]\n${listed.replaceAll('../b', 'b')}`, 'a/Cargo.toml': `${crate('a')}[dependencies]\n${listed}`, 'b/Cargo.toml': crate('b') }
+    const { packages } = findWorkspace(createVfs(files), { patch: {}, file: '.cargo/config.toml' }, false)
+    assert.deepEqual([...packages.keys()], ['.', 'a', 'b'])
   })
 })

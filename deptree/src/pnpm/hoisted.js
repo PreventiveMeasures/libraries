@@ -202,8 +202,10 @@ function liftProjects(tree) {
   for (let project = pending.pop(); project !== undefined; project = pending.pop()) {
     const nested = projectsIn(project)
     for (const dep of nested) project.dependencies.delete(dep)
-    for (const dep of nested) tree.dependencies.add(dep)
-    pending.push(...nested)
+    for (const dep of nested) {
+      tree.dependencies.add(dep)
+      pending.push(dep)
+    }
   }
   return tree
 }

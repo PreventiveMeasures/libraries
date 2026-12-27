@@ -1814,6 +1814,7 @@ describe('buildPnpmTree reading the project', () => {
     await assert.rejects(buildPnpmTree({ project: createVfs(without('patches/p.patch')), host: HOST }), /^DeptreeError: patchedDependencies\["p@1\.0\.0"\]: the patch "patches\/p\.patch" is not given, and pnpm reads every patch it is configured with$/u)
     const outside = root({ pnpm: { patchedDependencies: { 'p@1.0.0': 'patches/../../p.patch' } } })
     await assert.rejects(fromProject({ 'package.json': outside }), /^DeptreeError: patchedDependencies\["p@1\.0\.0"\]: the patch "patches\/\.\.\/\.\.\/p\.patch" is not in the project: it is outside the lockfile's directory$/u)
+    await assert.rejects(fromProject({ 'package.json': UNPATCHED, 'pnpm-workspace.yaml': 'patchedDependencies:\n  p@1.0.0: "patches/p\\0.patch"\n' }), /^DeptreeError: patchedDependencies\["p@1\.0\.0"\]: the patch "patches\/p\\u0000\.patch" has a NUL in its path, which no file's has$/u)
     // An absolute one, refused as a setting, before anything is read for it.
     for (const path of ['/patches/p.patch', '//patches/p.patch']) {
       const project = createVfs({ ...files, 'package.json': root({ pnpm: { patchedDependencies: { 'p@1.0.0': path } } }) })

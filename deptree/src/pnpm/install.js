@@ -213,7 +213,8 @@ function skippedSnapshots11(lockfile, check) {
     if (!reached.has(key)) reached.set(key, optional && check(key, pkg, true, true) === false)
     if (optional && reached.get(key)) continue
     installed.add(key)
-    queue.push(...edgesOf(pkg.dependencies, false), ...edgesOf(pkg.optionalDependencies, true))
+    // One by one, here and wherever a list may be as long as a lockfile: spread into a call, some 125,000 overflow the stack.
+    for (const edge of [...edgesOf(pkg.dependencies, false), ...edgesOf(pkg.optionalDependencies, true)]) queue.push(edge)
   }
   const checked = checkEach(reached.keys(), (key) => check(key, lockfile.packages[key], !installed.has(key) || !required.has(key)))
   const seen = new Set(starts)

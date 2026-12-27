@@ -489,6 +489,26 @@ describe('buildYarn1Tree', () => {
   // The aggregator asks for d@latest and the workspace's p@latest at once:
   // the filesystem answers them in an order not set, and each resolves all
   // beneath it before the next, which changes nothing where they share none.
+  // Each request of an alias or a tag makes a reference anew, so a cycle of them ends only at a range, which
+  // finds the package resolved already, or where a resolution comes to apply, though to the same pattern.
+  it('a cycle of aliases a range is in, or a resolution ends', async () => {
+    const [L, LM, ML] = await Promise.all([
+      tarball('l', '1.0.0', {}, { manifest: { dependencies: { l: 'npm:l@1.0.0' } } }),
+      tarball('l', '1.0.0', {}, { manifest: { dependencies: { m: '1.0.0' } } }),
+      tarball('m', '1.0.0', {}, { manifest: { dependencies: { l: 'npm:l@1.0.0' } } }),
+    ])
+    const asks = (name, range) => `  dependencies:\n    ${name} "${range}"\n`
+    const dirs = async (tarballs, entries, fields) => {
+      stubRegistry(tarballs)
+      const { vfs } = await build({ project: locked(entries, { dependencies: { l: 'npm:l@1.0.0' }, ...fields }) })
+      return Object.keys(listing(vfs)).filter((path) => path.endsWith('package.json'))
+    }
+    assert.deepEqual(await dirs([LM, ML], [entryOf('"l@npm:l@1.0.0"', LM, asks('m', '1.0.0')), entryOf('m@1.0.0', ML, asks('l', 'npm:l@1.0.0'))]), ['node_modules/l/package.json', 'node_modules/m/package.json'])
+    for (const path of ['l', 'l/l/l', '**/l/**/l/l/**/l']) {
+      assert.deepEqual(await dirs([L], [entryOf('"l@npm:l@1.0.0"', L, asks('l', 'npm:l@1.0.0'))], { resolutions: { [path]: 'npm:l@1.0.0' } }), ['node_modules/l/package.json'], path)
+    }
+  })
+
   it('two tags at once where the order the filesystem answers them changes nothing', async () => {
     const { vfs, stats } = await build(twoTags(['d', 'p'], TAGS_APART))
     assert.deepEqual(vfs.readdir('/node_modules'), ['d', 'p', 'w'])
@@ -570,6 +590,55 @@ describe('buildYarn1Tree refuses', () => {
     await refuses(twoTags(['d', 'p'], TAGS_APART, {}, { 'latest/package.json': '{}' }), /^DeptreeError: "d@latest": yarn installs the directory "latest" for it, which is not supported$/u)
     const manifests = Object.fromEntries(Object.entries(twoTagsManifests(['d', 'p'])).map(([dir, manifest]) => [dir, JSON.stringify(manifest)]))
     await refuses({ lockfile: TAGS_APART, manifests }, /^DeptreeError: "d@latest": yarn installs the directory "latest" for it where the project has one, which is known only with the project read$/u)
+  })
+
+  // The lockfile of `graph`, each pattern's own dependencies by name, and of a root that asks for `top`; all
+  // at 1.0.0, of a tarball never fetched.
+  const graphed = (graph, top, fields = {}) => {
+    const wrap = (text) => (/^[A-Za-z][^:\s]*$/u.test(text) ? text : `"${text}"`)
+    const packed = (pattern) => ({ ...T['d@1.0.0'], name: /^[^@]+@npm:(.+)@/u.exec(pattern)?.[1] ?? pattern.split('@')[0] })
+    const entries = Object.entries(graph).map(([pattern, deps]) => {
+      const lines = Object.entries(deps).map(([name, range]) => `    ${name} ${wrap(range)}\n`)
+      return entryOf(wrap(pattern), packed(pattern), lines.length === 0 ? '' : `  dependencies:\n${lines.join('')}`)
+    })
+    return { project: locked(entries, { dependencies: top, ...fields }) }
+  }
+
+  // Each of these real yarn 1.22.22 resolves until it runs out of memory.
+  it('a package that depends on itself through aliases, tags or tarball URLs alone, before fetching anything', async () => {
+    const calls = stubRegistry(TARBALLS)
+    const L = 'npm:l@1.0.0'
+    const M = 'npm:m@1.0.0'
+    const byItsUrl = yarnpkg('l', '1.0.0')
+    const cases = [
+      ['l@npm:l@1.0.0', graphed({ [`l@${L}`]: { l: L } }, { l: L })],
+      ['l@latest', graphed({ 'l@latest': { l: 'latest' } }, { l: 'latest' })],
+      [`l@${byItsUrl}`, { project: locked([entryOf(`"l@${byItsUrl}"`, { ...T['d@1.0.0'], name: 'l' }, `  dependencies:\n    l "${byItsUrl}"\n`).replace(/\n {2}integrity .*/u, '')], { dependencies: { l: byItsUrl } }) }],
+      ['l@npm:l@1.0.0', graphed({ [`l@${L}`]: { m: M }, [`m@${M}`]: { l: L } }, { l: L })],
+      ['m@latest', graphed({ [`l@${L}`]: { m: 'latest' }, 'm@latest': { l: L } }, { m: 'latest' })],
+      // Beneath a range, and one the cycle does not come back to.
+      ['m@npm:m@1.0.0', graphed({ 'a@1.0.0': { l: L }, [`l@${L}`]: { m: M }, [`m@${M}`]: { m: M } }, { a: '1.0.0' })],
+      // A resolution that comes to apply to nothing in it.
+      ['l@npm:l@1.0.0', graphed({ [`l@${L}`]: { l: L } }, { l: L }, { resolutions: { 'x/**/l': L } })],
+    ]
+    for (const [pattern, options] of cases) {
+      await refuses(options, exactly(`DeptreeError: ${JSON.stringify(pattern)}: it depends on itself through tags, aliases or tarball URLs alone, each of which yarn resolves anew wherever it is asked for, without end, until it runs out of memory`))
+    }
+    assert.deepEqual(calls, [])
+  })
+
+  // In no cycle: 2^n references of the last of n packages, each asked for twice by the one before.
+  it('aliases asked for more often than is supported, and a chain deeper than the hoister takes, before fetching anything', async () => {
+    const calls = stubRegistry(TARBALLS)
+    const twice = (i) => ({ [`a${i}`]: `npm:l${i}@1.0.0`, [`b${i}`]: `npm:l${i}@1.0.0` })
+    const doubled = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => ['a', 'b'].map((side) => [`${side}${i}@npm:l${i}@1.0.0`, i + 1 < n ? twice(i + 1) : {}])).flat())
+    const chain = (length, last = {}) => Object.fromEntries(Array.from({ length }, (_, i) => [`p${i}@1.0.0`, i + 1 < length ? { [`p${i + 1}`]: '1.0.0' } : last]))
+    await refuses(graphed({ ...chain(900, twice(0)), ...doubled(40) }, { p0: '1.0.0' }), /^DeptreeError: "[ab]\d+@npm:l\d+@1\.0\.0": yarn resolves a tag, an alias or a tarball URL anew wherever it is asked for, which here is more often than is supported$/u)
+    await refuses(graphed(chain(1001), { p0: '1.0.0' }), /^DeptreeError: "p1000@1\.0\.0": a chain of more than 1000 dependencies is not supported$/u)
+    // One that comes back to its start only past that depth.
+    const cycle = Object.fromEntries(Array.from({ length: 5000 }, (_, i) => [`p${i}@npm:p${i}@1.0.0`, { [`p${(i + 1) % 5000}`]: `npm:p${(i + 1) % 5000}@1.0.0` }]))
+    await refuses(graphed(cycle, { p0: 'npm:p0@1.0.0' }), /^DeptreeError: "p1000@npm:p1000@1\.0\.0": a chain of more than 1000 dependencies is not supported$/u)
+    assert.deepEqual(calls, [])
   })
 
   // A tarball on the project's disk, as yarn's tarball resolver takes a path

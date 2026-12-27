@@ -196,6 +196,15 @@ describe('hoist', () => {
   })
 })
 
+// More than a call takes as arguments, some 125,000, all aliases of one package.
+describe('skippedSnapshots of a package with 150,000 dependencies', () => {
+  it('walks them, whichever pnpm installs', async () => {
+    const aliases = Object.fromEntries(Array.from({ length: 150_000 }, (_, i) => [`z${i}`, 'm@1.0.0']))
+    const lock = await lockfile({ root: { dependencies: ['big'] }, graph: { 'big@1.0.0': aliases, 'm@1.0.0': {} }, meta: { 'm@1.0.0': '    os: [darwin]\n' } })
+    for (const major of [10, 11, 12]) assert.deepEqual(checked(lock, major), { skipped: [], incompatible: ['m@1.0.0'] }, `pnpm ${major}`)
+  })
+})
+
 // pnpm 12 hoists from a graph of every snapshot: it walks through opt,
 // left out, though it hoists nothing of it, so opt's d@1 comes at depth 0,
 // before g's d@2; holds back the root's s, left out, from u's s@2; and
