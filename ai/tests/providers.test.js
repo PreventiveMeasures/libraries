@@ -935,6 +935,59 @@ describe('normalizeOneUsage — cached tokens, as each format reports them', () 
   })
 })
 
+describe('normalizeOneUsage: a reply that reports its usage out of shape', () => {
+  it('reads a usage that is no object as none given', () => {
+    for (const usage of ['none', '', 1, 0, true, false, null, undefined]) {
+      assert.deepEqual(usageSteps({ usage }), [], `${usage}`)
+      assert.equal(normalizeOneUsage({ usage }), null, `${usage}`)
+    }
+  })
+
+  // Each leg of each format, given as text: [what reports it, the usage, the legs it fills]
+  for (const [name, usage, legs] of [
+    ['chat completions',
+      { prompt_tokens: '1000', completion_tokens: '10', prompt_tokens_details: { cached_tokens: '200', cache_write_tokens: '300' }, cost: '0.5' },
+      { input: 500, output: 10, cacheRead: 200, cacheWrite5m: 300, cost: 0.5 }],
+    ['Moonshot',
+      { prompt_tokens: '1000', completion_tokens: '10', cached_tokens: '200' },
+      { input: 800, output: 10, cacheRead: 200 }],
+    ['OpenAI Responses',
+      { input_tokens: '1000', output_tokens: '10', input_tokens_details: { cached_tokens: '200', cache_write_tokens: '300' } },
+      { input: 500, output: 10, cacheRead: 200, cacheWrite5m: 300 }],
+    ['Anthropic',
+      { input_tokens: '80', output_tokens: '10', cache_read_input_tokens: '200', cache_creation_input_tokens: '300' },
+      { input: 80, output: 10, cacheRead: 200, cacheWrite5m: 300 }],
+    ['Anthropic, its cache writes by lifetime',
+      { input_tokens: '80', output_tokens: '10', cache_read_input_tokens: '200', cache_creation: { ephemeral_5m_input_tokens: '300', ephemeral_1h_input_tokens: '400' } },
+      { input: 80, output: 10, cacheRead: 200, cacheWrite5m: 300, cacheWrite1h: 400 }],
+    ['Anthropic, a compaction ahead of the reply',
+      { input_tokens: '80', output_tokens: '10', cache_read_input_tokens: '0', iterations: [{ type: 'compaction', input_tokens: '900', output_tokens: '30', cache_read_input_tokens: '5', cache_creation_input_tokens: '6' }] },
+      { input: 980, output: 40, cacheRead: 5, cacheWrite5m: 6 }],
+  ]) {
+    it(`${name}: takes numeric strings as their numbers`, () => {
+      assert.deepEqual(normalizeOneUsage({ usage }), { ...emptyUsage(), ...legs })
+    })
+  }
+
+  it('takes a cost in exponent form, as a small one is written', () => {
+    assert.equal(normalizeOneUsage({ usage: { prompt_tokens: 1, completion_tokens: 1, cost: String(0.000_000_5) } }).cost, 5e-7)
+  })
+
+  it('passes over what is no amount, in a count and a cost alike', () => {
+    for (const value of ['', ' ', 'n/a', '0.5 USD', 'NaN', 'Infinity', '-1', -1, true, null, undefined, {}, [5]]) {
+      const label = JSON.stringify(value)
+      assert.deepEqual(normalizeOneUsage({ usage: { prompt_tokens: 7, completion_tokens: value, cost: value } }), { ...emptyUsage(), input: 7 }, label)
+      assert.deepEqual(normalizeOneUsage({ usage: { prompt_tokens: value, completion_tokens: 7, cached_tokens: 5 } }), { ...emptyUsage(), output: 7 }, label)
+      assert.deepEqual(normalizeOneUsage({ usage: { input_tokens: value, output_tokens: 7 } }), { ...emptyUsage(), output: 7 }, label)
+    }
+  })
+
+  it('reads the other spelling of the cached tokens where the first is no amount', () => {
+    const usage = { prompt_tokens: 500, completion_tokens: 10, cached_tokens: 'n/a', prompt_tokens_details: { cached_tokens: 100 } }
+    assert.deepEqual(normalizeOneUsage({ usage }), { ...emptyUsage(), input: 400, output: 10, cacheRead: 100 })
+  })
+})
+
 describe('OpenAI cache writes, priced', () => {
   // 250k of prompt, 200k of it written to the cache — under the 272K
   // long-context line, so these are base rates.

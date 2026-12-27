@@ -54,7 +54,7 @@ after(setEnv({
   AI_GATEWAY_API_URL: ORIGIN,
   AI_GATEWAY_API_KEY: 'test-key',
 }))
-const { ask } = await import('../src/chat.js')
+const { ask, logTurnCost } = await import('../src/chat.js')
 const { getProvider, providerStamp, setProvider } = await import('../src/providers.js')
 
 const { suite: cacheSuite } = ownCacheDir('chat-loop')
@@ -372,5 +372,45 @@ suite('chat: what a conversation cost', 'openrouter', () => {
     const reported = { ...ANSWER, usage: { prompt_tokens: 200_000, completion_tokens: 1000, cost: 0.42 } }
     const result = await run('cost-B', { model: 'openai/gpt-5.5' }, [reported])
     assert.equal(result.usage.cost, 0.42)
+  })
+})
+
+// A gateway passes on whatever its upstream, or the gateway itself, calls usage.
+suite('chat: a usage out of shape', 'gateway', () => {
+  const PRICED = 'moonshotai/kimi-k3'
+  const answer = (usage) => ({ ...ANSWER, usage })
+
+  it('keeps the answer where usage is no object, and counts nothing', async () => {
+    for (const usage of ['none', 1, true]) {
+      const result = await run(`shape-A-${usage}`, { model: PRICED }, [answer(usage)])
+      assert.equal(result.text, 'done')
+      assert.equal(result.error, undefined)
+      assert.deepEqual(result.usage, emptyUsage())
+    }
+  })
+
+  it('counts the turns that did report, next to one that did not', async () => {
+    const result = await run('shape-B', {}, [{ ...TOOL_CALL, usage: 'none' }, ANSWER])
+    assert.equal(requests.length, 2)
+    assert.deepEqual(result.usage, { ...emptyUsage(), input: 20, output: 4 })
+  })
+
+  it('sums numeric strings over the turns as numbers, and logs the cost', async (t) => {
+    const reported = { prompt_tokens: '10', completion_tokens: '2', cost: '0.5' }
+    const result = await run('shape-C', { model: PRICED }, [{ ...TOOL_CALL, usage: reported }, answer(reported)])
+    assert.deepEqual(result.usage, { ...emptyUsage(), input: 20, output: 4, cost: 1 })
+    const debug = t.mock.method(console, 'debug', () => {})
+    logTurnCost('test', PRICED, result.usage)
+    assert.deepEqual(debug.mock.calls.map((call) => call.arguments), [
+      ['[debug] Tokens for test: input=20 output=4 cacheRead=0 cacheWrite5m=0 cacheWrite1h=0 cost=$1.0000'],
+    ])
+  })
+
+  it('prices the tokens from the table where the cost is no amount', async () => {
+    const result = await run('shape-D', { model: PRICED }, [answer({ prompt_tokens: '1000', completion_tokens: '10', cost: 'n/a' })])
+    const usage = { ...emptyUsage(), input: 1000, output: 10 }
+    const cost = calculateCost(PRICED, usage)
+    assert.ok(cost > 0)
+    assert.deepEqual(result.usage, { ...usage, cost })
   })
 })
