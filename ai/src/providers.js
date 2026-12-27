@@ -403,39 +403,50 @@ function compactionSteps(data) {
   const { iterations } = data.usage
   if (!Array.isArray(iterations)) return []
   return iterations.filter((step) => step?.type === 'compaction').map((step) => ({
-    input: step.input_tokens ?? 0,
-    output: step.output_tokens ?? 0,
+    input: amount(step.input_tokens),
+    output: amount(step.output_tokens),
     // Documented without cache fields, read in case a step ever carries them.
-    cacheRead: step.cache_read_input_tokens ?? 0,
-    cacheWrite5m: step.cache_creation_input_tokens ?? 0,
+    cacheRead: amount(step.cache_read_input_tokens),
+    cacheWrite5m: amount(step.cache_creation_input_tokens),
     cacheWrite1h: 0,
     cost: 0,
   }))
 }
 
+// A token count or a cost, as a number whatever the reply spells it as: the sums would join strings.
+// A numeric string is taken as its number, since passing one over would bill its tokens at nothing.
+// What is no amount (other text, a negative, null) is as if not given: 0 where nothing else gives
+// it, which for a cost leaves the price table's figure.
+function amount(value, otherwise = 0) {
+  const number = typeof value === 'string' && value.trim() !== '' ? Number(value) : value
+  return Number.isFinite(number) && number >= 0 ? number : otherwise
+}
+
 function replyUsage(data) {
-  if (!data?.usage) return null
-  const u = data.usage
+  const u = data?.usage
+  // `in` throws on a primitive, and the answer it came with is paid for.
+  if (u === null || typeof u !== 'object') return null
   // Anthropic and Responses both name `input_tokens` / `output_tokens`; their cache fields tell
   // them apart (`cache_read_input_tokens` against `input_tokens_details`).
   if ('input_tokens' in u) {
     const cc = u.cache_creation
-    const cacheWrite1h = cc?.ephemeral_1h_input_tokens ?? 0
+    const cacheWrite1h = amount(cc?.ephemeral_1h_input_tokens)
+    const prompt = amount(u.input_tokens)
     // Anthropic's `input_tokens` EXCLUDES cache reads and writes, OpenAI's includes both:
     // subtracted for OpenAI alone, or a cached read is charged twice, full and at 0.1x.
     const anthropic = u.cache_read_input_tokens !== undefined
     const cacheRead = anthropic
-      ? u.cache_read_input_tokens
-      : Math.min(u.input_tokens_details?.cached_tokens ?? 0, u.input_tokens)
+      ? amount(u.cache_read_input_tokens)
+      : Math.min(amount(u.input_tokens_details?.cached_tokens), prompt)
     // From GPT-5.6, OpenAI bills a cache write at 1.25x input, Anthropic's 5m rate, so it goes on
     // that leg; earlier rows name their input rate as `cacheWritePrice`.
     const openaiWrite = anthropic
       ? 0
-      : Math.min(u.input_tokens_details?.cache_write_tokens ?? 0, u.input_tokens - cacheRead)
-    const cacheWrite5m = (cc ? (cc.ephemeral_5m_input_tokens ?? 0) : (u.cache_creation_input_tokens ?? 0)) + openaiWrite
+      : Math.min(amount(u.input_tokens_details?.cache_write_tokens), prompt - cacheRead)
+    const cacheWrite5m = amount(cc ? cc.ephemeral_5m_input_tokens : u.cache_creation_input_tokens) + openaiWrite
     return {
-      input: anthropic ? u.input_tokens : u.input_tokens - cacheRead - openaiWrite,
-      output: u.output_tokens,
+      input: anthropic ? prompt : prompt - cacheRead - openaiWrite,
+      output: amount(u.output_tokens),
       cacheRead, cacheWrite5m, cacheWrite1h,
       cost: 0,
     }
@@ -444,18 +455,19 @@ function replyUsage(data) {
   // rate being cacheRead's. `prompt_tokens` includes the cached ones, so they are subtracted for
   // the fresh input.
   if ('prompt_tokens' in u) {
+    const prompt = amount(u.prompt_tokens)
     // Capped at the prompt itself: a backend that ever reported the two as disjoint counts would
     // otherwise claim more cache reads than there were prompt tokens (and drive the fresh-input
     // count negative).
-    const cacheRead = Math.min(u.cached_tokens ?? u.prompt_tokens_details?.cached_tokens ?? 0, u.prompt_tokens)
+    const cacheRead = Math.min(amount(u.cached_tokens, amount(u.prompt_tokens_details?.cached_tokens)), prompt)
     // OpenAI reports its cache writes here too, folded into prompt_tokens like the reads, and to
     // the same 5m leg as the Responses spelling above. Capped at what the reads left over.
-    const cacheWrite = Math.min(u.prompt_tokens_details?.cache_write_tokens ?? 0, u.prompt_tokens - cacheRead)
+    const cacheWrite = Math.min(amount(u.prompt_tokens_details?.cache_write_tokens), prompt - cacheRead)
     return {
-      input: u.prompt_tokens - cacheRead - cacheWrite,
-      output: u.completion_tokens,
+      input: prompt - cacheRead - cacheWrite,
+      output: amount(u.completion_tokens),
       cacheRead, cacheWrite5m: cacheWrite, cacheWrite1h: 0,
-      cost: u.cost ?? 0,
+      cost: amount(u.cost),
     }
   }
   return null
