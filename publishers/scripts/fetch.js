@@ -42,14 +42,17 @@ const countsVersion = await readFile(join(dirname(countsPath), 'package.json'), 
 async function fetchPackument(name) {
   const url = `https://registry.npmjs.org/${name.replace('/', '%2F')}`
   for (let attempt = 0; ; attempt++) {
+    let status
     try {
       const res = await fetch(url, { headers: { accept: 'application/json' } })
       if (res.status === 404) return 'null'
       if (res.ok) return await res.text()
-      if (attempt >= 5 || (res.status !== 429 && res.status < 500)) throw new Error(`${name}: HTTP ${res.status}`)
+      status = res.status
     } catch (error) {
       if (attempt >= 5) throw error
     }
+    // Outside the try, whose catch would retry it
+    if (status && (attempt >= 5 || (status !== 429 && status < 500))) throw new Error(`${name}: HTTP ${status}`)
     await sleep(1000 * 2 ** attempt)
   }
 }
