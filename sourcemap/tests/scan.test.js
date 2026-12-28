@@ -39,6 +39,22 @@ describe('a source\'s module requests, read with no parser', () => {
     ].join('\n')), ['import mixed', 'import default-named-type', 'import value-named-type', 'import value-renamed', 'export-from values-reexported', 'require flow'])
   })
 
+  it('names that are strings or keywords, and `type` where it is a name', () => {
+    for (const [text, ...found] of [
+      ["export { type as 'b' } from 'a'", 'export-from a'],
+      ["import { type as as } from 'a'", 'import a'],
+      ["import { type 'x' as A, type as, type as as b, } from 'types-only'"],
+      ["import type from 'a'; import type from from 'type-only'", 'import a'],
+      ["export { default as import } from 'a'; export { export, b } from 'b'", 'export-from a', 'export-from b'],
+      ["import { import as a } from 'a'; export { import as b } from 'b'; import c, { export as d } from 'c'", 'import a', 'export-from b', 'import c'],
+      ["export { a }\nimport b from 'b'", 'import b'],
+    ]) assert.deepEqual(scanned(text), found, text)
+  })
+
+  it('what is spread, which is no property', () => {
+    assert.deepEqual(scanned("x = { ...require('a'), b: [...require('b')] }; f(...import('c')); x = [...{} / require('d')]; x.require('a-method')"), ['require a', 'require b', 'dynamic-import c', 'require d'])
+  })
+
   it('nothing in a comment, string, template, or regular expression', () => {
     assert.deepEqual(scanned([
       "// require('line-comment')",
@@ -64,6 +80,10 @@ describe('a source\'s module requests, read with no parser', () => {
     for (const string of ["'}'", '"}"', '`}`', "')'", "'('", "'return'"]) assert.deepEqual(scanned(`x = ${string} / require('a') / 2`), ['require a'], string)
     assert.deepEqual(scanned("x = 'for'\nawait (a) / require('after-for') / 2"), ['require after-for'])
     assert.deepEqual(scanned("<b>'break' and/or {require('after-break')}</b>"), ['require after-break'])
+  })
+
+  it('dividing after a property, whatever keyword it is named, or a number\'s dot', () => {
+    for (const left of ['x.of', 'x?.return', 'x.break', 'x\n.case', 'this.#in', 'x.if(a)', 'x.for(a)', 'this.#while(a)', '1.']) assert.deepEqual(scanned(`y = ${left} / require('a') / 2`), ['require a'], left)
   })
 
   it('a string for no punctuator or keyword it spells', () => {
