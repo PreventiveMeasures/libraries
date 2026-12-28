@@ -148,7 +148,9 @@ function resolvesFrom({ range, source }, resolution) {
 // `link:` its own.
 function checkDirectories(patterns, where) {
   const [first, ...rest] = patterns.filter((pattern) => pattern.source === 'file' || pattern.source === 'link')
-  const other = rest.find((pattern) => first.source === 'link' || pattern.source === 'link' || directory(pattern.range) !== directory(first.range))
+  if (rest.length === 0) return
+  const shared = directory(first.range)
+  const other = rest.find((pattern) => first.source === 'link' || pattern.source === 'link' || directory(pattern.range) !== shared)
   if (other !== undefined) throw new LockfileError(`${quote(first.key)} and ${quote(other.key)} share an entry, where yarn writes one for each`, where)
 }
 

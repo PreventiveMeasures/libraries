@@ -848,4 +848,15 @@ describe('in time linear in its length, whatever a key or a manifest holds', () 
     const dir = 'a'.repeat(240)
     quick(BASE, { ...withRoot({ workspaces: ['w', '*a*a*a*a*b'] }), [dir]: { name: 'v', version: '1.0.0' } })
   })
+
+  // Each names the directory the first does, which is long to work out.
+  it('an entry of many `file:` patterns, the first of them long', () => {
+    const patterns = Array.from({ length: 10000 }, (_, index) => `"z@file:./x${index}/../z"`)
+    const text = `${BASE}\n"z@file:./${'x/../'.repeat(10000)}z", ${patterns.join(', ')}:\n  version "1.0.0"\n`
+    const start = cpuUsage()
+    const { packages } = parse(text)
+    const took = cpuMs(start)
+    assert.equal(packages['z@file:./x9999/../z'].patterns.length, 10001)
+    assert.ok(took < 1000, `${Math.round(took)} ms`)
+  })
 })
