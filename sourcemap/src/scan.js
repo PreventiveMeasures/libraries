@@ -18,7 +18,7 @@ const CONTROL = new Set(['if', 'while', 'for', 'with'])
 const ENDING = new Set(['break', 'continue', 'debugger'])
 // A `{` after these opens an object, where an expression goes; after
 // anything else (`)`, `=>`, a statement's end, `else`), a block.
-const EXPRESSION_BEFORE = new Set(['(', '[', '${', ',', '=', ':', '?', '!', '~', '+', '-', '*', '/', '%', '&', '|', '^', '<', '>'])
+const EXPRESSION_BEFORE = new Set(['(', '[', '${', ',', '...', '=', ':', '?', '!', '~', '+', '-', '*', '/', '%', '&', '|', '^', '<', '>'])
 
 function opensObject(previous, lineBefore) {
   if (previous?.type !== 'word') return EXPRESSION_BEFORE.has(previous?.value)
@@ -38,7 +38,7 @@ function regexAllowed(previous) {
   if (previous.type === 'word') return OPERATORS.has(previous.value) || ENDING.has(previous.value) || previous.label === true
   if (previous.value === ')') return previous.control
   if (previous.value === '}') return !previous.object
-  return previous.type === 'punctuator' && !['++', '--', ']'].includes(previous.value)
+  return previous.type === 'punctuator' && !['++', '--', ']', '.'].includes(previous.value)
 }
 
 // An escaped line's end, `\r\n` too, continues a string.
@@ -96,7 +96,8 @@ function templateEnd(text, at, braces) {
 }
 
 // A word's or a punctuator's text is its `value`; a string's is its `cooked`, null for one cut off or with something put
-// in it, so that no comparison of a `value` takes the string `'}'` for a `}`.
+// in it, so that no comparison of a `value` takes the string `'}'` for a `}`. Nor has a property's name one, `x.of`,
+// `this.#if`: it is no keyword, whatever it spells.
 function lex(text) {
   const tokens = []
   const braces = []
@@ -134,16 +135,18 @@ function lex(text) {
       i = regexEnd(text, i)
       tokens.push({ type: 'regex' })
     } else if (WORD.test(text)) {
+      const previous = tokens.at(-1)?.value
       // `break label`'s label, on its line, ends the statement as `break` does.
-      const label = ENDING.has(tokens.at(-1)?.value) && !LINE_BREAK.test(text.slice(lastEnd, i))
-      tokens.push({ type: 'word', value: text.slice(i, WORD.lastIndex), ...(label && { label }) })
+      const label = ENDING.has(previous) && !LINE_BREAK.test(text.slice(lastEnd, i))
+      tokens.push(previous === '.' || previous === '#' ? { type: 'property' } : { type: 'word', value: text.slice(i, WORD.lastIndex), ...(label && { label }) })
       i = WORD.lastIndex
     } else {
       if (c === '{') braces.push(opensObject(tokens.at(-1), LINE_BREAK.test(text.slice(lastEnd, i))) ? 'object' : 'block')
       const closed = c === '}' ? braces.pop() : undefined
       if (c === '(') parens.push(opensHead(tokens))
-      // `a++ / b`: a postfix update ends an operand; `=> {` opens a block.
-      const value = ((c === '+' || c === '-') && next === c) || (c === '=' && next === '>') ? c + next : c
+      // `a++ / b`: a postfix update ends an operand; `=> {` opens a block; what `...` spreads is no property.
+      const paired = ((c === '+' || c === '-') && next === c) || (c === '=' && next === '>')
+      const value = text.startsWith('...', i) ? '...' : (paired ? c + next : c)
       tokens.push({ type: 'punctuator', value, ...(c === ')' && { control: parens.pop() === true }), ...(c === '}' && { object: closed === 'object' }) })
       i += value.length
     }
@@ -155,25 +158,32 @@ function lex(text) {
 const isString = (token) => token?.type === 'string' && token.cooked !== null
 const TYPE_WORDS = new Set(['type', 'typeof'])
 
-// `type` before a name, `type A`, `type as as a`, is a modifier; alone or
-// renamed, `{ type }` or `{ type as t }`, it names a value.
-const modifies = (tokens, j) => tokens[j + 1]?.type === 'word' && !(tokens[j + 1].value === 'as' && tokens[j + 2]?.type === 'word' && tokens[j + 2].value !== 'as')
-
-// `{ type A, typeof B }`: names a type erasure takes with the statement.
+// `{ type A, typeof B }`: names a type erasure takes with the statement. A name is one token or, renamed, `a as b`,
+// three, so `type` before one, `type A`, `type as as a`, makes them even; alone or renamed itself, `{ type }`,
+// `{ type as t }`, it names a value.
 function onlyTypes(tokens, open) {
-  let any = false
-  for (let j = open + 1; j < tokens.length && tokens[j].value !== '}'; j++) {
-    if (j > open + 1 && tokens[j - 1].value !== ',') continue
-    if (!TYPE_WORDS.has(tokens[j].value) || !modifies(tokens, j)) return false
-    any = true
+  let start = open + 1
+  for (let j = start; j < tokens.length; j++) {
+    const { value } = tokens[j]
+    if (value !== ',' && value !== '}') continue
+    // Nothing between them: `{}`, or a trailing comma.
+    if (j === start) return value === '}' && j > open + 1
+    if (!TYPE_WORDS.has(tokens[start].value) || (j - start) % 2 !== 0) return false
+    if (value === '}') return true
+    start = j + 1
   }
-  return any
+  return false
 }
 
+// A clause's braces hold names, `import` and `export` too, and `from` follows them.
 function fromOf(tokens, at) {
   for (let j = at; j < tokens.length; j++) {
     const { value } = tokens[j]
-    if (value === ';' || (j > at && (value === 'import' || value === 'export'))) return null
+    if (value === '{') {
+      while (j < tokens.length && tokens[j].value !== '}') j++
+      return tokens[j + 1]?.value === 'from' && isString(tokens[j + 2]) ? tokens[j + 2].cooked : null
+    }
+    if (value === ';' || value === '}' || (j > at && (value === 'import' || value === 'export'))) return null
     if (value === 'from' && isString(tokens[j + 1])) return tokens[j + 1].cooked
   }
   return null
@@ -183,7 +193,9 @@ function declared(tokens, k) {
   const [keyword, next, after] = [tokens[k].value, tokens[k + 1], tokens[k + 2]]
   const kind = keyword === 'import' ? 'import' : 'export-from'
   if (keyword === 'import' && isString(next)) return { kind, specifier: next.cooked }
-  if (TYPE_WORDS.has(next?.value) && ![',', 'from'].includes(after?.value)) return null
+  // Before `, {`, or `from` and its string, it is a default import's own name.
+  const named = after?.value === ',' || (after?.value === 'from' && isString(tokens[k + 3]))
+  if (TYPE_WORDS.has(next?.value) && !named) return null
   if (next?.value === '{' && onlyTypes(tokens, k + 1)) return null
   if (keyword === 'export' && !['{', '*'].includes(next?.value)) return null
   if (keyword === 'import' && next?.type !== 'word' && !['{', '*'].includes(next?.value)) return null
@@ -203,7 +215,7 @@ export function scanSpecifiers(text, callees = new Set()) {
   const tokens = lex(text)
   const found = []
   for (const [k, token] of tokens.entries()) {
-    if (token.type !== 'word' || ['.', '#', 'function'].includes(tokens[k - 1]?.value)) continue
+    if (token.type !== 'word' || tokens[k - 1]?.value === 'function') continue
     // TypeScript's `import type a = require(...)`, which type erasure takes.
     if (tokens[k - 1]?.value === '=' && tokens[k - 3]?.value === 'type' && tokens[k - 4]?.value === 'import') continue
     const called = tokens[k + 1]?.value === '('
