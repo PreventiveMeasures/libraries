@@ -10,7 +10,7 @@ export {
 
 export { ask, logTurnCost, normalizeUsage } from './src/chat.js'
 
-export { setProvider, closeProvider, providerStamp, extractResponseText, turnCost } from './src/providers.js'
+export { setProvider, closeProvider, providerStamp, extractResponseText, refusalOf, turnCost } from './src/providers.js'
 
 export { RETRIES, setFetchConcurrency } from './src/fetch-json.js'
 

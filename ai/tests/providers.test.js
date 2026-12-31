@@ -14,6 +14,7 @@ import {
   extractResponseText,
   extractToolCalls,
   normalizeOneUsage,
+  refusalOf,
   setProvider,
   turnCost,
   unhandledOutputTypes,
@@ -259,6 +260,61 @@ describe('extractResponseText', () => {
       assert.equal(extractResponseText({}), '')
     })
   })
+})
+
+describe('refusalOf', () => {
+  const chat = (choice) => ({ choices: [{ message: { role: 'assistant', content: 'text' }, ...choice }] })
+  const responses = (content, rest) => ({ status: 'completed', output: [{ type: 'reasoning' }, { type: 'message', content }], ...rest })
+  const text = { type: 'output_text', text: 'text' }
+
+  const refused = {
+    'Messages, with its category': [
+      { content: [], stop_reason: 'refusal', stop_details: { type: 'refusal', category: 'cyber', explanation: 'why' } },
+      { category: 'cyber', message: 'why' },
+    ],
+    'Messages, with no details, after some text': [
+      { content: [{ type: 'text', text: 'text' }], stop_reason: 'refusal', stop_details: null },
+      { category: null, message: null },
+    ],
+    'chat completions, as OpenRouter documents one': [
+      chat({ finish_reason: 'content_filter', message: { role: 'assistant', content: null, refusal: 'why' } }),
+      { category: null, message: 'why' },
+    ],
+    'chat completions, filtered with no `refusal`, after some text': [chat({ finish_reason: 'content_filter' }), { category: null, message: null }],
+    'chat completions, `refusal` alone': [
+      chat({ finish_reason: 'stop', message: { role: 'assistant', content: null, refusal: 'why' } }),
+      { category: null, message: 'why' },
+    ],
+    'chat completions, by the upstream\'s own stop reason': [chat({ finish_reason: 'stop', native_finish_reason: 'refusal' }), { category: null, message: null }],
+    'chat completions, an error partway that is a refusal': [
+      chat({ finish_reason: 'error', error: { code: 403, message: 'why', metadata: { error_type: 'refusal' } } }),
+      { category: null, message: 'why' },
+    ],
+    'Responses, by a refusal block': [responses([text, { type: 'refusal', refusal: 'why' }]), { category: null, message: 'why' }],
+    'Responses, by a content filter': [
+      responses([text], { status: 'incomplete', incomplete_details: { reason: 'content_filter' } }),
+      { category: null, message: null },
+    ],
+  }
+  for (const [name, [response, expected]] of Object.entries(refused)) {
+    it(`reads ${name}`, () => { assert.deepEqual(refusalOf(response), expected) })
+  }
+
+  const others = {
+    'a Messages answer': { content: [{ type: 'text', text: 'text' }], stop_reason: 'end_turn', stop_details: null },
+    'a chat completions answer': chat({ finish_reason: 'stop', native_finish_reason: 'end_turn', message: { role: 'assistant', content: 'text', refusal: null } }),
+    'an empty chat completions answer': chat({ finish_reason: 'stop', message: { role: 'assistant', content: '', refusal: '' } }),
+    'a tool call': chat({ finish_reason: 'tool_calls', message: { role: 'assistant', content: null, refusal: null, tool_calls: [] } }),
+    'a truncated answer': chat({ finish_reason: 'length' }),
+    'an upstream that dropped partway': chat({ finish_reason: 'error', error: { code: 502, message: 'gone', metadata: { error_type: 'provider_unavailable' } } }),
+    'a Responses answer': responses([text]),
+    'a truncated Responses answer': responses([text], { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } }),
+    'an empty body': {},
+    'no body': null,
+  }
+  for (const [name, response] of Object.entries(others)) {
+    it(`is null for ${name}`, () => { assert.equal(refusalOf(response), null) })
+  }
 })
 
 describe('checkResponse', () => {

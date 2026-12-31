@@ -14,6 +14,34 @@ export function parseArgs(raw, name) {
   }
 }
 
+// `refusal` where the model declined, `content_policy_violation` where a filter around it did.
+const REFUSAL_ERROR_TYPES = new Set(['refusal', 'content_policy_violation'])
+
+// Why a response is a refusal, or null for any other. A refusal is an ordinary 200 in every format,
+// with no text, some, or a whole answer's worth ahead of the decline, so nothing but these fields
+// tells it from an answer. Read off the response's own shape, not the selected provider's: a stored
+// history can hold another's.
+export function refusalOf(json) {
+  // Messages.
+  if (json?.stop_reason === 'refusal') return refusal(json.stop_details?.explanation, json.stop_details?.category)
+  // Chat completions. OpenRouter documents a Messages refusal as `content_filter` and
+  // `message.refusal`, and no field for its category; OpenAI's models can set `refusal` on a `stop`.
+  const choice = json?.choices?.[0]
+  if (choice) {
+    const declined = choice.finish_reason === 'content_filter' || choice.native_finish_reason === 'refusal'
+      || Boolean(choice.message?.refusal) || REFUSAL_ERROR_TYPES.has(choice.error?.metadata?.error_type)
+    return declined ? refusal(choice.message?.refusal || choice.error?.message) : null
+  }
+  // Responses.
+  const output = Array.isArray(json?.output) ? json.output : []
+  const block = output.flatMap((item) => item?.content ?? []).find((b) => b?.type === 'refusal')
+  const filtered = json?.status === 'incomplete' && json.incomplete_details?.reason === 'content_filter'
+  return block || filtered ? refusal(block?.refusal) : null
+}
+
+const textOrNull = (value) => (typeof value === 'string' && value !== '' ? value : null)
+const refusal = (message, category) => ({ category: textOrNull(category), message: textOrNull(message) })
+
 export function stripNamespace(model, prefix) {
   return model.startsWith(prefix) ? model.slice(prefix.length) : model
 }
