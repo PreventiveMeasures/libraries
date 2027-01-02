@@ -83,19 +83,26 @@ function isInWorkspace({ raw, workspace }, dir) {
 }
 
 // Dev-dependencies are a member's alone; an inherited one's path is from the root of the workspace it is
-// inherited from
+// inherited from. One of another package that the lockfile does not have resolved, cargo does not read: `unused`
 function load(context, dir, member, where) {
-  const { raw, root, packages } = context
+  const { raw, root, packages, lock, overrides } = context
   if (raw(dir) === undefined) throw new DeptreeError(`${quote(fileOf(dir))} is not there, which cargo fails on`, where)
   const inherits = dir === '.' || isInWorkspace(context, dir)
   if (member && !inherits) throw new DeptreeError('a member with a [workspace] of its own, which cargo refuses', fileOf(dir))
   const manifest = dir === '.' ? root : parseAs(fileOf(dir), () => parseCargoManifest(raw(dir).text, inherits ? root : undefined))
   if (manifest.package === undefined && dir !== '.') throw new DeptreeError('a manifest with no [package], which cargo fails on as a path dependency', fileOf(dir))
+  const resolved = member ? undefined : new Set(lock.packages[`${manifest.package.name} ${manifest.package.version}`]?.dependencies.map((key) => lock.packages[key].name))
   const links = []
   for (const [index, dep] of (manifest.package?.dependencies ?? []).entries()) {
+    if (overrides === false && dep.inherited && !dep.defaultFeatures && (manifest.workspace ?? root.workspace).dependencies[dep.name].defaultFeatures) throw new DeptreeError("`default-features = false` over the workspace's, which cargo refuses before 1.99", depWhere(dir, dep))
     if (dep.source.type !== 'path' || (!member && dep.kind === 'dev')) continue
     const here = depWhere(dir, dep)
-    links.push({ index, dir: resolvePath(dep.inherited && inherits ? '.' : dir, dep.source.path, here), where: here })
+    const unused = resolved?.has(dep.package) === false
+    try {
+      links.push({ index, dir: resolvePath(dep.inherited && inherits ? '.' : dir, dep.source.path, here), where: here, unused })
+    } catch (error) {
+      if (!unused) throw error
+    }
   }
   packages.set(dir, { manifest, member, links })
   return links
@@ -103,7 +110,9 @@ function load(context, dir, member, where) {
 
 // The members are the root, those `members` takes, and each path dependency of one in the root and not excluded
 function loadMembers(context) {
-  const { project, folded, workspace } = context
+  const { project, folded } = context
+  // Where `exclude` takes the root itself, cargo finds no workspace for it.
+  const workspace = inRoot(context.workspace, '.') ? context.workspace : undefined
   const members = new Set()
   const pending = []
   const others = []
@@ -113,10 +122,7 @@ function loadMembers(context) {
     pending.push({ dir, where })
   }
   const listed = workspace === undefined ? [] : explicitMembers(project, workspace, folded)
-  if (workspace !== undefined) {
-    for (const dir of listed) if (inRoot(workspace, dir)) join({ dir, where: 'Cargo.toml: workspace.members' })
-    if (isExcluded(workspace, ['Cargo.toml'])) throw new DeptreeError('the root is excluded from its own workspace, which cargo refuses', 'Cargo.toml: workspace.exclude')
-  }
+  for (const dir of listed) if (inRoot(workspace, dir)) join({ dir, where: 'Cargo.toml: workspace.members' })
   join({ dir: '.', where: 'Cargo.toml' })
   while (pending.length > 0) {
     const { dir, where } = pending.shift()
@@ -139,15 +145,21 @@ function patchesOf(root, config) {
 }
 
 // `config` is parseCargoConfig's, with its `file`; `read` each Cargo.toml read by directory, undefined for none
-export function findWorkspace(project, config, folded) {
-  const context = contextOf(project, folded)
+export function findWorkspace(project, config, folded, { lock, overrides }) {
+  const context = { ...contextOf(project, folded), lock, overrides }
   const others = loadMembers(context)
   const patches = patchesOf(context.root, config)
   for (const patch of patches) others.push(patch)
+  const unread = new Set()
   // Those pushed on the way among them; shift() copies a long array.
-  for (const { dir, where } of others) {
-    if (context.packages.has(dir)) continue
-    for (const link of load(context, dir, false, where)) others.push(link)
+  for (const { dir, where, unused } of others) {
+    if (context.packages.has(dir) || (unused && unread.has(dir))) continue
+    try {
+      for (const link of load(context, dir, false, where)) others.push(link)
+    } catch (error) {
+      if (!unused) throw error
+      unread.add(dir)
+    }
   }
   for (const { dir, name, where } of patches) {
     const found = context.packages.get(dir).manifest.package?.name

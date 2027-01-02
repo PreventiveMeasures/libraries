@@ -45,9 +45,9 @@ async function gunzip(bytes, where) {
   return tar
 }
 
-// vendor_this passes over a `.git` anywhere on the way, a .gitattributes or .gitignore, and .cargo-ok at
-// the root, before the type is looked at, unlike unpack's own .cargo-ok anywhere, after it
-const vendored = (segments, last) => !segments.includes('.git') && last !== '.gitattributes' && last !== '.gitignore' && segments.join('/') !== '.cargo-ok'
+// vendor_this passes over a `.git` anywhere on the way, a .gitattributes or .gitignore, after unpack has looked at
+// every entry's type and passed over a .cargo-ok anywhere
+const vendored = (segments, last) => !segments.includes('.git') && last !== '.gitattributes' && last !== '.gitignore'
 
 const modeOf = (entry) => entry.mode & 0o777 & ~0o022
 const unsupported = (entry, why, here) => new DeptreeError(`mode ${entry.mode.toString(8)}, which keeps cargo from ${why} as any user but root, is not supported`, here)
@@ -71,6 +71,8 @@ function dirMode({ entry, here, after }, content) {
 function segmentsOf(entry, prefix, here) {
   const [first, ...rest] = entry.name.split('/')
   if (entry.storedName.startsWith('/') || entry.storedName.startsWith('./') || first !== prefix) throw new DeptreeError(`not under ${quote(prefix)}, which cargo refuses`, here)
+  // As git archive writes one, which the tar crate gives as an entry of its own, `pax_global_header`.
+  if (entry.extended.some(({ kind }) => kind === 'global')) throw new DeptreeError('a global pax header ahead of it, which cargo refuses', here)
   // tar 0.4.44, in cargo 1.94.0, takes the header's size over a pax one.
   if (entry.pax.has('size')) throw new DeptreeError('a pax size, which cargo 1.94.0 reads otherwise, is not supported', here)
   return rest
@@ -86,9 +88,10 @@ function vendorEntries(entries, prefix, where) {
     const here = `${where}: ${quote(entry.storedName)}`
     const segments = segmentsOf(entry, prefix, here)
     const last = segments.at(-1)
-    if (!vendored(segments, last)) continue
     if (entry.type !== 'file' && entry.type !== 'directory') throw new DeptreeError(`a ${entry.type}, which cargo refuses`, here)
     if (last === '.cargo-ok') continue
+    if (segments[0] === '.cargo-ok') throw new DeptreeError('in a .cargo-ok directory, where cargo fails to write its own .cargo-ok', here)
+    if (!vendored(segments, last)) continue
     if (segments.length === 0 && entry.type !== 'directory') throw new DeptreeError('the package\'s directory is not a directory', here)
     if (segments[0] === '.cargo-checksum.json') throw new DeptreeError('a .cargo-checksum.json of its own, which cargo vendor lists and then writes over, so that cargo cannot build from it', here)
     const path = segments.join('/')

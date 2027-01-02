@@ -108,6 +108,10 @@ describe('parseCargoManifest', () => {
     assert.equal(deps['normal libc'].target, "cfg(unix)")
   })
 
+  it('takes a dependency from git where it names a registry too', () => {
+    assert.equal(parseCargoManifest(edit('tag = "1.0.0"', 'tag = "1.0.0", registry = "corp"')).package.dependencies[4].source.type, 'git')
+  })
+
   it('reads [workspace] and [patch]', () => {
     assert.deepEqual(root.workspace.members, ['crates/*'])
     assert.equal(root.workspace.dependencies.log.version, '0.4')
@@ -124,6 +128,11 @@ describe('parseCargoManifest', () => {
     assert.deepEqual({ ...member.package.features }, { serde: ['dep:serde'] })
   })
 
+  it('turns the default features of an inherited dependency off in the 2024 edition alone', () => {
+    const inherits = (key, edition = 'edition.workspace = true') => parseCargoManifest(replaced(MEMBER, ['features = ["std"]', `${key} = false`], ['edition.workspace = true', edition]), root).package.dependencies[1].defaultFeatures
+    assert.deepEqual([inherits('default-features'), inherits('default_features'), inherits('default-features', 'edition = "2021"')], [false, false, true])
+  })
+
   it('reads a virtual manifest', () => {
     const virtual = parseCargoManifest('[workspace]\nmembers = ["a"]\nresolver = "2"\n')
     assert.deepEqual([virtual.package, virtual.workspace.resolver], [undefined, 2])
@@ -137,6 +146,15 @@ describe('parseCargoManifest', () => {
 
   it('reads a package with no version as 0.0.0', () => {
     assert.equal(parseCargoManifest('[package]\nname = "a"\npublish = false\n').package.version, '0.0.0')
+  })
+
+  it('trims the version of [package], as cargo does', () => {
+    assert.equal(parseCargoManifest(edit('version = "0.1.0"', 'version = " 0.1.0 "')).package.version, '0.1.0')
+  })
+
+  // Cargo looks for a README beside the root, which only a filesystem has.
+  it('inherits a readme the root gives no path of', () => {
+    assert.equal(parseCargoManifest(replaced(MEMBER, ['license.workspace = true', 'readme.workspace = true']), root).package.name, 'lib')
   })
 
   // lib at crates/lib, and again for unix: by other words, or by a path that
@@ -206,7 +224,7 @@ describe('parseCargoManifest', () => {
     ['an underscore key beside its dashed one', `${ROOT}\n[dev_dependencies]\nx = "1"\n`, 'given beside "dev-dependencies"', 'dev_dependencies'],
     ['a dependency with no source', withCc('{ features = ["x"] }'), 'names no version, path or git repository', '["build-dependencies"].cc'],
     ['git and path both', edit('tag = "1.0.0"', 'tag = "1.0.0", path = "x"'), 'ambiguous: only one of `git` or `path` is taken', 'dependencies.regex'],
-    ['git and a registry both', edit('tag = "1.0.0"', 'tag = "1.0.0", registry = "corp"'), 'ambiguous: only one of `git` or a registry is taken', 'dependencies.regex'],
+    ['a registry by name and by index', withCc('{ version = "1", registry = "corp", registry-index = "https://corp.example/index" }'), 'ambiguous: only one of `registry` or `registry-index` is taken', '["build-dependencies"].cc'],
     ['a tag and a branch both', edit('tag = "1.0.0"', 'tag = "1.0.0", branch = "main"'), 'ambiguous: only one of `branch`, `tag` or `rev` is taken', 'dependencies.regex'],
     ['a branch without git', withCc('{ version = "1", branch = "main" }'), '`branch` is only for a git dependency', '["build-dependencies"].cc.branch'],
     ['a git URL with a fragment', edit('regex", tag', 'regex#abc", tag'), '"https://github.com/rust-lang/regex#abc" has a query or a fragment, which cargo drops or misreads', 'dependencies.regex.git'],
@@ -242,7 +260,9 @@ describe('parseCargoManifest', () => {
     ['a platform that is neither', edit("[target.'cfg(unix)'.dependencies]", "[target.'cfg(unix'.dependencies]"), '"cfg(unix" is neither a target\'s name nor a cfg(…) cargo reads', 'target["cfg(unix"]'],
     ['a cfg expression cargo refuses', edit("[target.'cfg(unix)'.dependencies]", "[target.'cfg(not(a, b))'.dependencies]"), '"cfg(not(a, b))" is neither a target\'s name nor a cfg(…) cargo reads', 'target["cfg(not(a, b))"]'],
     ['inheriting with no root given', MEMBER, 'inherits from a workspace, and no workspace root is given', 'package.edition'],
-    ['inheriting what the root does not have', replaced(MEMBER, ['license.workspace = true', 'readme.workspace = true']), 'workspace.package.readme is not given', 'package.readme', root],
+    ['inheriting what the root does not have', replaced(MEMBER, ['license.workspace = true', 'homepage.workspace = true']), 'workspace.package.homepage is not given', 'package.homepage', root],
+    ['inheriting `readme = false`', '[package]\nname = "a"\nreadme.workspace = true\n\n[workspace.package]\nreadme = false\n', 'workspace.package.readme is false, which cargo refuses to inherit', 'package.readme'],
+    ['inheriting `default_features` in the 2024 edition', MEMBER, '[workspace.dependencies] gives it `default_features`, not supported in the 2024 edition: use "default-features"', 'dependencies.serde', parseCargoManifest(edit('default-features', 'default_features'))],
     ['inheriting a dependency the root does not have', replaced(MEMBER, ['log = {', 'rand = {']), '"rand" is not in [workspace.dependencies]', 'dependencies.rand', root],
     ['an inherited dependency with a version', replaced(MEMBER, ['features = ["std"] }', 'version = "1" }']), 'unsupported key "version"', 'dependencies.log', root],
     ['`workspace = false`', replaced(MEMBER, ['log = { workspace = true, features = ["std"] }', 'log = { workspace = false }']), 'expected true, found the boolean false', 'dependencies.log.workspace', root],
@@ -257,6 +277,7 @@ describe('parseCargoManifest', () => {
     ['a feature name cargo refuses', edit('json = ["dep:serde_json"]', 'json = ["dep:serde_json"]\n"a b" = []'), '"a b" is not a feature name', 'features["a b"]'],
     ['an optional dependency in no feature', edit('json = ["dep:serde_json"]', 'serde_json = []'), 'optional dependency "serde_json" is in no feature: add "dep:serde_json" to one', 'features'],
     ['a proc-macro crate type beside another', edit('proc-macro = true', 'crate-type = ["proc-macro", "rlib"]'), 'a proc-macro crate type is taken alone', 'lib["crate-type"]'],
+    ['a [workspace.package] version with a space before it', edit('version = "0.2.0"', 'version = " 0.2.0"'), '" 0.2.0" is not a version', 'workspace.package.version'],
     ['publish = true without a version', '[package]\nname = "a"\npublish = true\n', '`publish` needs a `version`', 'package.publish'],
     ['a virtual manifest with dependencies', '[workspace]\n\n[dependencies]\na = "1"\n', 'a virtual manifest has no package for it', 'dependencies'],
     ['a manifest with neither package nor workspace', '[dependencies]\na = "1"\n', 'neither [package] nor [workspace]'],

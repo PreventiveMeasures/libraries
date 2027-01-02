@@ -57,6 +57,9 @@ function readFeatures(value, where, edition) {
   return { features, defaultFeatures: optional(boolean)(dashed(value, where, 'default-features', edition), at(where, 'default-features')) }
 }
 
+// The specs of [workspace.dependencies] with `default_features`, which only a 2024 edition package may not inherit.
+export const UNDERSCORED = new WeakSet()
+
 export function readSpec(value, where, name, edition) {
   if (typeof value === 'string') {
     parseRequirement(value, where)
@@ -73,7 +76,6 @@ export function readSpec(value, where, name, edition) {
   const git = read('git', string)
   const reference = ['branch', 'tag', 'rev'].filter((key) => value[key] !== undefined)
   const ambiguous = [
-    git !== undefined && (registry !== undefined || index !== undefined) && '`git` or a registry',
     registry !== undefined && index !== undefined && '`registry` or `registry-index`',
     git !== undefined && path !== undefined && '`git` or `path`',
     reference.length > 1 && '`branch`, `tag` or `rev`',
@@ -98,19 +100,18 @@ export function checkInherits(value, where, fields, workspace) {
   if (workspace === undefined) throw new LockfileError('inherits from a workspace, and no workspace root is given', where)
 }
 
-// An inheriting entry can add features, but not turn the default ones off.
+// An inheriting entry can add features, but turn the default ones off only in the 2024 edition.
 function inherit(value, where, name, context) {
   checkInherits(value, where, INHERITED, context.workspace)
   const spec = context.workspace.dependencies[name]
   if (spec === undefined) throw new LockfileError(`${quote(name)} is not in [workspace.dependencies]`, where)
-  const { features, defaultFeatures } = readFeatures(value, where, context.edition)
-  if (defaultFeatures === false && spec.defaultFeatures && context.edition === '2024') {
-    throw new LockfileError('`default-features = false` cannot turn off the workspace\'s default features', where)
-  }
+  const overrides = context.edition === '2024'
+  if (overrides && UNDERSCORED.has(spec)) throw new LockfileError('[workspace.dependencies] gives it `default_features`, not supported in the 2024 edition: use "default-features"', where)
+  const { features, defaultFeatures } = readFeatures(value, where)
   return {
     ...spec,
     features: [...spec.features, ...features],
-    defaultFeatures: defaultFeatures === true || spec.defaultFeatures,
+    defaultFeatures: overrides ? defaultFeatures ?? spec.defaultFeatures : defaultFeatures === true || spec.defaultFeatures,
     optional: field(value, 'optional', where, boolean) ?? false,
     inherited: true,
   }

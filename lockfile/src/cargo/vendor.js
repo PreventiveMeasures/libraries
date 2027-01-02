@@ -4,7 +4,7 @@ import { isHexSha256, isSegment, isWithin } from '../names.js'
 import { field, isMapping } from '../shape.js'
 import { parseToml } from '../toml/parse.js'
 import { isTable } from '../toml/value.js'
-import { checkCrateName, checkCrateVersion, table } from './shape.js'
+import { checkCrateName, readVersion, table } from './shape.js'
 
 function identify(text, where) {
   const doc = table(parseToml(text), where)
@@ -12,14 +12,11 @@ function identify(text, where) {
   const pkg = table(doc.package ?? doc.project, here)
   const name = checkCrateName(pkg.name, at(here, 'name'))
   if (isTable(pkg.version)) throw new LockfileError('a vendored package inherits nothing from a workspace', at(here, 'version'))
-  return { name, version: field(pkg, 'version', here, checkCrateVersion) ?? '0.0.0' }
+  return { name, version: field(pkg, 'version', here, readVersion) ?? '0.0.0' }
 }
 
-function keysWritten(text) {
-  let written = 0
-  for (const match of text.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?/gsu)) if (match[1] !== undefined) written++
-  return written
-}
+// By the quotes of JSON, as a regex that takes a string whole runs V8 out of stack, a RangeError, on a long one.
+const keysWritten = (text) => text.replaceAll(/\\./gu, '').split('"').filter((part, index) => index % 2 === 0 && /^\s*:/u.test(part)).length
 
 function readChecksum(text, where) {
   const value = parseJson(text, where)

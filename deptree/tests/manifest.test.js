@@ -120,7 +120,7 @@ describe('a list of 150,000', () => {
     const crate = (name) => `[package]\nname = "${name}"\nversion = "1.0.0"\n`
     const listed = all.map((name) => `${name} = { path = "../b", package = "b" }\n`).join('')
     const files = { 'Cargo.toml': `${crate('r')}[dependencies]\na = { path = "a" }\n[patch.crates-io]\n${listed.replaceAll('../b', 'b')}`, 'a/Cargo.toml': `${crate('a')}[dependencies]\n${listed}`, 'b/Cargo.toml': crate('b') }
-    const { packages } = findWorkspace(createVfs(files), { patch: {}, file: '.cargo/config.toml' }, false)
+    const { packages } = findWorkspace(createVfs(files), { patch: {}, file: '.cargo/config.toml' }, false, { lock: { packages: {} } })
     assert.deepEqual([...packages.keys()], ['.', 'a', 'b'])
   })
 })
