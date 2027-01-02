@@ -87,14 +87,14 @@ const ROWS = [
   // OpenAI's pricing page lists a cache-write column only from GPT-5.6 on;
   // before that, a write is billed as the input it is. No `max` before it
   // either.
-  ['openai/gpt-5.5', { input: 5, output: 30, cacheRead: 0.5, cacheWrite5m: 5 }, 128 * 1024, THROUGH_XHIGH],
+  ['openai/gpt-5.5', { input: 5, output: 30, cacheRead: 0.5, cacheWrite5m: 5 }, 128_000, THROUGH_XHIGH],
   // OpenAI starts the pro models of their own at medium.
-  ['openai/gpt-5.5-pro', { input: 30, output: 180, cacheWrite5m: 30 }, 128 * 1024, ['medium', 'high', 'xhigh']],
-  ['openai/gpt-5.4', { input: 2.5, output: 15, cacheRead: 0.25, cacheWrite5m: 2.5 }, 128 * 1024, THROUGH_XHIGH],
-  ['openai/gpt-5.4-nano', { input: 0.2, output: 1.25, cacheWrite5m: 0.2 }, 128 * 1024, THROUGH_XHIGH],
-  ['openai/gpt-5.4-mini', { input: 0.75, output: 4.5, cacheWrite5m: 0.75 }, 128 * 1024, THROUGH_XHIGH],
-  ['openai/gpt-5.4-pro', { input: 30, output: 180, cacheWrite5m: 30 }, 128 * 1024, ['medium', 'high', 'xhigh']],
-  ['openai/gpt-5.3-codex', { input: 1.75, output: 14, cacheWrite5m: 1.75 }, 128 * 1024, THROUGH_XHIGH],
+  ['openai/gpt-5.5-pro', { input: 30, output: 180, cacheWrite5m: 30 }, 128_000, ['medium', 'high', 'xhigh']],
+  ['openai/gpt-5.4', { input: 2.5, output: 15, cacheRead: 0.25, cacheWrite5m: 2.5 }, 128_000, THROUGH_XHIGH],
+  ['openai/gpt-5.4-nano', { input: 0.2, output: 1.25, cacheWrite5m: 0.2 }, 128_000, THROUGH_XHIGH],
+  ['openai/gpt-5.4-mini', { input: 0.75, output: 4.5, cacheWrite5m: 0.75 }, 128_000, THROUGH_XHIGH],
+  ['openai/gpt-5.4-pro', { input: 30, output: 180, cacheWrite5m: 30 }, 128_000, ['medium', 'high', 'xhigh']],
+  ['openai/gpt-5.3-codex', { input: 1.75, output: 14, cacheWrite5m: 1.75 }, 128_000, THROUGH_XHIGH],
 
   // Carbon and Argon share one rate card: $4 / $20 with $0.20 cached since
   // 2026-12-01, when the introductory $2 / $10 and $0.10 ended. Argon is
@@ -234,6 +234,10 @@ describe('model rows', () => {
       assert.deepEqual(normalizeThinkEffort(model, true), { useThink: true, useEffort: efforts.length > 0 ? 'high' : undefined })
     })
   }
+
+  it('anthropic/claude-opus-4.5 and claude-sonnet-4.5: cap output at 64000', () => {
+    for (const model of ['anthropic/claude-opus-4.5', 'anthropic/claude-sonnet-4.5']) assert.equal(getMaxTokens(model), 64_000, model)
+  })
 
   it('run in the order above', () => {
     const models = ROWS.map(([model]) => model)
@@ -395,6 +399,10 @@ describe('normalizeThinkEffort', () => {
 
   it('think=true on adaptive Anthropic with explicit effort: passthrough', () => {
     assert.deepEqual(normalizeThinkEffort('anthropic/claude-opus-4.7', true, 'low'), { useThink: true, useEffort: 'low' })
+  })
+
+  it('think=true with an effort the model does not take: effort defaults to "high"', () => {
+    assert.deepEqual(normalizeThinkEffort('moonshotai/kimi-k3', true, 'medium'), { useThink: true, useEffort: 'high' })
   })
 
   it('think=true on a non-Anthropic thinking model: think=true, effort defaults to "high"', () => {
@@ -1025,7 +1033,7 @@ describe('compactThresholdFor', () => {
 
   it('takes the row\'s own output cap when the request names none', () => {
     assert.equal(compactThresholdFor('openai/gpt-6-astra'), 922_000 - 128_000)
-    assert.equal(compactThresholdFor('openai/gpt-5.3-codex'), 272_000 - 128 * 1024)
+    assert.equal(compactThresholdFor('openai/gpt-5.3-codex'), 272_000 - 128_000)
   })
 
   it('is never under half the cap, however much output a request asks for', () => {

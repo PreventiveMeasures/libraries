@@ -36,7 +36,7 @@ async function serving(t, names, { status = 200, body } = {}) {
       res.writeHead(code, { 'Content-Type': 'application/json' })
       res.end(text)
     }
-    if (req.url === '/api/tags') reply(status, body ?? JSON.stringify({ models: names.map((name) => ({ name, model: name })) }))
+    if (req.url === '/api/tags') reply(typeof status === 'function' ? status(req) : status, body ?? JSON.stringify({ models: names.map((name) => ({ name, model: name })) }))
     else if (req.url === '/v1/chat/completions') reply(200, JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'ok' } }], usage: { prompt_tokens: 1, completion_tokens: 1 } }))
     else reply(404, '')
   })
@@ -134,6 +134,20 @@ describe('ollama alternatives — the same model under another tag', () => {
     useOrigin(t, 'http://127.0.0.1:1')
     assert.equal(await resolveOllamaTag(PLAIN), PLAIN)
     assert.deepEqual(await installedTags(), new Set())
+  })
+
+  it('asks again after a probe that failed, as a server still coming up fails one', async (t) => {
+    let status = 503
+    await serving(t, [PLAIN, TWIN], { status: () => status })
+    assert.equal(await resolveOllamaTag(PLAIN), PLAIN)
+    status = 200
+    assert.equal(await resolveOllamaTag(PLAIN), TWIN)
+  })
+
+  it('sends OLLAMA_API_KEY, which a proxy wants for the probe too', async (t) => {
+    t.after(setEnv({ OLLAMA_API_KEY: 'k' }))
+    await serving(t, [PLAIN, TWIN], { status: (req) => (req.headers.authorization === 'Bearer k' ? 200 : 401) })
+    assert.equal(await resolveOllamaTag(PLAIN), TWIN)
   })
 
   it('asks once per origin, not once per turn', async (t) => {

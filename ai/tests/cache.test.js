@@ -3,9 +3,10 @@ import { createHash, randomBytes } from 'node:crypto'
 import { describe, it } from 'node:test'
 
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
 
-import { buildCacheOpts, cacheDir, cacheKey, dropRequestsAfterFirst, getCacheStats, getCached, getFallback, getPartial, invalidateCacheEntry, isMaxStringLengthError, isSidecar, modelSubdir, setCache, setCacheDir, setFallback, setInvalid, setPartial, stripThinkingSignatures } from '../src/cache.js'
+import { buildCacheOpts, cacheDir, cacheKey, dropRequestsAfterFirst, getCacheStats, getCached, getFallback, getPartial, invalidateCacheEntry, isMaxStringLengthError, isSidecar, modelSubdir, setCache, setCacheDir, setFallback, setInvalid, setPartial, stripThinkingSignatures, takePartial } from '../src/cache.js'
 import { listCacheEntries, rehashCache } from '../src/cache-scan.js'
 import { ownCacheDir, uniqueCacheOpts, warnings } from './helpers.js'
 
@@ -189,6 +190,36 @@ suite('renamed type migration', () => {
   })
 })
 
+suite('an entry in the legacy tree', () => {
+  it('answers every lookup of it, whichever moves it', async () => {
+    const opts = uniqueCacheOpts()
+    // Each a turn of the event loop after the last, for the move to land between the two reads of one.
+    const lookup = async (asked, turns) => {
+      for (let i = 0; i < turns; i++) await setImmediate()
+      return (await getCached(asked, opts))?.text
+    }
+    for (let round = 0; round < 15; round++) {
+      const path = join(CACHE_DIR, 'old', relative(CACHE_DIR, await entryPath(opts, `asked ${round}`, '.md')))
+      await mkdir(dirname(path), { recursive: true })
+      await writeFile(path, 'legacy answer')
+      const texts = await Promise.all([0, 0, 1, 2, 3, 4, 5, 6].map((turns) => lookup(`asked ${round}`, turns)))
+      assert.deepEqual([...new Set(texts)], ['legacy answer'])
+    }
+  })
+})
+
+suite('takePartial', () => {
+  it('takes the same request\'s partial from each cache directory', async (t) => {
+    t.after(() => setCacheDir(CACHE_DIR))
+    const opts = uniqueCacheOpts()
+    for (const dir of ['one', 'two']) {
+      setCacheDir(join(CACHE_DIR, dir))
+      await setPartial('asked', HISTORY, opts)
+      assert.deepEqual(await takePartial('asked', opts), HISTORY)
+    }
+  })
+})
+
 suite('bundleId cache keying', () => {
   it('varies the key for identical userContent (so the model message can drop the hash)', async () => {
     const base = uniqueCacheOpts()
@@ -364,6 +395,21 @@ suite('atomic entry writes', () => {
     assert.deepEqual(await getCached('atomic', opts), { userContent: 'atomic', text: 'the result', json: HISTORY, key })
     const files = await readdir(join(CACHE_DIR, await modelSubdir(opts.type, opts.model, opts.systemPrompt)))
     assert.deepEqual(files.toSorted(), [`${key}.json`, `${key}.md`])
+  })
+
+  // Two modules in one process are as two worker threads, or two containers sharing the directory.
+  it('shares no temp file with another writer, and leaves none behind a write that fails', async () => {
+    const [one, two] = await Promise.all(['one', 'two'].map((writer) => import(`../src/fs.js?${writer}`)))
+    const dir = join(CACHE_DIR, 'two-writers')
+    await mkdir(dir, { recursive: true })
+    async function* cutShort() {
+      await two.writeAtomic(join(dir, 'entry.md'), 'whole')
+      yield 'par'
+      throw new Error('disk full')
+    }
+    await assert.rejects(one.writeAtomic(join(dir, 'entry.md'), cutShort()), /disk full/u)
+    assert.equal(await readFile(join(dir, 'entry.md'), 'utf8'), 'whole')
+    assert.deepEqual(await readdir(dir), ['entry.md'])
   })
 })
 

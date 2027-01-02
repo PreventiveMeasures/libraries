@@ -122,7 +122,7 @@ export interface AskOptions {
  * `usage` and `history` are whole whether or not it failed, so what it spent can be counted and cached.
  */
 export interface AskResult {
-  /** Every turn's text, joined by newlines; null exactly when `error` is set */
+  /** Every turn's text, joined by newlines; empty for a refusal, null exactly when `error` is set */
   text: string | null;
   /** An error or truncated response, tool arguments that are not JSON, or the `maxToolTurns` cap */
   error?: string | undefined;
@@ -384,8 +384,8 @@ export declare function recordCacheMiss(): void;
 /**
  * Renames the model's entries to the keys `cacheKey` gives them now, after it changed
  *
- * Only Anthropic-shaped requests are recomputed; the others count as `skipped`. A file it can't read or
- * rename counts in `errors`, rather than throwing.
+ * Only Anthropic-shaped requests are recomputed; the others count as `skipped`, as does an entry whose new
+ * key is taken. A file it can't read or rename counts in `errors`, rather than throwing.
  */
 export declare function rehashCache(model: string, opts?: {
   /** The request types to leave alone: one keyed on a `bundleId` can't be recomputed from its stored request */

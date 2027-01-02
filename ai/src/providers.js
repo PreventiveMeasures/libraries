@@ -34,7 +34,7 @@ function resolveEffort({ think, effort, model }) {
 // `max_completion_tokens`, as OpenAI deprecated `max_tokens` and OpenRouter followed; the flat
 // `reasoning_effort`, as any backend reads it.
 function chatCompletionsBody(wireModel, system, model, maxTokens, messages, { think = false, effort, tools } = {}) {
-  const body = { model: wireModel, max_completion_tokens: maxTokens, messages: [system, ...messages] }
+  const body = { model: wireModel, max_completion_tokens: maxTokens, messages: [system, ...messages].filter(Boolean) }
   if (tools) body.tools = tools.map((tool) => ({ type: 'function', function: functionTool(tool) }))
   const level = resolveEffort({ think, effort, model })
   if (level) body.reasoning_effort = level
@@ -104,6 +104,8 @@ function openaiResponsesShape(modelId) {
       }
       return null
     },
+
+    isRefusal: (json) => json.status === 'incomplete' && json.incomplete_details?.reason === 'content_filter',
 
     extractResponseText(json) {
       return (json.output ?? [])
@@ -191,6 +193,7 @@ function gatewayAdapter(origin) {
     extraHeaders: (opts) => (routesMessages(opts.model) ? messages.extraHeaders(opts) : null),
 
     checkResponse: (json) => parse(json).checkResponse(json),
+    isRefusal: (json) => parse(json).isRefusal(json),
     extractResponseText: (json) => parse(json).extractResponseText(json),
     extractToolCalls: (json) => parse(json).extractToolCalls(json),
     countCompactions: (json) => parse(json).countCompactions?.(json),
@@ -276,7 +279,10 @@ const ADAPTERS = {
     buildRequestBody(model, maxTokens, systemPrompt, messages, opts) {
       const tag = ollamaTagFor(model)
       assert(tag, `Provider \`ollama\` has no local build for ${model}. Use one of: ${ollamaModels().join(', ')}`)
-      return chatCompletionsBody(tag, { role: 'system', content: systemPrompt }, model, maxTokens, messages, opts)
+      const body = chatCompletionsBody(tag, { role: 'system', content: systemPrompt }, model, maxTokens, messages, opts)
+      // With no effort sent, Ollama goes by the build's default, which on qwen and nemotron is to think.
+      if (!opts?.think) body.reasoning_effort = 'none'
+      return body
     },
 
     // Some tags have a twin that is the same model with speculative decoding switched on, and
@@ -370,6 +376,8 @@ export async function sendRequest(model, body, { taskBudget = false, debug, labe
 }
 
 export const checkResponse = delegate('checkResponse')
+// The vendor's filter ended the reply, maybe after text or a whole tool call, neither of which counts.
+export const isRefusal = delegate('isRefusal')
 export const extractResponseText = delegate('extractResponseText')
 
 // `id` is what the provider matches a result by: `tool_use_id`, `call_id` or `tool_call_id`.

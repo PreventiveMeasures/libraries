@@ -281,7 +281,8 @@ export function canEffort(model) {
 // The defaults are folded in here so every cache key reflects what hits the wire.
 export function normalizeThinkEffort(model, think, effort) {
   const useThink = Boolean(think) && canThink(model)
-  const useEffort = useThink && canEffort(model) ? (effort ?? 'high') : undefined
+  const level = effortsFor(model)?.includes(effort) ? effort : 'high'
+  const useEffort = useThink && canEffort(model) ? level : undefined
   return { useThink, useEffort }
 }
 
@@ -293,12 +294,12 @@ export function resolveThinkEffort(model, think, effort) {
   if (useThink !== Boolean(think)) {
     throw new Error(known ? '--think is not supported by model' : unknownModelMessage(model, '--think'))
   }
-  if (effort && useEffort !== effort) {
+  if (effort && !useEffort) {
     throw new Error(known ? '--effort is not supported by model or --think is not enabled' : unknownModelMessage(model, '--effort'))
   }
   const allowed = effortsFor(model)
-  if (useEffort && !allowed.includes(useEffort)) {
-    throw new Error(`--effort ${useEffort} is not supported by model. Use: ${allowed.join(', ')}`)
+  if (effort && !allowed.includes(effort)) {
+    throw new Error(`--effort ${effort} is not supported by model. Use: ${allowed.join(', ')}`)
   }
   return { useThink, useEffort }
 }

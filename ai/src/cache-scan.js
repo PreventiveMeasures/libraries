@@ -99,6 +99,7 @@ export async function rehashCache(model, { skipType = () => false } = {}) {
     if (entryType !== undefined && skipType(entryType)) continue
     const dir = join(modelDir, entry.name)
     const files = await readDirOrEmpty(dir)
+    const taken = new Set(files.map((file) => file.name.replace(/\.(?:json|md)$/u, '')))
     for (const file of files) {
       const oldKey = entryKey(file)
       if (oldKey === null) continue
@@ -124,9 +125,15 @@ export async function rehashCache(model, { skipType = () => false } = {}) {
         result.unchanged += 1
         continue
       }
+      // A rename would replace the answer lookups read now.
+      if (taken.has(newKey)) {
+        result.skipped += 1
+        continue
+      }
 
       try {
         await move(jsonPath, join(dir, `${newKey}.json`))
+        taken.add(newKey)
         await moveIfExists(join(dir, `${oldKey}.md`), join(dir, `${newKey}.md`))
         // The record of which model answered goes with it, or a partial loses where its answer is.
         await moveIfExists(join(dir, `${oldKey}${FALLBACK_SUFFIX}`), join(dir, `${newKey}${FALLBACK_SUFFIX}`))

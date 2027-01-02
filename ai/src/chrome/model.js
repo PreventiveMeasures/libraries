@@ -16,21 +16,27 @@ const MODEL_COMPONENTS = ['OptGuideOnDeviceModel', 'OptGuideManifestModel']
 // holding any.
 const LEDGER_COMPONENT = 'OptimizationGuideModelsManifest'
 
+// Chrome takes the first that is set, but may have been started without a variable this process has.
+const LINUX_CONFIG_HOMES = [env('CHROME_CONFIG_HOME'), env('XDG_CONFIG_HOME'), `${homedir()}/.config`].filter(Boolean)
+
 // This platform's Chrome user data dirs, and so its component trees, for every channel
 // chromeTarget() takes: dev is google-chrome-unstable on Linux, canary Chrome SxS on Windows and
 // absent on Linux, and any other platform has none. Read only to FIND weights.
-const USER_DATA_DIRS = {
+export const USER_DATA_DIRS = {
   darwin: [
     `${homedir()}/Library/Application Support/Google/Chrome`,
     `${homedir()}/Library/Application Support/Google/Chrome Beta`,
     `${homedir()}/Library/Application Support/Google/Chrome Dev`,
     `${homedir()}/Library/Application Support/Google/Chrome Canary`,
   ],
-  linux: [
-    `${homedir()}/.config/google-chrome`,
-    `${homedir()}/.config/google-chrome-beta`,
-    `${homedir()}/.config/google-chrome-unstable`,
-  ],
+  linux: [...new Set([
+    env('CHROME_USER_DATA_DIR'),
+    ...LINUX_CONFIG_HOMES.flatMap((home) => [
+      join(home, 'google-chrome'),
+      join(home, 'google-chrome-beta'),
+      join(home, 'google-chrome-unstable'),
+    ]),
+  ].filter(Boolean))],
   win32: [
     `${env('LOCALAPPDATA')}\\Google\\Chrome\\User Data`,
     `${env('LOCALAPPDATA')}\\Google\\Chrome Beta\\User Data`,
@@ -80,7 +86,8 @@ export function graftPlanIn(userDataDir, modelDir) {
 // manifest_asset_ledger entry is a standing REQUEST, and the one for the linked model is what makes
 // the browser load it -- carry the others and Chrome fetches models this profile does not have.
 function optimizationGuidePrefs(modelDir, baseModel) {
-  const dir = activeUserDataDir(modelDir)
+  // Not activeUserDataDir: with borrowed weights, another Chrome's ledger is a request to fetch them.
+  const dir = rootOwning(USER_DATA_DIRS, modelDir)
   if (!dir) return {}
   try {
     return portableGuide(JSON.parse(readFileSync(join(dir, 'Local State'), 'utf8'))?.optimization_guide, modelDir, baseModel)
