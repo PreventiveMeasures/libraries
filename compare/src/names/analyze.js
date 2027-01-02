@@ -1,4 +1,5 @@
 import { getOxc } from '#oxc'
+import { nestsDeep } from '../nesting.js'
 import { MINIFIED, NAME_READS, RENAMED_MAX_LENGTH, declared, hoistedPast, holds, resolve, saysStrict } from './syntax.js'
 
 const FUNCTIONS = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'])
@@ -16,6 +17,7 @@ function parsed(text, extension) {
   const sourceType = extension === 'mjs' ? 'module' : extension === 'cjs' ? 'commonjs' : 'unambiguous'
   const { parseSync } = getOxc()
   try {
+    if (nestsDeep(text)) return null
     const result = parseSync('file.js', text, { lang: 'jsx', sourceType, showSemanticErrors: true })
     return result.errors.length > 0 ? null : result.program
   } catch {
@@ -30,28 +32,30 @@ function scope(s, parent, fn) {
 }
 
 // A body's `var` or function named as one of its parameters is that parameter:
-// `function f(a) { var a; return a }` returns its argument.
+// `function f(a) { var a; return a }` returns its argument. A function expression's own name, which either hides, is one
+// variable with it, as to oxc's mangler (bindsAlike).
 function declare(s, where, node) {
   const at = where.parameters?.names.has(node.name) ? where.parameters : where
-  let variable = at.names.get(node.name)
+  let variable = at.names.get(node.name) ?? (at.parameters ?? at).self?.names.get(node.name)
   if (!variable) {
     variable = { name: node.name, scope: at }
-    at.names.set(node.name, variable)
     s.variables.push(variable)
   }
+  at.names.set(node.name, variable)
   s.declarations.set(node, [variable, at])
   return variable
 }
 
 const fnOf = (where) => (where.fn ? where : fnOf(where.parent))
 
-function join(s, kept, gone) {
-  if (kept === gone) return
-  for (const path of gone.through ?? []) (kept.through ??= []).push(path)
-  kept.varIn ??= gone.varIn
-  for (const at of s.scopes) for (const [name, variable] of at.names) if (variable === gone) at.names.set(name, kept)
-  for (const [node, [variable, where]] of s.declarations) if (variable === gone) s.declarations.set(node, [kept, where])
-  s.variables.splice(s.variables.indexOf(gone), 1)
+// A `catch` parameter becomes the variable of a `var` in it so named, which past a pattern's does not compile. It is
+// among the last declared.
+function join(s, caught, variable) {
+  const gone = caught.names.get(variable.name)
+  if (gone === variable) return
+  caught.names.set(variable.name, variable)
+  s.declarations.set(caught.caught, [variable, caught])
+  s.variables.splice(s.variables.lastIndexOf(gone), 1)
 }
 
 // A `var` is its function's, passing the blocks it is in on the way (`through`);
@@ -65,7 +69,7 @@ function declareVariables(node, where, s) {
     for (let at = where; !at.fn; at = at.parent) path.push(at)
     if (path.length > 0) (variable.through ??= []).push(path)
     const caught = path.find((at) => at.caught && at.names.has(id.name))
-    if (caught) join(s, caught.names.get(id.name), variable)
+    if (caught?.simple) join(s, caught, variable)
   }
 }
 
@@ -169,7 +173,7 @@ function enterFunction(node, where, s) {
     for (const child of [node.superClass, node.body, ...node.decorators ?? []]) if (child) s.work.push([child, named])
     return
   }
-  const parameters = Object.assign(scope(s, named, true), { arrow: node.type === 'ArrowFunctionExpression', parameter: true })
+  const parameters = Object.assign(scope(s, named, true), { arrow: node.type === 'ArrowFunctionExpression', parameter: true, self: named === where ? null : named })
   if (node.body?.type === 'BlockStatement' && saysStrict(node.body.body)) parameters.strict = true
   for (const parameter of node.params) {
     for (const id of declared(parameter)) declare(s, parameters, id)
@@ -191,7 +195,7 @@ function enter(node, where, s) {
   else if (node.type === 'ClassBody') inner = Object.assign(scope(s, where, false), { strict: true })
   else if (node.type === 'StaticBlock') inner = scope(s, where, true)
   else if (node.type === 'CatchClause') {
-    inner = Object.assign(scope(s, where, false), { caught: true, simple: node.param?.type === 'Identifier' })
+    inner = Object.assign(scope(s, where, false), { caught: node.param, simple: node.param?.type === 'Identifier' })
     for (const id of declared(node.param)) declare(s, inner, id)
   }
   // A switch's discriminant is read before its cases' scope is entered.

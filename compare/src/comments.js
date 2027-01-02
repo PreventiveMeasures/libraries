@@ -6,8 +6,9 @@ export const unempty = (text) => text.replaceAll(/(?<!\/)\/\/[^\S\n\r\u2028\u202
 
 // A script's comments but the empty `//`, which format() drops.
 export const keptComments = ({ comments: list }) => list.filter((comment) => !empty(comment))
-// Each as written, but for its indentation and the blanks ending it, which formatting trims.
-export const comments = (tree) => keptComments(tree).map(({ type, value }) => `${type} ${indentless(value).replace(/[\t ]+$/u, '')}`)
+// Each as written, a hashbang too, but for its indentation and the blanks ending it, which formatting trims.
+export const comments = (tree) => [tree.program.hashbang ?? [], keptComments(tree)].flat()
+  .map(({ type, value }) => `${type} ${indentless(value).replace(/(?<![\t ])[\t ]+$/u, '')}`)
 
 export function blanksFrom(text, at) {
   let from = at

@@ -3,8 +3,10 @@
 // minifier renamed a variable alike throughout, and no other, so that the two
 // then diff as they are, a change never hidden for a name renamed.
 import assert from 'node:assert/strict'
+import { cpuUsage } from 'node:process'
 import { test } from 'node:test'
 import { changeSet } from '@preventive/diff'
+import { analyze } from '../src/names/analyze.js'
 import { renameMap } from '../src/names/rename.js'
 
 const text = (list) => list.map((line) => `${line}\n`).join('')
@@ -406,6 +408,37 @@ test('a switch\'s discriminant reads the scope around its cases', () => {
 test('a var joins the nearest catch parameter of its name alone, nested catches of that name left whole', () => {
   const nested = asModule(text(['function f() {', '  try {', '    g();', '  } catch (a) {', '    try {', '      h();', '    } catch (a) {', '      var a;', '      out({ a });', '    }', '  }', '}', 'f();']))
   assert.equal(renameMap(nested, nested).text, nested, 'the same file reads as it is')
+})
+
+test('a script\'s top-level var named as the catch parameter it is in is a global, which keeps its name', () => {
+  const script = (name, inner) => `try {\n  f();\n} catch (${name}) {\n  var ${name} = 1;\n}\nuse(${name});\n(function (${inner}) {\n  k(${inner});\n  m(${inner});\n})();\n`
+  assert.equal(renameMap(script('a', 'x'), script('b', 'y')).text, script('a', 'y'))
+})
+
+test('vars named as the catch parameters they are in are read in time linear in their number', () => {
+  const start = cpuUsage()
+  assert.equal(analyze('function f() { try { g() } catch (a) { var a = 1; h(a) } }\n'.repeat(3000), 'cjs').variables.length, 3001, 'one a function, and `f`')
+  const { user, system } = cpuUsage(start)
+  assert.ok(user + system < 1_000_000)
+})
+
+test('a catch parameter and a let of its block, their counterparts in places apart, are not both given one name', () => {
+  // `n` twice, the recovery moved out of the `catch`: `catch (n) { let n }` does not compile.
+  const before = ['try {', '  g();', '} catch (a) {', '  let b = 1;', '  h(b);', '  i(b);', '}']
+  const after = ['try {', '  g();', '} catch (n) {', '  k();', '}', '{', '  let n = 1;', '  h(n);', '  i(n);', '}']
+  assert.equal(renameMap(text(before), text(after)).text, text(before).replaceAll('b', 'n'), 'the `let`, which more lines pair')
+})
+
+test('a function expression\'s own name is one variable with a parameter or a variable of its body so named', () => {
+  const given = (before, after) => renameMap(before, after, { extension: 'cjs' }).text
+  // As swc's mangler writes one that does not call itself, told apart in the version that does.
+  for (const [alike, apart] of [['function n(n) { return n.y }', 'function n(e) { return e.y(n) }'], ['function e(t) { let e = t; return e }', 'function n(t) { let e = t; return e }']]) {
+    assert.ok(given(`x(${alike});\nmodule.exports = (a, b) => a + b;\n`, `x(${apart});\nmodule.exports = (c, d) => c + d;\n`).endsWith('(c, d) => c + d;\n'), alike)
+  }
+  // `a` and `b`, each the counterpart of an `n` in a place apart, are not made one.
+  const before = ['f(function a() {', '  var b = 1;', '  h(b);', '  i(b);', '});']
+  const after = ['f(function n() {', '});', 'k(function (n) {', '  var n = 1;', '  h(n);', '  i(n);', '});']
+  assert.equal(given(text(before), text(after)), text(before).replaceAll('b', 'n'))
 })
 
 test('outside strict code a function declared in a block gives no names, as it sets its function\'s variable too', () => {

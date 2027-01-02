@@ -120,6 +120,16 @@ describe('renameMap', () => {
     assert.equal(renameMap(' let v = 1;\nlet w = 1;\n', 'let x = 1;\nlet y = 2;\n', { extension: 'mjs' }).text, ' let x = 1;\nlet y = 1;\n')
   })
 
+  it('pairs names where only the old text ends in a newline', () => {
+    const text = (name) => `function f(${name}) {\n  return ${name} + 1;\n}\nmodule.exports = f;`
+    assert.equal(renameMap(`${text('a')}\n`, text('b'), cjs).text, `${text('b')}\n`)
+  })
+
+  it('gives no names to a text nested past what the parser has a stack for, which would end the process', () => {
+    const nested = (name) => `f(${name} => ${'('.repeat(20_000)}${name}${')'.repeat(20_000)})`
+    assert.equal(renameMap(nested('a'), nested('b'), cjs).reason, 'unparsed')
+  })
+
   it('renames a script\'s top level that a minifier renamed throughout: many names there, every one short', () => {
     // playwright-core's htmlReport, 1.62.1 to 1.63.0: a module by how its page loads it, with no `import`
     // or `export` to say so, its 465 top-level names shifted along by those put in front.

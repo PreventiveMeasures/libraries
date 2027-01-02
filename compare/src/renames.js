@@ -57,14 +57,21 @@ function buildKey(path) {
 }
 
 // As triage's Compare has them; no directory is left open up to the last node_modules and its package's name,
-// which a group keeps.
-function familyKeys(path) {
+// which a group keeps. With one left open, a key is the ids of what is above it and of the rest, as a path of
+// thousands of directories has as many keys.
+function familyKeys(path, idOf) {
   const { dirs, stem, extension } = splitPath(path)
   const head = [stem, FAMILIES.get(extension) ?? extension]
   const modules = dirs.lastIndexOf('node_modules')
   const first = modules === -1 ? 0 : modules + (dirs[modules + 1]?.startsWith('@') ? 3 : 2)
   const keys = [JSON.stringify([...head, dirs])]
-  for (let i = first; i < dirs.length; i++) keys.push(JSON.stringify([...head, dirs.toSpliced(i, 1, null)]))
+  const above = [0]
+  for (const dir of dirs) above.push(idOf(`${above.at(-1)}/${dir}`))
+  let rest = idOf(JSON.stringify(head))
+  for (let i = dirs.length - 1; i >= first; i--) {
+    keys.push(`${above[i]} ${rest}`)
+    rest = idOf(`${rest}/${dirs[i]}`)
+  }
   return keys
 }
 
@@ -90,8 +97,10 @@ function buildRenames(context, left, weigh, minimum) {
 function familyRenames(context, left, weigh, minimum) {
   const { sources, dests, pairs, used, record, scoreOf, pathed } = context
   const buckets = new Map()
+  let ids = 0
+  const idOf = memo(() => ++ids)
   const keyed = (files, indices, side) => new Map(indices.filter((i) => files[i].type === 'file').map((i) => {
-    const keys = familyKeys(files[i].path)
+    const keys = familyKeys(files[i].path, idOf)
     for (const key of keys) {
       (buckets.get(key) ?? buckets.set(key, { sources: [], dests: [] }).get(key))[side].push(i)
     }
