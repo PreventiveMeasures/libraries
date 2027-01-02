@@ -7,22 +7,23 @@ import {
 } from '../index.js'
 
 const finding = (extra = {}) => ({ severity: 'informative', description: 'Note', file: 'src/a.js', line: '7', ...extra })
+// The severity and id of the first finding loaded from `content`.
+const loadedAs = async (content) => {
+  const { findings: [{ severity, id }] } = await loadFindings(content)
+  return { severity, id }
+}
 
 test('JSON Informative aliases use the existing tier and preserve IDs through export and reload', async () => {
   for (const severity of ['informative', 'Informative', ' INFORMATIVE ']) {
     for (const source of [finding({ severity }), finding({ severity, fileHash: 'sha512-original' }), finding({ severity, location: 'https://example.com/a#L7' })]) {
-      const originalId = await deriveFindingId(source)
-      const loaded = await loadFindings(JSON.stringify({ findings: [source] }))
-      const [f] = loaded.findings
-      assert.equal(f.severity, 'informational')
-      assert.equal(f.id, originalId)
-      assert.equal((await loadFindings(JSON.stringify(loaded.data))).findings[0].id, originalId)
+      const expected = { severity: 'informational', id: await deriveFindingId(source) }
+      const { findings: [f], data } = await loadFindings(JSON.stringify({ findings: [source] }))
+      assert.deepEqual({ severity: f.severity, id: f.id }, expected)
+      assert.deepEqual(await loadedAs(JSON.stringify(data)), expected)
       const markdown = writeMarkdown({ title: 'Report', groups: [[f]] })
       assert.match(markdown, /Informational/u)
       assert.doesNotMatch(markdown, /Informative/iu)
-      const reloaded = await loadFindings(markdown)
-      assert.equal(reloaded.findings[0].id, originalId)
-      assert.equal(reloaded.findings[0].severity, 'informational')
+      assert.deepEqual(await loadedAs(markdown), expected)
     }
   }
   assert.ok(!SEVERITIES.includes('informative'), 'no extra filter or sorting tier')
@@ -60,25 +61,20 @@ const markdownCases = [
 // IDs captured from the previous parser, before it recognized Informative.
 for (const [format, content, originalId] of markdownCases) {
   test(`${format} maps Informative without changing its previous fallback fingerprint`, async () => {
-    const { findings: [f] } = await loadFindings(content)
-    assert.equal(f.severity, 'informational')
-    assert.equal(f.id, originalId)
+    assert.deepEqual(await loadedAs(content), { severity: 'informational', id: originalId })
   })
 }
 
 test('Piolium Informative section headings apply to their findings', async () => {
-  const content = '# Security Audit Report\n\n## Informative Findings\n\n- **H1** Note\n'
-  const loaded = await loadFindings(content)
+  const loaded = await loadFindings('# Security Audit Report\n\n## Informative Findings\n\n- **H1** Note\n')
   assert.equal(loaded.format, 'piolium')
   assert.equal(loaded.findings[0].severity, 'informational')
 })
 
 test('Piolium Informative details retain the index severity for their legacy identity', async () => {
   const prefix = '# Security Audit Report\n\n## Summary of Findings\n\n| ID | Title | Severity |\n|----|-------|----------|\n| H1 | Note | Low |\n\n## Technical Findings Detail\n\n### [H1] Note\n'
-  const previous = await loadFindings(`${prefix}- **Severity:** Unknown\n`)
-  const current = await loadFindings(`${prefix}- **Severity:** Informative\n`)
-  assert.equal(current.findings[0].severity, 'informational')
-  assert.equal(current.findings[0].id, previous.findings[0].id)
+  const { id } = await loadedAs(`${prefix}- **Severity:** Unknown\n`)
+  assert.deepEqual(await loadedAs(`${prefix}- **Severity:** Informative\n`), { severity: 'informational', id })
 })
 
 test('DeepView markdown accepts Informative original and corrected values', async () => {
