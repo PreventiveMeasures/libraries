@@ -3,8 +3,17 @@ import { FNV_OFFSET, FNV_PRIME, hashSeed, random } from './random.js'
 // Copies are grouped before anything is compacted, as each would be paid for and take a seat on every
 // page. MinHash and banded LSH after Broder 1997 and Leskovec et al., "Mining of Massive Datasets", ch. 3.
 
-// A copy that differs by a comma is a copy
-export const words = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+// A copy that differs by a comma is a copy. A mark is part of its word, as a vowel or a tone may be one, but ends it in
+// the scripts that put no space between words: with a whole clause for a word, a changed copy would have little in common.
+const WORD = /[\p{L}\p{N}][\p{L}\p{N}[\p{M}--[\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]]]*\p{M}*/gv
+// Marks that tell no two texts apart: the dot toLowerCase() leaves on a Turkish capital I, and an emoji's variation selector
+const UNTOLD = /(?<=i)\u0307|\p{Variation_Selector}/gu
+
+// A text with no word is read as its symbols, as a thumbs up is no copy of a thumbs down
+export function words(text) {
+  const folded = text.toLowerCase().replace(UNTOLD, '')
+  return folded.match(WORD) ?? folded.match(/\S+/gu) ?? []
+}
 
 // Sorted and distinct in a typed array, as sixteen million shingles fit in four bytes each where a Set
 // each would not, and two sorted sets' Jaccard is one merge pass
@@ -110,7 +119,7 @@ function exactPass(entries, shingle, unite) {
   return sets
 }
 
-// The groups a bucket keeps to compare against: a templated dataset can land thousands of entries in one,
+// The entries a bucket keeps to compare against: a templated dataset can land thousands of entries in one,
 // and comparing all would be the quadratic pass hashing avoids. A copy still meets its original in
 // another band they share.
 const REPRESENTATIVES = 8
@@ -128,12 +137,15 @@ function nearPass({ sets, threshold, hashes, bands, find, unite }) {
         buckets.set(key, [i])
         continue
       }
-      const twin = held.find((j) => find(j) === find(i) || jaccard(sets.get(j), set) >= threshold)
-      if (twin === undefined) {
-        if (held.length < REPRESENTATIVES) held.push(i)
-      } else {
-        unite(twin, i)
+      for (const j of held) {
+        if (find(j) !== find(i) && jaccard(sets.get(j), set) >= threshold) unite(j, i)
       }
+      // A copy is kept too, as two copies of a text can each be under the threshold from the other. In a full bucket it
+      // takes the place of one whose group has another there, if its own has none.
+      const roots = held.map(find)
+      const spare = roots.findIndex((root, at) => roots.indexOf(root) < at)
+      if (held.length < REPRESENTATIVES) held.push(i)
+      else if (spare >= 0 && !roots.includes(find(i))) held[spare] = i
     }
   }
 }

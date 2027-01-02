@@ -10,9 +10,27 @@ export function newTally() {
 
 const NUDGE = '\n\nReturn only the JSON asked for, with no other text before or after it.'
 
+// The calls under way of each run, by its tally. The same call made meanwhile waits and reads the answer from the
+// cache, as both would be paid for; another run's is not waited for, as it may fail or be stopped where this one is not.
+const underway = new WeakMap()
+
+export async function call(options) {
+  const { type, model, systemPrompt, userContent, think, effort, tally } = options
+  const id = JSON.stringify([type, model, systemPrompt, userContent, think, effort])
+  const calls = underway.get(tally) ?? new Map()
+  underway.set(tally, calls)
+  if (calls.has(id)) {
+    await calls.get(id)
+    return await answer(options)
+  }
+  const first = answer(options).finally(() => calls.delete(id))
+  calls.set(id, first)
+  return await first
+}
+
 // The cache directory is the caller's to set, through ai's setCacheDir. `parse` throws on text it cannot
 // use, and judges a cached entry the same way, so one written under a laxer reader reads as a miss.
-export async function call({ type, model, systemPrompt, userContent, parse = extractJSON, think = false, effort, label = type, tally, ask = askModel }) {
+async function answer({ type, model, systemPrompt, userContent, parse = extractJSON, think = false, effort, label = type, tally, ask = askModel }) {
   const { useThink, useEffort } = normalizeThinkEffort(model, think, effort)
   const opts = buildCacheOpts(type, { model, systemPrompt, useThink, useEffort })
   const key = Array.isArray(userContent) ? userContent.join('') : userContent

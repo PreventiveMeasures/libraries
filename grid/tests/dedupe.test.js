@@ -24,6 +24,7 @@ const changed = (text, ...at) => {
 describe('shingles and jaccard', () => {
   it('folds case and punctuation into words, and a short or empty text into one shingle or none', () => {
     assert.deepEqual(words('Hello, World! 42'), ['hello', 'world', '42'])
+    assert.deepEqual(words('ALİ ❤️ ℹ️'), ['ali', 'ℹ'])
     assert.equal(shingles(words('one two'), 5).length, 1)
     assert.equal(shingles([], 5).length, 0)
     assert.equal(shingles(words(prose()), 5).length, 96)
@@ -53,6 +54,21 @@ describe('groupDuplicates', () => {
     assert.deepEqual([...groups], [['a', ['c', 'd']], ['e', ['f']]])
   })
 
+  it('keeps texts apart that differ in a vowel sign, a tone, an accent or a symbol alone', () => {
+    const texts = ['राम', 'रमा', 'ผมซื้อเสื้อ', 'ผมซื้อเสือ', 'con ma', 'con má', 'con má'.normalize('NFD'), '👍', '👎', ' 👍\n']
+    assert.deepEqual([...groupDuplicates(texts.map((text, i) => ({ id: `s${i}`, text })))], [['s7', ['s9']]])
+  })
+
+  it('finds a near copy in a script with no space between words', () => {
+    // Thai, Lao, Khmer and Burmese
+    for (const syllables of ['กี่ ขึ้น น้ำ ที่ มือ', 'ກີ່ ຂຶ້ນ ນ້ຳ ທີ່ ມື', 'ទឹក នៅ ផ្ទះ ដី មាន', 'ရေ အိမ် မြေ လူ နေ့'].map((all) => all.split(' '))) {
+      const rng = random(hashSeed('unspaced'))
+      const text = Array.from({ length: 200 }, () => syllables[Math.floor(rng() * 5)])
+      const entries = [text, text.with(100, 'x')].map((list, i) => ({ id: `u${i}`, text: list.join('') }))
+      assert.deepEqual([...groupDuplicates(entries)], [['u0', ['u1']]], syllables[0])
+    }
+  })
+
   it('groups near copies at the threshold and keeps distinct texts apart', () => {
     // At 0.90, 0.81 and 0.73 from the base; the third changes words the second keeps, so it is far
     // from every other text too and joins only when the threshold lets it in directly.
@@ -78,6 +94,20 @@ describe('groupDuplicates', () => {
     ]
     assert.ok(jaccard(shingles(words(base), 5), shingles(words(entries[2].text), 5)) < 0.8, 'third is under the threshold from first')
     assert.deepEqual([...groupDuplicates(entries)], [['first', ['second', 'third']]])
+  })
+
+  it('groups the copies of one text where no two of them are at the threshold, and one comes first', () => {
+    // One word of sixty changed is at 0.84 from the text, and two such copies at 0.70 from each other
+    const text = prose(60, 'p')
+    const entries = [changed(text, 5), text, ...[15, 25, 35, 45].map((at) => changed(text, at))].map((copy, i) => ({ id: `${i}`, text: copy }))
+    assert.deepEqual([...groupDuplicates(entries)], [['0', ['1', '2', '3', '4', '5']]])
+  })
+
+  it('groups the copies of each text of a template, where those of one fill the buckets they all share', () => {
+    // 85 words of the hundred are every text's, and each copy has two words changed
+    const texts = Array.from({ length: 8 }, (_, i) => `${prose(85)} ${prose(15, `t${i}w`)}`)
+    const entries = texts.flatMap((text, i) => [text, ...Array.from({ length: 15 }, (_, j) => changed(text, (j * 7) % 45, 45 + (j * 7 + i * 3) % 55))].map((copy, j) => ({ id: `${i}.${j}`, text: copy })))
+    assert.deepEqual([...groupDuplicates(entries)].map(([id, ids]) => [id, ids.length]), texts.map((_, i) => [`${i}.0`, 15]))
   })
 
   it('finds every planted copy among hundreds of distinct texts, and nothing else', () => {

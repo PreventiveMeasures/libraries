@@ -18,13 +18,11 @@ function outermost(text, open, close) {
 
 export function extractJSON(text) {
   if (typeof text !== 'string') throw new TypeError('extractJSON: expected the response text')
-  const fenced = FENCE.exec(text)
-  const candidates = fenced ? [fenced[1], text] : [text]
-  for (const candidate of candidates) {
-    const found = outermost(candidate, '{', '}') ?? outermost(candidate, '[', ']')
-    if (found) return found.value
-  }
-  throw new SyntaxError('no JSON in the response')
+  const fenced = FENCE.exec(text)?.[1] ?? ''
+  // The whole text's object before a fence, which may be one quoted in a string of it
+  const found = outermost(text, '{', '}') ?? outermost(fenced, '{', '}') ?? outermost(fenced, '[', ']') ?? outermost(text, '[', ']')
+  if (!found) throw new SyntaxError('no JSON in the response')
+  return found.value
 }
 
 export function expectObject(value, what) {
