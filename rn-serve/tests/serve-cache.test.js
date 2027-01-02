@@ -31,10 +31,10 @@ describe('lastBuilds', () => {
       },
     }
   }
-  const warmed = async (dir, project) => {
+  const warmed = async (dir, project, options) => {
     const bundler = bundlerOf()
     const logged = []
-    await lastBuilds(dir, project).warm(bundler, (line) => logged.push(line))
+    await lastBuilds(dir, project, options).warm(bundler, (line) => logged.push(line))
     return [bundler.asked, logged]
   }
 
@@ -68,21 +68,14 @@ describe('lastBuilds', () => {
   it("builds, of no run kept, the project's one bundle, for iOS on a Mac, else for Android; of several, none", async () => {
     const { root: project, cleanup: done } = writeTree({ 'index.js': '', 'ios/App/AppDelegate.swift': 'jsBundleURL(forBundleRoot: "index")\n' })
     try {
-      const warm = async (system) => {
-        const bundler = bundlerOf()
-        const logged = []
-        await lastBuilds(join(root, `c-${system}`), project, { system }).warm(bundler, (line) => logged.push(line))
-        return [bundler.asked, logged]
-      }
-      assert.deepEqual(await warm('darwin'), [[kept(request('./index', 'ios'))], ['rn-serve: building ./index for ios']])
-      assert.deepEqual(await warm('linux'), [[kept(request('./index', 'android'))], ['rn-serve: building ./index for android']])
+      const warm = (options) => warmed(join(root, 'c'), project, options)
+      assert.deepEqual(await warm({ system: 'darwin' }), [[kept(request('./index', 'ios'))], ['rn-serve: building ./index for ios']])
+      assert.deepEqual(await warm({ system: 'linux' }), [[kept(request('./index', 'android'))], ['rn-serve: building ./index for android']])
       // For the platform of the app it launches, of any system.
-      const bundler = bundlerOf()
-      await lastBuilds(join(root, 'c-launch'), project, { system: 'linux', launched: 'ios' }).warm(bundler, () => {})
-      assert.deepEqual(bundler.asked, [kept(request('./index', 'ios'))])
+      assert.deepEqual((await warm({ system: 'linux', launched: 'ios' }))[0], [kept(request('./index', 'ios'))])
       writeFileSync(join(project, 'share.js'), '')
       writeFileSync(join(project, 'ios', 'App', 'AppDelegate.swift'), 'jsBundleURL(forBundleRoot: "index")\njsBundleURL(forBundleRoot: "share")\n')
-      assert.deepEqual(await warm('darwin'), [[], []])
+      assert.deepEqual(await warm({ system: 'darwin' }), [[], []])
     } finally {
       done()
     }

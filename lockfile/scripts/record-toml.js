@@ -18,7 +18,7 @@
 // wrote, and toml_edit's replacements for cargo-release.
 
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { tomllib } from '../tests/toml/reference.js'
@@ -91,7 +91,7 @@ const GROUPS = {
     writeFileSync(join(dir, 'localcrate/Cargo.toml'), '[package]\nname = "localcrate"\nversion = "0.1.0"\nedition = "2021"\n')
     writeFileSync(join(dir, 'localcrate/src/lib.rs'), '')
     run('cargo', ['new', '--quiet', '--lib', 'demo'], dir)
-    writeFileSync(join(dir, 'demo/Cargo.toml'), `${readFileSync(join(dir, 'demo/Cargo.toml'), 'utf8')}${CARGO}`)
+    appendFileSync(join(dir, 'demo/Cargo.toml'), CARGO)
     run('cargo', ['generate-lockfile'], join(dir, 'demo'))
     keep(join(dir, 'demo/Cargo.lock'), 'Cargo.lock')
   }),

@@ -2,9 +2,9 @@
 // commit's tree instead: the files a checkout writes, without the .git.
 
 import { decompress } from '@preventive/archive/compression.js'
-import { ArchiveError, unpack } from '@preventive/archive/tar.js'
+import { unpack } from '@preventive/archive/tar.js'
 import { HttpError } from '@preventive/upstream/github.js'
-import { DeptreeError, quote } from './error.js'
+import { DeptreeError, quote, readable } from './error.js'
 import { MAX_BYTES } from './tarball.js'
 
 // A name git's checkout refuses under core.protectNTFS, on by default: `.git` or `git~1` in any case,
@@ -54,13 +54,7 @@ export async function checkCloned(github, repo, commit, where) {
 // or 0o755 by the bit git keeps, submodules empty directories
 export async function checkoutOf(github, repo, rev, where) {
   const bytes = await followingMoves(github, repo, async (name) => github.getRepoTreeTarball({ repo: name, tree: await github.getCommitTree({ repo: name, sha: rev }) }))
-  let entries
-  try {
-    entries = unpack(await decompress(bytes, 'gzip', { limit: MAX_BYTES }))
-  } catch (error) {
-    if (error instanceof ArchiveError) throw new DeptreeError(`its tarball from GitHub cannot be read: ${error.message}`, where, { cause: error })
-    throw error
-  }
+  const entries = await readable('its tarball from GitHub', where, async () => unpack(await decompress(bytes, 'gzip', { limit: MAX_BYTES })))
   const top = entries[0]?.name.split('/')[0]
   const dirs = new Set()
   const files = new Map()

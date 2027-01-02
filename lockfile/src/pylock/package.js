@@ -2,17 +2,19 @@ import { LockfileError, at, quote } from '../error.js'
 import { checkRepo, isCommit } from '../names.js'
 import { DIGESTS, checkDigest, checkPath, checkSubdirectory, fileNameOf, parseSdistName, parseWheelName } from '../python/files.js'
 import { versionKey } from '../python/pep440.js'
-import { field } from '../shape.js'
+import { checkerOf, field } from '../shape.js'
 import { TomlDateTime } from '../toml/datetime.js'
 import { arrayOf, boolean, entries, refuse, size, string, table, text } from '../toml/shape.js'
 
 const FILE_SCHEMES = ['https:', 'http:', 'file:']
 
-function parseUrl(value, where, schemes = FILE_SCHEMES) {
+function parseUrl(value, where) {
   const url = URL.parse(text(value, where))
-  if (url === null || (schemes !== null && !schemes.includes(url.protocol))) throw new LockfileError(`${quote(value)} is not a URL${schemes === null ? '' : ` of ${schemes.map((scheme) => scheme.slice(0, -1)).join(', ')}`}`, where)
+  if (url === null || !FILE_SCHEMES.includes(url.protocol)) throw new LockfileError(`${quote(value)} is not a URL of ${FILE_SCHEMES.map((scheme) => scheme.slice(0, -1)).join(', ')}`, where)
   return url
 }
+
+const checkUrl = checkerOf(text)((url) => URL.canParse(url), 'a URL')
 
 function readHashes(value, where) {
   const hashes = Object.create(null)
@@ -92,7 +94,7 @@ export function readVcs(value, where) {
   if ((type === 'git' || type === 'hg') && !isCommit(commitId)) throw new LockfileError(`${quote(commitId)} is not a full commit hash, which the spec requires`, at(where, 'commit-id'))
   return {
     type,
-    url: field(value, 'url', where, (url, here) => parseUrl(url, here, null) && checkRepo(url, here)),
+    url: field(value, 'url', where, (url, here) => checkRepo(checkUrl(url, here), here)),
     path: field(value, 'path', where, checkPath),
     requestedRevision: field(value, 'requested-revision', where, text),
     commitId,

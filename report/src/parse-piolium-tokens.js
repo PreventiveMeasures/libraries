@@ -4,7 +4,7 @@ import { SEVERITY_WORDS } from './severity.js'
 
 // Piolium's assembler grades critical to medium, but drafts can carry LOW or INFO, so the whole ladder is read.
 export function mapSeverity(s) {
-  const first = ((s || '').trim().split(/\s+/u)[0] || '').replaceAll(/[`*]+/gu, '')
+  const first = (s || '').trim().split(/\s+/u)[0].replaceAll(/[`*]+/gu, '')
   return SEVERITY_WORDS.get(first.toUpperCase()) ?? ''
 }
 
@@ -46,7 +46,7 @@ export function idFromToken(token) {
 }
 
 export function slugTitle(slug) {
-  return (slug || '').replaceAll('-', ' ')
+  return slug.replaceAll('-', ' ')
 }
 
 export function idCell(s) {
@@ -88,7 +88,7 @@ export function preambleMeta(head) {
   const meta = {}
   const value = (re) => {
     const rest = re.exec(head || '')?.[1]
-    return rest === undefined ? '' : (/`([^`]+)`/u.exec(rest)?.[1] ?? rest.split(/\s+/u)[0] ?? '').trim()
+    return rest === undefined ? '' : (/`([^`]+)`/u.exec(rest)?.[1] ?? rest.split(/\s+/u)[0]).trim()
   }
   const repo = value(/^\s*(?:[-*] +)?\*\*Target:?\*\*\s*(.*)$/imu)
   if (isRepoSlug(repo)) meta.repo = repo

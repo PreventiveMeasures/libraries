@@ -209,9 +209,8 @@ function headersOf(xhr) {
 // -> done(data, base64, size): its body, base64 where binary, else null
 // where there is none, or more than `room` characters of it; its size.
 function bodyOf(xhr, mimeType, room, done) {
-  const limit = Math.min(MAX_BODY, room)
   const type = xhr.responseType
-  const fits = (data) => (data.length <= limit ? data : null)
+  const fits = (data) => (data.length <= room ? data : null)
   if (type === '' || type === 'text') {
     const text = xhr.responseText
     return done(fits(text), false, text.length)
@@ -224,7 +223,7 @@ function bodyOf(xhr, mimeType, room, done) {
   if (blob == null || typeof globalThis.FileReader !== 'function') return done(null, false, 0)
   // As text, of as many characters as bytes at most; as base64, of 4 of each 3.
   const text = TEXT.test(mimeType || blob.type || '')
-  if (!((text ? blob.size : Math.ceil(blob.size / 3) * 4) <= limit)) return done(null, false, blob.size)
+  if (!((text ? blob.size : Math.ceil(blob.size / 3) * 4) <= room)) return done(null, false, blob.size)
   const reader = new globalThis.FileReader()
   reader.addEventListener('load', () => {
     const { result } = reader

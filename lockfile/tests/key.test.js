@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
 import { describe, it } from 'node:test'
 import { LockfileError } from '../src/error.js'
 import { checkIntegrity, checkName, checkRelative, isVersion, joinRelative } from '../src/names.js'
 import { packageKeyOf, refToKey, splitPackageKey, splitSnapshotKey } from '../src/pnpm/key.js'
+import { random } from './random.js'
+import { semver } from './yarn1/semver.js'
 
 // The pieces a key and its references are read by, one at a time.
 
@@ -71,17 +71,9 @@ describe('names', () => {
   }
 })
 
-// npm's own semver, from the npm that ships beside node, as pnpm's reader
-// uses it. A version is read here exactly when semver reads it and hands
-// back the same text, but for build metadata, which it keeps apart.
-const semver = (() => {
-  try {
-    return createRequire(join(dirname(process.execPath), '../lib/node_modules/npm/'))('semver')
-  } catch {
-    return undefined
-  }
-})()
-
+// A version is read here exactly when npm's own semver, which pnpm's reader
+// uses, reads it and hands back the same text, but for build metadata, which
+// it keeps apart.
 const canonical = (text) => {
   try {
     const version = new semver.SemVer(text)
@@ -98,17 +90,16 @@ describe('versions', () => {
     `${2 ** 53}.0.0`, `1.2.3-${'1'.repeat(300)}`, `1.2.3-${'a'.repeat(250)}`, `1.2.3-${'a'.repeat(251)}`,
   ]
 
-  it('agree with npm\'s semver on the edges', { skip: semver === undefined && 'npm is not beside node' }, () => {
+  it('agree with npm\'s semver on the edges', () => {
     for (const version of EDGES) assert.equal(isVersion(version), canonical(version), version)
   })
 
-  it('agree with npm\'s semver at random', { skip: semver === undefined && 'npm is not beside node' }, () => {
+  it('agree with npm\'s semver at random', () => {
     const pieces = ['0', '1', '9', '10', '.', '.', '-', '+', 'a', 'Z', 'v', '=', ' ', '-0', '.0']
-    let seed = 0x5EED
-    const next = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31)
+    const { next, pick } = random(0x5EED)
     for (let i = 0; i < 3000; i++) {
-      let version = ['1.2.3', '0.0.', '1.', ''][next() % 4]
-      for (let n = next() % 8; n > 0; n--) version += pieces[next() % pieces.length]
+      let version = pick(['1.2.3', '0.0.', '1.', ''])
+      for (let n = Math.floor(next() * 8); n > 0; n--) version += pick(pieces)
       assert.equal(isVersion(version), canonical(version), JSON.stringify(version))
     }
   })

@@ -4,7 +4,7 @@ import { compareNames, dirname, relative } from '@preventive/vfs/path.js'
 import { clean, satisfies, valid, validRange } from '@preventive/upstream/semver.js'
 import { eachConcurrently } from '../concurrent.js'
 import { DeptreeError, quote } from '../error.js'
-import { checkNoModules, isInside, makeDirs, mount, writeFiles, writeLink } from '../mount.js'
+import { checkNoModules, checkTarget, isInside, makeDirs, mount, writeFiles, writeLink } from '../mount.js'
 import { productionOf, typeOf } from '../project.js'
 import { fetchingOf } from '../tarball.js'
 import { checkBinLinks } from './bins.js'
@@ -143,12 +143,6 @@ function writeTree(placed, fetched) {
   const links = new Map()
   const locations = new Map()
   const copies = new Map()
-  const left = new Map()
-  for (const { info: { ref } } of placed) {
-    if (ref.kind !== 'workspace') left.set(fetched.get(ref), (left.get(fetched.get(ref)) ?? 0) + 1)
-  }
-  const letGo = (pkg) => Object.assign(pkg, { files: undefined, dirs: undefined })
-  for (const pkg of new Set(fetched.values())) if (!left.has(pkg)) letGo(pkg)
   const counted = { files: 0, bytes: 0 }
   for (const { loc, info } of placed) {
     const { ref } = info
@@ -162,13 +156,10 @@ function writeTree(placed, fetched) {
       writeLink(vfs, dest, relative(`/${dirname(dest)}`, `/${ref.workspace.dir}`) || '.')
       continue
     }
-    const pkg = fetched.get(ref)
     const earlier = copies.get(dest)
     if (earlier?.[0].ref === ref) earlier.push(info)
     else copies.set(dest, [info])
-    writeFiles(vfs, dest, pkg, counted, skipped)
-    left.set(pkg, left.get(pkg) - 1)
-    if (left.get(pkg) === 0) letGo(pkg)
+    writeFiles(vfs, dest, fetched.get(ref), counted, skipped)
   }
   return { vfs, links, locations, copies, ...counted }
 }
@@ -189,7 +180,7 @@ function listInstalled(copies, fetched, asked, hoister) {
 export async function buildYarn1Tree(options) {
   const given = options ?? {}
   const into = given.vfs
-  if (into !== undefined && !(into instanceof Vfs)) throw new TypeError('vfs must be a Vfs, or left out')
+  checkTarget(into)
   const fetching = fetchingOf(given)
   for (const option of ['sizeEstimateOnly', 'lazy']) {
     if (fetching[option]) throw new TypeError(`${option} is not taken for yarn 1, which hoists and leaves out packages by what their package.json says, which only their tarballs hold`)

@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { writeTree } from './fixtures.js'
-import { envOf, fetchRaw, linked, run, serve, until } from './rn-serve-app.js'
+import { linked, run, writeTree } from './fixtures.js'
+import { envOf, fetchText, serve, until } from './rn-serve-app.js'
+
+// Its directory in the OS's temporary directory.
+const CACHE = `rn-serve-cache-${process.getuid()}`
 
 describe('rn-serve, its cache of each file as it loads', () => {
   const config = (comment) => [
@@ -26,24 +28,29 @@ describe('rn-serve, its cache of each file as it loads', () => {
     'babel.config.js': config('A config.'),
     'index.js': "import { other } from './lib/other'\nglobalThis.result = other\n",
     'lib/other.js': "export const other = 'other'\n",
-    'node_modules/@babel/core': linked('@babel/core'),
-    'node_modules/@babel/plugin-transform-modules-commonjs': linked('@babel/plugin-transform-modules-commonjs'),
+    ...linked('@babel/core', '@babel/plugin-transform-modules-commonjs'),
   })
-  const tmp = mkdtempSync(join(tmpdir(), 'rn-serve-tmp-'))
+  const { root: tmp, cleanup: cleanupTmp } = writeTree({})
   after(() => {
     cleanup()
-    rmSync(tmp, { recursive: true, force: true })
+    cleanupTmp()
   })
+  // A temporary directory of the test's own.
+  const freshTmp = (t) => {
+    const fresh = writeTree({})
+    t.after(fresh.cleanup)
+    return fresh.root
+  }
   const transformed = () => (existsSync(join(root, 'transformed.log')) ? readFileSync(join(root, 'transformed.log'), 'utf8').trim().split('\n').length : 0)
   // A run of rn-serve, of a bundle: -> its result, how many files Babel
   // transformed, and the cache's status it logs on its build's line.
   const served = async (args = []) => {
     const count = transformed()
-    const server = await serve(root, args, tmp)
+    const server = await serve(root, args, { tmp })
     try {
-      const code = String((await fetchRaw(`${server.url}/index.bundle?platform=ios`)).body)
+      const code = await fetchText(`${server.url}/index.bundle?platform=ios`)
       const logged = await until(() => /rn-serve: built \S+ for ios in \d+\.\d s, cache \d+\.\d s: ([^\n]*)\n/u.exec(server.output()), 'the build logged')
-      return [run(code).result, transformed() - count, logged[1]]
+      return [run(code), transformed() - count, logged[1]]
     } finally {
       await server.stop()
     }
@@ -51,7 +58,7 @@ describe('rn-serve, its cache of each file as it loads', () => {
 
   it('keeps each file as it loads in the OS\'s temporary directory, across runs, while the Babel config and the plugins left out of it are the same, and logs on its line its time, hits and misses', async () => {
     assert.deepEqual(await served(), ['other', 2, '0 hits, 2 misses'])
-    assert.deepEqual(readdirSync(tmp).filter((name) => name.startsWith('rn-serve-cache')), [`rn-serve-cache-${process.getuid()}`])
+    assert.deepEqual(readdirSync(tmp).filter((name) => name.startsWith('rn-serve-cache')), [CACHE])
     assert.deepEqual(await served(), ['other', 0, '2 hits, 0 misses'])
     // Without the config's CommonJS plugin, which esbuild does for it.
     assert.deepEqual(await served(['--esm']), ['other', 2, '0 hits, 2 misses'])
@@ -64,7 +71,7 @@ describe('rn-serve, its cache of each file as it loads', () => {
   })
 
   it('removes, once it has built, the packs no run has used for a week, and the entries of the layout before', async () => {
-    const cache = join(tmp, `rn-serve-cache-${process.getuid()}`)
+    const cache = join(tmp, CACHE)
     const stale = join(cache, 'packs', 'stale')
     mkdirSync(stale, { recursive: true })
     writeFileSync(join(stale, 'a.pack'), '')
@@ -78,53 +85,43 @@ describe('rn-serve, its cache of each file as it loads', () => {
   })
 
   it('builds, as it starts, the bundles an app asked for of its last run, ahead of the app, which then has its bundle at once', async () => {
-    const server = await serve(root, [], tmp, { warm: true })
+    const server = await serve(root, [], { tmp, warm: true })
     try {
       await until(() => /rn-serve: built \.\/index for ios in \d+\.\d s, cache [^\n]*: 2 hits, 0 misses\n/u.test(server.output()), 'the bundle built ahead of the app')
       assert.match(server.output(), /rn-serve: building \.\/index for ios\n/u)
-      assert.equal(run(String((await fetchRaw(`${server.url}/index.bundle?platform=ios`)).body)).result, 'other')
+      assert.equal(run(await fetchText(`${server.url}/index.bundle?platform=ios`)), 'other')
       assert.equal(server.output().match(/rn-serve: built /gu).length, 1)
     } finally {
       await server.stop()
     }
   })
 
-  it("builds, as it starts, of no run before, the project's one bundle, for iOS on a Mac, else for Android", async () => {
-    const fresh = mkdtempSync(join(tmpdir(), 'rn-serve-tmp-'))
+  it("builds, as it starts, of no run before, the project's one bundle, for iOS on a Mac, else for Android", async (t) => {
     const platform = process.platform === 'darwin' ? 'ios' : 'android'
-    const server = await serve(root, [], fresh, { warm: true })
+    const server = await serve(root, [], { tmp: freshTmp(t), warm: true })
     try {
       await until(() => new RegExp(`rn-serve: built \\./index for ${platform} in \\d+\\.\\d s`, 'u').test(server.output()), 'the bundle built ahead of the app')
       assert.match(server.output(), new RegExp(`rn-serve: building \\./index for ${platform}\n`, 'u'))
     } finally {
       await server.stop()
-      rmSync(fresh, { recursive: true, force: true })
     }
   })
 
-  it('keeps none in a directory another may write in', async () => {
-    const shared = mkdtempSync(join(tmpdir(), 'rn-serve-tmp-'))
-    try {
-      mkdirSync(join(shared, `rn-serve-cache-${process.getuid()}`), { mode: 0o777 })
-      chmodSync(join(shared, `rn-serve-cache-${process.getuid()}`), 0o777)
-      const server = await serve(root, [], shared)
-      await server.stop()
-      assert.match(server.output(), /rn-serve: keeping no files across runs: \S+ is not this user's alone/u)
-    } finally {
-      rmSync(shared, { recursive: true, force: true })
-    }
+  it('keeps none in a directory another may write in', async (t) => {
+    const shared = freshTmp(t)
+    mkdirSync(join(shared, CACHE))
+    chmodSync(join(shared, CACHE), 0o777)
+    const server = await serve(root, [], { tmp: shared })
+    await server.stop()
+    assert.match(server.output(), /rn-serve: keeping no files across runs: \S+ is not this user's alone/u)
   })
 
-  it('is of rn-serve alone: rn-bundle keeps none', () => {
+  it('is of rn-serve alone: rn-bundle keeps none', (t) => {
     // @preventive/rn's bin, beside the src/ rn-serve imports.
     const RN_BUNDLE = join(dirname(dirname(fileURLToPath(import.meta.resolve('@preventive/rn/src/bundle.js')))), 'bin/rn-bundle.js')
-    const fresh = mkdtempSync(join(tmpdir(), 'rn-serve-tmp-'))
-    try {
-      const bundled = spawnSync(process.execPath, [RN_BUNDLE, '--platform=ios', `--output=${join(fresh, 'out.js')}`, 'index.js'], { cwd: root, env: envOf(fresh), encoding: 'utf8' })
-      assert.equal(bundled.status, 0, bundled.stderr)
-      assert.deepEqual(readdirSync(fresh).filter((name) => name.startsWith('rn-serve-cache')), [])
-    } finally {
-      rmSync(fresh, { recursive: true, force: true })
-    }
+    const fresh = freshTmp(t)
+    const bundled = spawnSync(process.execPath, [RN_BUNDLE, '--platform=ios', `--output=${join(fresh, 'out.js')}`, 'index.js'], { cwd: root, env: envOf(fresh), encoding: 'utf8' })
+    assert.equal(bundled.status, 0, bundled.stderr)
+    assert.deepEqual(readdirSync(fresh).filter((name) => name.startsWith('rn-serve-cache')), [])
   })
 })

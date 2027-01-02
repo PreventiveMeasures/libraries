@@ -30,11 +30,11 @@ function cut(line) {
 // git searches back only to the previous hunk's start, keeping what it found.
 function hunkNames(text) {
   const lines = text.split('\n')
-  let found = null, searched = -1
+  let found = null, from = 0
   return (start) => {
-    const line = lines.slice(searched + 1, start).findLast((candidate) => FUNCTION_LINE.test(candidate))
+    const line = lines.slice(from, start).findLast((candidate) => FUNCTION_LINE.test(candidate))
     if (line !== undefined) found = cut(line)
-    searched = start - 1
+    from = start
     return found
   }
 }

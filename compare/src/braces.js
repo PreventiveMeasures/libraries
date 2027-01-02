@@ -6,7 +6,7 @@ import { unempty } from './comments.js'
 // An arrow whose block holds its `return` alone, as `x => { return y }`: the return, which reads as the arrow's
 // concise body (`x => y`); else null.
 function lonelyReturn(node) {
-  if (node?.type !== 'ArrowFunctionExpression' || node.body?.type !== 'BlockStatement') return null
+  if (node.type !== 'ArrowFunctionExpression' || node.body.type !== 'BlockStatement') return null
   const statements = node.body.body.filter((statement) => statement.type !== 'EmptyStatement')
   return statements.length === 1 && statements[0].type === 'ReturnStatement' && statements[0].argument ? statements[0] : null
 }
@@ -24,7 +24,7 @@ export function conciseArrow(text, node) {
 const SIMPLE = new Set(['ExpressionStatement', 'ReturnStatement', 'ThrowStatement', 'BreakStatement', 'ContinueStatement'])
 
 // The one such statement an `if` holds in braces, else null.
-export const braced = (node) => (node.type === 'IfStatement' && node.alternate === null && node.consequent.type === 'BlockStatement'
+const braced = (node) => (node.type === 'IfStatement' && node.alternate === null && node.consequent.type === 'BlockStatement'
   && node.consequent.body.length === 1 && SIMPLE.has(node.consequent.body[0].type) ? node.consequent.body[0] : null)
 
 // Either as it reads without its braces, for the check's tree.

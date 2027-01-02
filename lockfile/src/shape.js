@@ -30,11 +30,13 @@ export function primitives(describe, isMapping, noun, key, list) {
     }
     return value
   }
+  const sequence = check(Array.isArray, list)
   return {
     refuse,
     record,
     entries: (value, where) => Object.entries(record(value, where)).map(([name, item]) => [name, item, at(where, name)]),
-    sequence: check(Array.isArray, list),
+    sequence,
+    arrayOf: (read) => (value, where) => sequence(value, where).map((item, index) => read(item, `${where}[${index}]`)),
     string: check((value) => typeof value === 'string', 'a string'),
     boolean: check((value) => typeof value === 'boolean', 'true or false'),
     count: check((value) => Number.isSafeInteger(value) && value >= 0, 'a non-negative integer'),
@@ -42,7 +44,7 @@ export function primitives(describe, isMapping, noun, key, list) {
 }
 
 export const isMapping = (value) => typeof value === 'object' && value !== null && !Array.isArray(value)
-export const { refuse, record, entries, sequence, string, boolean, count } = primitives(kind, isMapping, 'a mapping', 'field', 'a sequence')
+export const { refuse, record, entries, sequence, arrayOf, string, boolean, count } = primitives(kind, isMapping, 'a mapping', 'field', 'a sequence')
 
 // A null is not left out: whatever reads it as a mapping refuses it.
 export const orEmpty = (value) => (value === undefined ? EMPTY : value)
@@ -57,7 +59,7 @@ export function text(value, where) {
 }
 
 export function texts(value, where, check = (item) => item) {
-  return sequence(value, where).map((item, index) => check(text(item, `${where}[${index}]`), `${where}[${index}]`))
+  return arrayOf((item, here) => check(text(item, here), here))(value, where)
 }
 
 export function mapping(value, where, read) {

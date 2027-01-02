@@ -4,10 +4,6 @@
 export const REGULAR = 0
 export const WORKSPACE = 1
 
-const YES = 0
-const NO = 1
-const DEPENDS = 2
-
 const getAliasedLocator = (node) => `${node.name}@${node.locator}`
 
 // Depth first, as pnpm recurses, on a stack: each item of a frame's `items`
@@ -49,7 +45,8 @@ export function reachable(starts, next, skip = () => false) {
     const item = pending.pop()
     if (reached.has(item) || skip(item)) continue
     reached.add(item)
-    pending.push(...next(item))
+    // One by one, as some 125,000 spread into one call overflow the stack.
+    for (const each of next(item)) pending.push(each)
   }
   return reached
 }
@@ -216,24 +213,21 @@ function nestedStillResolve(top, resolves, step) {
   return carried.entries().every(([nested, names]) => nested.hoistedDependencies.values().every((dep) => names.has(dep.name) || resolves(dep)))
 }
 
-// Whether `node` goes to the root, in the order the checks are made; the ident tried for its name is the first
-// hoistIdentMap has left. One that waits for its peers to go first does so whatever its hoisted dependencies
-// say. pnpm 12 leaves the root's package under another name in place, and holds what a moving node carries to
-// the same check
+// Whether `node` goes to the root, in the order the checks are made: null where it stays, else the siblings
+// it waits for, none where it can go now. The ident tried for its name is the first hoistIdentMap has left.
+// One that waits for its peers to go first does so whatever its hoisted dependencies say. pnpm 12 leaves the
+// root's package under another name in place, and holds what a moving node carries to the same check
 function getNodeHoistInfo(rootNode, nodePath, node, usedDependencies, hoistIdentMap, { fastLookupPossible, pnpm12 }, step) {
-  const no = { isHoistable: NO }
-  if (node.ident === nodePath.at(-1).ident || node.dependencyKind === WORKSPACE || rootNode.peerNames.has(node.name)) return no
-  if (pnpm12 && node.ident === rootNode.ident && node.name !== rootNode.name) return no
+  if (node.ident === nodePath.at(-1).ident || node.dependencyKind === WORKSPACE || rootNode.peerNames.has(node.name)) return null
+  if (pnpm12 && node.ident === rootNode.ident && node.name !== rootNode.name) return null
   const usedDep = usedDependencies.get(node.name)
-  if ((usedDep && usedDep.ident !== node.ident) || isShadowed(nodePath, node) || hoistIdentMap.get(node.name)?.[0] !== node.ident) return no
+  if ((usedDep && usedDep.ident !== node.ident) || isShadowed(nodePath, node) || hoistIdentMap.get(node.name)?.[0] !== node.ident) return null
   const dependsOn = peersDependOn(rootNode, nodePath, node)
-  if (dependsOn === null) return no
-  if (dependsOn.size > 0) return { isHoistable: DEPENDS, dependsOn }
+  if (dependsOn === null || dependsOn.size > 0 || fastLookupPossible) return dependsOn
   const resolves = (dep) => (usedDependencies.get(dep.name) || rootNode.dependencies.get(dep.name))?.ident === dep.ident
-  if (fastLookupPossible) return { isHoistable: YES }
-  if (!node.hoistedDependencies.values().every(resolves)) return no
-  if (pnpm12 && !rootNode.dependencies.has(node.name) && !nestedStillResolve(node, resolves, step)) return no
-  return { isHoistable: YES }
+  if (!node.hoistedDependencies.values().every(resolves)) return null
+  if (pnpm12 && !rootNode.dependencies.has(node.name) && !nestedStillResolve(node, resolves, step)) return null
+  return dependsOn
 }
 
 // hoistGraph's hoistNodeDependencies, of one parent: what of its own it hoists to the root, and the children it
@@ -242,23 +236,21 @@ function hoistNodeDependencies(state, nodePath, parentNode, newNodes) {
   const { rootNode, usedDependencies, hoistIdentMap, options, step } = state
   const fullPath = [rootNode, ...nodePath, parentNode]
   const dependantTree = new Map()
-  const hoistInfos = new Map()
+  const waits = new Map()
   for (const subDependency of getSortedRegularDependencies(parentNode, step)) {
     step(fullPath.length + subDependency.peerNames.size + subDependency.hoistedDependencies.size)
-    const hoistInfo = getNodeHoistInfo(rootNode, fullPath, subDependency, usedDependencies, hoistIdentMap, options, step)
-    hoistInfos.set(subDependency, hoistInfo)
-    if (hoistInfo.isHoistable === DEPENDS) {
-      for (const node of hoistInfo.dependsOn) {
-        const dependants = dependantTree.get(node.name) || new Set()
-        dependants.add(subDependency.name)
-        dependantTree.set(node.name, dependants)
-      }
+    const dependsOn = getNodeHoistInfo(rootNode, fullPath, subDependency, usedDependencies, hoistIdentMap, options, step)
+    waits.set(subDependency, dependsOn)
+    for (const node of dependsOn ?? []) {
+      const dependants = dependantTree.get(node.name) || new Set()
+      dependants.add(subDependency.name)
+      dependantTree.set(node.name, dependants)
     }
   }
   // What cannot go, and what waits for it to.
-  const unhoistable = [...hoistInfos].filter(([, hoistInfo]) => hoistInfo.isHoistable === NO).map(([node]) => node)
+  const unhoistable = [...waits].filter(([, dependsOn]) => dependsOn === null).map(([node]) => node)
   const unhoistableNodes = reachable(unhoistable, (node) => [...dependantTree.get(node.name) ?? []].map((name) => parentNode.dependencies.get(name)))
-  for (const node of hoistInfos.keys()) {
+  for (const node of waits.keys()) {
     if (unhoistableNodes.has(node)) continue
     state.isGraphChanged = true
     parentNode.dependencies.delete(node.name)
@@ -283,7 +275,8 @@ const isClosed = ({ options, rootNodePath }, node) => options.pnpm12 && rootNode
 // hoistNodeDependencies from `start` down, through what it cannot hoist,
 // each parent seen while what is below it is.
 function hoistFrom(state, start, aliasedRootNodePathLocators, newNodes) {
-  const { seenNodes, step } = state
+  const { step } = state
+  const seenNodes = new Set()
   const call = (nodePath, aliasedLocatorPath, parentNode) => {
     if (seenNodes.has(parentNode)) return undefined
     step(aliasedLocatorPath.length + 1)
@@ -299,9 +292,7 @@ function hoistFrom(state, start, aliasedRootNodePathLocators, newNodes) {
     if (next === undefined) seenNodes.delete(frame.parentNode)
     return next
   }
-  const first = call([], aliasedRootNodePathLocators, start)
-  if (first === undefined) return
-  depthFirst(first, into, ({ nodePath }) => {
+  depthFirst(call([], aliasedRootNodePathLocators, start), into, ({ nodePath }) => {
     if (nodePath.length > 0) seenNodes.delete(nodePath.at(-1))
   })
 }

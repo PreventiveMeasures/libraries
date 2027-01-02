@@ -428,7 +428,7 @@ export declare function setInvalid(
   userContent: string,
   history: HistoryEntry[],
   opts: CacheOpts,
-  info: { reason: string; text?: string | undefined }
+  info: { reason: string; text?: string | null | undefined }
 ): Promise<void>;
 
 /** Records why another model answered the request */

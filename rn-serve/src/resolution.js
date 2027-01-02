@@ -1,12 +1,12 @@
 import { basename, dirname } from 'node:path'
 
 import { lookups, metroResolverOf } from '@preventive/rn/src/build-host.js'
-import { memo } from './fingerprint.js'
 
 const plainFile = (entry) => entry != null && entry.isFile() && !entry.isSymbolicLink()
 
 // keeps(changes): not after a change of a package.json, a directory it looked under, or a path it looked up, but a
-// plain file's edit or save by rename.
+// plain file's edit or save by rename, or one that isn't there still (the watcher tells of it where its directory
+// changed as a build ran, as a home directory above the project may: watch.js).
 export function keptLookups(host) {
   const seen = new Set()
   const under = new Set()
@@ -30,7 +30,10 @@ export function keptLookups(host) {
     const before = made.entry(path)
     made.forget(dirname(path))
     if (!seen.has(path)) return true
-    return plainFile(before) && plainFile(made.entry(path)) && made.known('isFile', path) === true && (made.known('realpath', path) ?? path) === path
+    const now = made.entry(path)
+    // By what it was told, as `before` may be read since: of two changes in a directory.
+    if (now === null) return made.known('isFile', path) !== true && made.known('isDirectory', path) !== true
+    return plainFile(before) && plainFile(now) && made.known('isFile', path) === true && (made.known('realpath', path) ?? path) === path
   }
   return {
     host: made.host,
@@ -49,14 +52,8 @@ export function resolutionOf(run) {
   return (changes, read) => {
     if (kept === null || changes === null || !kept.lookups.keeps(changes)) {
       const keptLooked = keptLookups(run.host)
-      const resolveModule = metroResolverOf({ ...run, host: keptLooked.host })
-      const made = new Map()
-      kept = {
-        lookups: keptLooked,
-        resolveModule: (importer, specifier, options) => {
-          return memo(made, `${importer}\0${specifier}\0${JSON.stringify(options ?? null)}`, () => resolveModule(importer, specifier, options))
-        },
-      }
+      // It keeps each resolution itself.
+      kept = { lookups: keptLooked, resolveModule: metroResolverOf({ ...run, host: keptLooked.host }) }
     }
     kept.lookups.attach(read)
     return kept.resolveModule

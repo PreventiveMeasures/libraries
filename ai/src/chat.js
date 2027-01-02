@@ -1,6 +1,6 @@
 import { assert } from '#assert'
 import { invalidateCacheEntry, setPartial, takePartial } from './cache.js'
-import { addUsage, emptyUsage } from './models.js'
+import { addUsage, emptyUsage, sumUsage } from './models.js'
 import { claimPrefix, prefixKey } from './prefix-gate.js'
 import { flattenUserContent } from './prompt-cache.js'
 import {
@@ -26,16 +26,15 @@ export function normalizeUsage(data, model) {
 // A response's steps priced one by one and summed: a compaction ahead of the reply is a request of
 // its own, with its own prompt (see usageSteps).
 function priceResponse(response, model) {
-  const steps = usageSteps(response).map((step) => price(step, model))
-  if (steps.length <= 1) return steps[0] ?? null
-  const total = emptyUsage()
-  for (const step of steps) addUsage(total, step)
-  return total
+  return sumUsage(usageSteps(response).map((step) => price(step, model)))
 }
 
-// Unpriced stays at zero, so a sum of them still falls through to the caller's own lookup.
+// The provider's own figure, else the price table's. Unpriced stays at zero, so a sum of them still
+// falls through to the caller's own lookup.
+const costOf = (model, usage) => (usage.cost > 0 ? usage.cost : (turnCost(model, usage) ?? 0))
+
 function price(usage, model) {
-  if (model !== undefined && !(usage.cost > 0)) usage.cost = turnCost(model, usage) ?? 0
+  if (model !== undefined) usage.cost = costOf(model, usage)
   return usage
 }
 
@@ -146,7 +145,7 @@ export async function ask({ model, maxTokens, systemPrompt, userContent, think =
     if (malformed) return await end(toolCalls, { text: null, error: malformed.argsError })
 
     if (debugRequests && toolCalls.length > 0) console.log(`[debug] ${label} calling tool: ${JSON.stringify(toolCalls)}`)
-    const results = toolCalls.length > 0 && handleToolCall ? await Promise.all(toolCalls.map((tc) => handleToolCall(tc))) : []
+    const results = handleToolCall ? await Promise.all(toolCalls.map((tc) => handleToolCall(tc))) : []
     history.push({ request, response, messages: preMessages, toolCalls, results, provider: stamp })
     await savePartial()
 
@@ -189,7 +188,7 @@ export function isResumableHistory(history, { provider } = {}) {
 // `usage.cost` is set by OpenRouter or by ask()'s pricing. `pass` tells several passes over one
 // `label` apart.
 export function logTurnCost(label, model, usage, pass) {
-  const cost = usage.cost > 0 ? usage.cost : (turnCost(model, usage) ?? 0)
+  const cost = costOf(model, usage)
   const what = pass ? `${pass} tokens` : 'Tokens'
   console.debug(`[debug] ${what} for ${label}: input=${usage.input} output=${usage.output} cacheRead=${usage.cacheRead} cacheWrite5m=${usage.cacheWrite5m} cacheWrite1h=${usage.cacheWrite1h} cost=$${cost.toFixed(4)}`)
 }

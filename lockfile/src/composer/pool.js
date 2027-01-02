@@ -183,8 +183,9 @@ export function resolve(items, aliases, minimumStability, stabilityFlags, root) 
     checkRoot(rooted[0], production, 'require')
     checkRoot(rooted[0], all, 'requireDev')
   }
-  return new Map(bases.map((base) => [base, {
+  return bases.map((base) => ({
+    ...base.pkg,
     require: edgesOf(base, isDev(base) ? all : production),
     aliases: aliasesOf.get(base).map((entry) => ({ version: entry.pretty, normalized: entry.version, root: entry.alias === 'root' })),
-  }]))
+  }))
 }

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { parsePnpmLockfile } from '../../pnpm.js'
 import { parseYaml, parseYamlStream } from '../../yaml.js'
+import { plain } from '../helpers.js'
 
 // The baseline: real lockfiles, one per format pnpm has written — 5.4 (pnpm
 // 7), 6.0 (pnpm 8) and 9.0 (pnpm 10) — generated from one project that
@@ -18,15 +19,10 @@ import { parseYaml, parseYamlStream } from '../../yaml.js'
 const FIXTURES = new URL('fixtures/', import.meta.url)
 const fixture = (name) => readFileSync(new URL(name, FIXTURES), 'utf8')
 
-// Mappings come back with a null prototype, which strict deepEqual holds
-// against JSON.parse's objects; structuredClone gives them Object.prototype
-// back and changes nothing else.
-const parse = (text) => structuredClone(parseYaml(text))
-
 describe('reads what js-yaml reads', () => {
   for (const name of ['lockfile-v9', 'lockfile-v6', 'lockfile-v5.4', 'workspace']) {
     it(name, () => {
-      assert.deepEqual(parse(fixture(`${name}.yaml`)), JSON.parse(fixture(`${name}.json`)))
+      assert.deepEqual(plain(parseYaml(fixture(`${name}.yaml`))), JSON.parse(fixture(`${name}.json`)))
     })
   }
 })
@@ -41,7 +37,7 @@ describe('a v9 lockfile, spot-checked', () => {
 
   it('the header', () => {
     assert.equal(lock.lockfileVersion, '9.0')
-    assert.deepEqual(structuredClone(lock.settings), { autoInstallPeers: true, excludeLinksFromLockfile: false })
+    assert.deepEqual(plain(lock.settings), { autoInstallPeers: true, excludeLinksFromLockfile: false })
   })
 
   it('specifiers that need quoting', () => {
@@ -52,17 +48,17 @@ describe('a v9 lockfile, spot-checked', () => {
 
   it('flow collections under a package', () => {
     const binding = lock.packages['@img/sharp-linux-x64@0.33.5']
-    assert.deepEqual(structuredClone(binding.engines), { node: '^18.17.0 || ^20.3.0 || >=21.0.0' })
+    assert.deepEqual(plain(binding.engines), { node: '^18.17.0 || ^20.3.0 || >=21.0.0' })
     assert.deepEqual(binding.cpu, ['x64'])
     assert.deepEqual(binding.os, ['linux'])
     assert.deepEqual(binding.libc, ['glibc'])
-    assert.deepEqual(structuredClone(lock.packages['extsprintf@1.3.0'].engines), { 0: 'node >=0.6.0' })
-    assert.deepEqual(structuredClone(lock.snapshots['assert-plus@1.0.0']), {})
+    assert.deepEqual(plain(lock.packages['extsprintf@1.3.0'].engines), { 0: 'node >=0.6.0' })
+    assert.deepEqual(plain(lock.snapshots['assert-plus@1.0.0']), {})
   })
 
   it('a git resolution, whose repo has a colon in it', () => {
     const key = 'isarray@git+https://git@github.com:juliangruber/isarray.git#63ea4ca0a0d6b0574d6a470ebd26880c3026db4a'
-    assert.deepEqual(structuredClone(lock.packages[key].resolution), {
+    assert.deepEqual(plain(lock.packages[key].resolution), {
       commit: '63ea4ca0a0d6b0574d6a470ebd26880c3026db4a',
       repo: 'git@github.com:juliangruber/isarray.git',
       type: 'git',
@@ -85,12 +81,12 @@ describe('the two-document stream pnpm 12 writes', () => {
   const docs = parseYamlStream(fixture('lockfile-v12.yaml'))
 
   it('reads what js-yaml reads', () => {
-    assert.deepEqual(structuredClone(docs), JSON.parse(fixture('lockfile-v12.json')))
+    assert.deepEqual(plain(docs), JSON.parse(fixture('lockfile-v12.json')))
   })
 
   it('is the package manager first and the project second', () => {
     assert.equal(docs.length, 2)
-    assert.deepEqual(structuredClone(docs[0].importers['.'].packageManagerDependencies), { pnpm: { specifier: '12.5.1', version: '12.5.1' } })
+    assert.deepEqual(plain(docs[0].importers['.'].packageManagerDependencies), { pnpm: { specifier: '12.5.1', version: '12.5.1' } })
     assert.ok('pnpm@12.5.1' in docs[0].packages)
     assert.equal(docs[1].lockfileVersion, '9.0')
     assert.deepEqual(Object.keys(docs[1].importers['.'].dependencies), ['is-odd', 'q'])

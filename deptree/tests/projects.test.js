@@ -5,11 +5,12 @@ import { listExtensions } from '../src/pnpm/extensions.js'
 import { createHook } from '../src/pnpm/hook.js'
 import { listOverrides } from '../src/pnpm/overrides.js'
 import { checkProjects, readManifests } from '../src/pnpm/projects.js'
-import { HOST } from './registry.js'
+import { dep, entry, lockfileOf } from './helpers.js'
+import { HOST, sri } from './registry.js'
 
 // As pnpm's satisfiesPackageManifest holds a project to its importer.
 
-const I = 'sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg=='
+const I = sri('')
 
 const LOCKFILE = (await parsePnpmLockfile(`lockfileVersion: '9.0'
 
@@ -40,9 +41,14 @@ snapshots:
 
 const MANIFEST = { dependencies: { q: '^1.0.0', r: 'npm:q@1.2.0' }, devDependencies: { l: 'link:../l' } }
 const SETTINGS = { autoInstallPeers: true, engineStrict: false }
+const hostOf = (pnpm) => ({ ...HOST, pnpm, major: Number(pnpm.split('.')[0]) })
+const HOST_10 = hostOf(HOST.pnpm)
+const HOST_11 = hostOf('11.28.2')
+const HOST_12 = hostOf('12.8.1')
+const PLAIN = createHook({ overrides: [], ignored: [] })
 // structuredClone loses the null prototype the reader gives importers.
 const cloned = () => { const lockfile = structuredClone(LOCKFILE); Object.setPrototypeOf(lockfile.importers, null); return lockfile }
-const check = (manifest, { lockfile = LOCKFILE, hook = createHook({ overrides: [], ignored: [] }), host = { ...HOST, major: 10 }, ...settings } = {}) => {
+const check = (manifest, { lockfile = LOCKFILE, hook = PLAIN, host = HOST_10, ...settings } = {}) => {
   checkProjects(lockfile, new Map([['.', manifest]]), { hook, host, settings: { ...SETTINGS, ...settings } })
 }
 
@@ -96,8 +102,8 @@ describe('checkProjects', () => {
 
   it('holds a project to no engines.node for a Node unknown, but to a nodeVersion the settings name', () => {
     const engined = { ...MANIFEST, engines: { node: '<10' } }
-    for (const major of [10, 12]) check(engined, { engineStrict: true, host: { ...HOST, pnpm: major === 10 ? HOST.pnpm : '12.8.1', node: undefined, major } })
-    assert.throws(() => check(engined, { engineStrict: true, host: { ...HOST, node: undefined, major: 10 }, nodeVersion: '20.0.0' }), /its engines\.node, "<10", does not take Node 20\.0\.0, which engineStrict refuses/u)
+    for (const host of [HOST_10, HOST_12]) check(engined, { engineStrict: true, host: { ...host, node: undefined } })
+    assert.throws(() => check(engined, { engineStrict: true, host: { ...HOST_10, node: undefined }, nodeVersion: '20.0.0' }), /its engines\.node, "<10", does not take Node 20\.0\.0, which engineStrict refuses/u)
   })
 
   it('refuses a runtime pnpm would download', () => {
@@ -119,11 +125,15 @@ describe('checkProjects', () => {
     assert.throws(() => check({ ...MANIFEST, dependencies: { ...MANIFEST.dependencies, q: '^2.0.0' } }, { lockfile }), /dependencies\.q resolved to "1\.2\.0", which is not in "\^2\.0\.0"/u)
   })
 
-  const locked = async (spec, version = '1.3.0-beta.1') => (await parsePnpmLockfile(`lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      q:\n        specifier: '${spec}'\n        version: ${version}\n\npackages:\n\n  q@${version}:\n    resolution: {integrity: ${I}}\n\nsnapshots:\n\n  q@${version}: {}\n`)).lockfile
-  const hostOf = (pnpm) => ({ ...HOST, pnpm, major: Number(pnpm.split('.')[0]) })
+  // The lockfile of a root with one dependency, a link or from the registry.
+  const locked = async (name, specifier, version, kind = 'dependencies') => {
+    const fetched = version.startsWith('link:') ? [] : [{ name, version, integrity: I }]
+    const text = lockfileOf({ '.': { [kind]: [dep(name, version, `'${specifier}'`)] } }, fetched.map((t) => entry(t)), Object.fromEntries(fetched.map(() => [`${name}@${version}`, {}])))
+    return (await parsePnpmLockfile(text)).lockfile
+  }
 
   it('checks no version before pnpm 10.15.0', async () => {
-    const lockfile = await locked('^2.0.0', '1.2.0')
+    const lockfile = await locked('q', '^2.0.0', '1.2.0')
     check({ dependencies: { q: '^2.0.0' } }, { lockfile, host: hostOf('10.14.0') })
     assert.throws(() => check({ dependencies: { q: '^2.0.0' } }, { lockfile, host: hostOf('10.15.0') }), /dependencies\.q resolved to "1\.2\.0", which is not in "\^2\.0\.0"/u)
   })
@@ -143,7 +153,7 @@ describe('checkProjects', () => {
     ]
     for (const [pnpm, specs] of taken) {
       for (const spec of ['*', 'x', '', '||', '>=1.0.0']) {
-        const run = async () => check({ dependencies: { q: spec } }, { lockfile: await locked(spec), host: hostOf(pnpm) })
+        const run = async () => check({ dependencies: { q: spec } }, { lockfile: await locked('q', spec, '1.3.0-beta.1'), host: hostOf(pnpm) })
         if (specs.includes(spec)) await run()
         else await assert.rejects(run, /dependencies\.q resolved to "1\.3\.0-beta\.1", which is not in "/u, `${pnpm} ${spec}`)
       }
@@ -153,7 +163,7 @@ describe('checkProjects', () => {
   it('refuses an ill-formed range, which pnpm 12 reads loosely before 12.22', async () => {
     for (const spec of ['^1.0.0 || ', '1.2.0beta', '^1.0.0 foo']) {
       for (const pnpm of ['10.14.0', '12.21.0', '12.30.0']) {
-        const lockfile = await locked(spec, '1.2.0')
+        const lockfile = await locked('q', spec, '1.2.0')
         assert.throws(() => check({ dependencies: { q: spec } }, { lockfile, host: hostOf(pnpm) }), /^DeptreeError: manifests\["\."\]: not supported: "q" asks for ".+", an ill-formed range, which pnpm 12 reads loosely before 12\.22$/u)
       }
     }
@@ -161,24 +171,30 @@ describe('checkProjects', () => {
 
   // A package.json is a plain object, with Object.prototype's names in it.
   it('reads a dependency by a name Object.prototype has as package.json lists it', async () => {
-    const importer = async (kind, version) => (await parsePnpmLockfile(`lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    ${kind}:\n      constructor:\n        specifier: ${version}\n        version: ${version}\n${version.startsWith('link:') ? '' : `\npackages:\n\n  constructor@1.0.0:\n    resolution: {integrity: ${I}}\n\nsnapshots:\n\n  constructor@1.0.0: {}\n`}`)).lockfile
-    for (const host of [{ ...HOST, major: 10 }, { ...HOST, pnpm: '11.28.2', major: 11 }]) {
-      check({ devDependencies: { constructor: '1.0.0' } }, { lockfile: await importer('devDependencies', '1.0.0'), host })
-      check({ dependencies: { constructor: 'link:c' } }, { lockfile: await importer('dependencies', 'link:c'), host })
-      const linked = await importer('dependencies', 'link:c')
+    const exact = await locked('constructor', '1.0.0', '1.0.0', 'devDependencies')
+    const linked = await locked('constructor', 'link:c', 'link:c')
+    for (const host of [HOST_10, HOST_11]) {
+      check({ devDependencies: { constructor: '1.0.0' } }, { lockfile: exact, host })
+      check({ dependencies: { constructor: 'link:c' } }, { lockfile: linked, host })
       assert.throws(() => check({ devDependencies: { constructor: 'link:c' } }, { lockfile: linked, host }), /^DeptreeError: manifests\["\."\]: the lockfile is not up to date with this package\.json, which a frozen install refuses: devDependencies in the lockfile do not match the same field in package\.json$/u)
     }
   })
 })
 
 describe('checkProjects for pnpm 11', () => {
-  const HOST_11 = { ...HOST, pnpm: '11.28.2', major: 11 }
   const check11 = (manifest, options) => check(manifest, { host: HOST_11, ...options })
 
   it('lets an optional dependency the importer has no specifier for go unresolved', () => {
     const manifest = { ...MANIFEST, optionalDependencies: { gone: '1.0.0' } }
     check11(manifest)
     assert.throws(() => check(manifest), /"gone" is nothing in the lockfile and "1\.0\.0" in package\.json/u, 'pnpm 10 refuses it')
+  })
+
+  it('holds a project to its engines whatever its platform', () => {
+    assert.throws(() => check11({ ...MANIFEST, os: ['win32'], engines: { pnpm: '>=12' } }), /^DeptreeError: manifests\["\."\]: its engines\.pnpm, ">=12", does not take pnpm 11\.28\.2, which pnpm refuses$/u)
+    assert.throws(() => check11({ ...MANIFEST, cpu: ['s390x'], engines: { node: '<10' } }, { engineStrict: true }), /^DeptreeError: manifests\["\."\]: its engines\.node, "<10"/u)
+    // pnpm 10 passes over the engines of a project of another platform.
+    check({ ...MANIFEST, os: ['win32'], engines: { pnpm: '>=12' } })
   })
 
   it('takes git specifiers of one repository and commit alike', () => {
@@ -227,15 +243,14 @@ describe('checkProjects for pnpm 11', () => {
 // pnpm 10.34.9, 11.28.11, 12.8.1 and 12.18.0 all add what such an extension
 // has to the project's own dependencies, and so to its importer.
 describe('checkProjects with package extensions', () => {
-  const HOSTS = [{ ...HOST, major: 10 }, { ...HOST, pnpm: '11.28.2', major: 11 }, { ...HOST, pnpm: '12.8.1', major: 12 }]
-  const extended = (manifest, packageExtensions, host = HOSTS[0]) => {
+  const extended = (manifest, packageExtensions, host = HOST_10) => {
     const extensions = listExtensions(packageExtensions, host.major)
     checkProjects(LOCKFILE, new Map([['.', manifest]]), { hook: createHook({ overrides: [], extensions, ignored: [], major: host.major }), extensions, host, settings: SETTINGS })
   }
 
   it('refuses an extension that names a project, in its version', () => {
     const named = { name: 'app', version: '1.2.0', ...MANIFEST }
-    for (const host of HOSTS) {
+    for (const host of [HOST_10, HOST_11, HOST_12]) {
       for (const selector of ['app', 'app@^1', 'app@1.2.0']) {
         assert.throws(() => extended(named, { [selector]: { dependencies: { z: '1.0.0' } } }, host), /^DeptreeError: manifests\["\."\]: a package extension names this project, whose package\.json pnpm extends too, which is not supported$/u, selector)
       }
@@ -247,13 +262,12 @@ describe('checkProjects with package extensions', () => {
 })
 
 describe('checkProjects for pnpm 12', () => {
-  const HOST_12 = { ...HOST, pnpm: '12.8.1', major: 12 }
   const check12 = (manifest, options) => check(manifest, { host: HOST_12, ...options })
   // `project` goes at packages/x, which the lockfile has no importer for.
   const run = (project, settings = {}) => {
     const lockfile = cloned()
     const manifests = readManifests({ '.': JSON.stringify(MANIFEST), 'packages/x': JSON.stringify(project) }, lockfile)
-    checkProjects(lockfile, manifests, { hook: createHook({ overrides: [], ignored: [] }), host: HOST_12, settings: { ...SETTINGS, ...settings } })
+    checkProjects(lockfile, manifests, { hook: PLAIN, host: HOST_12, settings: { ...SETTINGS, ...settings } })
   }
 
   it('holds every project to its engines.pnpm, and its engines.node with engineStrict alone, whatever its platform', () => {
@@ -267,13 +281,6 @@ describe('checkProjects for pnpm 12', () => {
     assert.throws(() => run({ os: ['win32'], engines: { node: '<10' } }, { engineStrict: true }), /^DeptreeError: manifests\["packages\/x"\]: its engines\.node, "<10", does not take Node 24\.15\.0/u)
   })
 
-  it('holds a pnpm 11 project to its engines whatever its platform', () => {
-    const host = { ...HOST, pnpm: '11.28.0', major: 11 }
-    assert.throws(() => check({ ...MANIFEST, os: ['win32'], engines: { pnpm: '>=12' } }, { host }), /^DeptreeError: manifests\["\."\]: its engines\.pnpm, ">=12", does not take pnpm 11\.28\.0, which pnpm refuses$/u)
-    assert.throws(() => check({ ...MANIFEST, cpu: ['s390x'], engines: { node: '<10' } }, { host, engineStrict: true }), /^DeptreeError: manifests\["\."\]: its engines\.node, "<10"/u)
-    check({ ...MANIFEST, os: ['win32'], engines: { pnpm: '>=12' } })
-  })
-
   it('takes a project the lockfile has no importer for where it has no dependencies, peers aside', () => {
     run({ peerDependencies: { q: '^1.0.0' } })
     run({ optionalDependencies: { gone: '1.0.0' } }, { ignoredOptionalDependencies: ['gone'] })
@@ -282,14 +289,12 @@ describe('checkProjects for pnpm 12', () => {
     }
   })
 
-  const at = (pnpm) => ({ ...HOST_12, pnpm })
-
   // From 12.30.0 only a lockfile that records resolvePlatforms may lack one, and the lockfile reader refuses that.
   it('refuses an optional dependency the importer lacks, as pnpm does from 12.30.0', async () => {
     const manifest = { ...MANIFEST, optionalDependencies: { gone: '1.0.0' } }
-    check12(manifest, { host: at('12.29.0') })
-    assert.throws(() => check12(manifest, { host: at('12.30.0') }), /^DeptreeError: manifests\["\."\]: the lockfile is not up to date with this package\.json, which a frozen install refuses: the specifiers differ: "gone" is nothing in the lockfile and "1\.0\.0" in package\.json$/u)
-    check12(manifest, { host: at('12.30.0'), hook: createHook({ overrides: [], ignored: ['gone'] }) })
+    check12(manifest, { host: hostOf('12.29.0') })
+    assert.throws(() => check12(manifest, { host: hostOf('12.30.0') }), /^DeptreeError: manifests\["\."\]: the lockfile is not up to date with this package\.json, which a frozen install refuses: the specifiers differ: "gone" is nothing in the lockfile and "1\.0\.0" in package\.json$/u)
+    check12(manifest, { host: hostOf('12.30.0'), hook: createHook({ overrides: [], ignored: ['gone'] }) })
     // Promise.try, as @preventive/lockfile 1.5.0's throws.
     await assert.rejects(Promise.try(parsePnpmLockfile, "lockfileVersion: '9.0'\n\nsettings:\n  resolvePlatforms: [linux-x64]\n\nimporters:\n\n  .: {}\n"), /^LockfileError: settings: unsupported field "resolvePlatforms"$/u)
   })
@@ -303,24 +308,24 @@ describe('checkProjects for pnpm 12', () => {
       return lockfile
     }
     const manifest = { ...MANIFEST, dependencies: { q: 'catalog:', r: 'catalog:' } }
-    for (const pnpm of ['12.25.0', '12.26.0']) check12(manifest, { lockfile: cataloged('1.2.0', '1.2.0'), host: at(pnpm) })
-    check12(manifest, { lockfile: cataloged('1.3.0', '1.3.0'), host: at('12.25.0') })
-    check(manifest, { lockfile: cataloged('1.2.0', '1.3.0'), host: { ...HOST, pnpm: '11.28.2', major: 11 } })
-    const stale = (name, version) => new RegExp(`^DeptreeError: manifests\\["\\."\\]: "${name}" resolved to "1\\.2\\.0", and the lockfile's catalog "default" to "${version.replaceAll('.', '\\.')}", which pnpm 12 refuses a frozen install for$`, 'u')
-    assert.throws(() => check12(manifest, { lockfile: cataloged('1.3.0', '1.2.0'), host: at('12.26.0') }), stale('q', '1.3.0'))
-    assert.throws(() => check12(manifest, { lockfile: cataloged('1.2.0', '1.3.0'), host: at('12.26.0') }), stale('r', '1.3.0'))
+    for (const pnpm of ['12.25.0', '12.26.0']) check12(manifest, { lockfile: cataloged('1.2.0', '1.2.0'), host: hostOf(pnpm) })
+    check12(manifest, { lockfile: cataloged('1.3.0', '1.3.0'), host: hostOf('12.25.0') })
+    check(manifest, { lockfile: cataloged('1.2.0', '1.3.0'), host: HOST_11 })
+    const stale = (name) => new RegExp(`^DeptreeError: manifests\\["\\."\\]: "${name}" resolved to "1\\.2\\.0", and the lockfile's catalog "default" to "1\\.3\\.0", which pnpm 12 refuses a frozen install for$`, 'u')
+    assert.throws(() => check12(manifest, { lockfile: cataloged('1.3.0', '1.2.0'), host: hostOf('12.26.0') }), stale('q'))
+    assert.throws(() => check12(manifest, { lockfile: cataloged('1.2.0', '1.3.0'), host: hostOf('12.26.0') }), stale('r'))
   })
 
   // pnpm compares dependenciesMeta whole, and the lockfile reader refuses either flag in it.
   it('refuses dependenciesMeta.*.optional from pnpm 12.29.0, and .tool from 12.30.0', () => {
     const flagged = (flags) => ({ ...MANIFEST, dependenciesMeta: { q: flags } })
     const unsupported = (flag, why) => new RegExp(`^DeptreeError: manifests\\["\\."\\]\\.dependenciesMeta\\["q"\\]\\.${flag}: not supported: ${why}$`, 'u')
-    assert.throws(() => check12(flagged({ optional: true }), { host: at('12.28.0') }), /which a frozen install refuses: dependenciesMeta differs$/u)
+    assert.throws(() => check12(flagged({ optional: true }), { host: hostOf('12.28.0') }), /which a frozen install refuses: dependenciesMeta differs$/u)
     for (const optional of [true, false]) {
-      assert.throws(() => check12(flagged({ optional }), { host: at('12.29.0') }), unsupported('optional', 'pnpm 12\\.29 and later make a direct dependency optional by it'))
+      assert.throws(() => check12(flagged({ optional }), { host: hostOf('12.29.0') }), unsupported('optional', 'pnpm 12\\.29 and later make a direct dependency optional by it'))
     }
-    assert.throws(() => check12(flagged({ tool: true }), { host: at('12.29.0') }), /which a frozen install refuses: dependenciesMeta differs$/u)
-    assert.throws(() => check12(flagged({ tool: true }), { host: at('12.30.0') }), unsupported('tool', 'pnpm 12\\.30 and later link a direct dependency it marks under node_modules/\\.pnpm-tools, and hoist it nowhere'))
-    check12({ ...MANIFEST, dependenciesMeta: {} }, { host: at('12.30.0') })
+    assert.throws(() => check12(flagged({ tool: true }), { host: hostOf('12.29.0') }), /which a frozen install refuses: dependenciesMeta differs$/u)
+    assert.throws(() => check12(flagged({ tool: true }), { host: hostOf('12.30.0') }), unsupported('tool', 'pnpm 12\\.30 and later link a direct dependency it marks under node_modules/\\.pnpm-tools, and hoist it nowhere'))
+    check12({ ...MANIFEST, dependenciesMeta: {} }, { host: hostOf('12.30.0') })
   })
 })

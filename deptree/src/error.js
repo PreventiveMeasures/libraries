@@ -1,3 +1,5 @@
+import { ArchiveError } from '@preventive/archive/tar.js'
+
 export class DeptreeError extends Error {
   constructor(detail, where, options) {
     super(where === undefined ? detail : `${where}: ${detail}`, options)
@@ -7,6 +9,16 @@ export class DeptreeError extends Error {
 }
 
 export const refusalOf = (error, where) => (error instanceof DeptreeError ? error : new DeptreeError(error.message, where, { cause: error }))
+
+// What `read` gives of a download, refused as `what` it is where the archive reader refuses it
+export async function readable(what, where, read) {
+  try {
+    return await read()
+  } catch (error) {
+    if (error instanceof ArchiveError) throw new DeptreeError(`${what} cannot be read: ${error.message}`, where, { cause: error })
+    throw error
+  }
+}
 
 // Escaped so that a name cannot act on a terminal or reorder what is shown.
 const UNSHOWN = /[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/gu

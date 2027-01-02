@@ -4,11 +4,12 @@
 import { crc32 } from '@exodus/bytes/crc.js'
 import { utf8fromString, utf8toString } from '@exodus/bytes/utf8.js'
 import { CompressionError, decompress } from '@preventive/archive/compression.js'
-import { ArchiveError, unpack } from '@preventive/archive/tar.js'
+import { unpack } from '@preventive/archive/tar.js'
 import { compareNames } from '@preventive/vfs/path.js'
-import { DeptreeError, quote } from '../error.js'
+import { DeptreeError, quote, readable } from '../error.js'
 import { bytesSha256Hex } from '../hash.js'
 import { own } from '../manifest.js'
+import { parentsOf } from '../mount.js'
 
 // Cargo's bound on what a .crate unpacks to: 512 MiB, or twenty times the .crate where that is more
 const unpackLimit = (bytes) => Math.max(512 * 1024 * 1024, bytes.length * 20)
@@ -42,15 +43,6 @@ async function gunzip(bytes, where) {
   const trailer = new DataView(bytes.buffer, bytes.byteOffset + bytes.length - 8, 8)
   if (trailer.getUint32(0, true) !== crc32(tar) || trailer.getUint32(4, true) !== tar.length >>> 0) throw new DeptreeError('the .crate\'s gzip trailer does not match its data', where)
   return tar
-}
-
-function entriesOf(tar, where) {
-  try {
-    return unpack(tar)
-  } catch (error) {
-    if (error instanceof ArchiveError) throw new DeptreeError(`the .crate cannot be read: ${error.message}`, where, { cause: error })
-    throw error
-  }
 }
 
 // vendor_this passes over a `.git` anywhere on the way, a .gitattributes or .gitignore, and .cargo-ok at
@@ -99,13 +91,11 @@ function vendorEntries(entries, prefix, where) {
     if (last === '.cargo-ok') continue
     if (segments.length === 0 && entry.type !== 'directory') throw new DeptreeError('the package\'s directory is not a directory', here)
     if (segments[0] === '.cargo-checksum.json') throw new DeptreeError('a .cargo-checksum.json of its own, which cargo vendor lists and then writes over, so that cargo cannot build from it', here)
-    let dir = ''
-    for (let i = 0; i < segments.length; i++) {
-      if (given.has(dir)) given.get(dir).after = true
-      if (i > 0 && !dirs.has(dir)) dirs.set(dir, 0o755)
-      dir = i === 0 ? segments[0] : `${dir}/${segments[i]}`
-    }
     const path = segments.join('/')
+    for (const dir of parentsOf(path)) {
+      if (given.has(dir)) given.get(dir).after = true
+      if (!dirs.has(dir)) dirs.set(dir, 0o755)
+    }
     if (entry.type === 'file') files.set(path, { data: entry.data, mode: fileMode(entry, here) })
     else if (!given.has(path)) given.set(path, { entry, here, after: path === '' })
   }
@@ -148,7 +138,8 @@ function vcsCommitOf(file) {
 // getCrate has held the .crate to its checksum; it is held to it again where it is unpacked.
 export async function vendorCrate(bytes, { name, version, checksum }, comment, where) {
   if (await bytesSha256Hex(bytes) !== checksum) throw new DeptreeError(`its .crate's sha256 is not ${checksum}`, where)
-  const { root, dirs, files } = vendorEntries(entriesOf(await gunzip(bytes, where), where), `${name}-${version}`, where)
+  const tar = await gunzip(bytes, where)
+  const { root, dirs, files } = vendorEntries(await readable('the .crate', where, () => unpack(tar)), `${name}-${version}`, where)
   const commit = vcsCommitOf(files.get('.cargo_vcs_info.json'))
   const text = await checksumFile(files, checksum, comment)
   files.set('.cargo-checksum.json', { data: utf8fromString(text), mode: 0o644 })

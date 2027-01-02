@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { LockfileError, parsePackageResolved } from '../../swiftpm.js'
+import { parsePackageResolved } from '../../swiftpm.js'
+import { plain, refusal } from '../helpers.js'
 import { FIXTURES } from './fixtures.js'
 import { readPin } from './write.js'
 
@@ -16,8 +17,6 @@ import { readPin } from './write.js'
 
 const lockfile = (name) => FIXTURES[`swiftpm-6.4.2-${name}`].resolved
 const manifest = (name) => FIXTURES[`swiftpm-6.4.2-${name}`].manifest
-
-const plain = (value) => structuredClone(value)
 
 const repository = (identity, location, state, name) => readPin({ identity, location, name, ...state })
 
@@ -68,15 +67,15 @@ describe('a package of each kind of pin a repository has, as SwiftPM 6.4.2 write
     for (const given of [text, new TextEncoder().encode(text)]) {
       assert.equal((await parsePackageResolved(lockfile('v3'), { manifest: given })).originHash, '4ffabeebe8cdee650c1e0e1a411d5028faea4f8bd469d7423d075cb869659778')
     }
-    await assert.rejects(() => parsePackageResolved(lockfile('v3'), { manifest: `${text} ` }), (error) => error instanceof LockfileError && error.where === 'originHash'
-      && error.message.startsWith('originHash: not the sha256 of the manifest given, '))
-    await assert.rejects(() => parsePackageResolved(lockfile('v3'), { manifest: manifest('v2') }), (error) => error instanceof LockfileError && error.where === 'originHash')
+    for (const [given, sha256] of [[`${text} `, '15cb72977d8d253f75c957f486fcbc5f6712199877b50baf87bffe9e82a45487'], [manifest('v2'), 'a1da1ba49add4b24b8535f8ac070e7618a8b41a82de39be0de2593b5c7ca4b64']]) {
+      await assert.rejects(() => parsePackageResolved(lockfile('v3'), { manifest: given }),
+        refusal(`not the sha256 of the manifest given, ${sha256}: the lockfile was written for another manifest, or of more than one`, 'originHash'))
+    }
   })
 
   it('a manifest refused of versions 1 and 2, which have no originHash', async () => {
     for (const name of ['v1', 'v2']) {
-      await assert.rejects(() => parsePackageResolved(lockfile(name), { manifest: manifest(name) }), (error) => error instanceof LockfileError
-        && error.message === 'no originHash to hold the manifest to, which SwiftPM writes in version 3 alone')
+      await assert.rejects(() => parsePackageResolved(lockfile(name), { manifest: manifest(name) }), refusal('no originHash to hold the manifest to, which SwiftPM writes in version 3 alone'))
     }
   })
 })

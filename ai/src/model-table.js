@@ -70,11 +70,11 @@ export const MAIN_MODELS = [
   ...withPro('openai/gpt-6-astra', { input: 10, output: 50, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }),
   ...withPro('openai/gpt-6.1-sol', { input: 2, output: 10, cacheReadPrice: 0.1, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }),
   ...withPro('openai/gpt-6-sol', { input: 2, output: 10, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'explicit', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }),
-  ['openai/gpt-6-cyber', { input: 20, output: 100, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, vendorOnly: true }],
+  ['openai/gpt-6-cyber', { input: 20, output: 100, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'explicit', cacheBreakpoint: true, vendorOnly: true }],
   ...withPro('openai/gpt-5.6-sol', { input: 5, output: 30, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'explicit', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }),
   ...withPro('openai/gpt-5.6-terra', { input: 2, output: 12, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'explicit', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }),
   ...withPro('openai/gpt-5.6-luna', { input: 0.2, output: 1.2, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128_000, noThink: 'explicit', cacheBreakpoint: true, compaction: OPENAI_COMPACTION }),
-  ['openai/gpt-5.6-cyber', { input: 12.5, output: 75, maxTokens: 128_000, noThink: 'unsupported', cacheBreakpoint: true, vendorOnly: true }],
+  ['openai/gpt-5.6-cyber', { input: 12.5, output: 75, maxTokens: 128_000, noThink: 'explicit', cacheBreakpoint: true, vendorOnly: true }],
   // From gpt-5.5 down to gpt-4o-mini, OpenAI bills a cache write as ordinary input -- the 1.25x
   // write arrived with GPT-5.6 -- so each of these rows names its input rate as `cacheWritePrice`.
   ['openai/gpt-5.5', { input: 5, output: 30, cacheWritePrice: 5, longContext: OPENAI_LONG_CONTEXT, maxTokens: 128 * 1024, noThink: 'explicit', efforts: EFFORTS_THROUGH_XHIGH }],
@@ -119,6 +119,7 @@ export const MAIN_MODELS = [
   ['z-ai/glm-5.3', { input: 1.4, output: 4.4, cacheReadPrice: 0.26, maxTokens: 128 * 1024, noThink: 'unsupported', efforts: ['low', 'high', 'max'] }],
   ['z-ai/glm-5.3-flash', { input: 0.15, output: 0.5, cacheReadPrice: 0.03, maxTokens: 128 * 1024, noThink: 'unsupported', efforts: ['low', 'high', 'max'] }],
   ['moonshotai/kimi-k3.1-pro', { input: 2, output: 10, cacheWritePrice: 2, maxTokens: 131_072, noThink: 'unsupported', efforts: ['low', 'high', 'max'] }],
+  ['moonshotai/kimi-k3.2-flash', { input: 0.3, output: 1.2, cacheReadPrice: 0.006, cacheWritePrice: 0.3, maxTokens: 131_072, noThink: 'unsupported', openRouterOnly: true }],
   // Kimi K3 (1M context) at Moonshot's list rate. OpenRouter resells it a little cheaper but
   // reports its own per-request cost, which wins over this table, so one row serves both routes.
   // `maxTokens` is the output default.
@@ -177,15 +178,15 @@ export const LOCAL_MODELS = [
 
 // OpenRouter's free endpoints -- may log/store/use your data.
 export const FREE_MODELS = [
-  ['openai/gpt-oss-120b:free', { input: 0, output: 0, maxTokens: 128 * 1024, canThink: false, free: true }],
-  ['openai/gpt-oss-20b:free', { input: 0, output: 0, maxTokens: 128 * 1024, canThink: false, free: true }],
-  ['nvidia/nemotron-3-ultra-550b-a55b:free', { input: 0, output: 0, maxTokens: 128 * 1024, noThink: 'explicit', free: true }],
-  ['nvidia/nemotron-3.5-super-vl:free', { input: 0, output: 0, maxTokens: 128 * 1024, noThink: 'explicit', efforts: [], free: true }],
-  ['nvidia/nemotron-3.5-lightning:free', { input: 0, output: 0, maxTokens: 128 * 1024, free: true }],
-  ['nvidia/nemotron-3-super-120b-a12b:free', { input: 0, output: 0, maxTokens: 128 * 1024, noThink: 'explicit', free: true }],
-  ['qwen/qwen3.6-plus:free', { input: 0, output: 0, maxTokens: 64 * 1024, canThink: false, free: true }],
-  ['qwen/qwen3-coder:free', { input: 0, output: 0, maxTokens: 128 * 1024, canThink: false, free: true }],
-  ['google/gemma-4-31b-it:free', { input: 0, output: 0, maxTokens: 128 * 1024, free: true }],
-  ['google/gemma-4-26b-a4b-it:free', { input: 0, output: 0, maxTokens: 128 * 1024, free: true }],
-  ['google/gemma-3-27b-it:free', { input: 0, output: 0, maxTokens: 8192, canThink: false, free: true }],
+  ['openai/gpt-oss-120b:free', { input: 0, output: 0, maxTokens: 128 * 1024, canThink: false }],
+  ['openai/gpt-oss-20b:free', { input: 0, output: 0, maxTokens: 128 * 1024, canThink: false }],
+  ['nvidia/nemotron-3-ultra-550b-a55b:free', { input: 0, output: 0, maxTokens: 128 * 1024, noThink: 'explicit' }],
+  ['nvidia/nemotron-3.5-super-vl:free', { input: 0, output: 0, maxTokens: 128 * 1024, noThink: 'explicit', efforts: [] }],
+  ['nvidia/nemotron-3.5-lightning:free', { input: 0, output: 0, maxTokens: 128 * 1024 }],
+  ['nvidia/nemotron-3-super-120b-a12b:free', { input: 0, output: 0, maxTokens: 128 * 1024, noThink: 'explicit' }],
+  ['qwen/qwen3.6-plus:free', { input: 0, output: 0, maxTokens: 64 * 1024, canThink: false }],
+  ['qwen/qwen3-coder:free', { input: 0, output: 0, maxTokens: 128 * 1024, canThink: false }],
+  ['google/gemma-4-31b-it:free', { input: 0, output: 0, maxTokens: 128 * 1024 }],
+  ['google/gemma-4-26b-a4b-it:free', { input: 0, output: 0, maxTokens: 128 * 1024 }],
+  ['google/gemma-3-27b-it:free', { input: 0, output: 0, maxTokens: 8192, canThink: false }],
 ]

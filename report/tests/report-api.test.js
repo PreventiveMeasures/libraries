@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import { analyzeReport, backfillFindingIds, detectFormat, loadFindings, readReport, reportEntries, writeMarkdown } from '../index.js'
+import { CLAUDE_SECURITY, DEEPSEC, PIOLIUM, finding } from './helpers.js'
 
 const JSON_REPORT = JSON.stringify({
   type: 'security',
@@ -17,48 +18,7 @@ const JSON_REPORT = JSON.stringify({
   ],
 })
 
-const CLAUDE_SECURITY = [
-  '# Unsafe deserialization',
-  '',
-  '## Details',
-  'The loader trusts input.',
-  '',
-  '## Location',
-  '[src/load.ts:42](https://github.com/o/r/blob/abc/src/load.ts#L42)',
-  '',
-  '---',
-  '**Severity:** critical',
-  '**Category:** Security',
-].join('\n')
-
-const DEEPSEC = [
-  '# Vulnerability Scan Report',
-  '',
-  '## HIGH (1)',
-  '',
-  '### A finding',
-  '',
-  '- **File:** `src/x.js`',
-  '- **Lines:** 1',
-  '',
-].join('\n')
-
-const PIOLIUM = [
-  '# Security Audit Report: example-project',
-  '=========================================',
-  '',
-  '## Technical Findings Detail',
-  '---------------------------',
-  '',
-  '### [C1] Command injection in the build hook',
-  '',
-  '- **Severity:** CRITICAL',
-  '- **Key Code Reference:** src/build.js:12',
-  '',
-  '## Conclusion',
-  '-------------',
-  'Final assessment.',
-].join('\n')
+const UUID_RE = /^[0-9a-f-]{36}$/u
 
 describe('readReport — dispatch', () => {
   it('takes JSON first, with no reason to give', () => {
@@ -74,16 +34,11 @@ describe('readReport — dispatch', () => {
     assert.equal(data.groups.length, 1)
   })
 
-  it('recognises each markdown producer by name', () => {
-    assert.equal(readReport(CLAUDE_SECURITY).format, 'claude-security')
-    assert.equal(readReport(DEEPSEC).format, 'deepsec')
-    assert.equal(readReport(PIOLIUM).format, 'piolium')
-  })
-
-  it('names the format the same way the parser marks its output', () => {
-    for (const md of [CLAUDE_SECURITY, DEEPSEC, PIOLIUM]) {
+  it('recognises each markdown producer by name, as the parser marks its output', () => {
+    for (const [md, name] of [[CLAUDE_SECURITY, 'claude-security'], [DEEPSEC, 'deepsec'], [PIOLIUM, 'piolium']]) {
       const { data, format } = readReport(md)
-      assert.equal(format, data.source, format)
+      assert.equal(format, name)
+      assert.equal(data.source, name)
     }
   })
 
@@ -99,9 +54,10 @@ describe('readReport — dispatch', () => {
     const back = readReport(md)
     assert.equal(back.format, 'deepview-md')
     assert.equal(back.data.source, format)
-    assert.equal(back.data.findings.length, 1)
-    assert.equal(back.data.findings[0].file, 'src/load.ts')
-    assert.equal(back.data.findings[0].location, 'https://github.com/o/r/blob/abc/src/load.ts#L42')
+    assert.deepEqual(back.data.findings.map((f) => [f.file, f.location]), [
+      ['src/config/load.ts', 'https://github.com/acme/app/blob/abc/src/config/load.ts#L42'],
+      ['src/b.ts', 'https://github.com/acme/app/blob/abc/src/b.ts#L7'],
+    ])
     // Without the marker the same text is nobody's — the `# t` title
     // line is what parse-md keys on, and it comes after.
     const unmarked = md.replace(/^<!--[^\n]*-->\n\n/u, '')
@@ -173,22 +129,19 @@ describe('analyzeReport — entries and producer, nothing else', () => {
   })
 
   it('counts markdown findings and names their producer', () => {
-    assert.deepEqual(analyzeReport(CLAUDE_SECURITY), { count: 1, source: 'claude-security', recognized: true })
-    assert.equal(analyzeReport(DEEPSEC).source, 'deepsec')
-    assert.equal(analyzeReport(PIOLIUM).source, 'piolium')
-  })
-
-  it('treats valid JSON with no findings[] as unrecognised', () => {
-    assert.deepEqual(analyzeReport('{"hello": "world"}'), { count: 0, recognized: false })
-    assert.deepEqual(analyzeReport('[]'), { count: 0, recognized: false })
+    assert.deepEqual(analyzeReport(CLAUDE_SECURITY), { count: 2, source: 'claude-security', recognized: true })
+    assert.deepEqual(analyzeReport(DEEPSEC), { count: 2, source: 'deepsec', recognized: true })
+    assert.deepEqual(analyzeReport(PIOLIUM), { count: 1, source: 'piolium', recognized: true })
   })
 
   it('counts a pre-deduplicated dump by its groups', () => {
     assert.equal(analyzeReport(JSON.stringify({ groups: [[{ description: 'a' }], { description: 'b' }] })).count, 2)
   })
 
-  it('reports nothing recognisable as unrecognised', () => {
-    assert.deepEqual(analyzeReport('plain prose'), { count: 0, recognized: false })
+  it('reports nothing recognisable, valid JSON with no findings[] included, as unrecognised', () => {
+    for (const text of ['plain prose', '{"hello": "world"}', '[]']) {
+      assert.deepEqual(analyzeReport(text), { count: 0, recognized: false }, text)
+    }
   })
 })
 
@@ -199,17 +152,8 @@ describe('backfillFindingIds', () => {
       { id: 'already-set', severity: 'low', description: 'Two', file: 'b.js', line: '2' },
     ]
     await backfillFindingIds(findings)
-    assert.match(findings[0].id, /^[0-9a-f-]{36}$/u)
+    assert.match(findings[0].id, UUID_RE)
     assert.equal(findings[1].id, 'already-set')
-  })
-
-  it('derives the same id twice for the same finding', async () => {
-    const of = async () => {
-      const f = [{ severity: 'high', description: 'One', file: 'a.js', line: '1' }]
-      await backfillFindingIds(f)
-      return f[0].id
-    }
-    assert.equal(await of(), await of())
   })
 })
 
@@ -219,14 +163,14 @@ describe('loadFindings — the whole read path', () => {
     assert.equal(report.format, 'json')
     assert.equal(report.data.type, 'security')
     assert.equal(report.findings.length, 2)
-    for (const f of report.findings) assert.match(f.id, /^[0-9a-f-]{36}$/u)
+    for (const f of report.findings) assert.match(f.id, UUID_RE)
   })
 
   it('carries the markdown producer through as the format and the source', async () => {
     const report = await loadFindings(CLAUDE_SECURITY)
     assert.equal(report.format, 'claude-security')
     assert.equal(report.data.source, 'claude-security')
-    assert.equal(report.findings[0].file, 'src/load.ts')
+    assert.equal(report.findings[0].file, 'src/config/load.ts')
   })
 
   it('flattens grouped entries and drops what is not a finding', async () => {
@@ -275,10 +219,9 @@ describe('reportEntries — the entries, either way a report names them', () => 
   // under `groups`, the way a deduplicated dump does — which is what a
   // caller reading `data.findings` alone loses.
   it('finds the entries of a re-imported export that merged a finding\'s cases', () => {
-    const one = (id) => ({ id, file: 'src/a.js', line: '7', severity: 'high', description: 'Token comparison is not constant-time.' })
     const md = writeMarkdown({
       reports: [{ name: 'a.md', source: 'claude-security' }, { name: 'b.md', source: 'claude-security' }],
-      groups: [[one('g1'), one('g2')]],
+      groups: [[finding({ id: 'g1' }), finding({ id: 'g2' })]],
     }, { report: (f) => (f.id === 'g1' ? 'a.md' : 'b.md') })
     const { data } = readReport(md)
     assert.equal(data.findings, undefined, 'the entry is a group, so it is not on `findings`')

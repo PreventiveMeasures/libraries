@@ -136,7 +136,8 @@ function readPlain(json, read, line, column) {
   const files = sources.map((source, i) => intern(read, source === null ? null : root + source, contents[i] ?? null, ignored.has(i)))
   const names = Array.isArray(json.names) ? json.names : []
   read.parts.push({ mappings: json.mappings, files, line, column, names: read.names.length, nameCount: names.length })
-  read.names.push(...names)
+  // One by one: spread into a single call, a big map's names overflow the stack.
+  for (const name of names) read.names.push(name)
 }
 
 function readSections(json, read) {

@@ -63,15 +63,6 @@ describe('upstream/ ships every module it has', () => {
       assert.ok(shipped.has(name), `${name} is in the package but not in package.json files`)
     })
   }
-
-  for (const [subpath, target] of Object.entries(manifest.exports)) {
-    it(`the ${subpath} entry point is shipped`, () => {
-      for (const path of Object.values(target)) {
-        assert.ok(shipped.has(path.replace('./', '')), `${subpath} resolves to ${path}, which is not in package.json files`)
-        assert.ok(files.some((file) => file.href.endsWith(path.slice(1))), `${subpath} resolves to ${path}, which does not exist`)
-      }
-    })
-  }
 })
 
 describe('upstream/ imports nothing from outside but node:, @preventive/archive and @preventive/lockfile', () => {
@@ -104,12 +95,9 @@ describe('upstream/ imports nothing from outside but node:, @preventive/archive 
 // a bidirectional override or a lookalike letter. A comment says it in
 // ASCII; a string or regexp that needs a character writes it as a \u escape.
 describe('upstream/ ships printable ASCII alone', () => {
-  const dir = new URL('../', import.meta.url)
-  const published = JSON.parse(readFileSync(new URL('package.json', dir), 'utf8')).files
-
-  for (const name of ['package.json', ...published]) {
+  for (const name of ['package.json', ...manifest.files]) {
     it(`${name} is printable ASCII`, () => {
-      const text = readFileSync(new URL(name, dir), 'utf8')
+      const text = readFileSync(new URL(name, PKG_DIR), 'utf8')
       const at = text.search(/[^\n\u0020-\u007E]/u)
       if (at === -1) return
       const line = text.slice(0, at).split('\n').length

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { LockfileError, TomlError, parsePylock } from '../../pylock.js'
+import { plainJson, refusal, replaced } from '../helpers.js'
 
 const H = 'a'.repeat(64)
 const C = 'c'.repeat(40)
@@ -58,41 +59,27 @@ archive = { url = "https://files.example.com/e-1.0.zip", hashes = { sha256 = "${
 seed = 1
 `
 
-function edit(...edits) {
-  let text = BASE
-  for (const [from, to] of edits) {
-    assert.ok(text.includes(from), `BASE has no ${JSON.stringify(from)}`)
-    text = text.replace(from, to)
-  }
-  return text
-}
+const edit = (...edits) => replaced(BASE, ...edits)
 
-const refuses = (text, message, where) => assert.throws(() => parsePylock(text), (error) => {
-  assert.ok(error instanceof LockfileError, error.stack)
-  assert.equal(error.message, where === undefined ? message : `${where}: ${message}`)
-  assert.equal(error.where, where)
-  return true
-})
-
-const plain = (value) => JSON.parse(JSON.stringify(value))
+const refuses = (text, message, where) => assert.throws(() => parsePylock(text), refusal(message, where))
 
 describe('a multi-use lockfile', () => {
   const lock = parsePylock(BASE)
 
   it('what it can install, and for where', () => {
-    assert.deepEqual(plain({ ...lock, packages: undefined, tool: undefined }), {
+    assert.deepEqual(plainJson({ ...lock, packages: undefined, tool: undefined }), {
       lockVersion: '1.0', environments: ["sys_platform == 'linux'"], requiresPython: '>=3.11', extras: ['fast'], dependencyGroups: ['dev'], defaultGroups: ['default'], createdBy: 'test',
     })
-    assert.deepEqual(plain(lock.tool), { test: { seed: 1 } })
+    assert.deepEqual(plainJson(lock.tool), { test: { seed: 1 } })
   })
 
   it('an entry from an index, its files with their names, hashes and times', () => {
     const [a] = lock.packages
-    assert.deepEqual(plain(a.sdist), { name: 'a-1.0.0.tar.gz', url: 'https://files.example.com/a-1.0.0.tar.gz', size: 10, uploadTime: '2026-01-01T00:00:00Z', hashes: { sha256: H } })
+    assert.deepEqual(plainJson(a.sdist), { name: 'a-1.0.0.tar.gz', url: 'https://files.example.com/a-1.0.0.tar.gz', size: 10, uploadTime: '2026-01-01T00:00:00Z', hashes: { sha256: H } })
     assert.deepEqual(Object.keys(a.wheels[0].hashes), ['sha256', 'md5'])
     assert.deepEqual([a.index, a.marker, a.requiresPython], ['https://pypi.org/simple', "'default' in dependency_groups", '>=3.8'])
-    assert.deepEqual(plain(a.attestationIdentities), [{ kind: 'GitHub', repository: 'o/a' }])
-    assert.deepEqual(plain(a.tool), { x: { note: 1 } })
+    assert.deepEqual(plainJson(a.attestationIdentities), [{ kind: 'GitHub', repository: 'o/a' }])
+    assert.deepEqual(plainJson(a.tool), { x: { note: 1 } })
   })
 
   it('dependencies, each the one entry with every key it names', () => {
@@ -102,9 +89,9 @@ describe('a multi-use lockfile', () => {
 
   it('a VCS, a directory and an archive', () => {
     const [, , , c, d, e] = lock.packages
-    assert.deepEqual(plain(c.vcs), { type: 'git', url: 'https://github.com/o/c', requestedRevision: 'main', commitId: C })
-    assert.deepEqual(plain(d.directory), { path: '../d', editable: true })
-    assert.deepEqual(plain(e.archive), { url: 'https://files.example.com/e-1.0.zip', hashes: { sha256: H }, subdirectory: 'src' })
+    assert.deepEqual(plainJson(c.vcs), { type: 'git', url: 'https://github.com/o/c', requestedRevision: 'main', commitId: C })
+    assert.deepEqual(plainJson(d.directory), { path: '../d', editable: true })
+    assert.deepEqual(plainJson(e.archive), { url: 'https://files.example.com/e-1.0.zip', hashes: { sha256: H }, subdirectory: 'src' })
     assert.deepEqual([c.version, c.wheels, c.sdist], [undefined, [], undefined])
   })
 })
@@ -127,8 +114,9 @@ describe('the format', () => {
     refuses(edit(['requires-python = ">=3.8"', 'requires-python = "3.8"']), '"3.8" is not a list of version specifiers', 'packages[0]["requires-python"]')
   })
 
-  it('a TypeError for anything but a string, and a TomlError on', () => {
+  it('a TypeError for anything but a string, a TomlError on, and a LockfileError for the rest', () => {
     assert.throws(() => parsePylock(undefined), TypeError)
+    assert.throws(() => parsePylock(''), LockfileError)
     assert.throws(() => parsePylock('lock-version = "1.0'), TomlError)
   })
 })

@@ -70,10 +70,10 @@ function passedOver(child, requested) {
 
 // Edge#satisfiedBy of one candidate: met by the override's spec, or by the edge's own and not the override's range.
 // A bundled package takes no override.
-function verdict(edge, candidate, whyNot, accepts) {
+function verdict(edge, candidate, whyNot) {
   const { spec, keySpec, key } = overrideOf(edge, edge.to.inBundle ? undefined : candidate)
   const why = whyNot(spec)
-  if (why === undefined || accepts()) return undefined
+  if (why === undefined || (edge.accept !== undefined && whyNot(edge.accept) === undefined)) return undefined
   if (keySpec === undefined) return `${quote(spec)} ${why}`
   const detail = `${quote(edge.spec)}, overridden by ${quote(key)} as ${quote(spec)}, ${why}`
   if (whyNot(edge.spec) !== undefined) return detail
@@ -91,18 +91,15 @@ function problem(edge, semver, strict) {
   if (to.folder !== edge.name) return `is met by ${describe(to)}, which npm takes for it, though the names are in other cases`
   // Arborist's fromPath: where an override applies to the edge, the project's directory, so that an override may name
   // a tarball from there; its own spec too, and a bundled package's.
-  const checkFrom = (base) => {
-    const whyNot = (asked, own = strict) => {
-      const requested = readSpec(edge.name, asked, base, semver)
-      return depValid(to, requested, semver) ?? (own ? passedOver(to, requested) : undefined)
-    }
-    return { whyNot, accepts: () => edge.accept !== undefined && whyNot(edge.accept) === undefined }
+  const whyNotFrom = (base) => (asked, own = strict) => {
+    const requested = readSpec(edge.name, asked, base, semver)
+    return depValid(to, requested, semver) ?? (own ? passedOver(to, requested) : undefined)
   }
   const candidates = edge.overrides ?? [undefined]
   // Of none met, the refusal is what npm fails on, if anything.
   const verdicts = candidates.map((candidate) => attempt(() => {
-    const { whyNot, accepts } = checkFrom(candidate === undefined ? fromPath(from) : '.')
-    return verdict(edge, candidate, whyNot, accepts)
+    const base = candidate === undefined ? fromPath(from) : '.'
+    return verdict(edge, candidate, whyNotFrom(base))
   }, (error) => {
     if (!(error instanceof LockfileError)) throw error
     return { fails: error.message }

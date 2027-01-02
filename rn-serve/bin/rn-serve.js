@@ -72,7 +72,6 @@ const log = (line) => {
   if (!quiet) process.stdout.write(`${line}\n`)
 }
 if (values.port !== undefined && (!/^\d+$/u.test(values.port) || Number(values.port) > 65_535)) fail(`--port takes a port, not ${values.port}`)
-defines(true, values.define, fail)
 
 // NODE_ENV and BABEL_ENV as each target's code sees them, which its Babel config and plugins see too
 // (buildEnvOf()'s): NODE_ENV its bundle's process.env.NODE_ENV, BABEL_ENV Babel's envName, the shell's kept
@@ -253,9 +252,8 @@ function built({ request, outcome, ms, cached }) {
   log(`rn-serve: built ${what}`)
   const keyOf = (warning) => JSON.stringify([warning.text, warning.location])
   const before = warned.get(bundleName(request)) ?? new Set()
-  const warnings = outcome.warnings ?? []
-  const fresh = warnings.filter((warning) => !before.has(keyOf(warning)))
-  warned.set(bundleName(request), new Set(warnings.map(keyOf)))
+  const fresh = outcome.warnings.filter((warning) => !before.has(keyOf(warning)))
+  warned.set(bundleName(request), new Set(outcome.warnings.map(keyOf)))
   return fresh.length === 0 ? undefined : esbuild.formatMessages(fresh, { kind: 'warning' }).then((lines) => log(lines.join('').trimEnd()))
 }
 
@@ -324,7 +322,7 @@ function quit() {
   quitting = true
   quiet = true
   clearTimeout(timer)
-  watcher?.close()
+  watcher.close()
   devServer.close()
   void Promise.all([loadCache?.settled(), pruned]).finally(() => process.exit(0))
 }

@@ -30,6 +30,8 @@ const FORMS = {
   type: checker((type) => FILE_TYPES.has(type), 'a type of file CocoaPods extracts'),
 }
 
+const isRevision = (revision) => /^\d+$/u.test(revision)
+
 // `given`, as a Podfile may: a hash, short too and in either case, or svn's
 // number; `kept`, as `git rev-parse HEAD`, `hg --debug id -i` or `svn export` write.
 export const PINS = {
@@ -48,8 +50,8 @@ export const PINS = {
   },
   svn: {
     option: 'revision',
-    given: checker((revision) => /^\d+$/u.test(revision), 'a revision\'s number, and locks no revision'),
-    kept: (revision) => /^\d+$/u.test(revision),
+    given: checker(isRevision, 'a revision\'s number, and locks no revision'),
+    kept: isRevision,
     as: 'the revision number CocoaPods keeps, as svn export writes it',
   },
 }
@@ -76,7 +78,7 @@ const ARGUMENTS = new Set(['revision', 'tag', 'branch', 'folder'])
 
 function readOption(strategy, option, node, where) {
   if (BOOLEANS.has(option)) return scalarOf(node, 'boolean', where)
-  if (option === 'headers') return itemsOf(node, where).map((item, index) => textOf(item, `${where}[${index}]`))
+  if (option === 'headers') return itemsOf(node, where).map(([item, here]) => textOf(item, here))
   if (option in FORMS) return FORMS[option](node, where)
   const value = textOf(node, where)
   if (strategy === 'git' && (option === 'branch' || option === 'tag')) checkRefName(value, where)

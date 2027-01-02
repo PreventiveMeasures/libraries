@@ -45,7 +45,7 @@ export function resolvePeers(resolved, manifests) {
           found = candidate
         }
       }
-      if (found !== undefined) ref.asked.push(...found.patterns.map((pattern) => ({ pattern, optional: false, dev: false })))
+      for (const pattern of found?.patterns ?? []) ref.asked.push({ pattern, optional: false, dev: false })
     }
   }
 }

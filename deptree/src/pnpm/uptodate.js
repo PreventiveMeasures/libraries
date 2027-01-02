@@ -91,6 +91,9 @@ export async function checkUpToDate(lockfile, settings, { overrides, extensions 
   if (locked.autoInstallPeers !== undefined && locked.autoInstallPeers !== settings.autoInstallPeers) throw outdated('settings.autoInstallPeers', `autoInstallPeers is ${locked.autoInstallPeers} in the lockfile`)
   if (Boolean(locked.dedupePeers) !== settings.dedupePeers) throw outdated('settings.dedupePeers', `dedupePeers is ${Boolean(locked.dedupePeers)} in the lockfile`)
   if ((locked.peersSuffixMaxLength ?? 1000) !== settings.peersSuffixMaxLength) throw outdated('settings.peersSuffixMaxLength', `peersSuffixMaxLength is ${locked.peersSuffixMaxLength ?? 'left at 1000'} in the lockfile`)
+  for (const [name, value] of major >= 12 ? Object.entries(settings.recorded) : []) {
+    if (locked[name] !== value) throw outdated(`settings.${name}`, `${name} is ${locked[name] ?? 'not recorded'} in the lockfile`)
+  }
   checkPatchUse(lockfile, hashes)
   if (major >= 11) checkPeerPatches(lockfile, hashes)
   return byHash

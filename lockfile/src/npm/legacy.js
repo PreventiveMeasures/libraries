@@ -10,7 +10,7 @@ import { FLAGS } from './entries.js'
 import { checkFlags } from './flags.js'
 import { askedOf } from './overrides.js'
 import { readSpec } from './spec.js'
-import { directoryOf, packageOf } from './tree.js'
+import { directoryOf, locationIn, packageOf } from './tree.js'
 import { isValid } from './valid.js'
 
 export const FIELDS = ['version', 'resolved', 'integrity', 'bundled', ...FLAGS, 'requires', 'dependencies', 'from']
@@ -123,7 +123,7 @@ function checkTree(written, node, where, above, context) {
   const entries = record(orEmpty(written), where)
   for (const [name, entry] of Object.entries(entries)) {
     const kid = node.children.get(name.toLowerCase())
-    const location = `${node.location === '' ? '' : `${node.location}/`}node_modules/${name}`
+    const location = locationIn(node, name)
     if (kid === undefined || kid.folder !== name) throw new LockfileError(`${quote(location)} is not in packages`, at(where, name))
     if (!kids.has(kid)) throw new LockfileError(`${quote(location)} links to ${quote(directoryOf(packageOf(kid)))}, which this is under already, and npm leaves it out`, at(where, name))
     checkEntry(entry, kid, at(where, name), path, context)

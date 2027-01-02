@@ -9,6 +9,7 @@
 import { spawnSync } from 'node:child_process'
 import { realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { askReference } from '../helpers.js'
 
 const SCRIPT = fileURLToPath(new URL('reference.php', import.meta.url))
 
@@ -32,10 +33,10 @@ export function composer(cases) {
   if (PHAR === undefined) return undefined
   const keys = cases.map((item) => JSON.stringify(item))
   const unique = [...new Set(keys)]
-  const run = spawnSync(process.env.PHP ?? 'php', ['-d', 'memory_limit=-1', SCRIPT, PHAR], { input: `[${unique.join(',')}]`, encoding: 'utf8', maxBuffer: 1 << 28, env: { ...process.env, XDEBUG_MODE: 'off' } })
-  if (run.error !== undefined || run.status !== 0) return undefined
-  const results = new Map(JSON.parse(run.stdout).map((result, index) => [unique[index], result]))
-  return keys.map((key) => results.get(key))
+  const results = askReference(process.env.PHP ?? 'php', ['-d', 'memory_limit=-1', SCRIPT, PHAR], unique.map((key) => JSON.parse(key)), { ...process.env, XDEBUG_MODE: 'off' })
+  if (results === undefined) return undefined
+  const byKey = new Map(results.map((result, index) => [unique[index], result]))
+  return keys.map((key) => byKey.get(key))
 }
 
 export const hasComposer = () => composer([['normalize', 'v1.0']])?.[0]?.value === '1.0.0.0'

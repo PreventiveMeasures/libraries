@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { TomlDateTime, parseToml } from '../../toml.js'
-import { plain } from './reference.js'
+import { asTomllib } from './reference.js'
 
 // The baseline: real files, each written by its own tool or kept by its own
 // project — Cargo.lock, uv.lock, poetry.lock, a pylock.toml from uv and one
@@ -23,7 +23,7 @@ const NAMES = [
 
 describe('reads what tomllib reads', () => {
   for (const name of NAMES) {
-    it(name, () => assert.deepEqual(plain(read(name)), JSON.parse(text(`${name}.json`))))
+    it(name, () => assert.deepEqual(asTomllib(read(name)), JSON.parse(text(`${name}.json`))))
   }
 })
 

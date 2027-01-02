@@ -7,8 +7,8 @@ import { PodError, quote } from '../error.js'
 import { compareVersions } from '../order.js'
 import { SOURCES as SOURCE_EXTENSIONS, developerFiles } from './files.js'
 import { COMPILED, addDataModel, addKnownRegions, addLocalized, allowablePaths, isLproj, mergeDocc, resourceRefs } from './project-resources.js'
-import { addFile, addSystemFramework, configurationsOf, groupNamed, newAggregateTarget, newFile, newGroup, newPhase, newTarget, phaseOf, setAll, targetDefaults } from './project.js'
-import { XCFRAMEWORKS_DIR } from './settings.js'
+import { addFile, addSystemFramework, configurationsOf, groupNamed, isOldFormat, newAggregateTarget, newFile, newGroup, newPhase, newTarget, phaseOf, setAll, targetDefaults } from './project.js'
+import { intermediate } from './settings.js'
 import { deploymentTarget } from './spec.js'
 import * as support from './support.js'
 
@@ -96,8 +96,8 @@ function addHeader(native, target, accessor, file, path) {
   const name = `Copy ${subDir} ${acl} Headers`
   const compile = native.buildPhases.indexOf(phaseOf(native, 'Sources'))
   let phase = native.buildPhases.find((one) => one.isa === 'PBXCopyFilesBuildPhase' && one.name === name)
-  if (phase === undefined) native.buildPhases.push(phase = newPhase('CopyFiles', { name }))
-  native.buildPhases.splice(native.buildPhases.indexOf(phase), 1)
+  if (phase === undefined) phase = newPhase('CopyFiles', { name })
+  else native.buildPhases.splice(native.buildPhases.indexOf(phase), 1)
   native.buildPhases.splice(compile - 1, 0, phase)
   phase.dstSubfolderSpec = '16'
   phase.dstPath = `$(${acl.toUpperCase()}_HEADERS_FOLDER_PATH)/${subDir}`
@@ -205,7 +205,7 @@ function addScriptPhases(native, target, addSupport, lists) {
     const base = `${target.label}-xcframeworks`
     const fromSandbox = (one) => posix.join(target.sandboxPath, posix.relative(target.dir, one.dir))
     const inputs = [scriptOf(base), ...xcframeworks.map((one) => `\${PODS_ROOT}/${fromSandbox(one)}`)]
-    const outputs = xcframeworks.map((one) => `${XCFRAMEWORKS_DIR}/${one.targetName}/${one.name}.framework`)
+    const outputs = xcframeworks.map((one) => `${intermediate(one)}/${one.name}.framework`)
     move(runs('[CP] Copy XCFrameworks', base, support.xcframeworksScript(xcframeworks, fromSandbox), inputs, outputs), 'Headers', true)
   }
   for (const script of target.consumers.flatMap((consumer) => consumer.script_phases)) {
@@ -261,7 +261,7 @@ export function addPodTarget(project, target, write) {
   }
   // A script phase's input and output file lists, from Xcode 9.3's format on; before it, the paths themselves.
   const lists = (base, inputs, outputs) => {
-    if (Number(project.objectVersion) < 50) return { inputPaths: inputs, outputPaths: outputs }
+    if (isOldFormat(project.objectVersion)) return { inputPaths: inputs, outputPaths: outputs }
     write(target, `${base}-input-files.xcfilelist`, inputs.join('\n'))
     write(target, `${base}-output-files.xcfilelist`, outputs.join('\n'))
     const from = `\${PODS_ROOT}/Target Support Files/${target.label}/${base}`

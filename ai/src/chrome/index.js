@@ -295,7 +295,7 @@ export async function turnInPage(req) {
     // generated text together, so measuring it separately is what keeps it out of the completion
     // count.
     let promptTokens = 0
-    try { promptTokens = await ses.measureContextUsage(req.prompt, options) ?? 0 } catch { promptTokens = 0 }
+    try { promptTokens = await ses.measureContextUsage(req.prompt, options) ?? 0 } catch { /* counted as none */ }
     const started = performance.now()
     const text = await ses.prompt(req.prompt, options)
     const delta = Math.max((ses.contextUsage ?? 0) - before, 0)

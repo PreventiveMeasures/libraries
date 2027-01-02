@@ -2,7 +2,7 @@
 // key given twice as the last in the first's place, as PHP does, but puts a key that reads as an integer first.
 
 import { LockfileError, at, quote, raise } from '../error.js'
-import { jsonLayout, parseJson, unwritten } from '../lines.js'
+import { checkWritten, jsonLayout, parseJson } from '../lines.js'
 import { isMapping } from '../shape.js'
 import { fitsLong } from './php.js'
 
@@ -71,7 +71,7 @@ export function readJson(text) {
   if (tooDeep(parseJson(text), 0)) throw new LockfileError(`nested more than ${DEPTH} deep, which PHP does not read`)
   const value = JSON.parse(text, revive)
   const written = `${encodeJson(value, indent)}\n`.replaceAll('\n', eol)
-  if (written !== text) throw unwritten(text.split('\n'), written.split('\n'), 'Composer')
+  checkWritten(text, written, 'Composer')
   return value
 }
 

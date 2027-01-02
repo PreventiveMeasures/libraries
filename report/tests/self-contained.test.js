@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { sep } from 'node:path'
 import { describe, it } from 'node:test'
 
@@ -9,7 +9,6 @@ import { describe, it } from 'node:test'
 // suite guarded the same boundary there; a single `../` or `node:` import
 // is all it takes to undo, and either reads as harmless in a diff.
 const PKG_DIR = new URL('../', import.meta.url)
-const SRC_DIR = new URL('src/', PKG_DIR)
 
 const manifest = JSON.parse(readFileSync(new URL('package.json', PKG_DIR), 'utf8'))
 // The usage examples in a .d.ts import the package by its own name, at one of its entry points.
@@ -21,17 +20,13 @@ const isOwnEntry = (name, spec) => name.endsWith('.d.ts') && (spec === manifest.
 //
 // Recursive, so a module that moves into a subdirectory goes on being
 // checked rather than silently stopping.
-const files = [
-  new URL('index.js', PKG_DIR),
-  new URL('index.d.ts', PKG_DIR),
-  ...readdirSync(SRC_DIR, { recursive: true })
-    .map((name) => name.split(sep).join('/'))
-    .filter((name) => name.endsWith('.js') || name.endsWith('.d.ts'))
-    .map((name) => new URL(name, SRC_DIR)),
+const modules = [
+  'index.js',
+  'index.d.ts',
+  ...readdirSync(new URL('src/', PKG_DIR), { recursive: true })
+    .map((name) => `src/${name.split(sep).join('/')}`)
+    .filter((name) => name.endsWith('.js') || name.endsWith('.d.ts')),
 ]
-
-// npm, unlike pnpm, packs a LICENSE-MIT only when `files` names it.
-const LICENSES = new Set(['LICENSE-APACHE', 'LICENSE-MIT'])
 
 // A template literal is read only after `import(` or `require(`, because
 // prose quotes a module name in backticks. Line comments are dropped before
@@ -45,33 +40,12 @@ const specifiersOf = (source) => {
 }
 
 describe('report/ ships every module it has', () => {
-  const shipped = new Set(manifest.files)
-
-  it('lists a plausible set of files', () => {
-    assert.ok(shipped.size > 20, `expected a files allowlist, found ${shipped.size}`)
+  // Both ways: npm ignores an entry naming nothing, so a rename would leave
+  // the module unpublished with the list still looking full. And npm, unlike
+  // pnpm, packs a LICENSE-MIT only when `files` names it.
+  it('names its modules and its licenses in package.json files, and nothing else', () => {
+    assert.deepEqual(manifest.files.toSorted(), [...modules, 'LICENSE-APACHE', 'LICENSE-MIT'].toSorted())
   })
-
-  for (const file of files) {
-    const name = file.href.slice(PKG_DIR.href.length)
-    it(`files includes ${name}`, () => {
-      assert.ok(shipped.has(name), `${name} is in the package but not in package.json files`)
-    })
-  }
-
-  for (const name of LICENSES) {
-    it(`files includes ${name}`, () => {
-      assert.ok(shipped.has(name), `${name} is not in package.json files, so npm would publish without it`)
-      assert.ok(existsSync(new URL(name, PKG_DIR)), `${name} is in package.json files but not in the package`)
-    })
-  }
-
-  // npm ignores an entry naming nothing, so a rename would leave the module
-  // unpublished with the list still looking full.
-  for (const name of shipped.difference(LICENSES)) {
-    it(`${name} is a module it has`, () => {
-      assert.ok(files.some((file) => file.href === new URL(name, PKG_DIR).href), `${name} is in package.json files but not in the package`)
-    })
-  }
 
   // One way in: index.js names the whole surface, so everything behind it
   // may move or be renamed without breaking a caller.
@@ -85,7 +59,7 @@ describe('report/ is self-contained and needs no node:', () => {
   it('has files to check', () => {
     // A typo'd directory or an extension this stopped matching would make
     // every assertion below vacuously pass.
-    assert.ok(files.length > 20, `expected the report/ modules, found ${files.length}`)
+    assert.ok(modules.length > 20, `expected the report/ modules, found ${modules.length}`)
   })
 
   it('declares no dependencies', () => {
@@ -93,9 +67,9 @@ describe('report/ is self-contained and needs no node:', () => {
     assert.equal(manifest.peerDependencies, undefined)
   })
 
-  for (const file of files) {
-    const name = file.href.slice(PKG_DIR.href.length)
+  for (const name of modules) {
     it(`${name} imports nothing outside report/`, () => {
+      const file = new URL(name, PKG_DIR)
       for (const spec of specifiersOf(readFileSync(file, 'utf8'))) {
         if (isOwnEntry(name, spec)) continue
         assert.ok(spec.startsWith('.'), `${name} imports ${spec}: report/ imports only its own modules`)
@@ -111,12 +85,9 @@ describe('report/ is self-contained and needs no node:', () => {
 // a bidirectional override or a lookalike letter. A comment says it in
 // ASCII; a string or regexp that needs a character writes it as a \u escape.
 describe('report/ ships printable ASCII alone', () => {
-  const dir = new URL('../', import.meta.url)
-  const published = JSON.parse(readFileSync(new URL('package.json', dir), 'utf8')).files
-
-  for (const name of ['package.json', ...published]) {
+  for (const name of ['package.json', ...manifest.files]) {
     it(`${name} is printable ASCII`, () => {
-      const text = readFileSync(new URL(name, dir), 'utf8')
+      const text = readFileSync(new URL(name, PKG_DIR), 'utf8')
       const at = text.search(/[^\n\u0020-\u007E]/u)
       if (at === -1) return
       const line = text.slice(0, at).split('\n').length

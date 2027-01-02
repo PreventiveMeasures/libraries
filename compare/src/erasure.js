@@ -1,6 +1,6 @@
 // Nothing here parses; types.node.js gives both oxc's tree and Node's stripped text.
 
-export const CODE = 'code', ERASED = 'erased', IMPORT = 'imports', INERT = 'inert'
+export const CODE = 'code', ERASED = 'erased', RUNTIME = 'runtime'
 
 const TYPES = new Set(['TSInterfaceDeclaration', 'TSTypeAliasDeclaration'])
 
@@ -34,22 +34,22 @@ export function strippedAs(statement) {
   switch (statement.type) {
     case 'ImportDeclaration':
       if (statement.importKind === 'type') return ERASED
-      return statement.specifiers.length === 0 ? CODE : IMPORT
-    case 'ExportAllDeclaration': return statement.exportKind === 'type' ? ERASED : IMPORT
+      return statement.specifiers.length === 0 ? CODE : RUNTIME
+    case 'ExportAllDeclaration': return statement.exportKind === 'type' ? ERASED : RUNTIME
     case 'TSImportEqualsDeclaration':
       if (statement.importKind === 'type') return ERASED
-      return statement.moduleReference.type === 'TSExternalModuleReference' ? IMPORT : CODE
+      return statement.moduleReference.type === 'TSExternalModuleReference' ? RUNTIME : CODE
     case 'ExportNamedDeclaration':
-      if (statement.declaration) return erased(statement.declaration) ? ERASED : strippedAs(statement.declaration)
+      if (statement.declaration) return strippedAs(statement.declaration)
       if (statement.exportKind === 'type') return ERASED
-      if (statement.source) return statement.specifiers.length === 0 ? CODE : IMPORT
+      if (statement.source) return statement.specifiers.length === 0 ? CODE : RUNTIME
       // A bare `export {}`, with no source, is a marker.
-      return statement.specifiers.length === 0 ? INERT : CODE
+      return statement.specifiers.length === 0 ? RUNTIME : CODE
     case 'ExportDefaultDeclaration':
-      if (statement.declaration.type === 'TSInterfaceDeclaration' || statement.declaration.type === 'TSDeclareFunction') return ERASED
+      if (erased(statement.declaration)) return ERASED
       // `export default E` re-exports a binding by name, the idiom of a declaration file's default (`declare const
       // _d: T; export default _d`): inert, running as an ES module and throwing as CommonJS, as `export {}` does.
-      return statement.declaration.type === 'Identifier' ? INERT : CODE
+      return statement.declaration.type === 'Identifier' ? RUNTIME : CODE
     // Stripping leaves `export as namespace N` verbatim, invalid JavaScript: importing the file throws.
     case 'TSNamespaceExportDeclaration': return CODE
     default: return erased(statement) ? ERASED : CODE

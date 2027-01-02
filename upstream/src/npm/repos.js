@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 
 import { assertNames, assertPackageName, assertion, isRepo, optional } from '../args.js'
 import { readRecord, writeRecord } from '../cache.js'
-import { isNotFound, recover } from '../http.js'
 import { assertRepoDirectory, getRepo, isRepoDirectory } from '../package.js'
 import { pool } from '../pool.js'
 import { getDocument } from './registry.js'
@@ -20,6 +19,8 @@ const assertLookedUpRepo = assertion('"owner/name" with no trailing ".git"', isL
 // `latest`, not the full packument, which is megabytes of version history.
 const fetchRepo = async (method, name) => getRepo(await getDocument(method, name, 'latest'))
 
+const linkOf = (github, directory) => ({ github, ...(directory !== undefined && { directory }) })
+
 export async function getGitHub(name) {
   assertPackageName('getGitHub', 'name', name)
   const link = await fetchRepo('getGitHub', name)
@@ -32,7 +33,7 @@ export async function readPackageRepoCache(name) {
   assertPackageName('readPackageRepoCache', 'name', name)
   const entry = await readRecord(DIR, name)
   if (entry?.v !== VERSION || !isLookedUpRepo(entry.github) || (entry.directory !== undefined && !isRepoDirectory(entry.directory))) return null
-  return { github: entry.github, ...(entry.directory !== undefined && { directory: entry.directory }) }
+  return linkOf(entry.github, entry.directory)
 }
 
 // Only resolved repos are cached: a 404, a rate limit and a package with
@@ -41,7 +42,7 @@ export async function writePackageRepoCache(name, github, directory) {
   assertPackageName('writePackageRepoCache', 'name', name)
   assertLookedUpRepo('writePackageRepoCache', 'github', github)
   optional(assertRepoDirectory)('writePackageRepoCache', 'directory', directory)
-  return await writeRecord(DIR, name, { v: VERSION, github, ...(directory !== undefined && { directory }) })
+  return await writeRecord(DIR, name, { v: VERSION, ...linkOf(github, directory) })
 }
 
 export async function resolvePackageRepos(packageNames, options = {}) {
@@ -53,8 +54,8 @@ export async function resolvePackageRepos(packageNames, options = {}) {
 async function lookUpPackageRepo(name) {
   const stored = await readPackageRepoCache(name)
   if (stored) return stored
-  const { github, directory } = await fetchRepo('lookUpPackageRepo', name).catch(recover(isNotFound, {}))
+  const { github, directory } = await fetchRepo('lookUpPackageRepo', name)
   if (!github) return null
   await writePackageRepoCache(name, github, directory)
-  return { github, ...(directory !== undefined && { directory }) }
+  return linkOf(github, directory)
 }

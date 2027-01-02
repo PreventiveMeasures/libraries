@@ -38,7 +38,7 @@ const OUTSIDE = /\\|(?:^|[/{,])\.\.(?=$|[/},])|(?:^|[{,])(?:\/|[A-Za-z]:)/u
 
 function readGlob(value, where) {
   if (value === DEFAULT_GLOB) throw new LockfileError(`${quote(value)}, which Bundler reads by where none is written, and does not write`, where)
-  if (value !== undefined && OUTSIDE.test(value)) throw new LockfileError(`${quote(value)} reaches out of the source, which Bundler globs its gemspecs from`, where)
+  if (OUTSIDE.test(value)) throw new LockfileError(`${quote(value)} reaches out of the source, which Bundler globs its gemspecs from`, where)
   return value
 }
 
@@ -61,7 +61,7 @@ function readGit(values, where) {
     branch: field(values, 'branch', where, checkRefName),
     tag: field(values, 'tag', where, checkRefName),
     submodules: values.submodules === 'true',
-    glob: readGlob(values.glob, at(where, 'glob')),
+    glob: field(values, 'glob', where, readGlob),
   }
 }
 
@@ -71,7 +71,7 @@ function readPath(values, where) {
   const here = at(where, 'path')
   if (values.remote.startsWith('/')) throw new LockfileError(`${quote(values.remote)} is an absolute path, which is the path on one machine alone`, here)
   if (values.remote.startsWith('~')) throw new LockfileError(`${quote(values.remote)} is a path from a home directory, which Bundler writes from the lockfile's`, here)
-  return { type: 'path', path: checkRelative(values.remote, here), glob: readGlob(values.glob, at(where, 'glob')) }
+  return { type: 'path', path: checkRelative(values.remote, here), glob: field(values, 'glob', where, readGlob) }
 }
 
 // RubyGems fetches from these as from a server. A file: URL of no host, so that

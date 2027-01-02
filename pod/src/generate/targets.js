@@ -23,10 +23,10 @@ function shortVersion(version) {
   return [numbers[0] ?? 0, numbers[1] ?? 0, numbers[2] ?? 0].join('.')
 }
 
-// Analyzer#determine_platform.
+// Analyzer#determine_platform, of iOS.
 function platformOf(specs, name, framework) {
   const targets = specs.map((spec) => deploymentTarget(spec, name) ?? '4.3')
-  if (name === 'ios' && framework) targets.push('8.0')
+  if (framework) targets.push('8.0')
   return { name, target: maxVersion(targets) }
 }
 
@@ -47,8 +47,10 @@ function podTarget(pod, platformName, options) {
   const usesSwift = (!shouldBuild && root.swiftVersions.length > 0) || accessors.some((accessor) => accessor.sourceFiles.some((path) => extname(path) === '.swift'))
   const definesModule = usesSwift || framework || options.modularHeaders || consumers.some((consumer) => consumer.pod_target_xcconfig.DEFINES_MODULE === 'YES')
   return {
-    name: pod.name, label: pod.name, where, root, specs, consumers, accessors, list, framework, shouldBuild, usesSwift, definesModule,
+    name: pod.name, label: pod.name, where, root, consumers, accessors, list, framework, shouldBuild, usesSwift, definesModule,
     static: isStatic,
+    // Built as a dynamic framework: a target that is no framework is static.
+    builtDynamic: shouldBuild && !isStatic,
     platform: platformOf(specs, platformName, framework),
     version: shortVersion(root.version),
     swiftVersion: root.swiftVersions.length === 0 ? options.swiftVersions[0] : maxVersion(root.swiftVersions),
@@ -120,7 +122,7 @@ export function analyze(pods, user, config) {
     return {
       label: userTarget.label, userTarget, where, framework, moduleName,
       podTargets: podTargets.filter((target) => taken.has(target)),
-      platform: { name: platformName, target: config.platform.target ?? userTarget.deploymentTarget },
+      platform: { target: config.platform.target ?? userTarget.deploymentTarget },
       productName: framework ? `${moduleName}.framework` : `lib${userTarget.label}.a`,
       requiresHostTarget: HOSTED.has(userTarget.productType),
       swiftVersion: userTarget.swiftVersion,

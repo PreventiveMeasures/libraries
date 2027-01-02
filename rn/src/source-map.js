@@ -7,17 +7,23 @@ import { relative, resolve } from 'node:path'
 const NAMESPACED = /^metro-([a-z]+):(.*)$/su
 const THIRD_PARTY = /(?:^|[/\\])node_modules[/\\]/u
 
-// `text` is esbuild's map of a bundle written to `outDir`.
-export function remapped(text, { outDir, projectRoot, excludeSource = false }, sourceOf) {
-  const map = JSON.parse(text)
+// A map's `sources` written so, with the indices of those to ignore. They are relative to `outDir`.
+export function remappedSources(given, { outDir, projectRoot }, sourceOf) {
   const ignored = []
-  const sources = map.sources.map((source, i) => {
+  const sources = given.map((source, i) => {
     const namespaced = NAMESPACED.exec(source)
     if (namespaced !== null && namespaced[1] !== 'polyfill' && namespaced[1] !== 'asset') return source
     const path = namespaced === null ? resolve(outDir, source) : resolve(projectRoot, namespaced[2])
     if (THIRD_PARTY.test(path)) ignored.push(i)
     return sourceOf(path)
   })
+  return { sources, ignored }
+}
+
+// `text` is esbuild's map of a bundle written to `outDir`.
+export function remapped(text, { outDir, projectRoot, excludeSource = false }, sourceOf) {
+  const map = JSON.parse(text)
+  const { sources, ignored } = remappedSources(map.sources, { outDir, projectRoot }, sourceOf)
   return JSON.stringify({ version: map.version, sources, ...(!excludeSource && { sourcesContent: map.sourcesContent }), names: map.names, mappings: map.mappings, ...(ignored.length > 0 && { x_google_ignoreList: ignored }) })
 }
 

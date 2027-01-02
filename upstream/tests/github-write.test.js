@@ -1,17 +1,13 @@
 import assert from 'node:assert/strict'
-import { afterEach, describe, it } from 'node:test'
+import { describe, it } from 'node:test'
 
 import { HttpError as ReadError } from '../github.js'
 import { HttpError, createWriteClient, parseGraphQLResponse } from '../github/write.js'
-import { SHA, SHA2, forbidRequests, json, stubGitHub } from './github-stub.js'
-
-const realFetch = globalThis.fetch
-
-afterEach(() => {
-  globalThis.fetch = realFetch
-})
+import { forbidRequests } from './fetch-stub.js'
+import { API, SHA, SHA2, json, stubGitHub } from './github-stub.js'
 
 const client = () => createWriteClient({ token: 't0ken' })
+const sent = (calls) => calls.map(({ method, url, body }) => [method, url, body])
 
 describe('createWriteClient', () => {
   it('needs a real token: a client that writes is never anonymous', () => {
@@ -34,9 +30,8 @@ describe('forkRepo', () => {
   it('forks, with only the options it was given', async () => {
     const calls = stubGitHub(() => json({ full_name: 'me/app' }, 202))
     assert.deepEqual(await client().forkRepo({ repo: 'acme/app', defaultBranchOnly: true }), { full_name: 'me/app' })
-    assert.deepEqual(calls[0], { ...calls[0], method: 'POST', url: 'https://api.github.com/repos/acme/app/forks', body: { default_branch_only: true } })
     await client().forkRepo({ repo: 'acme/app', name: 'app.fork', organization: 'my-org' })
-    assert.deepEqual(calls[1].body, { name: 'app.fork', organization: 'my-org' })
+    assert.deepEqual(sent(calls), [['POST', `${API}/forks`, { default_branch_only: true }], ['POST', `${API}/forks`, { name: 'app.fork', organization: 'my-org' }]])
   })
 
   it('refuses a bad name, organization or flag', async () => {
@@ -54,16 +49,16 @@ describe('createBranch', () => {
   it('branches at the given commit', async () => {
     const calls = stubGitHub(() => json({ ref: 'refs/heads/fix/it' }, 201))
     await client().createBranch({ repo: 'acme/app', branch: 'fix/it', oid: SHA })
-    assert.deepEqual(calls.map((c) => [c.method, c.url, c.body]), [['POST', 'https://api.github.com/repos/acme/app/git/refs', { ref: 'refs/heads/fix/it', sha: SHA }]])
+    assert.deepEqual(sent(calls), [['POST', `${API}/git/refs`, { ref: 'refs/heads/fix/it', sha: SHA }]])
   })
 
   it('branches at the default branch head when no oid is given', async () => {
     const calls = stubGitHub(({ url, method }) => {
       if (method === 'POST') return json({ ref: 'refs/heads/fix' }, 201)
-      return url.endsWith('/repos/acme/app') ? json({ full_name: 'acme/app', default_branch: 'main' }) : json({ object: { sha: SHA } })
+      return url === API ? json({ full_name: 'acme/app', default_branch: 'main' }) : json({ object: { sha: SHA } })
     })
     await client().createBranch({ repo: 'acme/app', branch: 'fix' })
-    assert.deepEqual(calls.at(-1).body, { ref: 'refs/heads/fix', sha: SHA })
+    assert.deepEqual(sent(calls), [['GET', API, undefined], ['GET', `${API}/git/ref/heads/main`, undefined], ['POST', `${API}/git/refs`, { ref: 'refs/heads/fix', sha: SHA }]])
   })
 
   it('refuses a branch git would not take, or an oid that must be a full sha', async () => {
@@ -111,7 +106,7 @@ describe('createCommit', () => {
   it('reads the branch head first when no expectedHeadOid is given', async () => {
     const calls = stubGitHub(({ url }) => (url.endsWith('/graphql') ? json(commitBody) : json({ object: { sha: SHA } })))
     await client().createCommit({ repo: 'acme/app', branch: 'fix', message: 'Fix it' })
-    assert.equal(calls[0].url, 'https://api.github.com/repos/acme/app/git/ref/heads/fix')
+    assert.equal(calls[0].url, `${API}/git/ref/heads/fix`)
     assert.equal(calls[1].body.variables.input.expectedHeadOid, SHA)
   })
 
@@ -149,9 +144,11 @@ describe('createPR', () => {
   it('opens a pull request, from a branch or a fork', async () => {
     const calls = stubGitHub(() => json({ number: 7 }, 201))
     assert.deepEqual(await client().createPR({ repo: 'acme/app', title: 'Fix', head: 'me:fix/it', base: 'main', draft: true }), { number: 7 })
-    assert.deepEqual(calls[0].body, { title: 'Fix', head: 'me:fix/it', base: 'main', draft: true })
     await client().createPR({ repo: 'acme/app', title: 'Fix', head: 'fix', base: 'main', body: 'Why.' })
-    assert.deepEqual(calls[1].body, { title: 'Fix', head: 'fix', base: 'main', body: 'Why.' })
+    assert.deepEqual(sent(calls), [
+      ['POST', `${API}/pulls`, { title: 'Fix', head: 'me:fix/it', base: 'main', draft: true }],
+      ['POST', `${API}/pulls`, { title: 'Fix', head: 'fix', base: 'main', body: 'Why.' }],
+    ])
   })
 
   it('refuses a missing or malformed title, head, base or flag, as a rejection', async () => {

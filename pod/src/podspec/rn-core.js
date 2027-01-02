@@ -3,19 +3,17 @@
 // name, `env(name)` of the environment or null, whether the `core` and `deps` are prebuilt, and a refusal.
 
 import { addDependency, setAttribute } from './json.js'
+import { truthy } from './parse.js'
 import { CXX, FOLLY_FLAGS, FOLLY_FLAGS_78, FOLLY_VERSION, configOf, frameworkPath, install78, installLater, isText, prebuiltCore, store, thirdParty, words } from './rn-modules.js'
 
 const IOS = '15.1'
 const FOLLY_CONFIG_FILE = ['#pragma once', '', '#define FOLLY_MOBILE 1', '#define FOLLY_USE_LIBCPP 1', '#define FOLLY_HAVE_PTHREAD 1', '#define FOLLY_CFG_NO_COROUTINES 1', '#define FOLLY_HAVE_CLOCK_GETTIME 1', '', '#pragma clang diagnostic ignored "-Wcomma"']
 const GIT = { glog: 'https://github.com/google/glog.git', fast_float: 'https://github.com/fastfloat/fast_float.git', fmt: 'https://github.com/fmtlib/fmt.git', double_conversion: 'https://github.com/google/double-conversion.git' }
 
-const isSpec = (value) => value !== null && typeof value === 'object' && value.attributes instanceof Map
-const truthy = (value) => value !== null && value !== undefined && value !== false
-
 // A call held to the helper's parameters, as Ruby holds it: `count` in their places, the first a specification
 // where `ofSpec`, and none by name but `names`.
 function given({ args, options, refuse }, count, names = [], ofSpec = false) {
-  if (args.length !== count || [...options.keys()].some((name) => !names.includes(name)) || (ofSpec && !isSpec(args[0]))) refuse('a helper given what it does not take')
+  if (args.length !== count || [...options.keys()].some((name) => !names.includes(name)) || (ofSpec && !(args[0]?.attributes instanceof Map))) refuse('a helper given what it does not take')
   return [...args, ...names.map((name) => options.get(name))]
 }
 const constant = (value) => (call) => given(call, 0) && value()

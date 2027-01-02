@@ -6,6 +6,7 @@ import { layout } from '../../src/cocoapods/layout.js'
 import { psychRead } from '../../src/cocoapods/psych.js'
 import { readExternalSource } from '../../src/cocoapods/sources.js'
 import { parseCocoaYaml } from '../../src/cocoapods/yaml.js'
+import { outcome } from '../helpers.js'
 import { random } from '../random.js'
 import { FIXTURES } from './fixtures.js'
 import { cocoapods, coreVersion } from './reference.js'
@@ -91,16 +92,6 @@ function tagged(node) {
   return { string: { s: node.value }, symbol: { y: node.value }, boolean: { b: node.value } }[node.type]
 }
 
-// The document, or the refusal's message.
-function parsed(text) {
-  try {
-    return parseCocoaYaml(text)
-  } catch (error) {
-    assert.equal(error.name, 'LockfileError', error.stack)
-    return error.message
-  }
-}
-
 // A value the Psych of a Ruby before 3.1 reads as a number, or one Psych
 // reads as a string only where it is no date or time, as `2026-13-45`, is
 // refused, as the Psych here reads it otherwise.
@@ -115,14 +106,14 @@ describe('against cocoapods-core', { skip: SKIP }, () => {
     for (const [index, result] of results.entries()) {
       if (result.error !== undefined) continue
       const { text, read, same } = result.value
-      const doc = parsed(text)
-      if (typeof doc !== 'string') assert.deepEqual(tagged(doc.root), read, `read otherwise than Psych reads it:\n${text}`)
+      const { value: doc, refusal } = outcome(parseCocoaYaml, text)
+      if (refusal === undefined) assert.deepEqual(tagged(doc.root), read, `read otherwise than Psych reads it:\n${text}`)
       if (!same) continue
-      if (typeof doc === 'string' && CAUTIOUS.test(doc)) {
+      if (refusal !== undefined && CAUTIOUS.test(refusal)) {
         cautious++
         continue
       }
-      assert.ok(typeof doc !== 'string', `refused, where Psych reads back what was written: ${doc}\n${text}\n${JSON.stringify(trees[index])}`)
+      assert.equal(refusal, undefined, `refused, where Psych reads back what was written: ${refusal}\n${text}\n${JSON.stringify(trees[index])}`)
       assert.equal(layout(doc.root, RULES), text)
       taken++
     }
@@ -189,12 +180,8 @@ describe('against cocoapods-core', { skip: SKIP }, () => {
     let strings = 0
     for (const [index, entries] of sources.entries()) {
       const node = { kind: 'map', entries: entries.map(([key, item]) => ({ key: { kind: 'scalar', type: key.y === undefined ? 'string' : 'symbol', value: key.y ?? key.s }, value: item.a === undefined ? { kind: 'scalar', type: item.b === undefined ? 'string' : 'boolean', value: item.s ?? item.b } : { kind: 'seq', items: item.a.map((header) => ({ kind: 'scalar', type: 'string', value: header.s })) } })) }
-      let source
-      try {
-        source = readExternalSource(node, 'here')
-      } catch {
-        continue
-      }
+      const { value: source } = outcome((entry) => readExternalSource(entry, 'here'), node)
+      if (source === undefined) continue
       const description = results[index].value.replace(/^A \((.*)\)$/su, '$1')
       checkDescription(description, source, 'here')
       assert.throws(() => checkDescription(`${description.slice(0, -2)}x${description.slice(-1)}`, source, 'here'), /as CocoaPods describes the external source/u)

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { packageKeyOf, parsePnpmLockfile } from '../pnpm.js'
-import { flagsOf, npmFlags } from './flags.js'
+import { checkFlags, flagsOf } from './flags.js'
+import { plain } from './helpers.js'
 
 // The baseline: real lockfiles, written by pnpm 9, 10, 11 and 12 from one
 // workspace that pulls in every kind of dependency a v9 lockfile records;
@@ -18,11 +19,6 @@ import { flagsOf, npmFlags } from './flags.js'
 const FIXTURES = new URL('fixtures/', import.meta.url)
 const read = (name) => parsePnpmLockfile(readFileSync(new URL(`${name}.yaml`, FIXTURES), 'utf8'))
 const VERSIONS = ['pnpm-9', 'pnpm-10', 'pnpm-11', 'pnpm-11-config', 'pnpm-12', 'pnpm-12-env']
-
-// Records come back with a null prototype, which strict deepEqual holds
-// against a literal; structuredClone gives them Object.prototype back and
-// changes nothing else.
-const plain = (value) => structuredClone(value)
 
 // A package by name and version, whatever its key, for comparing lockfiles
 // whose keys differ.
@@ -327,17 +323,13 @@ describe('directories with parentheses in their paths, as pnpm 12.25.1 records t
 describe('how each package is depended on, as npm\'s flags say', () => {
   it('as npm works them out, pnpm\'s own `optional` among them', async () => {
     for (const name of [...VERSIONS, 'pnpm-9-hooks', 'pnpm-12-hooks', 'pnpm-12-parentheses']) {
-      const lock = (await read(name)).lockfile
-      const expected = npmFlags(lock)
-      for (const [key, pkg] of Object.entries(lock.packages)) assert.deepEqual(flagsOf(pkg), expected.get(pkg), `${name} ${key}`)
+      checkFlags(name, (await read(name)).lockfile)
     }
   })
 
   it('in the env document, all of it required but the bindings of the package manager', async () => {
     for (const name of ['pnpm-11-config', 'pnpm-12-env', 'pnpm-12-env-only']) {
-      const { env } = await read(name)
-      const expected = npmFlags(env, { configDependencies: 'dependencies', packageManagerDependencies: 'dependencies' })
-      for (const [key, pkg] of Object.entries(env.packages)) assert.deepEqual(flagsOf(pkg), expected.get(pkg), `${name} ${key}`)
+      checkFlags(name, (await read(name)).env, { configDependencies: 'dependencies', packageManagerDependencies: 'dependencies' })
     }
     const flags = Object.values((await read('pnpm-12-env')).env.packages).map(flagsOf)
     assert.deepEqual([flags.filter((pkg) => pkg.dev).length, flags.filter((pkg) => pkg.optional).length, flags.filter((pkg) => pkg.devOptional).length], [0, 14, 14])

@@ -69,10 +69,11 @@
 // aggregator, but which yarn gives the tarball all the same.
 
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { write } from './fixtures.js'
 
 const OUT = fileURLToPath(new URL('../tests/yarn1/fixtures/', import.meta.url))
 
@@ -134,17 +135,18 @@ const aliases = (dependencies) => ({ '.': { name: 'aliases', version: '0.0.0', p
 // be written again.
 const REORDERED = { 'string-width-cjs': ALIASES['string-width-cjs'], 'string-width': '^4.2.0', 'strip-ansi-cjs': ALIASES['strip-ansi-cjs'], 'strip-ansi': '^6.0.0', 'is-number': '7.0.0' }
 
+const PATCHED = 'file:./vendor/is-number-6.0.0.tgz'
+
 const RESOLUTION = {
   '.': {
     name: 'resolution',
     version: '0.0.0',
     private: true,
     dependencies: { 'is-number': '6.0.0', 'is-odd': '3.0.1' },
-    resolutions: { 'is-odd/is-number': 'file:./vendor/is-number-6.0.0.tgz' },
+    resolutions: { 'is-odd/is-number': PATCHED },
   },
 }
 
-const PATCHED = 'file:./vendor/is-number-6.0.0.tgz'
 const workspace = (root, dependencies) => ({
   '.': { name: 'resolutions', version: '0.0.0', private: true, workspaces: ['packages/*'], ...root },
   'packages/ws-a': { name: 'ws-a', version: '1.0.0', dependencies },
@@ -204,11 +206,6 @@ const RUNS = [
   { name: 'yarn-1.22.22-resolution-root-aggregated', yarn: '1.22.22', manifests: ROOT_AGGREGATED },
   { name: 'yarn-1.22.22-resolution-workspace', yarn: '1.22.22', manifests: WORKSPACE_RESOLUTION },
 ]
-
-function write(dir, name, content) {
-  mkdirSync(dirname(join(dir, name)), { recursive: true })
-  writeFileSync(join(dir, name), typeof content === 'string' ? content : `${JSON.stringify(content, null, 2)}\n`)
-}
 
 function pack(dir, manifest, files = {}) {
   const source = mkdtempSync(join(tmpdir(), 'pack-'))

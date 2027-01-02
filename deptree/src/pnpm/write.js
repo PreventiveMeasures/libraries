@@ -36,11 +36,7 @@ export function compose(node, patches, { targets, executable }, { major, keepsEm
   return files
 }
 
-function addMade(made, dir) {
-  for (let at = dir; !made.has(at) && at !== '/'; at = dirname(at)) made.add(at)
-}
-
-// Only this node writes under `dir`, and the tree holds no links yet, so `made`
+// Only this node writes under `dir`, and the tree holds no links yet, so `real`
 // knows every directory there and no write needs a look first, which costs a
 // thrown error where nothing is.
 export function writeNode(vfs, dir, files, stats) {
@@ -48,21 +44,16 @@ export function writeNode(vfs, dir, files, stats) {
   if (typeOf(vfs, root, false) !== undefined) throw new DeptreeError('would be written over with something else', quote(dir))
   const real = new Set()
   makeDirs(vfs, dir, real)
-  const made = new Set([root])
   for (const [path, file] of files) {
     const at = `${root}/${path}`
     if (file.directory) {
       if (!isInside(path)) throw new DeptreeError('is not a path within the package', quote(at.slice(1)))
       makeDirs(vfs, at.slice(1), real)
-      addMade(made, at)
       continue
     }
-    if (made.has(at)) throw new DeptreeError('would be written over with something else', quote(at.slice(1)))
+    if (real.has(at)) throw new DeptreeError('would be written over with something else', quote(at.slice(1)))
     const parent = dirname(at)
-    if (!made.has(parent)) {
-      makeDirs(vfs, parent.slice(1), real)
-      addMade(made, parent)
-    }
+    if (!real.has(parent)) makeDirs(vfs, parent.slice(1), real)
     // A package's bytes are handed over, not copied: nothing writes into them after (vfs's `adopt`).
     vfs.writeFile(checkWrite(vfs, dir, path, real), file.data, { mode: file.mode, adopt: true })
     stats.files++

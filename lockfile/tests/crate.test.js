@@ -6,10 +6,7 @@ import { isDeepStrictEqual } from 'node:util'
 import * as rustSemver from '../rust-semver.js'
 import { fileName } from '../src/crate/path.js'
 import { sanitizeWithOptions } from '../src/crate/sanitize-filename.js'
-
-// Milliseconds of CPU spent since `start`: what the work cost, which a
-// machine busy with other tests stretches on the clock and not here.
-const cpuMs = (start) => { const { user, system } = cpuUsage(start); return (user + system) / 1000 }
+import { cpuMs } from './helpers.js'
 
 const { matches, parseVersion, parseVersionReq } = rustSemver
 
@@ -79,20 +76,21 @@ describe('rust-semver.js, as the semver crate reads and matches', () => {
     }
     const version = parseVersion('1.0.0')
     const [comparator] = parseVersionReq('1.0.0')
+    const notComparators = { name: 'TypeError', message: 'expected comparators, as parseVersionReq makes' }
     for (const forged of [{ ...version, major: 1 }, { ...version, minor: -1n }, { ...version, patch: 2n ** 64n }, { ...version, pre: 'a..b' }, { ...version, build: 'a..b' }, { ...version, build: 7 }, { major: 1n, minor: 0n, patch: 0n, pre: '' }, null]) {
       assert.throws(() => matches([comparator], forged), { name: 'TypeError', message: 'expected a version, as parseVersion makes' })
     }
     for (const forged of [{ ...comparator, op: '!' }, { ...comparator, minor: undefined }, { ...comparator, patch: undefined, pre: 'rc' }, { ...comparator, pre: '01' }, '1.0.0']) {
-      assert.throws(() => matches([forged], version), { name: 'TypeError', message: 'expected comparators, as parseVersionReq makes' })
+      assert.throws(() => matches([forged], version), notComparators)
     }
-    assert.throws(() => matches('1.0.0', version), { name: 'TypeError', message: 'expected comparators, as parseVersionReq makes' })
+    assert.throws(() => matches('1.0.0', version), notComparators)
     assert.equal(matches([comparator], { ...version, build: '001.a-b' }), true)
     assert.equal(matches(Array.from({ length: 32 }, () => comparator), version), true)
-    assert.throws(() => matches(Array.from({ length: 33 }, () => comparator), version), { name: 'TypeError', message: 'expected comparators, as parseVersionReq makes' })
+    assert.throws(() => matches(Array.from({ length: 33 }, () => comparator), version), notComparators)
     // A hole is no comparator, where every and some would pass it by.
     for (const forged of [[], [comparator]]) {
       forged.length += 1
-      assert.throws(() => matches(forged, version), { name: 'TypeError', message: 'expected comparators, as parseVersionReq makes' })
+      assert.throws(() => matches(forged, version), notComparators)
     }
     // Each field read once, so what is matched is what was checked.
     let reads = 0

@@ -6,6 +6,7 @@ import { watch as fsWatch, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 
 import { inside } from './dev-bundler.js'
+import { attempt } from './fingerprint.js'
 
 const RECURSIVE = process.platform === 'darwin' || process.platform === 'win32'
 // What a file's mtime may lag the clock by: a tick of the kernel's coarse clock. Not more, as an edit just before a
@@ -13,13 +14,7 @@ const RECURSIVE = process.platform === 'darwin' || process.platform === 'win32'
 const SLACK_MS = 20
 
 // Null where there is none.
-const mtimeOf = (path) => {
-  try {
-    return statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? null
-  } catch {
-    return null
-  }
-}
+const mtimeOf = (path) => attempt(() => statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? null)
 
 function dirsOf(projectRoot, files) {
   const found = new Set([projectRoot])
@@ -39,6 +34,8 @@ export function createWatcher(projectRoot, onChange, { watch = fsWatch, recursiv
   let dirs = new Set()
   // Those watched each on its own.
   let wanted = new Set()
+  // The recursive watch of the root has the directories inside it.
+  const watchedBy = (dir) => (recursive && inside(projectRoot, dir) ? projectRoot : dir)
   // A watched directory removed or replaced (a checkout, a regenerated folder) is watched anew, as inotify then ends its
   // watch without an error. Missing, it is left for its parent's next event, or the next update(), to watch.
   const rewatch = (dir) => {
@@ -79,7 +76,7 @@ export function createWatcher(projectRoot, onChange, { watch = fsWatch, recursiv
     const dirTimes = new Map()
     for (const path of read) {
       const dir = dirname(path)
-      if (!watched.has(recursive && (dir === projectRoot || inside(projectRoot, dir)) ? projectRoot : dir)) continue
+      if (!watched.has(watchedBy(dir))) continue
       if (!dirTimes.has(dir)) dirTimes.set(dir, mtimeOf(dir))
       const mtime = mtimeOf(path) ?? dirTimes.get(dir)
       if (mtime !== null && mtime >= since - SLACK_MS) onChange(path, 'rename')
@@ -90,8 +87,7 @@ export function createWatcher(projectRoot, onChange, { watch = fsWatch, recursiv
     update(files, since = null) {
       read = new Set(files)
       dirs = dirsOf(projectRoot, read)
-      // The recursive watch of the root has the directories inside it.
-      wanted = recursive ? new Set(dirs.values().filter((dir) => !inside(projectRoot, dir))) : dirs
+      wanted = new Set(dirs.values().map(watchedBy))
       for (const [dir, watcher] of watchers) {
         if (wanted.has(dir)) continue
         watcher.close()

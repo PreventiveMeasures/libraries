@@ -5,7 +5,7 @@
 // default, and RUBYOPT may name another RubyGems; undefined comes back
 // where it, or Bundler 2.5 or later, which reads CHECKSUMS, is missing.
 // Bundler is the newest the interpreter has.
-import { spawnSync } from 'node:child_process'
+import { askReference } from '../helpers.js'
 
 const SCRIPT = String.raw`
 require "json"
@@ -71,11 +71,7 @@ $stdout.write(JSON.generate(results))
 `
 
 // Each case is [kind, input]; each result { value } or { error }.
-export function ruby(cases) {
-  const run = spawnSync(process.env.RUBY ?? 'ruby', ['-e', SCRIPT], { input: JSON.stringify(cases), encoding: 'utf8', maxBuffer: 1 << 28 })
-  if (run.error !== undefined || run.status !== 0) return undefined
-  return JSON.parse(run.stdout)
-}
+export const ruby = (cases) => askReference(process.env.RUBY ?? 'ruby', ['-e', SCRIPT], cases)
 
 // [RubyGems, Bundler], or undefined; asked of Ruby once, as starting it
 // takes a while.

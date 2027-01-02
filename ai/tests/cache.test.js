@@ -1,31 +1,35 @@
-/* eslint-disable max-lines-per-function */
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
-import { after, before, describe, it } from 'node:test'
+import { describe, it } from 'node:test'
 
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { buildCacheOpts, cacheDir, cacheKey, dropRequestsAfterFirst, getCacheStats, getCached, getFallback, getPartial, invalidateCacheEntry, isMaxStringLengthError, isSidecar, modelSubdir, setCache, setCacheDir, setFallback, setInvalid, setPartial, stripThinkingSignatures } from '../src/cache.js'
 import { listCacheEntries, rehashCache } from '../src/cache-scan.js'
+import { ownCacheDir, uniqueCacheOpts, warnings } from './helpers.js'
 
-// Somewhere of this run's own. The layer has no default — the caller says
-// where entries live — and these tests write real files.
-const CACHE_DIR = join(tmpdir(), `ai-cache-test-${process.pid}`)
-after(async () => { await rm(CACHE_DIR, { recursive: true, force: true }) })
+const { dir: CACHE_DIR, suite } = ownCacheDir('cache')
 
-// The cache root is one global for the whole process, and `--test-isolation=none`
-// gives every test file the same process: all of their top levels run before
-// any suite does, so a module-scope setCacheDir would leave whichever file
-// was imported LAST holding the directory for everyone. Claiming it per
-// suite is what keeps these tests reading their own.
-const suite = (name, body) => describe(name, () => {
-  before(() => setCacheDir(CACHE_DIR))
-  body()
+// One completed turn.
+const HISTORY = [{
+  request: { messages: [{ role: 'user', content: 'hi' }] },
+  response: { content: [{ type: 'text', text: 'half an ans' }] },
+  toolCalls: [],
+  results: [],
+}]
+
+// Turn `n` of a longer history.
+const turn = (n) => ({
+  request: { messages: [{ role: 'user', content: `req ${n}` }] },
+  response: { content: [] },
+  messages: [{ role: 'user', content: `m${n}` }],
+  toolCalls: [],
+  results: [],
+  provider: 'anthropic',
 })
 
-suite('buildCacheOpts', () => {
+describe('buildCacheOpts', () => {
   it('renames useThink/useEffort to think/effort to match cache.js consumers', () => {
     assert.deepEqual(
       buildCacheOpts('validator', { model: 'm', systemPrompt: 's', useThink: true, useEffort: 'high' }),
@@ -33,52 +37,22 @@ suite('buildCacheOpts', () => {
     )
   })
 
-  it('passes the analyzer type through verbatim — ai.js builds the type at runtime', () => {
-    const out = buildCacheOpts('correctness', { model: 'm', systemPrompt: 's', useThink: false, useEffort: undefined })
-    assert.equal(out.type, 'correctness')
-  })
-
   it('preserves undefined think/effort (cache.js cacheKey skips falsy fields)', () => {
-    const out = buildCacheOpts('deduplicate', { model: 'm', systemPrompt: 's', useThink: false, useEffort: undefined })
-    assert.equal(out.think, false)
-    assert.equal(out.effort, undefined)
+    assert.deepEqual(
+      buildCacheOpts('deduplicate', { model: 'm', systemPrompt: 's', useThink: false, useEffort: undefined }),
+      { type: 'deduplicate', model: 'm', systemPrompt: 's', think: false, effort: undefined },
+    )
   })
 
-  it('every analyzer/post-processing site lands the same shape', () => {
-    // The factory's whole point is shape-locking: same five keys in the
-    // same order, regardless of the per-pass `type` string.
-    const sites = ['validator', 'post-process', 'deduplicate', 'prioritize', 'security']
-    for (const type of sites) {
-      const out = buildCacheOpts(type, { model: 'm', systemPrompt: 's', useThink: true, useEffort: 'high' })
-      assert.deepEqual(Object.keys(out), ['type', 'model', 'systemPrompt', 'think', 'effort'])
-    }
-  })
-
-  it('appends bundleId only when the bundle analyzer supplies it', () => {
-    // Non-bundle callers omit it → exact same 5-key shape as before, so
-    // their cache keys are unchanged.
-    const without = buildCacheOpts('terminal.null', { model: 'm', systemPrompt: 's', useThink: false, useEffort: undefined })
-    assert.equal('bundleId' in without, false)
-    // Bundle path passes it → appended as a sixth key.
-    const withId = buildCacheOpts('terminal.null', { model: 'm', systemPrompt: 's', useThink: false, useEffort: undefined, bundleId: 'abc' })
+  it('locks the shape: the same keys in the same order, bundleId appended only when the bundle analyzer supplies it', () => {
+    // The callers with no bundle pass none, and keep the cache keys they have.
+    const session = { model: 'm', systemPrompt: 's', useThink: false, useEffort: undefined }
+    assert.deepEqual(Object.keys(buildCacheOpts('terminal.null', session)), ['type', 'model', 'systemPrompt', 'think', 'effort'])
+    const withId = buildCacheOpts('terminal.null', { ...session, bundleId: 'abc' })
     assert.deepEqual(Object.keys(withId), ['type', 'model', 'systemPrompt', 'think', 'effort', 'bundleId'])
     assert.equal(withId.bundleId, 'abc')
   })
 })
-
-// Per-test isolation: every test computes a unique `userContent` so its
-// hashed cache key doesn't collide with neighbouring tests or with the
-// real cache dir on disk.
-function uniqueCacheOpts(extra = {}) {
-  return {
-    type: `_test-${randomBytes(8).toString('hex')}`,
-    model: 'test/model-1.0',
-    systemPrompt: 'test prompt',
-    think: false,
-    effort: undefined,
-    ...extra,
-  }
-}
 
 // One of an entry's files on disk. Built from the same parts resolveCachePaths uses, so a change
 // to the layout fails here rather than quietly looking in the wrong place.
@@ -90,7 +64,7 @@ const entryPath = async (opts, userContent, suffix) => join(
   `${opts.type}-${createHash('sha256').update(opts.systemPrompt).digest('hex').slice(0, 8)}`,
   `${await cacheKey(opts.systemPrompt, userContent, opts)}${suffix}`,
 )
-const invalidPath = async (opts, userContent) => await entryPath(opts, userContent, '.invalid.json')
+const readSidecar = async (opts, userContent, suffix) => JSON.parse(await readFile(await entryPath(opts, userContent, suffix), 'utf8'))
 
 suite('partial cache (getPartial / setPartial / invalidateCacheEntry)', () => {
   it('returns null when no partial exists for the key', async () => {
@@ -100,31 +74,21 @@ suite('partial cache (getPartial / setPartial / invalidateCacheEntry)', () => {
 
   it('round-trips a history array via setPartial → getPartial', async () => {
     const opts = uniqueCacheOpts()
-    const history = [{ request: { messages: [{ role: 'user', content: 'hi' }] }, response: { content: [] }, toolCalls: [], results: [] }]
-    await setPartial('user-content-B', history, opts)
-    const got = await getPartial('user-content-B', opts)
-    assert.deepEqual(got, history)
-    await invalidateCacheEntry('user-content-B', opts)
+    await setPartial('user-content-B', HISTORY, opts)
+    assert.deepEqual(await getPartial('user-content-B', opts), HISTORY)
   })
 
   it('setPartial persists only the first entry\'s request across a multi-turn history', async () => {
     // serializeHistory drops every request but the first (dead weight: nothing
     // reads them back on resume). Verify it via the on-disk round-trip.
     const opts = uniqueCacheOpts()
-    const mk = (n) => ({ request: { messages: [{ role: 'user', content: `req ${n}` }] }, response: { content: [] }, messages: [{ role: 'user', content: `m${n}` }], toolCalls: [], results: [] })
-    const history = [mk(0), mk(1), mk(2)]
-    await setPartial('user-content-F', history, opts)
-    const got = await getPartial('user-content-F', opts)
-    assert.deepEqual(got[0].request, { messages: [{ role: 'user', content: 'req 0' }] }) // first kept
-    assert.equal(got[1].request, null)
-    assert.equal(got[2].request, null)
-    assert.deepEqual(got[1].messages, [{ role: 'user', content: 'm1' }]) // other fields intact
-    await invalidateCacheEntry('user-content-F', opts)
+    await setPartial('user-content-F', [turn(0), turn(1), turn(2)], opts)
+    assert.deepEqual(await getPartial('user-content-F', opts), [turn(0), { ...turn(1), request: null }, { ...turn(2), request: null }])
   })
 
   it('returns null after invalidateCacheEntry moves the file aside', async () => {
     const opts = uniqueCacheOpts()
-    await setPartial('user-content-C', [{ request: {}, response: {} }], opts)
+    await setPartial('user-content-C', HISTORY, opts)
     await invalidateCacheEntry('user-content-C', opts)
     assert.equal(await getPartial('user-content-C', opts), null)
   })
@@ -140,12 +104,11 @@ suite('partial cache (getPartial / setPartial / invalidateCacheEntry)', () => {
     // needs it out of the final cache too, or the next run reads back the one it rejected. What
     // the run actually did is the evidence, so that moves aside instead of going with it.
     const opts = uniqueCacheOpts()
-    await setCache('user-content-G', 'final result text', [{ request: {}, response: {} }], opts)
+    await setCache('user-content-G', 'final result text', HISTORY, opts)
     await invalidateCacheEntry('user-content-G', opts)
     assert.equal(await getCached('user-content-G', opts), null)
     assert.equal(await getPartial('user-content-G', opts), null)
-    const parked = JSON.parse(await readFile(await invalidPath(opts, 'user-content-G'), 'utf8'))
-    assert.equal(parked.length, 1)
+    assert.deepEqual(await readSidecar(opts, 'user-content-G', '.invalid.json'), HISTORY)
   })
 
   it('reports a failure that is not simply the file being absent', async () => {
@@ -153,12 +116,11 @@ suite('partial cache (getPartial / setPartial / invalidateCacheEntry)', () => {
     // with nothing anywhere saying so. A directory in the answer's place is the same shape of
     // problem and the one a test can arrange.
     const opts = uniqueCacheOpts()
-    await setCache('user-content-H', 'final result text', [{ request: {}, response: {} }], opts)
+    await setCache('user-content-H', 'final result text', HISTORY, opts)
     const md = await entryPath(opts, 'user-content-H', '.md')
     await rm(md)
     await mkdir(md)
-    await assert.rejects(() => invalidateCacheEntry('user-content-H', opts))
-    await rm(md, { recursive: true })
+    await assert.rejects(() => invalidateCacheEntry('user-content-H', opts), { syscall: 'unlink' })
   })
 
   it('a final cache hit (with .md) suppresses the partial — getCached path wins', async () => {
@@ -166,23 +128,18 @@ suite('partial cache (getPartial / setPartial / invalidateCacheEntry)', () => {
     // Final cache: setCache writes both .md + .json. After this, the
     // partial reader must return null so analyzeBundle's normal
     // final-cache hit takes over instead of trying to resume.
-    await setCache('user-content-E', 'final result text', [{ request: {}, response: {} }], opts)
+    await setCache('user-content-E', 'final result text', HISTORY, opts)
     assert.equal(await getPartial('user-content-E', opts), null)
   })
 
   it('setCache slims the final .json the same way — only the first entry keeps its request', async () => {
     const opts = uniqueCacheOpts()
-    const mk = (n) => ({ request: { messages: [{ role: 'user', content: `req ${n}` }] }, response: { content: [] }, messages: [{ role: 'user', content: `m${n}` }], toolCalls: [], results: [] })
-    await setCache('user-content-G', 'final md', [mk(0), mk(1), mk(2)], opts)
-    const hit = await getCached('user-content-G', opts)
+    await setCache('user-content-I', 'final md', [turn(0), turn(1), turn(2)], opts)
+    const hit = await getCached('user-content-I', opts)
     assert.equal(hit.text, 'final md')
-    assert.deepEqual(hit.json[0].request, { messages: [{ role: 'user', content: 'req 0' }] }) // first kept (cache-key recovery)
-    assert.equal(hit.json[1].request, null)
-    assert.equal(hit.json[2].request, null)
-    assert.deepEqual(hit.json[1].messages, [{ role: 'user', content: 'm1' }]) // other fields intact
+    assert.deepEqual(hit.json, [turn(0), { ...turn(1), request: null }, { ...turn(2), request: null }]) // the first kept for cache-key recovery
   })
 })
-
 
 // The model name becomes a DIRECTORY under the cache root
 // (modelSubdir). Its character check allows dots, because names contain
@@ -235,15 +192,13 @@ suite('renamed type migration', () => {
 suite('bundleId cache keying', () => {
   it('varies the key for identical userContent (so the model message can drop the hash)', async () => {
     const base = uniqueCacheOpts()
-    const history = [{ request: {}, response: { content: [] }, toolCalls: [], results: [] }]
-    await setPartial('same-content', history, { ...base, bundleId: 'bundle-A' })
+    await setPartial('same-content', HISTORY, { ...base, bundleId: 'bundle-A' })
     // Same userContent + opts, different bundleId → different key → miss.
     assert.equal(await getPartial('same-content', { ...base, bundleId: 'bundle-B' }), null)
     // No bundleId at all (non-bundle shape) → also a distinct key → miss.
     assert.equal(await getPartial('same-content', base), null)
     // Matching bundleId → hit.
-    assert.deepEqual(await getPartial('same-content', { ...base, bundleId: 'bundle-A' }), history)
-    await invalidateCacheEntry('same-content', { ...base, bundleId: 'bundle-A' })
+    assert.deepEqual(await getPartial('same-content', { ...base, bundleId: 'bundle-A' }), HISTORY)
   })
 })
 
@@ -251,7 +206,7 @@ suite('bundleId cache keying', () => {
 // string length in JSON.stringify) by dropping thinking-block signatures
 // from all but the last 10 top-level entries. These cover the two pieces of
 // that recovery: the failure gate and the signature-stripping transform.
-suite('isMaxStringLengthError', () => {
+describe('isMaxStringLengthError', () => {
   it('is true only for the V8 max-string-length RangeError (a failed stringify)', () => {
     // The actual error JSON.stringify throws when a value overflows V8's
     // ~512MB string cap — the only failure the partial-cache recovery acts on.
@@ -267,7 +222,7 @@ suite('isMaxStringLengthError', () => {
   })
 })
 
-suite('stripThinkingSignatures', () => {
+describe('stripThinkingSignatures', () => {
   // Thinking-block signatures live in BOTH the replayed request messages and
   // the raw response (and the stored pre-turn `messages` snapshot), so they
   // accumulate across turns. `n` tags each entry so they stay distinguishable.
@@ -356,37 +311,21 @@ suite('stripThinkingSignatures', () => {
   })
 })
 
-suite('dropRequestsAfterFirst', () => {
-  const mk = (n) => ({ request: { tag: `req ${n}` }, response: { content: [] }, messages: [{ role: 'user', content: `m${n}` }], toolCalls: [], results: [], provider: 'anthropic' })
-
-  it('keeps only the first entry\'s request and nulls the rest', () => {
-    const out = dropRequestsAfterFirst([mk(0), mk(1), mk(2)])
-    assert.deepEqual(out[0].request, { tag: 'req 0' })
-    assert.equal(out[1].request, null)
-    assert.equal(out[2].request, null)
-  })
-
-  it('preserves every other field on the nulled entries', () => {
-    const out = dropRequestsAfterFirst([mk(0), mk(1)])
-    assert.deepEqual(out[1].response, { content: [] })
-    assert.deepEqual(out[1].messages, [{ role: 'user', content: 'm1' }])
-    assert.deepEqual(out[1].toolCalls, [])
-    assert.equal(out[1].provider, 'anthropic')
+describe('dropRequestsAfterFirst', () => {
+  it('keeps only the first entry\'s request and nulls the rest, every other field left as it was', () => {
+    assert.deepEqual(dropRequestsAfterFirst([turn(0), turn(1), turn(2)]), [turn(0), { ...turn(1), request: null }, { ...turn(2), request: null }])
   })
 
   it('does not mutate the input; first entry passes by reference, others are fresh copies', () => {
-    const history = [mk(0), mk(1)]
-    const snapshot = JSON.stringify(history)
+    const history = [turn(0), turn(1)]
     const out = dropRequestsAfterFirst(history)
-    assert.equal(JSON.stringify(history), snapshot)       // input untouched
-    assert.equal(out[0], history[0])                      // first entry passed through
-    assert.notEqual(out[1], history[1])                   // others are shallow copies
-    assert.deepEqual(history[1].request, { tag: 'req 1' }) // original request object intact
+    assert.deepEqual(history, [turn(0), turn(1)])
+    assert.equal(out[0], history[0])
+    assert.notEqual(out[1], history[1])
   })
 
   it('keeps the request on a single-entry history; empty stays empty', () => {
-    const one = [mk(0)]
-    assert.deepEqual(dropRequestsAfterFirst(one), one)
+    assert.deepEqual(dropRequestsAfterFirst([turn(0)]), [turn(0)])
     assert.deepEqual(dropRequestsAfterFirst([]), [])
   })
 })
@@ -398,46 +337,33 @@ suite('dropRequestsAfterFirst', () => {
 // load different cache files and hit/miss totals wobble. ENOENT stays a
 // quiet miss; everything else must surface.
 suite('cache read failures', () => {
-  const opts = { type: 'read-fail', model: 'm', systemPrompt: 'sys', think: false, effort: undefined }
-
   it('treats a non-ENOENT read failure as a loud miss, not a silent one', async (t) => {
-    const warns = []
-    t.mock.method(console, 'warn', (...args) => { warns.push(args.join(' ')) })
+    const warns = warnings(t)
     // Write a real entry, then replace its .md with a DIRECTORY so the
     // read fails with EISDIR (a stand-in for any non-absence failure).
-    const userContent = `dir-in-place ${randomBytes(8).toString('hex')}`
-    const key = await setCache(userContent, 'cached text', [], opts)
-    const promptHash = (await import('node:crypto')).createHash('sha256').update('sys').digest('hex').slice(0, 8)
-    const mdPath = join(CACHE_DIR, 'm', `read-fail-${promptHash}`, `${key}.md`)
-    await rm(mdPath)
-    await mkdir(mdPath)
-    assert.equal(await getCached(userContent, opts), null)
-    assert.ok(warns.some((w) => w.includes('[cache] read failed (EISDIR)') && w.includes(mdPath)), warns.join('\n'))
-    await rm(mdPath, { recursive: true })
+    const opts = uniqueCacheOpts()
+    await setCache('dir-in-place', 'cached text', [], opts)
+    const md = await entryPath(opts, 'dir-in-place', '.md')
+    await rm(md)
+    await mkdir(md)
+    assert.equal(await getCached('dir-in-place', opts), null)
+    assert.ok(warns.some((w) => w.includes('[cache] read failed (EISDIR)') && w.includes(md)), warns.join('\n'))
   })
 
   it('missing entries stay quiet misses', async (t) => {
-    const warns = []
-    t.mock.method(console, 'warn', (...args) => { warns.push(args.join(' ')) })
-    assert.equal(await getCached(`never written ${randomBytes(8).toString('hex')}`, opts), null)
+    const warns = warnings(t)
+    assert.equal(await getCached('never written', uniqueCacheOpts()), null)
     assert.deepEqual(warns, [])
   })
 })
 
 suite('atomic entry writes', () => {
-  const opts = { type: 'atomic', model: 'm', systemPrompt: 'sys', think: false, effort: undefined }
-
   it('leaves no temp files behind and round-trips the entry', async () => {
-    const userContent = `atomic ${randomBytes(8).toString('hex')}`
-    const key = await setCache(userContent, 'the result', [{ request: null, response: { ok: 1 } }], opts)
-    const cached = await getCached(userContent, opts)
-    assert.equal(cached.text, 'the result')
-    assert.equal(cached.key, key)
-    const { dirname } = await import('node:path')
-    const { readdir } = await import('node:fs/promises')
-    const dir = dirname(join(CACHE_DIR, 'm', 'placeholder'))
-    const leftovers = (await readdir(join(dir), { recursive: true })).filter((f) => f.endsWith('.tmp'))
-    assert.deepEqual(leftovers, [])
+    const opts = uniqueCacheOpts()
+    const key = await setCache('atomic', 'the result', HISTORY, opts)
+    assert.deepEqual(await getCached('atomic', opts), { userContent: 'atomic', text: 'the result', json: HISTORY, key })
+    const files = await readdir(join(CACHE_DIR, await modelSubdir(opts.type, opts.model, opts.systemPrompt)))
+    assert.deepEqual(files.toSorted(), [`${key}.json`, `${key}.md`])
   })
 })
 
@@ -445,16 +371,14 @@ suite('atomic entry writes', () => {
 // pipeline: nothing loads `.invalid.json`, the directory scanners skip it,
 // and a valid entry at the same key clears it.
 suite('setInvalid / .invalid.json', () => {
-  const HISTORY = [{ request: { messages: [{ role: 'user', content: 'hi' }] }, response: { content: [{ type: 'text', text: 'half an ans' }] }, toolCalls: [], results: [] }]
+  const readInvalid = (opts, userContent) => readSidecar(opts, userContent, '.invalid.json')
 
   it('writes the history under .invalid.json, with the reason that rejected it', async () => {
     const opts = uniqueCacheOpts()
     await setInvalid('inv-A', HISTORY, opts, { reason: 'Response truncated: hit max_tokens limit', text: null })
-    const dump = JSON.parse(await readFile(await invalidPath(opts, 'inv-A'), 'utf8'))
-    assert.equal(dump.reason, 'Response truncated: hit max_tokens limit')
     // The raw provider response — the partial answer included — is what
     // makes the dump worth keeping.
-    assert.deepEqual(dump.history[0].response, HISTORY[0].response)
+    assert.deepEqual(await readInvalid(opts, 'inv-A'), { reason: 'Response truncated: hit max_tokens limit', history: HISTORY })
   })
 
   it('is never served as a cache entry', async () => {
@@ -473,9 +397,7 @@ suite('setInvalid / .invalid.json', () => {
     await setInvalid('inv-D', HISTORY, opts, { reason: 'malformed', text: 'not json' })
     await setPartial('inv-D', HISTORY, opts)
     await invalidateCacheEntry('inv-D', opts)
-    const parked = JSON.parse(await readFile(await invalidPath(opts, 'inv-D'), 'utf8'))
-    const shape = JSON.stringify(parked).slice(0, 40)
-    assert.ok(Array.isArray(parked), `expected a history, got ${shape}`)
+    assert.deepEqual(await readInvalid(opts, 'inv-D'), HISTORY)
     assert.equal(await getPartial('inv-D', opts), null)
   })
 
@@ -483,8 +405,7 @@ suite('setInvalid / .invalid.json', () => {
     const opts = uniqueCacheOpts()
     await setInvalid('inv-C', HISTORY, opts, { reason: 'first failure', text: 'a' })
     await setInvalid('inv-C', HISTORY, opts, { reason: 'second failure', text: 'b' })
-    const dump = JSON.parse(await readFile(await invalidPath(opts, 'inv-C'), 'utf8'))
-    assert.equal(dump.reason, 'second failure')
+    assert.equal((await readInvalid(opts, 'inv-C')).reason, 'second failure')
   })
 
   it('skips an EMPTY response — nothing in it to read', async () => {
@@ -492,10 +413,10 @@ suite('setInvalid / .invalid.json', () => {
     // noise. A null `text` is the other case entirely: the REQUEST failed
     // (truncation, transport) and the history is exactly what we want.
     const opts = uniqueCacheOpts()
-    await setInvalid('inv-D', HISTORY, opts, { reason: 'Empty response', text: '' })
-    await assert.rejects(readFile(await invalidPath(opts, 'inv-D'), 'utf8'), { code: 'ENOENT' })
-    await setInvalid('inv-D', HISTORY, opts, { reason: 'Empty response', text: '   \n ' })
-    await assert.rejects(readFile(await invalidPath(opts, 'inv-D'), 'utf8'), { code: 'ENOENT' })
+    for (const text of ['', '   \n ']) {
+      await setInvalid('inv-D', HISTORY, opts, { reason: 'Empty response', text })
+      await assert.rejects(readInvalid(opts, 'inv-D'), { code: 'ENOENT' }, JSON.stringify(text))
+    }
   })
 
   it('is deleted when a valid entry lands on the same key', async () => {
@@ -504,7 +425,7 @@ suite('setInvalid / .invalid.json', () => {
     await setCache('inv-E', 'a good response', HISTORY, opts)
     // The key's last word is a usable response, so the stale failure
     // record is gone rather than sitting beside it.
-    await assert.rejects(readFile(await invalidPath(opts, 'inv-E'), 'utf8'), { code: 'ENOENT' })
+    await assert.rejects(readInvalid(opts, 'inv-E'), { code: 'ENOENT' })
     assert.equal((await getCached('inv-E', opts)).text, 'a good response')
   })
 
@@ -512,8 +433,7 @@ suite('setInvalid / .invalid.json', () => {
     // The pass calling this was already giving up on the file; a full disk
     // must not turn that into a thrown error.
     const opts = uniqueCacheOpts()
-    const warns = []
-    t.mock.method(console, 'warn', (...args) => warns.push(args.join(' ')))
+    const warns = warnings(t)
     const circular = [{ request: null, response: {}, toolCalls: [], results: [] }]
     circular[0].response.self = circular[0].response
     await setInvalid('inv-F', circular, opts, { reason: 'malformed', text: 'x' })
@@ -526,11 +446,9 @@ suite('setInvalid / .invalid.json', () => {
     // served as a real cached result by every later run.
     const opts = uniqueCacheOpts({ model: 'test/rehash-guard-1.0' })
     await setInvalid('inv-H', HISTORY, opts, { reason: 'malformed', text: 'x' })
-    const snapshot = await readFile(await invalidPath(opts, 'inv-H'), 'utf8')
-    const result = await rehashCache(opts.model)
-    assert.equal(result.scanned, 0, 'the dump must not even be scanned')
-    assert.equal(result.renamed, 0)
-    assert.equal(await readFile(await invalidPath(opts, 'inv-H'), 'utf8'), snapshot)
+    // The dump must not even be scanned.
+    assert.deepEqual(await rehashCache(opts.model), { scanned: 0, renamed: 0, unchanged: 0, skipped: 0, errors: 0 })
+    assert.deepEqual(await readInvalid(opts, 'inv-H'), { reason: 'malformed', history: HISTORY })
   })
 
   it('is invisible to the cache-entry scanner', async () => {
@@ -539,8 +457,7 @@ suite('setInvalid / .invalid.json', () => {
     // into a live `<key>.json`).
     const opts = uniqueCacheOpts()
     await setInvalid('inv-G', HISTORY, opts, { reason: 'malformed', text: 'x' })
-    const entries = await listCacheEntries(opts.type, opts.model, opts.systemPrompt, { think: false })
-    assert.deepEqual(entries, [])
+    assert.deepEqual(await listCacheEntries(opts.type, opts.model, opts.systemPrompt, { think: false }), [])
     assert.equal(isSidecar('abc.invalid.json'), true)
     assert.equal(isSidecar('abc.fallback.json'), true)
     assert.equal(isSidecar('abc.json'), false)
@@ -551,13 +468,14 @@ suite('setInvalid / .invalid.json', () => {
 // its own, and cleared by the next one it gets.
 suite('setFallback / .fallback.json', () => {
   const RECORD = { retries: 3, reason: 'Empty response' }
+  const readFallback = (opts, userContent) => readSidecar(opts, userContent, '.fallback.json')
 
   it('reads back beside an entry with no answer, as a partial leaves it', async () => {
     const opts = uniqueCacheOpts()
     assert.equal(await getFallback('fb-A', opts), null)
-    await setPartial('fb-A', [{ request: {}, response: {} }], opts)
+    await setPartial('fb-A', HISTORY, opts)
     await setFallback('fb-A', opts, RECORD)
-    assert.deepEqual(JSON.parse(await readFile(await entryPath(opts, 'fb-A', '.fallback.json'), 'utf8')), RECORD)
+    assert.deepEqual(await readFallback(opts, 'fb-A'), RECORD)
     assert.deepEqual(await getFallback('fb-A', opts), RECORD)
   })
 
@@ -566,10 +484,10 @@ suite('setFallback / .fallback.json', () => {
     await setFallback('fb-B', opts, RECORD)
     await setCache('fb-B', '# answer', [], opts)
     assert.equal(await getFallback('fb-B', opts), null)
-    await assert.rejects(readFile(await entryPath(opts, 'fb-B', '.fallback.json'), 'utf8'), { code: 'ENOENT' })
+    await assert.rejects(readFallback(opts, 'fb-B'), { code: 'ENOENT' })
     // Beside an answer a fallback gave: kept, and still not read.
     await setCache('fb-B', '# answer', [], opts, { fallback: RECORD })
-    assert.deepEqual(JSON.parse(await readFile(await entryPath(opts, 'fb-B', '.fallback.json'), 'utf8')), RECORD)
+    assert.deepEqual(await readFallback(opts, 'fb-B'), RECORD)
     assert.equal(await getFallback('fb-B', opts), null)
   })
 })
@@ -591,8 +509,6 @@ suite('setCacheDir', () => {
 })
 
 suite('getCached: validate', () => {
-  const HISTORY = [{ request: { messages: [{ role: 'user', content: 'hi' }] }, response: { content: [] }, toolCalls: [], results: [] }]
-
   // `validate` answers two questions at once, and both are tested here: is
   // this entry usable, and — because a lookup that asks is a request of the
   // run — does it count as a hit or a miss.
@@ -610,9 +526,7 @@ suite('getCached: validate', () => {
     const counts = await hits(async () => {
       cached = await getCached('v-A', opts, { validate: ({ text }) => JSON.parse(text) })
     })
-    assert.deepEqual(cached.value, [1, 2, 3])
-    assert.equal(cached.text, '[1,2,3]')
-    assert.equal(cached.userContent, 'v-A')
+    assert.deepEqual(cached, { userContent: 'v-A', text: '[1,2,3]', json: HISTORY, key: await cacheKey(opts.systemPrompt, 'v-A'), value: [1, 2, 3] })
     assert.deepEqual(counts, { hits: 1, misses: 0 })
   })
 
@@ -672,4 +586,3 @@ suite('getCached: validate', () => {
     assert.equal(cached.userContent, 'v-good')
   })
 })
-

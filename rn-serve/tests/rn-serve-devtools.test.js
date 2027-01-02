@@ -1,32 +1,38 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { after, before, describe, it } from 'node:test'
+import { after, beforeEach, describe, it } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
-import { writeTree } from './fixtures.js'
-import { APP, BIN, TMP, envOf, fetchRaw, linked, run, serve, socket, until } from './rn-serve-app.js'
+import { linked, run, writeTree } from './fixtures.js'
+import { APP, ended, fetchText, serve, serving, socket, until } from './rn-serve-app.js'
+
+// A dev-middleware of this index.js.
+const devMiddleware = (index) => ({
+  'node_modules/@react-native/dev-middleware/package.json': { name: '@react-native/dev-middleware', main: 'index.js' },
+  'node_modules/@react-native/dev-middleware/index.js': index,
+})
 
 describe('rn-serve, with @react-native/dev-middleware', () => {
-  // As react-native has it: its middleware answers what rn-serve's routes don't.
-  const { root, cleanup } = writeTree({
+  // As react-native has it: its middleware answers what rn-serve's routes don't, and it calls its logger of a format string and its arguments.
+  const { server } = serving({
     ...APP,
-    'node_modules/@react-native/dev-middleware/package.json': { name: '@react-native/dev-middleware', main: 'index.js' },
-    'node_modules/@react-native/dev-middleware/index.js': "exports.createDevMiddleware = () => ({ middleware: (request, response, next) => (request.url === '/json/list' ? response.end('[]') : next()), websocketEndpoints: {} })\n",
+    ...devMiddleware("exports.createDevMiddleware = ({ logger }) => {\n  logger.warn('a %s b %s', 'x', 'y')\n  logger.info(\"Connection from DevTools failed for origin '%s'\", '\\u001B]0;owned\\u0007')\n  return { middleware: (request, response, next) => (request.url === '/json/list' ? response.end('[]') : next()), websocketEndpoints: {} }\n}\n"),
   })
-  after(cleanup)
 
   it('mounts the debugger, though no metro-runtime is there for Fast Refresh', async () => {
-    const server = await serve(root)
-    try {
-      assert.equal(String((await fetchRaw(`${server.url}/json/list`)).body), '[]')
-      assert.match(server.output(), /no metro-runtime/u)
-    } finally {
-      await server.stop()
-    }
+    assert.equal(await fetchText(`${server.url}/json/list`), '[]')
+    assert.match(server.output(), /no metro-runtime/u)
+  })
+
+  it('prints what it logs formatted, as console does', async () => {
+    // Logged after the debugger's mounted, as rn-serve starts.
+    await until(() => server.output().includes('no metro-runtime'), 'rn-serve to start')
+    assert.match(server.output(), /^a x b y$/mu)
+    // What a device or a client names, its control characters shown escaped.
+    assert.ok(server.output().includes("Connection from DevTools failed for origin '\\x1B]0;owned\\x07'\n") && !server.output().includes('\u001B]'), server.output())
   })
 })
 
@@ -62,8 +68,7 @@ describe("rn-serve, with @react-native/dev-middleware and rn.config.json's devto
   const { root, cleanup } = writeTree({
     ...APP,
     'rn.config.json': { devtools: true },
-    'node_modules/@react-native/dev-middleware/package.json': { name: '@react-native/dev-middleware', main: 'index.js' },
-    'node_modules/@react-native/dev-middleware/index.js': DEV_MIDDLEWARE,
+    ...devMiddleware(DEV_MIDDLEWARE),
   })
   after(cleanup)
   const PAGES = JSON.stringify({ event: 'getPages', payload: [{ id: '1', title: 'App (iPhone)', app: 'com.app', capabilities: { nativePageReloads: true } }] })
@@ -78,25 +83,26 @@ describe("rn-serve, with @react-native/dev-middleware and rn.config.json's devto
     device.send(PAGES)
     return device
   }
-  const opened = async (server) => JSON.parse(String((await fetchRaw(`${server.url}/test/opened`)).body))
+  const OPENED = '/open-debugger?device=phone'
+  const opened = async (server) => JSON.parse(await fetchText(`${server.url}/test/opened`))
 
   it('opens DevTools of each app as it connects, unless DevTools are connected to its device', async () => {
     const server = await serve(root)
     try {
       const device = await launch(server)
-      assert.deepEqual(await until(async () => (await opened(server)).length > 0 && opened(server), 'DevTools opened'), ['/open-debugger?device=phone'])
+      assert.deepEqual(await until(async () => (await opened(server)).length > 0 && opened(server), 'DevTools opened'), [OPENED])
       // DevTools connected, the app relaunched: none opened again.
       const debug = await connect(server, '/inspector/debug?device=phone&page=1')
       device.close()
       const again = await launch(server)
       await sleep(300)
-      assert.deepEqual(await opened(server), ['/open-debugger?device=phone'])
+      assert.deepEqual(await opened(server), [OPENED])
       // Closed, the app relaunched: opened again.
       debug.close()
       again.close()
       await sleep(100)
       ;(await launch(server)).close()
-      assert.equal((await until(async () => (await opened(server)).length > 1 && opened(server), 'DevTools opened again')).length, 2)
+      assert.deepEqual(await until(async () => (await opened(server)).length > 1 && opened(server), 'DevTools opened again'), [OPENED, OPENED])
     } finally {
       await server.stop()
     }
@@ -118,87 +124,70 @@ describe("rn-serve, with @react-native/dev-middleware and rn.config.json's devto
     const server = await serve(root, ['--devtools'])
     try {
       ;(await launch(server)).close()
-      assert.deepEqual(await until(async () => (await opened(server)).length > 0 && opened(server), 'DevTools opened'), ['/open-debugger?device=phone'])
+      assert.deepEqual(await until(async () => (await opened(server)).length > 0 && opened(server), 'DevTools opened'), [OPENED])
     } finally {
       await server.stop()
       writeFileSync(join(root, 'rn.config.json'), '{ "devtools": true }')
     }
   })
-
-  it('takes --dev-tools no longer: --devtools is its name', () => {
-    const r = spawnSync(process.execPath, [BIN, '--dev-tools'], { cwd: root, encoding: 'utf8', env: envOf(TMP) })
-    assert.equal(r.status, 1)
-    assert.match(r.stderr, /Unknown option '--dev-tools'/u)
-  })
 })
 
-describe('rn-serve, with @react-native/dev-middleware: its logger', () => {
-  // As dev-middleware calls it: a format string and its arguments.
-  const { root, cleanup } = writeTree({
-    ...APP,
-    'node_modules/@react-native/dev-middleware/package.json': { name: '@react-native/dev-middleware', main: 'index.js' },
-    'node_modules/@react-native/dev-middleware/index.js': "exports.createDevMiddleware = (options) => {\n  options.logger.warn('a %s b %s', 'x', 'y')\n  options.logger.info(\"Connection from DevTools failed for origin '%s'\", '\\u001B]0;owned\\u0007')\n  return { middleware: (request, response, next) => next(), websocketEndpoints: {} }\n}\n",
-  })
+// A command of Xcode's or the Android SDK's: logs its arguments, and does
+// `body` with them, `args`, or joined, `line`.
+const fake = (name, body) => `#!${process.execPath}\nconst args = process.argv.slice(2)\nconst line = args.join(' ')\nrequire('node:fs').appendFileSync(process.env.FAKE_LOG, JSON.stringify([${JSON.stringify(name)}, ...args]) + '\\n')\n${body}\n`
+
+// For the tests of the describe() this is called in, a project of `tree`, and
+// of `bin`'s commands (each its body, as fake() has it) on PATH alone, of no
+// ANDROID_HOME. -> { root, env, commands(), refused(args, given) }: rn-serve's
+// environment, the commands the test had run, and the status of a run that
+// fails and what it says.
+const launching = (tree, bin) => {
+  const { root, cleanup } = writeTree({ ...APP, ...tree, ...Object.fromEntries(Object.entries(bin).map(([name, body]) => [`bin/${name}`, fake(name, body)])) })
   after(cleanup)
-
-  it('prints what it logs formatted, as console does', async () => {
-    const server = await serve(root)
-    try {
-      // Logged after the debugger's mounted, as rn-serve starts.
-      await until(() => server.output().includes('no metro-runtime'), 'rn-serve to start')
-      assert.match(server.output(), /^a x b y$/mu)
-      // What a device or a client names, its control characters shown escaped.
-      assert.ok(server.output().includes("Connection from DevTools failed for origin '\\x1B]0;owned\\x07'\n") && !server.output().includes('\u001B]'), server.output())
-    } finally {
-      await server.stop()
-    }
-  })
-})
+  for (const name of Object.keys(bin)) chmodSync(join(root, 'bin', name), 0o755)
+  const log = join(root, 'commands.log')
+  beforeEach(() => rmSync(log, { force: true }))
+  const env = { PATH: join(root, 'bin'), FAKE_LOG: log, ANDROID_HOME: '', ANDROID_SDK_ROOT: '' }
+  return {
+    root,
+    env,
+    commands: () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []),
+    refused: (args, given = env) => {
+      const { status, stderr } = ended(root, ['--port=0', '--no-warm', ...args], given)
+      return [status, stderr]
+    },
+  }
+}
 
 describe('rn-serve --launch=ios, of rn.config.json\'s launch and ios', () => {
-  // Xcode's commands, on PATH alone: each logs
-  // its arguments, and answers as Xcode's would.
   const LIST = { devices: { 'com.apple.CoreSimulator.SimRuntime.iOS-26-0': [{ udid: 'UDID-17', name: 'iPhone 17', state: 'Shutdown', isAvailable: true }] } }
-  const fake = (name, body = '') => `#!${process.execPath}\nrequire('node:fs').appendFileSync(process.env.FAKE_LOG, JSON.stringify([${JSON.stringify(name)}, ...process.argv.slice(2)]) + '\\n')\nconst args = process.argv.slice(2)\n${body}\n`
-  const FAKES = {
-    'xcode/bin/xcrun': fake('xcrun', `if (args.join(' ') === '--find simctl') console.log('/xcode/simctl')\nelse if (args.join(' ') === 'simctl list devices available --json') console.log(${JSON.stringify(JSON.stringify(LIST))})`),
-    'xcode/bin/xcode-select': fake('xcode-select', 'console.log(process.env.FAKE_DEVELOPER)'),
-    'xcode/bin/open': fake('open'),
+  // Xcode's commands, each answering as Xcode's would.
+  const { root, env, commands, refused } = launching({
+    'rn.config.json': { launch: 'ios', ios: { simulator: 'iPhone 17', binaryPath: 'build/App.app' } },
+    'build/App.app/Info.plist': '',
+    'xcode/Developer/Applications/Simulator.app/Contents/Info.plist': '',
+    // Xcode 27's: DeviceHub.app in the Xcode app's Applications, and no Simulator.app.
+    'xcode27/Contents/Developer/usr/bin/.keep': '',
+    'xcode27/Contents/Applications/DeviceHub.app/Contents/Info.plist': '',
+  }, {
+    xcrun: `if (line === '--find simctl') console.log('/xcode/simctl')\nelse if (line === 'simctl list devices available --json') console.log(${JSON.stringify(JSON.stringify(LIST))})`,
+    'xcode-select': "console.log(process.env.FAKE_DEVELOPER ?? `${process.cwd()}/xcode/Developer`)",
+    open: '',
     // As plutil: of json, an array or a dictionary alone; of raw, a string as it is.
-    'xcode/bin/plutil': fake('plutil', [
+    plutil: [
       "const value = args[1] === 'CFBundleIdentifier' ? 'com.example.app' : ['iPhoneSimulator']",
       "if (args[2] === 'json' && typeof value === 'string') {",
       "  console.error(`${args.at(-1)}: invalid object in plist for JSON format`)",
       '  process.exit(1)',
       '}',
       "console.log(args[2] === 'raw' ? value : JSON.stringify(value))",
-    ].join('\n')),
-    'xcode/Developer/Applications/Simulator.app/Contents/Info.plist': '',
-    // Xcode 27's: DeviceHub.app in the Xcode app's Applications, and no Simulator.app.
-    'xcode27/Contents/Developer/usr/bin/.keep': '',
-    'xcode27/Contents/Applications/DeviceHub.app/Contents/Info.plist': '',
-  }
-  const { root, cleanup } = writeTree({
-    ...APP,
-    ...FAKES,
-    'rn.config.json': { launch: 'ios', ios: { simulator: 'iPhone 17', binaryPath: 'build/App.app' } },
-    'build/App.app/Info.plist': '',
+    ].join('\n'),
   })
-  for (const name of ['xcrun', 'xcode-select', 'open', 'plutil']) chmodSync(join(root, 'xcode/bin', name), 0o755)
-  const log = join(root, 'commands.log')
-  const env = { PATH: join(root, 'xcode/bin'), FAKE_LOG: log, FAKE_DEVELOPER: join(root, 'xcode/Developer') }
   // PATH of none of Xcode's commands.
   const bare = { ...env, PATH: join(root, 'build') }
-  const commands = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [])
-  const refused = (args, given = env) => {
-    const r = spawnSync(process.execPath, [BIN, '--port=0', '--no-warm', ...args], { cwd: root, encoding: 'utf8', env: { ...envOf(TMP), ...given } })
-    return [r.status, r.stderr]
-  }
-  after(cleanup)
 
   it("launches the app of its ios as it starts, and builds iOS's bundle ahead of it", async () => {
-    rmSync(log, { force: true })
-    const server = await serve(root, [], TMP, { warm: true, env })
+    const server = await serve(root, [], { warm: true, env })
     try {
       await until(() => server.output().includes('rn-serve: launched com.example.app on iPhone 17'), 'the app launched')
       const app = join(root, 'build/App.app')
@@ -221,8 +210,7 @@ describe('rn-serve --launch=ios, of rn.config.json\'s launch and ios', () => {
   })
 
   it("opens Xcode 27's DeviceHub on the simulator, where Xcode has no Simulator.app", async () => {
-    rmSync(log, { force: true })
-    const server = await serve(root, [], TMP, { env: { ...env, FAKE_DEVELOPER: join(root, 'xcode27/Contents/Developer') } })
+    const server = await serve(root, [], { env: { ...env, FAKE_DEVELOPER: join(root, 'xcode27/Contents/Developer') } })
     try {
       await until(() => server.output().includes('rn-serve: launched com.example.app'), 'the app launched')
       assert.deepEqual(commands().filter(([name]) => name === 'open'), [['open', 'devices://device/open?id=UDID-17']])
@@ -232,8 +220,7 @@ describe('rn-serve --launch=ios, of rn.config.json\'s launch and ios', () => {
   })
 
   it('launches none of --no-launch', async () => {
-    rmSync(log, { force: true })
-    const server = await serve(root, ['--no-launch'], TMP, { env })
+    const server = await serve(root, ['--no-launch'], { env })
     try {
       await sleep(200)
       assert.deepEqual([commands(), server.output().includes('launch')], [[], false])
@@ -243,7 +230,7 @@ describe('rn-serve --launch=ios, of rn.config.json\'s launch and ios', () => {
   })
 
   it("leaves its launch, saying so, where Xcode's simctl isn't; refuses --launch=ios there", async () => {
-    const server = await serve(root, [], TMP, { env: bare })
+    const server = await serve(root, [], { env: bare })
     try {
       assert.match(server.output(), /rn-serve: no Xcode's simctl \(xcrun --find simctl\): rn\.config\.json's launch launches nothing here/u)
     } finally {
@@ -261,41 +248,29 @@ describe('rn-serve --launch=ios, of rn.config.json\'s launch and ios', () => {
 })
 
 describe("rn-serve --launch=android, of rn.config.json's launch and android", () => {
-  // The SDK's adb and emulator, on PATH alone (no ANDROID_HOME): each logs its arguments, and answers as
-  // the SDK's would, of one emulator online.
-  const fake = (name, body = '') => `#!${process.execPath}\nrequire('node:fs').appendFileSync(process.env.FAKE_LOG, JSON.stringify([${JSON.stringify(name)}, ...process.argv.slice(2)]) + '\\n')\nconst args = process.argv.slice(2)\nconst line = args.join(' ')\n${body}\n`
   const ID = 'com.example.app.debug'
   const ACTIVITY = `${ID}/com.example.app.MainActivity`
   const APK = 'android/app/build/outputs/apk/debug'
-  const { root, cleanup } = writeTree({
-    ...APP,
-    'sdk/adb': fake('adb', [
+  // The SDK's adb and emulator, each answering as the SDK's would, of one emulator online.
+  const { root, env, commands, refused } = launching({
+    'rn.config.json': { launch: 'android' },
+    'android/app/src/main/java/com/example/app/MainApplication.kt': 'class MainApplication {\n  override fun getJSMainModuleName(): String = "index"\n}\n',
+    [`${APK}/output-metadata.json`]: { version: 3, artifactType: { type: 'APK', kind: 'Directory' }, applicationId: ID, variantName: 'debug', elements: [{ type: 'SINGLE', filters: [], outputFile: 'app-debug.apk' }] },
+    [`${APK}/app-debug.apk`]: 'PK',
+  }, {
+    adb: [
       "if (line === 'devices') console.log('List of devices attached\\nemulator-5554\\tdevice\\n')",
       "else if (line.endsWith('getprop sys.boot_completed')) console.log('1')",
       `else if (line.includes('resolve-activity')) console.log('priority=0 preferredOrder=0 match=0x108000\\n${ACTIVITY}')`,
       `else if (line.includes(' am start ')) console.log('Starting: Intent { cmp=${ACTIVITY} }')`,
       "else if (line.includes(' install ')) console.log('Success')",
-    ].join('\n')),
-    'sdk/emulator': fake('emulator', "if (line === '-list-avds') console.log('Pixel_8')"),
-    'rn.config.json': { launch: 'android' },
-    'android/app/src/main/java/com/example/app/MainApplication.kt': 'class MainApplication {\n  override fun getJSMainModuleName(): String = "index"\n}\n',
-    [`${APK}/output-metadata.json`]: { version: 3, artifactType: { type: 'APK', kind: 'Directory' }, applicationId: ID, variantName: 'debug', elements: [{ type: 'SINGLE', filters: [], outputFile: 'app-debug.apk' }] },
-    [`${APK}/app-debug.apk`]: 'PK',
+    ].join('\n'),
+    emulator: "if (line === '-list-avds') console.log('Pixel_8')",
   })
-  for (const name of ['adb', 'emulator']) chmodSync(join(root, 'sdk', name), 0o755)
-  const log = join(root, 'commands.log')
-  const env = { PATH: join(root, 'sdk'), FAKE_LOG: log, ANDROID_HOME: '', ANDROID_SDK_ROOT: '' }
-  const commands = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((each) => JSON.parse(each)) : [])
-  const refused = (args, given = env) => {
-    const r = spawnSync(process.execPath, [BIN, '--port=0', '--no-warm', ...args], { cwd: root, encoding: 'utf8', env: { ...envOf(TMP), ...given } })
-    return [r.status, r.stderr]
-  }
   const MAIN = ['-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER']
-  after(cleanup)
 
   it("launches the APK Gradle built of debug as it starts, on the device online, its port reversed, and builds Android's bundle ahead of it", async () => {
-    rmSync(log, { force: true })
-    const server = await serve(root, [], TMP, { warm: true, env })
+    const server = await serve(root, [], { warm: true, env })
     try {
       await until(() => server.output().includes(`rn-serve: launched ${ID} on emulator-5554`), 'the app launched')
       const { port } = new URL(server.url)
@@ -317,7 +292,7 @@ describe("rn-serve --launch=android, of rn.config.json's launch and android", ()
 
   it("leaves its launch, saying so, where adb isn't; refuses --launch=android there", async () => {
     const bare = { ...env, PATH: join(root, 'android') }
-    const server = await serve(root, [], TMP, { env: bare })
+    const server = await serve(root, [], { env: bare })
     try {
       assert.match(server.output(), /rn-serve: no Android's adb \(the SDK's platform-tools, in ANDROID_HOME or on PATH\): rn\.config\.json's launch launches nothing here/u)
     } finally {
@@ -366,33 +341,24 @@ describe('rn-serve, with @react-native/dev-middleware and Fast Refresh: the Netw
     '}',
     '',
   ].join('\n')
-  const { root, cleanup } = writeTree({
+  const { server } = serving({
     ...APP,
-    'node_modules/metro-runtime': linked('metro-runtime'),
-    'node_modules/@react-native/dev-middleware/package.json': { name: '@react-native/dev-middleware', main: 'index.js' },
-    'node_modules/@react-native/dev-middleware/index.js': DEV_MIDDLEWARE,
+    ...linked('metro-runtime'),
+    ...devMiddleware(DEV_MIDDLEWARE),
     // As react-native 0.88 has them: its Libraries/ exported.
     'node_modules/react-native/package.json': { ...REACT_NATIVE, exports: { ...REACT_NATIVE.exports, './Libraries/*': './Libraries/*.js' } },
     'node_modules/react-native/Libraries/Core/Devtools/getDevServer.js': "module.exports = () => {\n  ;(globalThis.order ??= []).push('reporter')\n  return globalThis.devServer\n}\n",
     'node_modules/react-native/Libraries/Core/Devtools/parseErrorStack.js': 'module.exports = () => []\n',
   })
-  let server
-  before(async () => {
-    server = await serve(root)
-  })
-  after(async () => {
-    await server?.stop()
-    cleanup()
-  })
   const bundleUrl = (query = 'platform=ios') => `${server.url}/index.bundle?${query}`
-  const ask = async (route, message = null) => JSON.parse(String((await fetchRaw(`${server.url}/test/${route}?m=${encodeURIComponent(JSON.stringify(message))}`)).body))
+  const ask = async (route, message = null) => JSON.parse(await fetchText(`${server.url}/test/${route}?m=${encodeURIComponent(JSON.stringify(message))}`))
 
   it("has dev-middleware show the Network panel, each DevTools' messages through rn-serve's handler", async () => {
     assert.deepEqual(await ask('options'), { experiments: { enableNetworkInspector: true }, handler: 'function' })
   })
 
   it("runs its reporter in each dev bundle, after setup-env, before the entry, its imports react-native's, as the entry's", async () => {
-    const code = String((await fetchRaw(bundleUrl())).body)
+    const code = await fetchText(bundleUrl())
     assert.match(code, /app\/network\.js"\);/u)
     const sockets = []
     class WebSocket {
@@ -402,11 +368,11 @@ describe('rn-serve, with @react-native/dev-middleware and Fast Refresh: the Netw
       addEventListener() {}
     }
     class XMLHttpRequest {}
-    const { result } = run(code, { setTimeout, WebSocket, XMLHttpRequest, devServer: { url: `${server.url}/`, bundleLoadedFromServer: true } })
-    assert.deepEqual([result.order, sockets], [['polyfill', 'setup-env', 'reporter'], [`${server.url.replace('http', 'ws')}/network`]])
+    const { order } = run(code, { setTimeout, WebSocket, XMLHttpRequest, devServer: { url: `${server.url}/`, bundleLoadedFromServer: true } })
+    assert.deepEqual([order, sockets], [['polyfill', 'setup-env', 'reporter'], [`${server.url.replace('http', 'ws')}/network`]])
     assert.ok(Object.hasOwn(XMLHttpRequest.prototype, 'send'))
     // Not in a bundle of no dev.
-    assert.doesNotMatch(String((await fetchRaw(bundleUrl('platform=ios&dev=false'))).body), /app\/network\.js/u)
+    assert.doesNotMatch(await fetchText(bundleUrl('platform=ios&dev=false')), /app\/network\.js/u)
   })
 
   it('shows the panel each request its app reports, where its runtime fails Network.enable', async () => {

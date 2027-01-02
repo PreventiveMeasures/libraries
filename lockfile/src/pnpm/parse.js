@@ -1,11 +1,10 @@
 import { parseYamlStream } from '../yaml/parse.js'
-import { fromHex } from '@exodus/bytes/hex.js'
 import { LockfileError, at, quote } from '../error.js'
-import { KINDS, flagsOf, unreached } from '../graph.js'
-import { checkIntegrity, checkName, checkRelative, isHexSha256, isVersion } from '../names.js'
-import { boolean, checkOptions, count, field, kind, mapping, orEmpty, record, string, text, textMap, texts } from '../shape.js'
+import { KINDS, flagsOf, listsOf, unreached } from '../graph.js'
+import { checkIntegrity, checkName, checkRelative, checker, isHexSha256, isVersion } from '../names.js'
+import { boolean, checkOptions, count, field, kind, mapping, orEmpty, record, refuse, string, text, textMap, texts } from '../shape.js'
 import { ENV_KINDS, readImporters } from './importers.js'
-import { fromBase32Bare, isHash, splitPackageKey } from './key.js'
+import { isBareHash, isBase32Hash, splitPackageKey } from './key.js'
 import { byName, readPackages } from './packages.js'
 
 const FIELDS = [
@@ -16,20 +15,36 @@ const FIELDS = [
 const ENV_FIELDS = ['lockfileVersion', 'importers', 'packages', 'snapshots']
 const OPTIONS = ['current']
 
+function booleanOrDeep(value, where) {
+  if (typeof value !== 'boolean' && value !== 'deep') throw refuse('true, false or "deep"', value, where)
+  return value
+}
+
+// pnpm 12.10 and later write autoDedupe, dedupeInjectedDeps, dedupePeerDependents and linkWorkspacePackages where
+// lockfile.includeResolutionSettings is set, at their defaults too, and addMissingPeerTypes (12.12) and
+// projectScopedOptionalPeers (12.19) where they are on. They say how the graph was resolved, not how to read it.
 const SETTINGS = {
   __proto__: null,
+  addMissingPeerTypes: boolean,
+  autoDedupe: boolean,
   autoInstallPeers: boolean,
+  dedupeInjectedDeps: boolean,
+  dedupePeerDependents: boolean,
   dedupePeers: boolean,
   excludeLinksFromLockfile: boolean,
   injectWorkspacePackages: boolean,
+  linkWorkspacePackages: booleanOrDeep,
   peersSuffixMaxLength: count,
+  projectScopedOptionalPeers: boolean,
 }
 
 const readSettings = (value, where) => mapping(record(orEmpty(value), where, Object.keys(SETTINGS)), where, (item, here, key) => SETTINGS[key](item, here))
 
-const readCatalogs = (value, where) => mapping(orEmpty(value), where, (names, here, catalog) => {
-  text(catalog, here)
-  return byName(['specifier', 'version'], (item, there) => ({ specifier: string(item.specifier, at(there, 'specifier')), version: text(item.version, at(there, 'version')) }))(names, here)
+const readCatalog = byName(['specifier', 'version'], (item, here) => ({ specifier: string(item.specifier, at(here, 'specifier')), version: text(item.version, at(here, 'version')) }))
+
+const readCatalogs = (value, where) => mapping(orEmpty(value), where, (catalog, here, name) => {
+  text(name, here)
+  return readCatalog(catalog, here)
 })
 
 // pnpm matches a range by semver, which is not read here.
@@ -38,14 +53,14 @@ function checkSelector(selector, where) {
   if (!isVersion(splitPackageKey(selector, where).ref)) throw new LockfileError(`${quote(selector)} is not a name and a version, or a name alone, which is not supported`, where)
 }
 
+const checkPatchHash = checker((hash) => isHexSha256(hash) || isBase32Hash(hash), 'a patch hash')
+
 // pnpm 9 and 10 write a patch as its hash and the path of its file; pnpm 11
 // and later as the hash alone: an md5 in base32 from pnpm 9, a sha256 in hex.
 const readPatches = (value, where) => mapping(orEmpty(value), where, (item, here, selector) => {
   const full = typeof item !== 'string'
   if (full) record(item, here, ['hash', 'path'])
-  const hashAt = full ? at(here, 'hash') : here
-  const hash = text(full ? item.hash : item, hashAt)
-  if (!isHexSha256(hash) && !isHash(hash, 16, fromBase32Bare)) throw new LockfileError(`${quote(hash)} is not a patch hash`, hashAt)
+  const hash = full ? checkPatchHash(item.hash, at(here, 'hash')) : checkPatchHash(item, here)
   checkSelector(selector, here)
   return { hash, path: full ? checkRelative(item.path, at(here, 'path')) : undefined }
 })
@@ -53,7 +68,7 @@ const readPatches = (value, where) => mapping(orEmpty(value), where, (item, here
 // pnpm 9 writes an md5 bare, in hex or base32, and pnpm 10 and later a sha256 integrity.
 function readChecksum(value, where) {
   const checksum = text(value, where)
-  if (isHash(checksum, 16, fromHex) || isHash(checksum, 16, fromBase32Bare)) return checksum
+  if (isBareHash(checksum)) return checksum
   if (!checksum.startsWith('sha256-')) throw new LockfileError(`${quote(checksum)} is not a checksum`, where)
   return checkIntegrity(checksum, where)
 }
@@ -75,13 +90,13 @@ const readTime = (value, where, packages) => mapping(orEmpty(value), where, (ite
 // Every snapshot is reached from an importer, as pnpm prunes the rest: one
 // that is not would be listed as installed when nothing installs it.
 function checkReached(importers, packages, where, kinds) {
-  const stray = unreached(Object.values(importers).flatMap((importer) => kinds.map((list) => importer[list])), packages)
+  const stray = unreached(listsOf(importers, kinds), packages)
   if (stray !== undefined) throw new LockfileError('no importer depends on it, directly or not', at(at(where, 'snapshots'), stray))
 }
 
 // `dev` and `devOptional`, which pnpm does not write, as the graph has them; `optional` as pnpm writes it, which
 // is the graph's too, but in a current lockfile of an install that left some kinds out still of the whole graph.
-// What the env document locks is all required.
+// What the env document's importer lists is all required.
 function setFlags(importers, packages, env) {
   const flags = flagsOf(packages, importers, env ? { required: ENV_KINDS, dev: [], optional: [] } : undefined)
   for (const pkg of Object.values(packages)) {
@@ -90,8 +105,8 @@ function setFlags(importers, packages, env) {
   }
 }
 
-function readDocument(doc, prefix, env, current) {
-  const where = prefix === '' ? undefined : prefix
+function readDocument(doc, env, current) {
+  const [prefix, where] = env ? ['env', 'env'] : ['', undefined]
   const version = record(doc, where).lockfileVersion
   if (version !== '9.0') throw new LockfileError(`unsupported version: expected "9.0", found ${kind(version)}`, at(prefix, 'lockfileVersion'))
   record(doc, where, env ? ENV_FIELDS : FIELDS)
@@ -127,7 +142,7 @@ function readFile(source, options = {}) {
   if (lead === undefined) {
     const docs = parseYamlStream(source)
     if (docs.length !== 1) throw new LockfileError(`expected one document, found ${docs.length}`)
-    return { lockfile: readDocument(docs[0], '', false, current), env: undefined }
+    return { lockfile: readDocument(docs[0], false, current), env: undefined }
   }
   const separator = /\n---\r?\n/gu
   separator.lastIndex = lead.length
@@ -139,7 +154,7 @@ function readFile(source, options = {}) {
   if (docs.length !== (alone ? 1 : 2)) {
     throw new LockfileError(`expected the env document${alone ? '' : ' and the lockfile'} between lines of "---" alone, found ${docs.length} documents`)
   }
-  return { lockfile: alone ? undefined : readDocument(docs[1], '', false, current), env: readDocument(docs[0], 'env', true, false) }
+  return { lockfile: alone ? undefined : readDocument(docs[1], false, current), env: readDocument(docs[0], true, false) }
 }
 
 // Asynchronous, so that a format whose keys are hashed can be read with WebCrypto.

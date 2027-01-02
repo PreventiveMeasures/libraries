@@ -29,27 +29,6 @@ import { describe, it } from 'node:test'
 import { encodeUtf8 } from '../src/utf8.js'
 
 describe('encodeUtf8 — the library\'s copy', () => {
-  it('round-trips ASCII', () => {
-    assert.deepEqual(encodeUtf8('hello'), new Uint8Array([104, 101, 108, 108, 111]))
-  })
-
-  it('round-trips multi-byte UTF-8', () => {
-    // U+00E9 (é) → C3 A9; U+1F600 (😀) → F0 9F 98 80.
-    const bytes = encodeUtf8('é😀')
-    assert.deepEqual(bytes, new Uint8Array([0xc3, 0xa9, 0xf0, 0x9f, 0x98, 0x80]))
-  })
-
-  it('throws on a non-string input', () => {
-    assert.throws(() => encodeUtf8(42), /encodeUtf8 expects a string/u)
-    assert.throws(() => encodeUtf8(null), /encodeUtf8 expects a string/u)
-    assert.throws(() => encodeUtf8(new Uint8Array([1])), /encodeUtf8 expects a string/u)
-  })
-
-  it('throws on a lone surrogate', () => {
-    // U+D83D without a trailing low-surrogate is malformed UTF-16.
-    assert.throws(() => encodeUtf8('\uD83D'), /lone surrogates/u)
-  })
-
   // The cases the app's suite compared the two copies over, kept as the
   // shared list so neither side loses one silently. A BOM is DATA here
   // (the decoder half keeps it too), a NUL is a character like any
@@ -58,6 +37,7 @@ describe('encodeUtf8 — the library\'s copy', () => {
     const expected = new Map([
       ['', []],
       ['hello', [0x68, 0x65, 0x6c, 0x6c, 0x6f]],
+      // U+00E9 (é) → C3 A9; U+1F600 (😀) → F0 9F 98 80.
       ['é😀', [0xc3, 0xa9, 0xf0, 0x9f, 0x98, 0x80]],
       ['\u{FEFF}leading BOM', [0xef, 0xbb, 0xbf, 0x6c, 0x65, 0x61, 0x64, 0x69, 0x6e, 0x67, 0x20, 0x42, 0x4f, 0x4d]],
       ['a\0b', [0x61, 0x00, 0x62]],
@@ -73,6 +53,9 @@ describe('encodeUtf8 — the library\'s copy', () => {
     for (const bad of [42, null, undefined, new Uint8Array([1]), {}]) {
       assert.throws(() => encodeUtf8(bad), /encodeUtf8 expects a string/u, String(bad))
     }
-    assert.throws(() => encodeUtf8('lone \uD800 surrogate'), /lone surrogates/u)
+    // Malformed UTF-16: a high surrogate with no low one after it.
+    for (const bad of ['\uD83D', 'lone \uD800 surrogate']) {
+      assert.throws(() => encodeUtf8(bad), /lone surrogates/u, JSON.stringify(bad))
+    }
   })
 })

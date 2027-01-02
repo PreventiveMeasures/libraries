@@ -12,7 +12,7 @@ const SOURCE_KEYS = new Map(Object.entries(SOURCE_LABELS).map(([k, v]) => [v.toL
 // Less the padding md-text.js `code` adds by a backtick. Its fence outruns any run inside, so the first run of its
 // length closes it.
 function codeSpan(s) {
-  const m = /(`+)(.+?)\1(?!`)/u.exec(String(s ?? ''))
+  const m = /(`+)(.+?)\1(?!`)/u.exec(s)
   if (!m) return null
   const inner = m[2]
   if (inner.length > 2 && inner.startsWith(' ') && inner.endsWith(' ')) {
@@ -25,7 +25,7 @@ function codeSpan(s) {
 // Only a link `s` opens with: one further along belongs to something else in the value.
 function readLink(s) {
   const link = findMdLink(s)
-  return link?.index === 0 ? { label: link.label, url: link.url } : null
+  return link?.index === 0 ? link : null
 }
 
 function autolinkUrl(s) {

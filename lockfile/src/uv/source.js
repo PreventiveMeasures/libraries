@@ -4,7 +4,7 @@
 import { LockfileError, at, quote } from '../error.js'
 import { checkRepo, checkWithin, isCommit } from '../names.js'
 import { checkPath, checkSubdirectory } from '../python/files.js'
-import { optional, repeated } from '../shape.js'
+import { field, repeated } from '../shape.js'
 import { oneOf, string, table } from '../toml/shape.js'
 import { checkUrl } from './shape.js'
 
@@ -55,26 +55,26 @@ function readRegistry(value, where) {
   return { type: 'registry', url: undefined, path: checkPath(value, where) }
 }
 
-function readKind(type, value, subdirectory, where) {
+function readKind(type, value, where) {
   const here = at(where, type)
-  if (type === 'registry') return readRegistry(value, here)
+  if (type === 'registry') return readRegistry(value.registry, here)
   if (type === 'git') {
-    const git = readGit(value, here)
-    if (git.commit === undefined) throw notGit(value, NO_COMMIT, here)
+    const git = readGit(value.git, here)
+    if (git.commit === undefined) throw notGit(value.git, NO_COMMIT, here)
     return git
   }
   if (type === 'url') {
-    if (checkUrl(value, here, ['https:', 'http:']).hash !== '') throw new LockfileError(`${quote(value)} has a fragment, which uv drops`, here)
-    return { type, url: value, subdirectory: optional(checkSubdirectory)(subdirectory, at(where, 'subdirectory')) }
+    if (checkUrl(value.url, here, ['https:', 'http:']).hash !== '') throw new LockfileError(`${quote(value.url)} has a fragment, which uv drops`, here)
+    return { type, url: value.url, subdirectory: field(value, 'subdirectory', where, checkSubdirectory) }
   }
-  return { type, path: checkPath(value, here) }
+  return { type, path: checkPath(value[type], here) }
 }
 
 export function readSource(value, where) {
   table(value, where, [...KINDS, 'subdirectory'])
   const type = oneOf(value, KINDS, where)
   if (value.subdirectory !== undefined && type !== 'url') throw new LockfileError('a subdirectory, which uv reads of a URL alone', at(where, 'subdirectory'))
-  const source = readKind(type, value[type], value.subdirectory, where)
+  const source = readKind(type, value, where)
   return { ...source, id: idOf(source) }
 }
 

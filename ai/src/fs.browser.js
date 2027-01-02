@@ -97,16 +97,13 @@ export async function writeAtomic(path, data) {
 const canRetitle = (handle) => typeof handle.move === 'function'
 
 export async function move(from, to) {
-  const source = segments(from)
-  const target = segments(to)
-  const name = target.at(-1)
-  const dir = await dirAt(target.slice(0, -1), true)
-  const sourceDir = await dirAt(source.slice(0, -1), false)
+  const { dir, name } = await placeOf(to, true)
+  const { dir: sourceDir, name: sourceName } = await placeOf(from, false)
 
-  const handle = await sourceDir.getFileHandle(source.at(-1))
+  const handle = await sourceDir.getFileHandle(sourceName)
     .catch(async (err) => {
       if (!isMissing(err)) throw err
-      const asDir = await dirAt(source, false)
+      const asDir = await sourceDir.getDirectoryHandle(sourceName)
       if (!canRetitle(asDir)) {
         throw new Error(`Cannot move the directory ${from}: this browser has no FileSystemHandle.move()`)
       }
@@ -118,7 +115,7 @@ export async function move(from, to) {
     return
   }
   await writeInto(await dir.getFileHandle(name, { create: true }), await (await handle.getFile()).text())
-  await sourceDir.removeEntry(source.at(-1))
+  await sourceDir.removeEntry(sourceName)
 }
 
 export async function moveIfExists(from, to) {

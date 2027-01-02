@@ -1,10 +1,12 @@
 // Archives made at random, as GitHub or a release might hold one, for
 // RemoteFile to extract and the port to read alike: tars, zips as zip
 // writes one, and zips with every field as given.
+import assert from 'node:assert/strict'
 import { compress } from '@preventive/archive/compression.js'
 import { pack } from '@preventive/archive/tar.js'
 import { zip } from '@preventive/archive/zip.js'
 import { archiveOf } from '../src/cocoapods/archive.js'
+import { DeptreeError } from '../src/error.js'
 import { rawZip } from './registry.js'
 
 export function random(seed) {
@@ -95,7 +97,7 @@ const SYSTEMS = [0, 0, 0, 0, 3, 3, 3, 3, 3, 3, 11, 2, 16, 12, 99]
 const systemOf = (r) => (r.next(997) < 5 ? r.pick([1, 18]) : r.pick(SYSTEMS))
 const TYPE_BITS = { directory: 0o040000, symlink: 0o120000, file: 0o100000 }
 const UT = Buffer.from([0x55, 0x54, 5, 0, 1, 0, 0, 0, 0])
-const ASI = Buffer.concat([Buffer.from([0x6e, 0x75, 14, 0]), Buffer.alloc(14)])
+export const ASI = Buffer.concat([Buffer.from([0x6e, 0x75, 14, 0]), Buffer.alloc(14)])
 
 // A Unix mode above, with or without the type bits, or none; DOS bits below.
 function attributesOf(r, system, type, mode) {
@@ -133,15 +135,39 @@ export function rawZipCaseOf(r) {
   return { archive: base64(rawZip(entries)), type: 'zip', ...flattenOf(r) }
 }
 
+// What the port made of a download, as the references list it.
+export const listed = ({ dirs, files, links }) => [...[...dirs].map((dir) => [dir, 'directory']), ...[...files].map(([path, { mode }]) => [path, 'file', mode]), ...[...links].map(([path, target]) => [path, 'symlink', target])]
 export const sorted = (entries) => entries.map((entry) => JSON.stringify(entry)).sort()
 
-// As the reference lists an extraction, every directory on the way included.
-export async function portExtract({ archive, type, flatten }) {
+// The port's extraction of a case, every directory on the way included.
+async function portExtract({ archive, type, flatten }) {
   const source = { archive: type, file: `file.${type}`, flatten: flatten === undefined ? type !== 'zip' : flatten !== null && flatten !== false }
-  const out = await archiveOf(Buffer.from(archive, 'base64'), source, 'pod')
-  const dirs = new Set(out.dirs)
-  for (const path of [...out.dirs, ...out.files.keys(), ...out.links.keys()]) {
+  const { dirs: made, files, links } = await archiveOf(Buffer.from(archive, 'base64'), source, 'pod')
+  const dirs = new Set(made)
+  for (const path of [...made, ...files.keys(), ...links.keys()]) {
     for (let at = path; at.includes('/');) dirs.add(at = at.slice(0, at.lastIndexOf('/')))
   }
-  return [...[...dirs].map((dir) => [dir, 'directory']), ...[...out.files].map(([path, { mode }]) => [path, 'file', mode]), ...[...out.links].map(([path, target]) => [path, 'symlink', target])]
+  return listed({ dirs, files, links })
+}
+
+// Each archive the port takes, the `reference` has to take and leave the
+// same, `expected` what it made of each: its entries, or its error. Returns
+// how many were compared, and how many the port refuses.
+export async function compareExtractions(cases, expected, reference) {
+  let compared = 0
+  let refused = 0
+  for (const [i, one] of cases.entries()) {
+    let ours
+    try {
+      ours = await portExtract(one)
+    } catch (error) {
+      if (!(error instanceof DeptreeError)) throw error
+      refused++
+      continue
+    }
+    assert.equal(expected[i].error, undefined, `${reference} fails on what the port takes: ${expected[i].error} ${JSON.stringify(one)}`)
+    assert.deepEqual(sorted(ours), sorted(expected[i].entries), JSON.stringify(one))
+    compared++
+  }
+  return { compared, refused }
 }

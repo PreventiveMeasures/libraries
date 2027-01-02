@@ -4,7 +4,7 @@ import { describe, it } from 'node:test'
 import { setImmediate as tick } from 'node:timers/promises'
 import { runInNewContext } from 'node:vm'
 
-// serve/app/network.js, run as a dev bundle runs it, of an app's globals as React
+// src/app/network.js, run as a dev bundle runs it, of an app's globals as React
 // Native's: an XMLHttpRequest of its events (readystatechange, then abort,
 // error, timeout or load, then loadend), a WebSocket, a FileReader.
 const SOURCE = readFileSync(new URL('../src/app/network.js', import.meta.url), 'utf8')
@@ -125,6 +125,15 @@ const told = (socket, type) => {
 }
 const sent = (socket) => socket.sent.slice(1)
 
+// A request the app sends.
+const requested = (XMLHttpRequest, url, { method = 'GET', responseType = '', body } = {}) => {
+  const xhr = new XMLHttpRequest()
+  xhr.open(method, url)
+  xhr.responseType = responseType
+  xhr.send(body)
+  return xhr
+}
+
 describe("network's reporter, of an app", () => {
   it('keeps the requests of its start until rn-serve first says, then tells it of each: sent, responded to, its body, finished', () => {
     const { sockets, clock, XMLHttpRequest, context } = app()
@@ -155,15 +164,11 @@ describe("network's reporter, of an app", () => {
 
   it('drops what it kept where rn-serve says not to, and tells it of nothing more', () => {
     const { sockets, XMLHttpRequest } = app()
-    const xhr = new XMLHttpRequest()
-    xhr.open('POST', 'https://api.example/orders')
-    xhr.send('{"item":1}')
+    const xhr = requested(XMLHttpRequest, 'https://api.example/orders', { method: 'POST', body: '{"item":1}' })
     told(sockets[0], 'disable')
     xhr.respond(201, {})
     xhr.end('load', '{}')
-    const later = new XMLHttpRequest()
-    later.open('GET', 'https://api.example/later')
-    later.send()
+    const later = requested(XMLHttpRequest, 'https://api.example/later')
     assert.deepEqual([sent(sockets[0]), later.added.size], [[], 0])
   })
 
@@ -171,20 +176,14 @@ describe("network's reporter, of an app", () => {
     const { sockets, XMLHttpRequest, reads } = app()
     told(sockets[0], 'enable')
     for (const [name, type, text] of [['logo.png', 'image/png', 'PNG\0'], ['user', 'application/json; charset=utf-8', '{"id":1}']]) {
-      const fetched = new XMLHttpRequest()
-      fetched.open('GET', `https://api.example/${name}`)
-      fetched.responseType = 'blob'
-      fetched.send()
+      const fetched = requested(XMLHttpRequest, `https://api.example/${name}`, { responseType: 'blob' })
       fetched.respond(200, { 'content-type': type })
       fetched.blob = { size: text.length, type, text }
       fetched.end('load')
     }
     await tick()
     for (const [id, responseType, response] of [[3, 'json', '{"a": 1}'], [4, 'arraybuffer', 'AAEC']]) {
-      const xhr = new XMLHttpRequest()
-      xhr.open('GET', `https://api.example/${id}`)
-      xhr.responseType = responseType
-      xhr.send()
+      const xhr = requested(XMLHttpRequest, `https://api.example/${id}`, { responseType })
       xhr.respond(200, {})
       xhr.end('load', response)
     }
@@ -196,10 +195,7 @@ describe("network's reporter, of an app", () => {
   it('reads no body once rn-serve says not to, nor one more than it may keep until rn-serve says', async () => {
     const { sockets, XMLHttpRequest, reads } = app()
     const request = (name, size) => {
-      const xhr = new XMLHttpRequest()
-      xhr.open('GET', `https://api.example/${name}`)
-      xhr.responseType = 'blob'
-      xhr.send()
+      const xhr = requested(XMLHttpRequest, `https://api.example/${name}`, { responseType: 'blob' })
       xhr.respond(200, { 'content-type': 'text/plain' })
       xhr.blob = { size, type: 'text/plain', text: 'x'.repeat(size) }
       return xhr
@@ -222,9 +218,7 @@ describe("network's reporter, of an app", () => {
     const { sockets, XMLHttpRequest } = app()
     told(sockets[0], 'enable')
     const body = `${'a'.repeat(39_999)}\u{1F600}${'b'.repeat(50_000)}`
-    const xhr = new XMLHttpRequest()
-    xhr.open('GET', 'https://api.example/big')
-    xhr.send(`${'x'.repeat(40_001)}`)
+    const xhr = requested(XMLHttpRequest, 'https://api.example/big', { body: 'x'.repeat(40_001) })
     xhr.respond(200, {})
     xhr.end('load', body)
     const messages = sent(sockets[0])
@@ -238,9 +232,7 @@ describe("network's reporter, of an app", () => {
     const { sockets, XMLHttpRequest } = app()
     told(sockets[0], 'enable')
     for (const [outcome, response, status] of [['abort', '', 0], ['timeout', '', 0], ['error', 'The Internet connection appears to be offline.', 0], ['error', '', 502]]) {
-      const xhr = new XMLHttpRequest()
-      xhr.open('GET', 'https://api.example/x')
-      xhr.send()
+      const xhr = requested(XMLHttpRequest, 'https://api.example/x')
       if (status > 0) xhr.respond(status, {})
       xhr.end(outcome, response)
     }
@@ -255,9 +247,7 @@ describe("network's reporter, of an app", () => {
     sockets[0].emit('close')
     assert.deepEqual(timers.map(({ ms }) => ms), [2000])
     timers[0].run()
-    const xhr = new XMLHttpRequest()
-    xhr.open('GET', 'https://api.example/x')
-    xhr.send()
+    requested(XMLHttpRequest, 'https://api.example/x')
     told(sockets[1], 'enable')
     assert.deepEqual([sockets.length, sent(sockets[1])], [2, []])
   })

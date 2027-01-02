@@ -38,8 +38,7 @@ function readVersion(node) {
 // in two, as two platforms ask for it by two requirements.
 function readDependencies(list, there) {
   const seen = new Set()
-  return itemsOf(list, there).map((item, index) => {
-    const here = `${there}[${index}]`
+  return itemsOf(list, there).map(([item, here]) => {
     const text = textOf(item, here)
     const dependency = readDependency(text, here)
     if (seen.has(text)) throw new LockfileError(`a second ${quote(text)}, where CocoaPods lists each dependency of a pod once`, here)
@@ -51,8 +50,7 @@ function readDependencies(list, there) {
 function readPods(node) {
   const pods = Object.create(null)
   const placeOf = new Map()
-  for (const [index, item] of itemsOf(node, 'PODS').entries()) {
-    const here = `PODS[${index}]`
+  for (const [item, here] of itemsOf(node, 'PODS')) {
     if (item.kind === 'seq' || (item.kind === 'map' && item.entries.length !== 1)) throw new LockfileError('expected a pod, or one pod and what it depends on', here)
     const { key, value: list } = item.kind === 'map' ? item.entries[0] : { key: item }
     const there = at(here, String(key.value))
@@ -91,8 +89,7 @@ function readSpecRepos(node) {
   for (const [key, list, here] of entriesOf(node, where('SPEC REPOS'))) {
     const repo = checkRepo(readRepo(key, here), here)
     if (isEmpty(list)) throw new LockfileError('no pod of the spec repo, where CocoaPods leaves it out', here)
-    for (const [index, item] of itemsOf(list, here).entries()) {
-      const there = `${here}[${index}]`
+    for (const [item, there] of itemsOf(list, here)) {
       const root = checkRootName(textOf(item, there), there)
       if (repos.has(root)) throw new LockfileError(`${quote(root)} is in ${quote(repos.get(root).value)} too`, there)
       repos.set(root, { value: repo, where: there })
@@ -175,10 +172,7 @@ export async function parsePodfileLock(text, options = {}) {
     externals: byRoot(sections['EXTERNAL SOURCES'], 'EXTERNAL SOURCES', readExternalSource),
     checkouts: byRoot(sections['CHECKOUT OPTIONS'], 'CHECKOUT OPTIONS', readCheckout),
   }
-  const read = itemsOf(sections.DEPENDENCIES, 'DEPENDENCIES').map((item, index) => {
-    const here = `DEPENDENCIES[${index}]`
-    return { ...readPodfileDependency(textOf(item, here), here), where: here }
-  })
+  const read = itemsOf(sections.DEPENDENCIES, 'DEPENDENCIES').map(([item, here]) => ({ ...readPodfileDependency(textOf(item, here), here), where: here }))
   checkLayout(text, root, rules, crlf, version)
   checkRoots(roots, placeOf, byRoots)
   checkPodfileDependencies(read, pods, roots, byRoots.externals)

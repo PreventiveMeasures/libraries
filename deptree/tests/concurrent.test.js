@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { eachConcurrently } from '../src/concurrent.js'
-
-const wait = (ms) => new Promise((resolve) => {
-  setTimeout(resolve, ms)
-})
 
 describe('eachConcurrently', () => {
   it('runs each job once, sixteen at a time', async () => {
@@ -14,7 +11,7 @@ describe('eachConcurrently', () => {
     await eachConcurrently(Array.from({ length: 20 }, (_, i) => i), async (i) => {
       open++
       most = Math.max(most, open)
-      await wait(1)
+      await delay(1)
       open--
       done.push(i)
     })
@@ -29,7 +26,7 @@ describe('eachConcurrently', () => {
     const run = eachConcurrently(Array.from({ length: 20 }, (_, i) => i), async (i) => {
       started.push(i)
       open++
-      await wait(i === 0 ? 0 : 10)
+      await delay(i === 0 ? 0 : 10)
       open--
       if (i === 0) throw first
       if (i === 1) throw new Error('second')

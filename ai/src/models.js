@@ -13,11 +13,10 @@ const OWN_NAMESPACE = { anthropic: 'anthropic/', openai: 'openai/', moonshot: 'm
 
 function servedRows(provider, free) {
   if (free) return provider === undefined || provider === 'openrouter' ? FREE_MODELS : []
-  const rows = [...MAIN_MODELS, ...LOCAL_MODELS]
-  if (provider === undefined) return rows
+  if (provider === undefined) return [...MAIN_MODELS, ...LOCAL_MODELS]
   if (provider === 'openrouter') return MAIN_MODELS.filter(([, row]) => !row.vendorOnly)
-  if (provider === 'ollama') return ollamaModels().map((id) => [id, MODELS.get(id)])
-  if (provider === 'chrome') return rows.filter(([id]) => baseModelFor(id))
+  if (provider === 'ollama') return ollamaModels().map((id) => [id])
+  if (provider === 'chrome') return LOCAL_MODELS.filter(([, row]) => row.baseModel)
   return MAIN_MODELS.filter(([id, row]) => id.startsWith(OWN_NAMESPACE[provider]) && !row.openRouterOnly)
 }
 
@@ -45,6 +44,7 @@ const MODEL_ALIASES = new Map([
   ['openai/gpt-5.6', 'openai/gpt-5.6-sol'],
   ['kimi-k3', 'moonshotai/kimi-k3'],
   ['kimi-k3.1-pro', 'moonshotai/kimi-k3.1-pro'],
+  ['kimi-k3.2-flash', 'moonshotai/kimi-k3.2-flash'],
 ])
 
 export function resolveModel(model) {
@@ -67,8 +67,7 @@ export function unknownModelMessage(model, flag) {
 
 export function validateModel(model, { free = false } = {}) {
   assert(!BLOCKED.has(model), `Model ${model} is not supported. Use claude-opus-4.5 or newer.`)
-  const info = MODELS.get(model)
-  const isFree = info ? info.free : model.endsWith(':free')
+  const isFree = model.endsWith(':free')
   if (free) {
     assert(isFree, `Model ${model} is not free. Use a :free model with --free.`)
   } else {
@@ -298,7 +297,7 @@ export function resolveThinkEffort(model, think, effort) {
     throw new Error(known ? '--effort is not supported by model or --think is not enabled' : unknownModelMessage(model, '--effort'))
   }
   const allowed = effortsFor(model)
-  if (useEffort && allowed && !allowed.includes(useEffort)) {
+  if (useEffort && !allowed.includes(useEffort)) {
     throw new Error(`--effort ${useEffort} is not supported by model. Use: ${allowed.join(', ')}`)
   }
   return { useThink, useEffort }
@@ -315,6 +314,14 @@ export function emptyUsage() {
 export function addUsage(total, usage) {
   if (!usage) return
   for (const field of USAGE_FIELDS) total[field] += usage[field]
+}
+
+// A response's steps as one usage: null for none, and one alone as it stands.
+export function sumUsage(steps) {
+  if (steps.length <= 1) return steps[0] ?? null
+  const total = emptyUsage()
+  for (const step of steps) addUsage(total, step)
+  return total
 }
 
 // Anthropic's cache multipliers on base input: read 0.10x, 5m write 1.25x, 1h write 2.00x. A row's

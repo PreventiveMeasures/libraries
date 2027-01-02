@@ -34,7 +34,8 @@ export function newState(run, read = new Set(), made = () => {}) {
     },
     // The files it reads are noted even if that fails (an empty image).
     assetSource(path) {
-      const data = assetDataOf({ projectRoot, platform, host }, path)
+      const make = () => assetDataOf({ projectRoot, platform, host }, path)
+      const data = run.assetData == null ? make() : run.assetData(run, path, make, read)
       assets.set(path, data)
       return assetModule(data, registry)
     },
@@ -83,7 +84,7 @@ function assetFilesOf(path, platform, host) {
 }
 
 // The path itself where it has no real path, for its load to fail on.
-function realOf(host, path) {
+export function realOf(host, path) {
   try {
     return host.realpath(path)
   } catch {

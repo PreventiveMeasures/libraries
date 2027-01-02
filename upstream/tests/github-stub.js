@@ -1,12 +1,15 @@
 // Shared by the GitHub client tests: a stubbed fetch, and the answers it
 // gives.
 
-import { gitTreeOfListing } from '../src/tree.js'
+import { Buffer } from 'node:buffer'
+
+import { gitTreeOfListing, objectId } from '../src/tree.js'
+import { serve } from './fetch-stub.js'
 
 export const SHA = '3f786850e387550fdab836ed7e6dc881de23001b'
 export const SHA2 = '89e6c98d92887913cadf06b2adb97f26cde4849b'
 
-const API = 'https://api.github.com/repos/acme/app'
+export const API = 'https://api.github.com/repos/acme/app'
 
 export const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', ...headers } })
 
@@ -14,20 +17,20 @@ export const json = (body, status = 200, headers = {}) => new Response(JSON.stri
 // asked, so a test can check what went over the wire.
 export function stubGitHub(respond) {
   const calls = []
-  globalThis.fetch = (url, options = {}) => {
-    const call = { url: String(url), method: options.method ?? 'GET', headers: options.headers, redirect: options.redirect, body: options.body && JSON.parse(options.body) }
+  serve((url, { method, headers, redirect, body }) => {
+    const call = { url, method, headers, redirect, body: body && JSON.parse(body) }
     calls.push(call)
-    return Promise.resolve(respond(call))
-  }
+    return respond(call)
+  })
   return calls
 }
 
-// For a test that must not reach the network at all.
-export function forbidRequests() {
-  return stubGitHub(({ url }) => {
-    throw new Error(`unexpected request: ${url}`)
-  })
-}
+// What each call asked acme/app for, by its path there; the whole URL of
+// anything else.
+export const pathsOf = (calls) => calls.map(({ url }) => url.replace(API, ''))
+
+// A listing's entry for a file of `text`, or for a symlink to it.
+export const blob = (text, mode = '100644') => ({ mode, type: 'blob', sha: objectId('blob', Buffer.from(text)).toString('hex') })
 
 // The tree of `files`, by path, and GitHub's listing of each tree in it,
 // by id.

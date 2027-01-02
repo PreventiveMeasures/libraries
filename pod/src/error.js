@@ -3,7 +3,6 @@ export class PodError extends Error {
   constructor(detail, where, options) {
     super(where === undefined ? detail : `${where}: ${detail}`, options)
     this.name = 'PodError'
-    this.detail = detail
     this.where = where
   }
 }

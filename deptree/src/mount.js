@@ -1,7 +1,7 @@
 // A tree mounted into the caller's Vfs, judged whole first so a refusal leaves it as it was. A
 // node_modules there already is refused: kept, Node would read it as the tree's; removed, it would be lost.
 
-import { VfsError } from '@preventive/vfs'
+import { Vfs, VfsError } from '@preventive/vfs'
 import { basename, dirname } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from './error.js'
 
@@ -11,6 +11,10 @@ import { DeptreeError, quote } from './error.js'
 export const fold = (name) => name.normalize('NFD').toLowerCase().toUpperCase().toLowerCase()
 
 const where = (path) => `vfs[${quote(path)}]`
+
+export function checkTarget(target) {
+  if (target !== undefined && !(target instanceof Vfs)) throw new TypeError('vfs must be a Vfs, or left out')
+}
 
 export function checkNoModules(vfs, folded) {
   for (const { path } of vfs.walk('/')) {
@@ -81,9 +85,9 @@ export function checkWrite(vfs, root, path, real) {
   return at
 }
 
-export function writeLink(vfs, path, target) {
+export function writeLink(vfs, path, target, real) {
   if (!isInside(path)) throw new DeptreeError('is not a place within the tree', quote(path))
-  if (path.includes('/')) makeDirs(vfs, dirname(path))
+  if (path.includes('/')) makeDirs(vfs, dirname(path), real)
   try {
     vfs.symlink(target, `/${path}`)
   } catch (error) {

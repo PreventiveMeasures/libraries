@@ -3,7 +3,7 @@ import { parseToml } from '@preventive/lockfile/toml.js'
 import { Vfs } from '@preventive/vfs'
 import { DeptreeError, quote } from '../error.js'
 import { own } from '../manifest.js'
-import { checkNoDir, mount, writeFiles } from '../mount.js'
+import { checkNoDir, checkTarget, mount, writeFiles } from '../mount.js'
 import { decodeUtf8 } from '../project.js'
 import { checkHost, inputsOf } from './inputs.js'
 import { about, fetchCrates, vendoredPackages } from './registry.js'
@@ -73,7 +73,6 @@ function checkLock(lock, inputs, crates, vendored) {
   return new Map(texts.entries().map(([key, { links }]) => [key, links]))
 }
 
-// Each crate's bytes are let go once its files are written, which copies them.
 function writeTree(crates, vendored, stats) {
   const vfs = new Vfs()
   for (const { key, directory } of crates) {
@@ -82,14 +81,13 @@ function writeTree(crates, vendored, stats) {
     writeFiles(vfs, path, { dirs: dirs.keys(), files }, stats)
     for (const [dir, mode] of dirs) vfs.chmod(`/${path}/${dir}`, mode)
     vfs.chmod(`/${path}`, root)
-    vendored.delete(key)
   }
   return vfs
 }
 
 export async function buildCargoTree(options) {
   const { host: given, vfs: into } = options ?? {}
-  if (into !== undefined && !(into instanceof Vfs)) throw new TypeError('vfs must be a Vfs, or left out')
+  checkTarget(into)
   const inputs = inputsOf(options ?? {})
   const host = checkHost(given)
   const folded = host.os === 'darwin'
@@ -106,7 +104,6 @@ export async function buildCargoTree(options) {
   const vendored = await fetchCrates(crates, host.comment)
   const links = checkLock(lock, { root, packages, config, keys }, crates, vendored)
   const stats = { packages: Object.keys(lock.packages).length, vendored: crates.length, files: 0, bytes: 0 }
-  // Before writeTree lets each crate go.
   const installed = crates.map(({ key, directory, name, version, checksum }) => ({ path: `vendor/${directory}`, name, version, source: lock.packages[key].source, checksum, commit: vendored.get(key).commit, ...links.get(key) }))
   const vfs = writeTree(crates, vendored, stats)
   return { vfs: mount(vfs, into, folded, checkNoVendor), stats, installed }

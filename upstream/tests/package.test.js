@@ -15,19 +15,21 @@ const cpuMs = (start) => { const { user, system } = cpuUsage(start); return (use
 
 const own = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 
+const APP = { github: 'acme/app', url: 'https://github.com/acme/app' }
+
 describe('getRepo', () => {
   it("reads this package's own package.json", () => {
     assert.deepEqual(getRepo(own), { github: 'PreventiveMeasures/libraries', directory: 'upstream', url: 'https://github.com/PreventiveMeasures/libraries' })
   })
 
   it('takes `bugs` as the URL itself, as a package.json may carry it', () => {
-    assert.deepEqual(getRepo({ bugs: 'https://github.com/acme/app/issues' }), { github: 'acme/app', url: 'https://github.com/acme/app' })
+    assert.deepEqual(getRepo({ bugs: 'https://github.com/acme/app/issues' }), APP)
     assert.deepEqual(getRepo({ bugs: 'bugs@acme.example' }), {})
   })
 
   it('reads a repo name with dots off a tracker, and GitHub\'s host and the scheme in any case', () => {
     assert.deepEqual(getRepo({ bugs: { url: 'https://github.com/socketio/socket.io/issues' } }), { github: 'socketio/socket.io', url: 'https://github.com/socketio/socket.io' })
-    assert.deepEqual(getRepo({ bugs: 'https://github.com/acme/app/issues/' }), { github: 'acme/app', url: 'https://github.com/acme/app' })
+    assert.deepEqual(getRepo({ bugs: 'https://github.com/acme/app/issues/' }), APP)
     assert.deepEqual(getRepo({ bugs: 'https://github.com/acme/app/issues//' }), {})
     for (const pkg of [
       { bugs: 'https://GitHub.com/acme/app/issues' },
@@ -65,14 +67,14 @@ describe('getRepo', () => {
       { homepage: 'https://github.com/acme/app/tree/main' },
       { homepage: 'https://github.com/acme/app/tree/main/' },
     ]) {
-      assert.deepEqual(getRepo(pkg), { github: 'acme/app', url: 'https://github.com/acme/app' }, JSON.stringify(pkg))
+      assert.deepEqual(getRepo(pkg), APP, JSON.stringify(pkg))
     }
-    assert.deepEqual(getRepo({ homepage: 'https://github.com/acme/app/tree/main/packages/x/' }), { github: 'acme/app', directory: 'packages/x', url: 'https://github.com/acme/app' })
-    assert.deepEqual(getRepo({ homepage: 'https://github.com:443/acme/app/tree/main/packages/x' }), { github: 'acme/app', directory: 'packages/x', url: 'https://github.com/acme/app' })
+    assert.deepEqual(getRepo({ homepage: 'https://github.com/acme/app/tree/main/packages/x/' }), { ...APP, directory: 'packages/x' })
+    assert.deepEqual(getRepo({ homepage: 'https://github.com:443/acme/app/tree/main/packages/x' }), { ...APP, directory: 'packages/x' })
     // A URL's path is percent-encoded; the directory is the tree path it spells.
-    assert.deepEqual(getRepo({ homepage: 'https://github.com/acme/app/tree/main/my%20dir/caf%C3%A9%23x' }), { github: 'acme/app', directory: 'my dir/café#x', url: 'https://github.com/acme/app' })
+    assert.deepEqual(getRepo({ homepage: 'https://github.com/acme/app/tree/main/my%20dir/caf%C3%A9%23x' }), { ...APP, directory: 'my dir/café#x' })
     for (const directory of ['%2e%2e/x', 'a/%2E/b', 'a%2F%2Fb', '%00x', 'caf%C3', 'a%zz']) {
-      assert.deepEqual(getRepo({ homepage: `https://github.com/acme/app/tree/main/${directory}` }), { github: 'acme/app', url: 'https://github.com/acme/app' }, directory)
+      assert.deepEqual(getRepo({ homepage: `https://github.com/acme/app/tree/main/${directory}` }), APP, directory)
     }
     for (const pkg of [{ homepage: 'https://github.com/acme/app/tree' }, { homepage: 'https://github.com/acme/app/blob/main/README.md' }, { bugs: 'https://github.com/acme/../issues' }, { repository: 'https://GitHub.com.evil.example/acme/app' }, { repository: 'git@GitHub.com.evil.example:acme/app' }, { repository: 'https://github.com:443@evil.example/acme/app' }, { bugs: 'https://github.com:443@evil.example/acme/app/issues' }, { homepage: 'https://github.com:443@evil.example/acme/app' }, { homepage: 'https://github.com:x/acme/app' }, { bugs: 'https://github.com:x/acme/app/issues' }, { repository: 'https://github.com:x/acme/app' }]) {
       assert.deepEqual(getRepo(pkg), {}, JSON.stringify(pkg))
@@ -82,12 +84,11 @@ describe('getRepo', () => {
   it('takes any directory git could have, but no traversal', () => {
     const at = (directory) => getRepo({ repository: { url: 'https://github.com/acme/mono', directory } }).directory
     for (const directory of ['packages/@scope/pkg', 'packages/café', 'my dir/pkg', '.github/actions/x', 'a+b/c~d', ' packages/pkg', 'packages/pkg ']) assert.equal(at(directory), directory)
-    assert.equal(at('./packages/pkg/'), 'packages/pkg')
+    for (const directory of ['./packages/pkg/', '/packages/pkg']) assert.equal(at(directory), 'packages/pkg', directory)
     // `repository.directory` is a path its author may write with Windows' `\`; a homepage's tree path
     // is the one place a `\` (`%5C`) is a name's own.
-    for (const directory of ['packages\\pkg', '.\\packages\\pkg\\', 'packages/sub\\pkg']) {
-      assert.equal(at(directory), directory.includes('sub') ? 'packages/sub/pkg' : 'packages/pkg', JSON.stringify(directory))
-    }
+    for (const directory of ['packages\\pkg', '.\\packages\\pkg\\']) assert.equal(at(directory), 'packages/pkg', JSON.stringify(directory))
+    assert.equal(at('packages/sub\\pkg'), 'packages/sub/pkg')
     assert.equal(at('..\\x'), undefined)
     assert.equal(getRepo({ homepage: 'https://github.com/acme/app/tree/main/a%5Cb' }).directory, 'a\\b')
     // Empty and `.` parts are dropped; a `..` part names no directory, whatever it would come to.
@@ -99,7 +100,7 @@ describe('getRepo', () => {
     const at = (directory) => getRepo({ repository: { url: 'https://github.com/acme/app', directory } }).directory
     for (const directory of ['', '.', './', '/', '/.', './.', '//', '.\\']) assert.equal(at(directory), '', JSON.stringify(directory))
     for (const directory of [undefined, null, 42]) assert.equal(at(directory), undefined, `${directory}: unknown, not the root`)
-    assert.deepEqual(getRepo({ repository: 'github:acme/app' }), { github: 'acme/app', url: 'https://github.com/acme/app' })
+    assert.deepEqual(getRepo({ repository: 'github:acme/app' }), APP)
     // Declared, the root holds over a homepage naming a subdirectory.
     const homepage = 'https://github.com/acme/app/tree/main/packages/x'
     assert.equal(getRepo({ repository: { url: 'https://github.com/acme/app', directory: './' }, homepage }).directory, '')
@@ -111,12 +112,12 @@ describe('getRepo', () => {
     assert.deepEqual(getRepo({ repository: { url: 'https://gitlab.com/acme/app.git', directory: 'packages/x' } }), {})
     const tracker = { bugs: 'https://github.com/acme/app/issues' }
     for (const repository of [{ url: 'https://gitlab.com/other/mono.git', directory: 'packages/x' }, { url: 'not a url', directory: 'packages/x' }, { directory: 'packages/x' }]) {
-      assert.deepEqual(getRepo({ ...tracker, repository }), { github: 'acme/app', url: 'https://github.com/acme/app' }, JSON.stringify(repository))
+      assert.deepEqual(getRepo({ ...tracker, repository }), APP, JSON.stringify(repository))
     }
     // `repository` decides, down to its letter case.
     assert.deepEqual(getRepo({ ...tracker, repository: { url: 'git+https://github.com/Acme/App.git', directory: 'packages/x' } }), { github: 'Acme/App', directory: 'packages/x', url: 'https://github.com/Acme/App' })
     // Where it names no GitHub repo, a homepage into the tracker's repo still gives the directory.
-    assert.deepEqual(getRepo({ ...tracker, repository: 'gitlab:acme/app', homepage: 'https://github.com/Acme/App/tree/main/packages/y' }), { github: 'acme/app', directory: 'packages/y', url: 'https://github.com/acme/app' })
+    assert.deepEqual(getRepo({ ...tracker, repository: 'gitlab:acme/app', homepage: 'https://github.com/Acme/App/tree/main/packages/y' }), { ...APP, directory: 'packages/y' })
   })
 
   it('answers nothing, rather than throwing, where nothing names a GitHub repo', () => {
@@ -126,7 +127,7 @@ describe('getRepo', () => {
   })
 
   it('answers a url only for a GitHub repo it parsed, and only as that repo\'s GitHub page', () => {
-    const pkgs = [
+    for (const pkg of [
       { repository: 'gitlab:acme/app' },
       { repository: 'bitbucket:acme/app' },
       { repository: 'https://gitlab.com/acme/app.git' },
@@ -137,19 +138,16 @@ describe('getRepo', () => {
       { repository: 'https://evil.example\\@github.com/acme/app' },
       { homepage: 'https://acme.example/docs' },
       { bugs: 'https://tracker.example/acme/issues' },
-      { repository: 'git+https://user:secret@github.com/acme/app.git' },
-      { repository: 'git@github.com:acme/app.git', homepage: 'https://acme.example' },
-      { bugs: { url: 'http://github.com/acme/app/issues' } },
-      { homepage: 'https://www.github.com/Acme/App/tree/main/pkg#readme' },
-    ]
-    for (const pkg of pkgs) {
-      const link = getRepo(pkg)
-      if (link.github === undefined) {
-        assert.deepEqual(link, {}, JSON.stringify(pkg))
-      } else {
-        assert.equal(link.url, `https://github.com/${link.github}`, JSON.stringify(pkg))
-        assert.doesNotMatch(JSON.stringify(link), /secret|token|www\.|http:|\.git\b|git@|#/u, JSON.stringify(pkg))
-      }
+    ]) {
+      assert.deepEqual(getRepo(pkg), {}, JSON.stringify(pkg))
+    }
+    for (const [pkg, link] of [
+      [{ repository: 'git+https://user:secret@github.com/acme/app.git' }, APP],
+      [{ repository: 'git@github.com:acme/app.git', homepage: 'https://acme.example' }, APP],
+      [{ bugs: { url: 'http://github.com/acme/app/issues' } }, APP],
+      [{ homepage: 'https://www.github.com/Acme/App/tree/main/pkg#readme' }, { github: 'Acme/App', directory: 'pkg', url: 'https://github.com/Acme/App' }],
+    ]) {
+      assert.deepEqual(getRepo(pkg), link, JSON.stringify(pkg))
     }
   })
 

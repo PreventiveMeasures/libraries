@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { parsePodfileLock } from '../../cocoapods.js'
+import { plain } from '../helpers.js'
 import { FIXTURES } from './fixtures.js'
 
 // Real lockfiles, as CocoaPods writes them: one iOS app that asks for every
@@ -13,7 +14,6 @@ const text = (name) => FIXTURES[name].lock
 const podfile = (name) => FIXTURES[name].podfile
 const read = (name) => parsePodfileLock(text(name), { podfile: podfile(name) })
 const VERSIONS = ['1.17.0', '1.16.2', '1.15.2', '1.12.1', '1.10.2']
-const plain = (value) => structuredClone(value)
 
 const COMMIT = '529bfcb6a47276296d202b94a9c49ad6a10b6da2'
 
@@ -21,12 +21,7 @@ describe('every version reads to the same lockfile', async () => {
   const locks = Object.fromEntries(await Promise.all(VERSIONS.map(async (version) => [version, await read(`cocoapods-${version}`)])))
 
   it('but for the version that wrote it', () => {
-    for (const version of VERSIONS) {
-      const { cocoapods, ...rest } = locks[version]
-      assert.equal(cocoapods, version)
-      const { cocoapods: _, ...latest } = locks['1.17.0']
-      assert.deepEqual(plain(rest), plain(latest), version)
-    }
+    for (const version of VERSIONS) assert.deepEqual(plain(locks[version]), { ...plain(locks['1.17.0']), cocoapods: version }, version)
   })
 })
 

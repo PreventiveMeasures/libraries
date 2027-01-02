@@ -6,7 +6,7 @@ import { listOverrides } from '../src/pnpm/overrides.js'
 
 // Checked against pnpm 10.33.4's own createVersionsOverrider on the cases
 // in the commit that brought it, with no difference.
-const hook = (overrides, ignored = []) => createHook({ overrides: listOverrides(overrides, {}), ignored })
+const hook = (overrides, { extensions, ignored = [], major } = {}) => createHook({ overrides: listOverrides(overrides, {}, major), extensions, ignored, major })
 
 describe('createHook', () => {
   it('replaces a dependency an override targets, and removes one overridden with -', () => {
@@ -25,17 +25,21 @@ describe('createHook', () => {
   // As pnpm 11.29.0 and 12.25.1 install, either order: the first that no
   // other is narrower than, as from 11.28.13 and 12.22.
   it('takes, for pnpm 11 and 12, the override no other is narrower than, whatever their order', () => {
-    const hook11 = (overrides, major = 11) => createHook({ overrides: listOverrides(overrides, {}, major), ignored: [], major })
-    for (const major of [11, 12]) {
-      for (const overrides of [{ ms: '2.1.3', 'ms@^2.1.0': '2.1.2' }, { 'ms@^2.1.0': '2.1.2', ms: '2.1.3' }]) {
-        assert.deepEqual(hook11(overrides, major)({ dependencies: { ms: '^2.1.0' } }, 'x').dependencies, { ms: '2.1.2' })
-      }
-      assert.deepEqual(hook11({ 'ms@<2': '1.0.0', ms: '2.1.3' }, major)({ dependencies: { ms: '1.0.0' } }, 'x').dependencies, { ms: '1.0.0' })
+    const cases = [
+      [{ ms: '2.1.3', 'ms@^2.1.0': '2.1.2' }, '^2.1.0', '2.1.2'],
+      [{ 'ms@^2.1.0': '2.1.2', ms: '2.1.3' }, '^2.1.0', '2.1.2'],
+      [{ 'ms@<2': '1.0.0', ms: '2.1.3' }, '1.0.0', '1.0.0'],
       // Neither is narrower than the other, by both ranges: the first is taken.
-      assert.deepEqual(hook11({ 'root@^1>ms': '1.0.0', 'root>ms@^2': '2.0.0' }, major)({ name: 'root', version: '1.0.0', dependencies: { ms: '^2.0.0' } }, 'x').dependencies, { ms: '1.0.0' })
-      assert.deepEqual(hook11({ 'root>ms@^2': '2.0.0', 'root@^1>ms': '1.0.0' }, major)({ name: 'root', version: '1.0.0', dependencies: { ms: '^2.0.0' } }, 'x').dependencies, { ms: '2.0.0' })
-      assert.deepEqual(hook11({ 'ms@^2': '2.0.0', 'ms@2': '2.0.0' }, major)({ dependencies: { ms: '^2.0.0' } }, 'x').dependencies, { ms: '2.0.0' })
-      assert.deepEqual(hook11({ 'ms@^2': '2.1.0', 'ms@2': '2.0.0' }, major)({ dependencies: { ms: '^2.0.0' } }, 'x').dependencies, { ms: '2.1.0' }, 'the same versions, written otherwise')
+      [{ 'root@^1>ms': '1.0.0', 'root>ms@^2': '2.0.0' }, '^2.0.0', '1.0.0'],
+      [{ 'root>ms@^2': '2.0.0', 'root@^1>ms': '1.0.0' }, '^2.0.0', '2.0.0'],
+      // The same versions, written otherwise.
+      [{ 'ms@^2': '2.0.0', 'ms@2': '2.0.0' }, '^2.0.0', '2.0.0'],
+      [{ 'ms@^2': '2.1.0', 'ms@2': '2.0.0' }, '^2.0.0', '2.1.0'],
+    ]
+    for (const major of [11, 12]) {
+      for (const [overrides, spec, ms] of cases) {
+        assert.deepEqual(hook(overrides, { major })({ name: 'root', version: '1.0.0', dependencies: { ms: spec } }, 'x').dependencies, { ms }, `pnpm ${major}: ${JSON.stringify(overrides)}`)
+      }
     }
   })
 
@@ -46,7 +50,7 @@ describe('createHook', () => {
     const picked = (pair, spec, major) => ['AB', 'BA'].map((order) => {
       const name = pair[0][0].slice(0, pair[0][0].indexOf('@', 1))
       const overrides = Object.fromEntries(order === 'AB' ? pair : pair.toReversed())
-      return createHook({ overrides: listOverrides(overrides, {}, major), ignored: [], major })({ dependencies: { [name]: spec } }, 'x').dependencies[name]
+      return hook(overrides, { major })({ dependencies: { [name]: spec } }, 'x').dependencies[name]
     })
     const cases = [
       [[['semver@<4.3.2', '4.3.2'], ['semver@>=2.0.0-alpha <5.7.2', '5.7.2']], '^4.0.0', ['4.3.2', '5.7.2']],
@@ -74,7 +78,7 @@ describe('createHook', () => {
   })
 
   it('removes an ignored optional dependency, from dependencies too', () => {
-    const read = hook({}, ['fsevents', '@esbuild/*'])({ dependencies: { fsevents: '2', a: '1' }, optionalDependencies: { fsevents: '2', '@esbuild/linux-x64': '1', b: '1' } }, 'x')
+    const read = hook({}, { ignored: ['fsevents', '@esbuild/*'] })({ dependencies: { fsevents: '2', a: '1' }, optionalDependencies: { fsevents: '2', '@esbuild/linux-x64': '1', b: '1' } }, 'x')
     assert.deepEqual(read, { dependencies: { a: '1' }, optionalDependencies: { b: '1' } })
   })
 
@@ -90,7 +94,7 @@ describe('createHook', () => {
   // pnpm 11 converges where no other override is chosen, drops a peer's
   // meta with the peer, and writes a path alone relative to a project too.
   it('reads overrides as pnpm 11 does', () => {
-    const hook11 = (overrides) => createHook({ overrides: listOverrides(overrides, {}, 11), ignored: [], major: 11 })
+    const hook11 = (overrides) => hook(overrides, { major: 11 })
     const converging = hook11({ 'foo@': '1.2.3', 'bar@': '2.0.0', bar: '3.0.0' })({ dependencies: { foo: '^1.0.0', bar: '^2.0.0' }, devDependencies: { foo: '^2.0.0' }, peerDependencies: { foo: '1.x' } }, 'x')
     assert.deepEqual(converging, { dependencies: { foo: '1.2.3', bar: '3.0.0' }, devDependencies: { foo: '^2.0.0' }, peerDependencies: { foo: '1.2.3' } })
     const gone = hook11({ p: '-' })({ peerDependencies: { p: '1', q: '1' }, peerDependenciesMeta: { p: { optional: true }, q: { optional: true } } }, 'x')
@@ -131,7 +135,7 @@ describe('createHook', () => {
 // 11.28.11 has too, on 20,000 random package.jsons and extensions, the order
 // of the names among it. Real installs by pnpm 12 resolve alike.
 describe('createHook with package extensions', () => {
-  const extended = (packageExtensions, { overrides = {}, ignored = [], major = 10 } = {}) => createHook({ overrides: listOverrides(overrides, {}, major), extensions: listExtensions(packageExtensions, major), ignored, major })
+  const extended = (packageExtensions, { overrides = {}, ignored } = {}) => hook(overrides, { extensions: listExtensions(packageExtensions), ignored })
 
   it('adds what an extension has to a package.json of the name it gives', () => {
     const read = extended({ a: { dependencies: { typescript: '5.9.3' }, peerDependencies: { react: '*' }, peerDependenciesMeta: { react: { optional: true } } }, b: { optionalDependencies: { x: '1' } } })

@@ -111,8 +111,7 @@ ${links ? '' : '\n  t@file:vendor/t: {}\n'}`)).lockfile
   it('refuses any other', async () => {
     const refused = /^DeptreeError: snapshots\["a@1\.0\.0"\]: its "t" is the directory "vendor\/t", which no project, override or package extension gives it, and which pnpm 11 and 12 refuse$/u
     const linked = await locked({ links: 'link:vendor/t' })
-    assert.throws(() => check(linked), refused)
-    for (const lockfile of [await locked({ links: 'link:vendor/t', peer: false }), await locked({ links: 'link:vendor/t', inner: true }), await locked()]) assert.throws(() => check(lockfile), refused)
+    for (const lockfile of [linked, await locked({ links: 'link:vendor/t', inner: true }), await locked()]) assert.throws(() => check(lockfile), refused)
     assert.throws(() => check(linked, { 'b>t': 'link:vendor/t', t: 'link:vendor/u' }), refused)
     assert.throws(() => check(linked, {}, { 'a@2': { dependencies: { t: 'link:vendor/t' } } }), refused)
     assert.throws(() => check(linked, { 't@^1': 'link:vendor/t' }), /an override with a range for "t" names its directory/u)

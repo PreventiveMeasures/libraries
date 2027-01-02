@@ -2,7 +2,7 @@
 
 import { Vfs } from '@preventive/vfs'
 import { DeptreeError, quote } from '../error.js'
-import { UNSAFE, isInside } from '../mount.js'
+import { UNSAFE, isInside, parentsOf } from '../mount.js'
 import { checkHostKeys, checkLeftOut, checkProject, checkTexts, readText, typeOf } from '../project.js'
 
 // 1.94 to 1.99 vendor alike, but for the `$comment` 1.97 and later write.
@@ -13,14 +13,12 @@ export function checkHost(host) {
   const minor = VERSION.exec(host.cargo)?.[1]
   if (minor === undefined) throw new DeptreeError(`cargo ${quote(host.cargo)} is not supported: only cargo 1.94.0 to 1.99.x are`, 'host.cargo')
   if (host.os === 'win32') throw new DeptreeError('Windows is not supported: cargo unpacks and names files otherwise there', 'host.os')
-  return { cargo: host.cargo, os: host.os, comment: Number(minor) >= 97 }
+  return { os: host.os, comment: Number(minor) >= 97 }
 }
 
 // A link at or on the way to the file is refused, so nothing is read from outside the project's view
 export function readUnlinked(project, file, what) {
-  const segments = file.split('/')
-  for (let i = 1; i <= segments.length; i++) {
-    const path = segments.slice(0, i).join('/')
+  for (const path of [...parentsOf(file), file]) {
     const type = typeOf(project, `/${path}`, false)
     if (type === undefined) return undefined
     if (type === 'symlink') throw new DeptreeError(`a link where cargo reads ${what} is not supported`, quote(path))

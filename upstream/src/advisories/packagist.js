@@ -5,7 +5,7 @@ import { allows, normalize, parseConstraints } from '@preventive/lockfile/compos
 import { isGhsa, isStrings, matches, show } from '../args.js'
 import { PACKAGIST, request } from '../http.js'
 import { chunks } from '../pool.js'
-import { advisoryUrl, isCve, isText, isUrl, metrics } from './common.js'
+import { advisoryUrl, coveredBy, isCve, isText, isUrl, metrics } from './common.js'
 
 // What `composer audit` reads. Its `/` is needed: without it, a 404.
 const ADVISORIES_URL = `${PACKAGIST}/api/security-advisories/`
@@ -25,14 +25,10 @@ function ghsaOf({ sources, link }) {
 
 // As `composer audit` matches. A constraint or version Composer can't read
 // is covered: a missed advisory is worse than a spare one.
-function versionsIn(asked, constraints) {
+const versionsIn = coveredBy((constraints) => {
   const parsed = parseConstraints(constraints)
-  if (parsed === undefined) return [...asked]
-  return asked.filter((version) => {
-    const normal = normalize(version)
-    return normal === undefined || allows(parsed, normal)
-  })
-}
+  return parsed && ((normal) => normal === undefined || allows(parsed, normal))
+}, normalize)
 
 function toRow(name, advisory, asked) {
   const ghsa = ghsaOf(advisory)

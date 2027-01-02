@@ -9,7 +9,7 @@ import { DeptreeError, quote } from '../error.js'
 import { createMatcher } from '../matcher.js'
 import { isInside } from '../mount.js'
 import { REGULAR, WORKSPACE, depthFirst, hoist, reachable } from './nm-hoist.js'
-import { groupsOf } from './production.js'
+import { peerGroupsOf, reachedInProd } from './production.js'
 
 // pnpm's name@version of a snapshot, by which it takes every snapshot of a package for the first. A
 // directory has no version, so all of one name are one; from pnpm 11.24 (`directories`) each is its own.
@@ -62,7 +62,7 @@ const nameOf = (key) => key.slice(0, key.indexOf('@', 1))
 // The providers a key's peers record, as pnpm 12's PeerBindings reads them: each group that is a key, but none
 // where one hash stands for them all, `hashed`
 function bindingsOf(key) {
-  const groups = groupsOf(key).filter((group) => !group.startsWith('patch_hash='))
+  const groups = peerGroupsOf(key)
   const hashed = groups.length === 1 && /^[\da-f]{32}$/iu.test(groups[0])
   return { hashed, providers: hashed ? [] : groups.filter(readable) }
 }
@@ -161,7 +161,7 @@ function tree12({ importers, packages }) {
 
 // pnpm 10's and 11's tree hoisted, a node by alias and snapshot, each made once, its dependencies before the
 // next, depth first. Importers made for projects pnpm has none for are not in it
-function hoisterTree(lockfile, autoInstallPeers, { directories = false, rootLinks = false } = {}) {
+function hoisterTree(lockfile, autoInstallPeers, { directories, rootLinks }) {
   const nodes = new Map()
   const referenceById = new Map()
   const nodeOf = (alias, ref) => {
@@ -202,15 +202,17 @@ function liftProjects(tree) {
   for (let project = pending.pop(); project !== undefined; project = pending.pop()) {
     const nested = projectsIn(project)
     for (const dep of nested) project.dependencies.delete(dep)
-    for (const dep of nested) tree.dependencies.add(dep)
-    pending.push(...nested)
+    for (const dep of nested) {
+      tree.dependencies.add(dep)
+      pending.push(dep)
+    }
   }
   return tree
 }
 
-// The tree as hoisted, of nodes with a name, an identName, references and
-// dependencies; with `directories` from pnpm 11.24, `rootLinks` from
-// 11.28.1, and `pnpm12` as pnpm 12 from 12.23.0.
+// The tree as hoisted, of nodes with a name, references and dependencies; with
+// `directories` from pnpm 11.24, `rootLinks` from 11.28.1, and `pnpm12` as
+// pnpm 12 from 12.23.0.
 export function hoistedTree(lockfile, autoInstallPeers, bounds, options = {}) {
   checkNoPackageLinks(lockfile)
   const tree = hoist(options.pnpm12 ? tree12(lockfile) : hoisterTree(lockfile, autoInstallPeers, options), { ...bounds, pnpm12: options.pnpm12 })
@@ -284,10 +286,10 @@ export function workspaceHoists(placed, lockfile, { hoistPattern, publicHoistPat
 // pnpm's build pass where any patch is configured, scripts ignored or not: each package patched or with an
 // install script built at the first reached copy (of its snapshot, or from 11.23 its package: `idOf`), its
 // files then linked into the others as the refusals say. Which copy it builds turns on an order not followed.
-export function hoistedBuilds(byDir, projects, builds, { hardlinks, keepsModules = false, idOf = (key) => key, changesOf, pnpm = '10' }) {
+// `dropping` is mayDrop's, needed where `hardlinks` and not `keepsModules`.
+export function hoistedBuilds(byDir, projects, builds, { hardlinks, keepsModules = false, dropping, idOf = (key) => key, changesOf, pnpm }) {
   const first = new Map()
   for (const node of byDir.values()) if (!first.has(idOf(node.key))) first.set(idOf(node.key), node.dir)
-  const dropping = mayDrop(byDir)
   const childrenOf = (node) => Object.entries({ ...node.pkg.dependencies, ...node.pkg.optionalDependencies }).map(([alias, key]) => [alias, first.get(idOf(key))]).filter(([, dir]) => dir !== undefined)
   const tops = byDir.values().filter((node) => projects.has(node.modules)).map((node) => node.dir)
   const reached = reachable(tops, (dir) => childrenOf(byDir.get(dir)).map(([, child]) => child))
@@ -367,8 +369,6 @@ export function hoistedModules(byDir, links, projects, manifests, lockfile) {
 
 // The snapshots `pnpm install --prod` would install, by pnpm's name@version.
 export function prodPackages(lockfile, skipped, directories, unwalked) {
-  const edges = ({ dependencies, optionalDependencies }, aliases) => [...Object.entries(dependencies), ...Object.entries(optionalDependencies)].flatMap(([alias, target]) => (aliases?.has(alias) ? [] : [target]))
-  const reached = reachable(Object.values(lockfile.importers).flatMap((importer) => edges(importer)), (key) => edges(lockfile.packages[key], unwalked.get(key)), (key) => key.startsWith('link:') || skipped.has(key))
-  return new Set(reached.values().map((key) => packageIdOf(key, lockfile.packages[key], directories)))
+  return new Set(reachedInProd(lockfile, skipped, unwalked).values().map((key) => packageIdOf(key, lockfile.packages[key], directories)))
 }
 

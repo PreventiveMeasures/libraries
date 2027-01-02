@@ -80,6 +80,18 @@ describe('a map is read whole or not at all', () => {
     assert.deepEqual(files.map((f) => [f.path, f.content]), [['a.js', 'x'], [null, null], [null, null]])
   })
 
+  it('reads more names than a call takes arguments, in a map and in a section', () => {
+    const names = Array.from({ length: 300_000 }, (_, i) => `n${i}`)
+    const map = { version: 3, sources: ['a.js'], names, mappings: `AAAA${vlq(names.length - 1)}` }
+    const section = (line) => ({ offset: { line, column: 0 }, map })
+    for (const [input, named] of [[map, [299_999]], [{ version: 3, sections: [section(0), section(1)] }, [299_999, 599_999]]]) {
+      const { names: read, nameList } = segmentsOf(readSourceMap(input))
+      assert.deepEqual([...read], named)
+      assert.deepEqual(named.map((name) => nameList[name]), named.map(() => 'n299999'))
+      assert.equal(nameList.length, names.length * named.length)
+    }
+  })
+
   it('marks what ignoreList names, or x_google_ignoreList', () => {
     const map = { version: 3, sources: ['a.js', 'node_modules/b/i.js'], mappings: '' }
     assert.deepEqual(readSourceMap({ ...map, ignoreList: [1] }).files.map((f) => f.ignored), [false, true])

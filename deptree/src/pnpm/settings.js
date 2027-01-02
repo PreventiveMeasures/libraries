@@ -40,7 +40,7 @@ function checkNpmrcRegistries(text) {
 // be set, as @preventive/upstream reads it too: pnpm reads the file then.
 const isNpmToken = (key, value) => key === '//registry.npmjs.org/:_authToken' && value === '${NPM_TOKEN}'
 
-function fromNpmrc(text, major) {
+function fromNpmrc(text) {
   const settings = new Map()
   let environment = false
   for (const { key, value, list, line } of parseNpmrc(text)) {
@@ -50,7 +50,7 @@ function fromNpmrc(text, major) {
       continue
     }
     const name = KEBAB.test(key) ? camelCase(key) : undefined
-    const read = name === undefined ? undefined : npmrcReader(name, major)
+    const read = name === undefined ? undefined : npmrcReader(name)
     if (read === undefined) {
       if (!isNpmToken(key, value)) environment ||= fromEnvironment(key) || fromEnvironment(value)
       continue
@@ -66,14 +66,14 @@ function fromNpmrc(text, major) {
 }
 
 // pnpm 10 takes Yarn's `resolutions` as overrides, under `pnpm.overrides`.
-function fromManifest(manifest, major) {
+function fromManifest(manifest) {
   const pnpm = manifest.pnpm === undefined ? {} : readers.mapping(manifest.pnpm, 'package.json: pnpm')
   const settings = new Map()
   for (const name of MANIFEST_KEYS) {
     if (!Object.hasOwn(pnpm, name) || name === 'overrides') continue
     const where = `package.json: pnpm.${name}`
     noEnvironment(pnpm[name], where)
-    const read = readerOf(name, where, major)
+    const read = readerOf(name, where, 10)
     if (read !== undefined) settings.set(name, { value: pnpm[name], where, read })
   }
   const { resolutions } = manifest
@@ -131,6 +131,17 @@ function derive(get) {
     peersSuffixMaxLength: get('peersSuffixMaxLength') ?? 1000,
     packages: get('packages'),
     linkWorkspacePackages: get('linkWorkspacePackages') ?? false,
+    // What pnpm 12 records in the lockfile: the first two where on, the rest where it is to.
+    recorded: {
+      addMissingPeerTypes: get('addMissingPeerTypes') || undefined,
+      projectScopedOptionalPeers: get('projectScopedOptionalPeers') || undefined,
+      ...(get('lockfile')?.includeResolutionSettings && {
+        autoDedupe: get('autoDedupe') ?? false,
+        dedupeInjectedDeps: get('dedupeInjectedDeps') ?? true,
+        dedupePeerDependents: get('dedupePeerDependents') ?? true,
+        linkWorkspacePackages: get('linkWorkspacePackages') ?? false,
+      }),
+    },
     pmOnFail: get('pmOnFail'),
     runtimeOnFail: get('runtimeOnFail'),
     packageImportMethod: get('packageImportMethod') ?? 'auto',
@@ -162,16 +173,16 @@ function settle(layers, manifest) {
 }
 
 // Overrides that name nothing are none, and leave those below them.
-export function readSettings({ workspace, npmrc, manifest, major = 10, pinned = false }) {
+export function readSettings({ workspace, npmrc = '', manifest, major = 10, pinned = false }) {
   const fromYaml = () => (workspace === undefined ? new Map() : fromWorkspace(workspace, major, pinned))
   if (major >= 11) {
-    if (npmrc !== undefined) checkNpmrcRegistries(npmrc)
+    checkNpmrcRegistries(npmrc)
     const settings = settle([fromYaml()], manifest)
     settings.runtimeNodeVersion = runtimeNode(manifest, settings.runtimeOnFail)
     return settings
   }
-  const rc = npmrc === undefined ? { settings: new Map(), environment: false } : fromNpmrc(npmrc, major)
-  const rest = [fromYaml(), fromManifest(manifest, major)]
+  const rc = fromNpmrc(npmrc)
+  const rest = [fromYaml(), fromManifest(manifest)]
   const settings = settle([rc.settings, ...rest], manifest)
   if (rc.environment && JSON.stringify(settings) !== JSON.stringify(settle(rest, manifest))) {
     throw new DeptreeError('a line takes a value from the environment, which pnpm drops the whole file for where it is unset, and the file sets what would change the tree', '.npmrc')

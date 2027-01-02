@@ -6,13 +6,15 @@ import { deflateSync } from 'node:zlib'
 
 const TYPES = { commit: 1, tree: 2, blob: 3, tag: 4 }
 
-// A commit of `tree`, its id and its object's bytes.
-export function commitOf(tree, message = 'acme\n') {
-  const object = Buffer.from(`tree ${tree}\nauthor Acme <acme@example.com> 0 +0000\ncommitter Acme <acme@example.com> 0 +0000\n\n${message}`)
-  return { id: createHash('sha1').update(`commit ${object.length}\0`).update(object).digest('hex'), object }
+// The commit object of `text`, by its id.
+export function commit(text) {
+  const data = Buffer.from(text)
+  return { id: createHash('sha1').update(`commit ${data.length}\0`).update(data).digest('hex'), type: 'commit', data }
 }
 
-export function packOf(objects) {
+export const commitOf = (tree, message = 'acme\n') => commit(`tree ${tree}\nauthor Acme <acme@example.com> 0 +0000\ncommitter Acme <acme@example.com> 0 +0000\n\n${message}`)
+
+export function packOf(...objects) {
   const parts = [Buffer.from('PACK'), Buffer.from([0, 0, 0, 2]), Buffer.alloc(4)]
   parts[2].writeUInt32BE(objects.length)
   for (const { type, data } of objects) {
@@ -32,7 +34,8 @@ export function packOf(objects) {
   return Buffer.concat([body, createHash('sha1').update(body).digest()])
 }
 
-const pkt = (data) => Buffer.concat([Buffer.from((data.length + 4).toString(16).padStart(4, '0')), Buffer.from(data)])
+// A packet line of git's: its length in hex, itself included, and the data.
+export const pkt = (data) => Buffer.concat([Buffer.from((data.length + 4).toString(16).padStart(4, '0')), Buffer.from(data)])
 
 // As GitHub answers a fetch with `deepen 1`: shallow-info, then the pack on
 // side-band 1, a progress line on 2 among it, cut into pieces of `piece`.

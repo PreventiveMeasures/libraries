@@ -3,7 +3,7 @@ import { env } from '#env'
 import { assert } from '#assert'
 import { fetchJSON } from './fetch-json.js'
 import { ollamaOrigin, resolveOllamaTag } from './ollama.js'
-import { addUsage, calculateCost, canThink, compactThresholdFor, effortsFor, emptyUsage, needsExplicitNoThink, ollamaModels, ollamaTagFor, reasoningModeFor, resolveModel, wireModelFor } from './models.js'
+import { calculateCost, canThink, compactThresholdFor, effortsFor, needsExplicitNoThink, ollamaModels, ollamaTagFor, reasoningModeFor, resolveModel, sumUsage, wireModelFor } from './models.js'
 import { anthropicAuthHeader, anthropicShape, chatCompletionsBase, parseArgs, stripNamespace, toAnthropicModel, truncationError } from './wire-formats.js'
 
 export { isMaxTokensTruncation, refusalOf } from './wire-formats.js'
@@ -98,7 +98,7 @@ function openaiResponsesShape(modelId) {
 
     checkResponse(json) {
       if (json.error) return `API error: ${json.error.message ?? 'unknown'}`
-      if (json.status === 'failed') return `API error: ${json.error?.message ?? 'failed'}`
+      if (json.status === 'failed') return 'API error: failed'
       if (json.status === 'incomplete' && json.incomplete_details?.reason === 'max_output_tokens') {
         return truncationError('max_output_tokens')
       }
@@ -154,7 +154,7 @@ const isOpenAIRoute = (model) => model.startsWith('openai/')
 // The namespace picks the upstream, whose own endpoint, body, headers and parsing the route speaks
 // (Cloudflare AI Gateway and LiteLLM serve Anthropic natively only). `origin` is the part before
 // `/v1`.
-function gatewayAdapter({ origin, apiUrlEnv, apiKeyEnv }) {
+function gatewayAdapter(origin) {
   // The id stays namespaced: on a gateway it is the routing key the operator configured, not a
   // model name the upstream API resolves.
   const messages = anthropicShape((model) => model)
@@ -162,7 +162,7 @@ function gatewayAdapter({ origin, apiUrlEnv, apiKeyEnv }) {
   const chat = CHAT_COMPLETIONS_SHAPE
   const shapes = { messages, responses, chat }
   // OpenAI takes Responses, as chat completions caps effort below `max` and has no
-  // `reasoning.mode`. A missing model, which public buildRequestHeaders allows, takes the chat
+  // `reasoning.mode`. A missing model, which buildRequestHeaders allows, takes the chat
   // route, not a TypeError.
   const routeOf = (model) => (isAnthropicRoute(model ?? '') ? 'messages' : isOpenAIRoute(model ?? '') ? 'responses' : 'chat')
   const routesMessages = (model) => routeOf(model) === 'messages'
@@ -176,11 +176,11 @@ function gatewayAdapter({ origin, apiUrlEnv, apiKeyEnv }) {
     // For setProvider's "is this gateway configured" check; urlFor is what goes on the wire.
     url: urls.chat,
     urlFor: (model) => urls[routeOf(model)],
-    apiUrlEnv,
+    apiUrlEnv: 'AI_GATEWAY_API_URL',
     // Bearer, plus x-api-key on the Messages route: a pass-through gateway forwards the latter,
     // LiteLLM and Portkey check the former, and neither rejects the spare.
     authHeader: (key, model) => ({ ...bearerAuth(key), ...(routesMessages(model) ? anthropicAuthHeader(key) : null) }),
-    apiKey: () => env(apiKeyEnv),
+    apiKey: () => env('AI_GATEWAY_API_KEY'),
     // Names the wire format in the resumable-history stamp: one provider name covers three shapes
     // here, so the name alone can't tell a partial written on one route apart from another.
     wireRoute: routeOf,
@@ -188,13 +188,13 @@ function gatewayAdapter({ origin, apiUrlEnv, apiKeyEnv }) {
     buildRequestBody: (model, ...rest) => shapes[routeOf(model)].buildRequestBody(model, ...rest),
     buildInitialUserMessage: (model, ...rest) => shapes[routeOf(model)].buildInitialUserMessage(model, ...rest),
     // The beta headers (task budget, compaction) belong to the Messages route only.
-    extraHeaders: (opts = {}) => (routesMessages(opts.model) ? messages.extraHeaders(opts) : null),
+    extraHeaders: (opts) => (routesMessages(opts.model) ? messages.extraHeaders(opts) : null),
 
     checkResponse: (json) => parse(json).checkResponse(json),
     extractResponseText: (json) => parse(json).extractResponseText(json),
     extractToolCalls: (json) => parse(json).extractToolCalls(json),
-    countCompactions: (json) => parse(json).countCompactions?.(json) ?? 0,
-    unhandledOutputTypes: (json) => parse(json).unhandledOutputTypes?.(json) ?? [],
+    countCompactions: (json) => parse(json).countCompactions?.(json),
+    unhandledOutputTypes: (json) => parse(json).unhandledOutputTypes?.(json),
     appendToolResults: (thread, json, toolCalls, results) => parse(json).appendToolResults(thread, json, toolCalls, results),
   }
 }
@@ -209,7 +209,7 @@ const CHAT_COMPLETIONS_SHAPE = {
     // Same request-level field the Anthropic adapter sends, gated the same way -- a gateway forwards
     // it verbatim, so an Anthropic model caches its conversation identically either way it is
     // reached. Anthropic-backed routes only: no other provider we route reads this field.
-    if (isAnthropicRoute(model) && cachesConversation({ turn: opts.turn })) body.cache_control = { type: 'ephemeral' }
+    if (isAnthropicRoute(model) && cachesConversation(opts.turn)) body.cache_control = { type: 'ephemeral' }
     return body
   },
 
@@ -248,11 +248,7 @@ const ADAPTERS = {
   },
 
   // A gateway of your own: LiteLLM, Portkey, a self-hosted proxy. No default origin.
-  gateway: gatewayAdapter({
-    origin: env('AI_GATEWAY_API_URL'),
-    apiUrlEnv: 'AI_GATEWAY_API_URL',
-    apiKeyEnv: 'AI_GATEWAY_API_KEY',
-  }),
+  gateway: gatewayAdapter(env('AI_GATEWAY_API_URL')),
 
   // Ollama's OpenAI-compatible endpoint, serving models already pulled onto this machine. Local and
   // keyless: OLLAMA_API_KEY exists only for one reached through a proxy that wants auth.
@@ -389,11 +385,7 @@ export const buildInitialUserMessage = delegate('buildInitialUserMessage')
 
 // The tokens a response was billed for, every step summed.
 export function normalizeOneUsage(data) {
-  const steps = usageSteps(data)
-  if (steps.length <= 1) return steps[0] ?? null
-  const total = emptyUsage()
-  for (const step of steps) addUsage(total, step)
-  return total
+  return sumUsage(usageSteps(data))
 }
 
 // Each sampling step a response was billed for, the reply's last: one, unless Anthropic compacted
@@ -408,42 +400,53 @@ export function usageSteps(data) {
 // With the compaction beta, every response lists its steps there, and an entry of that type appears
 // only when the request summarised. A re-applied summary costs nothing, and lists none.
 function compactionSteps(data) {
-  const iterations = data?.usage?.iterations
+  const { iterations } = data.usage
   if (!Array.isArray(iterations)) return []
   return iterations.filter((step) => step?.type === 'compaction').map((step) => ({
-    input: step.input_tokens ?? 0,
-    output: step.output_tokens ?? 0,
+    input: amount(step.input_tokens),
+    output: amount(step.output_tokens),
     // Documented without cache fields, read in case a step ever carries them.
-    cacheRead: step.cache_read_input_tokens ?? 0,
-    cacheWrite5m: step.cache_creation_input_tokens ?? 0,
+    cacheRead: amount(step.cache_read_input_tokens),
+    cacheWrite5m: amount(step.cache_creation_input_tokens),
     cacheWrite1h: 0,
     cost: 0,
   }))
 }
 
+// A token count or a cost, as a number whatever the reply spells it as: the sums would join strings.
+// A numeric string is taken as its number, since passing one over would bill its tokens at nothing.
+// What is no amount (other text, a negative, null) is as if not given: 0 where nothing else gives
+// it, which for a cost leaves the price table's figure.
+function amount(value, otherwise = 0) {
+  const number = typeof value === 'string' && value.trim() !== '' ? Number(value) : value
+  return Number.isFinite(number) && number >= 0 ? number : otherwise
+}
+
 function replyUsage(data) {
-  if (!data?.usage) return null
-  const u = data.usage
+  const u = data?.usage
+  // `in` throws on a primitive, and the answer it came with is paid for.
+  if (u === null || typeof u !== 'object') return null
   // Anthropic and Responses both name `input_tokens` / `output_tokens`; their cache fields tell
   // them apart (`cache_read_input_tokens` against `input_tokens_details`).
   if ('input_tokens' in u) {
     const cc = u.cache_creation
-    const cacheWrite1h = cc?.ephemeral_1h_input_tokens ?? 0
+    const cacheWrite1h = amount(cc?.ephemeral_1h_input_tokens)
+    const prompt = amount(u.input_tokens)
     // Anthropic's `input_tokens` EXCLUDES cache reads and writes, OpenAI's includes both:
     // subtracted for OpenAI alone, or a cached read is charged twice, full and at 0.1x.
     const anthropic = u.cache_read_input_tokens !== undefined
     const cacheRead = anthropic
-      ? u.cache_read_input_tokens
-      : Math.min(u.input_tokens_details?.cached_tokens ?? 0, u.input_tokens)
+      ? amount(u.cache_read_input_tokens)
+      : Math.min(amount(u.input_tokens_details?.cached_tokens), prompt)
     // From GPT-5.6, OpenAI bills a cache write at 1.25x input, Anthropic's 5m rate, so it goes on
     // that leg; earlier rows name their input rate as `cacheWritePrice`.
     const openaiWrite = anthropic
       ? 0
-      : Math.min(u.input_tokens_details?.cache_write_tokens ?? 0, u.input_tokens - cacheRead)
-    const cacheWrite5m = (cc ? (cc.ephemeral_5m_input_tokens ?? 0) : (u.cache_creation_input_tokens ?? 0)) + openaiWrite
+      : Math.min(amount(u.input_tokens_details?.cache_write_tokens), prompt - cacheRead)
+    const cacheWrite5m = amount(cc ? cc.ephemeral_5m_input_tokens : u.cache_creation_input_tokens) + openaiWrite
     return {
-      input: anthropic ? u.input_tokens : u.input_tokens - cacheRead - openaiWrite,
-      output: u.output_tokens,
+      input: anthropic ? prompt : prompt - cacheRead - openaiWrite,
+      output: amount(u.output_tokens),
       cacheRead, cacheWrite5m, cacheWrite1h,
       cost: 0,
     }
@@ -452,18 +455,19 @@ function replyUsage(data) {
   // rate being cacheRead's. `prompt_tokens` includes the cached ones, so they are subtracted for
   // the fresh input.
   if ('prompt_tokens' in u) {
+    const prompt = amount(u.prompt_tokens)
     // Capped at the prompt itself: a backend that ever reported the two as disjoint counts would
     // otherwise claim more cache reads than there were prompt tokens (and drive the fresh-input
     // count negative).
-    const cacheRead = Math.min(u.cached_tokens ?? u.prompt_tokens_details?.cached_tokens ?? 0, u.prompt_tokens)
+    const cacheRead = Math.min(amount(u.cached_tokens, amount(u.prompt_tokens_details?.cached_tokens)), prompt)
     // OpenAI reports its cache writes here too, folded into prompt_tokens like the reads, and to
     // the same 5m leg as the Responses spelling above. Capped at what the reads left over.
-    const cacheWrite = Math.min(u.prompt_tokens_details?.cache_write_tokens ?? 0, u.prompt_tokens - cacheRead)
+    const cacheWrite = Math.min(amount(u.prompt_tokens_details?.cache_write_tokens), prompt - cacheRead)
     return {
-      input: u.prompt_tokens - cacheRead - cacheWrite,
-      output: u.completion_tokens,
+      input: prompt - cacheRead - cacheWrite,
+      output: amount(u.completion_tokens),
       cacheRead, cacheWrite5m: cacheWrite, cacheWrite1h: 0,
-      cost: u.cost ?? 0,
+      cost: amount(u.cost),
     }
   }
   return null

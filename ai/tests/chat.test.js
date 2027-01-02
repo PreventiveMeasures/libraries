@@ -5,105 +5,58 @@ import { ask, isResumableHistory, normalizeUsage } from '../src/chat.js'
 import { calculateCost } from '../src/models.js'
 
 describe('isResumableHistory', () => {
-  it('accepts a well-formed history with response + messages on every entry', () => {
-    const ok = [
-      { request: {}, response: { content: [] }, messages: [{ role: 'user', content: 'hi' }], toolCalls: [], results: [] },
-      { request: {}, response: { content: [] }, messages: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: 'hey' }], toolCalls: [], results: [] },
-    ]
-    assert.equal(isResumableHistory(ok), true)
-  })
+  const TURN = { request: {}, response: { content: [] }, messages: [{ role: 'user', content: 'hi' }], toolCalls: [], results: [] }
+  const CALL = { id: 't1', name: 'terminal', args: { command: 'ls' } }
 
-  it('rejects an empty history', () => {
-    assert.equal(isResumableHistory([]), false)
-  })
+  for (const [name, history, provider] of [
+    // A run that finished cleanly but lost the .md write would land here: the
+    // partial has the final turn cached, no tool calls. Resume is supposed to
+    // short-circuit on this shape.
+    ['a response and messages on every entry, the last without tool calls', [TURN, TURN]],
+    ['a tail entry with a result per tool call', [{ ...TURN, toolCalls: [CALL], results: ['{}'] }]],
+    ['entries the asked-for provider stamped', [{ ...TURN, provider: 'anthropic' }], 'anthropic'],
+  ]) {
+    it(`accepts ${name}`, () => {
+      assert.equal(isResumableHistory(history, { provider }), true)
+    })
+  }
 
-  it('rejects when the value is not an array', () => {
-    assert.equal(isResumableHistory(null), false)
-    assert.equal(isResumableHistory({}), false)
-    assert.equal(isResumableHistory('history'), false)
-  })
-
-  it('rejects when any entry is missing `response`', () => {
-    const bad = [
-      { request: {}, response: { content: [] }, messages: [], toolCalls: [], results: [] },
-      { request: {}, messages: [], toolCalls: [], results: [] }, // no response
-    ]
-    assert.equal(isResumableHistory(bad), false)
-  })
-
-  it('rejects when any entry is missing `messages` array', () => {
-    const bad = [
-      { request: {}, response: {}, messages: [{ role: 'user' }] },
-      { request: {}, response: {}, messages: 'not-an-array' },
-    ]
-    assert.equal(isResumableHistory(bad), false)
-  })
-
-  it('rejects null / non-object entries (legacy or corrupted partials)', () => {
-    assert.equal(isResumableHistory([null]), false)
-    assert.equal(isResumableHistory([{ request: {}, response: {}, messages: [] }, undefined]), false)
-    assert.equal(isResumableHistory([42]), false)
-  })
-
-  it('accepts a tail entry with no tool calls (terminal turn)', () => {
-    // A run that finished cleanly but lost the .md write would land
-    // here — partial has the final turn cached, no tool calls. Resume
-    // is supposed to short-circuit on this shape.
-    const ok = [{ request: {}, response: { content: [{ type: 'text', text: 'done' }] }, messages: [{ role: 'user', content: 'hi' }], toolCalls: [], results: [] }]
-    assert.equal(isResumableHistory(ok), true)
-  })
-
-  it('accepts a tail entry where results.length matches toolCalls.length', () => {
-    const ok = [{
-      request: {}, response: {}, messages: [{ role: 'user' }],
-      toolCalls: [{ id: 't1', name: 'terminal', args: { command: 'ls' } }],
-      results: [JSON.stringify({ stdout: '', stderr: '', exitCode: 0, cwd: '/' })],
-    }]
-    assert.equal(isResumableHistory(ok), true)
-  })
-
-  it('rejects a tail entry with toolCalls but no results (errored mid-run)', () => {
-    // Original chat persisted this shape on a malformed-args
-    // tool call before bailing. Replaying it would feed an
-    // appendToolResults with results=[], producing tool_results with
-    // undefined content — better to clear the partial and start over.
-    const bad = [{
-      request: {}, response: {}, messages: [{ role: 'user' }],
-      toolCalls: [{ id: 't1', name: 'terminal', args: {} }],
-      results: [],
-    }]
-    assert.equal(isResumableHistory(bad), false)
-  })
-
-  it('rejects a tail entry flagged with `error` (provider failure / truncation)', () => {
-    // chat stamps `error` on entries persisted because of a
-    // checkResponse failure or a malformed tool-args turn. Without
-    // this guard, resume would either re-surface the same failure or
-    // (for the toolCalls=[] short-circuit) silently return empty text
-    // and mask the error.
-    const errored = [{
-      request: {}, response: {}, messages: [{ role: 'user' }],
-      toolCalls: [], results: [], error: 'API error: rate limited',
-    }]
-    assert.equal(isResumableHistory(errored), false)
-  })
-
-  it('rejects when the provider option is set and entries are stamped with a different provider', () => {
+  for (const [name, history, provider] of [
+    ['an empty history', []],
+    ['null', null],
+    ['an object', {}],
+    ['a string', 'history'],
+    ['an entry without a response', [TURN, { ...TURN, response: undefined }]],
+    ['an entry whose messages are no array', [TURN, { ...TURN, messages: 'not-an-array' }]],
+    // Legacy or corrupted partials.
+    ['a null entry', [null]],
+    ['a missing entry after a good one', [TURN, undefined]],
+    ['an entry that is no object', [42]],
+    // Original chat persisted this shape on a malformed-args tool call before
+    // bailing. Replaying it would feed an appendToolResults with results=[],
+    // producing tool_results with undefined content — better to clear the
+    // partial and start over.
+    ['a tail entry with tool calls but no results (errored mid-run)', [{ ...TURN, toolCalls: [CALL] }]],
+    // chat stamps `error` on entries persisted because of a checkResponse
+    // failure or a malformed tool-args turn. Without this guard, resume would
+    // either re-surface the same failure or (for the toolCalls=[]
+    // short-circuit) silently return empty text and mask the error.
+    ['a tail entry flagged with `error` (provider failure / truncation)', [{ ...TURN, error: 'API error: rate limited' }]],
     // Cross-provider replay would feed adapter-shaped `messages` to a
-    // mismatched provider (e.g. Anthropic tool_use blocks fed to an
-    // OpenAI request).
-    const ok = [{ request: {}, response: {}, messages: [{ role: 'user' }], toolCalls: [], results: [], provider: 'anthropic' }]
-    assert.equal(isResumableHistory(ok, { provider: 'anthropic' }), true)
-    assert.equal(isResumableHistory(ok, { provider: 'openrouter' }), false)
-  })
+    // mismatched provider (e.g. Anthropic tool_use blocks fed to an OpenAI
+    // request).
+    ['entries another provider stamped', [{ ...TURN, provider: 'anthropic' }], 'openrouter'],
+    // Partials older than the stamp; safer to clear and re-run than to risk
+    // shape mismatch.
+    ['entries with no provider stamp when one is required', [TURN], 'anthropic'],
+  ]) {
+    it(`rejects ${name}`, () => {
+      assert.equal(isResumableHistory(history, { provider }), false)
+    })
+  }
 
-  it('rejects legacy partials with no provider stamp when provider is required', () => {
-    // Pre-PR partials predate the stamp; safer to clear and re-run
-    // than to risk shape mismatch.
-    const legacy = [{ request: {}, response: {}, messages: [{ role: 'user' }], toolCalls: [], results: [] }]
-    assert.equal(isResumableHistory(legacy, { provider: 'anthropic' }), false)
-    // But with no expected provider supplied, shape alone is enough.
-    assert.equal(isResumableHistory(legacy), true)
+  it('goes by shape alone when no provider is asked for', () => {
+    assert.equal(isResumableHistory([TURN]), true)
   })
 })
 

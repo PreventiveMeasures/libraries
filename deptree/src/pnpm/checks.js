@@ -2,18 +2,13 @@
 // a tree it installs always is.
 
 import { DeptreeError, quote } from '../error.js'
+import { reachable } from './nm-hoist.js'
+import { edgesOf } from './production.js'
 
 // A snapshot marked otherwise than pnpm writes would be left out, or kept, where it should not be.
 export function checkOptional(lockfile) {
-  const required = new Set()
-  const reach = (targets) => {
-    for (const target of Object.values(targets)) if (!target.startsWith('link:')) required.add(target)
-  }
-  for (const importer of Object.values(lockfile.importers)) {
-    reach(importer.dependencies)
-    reach(importer.devDependencies)
-  }
-  for (const key of required) reach(lockfile.packages[key].dependencies)
+  const starts = Object.values(lockfile.importers).flatMap(({ dependencies, devDependencies }) => edgesOf({ ...dependencies, ...devDependencies }))
+  const required = reachable(starts, (key) => edgesOf(lockfile.packages[key].dependencies))
   for (const [key, pkg] of Object.entries(lockfile.packages)) {
     if (pkg.optional === required.has(key)) {
       throw new DeptreeError(`marked ${pkg.optional ? 'optional where an importer requires it' : 'required where only optional dependencies reach it'}, which pnpm never writes`, `snapshots[${quote(key)}]`)

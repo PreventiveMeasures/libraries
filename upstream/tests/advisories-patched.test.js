@@ -17,7 +17,7 @@ describe('a range with no end of its own, ended below its patched versions', () 
       ['>=9.5.0', '16.1.7, 15.5.13', ['>=9.5.0, < 15.5.13', '>= 16.0.0-0, < 16.1.7']],
       [' >=9.5.0 ', ' 15.5.13 ,16.1.7 ', ['>=9.5.0, < 15.5.13', '>= 16.0.0-0, < 16.1.7']],
       ['', '15.5.13, 16.1.7', ['< 15.5.13', '>= 16.0.0-0, < 16.1.7']],
-      // One, as before.
+      // One fix alone.
       ['>= 2.1.0', '4.1.11', ['>= 2.1.0, < 4.1.11']],
       ['', '5.0.0', ['< 5.0.0']],
       // A major whose minors each have a fix, then the next major.
@@ -25,8 +25,8 @@ describe('a range with no end of its own, ended below its patched versions', () 
       ['>= 0.1.0', '0.3.5, 0.4.2', ['>= 0.1.0, < 0.3.5', '>= 0.4.0-0, < 0.4.2']],
       ['>= 5.0.0', '5.0.1, 6.0.0', ['>= 5.0.0, < 5.0.1', '>= 6.0.0-0, < 6.0.0']],
     ])
-    const [first, second] = boundSemverRange('>=9.5.0', '16.1.7, 15.5.13').map((range) => range.replaceAll(',', ' '))
-    const affected = (version) => [first, second].some((range) => satisfies(version, range, { includePrerelease: true }))
+    const ranges = boundSemverRange('>=9.5.0', '16.1.7, 15.5.13').map((range) => range.replaceAll(',', ' '))
+    const affected = (version) => ranges.some((range) => satisfies(version, range, { includePrerelease: true }))
     for (const version of ['9.5.0', '14.2.30', '15.5.12', '16.0.0-beta.0', '16.0.0-canary.1', '16.1.6']) assert.ok(affected(version), version)
     for (const version of ['9.4.0', '15.5.13', '15.5.20', '16.1.7', '16.2.5', '17.0.0-canary.0']) assert.ok(!affected(version), version)
   })

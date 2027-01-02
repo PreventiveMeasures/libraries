@@ -17,11 +17,11 @@ function flattenContent(content) {
 // Null for a non-Anthropic request: OpenRouter puts the system message inside `messages`, not at
 // the top level.
 function anthropicRequestKey(req, model) {
-  if (!req || typeof req !== 'object' || !req.system) return null
+  if (!req?.system) return null
   const systemPrompt = flattenContent(req.system)
   if (!systemPrompt) return null
   const firstMsg = req.messages?.[0]
-  if (!firstMsg || firstMsg.role !== 'user') return null
+  if (firstMsg?.role !== 'user') return null
   const userContent = flattenContent(firstMsg.content)
   if (!userContent) return null
   // `{ type: 'disabled' }` and `{ type: 'between_tools' }` are explicit no-thinks, so the field's

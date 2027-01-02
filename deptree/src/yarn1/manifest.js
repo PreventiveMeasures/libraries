@@ -26,20 +26,23 @@ export function cleanDependencies(manifest) {
   return manifest
 }
 
-// The lists as normalize-manifest leaves them, a `//` key, a comment, dropped.
-const LISTS = ['resolutions', 'devDependencies', 'dependencies', 'optionalDependencies', 'peerDependencies']
-export function fixLists(manifest) {
-  const fixed = { ...manifest }
-  for (const kind of LISTS) {
+// A copy of the manifest, each range of these lists as `read` gives it, a `//` key, a comment, dropped.
+function mapRanges(manifest, kinds, read) {
+  const mapped = { ...manifest }
+  for (const kind of kinds) {
     const list = manifest[kind]
     if (!list || typeof list !== 'object') continue
     const copy = Array.isArray(list) ? [...list] : { ...list }
     delete copy['//']
-    for (const name in copy) copy[name] = copy[name] || ''
-    fixed[kind] = copy
+    for (const name of Object.keys(copy)) copy[name] = read(copy[name])
+    mapped[kind] = copy
   }
-  return cleanDependencies(fixed)
+  return mapped
 }
+
+// The lists as normalize-manifest leaves them.
+const LISTS = ['resolutions', 'devDependencies', 'dependencies', 'optionalDependencies', 'peerDependencies']
+export const fixLists = (manifest) => cleanDependencies(mapRanges(manifest, LISTS, (range) => range || ''))
 
 // yarn's resolveRelative, after fixLists: a project's `file:` and `link:` ranges go from its directory, `dir`,
 // to the lockfile's, keeping a leading `./`, as the lockfile reader reads them. An absolute path, which the
@@ -52,17 +55,7 @@ function rebased(value, dir) {
   const target = join(dir, path).replace(/(?<=.)\/+$/u, '')
   return `${prefix}${target !== '.' && /^\.(?:\/|$)/u.test(path) && !/^\.{0,2}\//u.test(target) ? './' : ''}${target}`
 }
-export function resolveRelative(manifest, dir) {
-  const resolved = { ...manifest }
-  for (const kind of RELATIVE) {
-    const list = manifest[kind]
-    if (!list || typeof list !== 'object') continue
-    const copy = Array.isArray(list) ? [...list] : { ...list }
-    for (const name of Object.keys(copy)) copy[name] = rebased(copy[name], dir)
-    resolved[kind] = copy
-  }
-  return resolved
-}
+export const resolveRelative = (manifest, dir) => mapRanges(manifest, RELATIVE, (range) => rebased(range, dir))
 
 // yarn's extractWorkspaces passes over a `packages` that is not a list, which the lockfile reader refuses.
 export function globsOf({ workspaces }) {

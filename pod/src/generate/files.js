@@ -28,7 +28,6 @@ export function accessorOf(list, consumer) {
   return {
     spec: consumer.spec,
     consumer,
-    list,
     sourceFiles,
     headers,
     publicHeaders: (publicGiven.length === 0 ? headers : publicGiven).filter((path) => !hidden.has(path)),

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { parseYarn4Lockfile } from '../../yarn4.js'
+import { plain } from '../helpers.js'
 import { semver } from '../yarn1/semver.js'
 import { FIXTURES } from './fixtures.js'
 
@@ -8,7 +9,6 @@ import { FIXTURES } from './fixtures.js'
 // (version 10) and clipanion's by yarn 4.4.1 (version 8).
 
 const read = (name, options) => parseYarn4Lockfile(FIXTURES[name].lock, options ?? { semver })
-const plain = (value) => structuredClone(value)
 const unique = (lock) => [...new Set(Object.values(lock.packages))]
 
 // Every dependency of every entry leads to a key, of the name it is asked for by.

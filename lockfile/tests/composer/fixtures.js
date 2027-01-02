@@ -2,12 +2,9 @@
 // object of each file's text by its name, compressed with brotli, as the
 // lockfiles of one project are near alike and would be some ten thousand
 // lines apart.
-import { readFileSync } from 'node:fs'
-import { brotliDecompressSync } from 'node:zlib'
+import { readFixtures } from '../helpers.js'
 
-export const ARCHIVE = new URL('fixtures.json.br', import.meta.url)
-
-const FILES = JSON.parse(brotliDecompressSync(readFileSync(ARCHIVE)).toString('utf8'))
+const FILES = readFixtures(new URL('fixtures.json.br', import.meta.url))
 
 export const fixtureNames = Object.keys(FILES)
 

@@ -42,14 +42,17 @@ const countsVersion = await readFile(join(dirname(countsPath), 'package.json'), 
 async function fetchPackument(name) {
   const url = `https://registry.npmjs.org/${name.replace('/', '%2F')}`
   for (let attempt = 0; ; attempt++) {
+    let status
     try {
       const res = await fetch(url, { headers: { accept: 'application/json' } })
       if (res.status === 404) return 'null'
       if (res.ok) return await res.text()
-      if (attempt >= 5 || (res.status !== 429 && res.status < 500)) throw new Error(`${name}: HTTP ${res.status}`)
+      status = res.status
     } catch (error) {
       if (attempt >= 5) throw error
     }
+    // Outside the try, whose catch would retry it
+    if (status && (attempt >= 5 || (status !== 429 && status < 500))) throw new Error(`${name}: HTTP ${status}`)
     await sleep(1000 * 2 ** attempt)
   }
 }
@@ -121,9 +124,10 @@ function accountLatest(doc) {
   const latest = doc?.['dist-tags']?.latest
   const own = Object.entries(doc?.versions ?? {}).filter(([, meta]) => meta?._npmUser?.name && !meta._npmUser.trustedPublisher)
   const below = own.filter(([version]) => !latest || compareVersions(version, latest) <= 0)
-  const releases = (below.length ? below : own).filter(([version]) => !version.split('+')[0].includes('-'))
-  const pool = [releases, below, own].find((list) => list.length)
-  const pick = own.find(([version]) => version === latest) ?? pool?.reduce((a, b) => (compareVersions(a[0], b[0]) >= 0 ? a : b))
+  const candidates = below.length ? below : own
+  const releases = candidates.filter(([version]) => !version.split('+')[0].includes('-'))
+  const pool = releases.length ? releases : candidates
+  const pick = own.find(([version]) => version === latest) ?? pool.reduce((a, b) => (compareVersions(a[0], b[0]) >= 0 ? a : b), pool[0])
   if (!pick) return null
   const [version, meta] = pick
   return { version, publisher: meta._npmUser.name, time: doc.time?.[version] ?? null }

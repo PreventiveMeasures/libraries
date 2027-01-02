@@ -7,14 +7,14 @@ import { nodeEnvOf } from '@preventive/rn/src/cli.js'
 import { defaults, diskHost } from '@preventive/rn/src/defaults.js'
 import { prelude } from '@preventive/rn/src/serializer.js'
 import { createBundler } from './bundler.js'
-import { memo } from './fingerprint.js'
+import { attempt, memo } from './fingerprint.js'
 import { moduleName } from './hot.js'
-import { concatMapsJson, indexMappings } from './mappings.js'
-import { createModuleBundler, defineCall, withBundled, wrapped } from './modules.js'
+import { indexMappings } from './mappings.js'
+import { createModuleBundler, moduleBundled, withBundled } from './modules.js'
 // bundle()'s namespaces (metro-polyfill:, ...).
 export const NAMESPACED = /^metro-[a-z]+:/u
 const NO_METRO = Object.freeze({ assetExts: defaults.assetExts, resolver: {}, blockList: null, polyfills: () => [], runBeforeMain: null, assetRegistryPath: null, minifyRefusal: null, transformRefusal: () => null, inlineRequires: () => Promise.resolve(null) })
-const refused = (version, text) => ({ ok: false, version, errors: [{ text, location: null }], files: new Set() })
+const refused = (text) => ({ ok: false, errors: [{ text, location: null }] })
 
 export const inside = (root, path) => {
   const rel = relative(root, path)
@@ -24,8 +24,7 @@ export const inside = (root, path) => {
 // targetOptions({ platform, dev, inlineRequires }) gives bundle()'s options for the project's files. `metro` is
 // metroOptions()'s config; `injected`, createModuleBundler()'s.
 export function createDevBundler({ projectRoot, esbuild, targetOptions, host = diskHost, metro = NO_METRO, runtime = null, injected = [], maxBuilds = 8, onBuild = () => {} }) {
-  // `edits`: the version of each path's last change the watcher saw.
-  const config = { projectRoot, esbuild, targetOptions, host, metro, runtime, injected, onBuild, caches: new Map(), ids: new Map(), edits: new Map() }
+  const config = { projectRoot, esbuild, targetOptions, host, metro, runtime, injected, onBuild, caches: new Map(), ids: new Map(), edits: createEdits() }
   const builds = new Map()
   let version = 0
 
@@ -55,13 +54,13 @@ export function createDevBundler({ projectRoot, esbuild, targetOptions, host = d
   // Null where the request names no entry here. A `shallow` request is a module's, from the last build.
   const get = async (request, { onProgress = null } = {}) => {
     if (request.shallow) return moduleOutcome(builds, request, projectRoot)
-    if (request.minify && metro.minifyRefusal !== null) return refused(version, metro.minifyRefusal)
+    if (request.minify && metro.minifyRefusal !== null) return refused(metro.minifyRefusal)
     const entryPath = entryOf(config, request)
     if (entryPath === null) return null
     // As Metro asks the config for each bundle.
     const target = { platform: request.platform, dev: request.dev }
     const [transformRefusal, inlineRequires] = await Promise.all([metro.transformRefusal(entryPath, target), metro.inlineRequires(entryPath, target)])
-    if (transformRefusal !== null) return refused(version, transformRefusal)
+    if (transformRefusal !== null) return refused(transformRefusal)
     const key = [entryPath, request.platform, request.dev, request.minify].join('\0')
     // Its `changes`, a watcher's since its last build started; null, a full build: its first, or one asked for.
     const build = builds.get(key) ?? { request, entryPath, ...open(config, request, entryPath, inlineRequires), last: null, good: null, version: null, outcome: Promise.resolve(), waiting: new Set(), changes: null }
@@ -118,8 +117,8 @@ export function createDevBundler({ projectRoot, esbuild, targetOptions, host = d
     // Of its last good build too, as its app runs that while a rebuild fails.
     asset: (httpServerLocation, name, type) => builds.values().flatMap(({ last, good }) => [...(last?.ok ? last.assets : []), ...(good?.assets ?? [])]).find((data) => data.httpServerLocation === httpServerLocation && data.name === name && data.type === type) ?? null,
     // Null of one removed since, as of one no build read.
-    sourceFile: (path) => (hasFile(path) ? readOrNull(host, path) : null),
-    readSource: (path) => (hasFile(path) ? readOrNull(host, path, utf8) : null),
+    sourceFile: (path) => (hasFile(path) ? attempt(() => host.readFile(path)) : null),
+    readSource: (path) => (hasFile(path) ? attempt(() => utf8(host.readFile(path))) : null),
     dispose: () => evict(0),
   }
 }
@@ -127,22 +126,28 @@ export function createDevBundler({ projectRoot, esbuild, targetOptions, host = d
 // The watcher sees no change of a file no build read, which a watcher-caused build would take unread
 // (bundler.js's keptOf()).
 function unwatched(caches, watched) {
-  for (const { files: kept } of caches.values()) for (const path of kept.keys()) if (!watched(path)) kept.delete(path)
-}
-
-function readOrNull(host, path, decode = (bytes) => bytes) {
-  try {
-    return decode(host.readFile(path))
-  } catch {
-    return null
+  for (const { files: kept, assets } of caches.values()) {
+    for (const path of kept.keys()) if (!watched(path)) kept.delete(path)
+    for (const [path, { data }] of assets) if (!data.files.every(watched)) assets.delete(path)
   }
 }
 
-function changedAt(edits, path) {
-  let at = 0
-  for (let each = path; ; each = dirname(each)) {
-    at = Math.max(at, edits.get(each) ?? 0)
-    if (dirname(each) === each) return at
+// The versions of the changes the watcher saw: `of` a path or a directory it is in, the last; `within` a directory, the
+// last of what is right in it too.
+function createEdits() {
+  const paths = new Map()
+  const dirs = new Map()
+  // Each directory's `of`, looked up for each file of each build.
+  const known = new Map()
+  const ofDir = (dir) => memo(known, dir, () => Math.max(paths.get(dir) ?? 0, dirname(dir) === dir ? 0 : ofDir(dirname(dir))))
+  return {
+    set(path, version) {
+      paths.set(path, version)
+      dirs.set(dirname(path), version)
+      known.clear()
+    },
+    of: (path) => Math.max(paths.get(path) ?? 0, ofDir(dirname(path))),
+    within: (dir) => Math.max(dirs.get(dir) ?? 0, ofDir(dir)),
   }
 }
 
@@ -175,7 +180,7 @@ function entryOf({ projectRoot, host, metro }, { entryFile, platform, dev }) {
 // those left CommonJS, which a file's cached build depends on.
 function open({ projectRoot, esbuild, targetOptions, host, metro, runtime, injected, caches, ids, edits }, { platform, dev, minify }, entryPath, inlineRequires) {
   const target = `${platform}\0${dev}\0${minify}\0${JSON.stringify(inlineRequires)}`
-  const cached = memo(caches, target, () => ({ files: new Map(), modules: new Map(), commonJs: new Set() }))
+  const cached = memo(caches, target, () => ({ files: new Map(), assets: new Map(), modules: new Map(), commonJs: new Set() }))
   const options = targetOptions({ platform, dev, inlineRequires })
   const common = {
     ...options,
@@ -187,7 +192,9 @@ function open({ projectRoot, esbuild, targetOptions, host, metro, runtime, injec
     projectRoot,
     minify,
     cache: cached.files,
-    changedAt: (path) => changedAt(edits, path),
+    assets: cached.assets,
+    changedAt: edits.of,
+    changedIn: edits.within,
     commonJs: cached.commonJs,
     polyfills: metro.polyfills(platform),
     runBeforeMain: metro.runBeforeMain?.(entryPath),
@@ -214,9 +221,9 @@ async function run({ projectRoot, onBuild }, build, at) {
       at,
     )
     // Not js or map: a module bundler's are getters, each made when a client first asks for it.
-    const { outputFiles, modules, entryId, scripts, assets, files, warnings = [], bundled = null } = result
+    const { outputFiles, modules, scripts, assets, files, warnings, bundled } = result
     const text = (ext) => outputFiles.find(({ path }) => path.endsWith(ext)).text
-    const built = modules === undefined ? { js: text('.js'), map: text('.map') } : { modules, entryId, scripts }
+    const built = modules === undefined ? { js: text('.js'), map: text('.map') } : { modules, scripts }
     build.last = withIndex({ ok: true, version: at, ...built, assets, files: new Set(files), warnings }, projectRoot, bundled)
     build.good = build.last
   } catch (error) {
@@ -232,16 +239,18 @@ function moduleOutcome(builds, { entryFile, platform, dev, minify }, projectRoot
   for (const { request, last } of [...builds.values()].toReversed()) {
     if (request.platform !== platform || request.dev !== dev || request.minify !== minify || last?.modules === undefined) continue
     const record = last.modules.values().find((each) => each.name === name)
-    if (record !== undefined) return withIndex({ ok: true, version: last.version, js: defineCall(record), map: concatMapsJson(wrapped(record)), assets: [], files: new Set() }, projectRoot)
+    if (record !== undefined) return withIndex({ ok: true }, projectRoot, moduleBundled(record))
   }
   return null
 }
 
+const indexOfMap = ({ mappings, sources }) => ({ ...indexMappings(mappings), sources })
+
 function withIndex(outcome, projectRoot, bundled = null) {
   let index = null
   const indexOf = () => {
-    const map = JSON.parse(made.map)
-    return { ...indexMappings(map.mappings), sources: map.sources.map((source) => (NAMESPACED.test(source) ? undefined : resolve(projectRoot, source))) }
+    const { originalPositionFor, sources } = bundled?.index() ?? indexOfMap(JSON.parse(made.map))
+    return { originalPositionFor, sources: sources.map((source) => (NAMESPACED.test(source) ? undefined : resolve(projectRoot, source))) }
   }
   const made = { ...outcome, index: () => (index ??= indexOf()) }
   return bundled === null ? made : withBundled(made, bundled)

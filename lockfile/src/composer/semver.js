@@ -4,7 +4,9 @@
 
 import { LONG_MAX, compareVersions, empty, lower, trim, versionCompare } from './php.js'
 
-const MODIFIER = '[._-]?(?:(stable|beta|b|RC|alpha|a|patch|pl|p)((?:[.-]?\\d+)*)?)?([.-]?dev)?'
+// composer/semver has its numbers as `(?:[.-]?\d+)*`, which takes the same, but
+// backtracks exponentially in a run of digits.
+const MODIFIER = '[._-]?(?:(stable|beta|b|RC|alpha|a|patch|pl|p)(\\d*(?:[.-]\\d+)*)?)?([.-]?dev)?'
 const STABILITIES = 'stable|RC|beta|alpha|dev'
 const S = '[\\t\\n\\v\\f\\r ]'
 const NOT_S = '[^\\t\\n\\v\\f\\r ]'
@@ -15,7 +17,7 @@ export const DEFAULT_BRANCH_ALIAS = '9999999-dev'
 // Caseless as PCRE is without /u, of ASCII alone: `iu` takes the long s for s
 // and the Kelvin sign for k, as `i` alone does not. A literal below of `iu` has
 // no s, k or class of letters, which alone those two fold into.
-const regex = (source, flags = '') => new RegExp(source, flags || 'u')
+const regex = (source, flags = 'u') => new RegExp(source, flags)
 
 const AS = regex(`^(${WORD}+) +as +(${WORD}+)$`)
 const FLAG = regex(`@(?:${STABILITIES})$`, 'i')
@@ -33,7 +35,8 @@ function expandStability(stability) {
 }
 
 export function parseStability(input) {
-  const version = input.replace(/#[^\n]+$/u, '')
+  // The first `#` of a line alone, as from each to its end would be quadratic.
+  const version = input.replace(/(?<=(?:^|\n)[^\n#]*)#[^\n]+$/u, '')
   if (version.startsWith('dev-') || version.endsWith('-dev')) return 'dev'
   const match = STABILITY.exec(lower(version))
   if (!empty(match[3])) return 'dev'
@@ -115,12 +118,13 @@ function manipulate(groups, position, increment = 0) {
       parts[i] = String(next)
     }
   }
-  return `${parts[1] ?? ''}.${parts[2] ?? ''}.${parts[3] ?? ''}.${parts[4] ?? ''}`
+  return parts.slice(1, 5).join('.')
 }
 
 const VERSION = `v?(\\d+)(?:\\.(\\d+))?(?:\\.(\\d+))?(?:\\.(\\d+))?(?:${MODIFIER}|\\.([xX*][.-]?dev))(?:\\+${NOT_S}+)?`
 const CONSTRAINT_FLAG = regex(`^(${WORD}*?)@(${STABILITIES})$`, 'i')
-const REF = /^(dev-[^,\t\n\v\f\r @]+?|[^,\t\n\v\f\r @]+?\.x-dev)#[^\n]+$/iu
+// Of one line, looked at first, as from each `#` to its end would be quadratic.
+const REF = /^(?=[^\n]*$)(dev-[^,\t\n\v\f\r @]+?|[^,\t\n\v\f\r @]+?\.x-dev)#[^\n]+$/iu
 const WILDCARD = /^(v)?[xX*](\.[xX*])*$/iu
 const TILDE = regex(`^~>?${VERSION}$`, 'i')
 const CARET = regex(`^\\^${VERSION}($)`, 'i')
@@ -200,35 +204,31 @@ function parseOne(input) {
   return [constraint(operator, version)]
 }
 
-const OR = regex(`${S}*\\|\\|?${S}*`)
+// Spaces before a `|` are read from the first of them, as from each would be quadratic.
+const OR = regex(`(?:(?<!${S})${S}+)?\\|\\|?${S}*`)
 const AND = /(?<!^|as|[=>< ,]) *(?<!-)[, ](?!-) *(?!,|as|$)/u
 
 // Contiguous ranges of a disjunction as one.
 function optimize(constraints) {
   let left = constraints[0]
   const merged = []
-  let optimized = false
   const isRange = (c) => c.multi !== undefined && c.conjunctive && c.multi.length === 2
   for (const right of constraints.slice(1)) {
     const [left0, left1, right0, right1] = isRange(left) && isRange(right) ? [...left.multi, ...right.multi].map(constraintString) : []
     if (left0?.startsWith('>=') && left1.startsWith('<') && right0.startsWith('>=') && right1.startsWith('<') && left1.slice(2) === right0.slice(3)) {
-      optimized = true
       left = { multi: [left.multi[0], right.multi[1]], conjunctive: true }
     } else {
       merged.push(left)
       left = right
     }
   }
-  if (!optimized) return undefined
   merged.push(left)
   return merged
 }
 
 function create(constraints) {
-  if (constraints.length === 1) return constraints[0]
-  const optimized = optimize(constraints)
-  if (optimized?.length === 1) return optimized[0]
-  return { multi: optimized ?? constraints, conjunctive: false }
+  const merged = optimize(constraints)
+  return merged.length === 1 ? merged[0] : { multi: merged, conjunctive: false }
 }
 
 // VersionParser::parseConstraints; undefined where it throws.

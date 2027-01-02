@@ -5,17 +5,15 @@ import { intersects, satisfies, valid, validRange } from '@preventive/upstream/s
 import { eachConcurrently, limited } from '../concurrent.js'
 import { DeptreeError, quote, refusalOf } from '../error.js'
 import { unpacker, writeInto } from '../lazy.js'
-import { checkNoModules, isInside, makeDirs, mount, writeFiles, writeLink } from '../mount.js'
+import { checkNoModules, checkTarget, isInside, makeDirs, mount, writeFiles, writeLink } from '../mount.js'
 import { productionOf } from '../project.js'
 import { NO_ABOUT, fetchSize, fetchingOf } from '../tarball.js'
 import { claimedBins, fixBins, fixClaimed } from './bins.js'
-import { omittedOf, skippedOf } from './compat.js'
+import { omittedOf, skippedOf, whereOf } from './compat.js'
 import { graphOf } from './graph.js'
 import { checkHost, inputsOf } from './inputs.js'
 import { WILDCARD, checkManifests, checkReferences, overridesOf, recalculates, rootEdgesOf } from './manifests.js'
 import { fetchNpmPackage, registryTarball } from './package.js'
-
-const whereOf = (node) => `packages[${quote(node.location)}]`
 
 function checkLinks(lockfile) {
   for (const [location, target] of Object.entries(lockfile.links)) {
@@ -82,7 +80,7 @@ function residueOf(nodes, left) {
   return dirs
 }
 
-const withFixed = (files, fixed) => (fixed === undefined || fixed.size === 0 ? files : new Map([...files].map(([path, file]) => [path, fixed.get(path) ?? file])))
+const withFixed = (files, fixed) => (fixed === undefined ? files : new Map([...files].map(([path, file]) => [path, fixed.get(path) ?? file])))
 
 function writeTree({ lockfile, kept, fetched, changed, residue, sizeEstimateOnly, lazy }) {
   const vfs = new Vfs()
@@ -94,7 +92,7 @@ function writeTree({ lockfile, kept, fetched, changed, residue, sizeEstimateOnly
       continue
     }
     const { files, dirs } = fetched.get(node)
-    writeFiles(vfs, node.location, { dirs, files: withFixed(files, changed.get(node.location)) }, stats)
+    writeFiles(vfs, node.location, { dirs, files: withFixed(files, changed.get(node)) }, stats)
   }
   // checkLinks has each a workspace's, in the project.
   for (const [location, target] of Object.entries(lockfile.links)) {
@@ -129,7 +127,7 @@ function lazyUnpacker({ vfs, kept, tarballOf, settings, host, fetching, stats, f
     const tree = new Vfs()
     const written = { files: 0, bytes: 0, links: 0 }
     try {
-      const fixed = claimed.has(node) ? fixClaimed(node.location, claimed.get(node), got) : new Map()
+      const fixed = claimed.has(node) ? fixClaimed(node.location, claimed.get(node), got) : undefined
       writeFiles(tree, node.location, { dirs: got.dirs, files: withFixed(got.files, fixed) }, written)
       writeInto(vfs, tree, folded)
     } catch (error) {
@@ -156,7 +154,7 @@ function entriesOf(text) {
 export async function buildNpmTree(options) {
   const given = options ?? {}
   const into = given.vfs
-  if (into !== undefined && !(into instanceof Vfs)) throw new TypeError('vfs must be a Vfs, or left out')
+  checkTarget(into)
   const fetching = fetchingOf(given, into)
   const production = productionOf(given)
   const host = checkHost(given.host)
@@ -167,7 +165,7 @@ export async function buildNpmTree(options) {
   const { settings, manifests } = inputs
   const rootEdges = rootEdgesOf(manifests, settings)
   // npm 10 takes the lockfile's flags as written, where it can.
-  const recalculated = !host.reuse || recalculates(entriesOf(inputs.lockfile)[''] ?? {}, rootEdges)
+  const recalculated = !host.reuse || recalculates(entriesOf(inputs.lockfile)[''], rootEdges)
   const overrides = overridesOf(manifests, host)
   checkReferences(overrides, manifests, () => entriesOf(inputs.lockfile))
   const lockfile = parseNpmLockfile(inputs.lockfile, { semver: { intersects, satisfies, valid, validRange }, legacyPeerDeps: settings.legacyPeerDeps, npm: recalculated ? host.npm : undefined, overrides })

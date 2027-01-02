@@ -7,6 +7,8 @@ import { Module, createRequire } from 'node:module'
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { babelrcFinder } from '@preventive/rn/src/babelrc.js'
+
 const LOCKFILES = ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb']
 // node:fs sync calls (Babel loads configs sync) that read a file, and those that only check for one.
 const READS = ['readFileSync', 'readdirSync']
@@ -126,7 +128,7 @@ const stateOf = (path, read) =>
 function inputsOf(modules, options, reads, look) {
   const own = new Set(modules)
   const looked = [...own].toSorted().map((path) => [path, look(path)])
-  const others = [...reads].filter(([path]) => !own.has(path)).map(([path, read]) => [path, stateOf(path, read)])
+  const others = reads.filter(([path]) => !own.has(path)).map(([path, read]) => [path, stateOf(path, read)])
   const fallback = looked.some(([, value]) => value === null) ? lockfilesOf(options.cwd ?? process.cwd()) : null
   return [options, envOf(options.processEnv), looked, others.toSorted(([a], [b]) => (a < b ? -1 : 1)), fallback]
 }
@@ -194,9 +196,12 @@ export function configKeyOf(core, options, modules) {
       return requiresOf(() => core.loadOptionsSync({ cwd, root, caller, envName, babelrc: false, configFile: false, [`${type}s`]: [own] })).map((path) => [path, code(path)])
     })
   const looked = new Map()
+  // Most files have no .babelrc, which Babel would look for in each directory up to its package's for each.
+  let finds = null
   const keyOf = (filename, covered = new Set()) =>
     attempt(() => {
-      const partial = lookingOnce(looked, () => core.loadPartialConfigSync({ ...options, filename }))
+      finds ??= options.babelrc === false ? () => false : babelrcFinder()
+      const partial = lookingOnce(looked, () => core.loadPartialConfigSync({ ...options, filename, ...(!finds(filename) && { babelrc: false }) }))
       if (partial === null) return null
       const items = itemsOf(partial.options)
       // Digest the code before any factory runs here.
@@ -204,5 +209,9 @@ export function configKeyOf(core, options, modules) {
       const factories = items.filter(({ id }) => !rooted.has(id)).map(requiredOf)
       return digest(JSON.stringify([files, factories, items.map(({ id }) => id), { ...partial.options, plugins: undefined, presets: undefined }], shown))
     })
-  return Object.assign(keyOf, { start: () => looked.clear() })
+  const start = () => {
+    looked.clear()
+    finds = null
+  }
+  return Object.assign(keyOf, { start })
 }

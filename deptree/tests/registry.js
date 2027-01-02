@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { crc32, deflateRawSync, deflateSync } from 'node:zlib'
 import { compress } from '@preventive/archive/compression.js'
 import { pack } from '@preventive/archive/tar.js'
@@ -16,15 +17,17 @@ delete process.env.CARGO_HOME
 
 const encoder = new TextEncoder()
 
+export const sha1 = (bytes) => createHash('sha1').update(bytes).digest('hex')
+export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
 export const sri = (bytes, algorithm = 'sha512') => `${algorithm}-${createHash(algorithm).update(bytes).digest('base64')}`
 export const url = (name, version) => `https://registry.npmjs.org/${name}/-/${name.split('/').at(-1)}-${version}.tgz`
 
 // As npm packs one; `files` maps a path to text, or to `{ data, mode }`.
-export async function tarball(name, version, files = {}, { top = 'package', manifest = {} } = {}) {
+export async function tarball(name, version, files = {}, { manifest = {} } = {}) {
   const all = { 'package.json': JSON.stringify({ name, version, ...manifest }), ...files }
   const entries = Object.entries(all).filter(([, file]) => file !== undefined).map(([path, file]) => {
     const { data, mode } = typeof file === 'string' ? { data: file } : file
-    return { name: `${top}/${path}`, data: typeof data === 'string' ? encoder.encode(data) : data, mode: mode ?? 0o644 }
+    return { name: `package/${path}`, data: typeof data === 'string' ? encoder.encode(data) : data, mode: mode ?? 0o644 }
   })
   const bytes = await compress(pack(entries), 'gzip')
   return { name, version, bytes, integrity: sri(bytes) }
@@ -87,6 +90,9 @@ export function stubRegistry(tarballs, urlOf = url) {
   return calls
 }
 
+// Crates at crates.io's URL of each.
+export const stubCrates = (crates) => stubRegistry(crates, (name, version) => `https://static.crates.io/crates/${name}/${name}-${version}.crate`)
+
 // What a version document says of where a package comes from, of one that
 // says nothing, or is not fetched.
 export const ABOUT = Object.freeze({ commit: undefined, repository: undefined, homepage: undefined, bugs: undefined })
@@ -105,55 +111,52 @@ export function memoryStore() {
   }
 }
 
-// The stubbed fetch, each answer `ms` late unless `now` gives one; counts
-// the fetches still coming, and the most at once.
-export function slowed(ms, now = () => undefined) {
+// The stubbed fetch, each answer `ms` late unless `now` gives one; what is
+// returned tells how many are still coming.
+export function slowed(ms, now) {
   const served = globalThis.fetch
-  const count = { open: 0, most: 0 }
+  let open = 0
   globalThis.fetch = async (input) => {
     const answer = now(String(input))
     if (answer !== undefined) return answer
-    count.most = Math.max(count.most, ++count.open)
-    await new Promise((resolve) => {
-      setTimeout(resolve, ms)
-    })
-    count.open--
+    open++
+    await delay(ms)
+    open--
     return await served(input)
   }
-  return count
+  return () => open
 }
 
 // The stubbed fetch, each answer held until `at` fetches are coming at once,
-// or a second has gone by, and `ms` more; counts them as slowed does. A limit
-// of `at` reads as `at` however busy the machine, where a timer alone lets the
-// first answer come before the last of them is asked for.
-export function gathered(at, ms = 5) {
+// or a second has gone by, and 5 ms more; what is returned tells the most
+// there were at once. A limit of `at` reads as `at` however busy the machine,
+// where a timer alone lets the first answer come before the last of them is
+// asked for.
+export function gathered(at) {
   const served = globalThis.fetch
-  const count = { open: 0, most: 0 }
+  let open = 0
+  let most = 0
   const { promise: together, resolve } = Promise.withResolvers()
   const timer = setTimeout(resolve, 1000)
   globalThis.fetch = async (input) => {
-    count.most = Math.max(count.most, ++count.open)
-    if (count.open >= at) {
+    most = Math.max(most, ++open)
+    if (open >= at) {
       clearTimeout(timer)
       resolve()
     }
     await together
-    await new Promise((resolved) => {
-      setTimeout(resolved, ms)
-    })
-    count.open--
+    await delay(5)
+    open--
     return await served(input)
   }
-  return count
+  return () => most
 }
 
 // `name`@`version` is not found at once, while every other tarball comes
 // late; what is returned tells how many are still coming.
 export function stubFailingRegistry(tarballs, name, version) {
   stubRegistry(tarballs)
-  const count = slowed(100, (input) => (input === url(name, version) ? Response.json({ error: 'Not found' }, { status: 404 }) : undefined))
-  return () => count.open
+  return slowed(100, (input) => (input === url(name, version) ? Response.json({ error: 'Not found' }, { status: 404 }) : undefined))
 }
 
 export const paths = (vfs) => [...vfs.walk('/')].map(({ path, type }) => `${path} ${type}`)
@@ -198,8 +201,6 @@ export function rawZip(entries) {
   return new Uint8Array(Buffer.concat([...locals, directory, end]))
 }
 
-export const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
-
 const SOLDEER_API = 'https://api.soldeer.xyz/api/v1/revision-cli'
 const revisions = (name) => `https://soldeer-revisions.s3.amazonaws.com/${name}/`
 
@@ -224,36 +225,30 @@ const GITHUB_UPLOAD_PACK = /^https:\/\/github\.com\/([^/]+\/[^/]+)\.git\/git-upl
 
 // A commit of `tree` as git writes one, its id and its object's bytes: the
 // commit a stubbed repo is at, whose tree getCommitTree reads off it.
-export function commitOf(tree, message = 'acme\n') {
-  const object = Buffer.from(`tree ${tree}\nauthor Acme <acme@example.com> 0 +0000\ncommitter Acme <acme@example.com> 0 +0000\n\n${message}`)
-  return { id: createHash('sha1').update(`commit ${object.length}\0`).update(object).digest('hex'), object }
+export function commitOf(tree) {
+  const object = Buffer.from(`tree ${tree}\nauthor Acme <acme@example.com> 0 +0000\ncommitter Acme <acme@example.com> 0 +0000\n\nacme\n`)
+  return { id: sha1(Buffer.concat([Buffer.from(`commit ${object.length}\0`), object])), object }
 }
 
 const pkt = (data) => Buffer.concat([Buffer.from((Buffer.byteLength(data) + 4).toString(16).padStart(4, '0')), Buffer.from(data)])
 
-// A packfile of `objects`, each { type, data }, and github.com's answer to a
-// protocol v2 fetch with it, as getCommitTree reads one.
-export function packOf(objects) {
-  const parts = [Buffer.from('PACK'), Buffer.from([0, 0, 0, 2]), Buffer.alloc(4)]
-  parts[2].writeUInt32BE(objects.length)
-  for (const { type, data } of objects) {
-    const header = []
-    let byte = ({ commit: 1, tree: 2, blob: 3 }[type] << 4) | (data.length & 15)
-    for (let size = Math.floor(data.length / 16); size > 0; size = Math.floor(size / 128)) {
-      header.push(byte | 0x80)
-      byte = size & 0x7f
-    }
-    parts.push(Buffer.from([...header, byte]), deflateSync(data))
+// github.com's answer to a protocol v2 fetch of a commit of commitOf's, as
+// getCommitTree reads one: a packfile of that commit alone.
+export function uploadPackAnswer({ id, object }) {
+  const header = []
+  let byte = (1 << 4) | (object.length & 15)
+  for (let size = Math.floor(object.length / 16); size > 0; size = Math.floor(size / 128)) {
+    header.push(byte | 0x80)
+    byte = size & 0x7f
   }
-  const body = Buffer.concat(parts)
-  return Buffer.concat([body, createHash('sha1').update(body).digest()])
+  const packed = Buffer.concat([Buffer.from('PACK'), Buffer.from([0, 0, 0, 2, 0, 0, 0, 1, ...header, byte]), deflateSync(object)])
+  const packfile = Buffer.concat([packed, createHash('sha1').update(packed).digest()])
+  return Buffer.concat([pkt('shallow-info\n'), pkt(`shallow ${id}\n`), Buffer.from('0001'), pkt('packfile\n'), pkt(Buffer.concat([Buffer.from([1]), packfile])), Buffer.from('0000')])
 }
-export const uploadPackAnswer = (packfile, sha) => Buffer.concat([pkt('shallow-info\n'), pkt(`shallow ${sha}\n`), Buffer.from('0001'), pkt('packfile\n'), pkt(Buffer.concat([Buffer.from([1]), packfile])), Buffer.from('0000')])
 
 // Beside the fetch stubbed already, GitHub's API for `repos`, each by
-// `owner/name`: { id, commit, tree, tarball, listings, tags, branches,
-// history }, the listings each tree's entries by its id, the tags and the
-// branches each one's commit by its name, `history` the commits the default
+// `owner/name`: { id, commit, tree, tarball, listings, history }, the
+// listings each tree's entries by its id, `history` the commits the default
 // branch, main, is ahead of; or { location } for one renamed or transferred,
 // which GitHub redirects there, as it does to the repository by its `id`.
 // And github.com's git-upload-pack for each, answering a fetch of `commit`
@@ -272,9 +267,9 @@ export function stubGitHub(repos) {
       if (repo === undefined) return notFound()
       if (repo.location !== undefined) return Promise.resolve(new Response('', { status: 301, headers: { location: 'https://github.com/elsewhere.git/git-upload-pack' } }))
       const want = /want ([\da-f]{40})/u.exec(Buffer.from(init.body).toString())?.[1]
-      const { id, object } = commitOf(repo.tree)
-      if (want !== repo.commit || want !== id) return Promise.resolve(new Response(pkt(`ERR upload-pack: not our ref ${want}\n`)))
-      return Promise.resolve(new Response(uploadPackAnswer(packOf([{ type: 'commit', data: object }]), want)))
+      const commit = commitOf(repo.tree)
+      if (want !== repo.commit || want !== commit.id) return Promise.resolve(new Response(pkt(`ERR upload-pack: not our ref ${want}\n`)))
+      return Promise.resolve(new Response(uploadPackAnswer(commit)))
     }
     const byId = GITHUB_REPO_BY_ID.exec(asked)
     if (byId !== null) {
@@ -296,11 +291,8 @@ export function stubGitHub(repos) {
       const ahead = (repo.history ?? []).includes(base)
       return Promise.resolve(Response.json({ status: ahead ? 'ahead' : 'diverged', ahead_by: 1, behind_by: ahead ? 0 : 1, base_commit: { sha: base }, merge_base_commit: { sha: ahead ? base : 'f'.repeat(40) } }))
     }
-    if (kind === 'git/ref/tags' && Object.hasOwn(repo.tags ?? {}, id)) return Promise.resolve(Response.json({ ref: `refs/tags/${id}`, object: { type: 'commit', sha: repo.tags[id] } }))
-    if (kind === 'git/ref/heads' && Object.hasOwn(repo.branches ?? {}, id)) return Promise.resolve(Response.json({ ref: `refs/heads/${id}`, object: { type: 'commit', sha: repo.branches[id] } }))
-    if (kind === 'git/commits' && id === repo.commit) return Promise.resolve(Response.json({ sha: repo.commit, tree: { sha: repo.tree } }))
     if (kind === 'tarball' && id === repo.tree) return Promise.resolve(new Response(repo.tarball))
-    if (kind === 'git/trees' && Object.hasOwn(repo.listings, id)) return Promise.resolve(Response.json({ sha: id, tree: repo.listings[id], truncated: false }))
+    if (kind === 'git/trees' && repo.listings?.[id] !== undefined) return Promise.resolve(Response.json({ sha: id, tree: repo.listings[id], truncated: false }))
     return notFound()
   }
   return calls

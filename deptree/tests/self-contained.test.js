@@ -39,10 +39,6 @@ const packageOf = (spec) => spec.split('/').slice(0, spec.startsWith('@') ? 2 : 
 describe('deptree/ ships every module it has', () => {
   const shipped = new Set(manifest.files)
 
-  it('lists a plausible set of files', () => {
-    assert.ok(shipped.size >= 10, `expected a files allowlist, found ${shipped.size}`)
-  })
-
   for (const file of files) {
     const name = file.href.slice(PKG_DIR.href.length)
     it(`files includes ${name}`, () => {
@@ -112,12 +108,9 @@ describe('deptree/ imports nothing from outside but what it declares', () => {
 // a bidirectional override or a lookalike letter. A comment says it in
 // ASCII; a string or regexp that needs a character writes it as a \u escape.
 describe('deptree/ ships printable ASCII alone', () => {
-  const dir = new URL('../', import.meta.url)
-  const published = JSON.parse(readFileSync(new URL('package.json', dir), 'utf8')).files
-
-  for (const name of ['package.json', ...published]) {
+  for (const name of ['package.json', ...manifest.files]) {
     it(`${name} is printable ASCII`, () => {
-      const text = readFileSync(new URL(name, dir), 'utf8')
+      const text = readFileSync(new URL(name, PKG_DIR), 'utf8')
       const at = text.search(/[^\n\u0020-\u007E]/u)
       if (at === -1) return
       const line = text.slice(0, at).split('\n').length

@@ -3,19 +3,12 @@ import { describe, it } from 'node:test'
 import { DIGESTS, checkHash, parseSdistName, parseWheelName } from '../../src/python/files.js'
 import { checkNormalVersion, checkSpecifiers, compareVersions, normalVersion, parseVersion, versionKey } from '../../src/python/pep440.js'
 import { checkMarker, checkNormalName, checkRequirementText, isName, normalName } from '../../src/python/pep508.js'
+import { outcome, refusal } from '../helpers.js'
 
 // What the PEP 440 and PEP 508 readers make of the cases each tool's
 // lockfile meets; differential.test.js holds them to Python's packaging.
 
-const reads = (check) => (text) => {
-  try {
-    check(text, 'here')
-    return true
-  } catch (error) {
-    assert.equal(error.name, 'LockfileError')
-    return false
-  }
-}
+const reads = (check) => (text) => outcome(() => check(text, 'here'), text).refusal === undefined
 
 describe('PEP 440', () => {
   it('a version in any spelling, and its normal form', () => {
@@ -32,7 +25,7 @@ describe('PEP 440', () => {
 
   it('a version in normal form, as uv writes every one', () => {
     assert.ok(reads(checkNormalVersion)('1.0.post1'))
-    assert.throws(() => checkNormalVersion('1.0-1', 'v'), /"1\.0-1" is not a version in normal form, "1\.0\.post1"/u)
+    assert.throws(() => checkNormalVersion('1.0-1', 'v'), refusal('"1.0-1" is not a version in normal form, "1.0.post1"', 'v'))
   })
 
   it('versions in order, as packaging orders them', () => {
@@ -67,8 +60,8 @@ describe('PEP 508', () => {
     assert.ok(!isName('\u212Aeras') && !isName('\u017Fix') && !isName('a\u212A'))
     assert.equal(normalName('Zope.Interface__x'), 'zope-interface-x')
     assert.ok(reads(checkNormalName)('typing-extensions'))
-    assert.throws(() => checkNormalName('typing_extensions', 'n'), /is not a name in normal form, "typing-extensions"/u)
-    assert.throws(() => checkNormalName('x--y', 'n'), /is not a name in normal form, "x-y"/u)
+    assert.throws(() => checkNormalName('typing_extensions', 'n'), refusal('"typing_extensions" is not a name in normal form, "typing-extensions"', 'n'))
+    assert.throws(() => checkNormalName('x--y', 'n'), refusal('"x--y" is not a name in normal form, "x-y"', 'n'))
   })
 
   it('markers: comparisons of a variable and a string, `and`, `or` and brackets', () => {
@@ -124,7 +117,7 @@ describe('files', () => {
 
   it('hashes, `algorithm:hex`, of the size each algorithm makes', () => {
     assert.equal(checkHash(`sha256:${'a'.repeat(64)}`, 'h', DIGESTS), `sha256:${'a'.repeat(64)}`)
-    assert.throws(() => checkHash(`sha256:${'a'.repeat(63)}`, 'h', DIGESTS), /is not a sha256 digest in lowercase hex/u)
-    assert.throws(() => checkHash(`sha256=${'a'.repeat(64)}`, 'h', DIGESTS), /is not a hash of md5, sha1/u)
+    assert.throws(() => checkHash(`sha256:${'a'.repeat(63)}`, 'h', DIGESTS), refusal(`"${'a'.repeat(63)}" is not a sha256 digest in lowercase hex`, 'h'))
+    assert.throws(() => checkHash(`sha256=${'a'.repeat(64)}`, 'h', DIGESTS), refusal(`"sha256=${'a'.repeat(64)}" is not a hash of md5, sha1, sha224, sha256, sha384, sha512, sha3_224, sha3_256, sha3_384, sha3_512, blake2b, blake2s`, 'h'))
   })
 })

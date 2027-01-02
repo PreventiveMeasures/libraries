@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { after, beforeEach, describe, it } from 'node:test'
+import { readdir } from 'node:fs/promises'
+import { join } from 'node:path'
+import { beforeEach, describe, it } from 'node:test'
 import { gzipSync } from 'node:zlib'
+
+import { BYTES, LONGER, clear, namesIn, ownDir, plant, sri } from './files.js'
+import { DOC, TGZ, stubRegistry } from './npm-stub.js'
 
 // A file of its own, since defaultCacheDir is read from the environment
 // once, when the module is first imported: the environment is this file's
 // before it is, and every cache it names is under LOCAL.
-const LOCAL = join(tmpdir(), `upstream-cache-dir-test-${process.pid}`)
+const LOCAL = ownDir('cache-dir')
 const HOME = join(LOCAL, 'home')
 const XDG = join(LOCAL, 'xdg')
 process.env.HOME = HOME
@@ -21,19 +22,11 @@ delete process.env.NPM_CONFIG_CACHE
 const { cacheDirFor, defaultCacheDir, getTarball, setCacheDir, verifyDist } = await import('../npm.js')
 const { readCache, writeCache } = await import('../src/cache.js')
 
-const realFetch = globalThis.fetch
 const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')
 const ENV = { ...process.env }
 
-beforeEach(async () => {
-  await rm(LOCAL, { recursive: true, force: true })
-  globalThis.fetch = realFetch
+beforeEach(() => {
   setCacheDir(false)
-})
-
-after(async () => {
-  globalThis.fetch = realFetch
-  await rm(LOCAL, { recursive: true, force: true })
 })
 
 // cacheDirFor(name) as if on `platform`, with the environment changed by
@@ -113,64 +106,45 @@ describe('setCacheDir', () => {
 })
 
 describe('getTarball reads our caches, set or not', () => {
-  const BYTES = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 0x42])
-  const DOC = 'https://registry.npmjs.org/pkg/1.0.0'
-  const TARBALL = 'https://registry.npmjs.org/pkg/-/pkg-1.0.0.tgz'
-  const integrity = `sha512-${createHash('sha512').update(BYTES).digest('base64')}`
   const filed = (base) => join(base, 'npm', 'tarballs', 'pkg@1.0.0.tgz')
-  const plant = async (path, bytes) => {
-    await mkdir(dirname(path), { recursive: true })
-    await writeFile(path, bytes)
-  }
-  const stub = () => {
-    const calls = []
-    globalThis.fetch = (url) => {
-      calls.push(String(url))
-      if (String(url) === DOC) return Promise.resolve(Response.json({ name: 'pkg', version: '1.0.0', dist: { tarball: TARBALL, integrity } }))
-      if (String(url) === TARBALL) return Promise.resolve(new Response(BYTES))
-      return Promise.resolve(Response.json({ error: 'Not found' }, { status: 404 }))
-    }
-    return calls
-  }
 
   for (const name of ['PreventiveMeasures', 'stasis']) {
     it(`reads cacheDirFor(${JSON.stringify(name)}) with no cache set, and with another set`, async () => {
       for (const set of [false, join(LOCAL, 'elsewhere')]) {
         setCacheDir(set)
         await plant(filed(cacheDirFor(name)), BYTES)
-        const calls = stub()
-        assert.deepEqual(new Uint8Array(await getTarball('pkg', '1.0.0')), BYTES)
+        const calls = stubRegistry()
+        assert.deepEqual(await getTarball('pkg', '1.0.0'), BYTES)
         assert.deepEqual(calls, [DOC], String(set))
-        await rm(LOCAL, { recursive: true, force: true })
+        await clear(LOCAL)
       }
     })
   }
 
   it('passes over bytes there that do not match, but for the cache set', async () => {
-    await plant(filed(defaultCacheDir), new Uint8Array([...BYTES, 0]))
-    await plant(filed(cacheDirFor('stasis')), new Uint8Array([...BYTES, 0]))
-    let calls = stub()
-    assert.deepEqual(new Uint8Array(await getTarball('pkg', '1.0.0')), BYTES)
-    assert.deepEqual(calls, [DOC, TARBALL])
+    await plant(filed(defaultCacheDir), LONGER)
+    await plant(filed(cacheDirFor('stasis')), LONGER)
+    let calls = stubRegistry()
+    assert.deepEqual(await getTarball('pkg', '1.0.0'), BYTES)
+    assert.deepEqual(calls, [DOC, TGZ])
     setCacheDir()
-    calls = stub()
+    calls = stubRegistry()
     await assert.rejects(getTarball('pkg', '1.0.0'), /getTarball: integrity mismatch for pkg@1\.0\.0 from the cache/u)
     assert.deepEqual(calls, [DOC])
   })
 
   it('reads no version document from them unless set, even to confirm an integrity', async () => {
-    const OTHER = `sha512-${createHash('sha512').update(new Uint8Array([1])).digest('base64')}`
-    const kept = { name: 'pkg', version: '1.0.0', dist: { tarball: TARBALL, integrity: OTHER } }
+    const kept = { name: 'pkg', version: '1.0.0', dist: { tarball: TGZ, integrity: sri(new Uint8Array([1])) } }
     await plant(join(defaultCacheDir, 'npm', 'versions', 'pkg@1.0.0.json.gz'), gzipSync(JSON.stringify(kept)))
-    const calls = stub()
+    const calls = stubRegistry()
     await assert.rejects(verifyDist('pkg', '1.0.0', kept.dist), /verifyDist: pkg@1\.0\.0 is sha512-\S+ on the registry, not /u)
     assert.deepEqual(calls, [DOC])
   })
 
   it('writes nothing to them unless set', async () => {
-    stub()
+    stubRegistry()
     await getTarball('pkg', '1.0.0')
-    assert.deepEqual(await readdir(LOCAL).catch(() => []), [])
+    assert.deepEqual(await namesIn(LOCAL), [])
     setCacheDir()
     await getTarball('pkg', '1.0.0')
     assert.deepEqual(await readdir(join(defaultCacheDir, 'npm', 'tarballs')), ['pkg@1.0.0.tgz'])

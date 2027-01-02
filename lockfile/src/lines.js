@@ -80,6 +80,10 @@ export function unwritten(found, written, tool) {
   return fail(`expected ${expected}, as ${tool} writes it, found ${show(found[line])}`, line)
 }
 
+export function checkWritten(text, written, tool) {
+  if (text !== written) throw unwritten(text.split('\n'), written.split('\n'), tool)
+}
+
 // Without a backslash, the text is the value, as a line's controls and lone surrogates are refused before; with
 // one, what UNWRITTEN holds is refused escaped too.
 export function readJsonString(line, pos, number) {

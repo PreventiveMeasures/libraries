@@ -27,20 +27,17 @@ function shellsplit(line) {
   return words
 }
 
-// OtherLinkerFlagsParser.parse.
-function parseLinkerFlags(flags) {
-  const result = Object.fromEntries(FLAG_KEYS.map((key) => [key, []]))
+// OtherLinkerFlagsParser.parse, into `flags`.
+function addLinkerFlags(flags, text) {
   let key
-  const tokens = shellsplit(flags.trim()).flatMap((word) => (/^-l./u.test(word) ? ['-l', word.slice(2)] : /^@./u.test(word) ? ['@', word.slice(1)] : [word]))
+  const tokens = shellsplit(text.trim()).flatMap((word) => (/^-l./u.test(word) ? ['-l', word.slice(2)] : /^@./u.test(word) ? ['@', word.slice(1)] : [word]))
   for (const token of tokens) {
     if (Object.hasOwn(FLAG_OPTIONS, token)) key = FLAG_OPTIONS[token]
-    else if (key === undefined) result.simple.push(token)
     else {
-      result[key].push(token)
+      flags[key ?? 'simple'].add(token)
       key = undefined
     }
   }
-  return result
 }
 
 export function newConfig(settings) {
@@ -60,15 +57,14 @@ export function mergeSettings(config, settings) {
     const two = given.trim()
     const first = shellsplit(one)
     const second = shellsplit(two)
-    const starts = (longer, shorter) => shorter.every((word, i) => longer[i] === word)
-    if (second.every((word) => first.includes(word)) || (second.length <= first.length && starts(first, second))) config.attributes[key] = one
-    else if (first.length <= second.length && starts(second, first)) config.attributes[key] = two
+    // `two` is taken only where it starts with all of `one`, word for word.
+    if (second.every((word) => first.includes(word))) config.attributes[key] = one
+    else if (first.every((word, i) => second[i] === word)) config.attributes[key] = two
     else config.attributes[key] = `${one} ${two}`
   }
   if (Object.hasOwn(config.attributes, 'OTHER_LDFLAGS')) {
-    const parsed = parseLinkerFlags(config.attributes.OTHER_LDFLAGS)
+    addLinkerFlags(config.flags, config.attributes.OTHER_LDFLAGS)
     delete config.attributes.OTHER_LDFLAGS
-    for (const key of FLAG_KEYS) for (const flag of parsed[key]) config.flags[key].add(flag)
   }
   return config
 }

@@ -28,7 +28,7 @@
 // Each lockfile but short's is one forge build --locked takes.
 
 import { execFileSync, spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { arch, platform, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -82,54 +82,45 @@ function record(name, { root, dir }) {
   writeFileSync(join(OUT, `${name}.gitmodules`), existsSync(gitmodules) ? readFileSync(gitmodules) : '')
 }
 
+const install = (version) => () => {
+  const repo = repository(`v${version}`, version)
+  repo.forge('install', ...DEPENDENCIES)
+  return repo
+}
+
 const RUNS = {
-  'forge-1.3.0': () => {
-    const repo = repository('v1.3.0', '1.3.0')
-    repo.forge('install', ...DEPENDENCIES)
-    locked(repo, true)
-    return repo
-  },
-  'forge-1.8.3': () => {
-    const repo = repository('v1.8.3', '1.8.3')
-    repo.forge('install', ...DEPENDENCIES)
-    locked(repo, true)
-    return repo
-  },
+  'forge-1.3.0': install('1.3.0'),
+  'forge-1.8.3': install('1.8.3'),
   'forge-1.8.3-synced': () => {
     const repo = repository('synced', '1.8.3')
     repo.forge('install', ...DEPENDENCIES)
     rmSync(join(repo.dir, 'foundry.lock'))
     repo.forge('install')
-    locked(repo, true)
     return repo
   },
   'forge-1.8.3-monorepo': () => {
     const repo = repository('monorepo', '1.8.3', 'packages/contracts')
     run('git', ['submodule', 'add', '-q', `https://github.com/${SOLMATE}`, 'other/lib/solmate'], repo.root)
     repo.forge('install', 'foundry-rs/forge-std@v1.9.7')
-    locked(repo, true)
     return repo
   },
   'forge-1.8.3-stale': () => {
     const repo = repository('stale', '1.8.3')
     repo.forge('install', 'foundry-rs/forge-std@v1.9.7')
-    writeFileSync(join(repo.root, '.gitmodules'), `${readFileSync(join(repo.root, '.gitmodules'), 'utf8')}[submodule "lib/stale"]\n\tpath = lib/stale\n\turl = https://github.com/${SOLMATE}\n`)
+    appendFileSync(join(repo.root, '.gitmodules'), `[submodule "lib/stale"]\n\tpath = lib/stale\n\turl = https://github.com/${SOLMATE}\n`)
     rmSync(join(repo.dir, 'foundry.lock'))
     repo.forge('install')
-    locked(repo, true)
     return repo
   },
   'forge-1.8.3-removed': () => {
     const repo = repository('removed', '1.8.3')
     repo.forge('install', 'foundry-rs/forge-std@v1.9.7', `${SOLMATE}@main`)
     repo.forge('remove', '--force', 'lib/forge-std', 'lib/solmate')
-    locked(repo, true)
     return repo
   },
   'forge-1.8.3-short': () => {
     const repo = repository('short', '1.8.3')
     repo.forge('install', 'foundry-rs/forge-std@v1.9.7', `short=${SOLMATE}@${COMMIT.slice(0, 7)}`)
-    locked(repo, false)
     return repo
   },
 }
@@ -139,6 +130,8 @@ const unknown = names.find((name) => !(name in RUNS))
 if (unknown !== undefined) throw new Error(`no run named ${unknown}, of ${Object.keys(RUNS).join(', ')}`)
 mkdirSync(OUT, { recursive: true })
 for (const name of names) {
-  record(name, RUNS[name]())
+  const repo = RUNS[name]()
+  locked(repo, name !== 'forge-1.8.3-short')
+  record(name, repo)
   console.log(`recorded ${name}`)
 }

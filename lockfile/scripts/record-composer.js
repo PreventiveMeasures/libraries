@@ -36,23 +36,15 @@
 // that day.
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { brotliCompressSync, brotliDecompressSync, constants } from 'node:zlib'
+import { readArchive, saveArchive } from './fixtures.js'
 
 const OUT = new URL('../tests/composer/fixtures.json.br', import.meta.url)
 
 // The fixtures there already, which a run named replaces its own of.
-const fixtures = existsSync(OUT) ? JSON.parse(brotliDecompressSync(readFileSync(OUT)).toString('utf8')) : {}
-
-// By name, at brotli's best, with a window wide enough to take the five
-// lockfiles of one project as the near copies they are.
-function save() {
-  const text = JSON.stringify(Object.fromEntries(Object.entries(fixtures).sort(([a], [b]) => (a < b ? -1 : 1))))
-  const params = { [constants.BROTLI_PARAM_MODE]: constants.BROTLI_MODE_TEXT, [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_LGWIN]: 24, [constants.BROTLI_PARAM_SIZE_HINT]: text.length }
-  writeFileSync(OUT, brotliCompressSync(text, { params }))
-}
+const fixtures = readArchive(OUT)
 
 const quiet = process.env.VERBOSE ? 'inherit' : 'ignore'
 const run = (command, args, options) => execFileSync(command, args, { stdio: ['ignore', quiet, quiet], ...options })
@@ -139,7 +131,9 @@ function layProject(dir) {
   commit(join(dir, 'repos/vcs'))
 }
 
-const UPDATE = ['update', '--no-install', '--no-interaction', '--no-plugins', '--no-scripts']
+const layEmpty = (dir) => write(dir, 'composer.json', EMPTY)
+
+const FLAGS = ['--no-install', '--no-interaction', '--no-plugins', '--no-scripts']
 
 const RUNS = [
   { name: 'composer-2.10.3', composer: '2.10.3', lay: layProject },
@@ -147,18 +141,18 @@ const RUNS = [
   { name: 'composer-2.7.9', composer: '2.7.9', lay: layProject },
   { name: 'composer-2.2.30', composer: '2.2.30', lay: layProject },
   { name: 'composer-2.0.14', composer: '2.0.14', lay: layProject },
-  { name: 'composer-2.10.3-empty', composer: '2.10.3', lay: (dir) => write(dir, 'composer.json', EMPTY) },
-  { name: 'composer-2.2.30-empty', composer: '2.2.30', lay: (dir) => write(dir, 'composer.json', EMPTY) },
+  { name: 'composer-2.10.3-empty', composer: '2.10.3', lay: layEmpty },
+  { name: 'composer-2.2.30-empty', composer: '2.2.30', lay: layEmpty },
   {
     name: 'composer-2.10.3-tabs',
     composer: '2.10.3',
-    lay: (dir) => write(dir, 'composer.json', EMPTY),
+    lay: layEmpty,
     // The lockfile indented with a tab, as an editor may leave it, and
     // rewritten by `composer require`.
     after: (dir, composer) => {
       const lock = join(dir, 'composer.lock')
       writeFileSync(lock, readFileSync(lock, 'utf8').replaceAll(/^(?: {4})+/gmu, (spaces) => '\t'.repeat(spaces.length / 4)))
-      composer('require', '--no-install', '--no-interaction', '--no-plugins', '--no-scripts', 'psr/container:^2.0')
+      composer('require', ...FLAGS, 'psr/container:^2.0')
     },
   },
 ]
@@ -175,7 +169,7 @@ for (const entry of RUNS.filter(({ name }) => only.length === 0 || only.includes
     run('curl', ['--silent', '--show-error', '--fail', '--location', '--output', phar, `https://getcomposer.org/download/${entry.composer}/composer.phar`])
     mkdirSync(dir)
     entry.lay(dir)
-    composer(...UPDATE)
+    composer('update', ...FLAGS)
     entry.after?.(dir, composer)
     fixtures[`${entry.name}.lock`] = readFileSync(join(dir, 'composer.lock'), 'utf8')
     fixtures[`${entry.name}.json`] = readFileSync(join(dir, 'composer.json'), 'utf8')
@@ -184,4 +178,4 @@ for (const entry of RUNS.filter(({ name }) => only.length === 0 || only.includes
   }
 }
 
-save()
+saveArchive(OUT, fixtures)

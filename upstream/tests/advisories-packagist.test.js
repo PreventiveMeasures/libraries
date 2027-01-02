@@ -3,42 +3,15 @@ import { Buffer } from 'node:buffer'
 import { afterEach, describe, it } from 'node:test'
 
 import { advisories } from '../advisories.js'
+import { PACKAGIST, byUrl, osv, restoreFetch, stubFetch } from './advisories-stub.js'
 
-const BATCH = 'https://api.osv.dev/v1/querybatch'
-const VULN = 'https://api.osv.dev/v1/vulns/'
-const PACKAGIST = 'https://packagist.org/api/security-advisories/'
-const realFetch = globalThis.fetch
-
-afterEach(() => {
-  globalThis.fetch = realFetch
-})
+afterEach(restoreFetch)
 
 const composer = (name, versions) => ({ ecosystem: 'composer', name, versions })
 
-// OSV and Packagist: `hits` is `name@version` -> OSV ids, `records` id ->
-// record, and `packagist` name -> its advisories (a Response for the whole
-// answer). `calls` is every request, Packagist's with the names it asked.
-function stub({ hits = {}, records = {}, packagist = {} } = {}) {
-  const calls = []
-  globalThis.fetch = (url, init = {}) => {
-    url = String(url)
-    if (url === PACKAGIST) {
-      const names = new URLSearchParams(Buffer.from(init.body).toString()).getAll('packages[]')
-      calls.push({ url, method: init.method, type: init.headers?.['Content-Type'], names })
-      if (packagist instanceof Response) return Promise.resolve(packagist.clone())
-      const found = Object.fromEntries(names.filter((name) => Object.hasOwn(packagist, name)).map((name) => [name, packagist[name]]))
-      return Promise.resolve(Response.json({ advisories: Object.keys(found).length === 0 ? [] : found }))
-    }
-    calls.push({ url })
-    if (url === BATCH) {
-      const { queries } = JSON.parse(init.body)
-      return Promise.resolve(Response.json({ results: queries.map(({ package: { name }, version }) => ({ vulns: (hits[`${name}@${version}`] ?? []).map((id) => ({ id })) })) }))
-    }
-    if (url.startsWith(VULN)) return Promise.resolve(Response.json(records[url.slice(VULN.length)]))
-    return Promise.reject(new Error(`unexpected request: ${url}`))
-  }
-  return calls
-}
+// OSV, with `hits` and `records` as osv takes them, and Packagist, with
+// `packagist`, name -> its advisories, or a Response for the whole answer.
+const stub = ({ hits, records, packagist = [] } = {}) => stubFetch(osv(hits, records), byUrl({ [PACKAGIST]: packagist instanceof Response ? packagist : { advisories: packagist } }))
 
 // As Packagist answers: GitHub's, and FriendsOfPHP's, with or without a GHSA.
 const advisory = (name, id, affectedVersions, overrides = {}) => ({
@@ -66,9 +39,8 @@ describe('composer, from Packagist', () => {
     const calls = stub()
     const names = Array.from({ length: 101 }, (_, i) => `acme/pkg${String(i).padStart(3, '0')}`)
     assert.deepEqual(await advisories(names.map((name) => composer(name, ['1.0.0']))), [])
-    const asked = calls.filter(({ url }) => url === PACKAGIST)
-    assert.deepEqual(asked.map(({ method, type, names: chunk }) => [method, type, chunk.length]), [['POST', 'application/x-www-form-urlencoded', 100], ['POST', 'application/x-www-form-urlencoded', 1]])
-    assert.deepEqual(asked.flatMap(({ names: chunk }) => chunk), names)
+    const asked = calls.filter(({ url }) => url === PACKAGIST).map(({ method, headers, body }) => [method, headers['Content-Type'], new URLSearchParams(Buffer.from(body).toString()).getAll('packages[]')])
+    assert.deepEqual(asked, [['POST', 'application/x-www-form-urlencoded', names.slice(0, 100)], ['POST', 'application/x-www-form-urlencoded', names.slice(100)]])
   })
 
   it("answers its advisories, by GHSA where they have one, else by PKSA, the versions matched as Composer does", async () => {
@@ -129,10 +101,10 @@ describe('composer, from Packagist', () => {
   it("is one row with OSV's of the same GHSA, or of a record naming its PKSA or CVE", async () => {
     stub({
       hits: { 'acme/app@1.0.0': ['GHSA-aaaa-aaaa-aaaa', 'GHSA-bbbb-bbbb-bbbb'] },
-      records: {
-        'GHSA-aaaa-aaaa-aaaa': { id: 'GHSA-aaaa-aaaa-aaaa', aliases: ['CVE-2026-0001'], summary: 'From OSV', database_specific: { severity: 'HIGH' } },
-        'GHSA-bbbb-bbbb-bbbb': { id: 'GHSA-bbbb-bbbb-bbbb', aliases: ['CVE-2026-0002', 'PKSA-bbbb-bbbb-bbbb'], summary: 'From OSV too' },
-      },
+      records: [
+        { id: 'GHSA-aaaa-aaaa-aaaa', aliases: ['CVE-2026-0001'], summary: 'From OSV', database_specific: { severity: 'HIGH' } },
+        { id: 'GHSA-bbbb-bbbb-bbbb', aliases: ['CVE-2026-0002', 'PKSA-bbbb-bbbb-bbbb'], summary: 'From OSV too' },
+      ],
       packagist: {
         'acme/app': [
           advisory('acme/app', 'PKSA-aaaa-aaaa-aaaa', '<2.0.0'),

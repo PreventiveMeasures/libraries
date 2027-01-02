@@ -6,7 +6,7 @@ import { checkRepo, isCommit, isWithin } from '../names.js'
 import { DIGESTS, checkHash, checkHttpUrl, checkPath, checkSubdirectory } from '../python/files.js'
 import { checkMarker, checkName, checkNormalName, checkRequirementText } from '../python/pep508.js'
 import { field } from '../shape.js'
-import { arrayOf, boolean, checker, entries, oneOf, string, stringsOf, table, tableOf, text } from '../toml/shape.js'
+import { arrayOf, boolean, checker, oneOf, string, stringsOf, table, tableOf, text } from '../toml/shape.js'
 
 // The hashes Poetry takes from an index: hashlib's, by name.
 const HASHES = Object.fromEntries(['md5', 'sha1', 'sha224', 'sha256', 'sha384', 'sha512'].map((algorithm) => [algorithm, DIGESTS[algorithm]]))
@@ -52,16 +52,10 @@ function readConstraint(value, where) {
 }
 
 // By name as the package's metadata spells it, which Poetry keys them by: one spelled two ways is two keys.
-export function readDependencies(value, where) {
-  const dependencies = Object.create(null)
-  if (value === undefined) return dependencies
-  for (const [name, item, here] of entries(value, where)) {
-    checkName(name, here)
-    if (Array.isArray(item) && item.length === 0) throw new LockfileError('an empty array, where Poetry writes a constraint', here)
-    dependencies[name] = Array.isArray(item) ? arrayOf(readConstraint)(item, here) : [readConstraint(item, here)]
-  }
-  return dependencies
-}
+export const readDependencies = (value, where) => tableOf(value, where, checkName, (item, here) => {
+  if (Array.isArray(item) && item.length === 0) throw new LockfileError('an empty array, where Poetry writes a constraint', here)
+  return Array.isArray(item) ? arrayOf(readConstraint)(item, here) : [readConstraint(item, here)]
+})
 
 export function readFiles(value, where) {
   const seen = new Set()

@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { YamlError, parseYaml, parseYamlStream } from '../../yaml.js'
+import { plain } from '../helpers.js'
+import { inSmallHeap } from './heap.js'
 
-// As parse.test.js compares: structuredClone gives mappings Object.prototype
-// back and changes nothing else.
-const parse = (text) => structuredClone(parseYaml(text, { workflow: true }))
-const refuses = (text, message, line) => assert.throws(() => parseYaml(text, { workflow: true }), { name: 'YamlError', message, ...(line === undefined ? {} : { line }) })
+const parse = (text) => plain(parseYaml(text, { workflow: true }))
+const refuses = (text, message, line) => assert.throws(() => parseYaml(text, { workflow: true }), { name: 'YamlError', message, line })
 
 const FIXTURES = new URL('fixtures/', import.meta.url)
 const fixture = (name) => readFileSync(new URL(name, FIXTURES), 'utf8')
@@ -118,7 +117,7 @@ describe('workflow: what GitHub reads past what pnpm writes', () => {
   it('anchors and aliases, an alias the very value its anchor names', () => {
     const doc = parseYaml('env: &env\n  A: 1\nother: *env\nl:\n  - &s step\n  - *s\n  - &m\n    k: v\n  - *m\n', { workflow: true })
     assert.equal(doc.other, doc.env)
-    assert.deepEqual(structuredClone(doc), { env: { A: 1 }, other: { A: 1 }, l: ['step', 'step', { k: 'v' }, { k: 'v' }] })
+    assert.deepEqual(plain(doc), { env: { A: 1 }, other: { A: 1 }, l: ['step', 'step', { k: 'v' }, { k: 'v' }] })
     // An anchor before a key is the key's, as YAML has it, not its mapping's,
     // which keeps the column after `- ` or `: `.
     assert.deepEqual(parse('- &x a: 1\n  b: 2\n- *x\n'), [{ a: 1, b: 2 }, 'a'])
@@ -231,15 +230,10 @@ describe('workflow: what it still refuses', () => {
   // Each alias read as a copy, as a caller walking the document would, it
   // comes to ten to the eleventh nodes, though it takes a few hundred lines.
   it('aliases that would expand a document past 2^20 nodes, or 128 levels', () => {
-    let laughs = 'a0: &a0 x\n'
-    for (let i = 1; i < 12; i++) laughs += `a${i}: &a${i}\n${`  - *a${i - 1}\n`.repeat(10)}`
-    refuses(laughs, /^aliases expand the document past 1048576 nodes$/u)
-    let fine = 'a0: &a0 x\n'
-    for (let i = 1; i < 5; i++) fine += `a${i}: &a${i}\n${`  - *a${i - 1}\n`.repeat(10)}`
-    assert.equal(parse(fine).a4.flat(3).length, 10 ** 4)
-    let deep = 'a0: &a0 x\n'
-    for (let i = 1; i < 200; i++) deep += `a${i}: &a${i}\n  - *a${i - 1}\n`
-    refuses(deep, /^aliases nest the document past 128 levels$/u)
+    const chain = (length, aliases) => `a0: &a0 x\n${Array.from({ length }, (_, i) => `a${i + 1}: &a${i + 1}\n${`  - *a${i}\n`.repeat(aliases)}`).join('')}`
+    refuses(chain(11, 10), /^aliases expand the document past 1048576 nodes$/u)
+    assert.equal(parse(chain(4, 10)).a4.flat(3).length, 10 ** 4)
+    refuses(chain(199, 1), /^aliases nest the document past 128 levels$/u)
   })
 })
 
@@ -275,19 +269,19 @@ describe('no tag makes code or any object but plain data', () => {
 
   // Strings, numbers, booleans, null, arrays, and mappings with a null
   // prototype: nothing else, and no own property but the data's.
-  const plain = (value, seen = new Set()) => {
+  const isPlain = (value, seen = new Set()) => {
     if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) return true
     if (typeof value !== 'object' || seen.has(value)) return seen.has(value)
     seen.add(value)
     const proto = Object.getPrototypeOf(value)
     if (!(Array.isArray(value) ? proto === Array.prototype : proto === null)) return false
-    return Reflect.ownKeys(value).every((key) => typeof key === 'string' && (Array.isArray(value) && key === 'length' || plain(value[key], seen)))
+    return Reflect.ownKeys(value).every((key) => typeof key === 'string' && (Array.isArray(value) && key === 'length' || isPlain(value[key], seen)))
   }
 
   it('what it reads is plain data, a function\'s text a string', () => {
-    for (const name of ['workflow', 'action']) assert.ok(plain(parseYaml(fixture(`${name}.yml`), { workflow: true })), name)
+    for (const name of ['workflow', 'action']) assert.ok(isPlain(parseYaml(fixture(`${name}.yml`), { workflow: true })), name)
     const doc = parseYaml("a: 'function () { return 1 }'\nb: text\n  !!js/function x\nc: &f\n  __proto__: { toString: x }\nd: *f\n", { workflow: true })
-    assert.ok(plain(doc))
+    assert.ok(isPlain(doc))
     assert.equal(doc.a, 'function () { return 1 }')
     // A tag in a plain scalar's later line is its text, as YAML has it.
     assert.equal(doc.b, 'text !!js/function x')
@@ -353,28 +347,23 @@ describe('options', () => {
       assert.throws(() => parseYaml('a: 1', options), TypeError, JSON.stringify(options))
       assert.throws(() => parseYamlStream('a: 1', options), TypeError, JSON.stringify(options))
     }
-    assert.deepEqual(structuredClone(parseYaml('a: 1', undefined)), { a: 1 })
+    assert.deepEqual(plain(parseYaml('a: 1', undefined)), { a: 1 })
   })
 
   it('is a YamlError with a line in workflow too', () => {
-    assert.throws(() => parseYaml('a: 1\nb: *x\n', { workflow: true }), (error) => error instanceof YamlError && error.line === 1 && error.message === 'unknown alias "*x" at line 2')
+    assert.throws(() => parseYaml('a: 1\nb: *x\n', { workflow: true }), YamlError)
+    refuses('a: 1\nb: *x\n', 'unknown alias "*x" at line 2', 1)
   })
 })
-
-// Runs in a process of its own, where the heap can be held small.
-async function parseManyLines(index) {
-  const yaml = await import(index)
-  const n = 2 ** 21
-  const doc = yaml.parseYaml(`a: >+\n${'\n'.repeat(n)}b: x\n${'\n'.repeat(n)}  y\nc:\n${'  # c\n'.repeat(n / 2)}${'\n'.repeat(n)}- |-\n${'    \n'.repeat(n / 4)}d:\n`, { workflow: true })
-  if (doc.a !== '\n'.repeat(n) || doc.b !== `x${'\n'.repeat(n)}y` || doc.c[0] !== '' || doc.d !== null) process.exitCode = 1
-}
 
 describe('workflow: what it costs', () => {
   // As without it: lines read as the parser gets to them, a run of blank ones
   // inside a block or a plain scalar counted rather than kept.
   it('millions of blank and comment lines, in a heap of 64 MiB', () => {
-    const index = JSON.stringify(new URL('../../yaml.js', import.meta.url).href)
-    const { status, stderr } = spawnSync(process.execPath, ['--max-old-space-size=64', '-e', `(${parseManyLines})(${index})`], { encoding: 'utf8' })
-    assert.equal(status, 0, stderr)
+    inSmallHeap((yaml) => {
+      const n = 2 ** 21
+      const doc = yaml.parseYaml(`a: >+\n${'\n'.repeat(n)}b: x\n${'\n'.repeat(n)}  y\nc:\n${'  # c\n'.repeat(n / 2)}${'\n'.repeat(n)}- |-\n${'    \n'.repeat(n / 4)}d:\n`, { workflow: true })
+      if (doc.a !== '\n'.repeat(n) || doc.b !== `x${'\n'.repeat(n)}y` || doc.c[0] !== '' || doc.d !== null) process.exitCode = 1
+    })
   })
 })

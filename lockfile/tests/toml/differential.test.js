@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import { parseToml } from '../../toml.js'
-import { hasTomllib, plain, tomllib } from './reference.js'
+import { asTomllib, hasTomllib, tomllib } from './reference.js'
 import { random } from '../random.js'
 
 // Python's tomllib, a TOML 1.0 reader, against this one, over documents
@@ -187,7 +187,7 @@ function compare(texts) {
     const reference = references[index]
     let value
     try {
-      value = plain(parseToml(text))
+      value = asTomllib(parseToml(text))
     } catch (error) {
       // The stack written out only for a failure, as for thousands of
       // refusals it takes a while.

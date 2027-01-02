@@ -1,29 +1,26 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { request } from 'node:http'
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { connect as connectTcp } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { after } from 'node:test'
+import { after, before } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { runInNewContext } from 'node:vm'
 
-import { png } from './fixtures.js'
+import { ASSET_REGISTRY, png, writeTree } from './fixtures.js'
 
 // The apps and helpers of rn-serve's tests, which their files share.
-export const BIN = fileURLToPath(new URL('../bin/rn-serve.js', import.meta.url))
+const BIN = fileURLToPath(new URL('../bin/rn-serve.js', import.meta.url))
 // The OS's temporary directory of each rn-serve, which keeps Babel's output
 // there: the tests' own.
-export const TMP = mkdtempSync(join(tmpdir(), 'rn-serve-tmp-'))
+const TMP = mkdtempSync(join(tmpdir(), 'rn-serve-tmp-'))
 after(() => rmSync(TMP, { recursive: true, force: true }))
 // Node's compile cache is one for them all, whatever their temporary
 // directory: of a fresh one, a run compiled Babel anew, 0.3 s.
 export const envOf = (dir) => ({ ...process.env, TMPDIR: dir, TMP: dir, TEMP: dir, NODE_COMPILE_CACHE: join(TMP, 'node-compile-cache') })
-export const linked = (name) => ({ link: realpathSync(fileURLToPath(new URL(`../node_modules/${name}`, import.meta.url))) })
-export const under = (dir, tree) => Object.fromEntries(Object.entries(tree).map(([path, content]) => [`${dir}/${path}`, content]))
 
 export const until = async (get, what, ms = 15_000) => {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) {
@@ -36,7 +33,7 @@ export const until = async (get, what, ms = 15_000) => {
 // rn-serve on a free port, in `cwd`, of the temporary directory `tmp`, of
 // no bundle built ahead of the app but where `warm`, of `env` over the
 // environment, of no --port where `port` is null. -> { url, output(), stop() }
-export async function serve(cwd, args = [], tmp = TMP, { warm = false, env = {}, port = 0 } = {}) {
+export async function serve(cwd, args = [], { tmp = TMP, warm = false, env = {}, port = 0 } = {}) {
   const child = spawn(process.execPath, [BIN, ...(port === null ? [] : [`--port=${port}`]), ...(warm ? [] : ['--no-warm']), ...args], { cwd, env: { ...envOf(tmp), ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
   let out = ''
   const collect = (data) => {
@@ -59,6 +56,25 @@ export async function serve(cwd, args = [], tmp = TMP, { warm = false, env = {},
   }
 }
 
+// rn-serve on the project of `tree` (that in its directory `dir`), of `args`,
+// for the tests of the describe() this is called in. -> { root, server }: the
+// tree's root, and what serve() gives, there once they run.
+export function serving(tree, { dir = '', args = [] } = {}) {
+  const { root, cleanup } = writeTree(tree)
+  const server = {}
+  before(async () => {
+    Object.assign(server, await serve(join(root, dir), args))
+  })
+  after(async () => {
+    await server.stop?.()
+    cleanup()
+  })
+  return { root, server }
+}
+
+// rn-serve run in `cwd` to its end, of `env` over the environment. -> { status, stdout, stderr }
+export const ended = (cwd, args, env = {}) => spawnSync(process.execPath, [BIN, ...args], { cwd, encoding: 'utf8', env: { ...envOf(TMP), ...env } })
+
 // A request as a client sends it, any headers given. -> { status, headers, body }
 export const fetchRaw = (url, { method = 'GET', headers = {}, body, path } = {}) => new Promise((done, fail) => {
   const target = new URL(url)
@@ -71,6 +87,12 @@ export const fetchRaw = (url, { method = 'GET', headers = {}, body, path } = {})
   req.on('error', fail)
   req.end(body)
 })
+
+// A response's body alone, as text.
+export const fetchText = async (url, options) => String((await fetchRaw(url, options)).body)
+
+// The frames of `stack` asked of the server's /symbolicate. -> its response
+export const symbolicated = (server, stack) => fetchRaw(`${server.url}/symbolicate`, { method: 'POST', body: JSON.stringify({ stack }) })
 
 // An upgrade to a WebSocket. -> its status: 101 where accepted.
 export const upgradeStatus = (url, headers = {}) => new Promise((done) => {
@@ -103,12 +125,12 @@ export const socket = async (url) => {
   return { ws, messages }
 }
 
-// The bundle run in a context of its own. -> its globalThis.result, as JSON has it.
-export const run = (code, globals = {}) => {
-  const context = { console: { log: () => {} }, ...globals }
-  context.globalThis = context
-  runInNewContext(code, context)
-  return JSON.parse(JSON.stringify({ result: context.result }))
+// An app's /hot socket, once the server has registered its bundle.
+export const hotOf = async (server, bundleUrl, platform = 'ios') => {
+  const hot = await socket(`${server.url}/hot?bundleEntry=index.bundle&platform=${platform}`)
+  hot.ws.send(JSON.stringify({ type: 'register-entrypoints', entryPoints: [bundleUrl] }))
+  await until(() => hot.messages.length === 3, `bundle-registered of ${platform}`)
+  return hot
 }
 
 // Where a token is in generated code: 1-based line, 0-based column.
@@ -118,6 +140,9 @@ export const positionOf = (code, token) => {
   assert.notEqual(line, -1, `no ${token} in the bundle`)
   return { lineNumber: line + 1, column: lines[line].indexOf(token) }
 }
+
+const POLYFILLS = 'node_modules/@react-native/metro-config/node_modules/@react-native/js-polyfills'
+export const POLYFILL = `${POLYFILLS}/polyfill.js`
 
 export const APP = {
   'package.json': { name: 'app' },
@@ -139,23 +164,12 @@ export const APP = {
   'secret.yml': 'token: 1\n',
   'linked.js': { link: '/etc/hostname' },
   'node_modules/react-native/package.json': { name: 'react-native', version: '0.88.1', exports: { './asset-registry': './src/asset-registry.js', './setup-env': './src/setup-env.js' } },
-  'node_modules/react-native/src/asset-registry.js': 'const assets = []\nexports.registerAsset = (asset) => assets.push(asset)\nexports.getAssetByID = (id) => assets[id - 1]\n',
+  'node_modules/react-native/src/asset-registry.js': ASSET_REGISTRY,
   'node_modules/react-native/src/setup-env.js': '(globalThis.order ??= []).push("setup-env")\n',
   // The polyfills, as a dependency of @react-native/metro-config's has them.
   'node_modules/@react-native/metro-config/package.json': { name: '@react-native/metro-config', main: 'index.js' },
   'node_modules/@react-native/metro-config/index.js': "throw new Error('never run')\n",
-  'node_modules/@react-native/metro-config/node_modules/@react-native/js-polyfills/package.json': { name: '@react-native/js-polyfills', main: 'index.js' },
-  'node_modules/@react-native/metro-config/node_modules/@react-native/js-polyfills/index.js': "module.exports = () => [require.resolve('./polyfill.js')]\n",
-  'node_modules/@react-native/metro-config/node_modules/@react-native/js-polyfills/polyfill.js': "'use strict'\n;(global.order ??= []).push('polyfill')\n",
-}
-
-// The bundle run as an app runs it, with metro-runtime's require. -> {
-// context, inject(update) }: its global object, and an update injected as
-// metro-runtime's HMRClient does.
-export const runApp = (code) => {
-  const warnings = []
-  const context = { console: { log: () => {}, warn: (...args) => warnings.push(args.join(' ')), error: () => {} }, setTimeout, clearTimeout, warnings }
-  context.globalThis = context
-  runInNewContext(code, context)
-  return { context, inject: ({ added, modified }) => [...added, ...modified].forEach(({ module: [, text] }) => runInNewContext(text, context)) }
+  [`${POLYFILLS}/package.json`]: { name: '@react-native/js-polyfills', main: 'index.js' },
+  [`${POLYFILLS}/index.js`]: "module.exports = () => [require.resolve('./polyfill.js')]\n",
+  [POLYFILL]: "'use strict'\n;(global.order ??= []).push('polyfill')\n",
 }

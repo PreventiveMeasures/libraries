@@ -3,6 +3,7 @@ import { Vfs } from '@preventive/vfs'
 import { eachConcurrently, limited } from '../concurrent.js'
 import { quote, refusalOf } from '../error.js'
 import { unpacker, writeInto } from '../lazy.js'
+import { parentsOf } from '../mount.js'
 import { NO_ABOUT } from '../tarball.js'
 import { failsAsDirectory, fixChanges } from './bins.js'
 import { binsOf } from './commands.js'
@@ -35,21 +36,18 @@ function filesIn(vfs, dir, dirs) {
   for (const { path, type } of vfs.walk(`/${dir}`)) {
     if (type !== 'file') continue
     const rel = path.slice(dir.length + 2)
-    const names = rel.split('/')
-    let nested = false
-    for (let i = 1; i < names.length && !nested; i++) nested = dirs.has(`${dir}/${names.slice(0, i).join('/')}`)
-    if (!nested) files.set(rel, { data: vfs.readFile(path), mode: vfs.lstat(path).mode })
+    if (parentsOf(rel).some((at) => dirs.has(`${dir}/${at}`))) continue
+    files.set(rel, { data: vfs.readFile(path), mode: vfs.lstat(path).mode })
   }
   return files
 }
 
-// Only a `bound` package waits on the others' bins: the first fetches those `reads()` names, or all, and reads
+// Only a `bound` package waits on the others' bins: the first fetches those `reads()` names, and reads
 // the fixes by `fixes`, a package not at hand read as binless. `early.nodes` are fetched first.
 export async function lazyUnpacker({ vfs, byDir, stats, fixes, reads, builds, early, checks, patched, composing, entryOf, fetching, folded }) {
   const { major } = composing
   const limit = limited()
   const fetched = new Map()
-  const counted = new Set()
   const left = new Map()
   for (const node of byDir.values()) {
     const id = packageKeyOf(node.key)
@@ -61,8 +59,7 @@ export async function lazyUnpacker({ vfs, byDir, stats, fixes, reads, builds, ea
     const id = packageKeyOf(node.key)
     if (fetched.has(id)) return fetched.get(id)
     const promise = limit(() => fetchPackage(node.pkg, quote(id), major, fetching)).then((got) => {
-      counted.add(id)
-      stats.tarballs = counted.size
+      stats.tarballs++
       return got
     }, (error) => {
       throw refusalOf(error, quote(id))
@@ -93,8 +90,8 @@ export async function lazyUnpacker({ vfs, byDir, stats, fixes, reads, builds, ea
   }
   const fixesFor = async (node) => {
     made ??= (async () => {
-      const read = reads?.()
-      await eachConcurrently([...byDir.values()].filter((other) => read?.has(other.dir) ?? true), prepare, (other) => quote(other.key))
+      const read = reads()
+      await eachConcurrently([...byDir.values()].filter((other) => read.has(other.dir)), prepare, (other) => quote(other.key))
       return readFixes()
     })()
     // One read as binless before it was at hand has the fixes read again, with its own files

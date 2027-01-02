@@ -29,10 +29,10 @@ export function globRegExp(glob, within = false) {
 
 // A path from the project root has no `.`, `..` (but leading ones, out of the project) or empty name.
 export function isPathGlob(glob) {
-  if (glob === '' || isAbsolute(glob) || globRegExp(glob) === null) return false
+  if (isAbsolute(glob) || globRegExp(glob) === null) return false
   const names = trimmed(glob).split('/')
-  const inside = names.slice(names.findLastIndex((name) => name === '..') + 1)
-  return names.slice(0, names.length - inside.length).every((name) => name === '..') && inside.every((name) => name !== '' && name !== '.' && name !== '..')
+  const up = names.findLastIndex((name) => name === '..') + 1
+  return names.every((name, i) => (i < up ? name === '..' : name !== '' && name !== '.'))
 }
 
 export function installedOf(path) {

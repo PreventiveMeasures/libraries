@@ -60,7 +60,7 @@ export function checkSubmodulePath(value, where) {
 }
 
 function readUrl(value, where) {
-  if (typeof value === 'string' && value.startsWith('-')) throw new LockfileError(`${quote(value)} starts with "-", which git ignores the url for`, where)
+  if (value.startsWith('-')) throw new LockfileError(`${quote(value)} starts with "-", which git ignores the url for`, where)
   return checkRepo(value, where)
 }
 
@@ -110,9 +110,8 @@ function readSubmodule(fields, where, checkUrls) {
 export function findNested(paths) {
   const seen = new Set(paths)
   for (const path of paths) {
-    const segments = path.split('/')
-    for (let i = 1; i < segments.length; i++) {
-      const outer = segments.slice(0, i).join('/')
+    for (let end = path.indexOf('/'); end !== -1; end = path.indexOf('/', end + 1)) {
+      const outer = path.slice(0, end)
       if (seen.has(outer) && outer !== '..' && !outer.endsWith('/..')) return [path, outer]
     }
   }

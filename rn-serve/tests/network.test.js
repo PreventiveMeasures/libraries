@@ -57,7 +57,16 @@ const report = (network, id = 'r1') => {
   return { told, say, close: reporter.onClose }
 }
 
-// A request, as serve/app/network.js tells of one: sent, responded to, its body in two chunks, finished.
+// A DevTools served and its runtime's reporter, told to report. -> { network, devtools, told, say, close }
+const reporting = async (options) => {
+  const network = inspector(options)
+  const devtools = served(network)
+  const reporter = report(network)
+  await sleep(0)
+  return { network, devtools, ...reporter }
+}
+
+// A request, as src/app/network.js tells of one: sent, responded to, its body in two chunks, finished.
 const requestOf = (say, id, { url = 'https://api.example/user', stack } = {}) => {
   say({ type: 'request', id, url, method: 'GET', headers: { Accept: 'application/json' }, time: 1, wallTime: 1_700_000_000, stack })
   say({ type: 'response', id, url, status: 200, headers: { 'Content-Type': 'application/json' }, mimeType: 'application/json', time: 1.25 })
@@ -92,10 +101,7 @@ describe('network: React Native DevTools\' Network panel', () => {
   })
 
   it("sends the panel each request as CDP's events, its stack in the runtime's scripts, its body for Network.getResponseBody", async () => {
-    const network = inspector()
-    const devtools = served(network)
-    const { say } = report(network)
-    await sleep(0)
+    const { devtools, say } = await reporting()
     requestOf(say, 1, { stack: [{ methodName: 'loadUser', file: BUNDLE, lineNumber: 12, column: 4 }, { methodName: '<unknown>', file: 'http://elsewhere/x.js', lineNumber: 1, column: null }] })
     assert.deepEqual(devtools.toDebugger.map(({ method }) => method), ['Network.requestWillBeSent', 'Network.responseReceived', 'Network.loadingFinished'])
     const [{ params: sent }] = devtools.events('Network.requestWillBeSent')
@@ -112,16 +118,11 @@ describe('network: React Native DevTools\' Network panel', () => {
   })
 
   it('keeps no body of chunks out of order, nor any but the last of its size, and says so', async () => {
-    const network = inspector({ maxBodies: 12 })
-    const devtools = served(network)
-    const { say } = report(network)
-    await sleep(0)
+    const { devtools, say } = await reporting({ maxBodies: 12 })
     say({ type: 'body', id: 1, at: 3, data: 'late', base64: false, more: false })
     requestOf(say, 2)
     requestOf(say, 3)
-    devtools.fromDebugger({ id: 10, method: 'Network.getResponseBody', params: { requestId: '1.1' } })
-    devtools.fromDebugger({ id: 11, method: 'Network.getResponseBody', params: { requestId: '1.2' } })
-    devtools.fromDebugger({ id: 12, method: 'Network.getResponseBody', params: { requestId: '1.3' } })
+    for (const requestId of ['1.1', '1.2', '1.3']) devtools.fromDebugger({ id: 10, method: 'Network.getResponseBody', params: { requestId } })
     assert.deepEqual(devtools.toDebugger.slice(-3).map((message) => message.result?.body ?? message.error.code), [-32_000, -32_000, '{"id":42}'])
   })
 
@@ -139,10 +140,7 @@ describe('network: React Native DevTools\' Network panel', () => {
   })
 
   it('tells the reporter to stop as its DevTools go: on Network.disable, which rn-serve answers, and as its socket closes', async () => {
-    const network = inspector()
-    const devtools = served(network)
-    const { told } = report(network)
-    await sleep(0)
+    const { network, devtools, told } = await reporting()
     assert.equal(devtools.fromDebugger({ id: 5, method: 'Network.disable' }), true)
     assert.deepEqual(devtools.toDebugger, [{ id: 5, result: {} }])
     const socket = socketOf()
@@ -223,10 +221,7 @@ describe('network: React Native DevTools\' Network panel', () => {
   })
 
   it('fails each request an app left going as it goes, and takes nothing it does not know', async () => {
-    const network = inspector()
-    const devtools = served(network)
-    const { say, close } = report(network)
-    await sleep(0)
+    const { devtools, say, close } = await reporting()
     say({ type: 'request', id: 1, url: 'https://api.example/slow', method: 'GET', headers: {}, time: 2, wallTime: 1_700_000_000 })
     for (const junk of [{ type: 'request', id: 2, url: 1, method: 'GET', time: 2, wallTime: 1 }, { type: 'response', id: 'x', url: '', status: 200, time: 1 }, { type: 'finished', id: 3, time: -1 }, { type: 'nothing', id: 4 }]) say(junk)
     close()
@@ -235,10 +230,7 @@ describe('network: React Native DevTools\' Network panel', () => {
   })
 
   it("takes no type of a request's events the object's prototype has", async () => {
-    const network = inspector()
-    const devtools = served(network)
-    const { say } = report(network)
-    await sleep(0)
+    const { devtools, say } = await reporting()
     for (const type of ['toString', 'constructor', 'hasOwnProperty', 'valueOf', '__proto__']) say({ type, id: 1, time: 1 })
     assert.deepEqual(devtools.toDebugger, [])
   })

@@ -23,7 +23,7 @@ function hoistingOf(lockfile, all) {
 // `direct` has devDependencies first, as pnpm spreads them, for hoisting to
 // walk. pnpm 12 hoists from the snapshots instead, where skipped ones hold
 // directories too.
-export async function buildGraph(lockfile, skipped, maxLength, pnpm = '10.0.0') {
+export async function buildGraph(lockfile, skipped, maxLength, pnpm) {
   const major = majorOf(pnpm)
   const all = new Map()
   const keyByDir = new Map()

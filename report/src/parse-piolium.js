@@ -24,8 +24,7 @@ const EXCLUDED_HEADERS = /^(?:summary of findings\b|deferred|methodolog|executiv
 // Section names vary run to run (`## HIGH: 3 findings`, `## Confirmed Findings`, emoji prefixes), so a section not
 // excluded whose headings carry id-shaped tokens holds findings whatever it is called.
 function headingHasId(heading) {
-  const { id } = parseHeading(heading)
-  return Boolean(id && idFromToken(id))
+  return idFromToken(parseHeading(heading).id) !== null
 }
 function hasIdBlocks(body) {
   const blocks = splitByHeading(body, H3_RE)
@@ -66,7 +65,7 @@ export function parsePioliumFindings(content) {
   }
 
   for (const entry of pending) {
-    if (!entry.id || !seen.has(entry.id)) push(entry)
+    if (!seen.has(entry.id)) push(entry)
   }
 
   // The index is the full list, so a report with a truncated detail section still triages every finding.
@@ -81,7 +80,7 @@ export function parsePioliumFindings(content) {
   // where the bug landed.
   for (const f of findings) {
     if (meta.repo) f.repo = { github: meta.repo }
-    if (meta.commitHash && !f.auditedCommit) f.auditedCommit = meta.commitHash
+    if (meta.commitHash) f.auditedCommit = meta.commitHash
   }
 
   // No per-finding `type`, as in parse-deepsec.js: Piolium categorizes by severity alone. The report-level one
@@ -164,7 +163,7 @@ function parseFindingsBody(body, sev, index, pending) {
   return []
 }
 
-function parseBlock(heading, body, index, groupSeverity = '') {
+function parseBlock(heading, body, index, groupSeverity) {
   const headingText = heading.trim()
   if (!headingText) return null
 

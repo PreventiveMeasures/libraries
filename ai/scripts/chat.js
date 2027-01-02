@@ -10,7 +10,7 @@ import { createInterface } from 'node:readline/promises'
 import { parseArgs, styleText } from 'node:util'
 import {
   DEFAULT_MODEL, KNOWN_MODELS, RETRIES, ask, closeProvider, getMaxTokens,
-  isRecognizedModel, resolveModel, resolveThinkEffort, setProvider, turnCost,
+  isRecognizedModel, resolveModel, resolveThinkEffort, setProvider,
 } from '../index.js'
 
 const USAGE = `Usage: scripts/chat.js [options] [prompt]
@@ -164,10 +164,10 @@ async function main(argv) {
   } catch (err) { return fail(`chat.js: ${err.message}\n`) }
 }
 
-async function run({ model, provider, userContent, values, think }) {
+async function run(options) {
   try {
-    if (values.repl) await repl({ model, provider, userContent, values, think })
-    else await turn({ model, provider, userContent, values, think })
+    if (options.values.repl) await repl(options)
+    else await turn(options)
   } finally {
     // Always. The chrome provider holds a browser open, and without this the
     // process never exits — which is the whole reason closeProvider exists.
@@ -236,7 +236,6 @@ async function repl(options) {
     if (line.value.trim()) await answer(options, line.value.trim())
     prompt()
   }
-  rl.close()
 }
 
 // A failed turn ends the turn, not the session: a refused request, a model
@@ -262,7 +261,6 @@ function reportTools(calls) {
 }
 
 function report({ model, provider, usage, elapsed }) {
-  const cost = usage.cost > 0 ? usage.cost : (turnCost(model, usage) ?? 0)
   const line = [
     `${provider}:${model}`,
     `${(elapsed / 1000).toFixed(1)}s`,
@@ -271,7 +269,7 @@ function report({ model, provider, usage, elapsed }) {
     usage.cacheRead > 0 ? `cacheRead=${usage.cacheRead}` : null,
     // On-device rows price at zero, and printing $0.0000 for them is the
     // point rather than a rounding artefact.
-    `$${cost.toFixed(4)}`,
+    `$${usage.cost.toFixed(4)}`,
   ].filter(Boolean).join('  ')
   process.stderr.write(styleText('dim', line) + '\n')
 }

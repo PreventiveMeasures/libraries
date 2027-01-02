@@ -92,9 +92,9 @@ const OPTIONS = {
 const github = () => createClient({ token: process.env.GITHUB_TOKEN || process.env.GH_TOKEN || null })
 
 // Each manager by its version flag: its lockfile, the folder it installs into, and the version where the
-// flag is left out: `pinned` takes what the project pins, `unpinned` needs the flag. `development` is a
-// manager that installs every dependency, there being no other kind. Its modules are loaded once a run
-// gets to it, as loading every manager's takes longer than a refusal, or most compares, do.
+// flag is left out: `pinned` takes what the project pins, `unpinned` needs the flag. `development` is why
+// --production means nothing to a manager that installs every dependency. Its modules are loaded once a
+// run gets to it, as loading every manager's takes longer than a refusal, or most compares, do.
 const MANAGERS = {
   pnpm: {
     lockfile: 'pnpm-lock.yaml',
@@ -119,7 +119,7 @@ const MANAGERS = {
     lockfile: 'soldeer.lock',
     folder: 'dependencies',
     version: '0.12.0',
-    development: true,
+    development: 'Soldeer has no devDependencies to leave out',
     projects: () => ['.'],
     build: async (options) => (await import('../soldeer.js')).buildSoldeerTree({ ...options, github: github() }),
   },
@@ -127,7 +127,7 @@ const MANAGERS = {
     lockfile: 'Cargo.lock',
     folder: 'vendor',
     unpinned: true,
-    development: true,
+    development: 'cargo vendor vendors dev-dependencies too',
     projects: () => ['.'],
     build: async (options) => (await import('../cargo.js')).buildCargoTree(options),
   },
@@ -137,7 +137,7 @@ const MANAGERS = {
     lockfile: 'Podfile.lock',
     folder: 'Pods',
     pinned: (project) => /^COCOAPODS: (\S+)$/mu.exec(readText(project, '/Podfile.lock', 'Podfile.lock') ?? '')?.[1],
-    development: true,
+    development: 'CocoaPods installs every pod the Podfile asks for',
     projects: () => ['.'],
     build: async (options) => (await import('../cocoapods.js')).buildCocoaPodsTree({ ...options, github: github(), manifest: true }),
   },
@@ -154,7 +154,7 @@ async function main(argv) {
   const project = projectView(resolve(dir))
   const name = managerOf(project, dir, values)
   const manager = MANAGERS[name]
-  if (values.production && manager.development) fail(`deptree: ${manager.lockfile}: --production is not taken: ${DEVELOPMENT[name]}\n`)
+  if (values.production && manager.development) fail(`deptree: ${manager.lockfile}: --production is not taken: ${manager.development}\n`)
   for (const flag of ['platform', 'partial']) if (values[flag] !== undefined && name !== 'cocoapods') fail(`deptree: ${manager.lockfile}: --${flag} is taken for CocoaPods alone\n`)
   if (defaultCacheDir !== undefined) setCacheDir()
   // upstream reads it for each request, and sends it for a scoped package.
@@ -168,7 +168,7 @@ async function main(argv) {
   const disk = readSide(project, dirs)
   const files = [...disk.values()].filter((entry) => entry.type === 'file')
   note(`${manager.folder} on disk: ${files.length} files, ${size(files.reduce((sum, file) => sum + file.data.length, 0))}`)
-  const tree = await manager.build({ project, host, metadata: values.metadata, platforms: values.platform, partial: values.partial, ...values.production ? { production: true } : {} })
+  const tree = await manager.build({ project, host, metadata: values.metadata, platforms: values.platform, partial: values.partial, production: values.production })
   note(`${manager.lockfile}: ${tree.stats.files} files, ${size(tree.stats.bytes)} built`)
   // A pod --partial skips is CocoaPods' to download: its directory on disk
   // is not compared. The reason quotes what it names, as a refusal does.
@@ -188,13 +188,6 @@ async function main(argv) {
   note(summary(listed, left.size))
   if (name === 'pnpm') pruneHint(listed)
   return listed.length === 0 ? 0 : 1
-}
-
-// Why --production means nothing to each manager that installs everything.
-const DEVELOPMENT = {
-  soldeer: 'Soldeer has no devDependencies to leave out',
-  cargo: 'cargo vendor vendors dev-dependencies too',
-  cocoapods: 'CocoaPods installs every pod the Podfile asks for',
 }
 
 // The one a version flag names, or else the one whose lockfile is there.

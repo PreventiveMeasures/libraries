@@ -1,6 +1,7 @@
 import { compareVersions, satisfies, valid, validRange } from '@preventive/upstream/semver.js'
 import { DeptreeError, difference, quote } from '../error.js'
 import { readManifest } from '../manifest.js'
+import { within } from '../mount.js'
 import { readText, typeOf } from '../project.js'
 import { extensionsOf } from './extensions.js'
 import { isRemoteSpec, parseSpec } from './frozen.js'
@@ -56,7 +57,7 @@ export function checkLocalChildren(lockfile, { overrides, extensions }) {
     if (pkg.resolution.type === 'directory') continue
     for (const [alias, target] of Object.entries({ ...pkg.dependencies, ...pkg.optionalDependencies })) {
       const link = target.startsWith('link:') ? target.slice(5) : undefined
-      const dir = link ?? (lockfile.packages[target]?.resolution.type === 'directory' ? lockfile.packages[target].resolution.directory : undefined)
+      const dir = link ?? lockfile.packages[target].resolution.directory
       if (dir === undefined || (link !== undefined && projects.has(link))) continue
       const where = `snapshots[${quote(key)}]`
       const peer = Object.hasOwn(pkg.peerDependencies, alias) || Object.hasOwn(pkg.peerDependenciesMeta, alias)
@@ -86,7 +87,7 @@ const ALIASED = /(?:^|\/)(npm:(@[^/]+\/[^/]+)@(workspace:[^/]*))$/u
 export function readLinked(links, nodes, projects, project) {
   const linked = new Map(projects)
   for (const [path, target] of links) {
-    if (nodes.has(target) || linked.has(target) || target === '..' || target.startsWith('../')) continue
+    if (nodes.has(target) || linked.has(target) || !within('.', target)) continue
     const aliased = ALIASED.exec(target)
     if (aliased !== null && (project === undefined || typeOf(project, `/${target}`) === undefined)) {
       const [, spec, name, range] = aliased
@@ -149,7 +150,7 @@ function checkFresh(read, pkg, { packages, autoInstallPeers }, where) {
 // pnpm 12's check, before it installs, of each snapshot a project depends on by
 // a `file:` specifier to a directory. Before 12.17.0 it reads the package.json
 // without its extensions, refusing the lockfile it wrote of one extended.
-export function createFreshnessCheck(lockfile, { pnpm, major }, extensions = [], autoInstallPeers = true) {
+export function createFreshnessCheck(lockfile, { pnpm, major }, extensions, autoInstallPeers) {
   if (major < 12) return undefined
   const unextended = compareVersions(pnpm, '12.17.0') < 0
   const direct = new Set()

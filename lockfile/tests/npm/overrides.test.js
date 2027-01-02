@@ -1,30 +1,19 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { after, describe, it } from 'node:test'
+import { describe, it } from 'node:test'
 import { LockfileError, parseNpmLockfile } from '../../npm.js'
+import { refusal } from '../helpers.js'
 import { random } from '../random.js'
 import { semver } from '../yarn1/semver.js'
 import { BASE, BASE_V2, fixture, published, registry, write } from './base.js'
-import { Arborist, npmVersion } from './reference.js'
+import { npmVersion } from './reference.js'
+import { folderOf, isMet, loadTree } from './tree.js'
 
 // The project's overrides, given; then the cases, and lockfiles edited and given overrides at random, held to what
 // Arborist, of the npm beside node, makes of them.
 
 const parse = (lock, overrides, options) => parseNpmLockfile(write(lock), { semver, overrides, ...options })
 
-function refusalOf(lock, overrides, options) {
-  try {
-    parse(lock, overrides, options)
-    return undefined
-  } catch (error) {
-    if (!(error instanceof LockfileError)) throw error
-    return error
-  }
-}
-
-const refuses = (lock, overrides, message, where) => assert.equal(refusalOf(lock, overrides)?.message, `${where}: ${message}`)
+const refuses = (lock, overrides, message, where, options) => assert.throws(() => parse(lock, overrides, options), refusal(message, where))
 const at = (location) => `packages["${location}"].dependencies.b`
 
 const lockOf = (dependencies, packages) => ({ name: 'p', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'p', version: '1.0.0', dependencies }, ...packages } })
@@ -146,8 +135,7 @@ describe('a directory a link leads to', () => {
   it('held with the override and without, as npm 11.14 and later pass it on at times', () => {
     assert.ok(parse(BASE, { 'b@2': '^2.0.0' }))
     const message = '"^2.0.0" is met without an override and not by the override "b@2", either of which npm may apply by where it reaches the package from or by its release, which is not followed here'
-    refuses(BASE, { 'b@2': '2.1.0' }, message, 'packages["packages/ws"].dependencies.b')
-    assert.equal(refusalOf(BASE, { 'b@2': '2.1.0' }, { npm: '11.14.0' })?.message, `packages["packages/ws"].dependencies.b: ${message}`)
+    for (const options of [undefined, { npm: '11.14.0' }]) refuses(BASE, { 'b@2': '2.1.0' }, message, at('packages/ws'), options)
     assert.ok(parse(BASE, { 'b@2': '2.1.0' }, { npm: '11.13.0' }))
   })
 })
@@ -186,38 +174,22 @@ describe('the overrides given', () => {
   })
 })
 
-const TOP = mkdtempSync(join(tmpdir(), 'npm-overrides-'))
-const ROOT = join(TOP, 'project')
-after(() => rmSync(TOP, { recursive: true, force: true }))
-
-const LISTS = ['dependencies', 'optionalDependencies', 'peerDependencies', 'devDependencies', 'peerDependenciesMeta', 'bundleDependencies', 'workspaces']
-const isImporter = (location) => !/(?:^|\/)node_modules\//u.test(location)
-const folderOf = (location) => location.split('/').slice(location.split('/').at(-2)?.startsWith('@') ? -2 : -1).join('/')
-
-// Whether npm finds every dependency met, as arborist.test.js has it; false where it fails.
-async function npmMeets(lock, overrides) {
-  rmSync(ROOT, { recursive: true, force: true })
-  for (const [location, entry] of Object.entries(lock.packages)) {
-    if (!isImporter(location)) continue
-    const manifest = { name: entry.name ?? (location === '' ? 'project' : folderOf(location)), version: entry.version }
-    for (const field of LISTS) if (entry[field] !== undefined) manifest[field] = entry[field]
-    if (location === '') manifest.overrides = overrides
-    mkdirSync(join(ROOT, location), { recursive: true })
-    writeFileSync(join(ROOT, location, 'package.json'), JSON.stringify(manifest))
-  }
-  writeFileSync(join(ROOT, 'package-lock.json'), write(lock))
+// Why a lockfile is refused, or undefined where it is read.
+function refusalOf(lock, overrides, options) {
   try {
-    const tree = await new Arborist({ path: ROOT }).loadVirtual()
-    const seen = new Set([tree])
-    for (const node of seen) {
-      const bundled = node.isProjectRoot || node.isWorkspace ? [] : node.package.bundleDependencies ?? []
-      for (const edge of node.edgesOut.values()) {
-        if (!bundled.includes(edge.name) && edge.type !== 'peerOptional' && (edge.to === null || !edge.valid)) return false
-        const to = edge.to?.target
-        if (to !== undefined && to.isDescendantOf(tree)) seen.add(to)
-      }
-    }
-    return true
+    parse(lock, overrides, options)
+    return undefined
+  } catch (error) {
+    if (!(error instanceof LockfileError)) throw error
+    return error
+  }
+}
+
+// Whether npm finds every dependency met; false where it fails, as only its loading of the tree may.
+async function npmMeets(lock, overrides) {
+  const tree = loadTree(lock, overrides)
+  try {
+    return isMet(await tree)
   } catch {
     return false
   }
@@ -299,14 +271,14 @@ describe('read where npm installs it as the lockfile says, and refused where not
       const { lock, first } = edited(rand, rand.pick(SOURCES))
       const overrides = overridesOf(rand, lock, first)
       const label = `round ${round}: ${JSON.stringify(overrides)}`
-      const refusal = refusalOf(lock, overrides, { npm: npmVersion })
+      const error = refusalOf(lock, overrides, { npm: npmVersion })
       if (!await npmMeets(lock, overrides)) {
         counts.refused++
-        assert.ok(refusal, `${label}: npm would install another or fails, read here`)
-      } else if (refusal === undefined) {
+        assert.ok(error, `${label}: npm would install another or fails, read here`)
+      } else if (error === undefined) {
         counts.met++
         if (refusalOf(lock) !== undefined) counts.overridden++
-      } else assert.match(refusal.message, /which is not followed here/u, `${label}: npm installs it as it is, refused here`)
+      } else assert.match(error.message, /which is not followed here/u, `${label}: npm installs it as it is, refused here`)
     }
     for (const [what, count] of Object.entries(counts)) assert.ok(count >= 10, `too few ${what}: ${JSON.stringify(counts)}`)
   })

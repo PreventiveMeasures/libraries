@@ -5,7 +5,7 @@ import { DeptreeError } from '../src/error.js'
 import { expandBraces, fnmatch } from '../src/cocoapods/fnmatch.js'
 import { installPod, planPod } from '../src/cocoapods/install.js'
 import { readPodspec, specNamed } from '../src/cocoapods/podspec.js'
-import { DIRS, NAMES, portExtract, random, rawZipCaseOf, sorted, tarCaseOf, zipCaseOf } from './cocoapods-archives.js'
+import { DIRS, NAMES, compareExtractions, listed, random, rawZipCaseOf, sorted, tarCaseOf, zipCaseOf } from './cocoapods-archives.js'
 import { cocoapods, cocoapodsVersion } from './cocoapods-reference.js'
 
 // CocoaPods, which cleans every pod it downloads, against the port here:
@@ -70,14 +70,12 @@ function caseOf(r) {
   return { entries: downloadOf(r), podspec: JSON.stringify(root), installed: installed.length > 0 ? installed : [names[0]] }
 }
 
-// The port's install of a case, as the reference lists it.
 function portInstall({ entries, podspec, installed: names }) {
   const dirs = entries.filter(([, type]) => type === 'directory').map(([path]) => path)
   const files = new Map(entries.filter(([, type]) => type === 'file').map(([path, , mode, data]) => [path, { data: Buffer.from(data, 'base64'), mode }]))
   const links = new Map(entries.filter(([, type]) => type === 'symlink').map(([path, , , target]) => [path, target]))
   const spec = readPodspec(Buffer.from(podspec), 'Pod', '1.0.0', 'pod')
-  const out = installPod({ dirs, files, links }, planPod(spec, names.map((name) => specNamed(spec, name)), undefined, 'pod'), { where: 'pod' })
-  return [...out.dirs.map((dir) => [dir, 'directory']), ...[...out.files].map(([path, { mode }]) => [path, 'file', mode]), ...[...out.links].map(([path, target]) => [path, 'symlink', target])]
+  return listed(installPod({ dirs, files, links }, planPod(spec, names.map((name) => specNamed(spec, name)), undefined, 'pod'), { where: 'pod' }))
 }
 
 describe('the port, against CocoaPods', { skip: SKIP }, () => {
@@ -87,14 +85,14 @@ describe('the port, against CocoaPods', { skip: SKIP }, () => {
       const pattern = r.join(PATTERN, 1 + r.next(8))
       return [pattern, r.next(3) === 0 ? r.join(PATH, r.next(7)) : pathOf(r, pattern)]
     })
-    const { fnmatch: expected } = cocoapods({ fnmatch: pairs, expand: [], install: [] })
+    const expected = cocoapods('fnmatch', pairs)
     pairs.forEach(([pattern, path], i) => assert.equal(fnmatch(pattern, path), expected[i], `${pattern} ${path}`))
   })
 
   it('expands braces as PathList does', () => {
     const r = random(11)
     const patterns = Array.from({ length: 2000 }, () => r.join(PATTERN, 1 + r.next(9)))
-    const { expand: expected } = cocoapods({ fnmatch: [], expand: patterns, install: [] })
+    const expected = cocoapods('expand', patterns)
     patterns.forEach((pattern, i) => {
       const ours = expandBraces(pattern)
       if (ours !== undefined) assert.deepEqual(ours, expected[i], pattern)
@@ -104,7 +102,7 @@ describe('the port, against CocoaPods', { skip: SKIP }, () => {
   it('keeps of each download what CocoaPods keeps, and locks what it locks', () => {
     const r = random(3)
     const cases = Array.from({ length: 200 }, () => caseOf(r))
-    const { install: expected } = cocoapods({ fnmatch: [], expand: [], install: cases })
+    const expected = cocoapods('install', cases)
     let compared = 0
     cases.forEach((one, i) => {
       assert.equal(expected[i].error, undefined, `CocoaPods fails on ${JSON.stringify(one)}`)
@@ -122,39 +120,18 @@ describe('the port, against CocoaPods', { skip: SKIP }, () => {
     assert.ok(compared > 150, `compared ${compared}`)
   })
 
-  // What the port takes, CocoaPods has to take and leave the same.
-  async function extracted(cases) {
-    const { extract: expected } = cocoapods({ fnmatch: [], expand: [], install: [], extract: cases })
-    let compared = 0
-    let refused = 0
-    for (const [i, one] of cases.entries()) {
-      let ours
-      try {
-        ours = await portExtract(one)
-      } catch (error) {
-        if (!(error instanceof DeptreeError)) throw error
-        refused++
-        continue
-      }
-      assert.equal(expected[i].error, undefined, `CocoaPods fails on what the port takes: ${JSON.stringify(one)}`)
-      assert.deepEqual(sorted(ours), sorted(expected[i].entries), JSON.stringify(one))
-      compared++
-    }
-    return { compared, refused }
-  }
-
   it('extracts and flattens each archive as RemoteFile does with `tar xf` or `unzip`, where it does not refuse it', { skip: EXTRACT_SKIP }, async () => {
     const r = random(5)
     const cases = []
     for (let i = 0; i < 400; i++) cases.push(await (r.next(3) === 0 ? zipCaseOf(r) : tarCaseOf(r)))
-    const { compared, refused } = await extracted(cases)
+    const { compared, refused } = await compareExtractions(cases, cocoapods('extract', cases), 'CocoaPods')
     assert.ok(compared > 150 && refused > 20, `compared ${compared}, refused ${refused}`)
   })
 
-  it('extracts each zip with every field as given as RemoteFile does with `unzip`, where it does not refuse it', { skip: SKIP }, async () => {
+  it('extracts each zip with every field as given as RemoteFile does with `unzip`, where it does not refuse it', async () => {
     const r = random(17)
     const cases = Array.from({ length: 300 }, () => rawZipCaseOf(r))
-    const { compared, refused } = await extracted(cases)
+    const { compared, refused } = await compareExtractions(cases, cocoapods('extract', cases), 'CocoaPods')
     assert.ok(compared > 100 && refused > 20, `compared ${compared}, refused ${refused}`)
   })
 })

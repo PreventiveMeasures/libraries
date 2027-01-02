@@ -22,7 +22,7 @@ export const checker = checkerOf(textOf)
 export function itemsOf(node, where) {
   if (node === undefined) return []
   if (node.kind !== 'seq') throw refuse('a sequence', node, where)
-  return node.items
+  return node.items.map((item, index) => [item, `${where}[${index}]`])
 }
 
 export function entriesOf(node, where) {

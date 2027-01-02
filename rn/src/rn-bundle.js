@@ -6,7 +6,7 @@ import { assetCatalogFiles, assetsDestFiles } from './assets-dest.js'
 import { profileReport, timedBefore } from './babel-worker.js'
 import { posixRelative } from './build-host.js'
 import { bundle } from './bundle.js'
-import { TRANSFORM_PROFILES, babelAliases, bigBuild, buildEnvOf, defines, flowStripper, peers, projectBabel } from './cli.js'
+import { TRANSFORM_PROFILES, babelAliases, bigBuild, buildEnvOf, defines, flowStripper, keptEnv, peers, projectBabel } from './cli.js'
 import { diskHost } from './defaults.js'
 import { maxWorkersOf, metroOptions } from './metro-options.js'
 import { babelSwitchesOf, extendedMetro, flagOf, inlineRequiresOf, metroConfigOf, readRnConfig, withInlineRequires } from './rn-config.js'
@@ -66,7 +66,7 @@ function argsOf(argv) {
 
 export async function rnBundle(argv, { cwd = process.cwd(), stderr = process.stderr } = {}) {
   const closing = []
-  const before = { NODE_ENV: process.env.NODE_ENV, BABEL_ENV: process.env.BABEL_ENV }
+  const restore = keptEnv(['NODE_ENV', 'BABEL_ENV'])
   try {
     return await run(argsOf(argv), { cwd, stderr, closing })
   } catch (error) {
@@ -75,10 +75,7 @@ export async function rnBundle(argv, { cwd = process.cwd(), stderr = process.std
     return 1
   } finally {
     await Promise.all(closing.map((close) => close()))
-    for (const [name, value] of Object.entries(before)) {
-      if (value === undefined) delete process.env[name]
-      else process.env[name] = value
-    }
+    restore()
   }
 }
 

@@ -4,7 +4,7 @@
 import { readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { expandBraces, matcher } from '@preventive/deptree/src/cocoapods/fnmatch.js'
+import { anyMatcher, expandBraces } from '@preventive/deptree/src/cocoapods/fnmatch.js'
 
 import { PodError, quote } from './error.js'
 import { byBytes } from './order.js'
@@ -51,8 +51,7 @@ export function glob(list, patterns, { dirPattern, exclude = [], includeDirs = f
     const full = isDir && dirPattern !== undefined ? `${pattern.endsWith('/') ? pattern : `${pattern}/`}${dirPattern}` : pattern
     const expanded = expandBraces(full)
     if (expanded === undefined) throw new PodError(`the file pattern ${quote(pattern)} is too long, expands to too many, or has a backslash in braces`, list.where)
-    const matchers = expanded.map(matcher)
-    return all.filter((path) => matchers.some((matches) => matches(path)))
+    return all.filter(anyMatcher(expanded))
   })
   if (exclude.length > 0) {
     const excluded = new Set(glob(list, exclude, { dirPattern: '**/*', includeDirs }))

@@ -5,11 +5,11 @@
 import { LockfileError, at, placed, quote } from '../error.js'
 import { checkName, checkRepo, isCommit, isVersion, relativeTo } from '../names.js'
 import { entries, field, flag, record, text, textMap } from '../shape.js'
-import { checkTarball, readFlags, readIntegrity, readResolution, withDevOptional } from './entries.js'
+import { checkTarball, checkedBy, readFlags, readIntegrity, readResolution, withDevOptional } from './entries.js'
 import { sshUrlOf } from './hosted.js'
 import { FIELDS } from './legacy.js'
 import { GIT_PROTOCOL, readSpec } from './spec.js'
-import { fromPath, fsParentOf, newNode, packageOf, place, resolveEdges, targetOf } from './tree.js'
+import { fromPath, fsParentOf, locationIn, newNode, packageOf, place, resolveEdges, targetOf } from './tree.js'
 import { checkEdge } from './valid.js'
 
 const NOT_WRITTEN = {
@@ -53,9 +53,7 @@ function resolutionOf(source, entry, where) {
   }
   if (source.kind === 'git') return source.resolution
   checkTarball(source.tarball, at(where, 'version'))
-  const integrity = field(entry, 'integrity', where, readIntegrity)
-  if (integrity === undefined) throw new LockfileError('expected an integrity, which npm checks the tarball with', where)
-  return { type: 'tarball', tarball: source.tarball, integrity }
+  return checkedBy(source.tarball, field(entry, 'integrity', where, readIntegrity), where)
 }
 
 const requiresAt = (node) => at(node.where, 'requires')
@@ -128,7 +126,7 @@ function readTree(dependencies, owner, where, nodes) {
   for (const [folder, entry, here] of entries(dependencies, where)) {
     checkName(folder, here)
     record(entry, here, FIELDS)
-    const location = `${owner.location === '' ? '' : `${owner.location}/`}node_modules/${folder}`
+    const location = locationIn(owner, folder)
     const under = readNode(location, folder, owner, entry, here, nodes)
     if (entry.dependencies !== undefined) readTree(entry.dependencies, under, at(here, 'dependencies'), nodes)
   }
@@ -136,7 +134,7 @@ function readTree(dependencies, owner, where, nodes) {
 
 function requiresOf(node) {
   const requires = Object.create(null)
-  for (const edge of node.edges.values()) requires[edge.name] = { spec: edge.spec, target: edge.to === undefined ? undefined : targetOf(edge.to) }
+  for (const edge of node.edges.values()) requires[edge.name] = { spec: edge.spec, target: targetOf(edge.to) }
   return requires
 }
 

@@ -27,72 +27,45 @@ import { describe, it } from 'node:test'
 import { META_FIELDS, inheritReportMeta, repoDirectory, reportRepoGithub } from '../index.js'
 
 // The header shape the analyzer emits at the top of a native dump.
-const header = () => ({
-  type: 'security',
-  model: 'moonshotai/kimi-k3',
-  think: true,
-  effort: 'max',
-  exportsMode: 'list',
-})
+const HEADER = { type: 'security', model: 'moonshotai/kimi-k3', think: true, effort: 'max', exportsMode: 'list' }
 
-const finding = (extra = {}) => ({
-  id: 'f1', severity: 'high', file: 'src/x.js', description: 'd', ...extra,
-})
+// A finding of these fields, once it has met a report's header.
+function inherited(finding, header) {
+  inheritReportMeta(finding, header)
+  return finding
+}
 
 describe('inheritReportMeta', () => {
   it('fills every run-meta field on a finding that carries none', () => {
-    const f = finding()
-    inheritReportMeta(f, header())
-    assert.deepEqual(
-      Object.fromEntries(META_FIELDS.map((k) => [k, f[k]])),
-      { type: 'security', model: 'moonshotai/kimi-k3', think: true, effort: 'max', exportsMode: 'list' },
-    )
+    assert.deepEqual(inherited({}, HEADER), HEADER)
+    assert.deepEqual(META_FIELDS.toSorted(), Object.keys(HEADER).toSorted())
   })
 
   it('fills the remaining fields when only `model` is stamped per finding', () => {
     // The deduplicate command's shape: each finding names the model of
     // the run it came from, the rest of the meta stays in the header.
-    const f = finding({ model: 'gpt-5.5' })
-    inheritReportMeta(f, header())
-    assert.equal(f.model, 'gpt-5.5', 'per-finding model wins over the header')
-    assert.equal(f.type, 'security', 'type still inherited')
-    assert.equal(f.think, true)
-    assert.equal(f.effort, 'max')
-    assert.equal(f.exportsMode, 'list')
+    assert.deepEqual(inherited({ model: 'gpt-5.5' }, HEADER), { ...HEADER, model: 'gpt-5.5' })
   })
 
   it('never overwrites a value the finding specifies', () => {
-    const f = finding({ type: 'correctness', effort: 'xhigh', think: false, exportsMode: 'isolate' })
-    inheritReportMeta(f, header())
-    assert.equal(f.type, 'correctness')
-    assert.equal(f.effort, 'xhigh')
-    assert.equal(f.think, false, 'a false value is a value, not a gap')
-    assert.equal(f.exportsMode, 'isolate')
-    assert.equal(f.model, 'moonshotai/kimi-k3', 'the one unspecified field still fills')
+    // A false value is a value, not a gap.
+    const own = { type: 'correctness', effort: 'xhigh', think: false, exportsMode: 'isolate' }
+    assert.deepEqual(inherited({ ...own }, HEADER), { ...own, model: 'moonshotai/kimi-k3' })
   })
 
   it('treats an explicit null as unspecified (JSON has no undefined)', () => {
-    const f = finding({ type: null, model: null })
-    inheritReportMeta(f, header())
-    assert.equal(f.type, 'security')
-    assert.equal(f.model, 'moonshotai/kimi-k3')
+    assert.deepEqual(inherited({ type: null, model: null }, HEADER), HEADER)
   })
 
   it('does not stamp header fields that are absent or null', () => {
-    const f = finding()
-    inheritReportMeta(f, { type: 'security', model: null })
-    assert.equal(f.type, 'security')
-    assert.ok(!('model' in f) || f.model == null, 'no null model stamped')
-    assert.equal(f.effort, undefined)
+    assert.deepEqual(inherited({}, { type: 'security', model: null }), { type: 'security' })
   })
 
   it('inherits nothing for source-marked reports', () => {
     // deepsec / codex-security / claude-security / piolium: one
     // analyzer each, named by the marker; the report-level `type` is
     // the product's category, not a run descriptor.
-    const f = finding()
-    inheritReportMeta(f, { ...header(), source: 'claude-security' })
-    for (const k of META_FIELDS) assert.equal(f[k], undefined, `${k} not inherited`)
+    assert.deepEqual(inherited({}, { ...HEADER, source: 'claude-security' }), {})
   })
 })
 
@@ -144,13 +117,13 @@ describe('reportRepoGithub', () => {
     // product doesn't have, which says nothing about the repository.
     assert.equal(reportRepoGithub({ source: 'deepsec', repo: { github: 'owner/name' } }), 'owner/name')
     // And the declaration never lands on the findings themselves.
-    const f = finding()
-    inheritReportMeta(f, { ...header(), repo: { github: 'owner/name' } })
-    assert.equal(f.repo, undefined, 'per-finding repo left alone')
+    assert.deepEqual(inherited({}, { ...HEADER, repo: { github: 'owner/name' } }), HEADER)
   })
 })
 
 describe('repoDirectory', () => {
+  // The same field in both places `repo` is stamped: the report header,
+  // and a finding naming its own upstream.
   const dir = (directory) => repoDirectory({ github: 'babel/babel', directory })
 
   it('takes a bare relative path as-is', () => {
@@ -190,12 +163,5 @@ describe('repoDirectory', () => {
     assert.equal(repoDirectory({ directory: null }), '')
     assert.equal(repoDirectory({ directory: 42 }), '', 'non-string ignored')
     assert.equal(repoDirectory({ directory: ['packages/x'] }), '')
-  })
-
-  it('is read off whichever `repo` is asked — the report header or a finding', () => {
-    // The same field in both places `repo` is stamped: the report
-    // header, and a finding naming its own upstream.
-    assert.equal(repoDirectory({ github: 'babel/babel', directory: 'packages/babel-core' }), 'packages/babel-core')
-    assert.equal(repoDirectory(finding({ repo: { github: 'babel/babel', directory: 'packages/babel-traverse' } }).repo), 'packages/babel-traverse')
   })
 })

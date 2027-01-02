@@ -15,8 +15,8 @@ import { buildCargoTree } from '../cargo.js'
 import { buildCocoaPodsTree } from '../cocoapods.js'
 import { byPath, difference, leftBehind, leftOut, projectView, readSide } from '../bin/compare.js'
 import { tokenIn, userToken } from '../bin/npmrc.js'
-import { ACME, ACME_ARCHIVE, MIXED_PODFILE, OTHER, PODFILE, coreLock, httpPodspecOf, mixedLock, podspecLock, sha1 } from './cocoapods-fixture.js'
-import { commitOf, packOf, podspecUrl, rawZip, sha256, stubGitHub, stubRegistry, stubTrunk, tarball, uploadPackAnswer, url } from './registry.js'
+import { ACME, ACME_ARCHIVE, MIXED_LOCK, MIXED_PODFILE, OTHER, PODFILE, PODSPEC, coreLock, httpPodspecOf, podspecLock } from './cocoapods-fixture.js'
+import { commitOf, podspecUrl, rawZip, sha256, stubCrates, stubGitHub, stubTrunk, tarball, uploadPackAnswer, url } from './registry.js'
 
 // The deptree command: its modules, and the command as it is run, on
 // projects whose tarball, zip or .crate a cache holds.
@@ -44,11 +44,13 @@ function writeDisk(root, entries) {
   }
 }
 
-// The CLI with its caches and tokens under `home` alone, on any platform;
-// its modules compiled once for every run, as Node caches them.
+// The CLI with its caches and tokens under `home` alone, on any platform,
+// and the module there `preload` names loaded first; its own compiled once
+// for every run, as Node caches them.
 const CLI = join(import.meta.dirname, '..', 'bin', 'deptree.js')
 const COMPILED = temp('deptree-bin-compiled-')
-function cli(home, args, { node = [], env = {} } = {}) {
+function cli(home, args, { preload, env = {} } = {}) {
+  const node = preload === undefined ? [] : ['--import', pathToFileURL(join(home, preload)).href]
   // Every scope's own token too, as @acme's ACME_NPM_TOKEN or NPM_TOKEN_ACME.
   const outer = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().includes('NPM_TOKEN')))
   const tokens = { GITHUB_TOKEN: undefined, GH_TOKEN: undefined, NPM_CONFIG_CACHE: undefined, CARGO_HOME: undefined, FORCE_COLOR: undefined }
@@ -56,6 +58,12 @@ function cli(home, args, { node = [], env = {} } = {}) {
   const r = spawnSync(process.execPath, [...node, CLI, ...args], { env: { ...outer, ...tokens, ...caches, ...env }, encoding: 'utf8', timeout: 30_000 })
   assert.equal(r.error, undefined)
   return r
+}
+
+function refuses(r, said) {
+  assert.match(r.stderr, said)
+  assert.doesNotMatch(r.stderr, /\n\s+at /u, 'a refusal is no bug, and shows no stack')
+  assert.equal(r.status, 2)
 }
 
 describe('difference', () => {
@@ -287,25 +295,27 @@ describe('readSide', () => {
 describe('deptree compare', async () => {
   const home = temp('deptree-bin-compare-')
   const project = join(home, 'project')
-  const run = (...args) => cli(home, args)
+  const run = (...args) => cli(home, ['compare', '--npm', '11.12.1', ...args])
   // npm 4's cache layout, which upstream reads before the registry.
-  const a = await tarball('a', '1.0.0', { 'index.js': 'a\n' })
-  writeDisk(home, side({ 'cache/a/1.0.0/package.tgz': file(a.bytes) }))
+  const [a, b] = await Promise.all(['a', 'b'].map((name) => tarball(name, '1.0.0', { 'index.js': `${name}\n` })))
+  writeDisk(home, side({ 'cache/a/1.0.0/package.tgz': file(a.bytes), 'cache/b/1.0.0/package.tgz': file(b.bytes) }))
 
-  const manifest = { name: 'project', version: '1.0.0', dependencies: { a: '1.0.0' } }
-  const lock = { name: 'project', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': manifest, 'node_modules/a': { version: '1.0.0', resolved: url('a', '1.0.0'), integrity: a.integrity } } }
-  // As npm writes them, and as npm ci leaves node_modules, its hidden lockfile beside.
+  // As npm writes them, and as npm ci leaves node_modules of `a` alone.
   const json = (value) => `${JSON.stringify(value, null, 2)}\n`
-  writeDisk(project, side({
+  const locked = ({ name, integrity }) => ({ version: '1.0.0', resolved: url(name, '1.0.0'), integrity })
+  const projectOf = (manifest, packages) => ({
     'package.json': file(json(manifest)),
-    'package-lock.json': file(json(lock)),
-    'node_modules/.package-lock.json': file(json(lock)),
+    'package-lock.json': file(json({ name: 'project', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': manifest, 'node_modules/a': locked(a), ...packages } })),
     'node_modules/a/package.json': file(JSON.stringify({ name: 'a', version: '1.0.0' })),
     'node_modules/a/index.js': file('a\n'),
-  }))
+  })
+  const manifest = { name: 'project', version: '1.0.0', dependencies: { a: '1.0.0' } }
+  const files = projectOf(manifest)
+  // Its hidden lockfile beside.
+  writeDisk(project, side({ ...files, 'node_modules/.package-lock.json': files['package-lock.json'] }))
 
   it('finds the tree on disk the one the lockfile installs', () => {
-    const r = run('compare', '--npm', '11.12.1', project)
+    const r = run(project)
     assert.equal(r.stdout, '')
     assert.match(r.stderr, /^the same; 1 left out \(--all lists them\)$/mu)
     assert.equal(r.status, 0)
@@ -314,7 +324,7 @@ describe('deptree compare', async () => {
   it('lists what differs, with --all what is left out, with --diff how, and exits 1', () => {
     appendFileSync(join(project, 'node_modules/a/index.js'), 'changed\n')
     writeDisk(project, side({ 'node_modules/extra/x.js': file('x') }))
-    const r = run('compare', '--npm', '11.12.1', '--all', '--diff', project)
+    const r = run('--all', '--diff', project)
     assert.equal(r.stdout, [
       '- node_modules/.package-lock.json',
       '~ node_modules/a/index.js  (content)',
@@ -339,54 +349,30 @@ describe('deptree compare', async () => {
       [['--npm', '9.0.0', project], /^deptree: .*npm/mu],
       [[join(home, 'unpinned')], /^deptree: host\.pnpm /mu],
       [['--frobnicate', project], /^deptree: Unknown option '--frobnicate'/mu],
-    ]) {
-      const r = run('compare', ...args)
-      assert.match(r.stderr, said)
-      assert.doesNotMatch(r.stderr, /\n\s+at /u, 'a refusal is no bug, and shows no stack')
-      assert.equal(r.status, 2)
-    }
-    assert.equal(run('frobnicate', project).status, 2)
+    ]) refuses(cli(home, ['compare', ...args]), said)
+    assert.equal(cli(home, ['frobnicate', project]).status, 2)
   })
 
   it("shows a bug's stack, though Node gave it a code, and no stack of the disk's refusal", () => {
     // readdir made to fail as a bug would, on an option Node refuses, or as
     // the disk would, on a directory gone.
     writeDisk(home, side({ 'fault.mjs': file("import fs from 'node:fs'\nimport { syncBuiltinESMExports } from 'node:module'\nconst { readdirSync } = fs\nfs.readdirSync = (path) => (process.env.FAULT === 'bug' ? readdirSync(path, { encoding: 'bogus' }) : readdirSync(`${path}/gone`))\nsyncBuiltinESMExports()\n") }))
-    const fault = (FAULT) => cli(home, ['compare', '--npm', '11.12.1', project], { node: ['--import', pathToFileURL(join(home, 'fault.mjs')).href], env: { FAULT } })
+    const fault = (FAULT) => cli(home, ['compare', '--npm', '11.12.1', project], { preload: 'fault.mjs', env: { FAULT } })
     const bug = fault('bug')
     assert.match(bug.stderr, /^deptree: TypeError \[ERR_INVALID_ARG_VALUE\]: .*\n\s+at /mu)
     assert.equal(bug.status, 2)
-    const gone = fault('gone')
-    assert.match(gone.stderr, /^deptree: ENOENT: no such file or directory, scandir '.*\/gone'$/mu)
-    assert.doesNotMatch(gone.stderr, /\n\s+at /u)
-    assert.equal(gone.status, 2)
+    refuses(fault('gone'), /^deptree: ENOENT: no such file or directory, scandir '.*\/gone'$/mu)
   })
-})
 
-describe('deptree compare --production', async () => {
-  const home = temp('deptree-bin-production-')
-  const project = join(home, 'project')
-  const a = await tarball('a', '1.0.0', { 'index.js': 'a\n' })
-  const b = await tarball('b', '1.0.0', { 'index.js': 'b\n' })
-  writeDisk(home, side({ 'cache/a/1.0.0/package.tgz': file(a.bytes), 'cache/b/1.0.0/package.tgz': file(b.bytes) }))
-  const manifest = { name: 'project', version: '1.0.0', dependencies: { a: '1.0.0' }, devDependencies: { b: '1.0.0' } }
-  const entry = (t, rest = {}) => ({ version: '1.0.0', resolved: url(t.name, '1.0.0'), integrity: t.integrity, ...rest })
-  const lock = { name: 'project', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': manifest, 'node_modules/a': entry(a), 'node_modules/b': entry(b, { dev: true }) } }
-  const json = (value) => `${JSON.stringify(value, null, 2)}\n`
-  // As npm ci --omit=dev leaves node_modules.
-  writeDisk(project, side({
-    'package.json': file(json(manifest)),
-    'package-lock.json': file(json(lock)),
-    'node_modules/a/package.json': file(JSON.stringify({ name: 'a', version: '1.0.0' })),
-    'node_modules/a/index.js': file('a\n'),
-  }))
-
-  it('builds the tree with devDependencies left out', () => {
-    const r = cli(home, ['compare', '--npm', '11.12.1', '--production', project])
+  it('builds the tree with devDependencies left out with --production', () => {
+    const production = join(home, 'production')
+    // As npm ci --omit=dev leaves node_modules.
+    writeDisk(production, side(projectOf({ ...manifest, devDependencies: { b: '1.0.0' } }, { 'node_modules/b': { ...locked(b), dev: true } })))
+    const r = run('--production', production)
     assert.equal(r.stdout, '')
     assert.match(r.stderr, /^the same$/mu)
     assert.equal(r.status, 0)
-    const full = cli(home, ['compare', '--npm', '11.12.1', project])
+    const full = run(production)
     assert.equal(full.stdout, '+ node_modules/b/\n')
     assert.equal(full.status, 1)
   })
@@ -426,11 +412,11 @@ describe('deptree compare, with Soldeer', () => {
       // token it carries said on stderr, and nothing found.
       'spy.mjs': file("globalThis.fetch = (input, init = {}) => {\n  process.stderr.write(`asked ${input} ${new Headers(init.headers).get('authorization') ?? 'anonymously'}\\n`)\n  return Promise.resolve(Response.json({ message: 'Not Found' }, { status: 404 }))\n}\n"),
     }))
+    const asked = /^asked https:\/\/github\.com\/acme\/lib\.git\/git-upload-pack (.*)$/mu
     const ask = (env) => {
-      const r = cli(home, ['compare', join(home, 'git')], { node: ['--import', pathToFileURL(join(home, 'spy.mjs')).href], env })
-      assert.equal(r.status, 2, r.stderr)
-      assert.doesNotMatch(r.stderr, /\n\s+at /u, 'a refusal, not a bug')
-      return r.stderr.match(/^asked https:\/\/github\.com\/acme\/lib\.git\/git-upload-pack (.*)$/mu)?.[1]
+      const r = cli(home, ['compare', join(home, 'git')], { preload: 'spy.mjs', env })
+      refuses(r, asked)
+      return asked.exec(r.stderr)[1]
     }
     // The commit is fetched as git fetches it, the token sent as git sends one.
     const basic = (token) => `Basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`
@@ -454,7 +440,7 @@ describe('deptree compare, with Cargo', async () => {
   const manifest = '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\nleaf = "1"\n'
   // vendor/ as deptree builds it, which tests/cargo.test.js holds to cargo
   // vendor's, but for one file changed and a crate the lockfile has not.
-  stubRegistry([{ name: 'leaf', version: '1.0.0', bytes: crate }], (name, version) => `https://static.crates.io/crates/${name}/${name}-${version}.crate`)
+  stubCrates([{ name: 'leaf', version: '1.0.0', bytes: crate }])
   const { vfs } = await buildCargoTree({ lockfile, manifests: { '.': manifest }, host: { cargo: '1.97.0', os: 'linux' } })
   writeDisk(project, readSide(vfs, ['vendor']))
   writeDisk(project, side({ 'Cargo.toml': file(manifest), 'Cargo.lock': file(lockfile), 'vendor/leaf/src/lib.rs': file('changed\n'), 'vendor/other/src/lib.rs': file('') }))
@@ -464,16 +450,10 @@ describe('deptree compare, with Cargo', async () => {
     assert.equal(r.stdout, '~ vendor/leaf/src/lib.rs  (content)\n- vendor/other/\n')
     assert.match(r.stderr, /^vendor on disk: 4 files, /mu)
     assert.equal(r.status, 1)
-    const unpinned = cli(home, ['compare', project])
-    assert.match(unpinned.stderr, /^deptree: Cargo\.lock: give --cargo <version>/mu)
-    assert.equal(unpinned.status, 2)
-    const production = cli(home, ['compare', '--cargo', '1.97.0', '--production', project])
-    assert.match(production.stderr, /^deptree: Cargo\.lock: --production is not taken: cargo vendor vendors dev-dependencies too$/mu)
-    assert.equal(production.status, 2)
+    refuses(cli(home, ['compare', project]), /^deptree: Cargo\.lock: give --cargo <version>/mu)
+    refuses(cli(home, ['compare', '--cargo', '1.97.0', '--production', project]), /^deptree: Cargo\.lock: --production is not taken: cargo vendor vendors dev-dependencies too$/mu)
     for (const flag of [['--platform', 'ios'], ['--partial']]) {
-      const cocoapods = cli(home, ['compare', '--cargo', '1.97.0', ...flag, project])
-      assert.match(cocoapods.stderr, new RegExp(`^deptree: Cargo\\.lock: ${flag[0]} is taken for CocoaPods alone$`, 'mu'))
-      assert.equal(cocoapods.status, 2)
+      refuses(cli(home, ['compare', '--cargo', '1.97.0', ...flag, project]), new RegExp(`^deptree: Cargo\\.lock: ${flag[0]} is taken for CocoaPods alone$`, 'mu'))
     }
   })
 })
@@ -482,14 +462,13 @@ describe('deptree compare, with CocoaPods', async () => {
   const home = temp('deptree-bin-cocoapods-')
   const project = join(home, 'project')
   // Trunk and GitHub as the CLI asks them, in its own process.
-  const podspec = (await import('./cocoapods-fixture.js')).PODSPEC
   const trunk = 'https://cdn.cocoapods.org/Specs/7/9/d/Acme/1.2.0/Acme.podspec.json'
   const repo = 'https://api.github.com/repos/acme/acme/'
   writeDisk(home, side({
-    'stub.mjs': file(`const podspec = Buffer.from('${podspec.toString('base64')}', 'base64')
+    'stub.mjs': file(`const podspec = Buffer.from('${PODSPEC.toString('base64')}', 'base64')
 const tarball = Buffer.from('${ACME.tarball.toString('base64')}', 'base64')
 const other = Buffer.from('${OTHER.toString('base64')}', 'base64')
-const commit = Buffer.from('${uploadPackAnswer(packOf([{ type: 'commit', data: commitOf(ACME.tree).object }]), ACME.commit).toString('base64')}', 'base64')
+const commit = Buffer.from('${uploadPackAnswer(commitOf(ACME.tree)).toString('base64')}', 'base64')
 const answers = {
   '${repo.slice(0, -1)}': () => Response.json({ id: 1, full_name: 'acme/acme', default_branch: 'main' }),
   '${repo}compare/${ACME.commit}...main?per_page=1': () => Response.json({ status: 'identical', ahead_by: 0, behind_by: 0, base_commit: { sha: '${ACME.commit}' }, merge_base_commit: { sha: '${ACME.commit}' } }),
@@ -505,11 +484,10 @@ globalThis.fetch = (input) => Promise.resolve(answers[String(input)]?.() ?? Resp
   // Pods/ as deptree builds it, which tests/cocoapods.test.js holds to
   // CocoaPods', but for one file changed and a pod the lockfile has not;
   // and beside it what CocoaPods generates there.
-  stubGitHub({ 'acme/acme': { id: 1, commit: ACME.commit, tree: ACME.tree, tarball: ACME.tarball, listings: {}, history: [ACME.commit] } })
-  stubTrunk({ 'Acme@1.2.0': podspec })
+  stubGitHub({ 'acme/acme': { id: 1, ...ACME, history: [ACME.commit] } })
+  stubTrunk({ 'Acme@1.2.0': PODSPEC })
   const { vfs } = await buildCocoaPodsTree({ lockfile: coreLock(), host: { cocoapods: '1.16.2', os: 'linux' }, github: createClient({ token: null }) })
   writeDisk(project, readSide(vfs, ['Pods']))
-  chmodSync(join(project, 'Pods/Acme/README.md'), 0o644)
   writeDisk(project, side({
     Podfile: file(PODFILE),
     'Podfile.lock': file(coreLock()),
@@ -526,7 +504,7 @@ globalThis.fetch = (input) => Promise.resolve(answers[String(input)]?.() ?? Resp
   writeDisk(mixed, readSide(vfs, ['Pods']))
   writeDisk(mixed, side({
     Podfile: file(MIXED_PODFILE),
-    'Podfile.lock': file(mixedLock(MIXED_PODFILE)),
+    'Podfile.lock': file(MIXED_LOCK),
     'Pods/Manifest.lock': file(coreLock()),
     'Pods/Local/Local.swift': file(''),
     'Pods/Other/Other.h': file(''),
@@ -535,7 +513,7 @@ globalThis.fetch = (input) => Promise.resolve(answers[String(input)]?.() ?? Resp
   // it: its podspec in Pods/Local Podspecs, which compare reads.
   const byHttp = join(home, 'http')
   const httpPodspec = httpPodspecOf()
-  const httpLock = podspecLock(httpPodspec).replace('COCOAPODS', `PODFILE CHECKSUM: ${sha1(PODFILE)}\n\nCOCOAPODS`)
+  const httpLock = podspecLock(httpPodspec, { podfile: PODFILE })
   writeDisk(byHttp, readSide(vfs, ['Pods']))
   writeDisk(byHttp, side({
     Podfile: file(PODFILE),
@@ -543,7 +521,7 @@ globalThis.fetch = (input) => Promise.resolve(answers[String(input)]?.() ?? Resp
     'Pods/Manifest.lock': file(httpLock),
     'Pods/Local Podspecs/Acme.podspec.json': file(httpPodspec),
   }))
-  const run = (args, at = project) => cli(home, ['compare', ...args, at], { node: ['--import', pathToFileURL(join(home, 'stub.mjs')).href] })
+  const run = (args, at = project) => cli(home, ['compare', ...args, at], { preload: 'stub.mjs' })
 
   it('lists what differs in the pods\' directories Podfile.lock installs, with the CocoaPods it names', () => {
     const r = run([])
@@ -554,9 +532,7 @@ globalThis.fetch = (input) => Promise.resolve(answers[String(input)]?.() ?? Resp
     assert.equal(run(['--all']).stdout, '~ Pods/Acme/README.md  (content)\n- Pods/Headers/\n- Pods/Other/\n- Pods/Pods.xcodeproj/\n- Pods/Target Support Files/\n')
     assert.equal(run(['--platform', 'ios', '--platform', 'osx']).status, 1)
     assert.equal(run(['--cocoapods', '1.12.1']).status, 2, 'only the CocoaPods deptree builds for')
-    const production = run(['--production'])
-    assert.match(production.stderr, /^deptree: Podfile\.lock: --production is not taken: CocoaPods installs every pod the Podfile asks for$/mu)
-    assert.equal(production.status, 2)
+    refuses(run(['--production']), /^deptree: Podfile\.lock: --production is not taken: CocoaPods installs every pod the Podfile asks for$/mu)
   })
 
   it("builds a pod by :podspec by its podspec in Pods/Local Podspecs, and an :http archive from GitHub", () => {
@@ -567,9 +543,7 @@ globalThis.fetch = (input) => Promise.resolve(answers[String(input)]?.() ?? Resp
   })
 
   it('compares Manifest.lock with the lockfile, and with --partial leaves out the pods CocoaPods downloads on its own', () => {
-    const refused = run([], mixed)
-    assert.match(refused.stderr, /^deptree: pods\["Local"\]: a pod from an external source by :git is not supported/mu)
-    assert.equal(refused.status, 2)
+    refuses(run([], mixed), /^deptree: pods\["Local"\]: a pod from an external source by :git is not supported/mu)
     const r = run(['--partial'], mixed)
     assert.equal(r.stdout, '~ Pods/Manifest.lock  (content)\n', r.stderr)
     assert.match(r.stderr, /^not compared: pods\["Local"\]: a pod from an external source by :git is not supported: only those from trunk, by :podspec and by :path are$/mu)

@@ -83,7 +83,7 @@ export function newGroup(parent, name, dir, isa = 'PBXGroup') {
   parent.children.push(group)
   return group
 }
-export const groupNamed = (parent, name) => parent.children.find((child) => child.isa === 'PBXGroup' && (child.name ?? child.path) === name)
+export const groupNamed = (parent, name) => parent.children.find((child) => child.isa === 'PBXGroup' && child.name === name)
 export const pathFrom = (from, to) => relative(from, to).split(sep).join('/') || '.'
 
 export function newFile(project, group, path) {
@@ -148,8 +148,11 @@ function commonSettings(type, productType, deploymentTarget) {
   return settings
 }
 
+// Whether a project's format is one before Xcode 9.3's.
+export const isOldFormat = (objectVersion) => Number(objectVersion) < 50
+
 // CocoaPods builds for 64 bits alone from iOS 11 on, in a project of a format before Xcode 9.3's.
-const only64Bit = (deploymentTarget, objectVersion) => compareVersions(deploymentTarget, '11.0') >= 0 && Number(objectVersion) < 50
+const only64Bit = (deploymentTarget, objectVersion) => compareVersions(deploymentTarget, '11.0') >= 0 && isOldFormat(objectVersion)
 
 // What CocoaPods sets on every target it adds, over Xcodeproj's settings.
 export const targetDefaults = (deploymentTarget, objectVersion) => ({
@@ -172,6 +175,7 @@ function productsGroup(project) {
 export function newTarget(project, name, productType, productFile, settings, deploymentTarget) {
   const product = { isa: 'PBXFileReference', explicitFileType: productType === 'bundle' ? 'wrapper.cfbundle' : FILE_TYPES[extname(productFile).slice(1)], includeInIndex: '0', name, path: productFile, sourceTree: 'BUILT_PRODUCTS_DIR' }
   productsGroup(project).children.push(product)
+  const stem = posix.basename(productFile, posix.extname(productFile))
   const target = {
     isa: 'PBXNativeTarget',
     buildConfigurationList: configurationList(project, (type) => ({ ...commonSettings(productType === 'bundle' ? undefined : type, productType, deploymentTarget), ...settings })),
@@ -179,7 +183,7 @@ export function newTarget(project, name, productType, productFile, settings, dep
     buildRules: [],
     dependencies: [],
     name,
-    productName: posix.basename(productFile, posix.extname(productFile)).replace(productType === 'static_library' ? /^lib/u : /^$/u, ''),
+    productName: productType === 'static_library' ? stem.replace(/^lib/u, '') : stem,
     productReference: product,
     productType: PRODUCT_TYPES[productType],
   }

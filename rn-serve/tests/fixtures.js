@@ -1,7 +1,12 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { runInNewContext } from 'node:vm'
 import { zstdDecompressSync } from 'node:zlib'
+
+import { babelWorkers } from '@preventive/rn/src/babel-worker.js'
 
 // A tree maps paths to files -- text, bytes, or an object written as JSON --
 // and to { link }, a symlink to that target.
@@ -18,6 +23,43 @@ export function writeTree(tree) {
     else writeFileSync(path, dataOf(content))
   }
   return { root, cleanup: () => rmSync(root, { recursive: true, force: true }) }
+}
+
+// A tree's node_modules of these packages, each a link to rn-serve's own.
+export const linked = (...names) => Object.fromEntries(names.map((name) => [`node_modules/${name}`, { link: realpathSync(fileURLToPath(new URL(`../node_modules/${name}`, import.meta.url))) }]))
+
+const { resolve } = createRequire(import.meta.url)
+// metro-runtime's require, as react-native 0.88 has it, and as 0.78 (metro-runtime 0.81).
+export const RUNTIME = resolve('metro-runtime/src/polyfills/require.js')
+export const OLD_RUNTIME = resolve('metro-runtime-0.81/src/polyfills/require.js')
+
+// React Native's asset registry, as much of it as a bundle uses.
+export const ASSET_REGISTRY = 'const assets = []\nexports.registerAsset = (asset) => assets.push(asset)\nexports.getAssetByID = (id) => assets[id - 1]\n'
+
+// rn's Babel, of no config but the plugin that makes a module CommonJS, and these.
+export const commonJsBabel = (...plugins) => babelWorkers(fileURLToPath(import.meta.resolve('@babel/core')), { babelrc: false, configFile: false, compact: false, plugins: [fileURLToPath(import.meta.resolve('@babel/plugin-transform-modules-commonjs')), ...plugins] })
+
+// What a promise is rejected with, or null.
+export const failureOf = (promise) => promise.then(() => null, (error) => error)
+
+// As JSON has it: of this realm's own objects, for deepEqual().
+const plain = (value) => JSON.parse(JSON.stringify({ value })).value
+
+// The bundle run in a context of its own, of these globals. -> its globalThis.result.
+export const run = (code, globals = {}) => {
+  const context = { console: { log: () => {} }, ...globals }
+  runInNewContext(code, context)
+  return plain(context.result)
+}
+
+// The bundle run as an app runs it, with metro-runtime's require. -> { context,
+// result, inject(update) }: its global object, its globalThis.result, and an
+// update injected as metro-runtime's HMRClient does.
+export const runApp = (code) => {
+  const warnings = []
+  const context = { console: { log: () => {}, warn: (...args) => warnings.push(args.join(' ')), error: () => {} }, setTimeout, clearTimeout, warnings }
+  runInNewContext(code, context)
+  return { context, result: plain(context.result), inject: ({ added, modified }) => [...added, ...modified].forEach(({ module: [, text] }) => runInNewContext(text, context)) }
 }
 
 // A PNG's first bytes, enough for its size.

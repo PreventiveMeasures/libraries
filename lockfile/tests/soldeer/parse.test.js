@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { LockfileError, TomlError, parseSoldeerLockfile } from '../../soldeer.js'
 import { parseToml } from '../../toml.js'
+import { refusal, replaced } from '../helpers.js'
 import { toml } from './toml.js'
 
 const H = 'a'.repeat(64)
@@ -30,22 +31,9 @@ checksum = "${H}"
 integrity = "${H}"
 `
 
-// BASE with each `[from, to]` replaced, once; `from` has to be there.
-function edit(...edits) {
-  let text = BASE
-  for (const [from, to] of edits) {
-    assert.ok(text.includes(from), `BASE has no ${JSON.stringify(from)}`)
-    text = text.replace(from, to)
-  }
-  return text
-}
+const edit = (...edits) => replaced(BASE, ...edits)
 
-const refuses = (text, message, where, options) => assert.throws(() => parseSoldeerLockfile(text, options), (error) => {
-  assert.ok(error instanceof LockfileError, error.stack)
-  assert.equal(error.message, where === undefined ? message : `${where}: ${message}`)
-  assert.equal(error.where, where)
-  return true
-})
+const refuses = (text, message, where, options) => assert.throws(() => parseSoldeerLockfile(text, options), refusal(message, where))
 
 describe('each kind of entry', () => {
   it('read by what it has: a url, a git repository, or neither', () => {
@@ -141,8 +129,9 @@ describe('the file', () => {
     refuses('version = 2\ndependencies = [ ]\n', 'expected "dependencies = []", as Soldeer writes it, found "dependencies = [ ]" at line 2')
   })
 
-  it('throws a TomlError for what is not TOML, and a TypeError for bad arguments', () => {
+  it('throws a TomlError for what is not TOML, a TypeError for bad arguments, and a LockfileError for the rest', () => {
     assert.throws(() => parseSoldeerLockfile('[[dependencies]\n'), TomlError)
+    assert.throws(() => parseSoldeerLockfile(''), LockfileError)
     assert.throws(() => parseSoldeerLockfile(Buffer.from(BASE)), { name: 'TypeError', message: 'expected a string' })
     for (const options of [null, [], 'config']) assert.throws(() => parseSoldeerLockfile(BASE, options), { name: 'TypeError', message: 'expected an options object' })
     assert.throws(() => parseSoldeerLockfile(BASE, { dependencies: {} }), { name: 'TypeError', message: 'unknown option "dependencies", of config' })
@@ -157,6 +146,7 @@ describe('the config', () => {
   }
   const config = (extra) => toml({ soldeer: { remappings_generate: false }, dependencies: { ...DEPENDENCIES, ...extra } })
   const DEPS = '[dependencies]\n"a-lib" = "^1.0.0"\n"b-git" = { version = "v1", git = "https://example.com/b.git", branch = "main" }\n"c-private" = { version = ">=2.0.0, <3.0.0" }\n'
+  const refusesConfig = (value, message, where) => refuses(BASE, message, where, { config: value })
 
   it('each dependency held to its entry, and the rest of the config not read', () => {
     assert.ok(parseSoldeerLockfile(BASE, { config: config() }))
@@ -165,17 +155,17 @@ describe('the config', () => {
   })
 
   it('refuses what Soldeer refuses, or warns of and ignores', () => {
-    refuses(BASE, 'expected a version, which Soldeer requires', 'config.dependencies["a-lib"]', { config: config({ 'a-lib': '' }) })
-    refuses(BASE, 'a field Soldeer does not read', 'config.dependencies["a-lib"].tags', { config: config({ 'a-lib': { version: '1.2.0', tags: 'x' } }) })
-    refuses(BASE, 'a field Soldeer ignores without a git repository', 'config.dependencies["a-lib"].rev', { config: config({ 'a-lib': { version: '1.2.0', rev: C } }) })
-    refuses(BASE, 'a url beside a git repository, which Soldeer refuses', 'config.dependencies["b-git"].url', { config: config({ 'b-git': { version: 'v1', git: 'https://example.com/b.git', url: 'https://example.com/b.zip' } }) })
-    refuses(BASE, 'branch and tag, of which Soldeer takes one alone', 'config.dependencies["b-git"]', { config: config({ 'b-git': { version: 'v1', git: 'https://example.com/b.git', branch: 'main', tag: 'v1' } }) })
-    refuses(BASE, '"=v1" has an "=", which Soldeer refuses in the version of what it does not resolve', 'config.dependencies["b-git"].version', { config: config({ 'b-git': { version: '=v1', git: 'https://example.com/b.git' } }) })
-    refuses(BASE, 'expected a string, found the integer 1', 'config.dependencies["a-lib"].version', { config: config({ 'a-lib': { version: 1 } }) })
+    refusesConfig(config({ 'a-lib': '' }), 'expected a version, which Soldeer requires', 'config.dependencies["a-lib"]')
+    refusesConfig(config({ 'a-lib': { version: '1.2.0', tags: 'x' } }), 'a field Soldeer does not read', 'config.dependencies["a-lib"].tags')
+    refusesConfig(config({ 'a-lib': { version: '1.2.0', rev: C } }), 'a field Soldeer ignores without a git repository', 'config.dependencies["a-lib"].rev')
+    refusesConfig(config({ 'b-git': { version: 'v1', git: 'https://example.com/b.git', url: 'https://example.com/b.zip' } }), 'a url beside a git repository, which Soldeer refuses', 'config.dependencies["b-git"].url')
+    refusesConfig(config({ 'b-git': { version: 'v1', git: 'https://example.com/b.git', branch: 'main', tag: 'v1' } }), 'branch and tag, of which Soldeer takes one alone', 'config.dependencies["b-git"]')
+    refusesConfig(config({ 'b-git': { version: '=v1', git: 'https://example.com/b.git' } }), '"=v1" has an "=", which Soldeer refuses in the version of what it does not resolve', 'config.dependencies["b-git"].version')
+    refusesConfig(config({ 'a-lib': { version: 1 } }), 'expected a string, found the integer 1', 'config.dependencies["a-lib"].version')
   })
 
   it('refuses two names Soldeer installs in one folder', () => {
-    refuses(BASE, 'installed in the folder "a-lib", as "a-lib" is', 'config.dependencies["a/lib"]', { config: config({ 'a/lib': '1.2.0' }) })
+    refusesConfig(config({ 'a/lib': '1.2.0' }), 'installed in the folder "a-lib", as "a-lib" is', 'config.dependencies["a/lib"]')
   })
 
   it('a version that is not semver held to the requirement as folder names, on Unix and on Windows', () => {
@@ -185,32 +175,32 @@ describe('the config', () => {
   })
 
   it('a registry version to its requirement, by semver where a comparator with no operator is exact', () => {
-    const asking = (requirement) => ({ config: config({ 'a-lib': requirement }) })
-    for (const requirement of ['1.2.0', '1.2', '1', '^1.0', '>=1.0, <2', '1.*', '*', ' =1.2.0']) assert.ok(parseSoldeerLockfile(BASE, asking(requirement)), requirement)
+    const asking = (requirement) => config({ 'a-lib': requirement })
+    for (const requirement of ['1.2.0', '1.2', '1', '^1.0', '>=1.0, <2', '1.*', '*', ' =1.2.0']) assert.ok(parseSoldeerLockfile(BASE, { config: asking(requirement) }), requirement)
     for (const requirement of ['1.0', '1.0.0', '>=1.0, 1.0', '~1.3']) {
-      refuses(BASE, `${JSON.stringify(requirement)}, which its entry's version, "1.2.0", does not satisfy`, 'config.dependencies["a-lib"].version', asking(requirement))
+      refusesConfig(asking(requirement), `${JSON.stringify(requirement)}, which its entry's version, "1.2.0", does not satisfy`, 'config.dependencies["a-lib"].version')
     }
   })
 
   it('refuses settings with which Soldeer installs otherwise, fails, or that it does not have', () => {
-    const settings = (lines) => ({ config: parseToml(`[soldeer]\n${lines}\n\n${DEPS}`) })
-    assert.ok(parseSoldeerLockfile(BASE, settings('remappings_generate = true\nremappings_regenerate = false\nremappings_version = true\nremappings_prefix = "@"\nremappings_location = "config"\nrecursive_deps = false')))
-    refuses(BASE, 'has Soldeer install what each dependency depends on too, which the lockfile does not have', 'config.soldeer.recursive_deps', settings('recursive_deps = true'))
-    refuses(BASE, 'expected true or false, found the string "yes"', 'config.soldeer.recursive_deps', settings('recursive_deps = "yes"'))
-    refuses(BASE, 'expected a string, found the integer 1', 'config.soldeer.remappings_prefix', settings('remappings_prefix = 1'))
-    refuses(BASE, 'expected "txt" or "config", found the string "toml"', 'config.soldeer.remappings_location', settings('remappings_location = "toml"'))
-    refuses(BASE, 'unsupported key "install_dependencies_of"', 'config.soldeer', settings('install_dependencies_of = true'))
-    refuses(BASE, 'expected a table, found the boolean true', 'config.soldeer', { config: parseToml(`soldeer = true\n${DEPS}`) })
+    const settings = (lines) => parseToml(`[soldeer]\n${lines}\n\n${DEPS}`)
+    assert.ok(parseSoldeerLockfile(BASE, { config: settings('remappings_generate = true\nremappings_regenerate = false\nremappings_version = true\nremappings_prefix = "@"\nremappings_location = "config"\nrecursive_deps = false') }))
+    refusesConfig(settings('recursive_deps = true'), 'has Soldeer install what each dependency depends on too, which the lockfile does not have', 'config.soldeer.recursive_deps')
+    refusesConfig(settings('recursive_deps = "yes"'), 'expected true or false, found the string "yes"', 'config.soldeer.recursive_deps')
+    refusesConfig(settings('remappings_prefix = 1'), 'expected a string, found the integer 1', 'config.soldeer.remappings_prefix')
+    refusesConfig(settings('remappings_location = "toml"'), 'expected "txt" or "config", found the string "toml"', 'config.soldeer.remappings_location')
+    refusesConfig(settings('install_dependencies_of = true'), 'unsupported key "install_dependencies_of"', 'config.soldeer')
+    refusesConfig(parseToml(`soldeer = true\n${DEPS}`), 'expected a table, found the boolean true', 'config.soldeer')
   })
 
   it('refuses dependencies inline, from which Soldeer reads none, and what is no table', () => {
-    refuses(BASE, 'an inline table, from which Soldeer reads no dependency', 'config.dependencies', { config: parseToml('dependencies = { "a-lib" = "^1.0.0" }\n') })
-    refuses(BASE, 'expected a table, found the date-time 1979-05-27T07:32:00Z', 'config.dependencies', { config: parseToml('dependencies = 1979-05-27T07:32:00Z\n') })
-    refuses(BASE, 'expected a string, found the date-time 1979-05-27T07:32:00Z', 'config.dependencies["a-lib"].version', { config: parseToml('[dependencies]\n"a-lib" = { version = 1979-05-27T07:32:00Z }\n') })
-    refuses(BASE, 'expected a table, found a table', 'config', { config: { dependencies: {} } })
+    refusesConfig(parseToml('dependencies = { "a-lib" = "^1.0.0" }\n'), 'an inline table, from which Soldeer reads no dependency', 'config.dependencies')
+    refusesConfig(parseToml('dependencies = 1979-05-27T07:32:00Z\n'), 'expected a table, found the date-time 1979-05-27T07:32:00Z', 'config.dependencies')
+    refusesConfig(parseToml('[dependencies]\n"a-lib" = { version = 1979-05-27T07:32:00Z }\n'), 'expected a string, found the date-time 1979-05-27T07:32:00Z', 'config.dependencies["a-lib"].version')
+    refusesConfig({ dependencies: {} }, 'expected a table, found a table', 'config')
   })
 
   it('refuses a private entry for a URL the config names', () => {
-    refuses(BASE, 'a URL dependency, whose entry is a private registry one', 'config.dependencies["c-private"]', { config: config({ 'c-private': { version: '2.0.0', url: 'https://example.com/c.zip' } }) })
+    refusesConfig(config({ 'c-private': { version: '2.0.0', url: 'https://example.com/c.zip' } }), 'a URL dependency, whose entry is a private registry one', 'config.dependencies["c-private"]')
   })
 })

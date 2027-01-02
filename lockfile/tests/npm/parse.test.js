@@ -2,21 +2,25 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { LockfileError, parseNpmLockfile } from '../../npm.js'
 import { at } from '../../src/error.js'
+import { C, I, outcome, plain, refusal } from '../helpers.js'
 import { random } from '../random.js'
 import { semver } from '../yarn1/semver.js'
-import { BASE, BASE_V2, C, I, S1, edit, legacyEntries, parse, plain, published, registry, write } from './base.js'
+import { BASE, BASE_V2, S1, edit, flags, legacyEntries, parse, published, registry, write } from './base.js'
 
 // The small lockfile of base.js, and then one edit at a time, each refused
 // with a message that says where and why.
 
-const refuses = (text, message, where, options) => assert.throws(() => parse(text, options), (error) => {
-  assert.ok(error instanceof LockfileError, error.stack)
-  assert.equal(error.message, where === undefined ? message : `${where}: ${message}`)
-  assert.equal(error.where, where)
-  return true
-})
+const refuses = (text, message, where, options) => assert.throws(() => parse(text, options), refusal(message, where))
 
-const P = (location) => at('packages', location)
+const [A, B, DV, E] = ['a', 'b', 'dv', 'e'].map((name) => `node_modules/${name}`)
+
+// BASE with these fields of the entry at a location, one undefined left out;
+// and with these specs in one of its lists.
+const having = (location, fields) => edit((l) => Object.assign(l.packages[location], fields))
+const asking = (location, specs, list = 'dependencies') => having(location, { [list]: { ...BASE.packages[location][list], ...specs } })
+
+// Where a refusal is: `packages["node_modules/a"].dependencies.b`.
+const P = (location, ...keys) => keys.reduce(at, at('packages', location))
 // Where an entry of the tree for npm 6 is: `dependencies.t.dependencies.x`.
 const D = (...names) => names.reduce((where, name, index) => at(index === 0 ? where : at(where, 'dependencies'), name), 'dependencies')
 
@@ -53,7 +57,7 @@ describe('the base lockfile', () => {
   it('a dependency where Node.js finds it, nested or up the tree', () => {
     assert.equal(lock.importers['packages/ws'].edges.b.target, 'packages/ws/node_modules/b')
     assert.equal(lock.importers.d.edges.b.target, 'node_modules/b')
-    assert.deepEqual(plain(lock.packages['node_modules/a'].edges), {
+    assert.deepEqual(plain(lock.packages[A].edges), {
       b: { type: 'prod', spec: '^1.0.0', accept: undefined, target: 'node_modules/b' },
       c: { type: 'peer', spec: '^2.0.0', accept: undefined, target: 'node_modules/c' },
     })
@@ -66,32 +70,31 @@ describe('the base lockfile', () => {
   })
 
   it('where each package comes from', () => {
-    assert.deepEqual(lock.packages['node_modules/b'].resolution, { type: 'tarball', tarball: registry('b', '1.0.0'), integrity: I })
-    assert.deepEqual(lock.packages['node_modules/e'].resolution, { type: 'git', repo: 'git+ssh://git@github.com/user/e.git', commit: C })
+    assert.deepEqual(lock.packages[B].resolution, { type: 'tarball', tarball: registry('b', '1.0.0'), integrity: I })
+    assert.deepEqual(lock.packages[E].resolution, { type: 'git', repo: 'git+ssh://git@github.com/user/e.git', commit: C })
     assert.deepEqual(lock.packages['node_modules/t'].resolution, { type: 'tarball', tarball: 'file:vendor/t-1.0.0.tgz', integrity: I })
     assert.equal(lock.packages['node_modules/t/node_modules/x'].resolution, undefined)
     assert.equal(lock.packages['node_modules/t/node_modules/x'].inBundle, true)
   })
 
   it('the name a package is published under, beside its folder\'s', () => {
-    assert.deepEqual([lock.packages['node_modules/my-q'].name, lock.packages['node_modules/f'].name, lock.packages['node_modules/a'].name], ['q', 'f-pkg', 'a'])
+    assert.deepEqual([lock.packages['node_modules/my-q'].name, lock.packages['node_modules/f'].name, lock.packages[A].name], ['q', 'f-pkg', 'a'])
   })
 
   it('the flags, devOptional set where either other is', () => {
-    const flags = (pkg) => ['dev', 'optional', 'devOptional', 'peer'].filter((flag) => pkg[flag])
-    assert.deepEqual(flags(lock.packages['node_modules/dv']), ['dev', 'devOptional'])
+    assert.deepEqual(flags(lock.packages[DV]), ['dev', 'devOptional'])
     assert.deepEqual(flags(lock.packages['node_modules/@s/o']), ['optional', 'devOptional'])
-    assert.deepEqual(flags(lock.packages['node_modules/a']), [])
+    assert.deepEqual(flags(lock.packages[A]), [])
   })
 
   it('the manifest fields', () => {
-    const dv = lock.packages['node_modules/dv']
+    const dv = lock.packages[DV]
     assert.deepEqual([plain(dv.bin), plain(dv.engines), dv.os, dv.license, dv.hasInstallScript], [{ dv: 'cli.js' }, {}, undefined, undefined, false])
     assert.deepEqual(lock.packages['node_modules/@s/o'].os, ['darwin'])
   })
 
   it('records have no prototype', () => {
-    for (const record of [lock.importers, lock.packages, lock.links, lock.importers['.'].edges, lock.packages['node_modules/dv'].bin]) {
+    for (const record of [lock.importers, lock.packages, lock.links, lock.importers['.'].edges, lock.packages[DV].bin]) {
       assert.equal(Object.getPrototypeOf(record), null)
     }
   })
@@ -110,41 +113,41 @@ describe('the base lockfile', () => {
 
 describe('what else npm writes is read', () => {
   it('a registry package with no URL, as npm writes it when set to', () => {
-    const lock = parse(edit((l) => delete l.packages['node_modules/b'].resolved))
-    assert.deepEqual(lock.packages['node_modules/b'].resolution, { type: 'tarball', tarball: undefined, integrity: I })
+    const lock = parse(having(B, { resolved: undefined }))
+    assert.deepEqual(lock.packages[B].resolution, { type: 'tarball', tarball: undefined, integrity: I })
   })
 
   it('a peer npm installs, and an optional one it does not', () => {
     const lock = parse(edit((l) => {
       delete l.packages[''].dependencies.c
       l.packages['node_modules/c'].peer = true
-      l.packages['node_modules/a'].peerDependencies.z = '1.0.0'
-      l.packages['node_modules/a'].peerDependenciesMeta = { z: { optional: true } }
+      l.packages[A].peerDependencies.z = '1.0.0'
+      l.packages[A].peerDependenciesMeta = { z: { optional: true } }
     }))
     assert.equal(lock.packages['node_modules/c'].peer, true)
-    assert.deepEqual(lock.packages['node_modules/a'].edges.z, { type: 'peerOptional', spec: '1.0.0', accept: undefined, target: undefined })
+    assert.deepEqual(lock.packages[A].edges.z, { type: 'peerOptional', spec: '1.0.0', accept: undefined, target: undefined })
   })
 
   it('what else a package.json says of a peer, which npm passes over', () => {
-    const meta = (peersMeta) => parse(edit((l) => (l.packages['node_modules/a'].peerDependenciesMeta = peersMeta))).packages['node_modules/a'].edges.c.type
+    const meta = (peersMeta) => parse(having(A, { peerDependenciesMeta: peersMeta })).packages[A].edges.c.type
     assert.equal(meta({ c: { custom: 'yes', optional: true } }), 'peerOptional')
     assert.equal(meta({ c: { custom: { deep: [1] } }, z: { optional: true } }), 'peer')
-    refuses(edit((l) => (l.packages['node_modules/a'].peerDependenciesMeta = { c: { optional: 'yes' } })), 'expected true or false, found the string "yes"', `${P('node_modules/a')}.peerDependenciesMeta.c.optional`)
+    refuses(having(A, { peerDependenciesMeta: { c: { optional: 'yes' } } }), 'expected true or false, found the string "yes"', P(A, 'peerDependenciesMeta', 'c', 'optional'))
   })
 
   it('a name both in dependencies and in devDependencies, as dev alone', () => {
-    const lock = parse(edit((l) => (l.packages[''].dependencies.dv = '1.0.0')))
+    const lock = parse(asking('', { dv: '1.0.0' }))
     assert.equal(lock.importers['.'].edges.dv.type, 'dev')
-    assert.equal(lock.packages['node_modules/dv'].dev, true)
+    assert.equal(lock.packages[DV].dev, true)
   })
 
   it('a package both dev and optional', () => {
     const lock = parse(edit((l) => {
-      l.packages['node_modules/dv'].dependencies = { '@s/o': '1.0.0' }
+      l.packages[DV].dependencies = { '@s/o': '1.0.0' }
       l.packages['node_modules/@s/o'].devOptional = true
       delete l.packages['node_modules/@s/o'].optional
     }))
-    assert.deepEqual(['dev', 'optional', 'devOptional'].map((flag) => lock.packages['node_modules/@s/o'][flag]), [false, false, true])
+    assert.deepEqual(flags(lock.packages['node_modules/@s/o']), ['devOptional'])
   })
 
   it('a dependency of a directory out of the project, which npm leaves to it', () => {
@@ -155,11 +158,11 @@ describe('what else npm writes is read', () => {
       delete l.packages.d
       l.packages['../d'].dependencies = { missing: '^9.0.0' }
     }))
-    assert.deepEqual(lock.importers['../d'].edges.missing.target, undefined)
+    assert.equal(lock.importers['../d'].edges.missing.target, undefined)
   })
 
   it('every manifest field', () => {
-    const lock = parse(edit((l) => Object.assign(l.packages['node_modules/b'], {
+    const lock = parse(having(B, {
       license: 'MIT',
       engines: { node: '>=18' },
       cpu: ['x64'],
@@ -169,26 +172,26 @@ describe('what else npm writes is read', () => {
       funding: [{ type: 'github', url: 'https://github.com/sponsors/b' }, 'https://b.example'],
       acceptDependencies: { c: '^2.0.0' },
       workspaces: ['lib/*'],
-    })))
-    const b = lock.packages['node_modules/b']
+    }))
+    const b = lock.packages[B]
     assert.deepEqual([b.license, plain(b.engines), b.cpu, b.libc, b.deprecated, b.hasInstallScript], ['MIT', { node: '>=18' }, ['x64'], ['glibc'], 'use c', true])
     assert.deepEqual(plain(b.funding), [{ type: 'github', url: 'https://github.com/sponsors/b' }, 'https://b.example'])
   })
 
   it('of funding, the type and URL npm reads', () => {
-    const funding = (value) => plain(parse(edit((l) => (l.packages['node_modules/b'].funding = value))).packages['node_modules/b'].funding)
+    const funding = (value) => plain(parse(having(B, { funding: value })).packages[B].funding)
     assert.deepEqual(funding({ url: 'https://b.example', custom: { a: 1 } }), { type: undefined, url: 'https://b.example' })
     assert.deepEqual(funding([{ type: 'github', url: 'https://github.com/sponsors/b', note: null }]), [{ type: 'github', url: 'https://github.com/sponsors/b' }])
-    refuses(edit((l) => (l.packages['node_modules/b'].funding = { url: 1 })), 'expected a string, found the number 1', `${P('node_modules/b')}.funding.url`)
+    refuses(having(B, { funding: { url: 1 } }), 'expected a string, found the number 1', P(B, 'funding', 'url'))
   })
 
   it('a link to the project, which npm writes as resolved to ""', () => {
     // npm 11.6.3 to 11.17 give the project the flags of a link to it, which
     // npm writes above the packages too.
-    const self = (list, flags = {}, above = flags) => edit((l) => {
+    const self = (list, given = {}, above = given) => edit((l) => {
       l.packages[''][list] = { ...l.packages[''][list], self: 'file:.' }
       l.packages['node_modules/self'] = { resolved: '', link: true }
-      Object.assign(l.packages[''], flags)
+      Object.assign(l.packages[''], given)
       Object.assign(l, above)
     })
     const lock = parse(self('dependencies'))
@@ -196,65 +199,57 @@ describe('what else npm writes is read', () => {
     assert.equal(lock.importers['.'].edges.self.target, 'link:.')
     assert.equal(parse(self('devDependencies')).importers['.'].dev, false)
     assert.equal(parse(self('devDependencies', { dev: true })).importers['.'].dev, true)
-    refuses(self('dependencies', { dev: true }), 'expected none, as npm sets it from what depends on it', `${P('')}.dev`)
+    refuses(self('dependencies', { dev: true }), 'expected none, as npm sets it from what depends on it', P('', 'dev'))
     refuses(self('devDependencies', { dev: true }, {}), 'expected true, as the project\'s in packages', 'dev')
     refuses(self('devDependencies', {}, { dev: true }), 'expected none, as the project\'s in packages', 'dev')
   })
 
   it('more than one integrity, a space apart', () => {
-    assert.equal(parse(edit((l) => (l.packages['node_modules/b'].integrity = `${S1} ${I}`))).packages['node_modules/b'].resolution.integrity, `${S1} ${I}`)
+    assert.equal(parse(having(B, { integrity: `${S1} ${I}` })).packages[B].resolution.integrity, `${S1} ${I}`)
   })
 
   it('licenses in a sequence, as old packages have them', () => {
-    assert.deepEqual(parse(edit((l) => (l.packages['node_modules/b'].license = ['MIT', 'Apache2']))).packages['node_modules/b'].license, ['MIT', 'Apache2'])
+    assert.deepEqual(parse(having(B, { license: ['MIT', 'Apache2'] })).packages[B].license, ['MIT', 'Apache2'])
     // Of a type and a URL each, as npm 10 and 11 write tv4 1.3.0's.
     const licenses = [{ type: 'Public Domain', url: 'http://geraintluff.github.io/tv4/LICENSE.txt' }, { type: 'MIT', url: 'http://jsonary.com/LICENSE.txt' }]
-    assert.deepEqual(plain(parse(edit((l) => (l.packages['node_modules/b'].license = licenses))).packages['node_modules/b'].license), licenses)
+    assert.deepEqual(plain(parse(having(B, { license: licenses })).packages[B].license), licenses)
   })
 
   it('a link to a package of another node_modules', () => {
     const lock = parse(edit((l) => (l.packages['node_modules/a/node_modules/b'] = { resolved: 'node_modules/b', link: true })))
     assert.equal(lock.links['node_modules/a/node_modules/b'], 'node_modules/b')
-    assert.equal(lock.packages['node_modules/a'].edges.b.target, 'link:node_modules/b')
+    assert.equal(lock.packages[A].edges.b.target, 'link:node_modules/b')
   })
 
   it('an optional peer not met, which npm ci takes as it is', () => {
-    const lock = parse(edit((l) => {
-      l.packages['node_modules/a'].peerDependencies.c = '^9.0.0'
-      l.packages['node_modules/a'].peerDependenciesMeta = { c: { optional: true } }
-    }))
-    assert.equal(lock.packages['node_modules/a'].edges.c.target, 'node_modules/c')
+    const lock = parse(having(A, { peerDependencies: { c: '^9.0.0' }, peerDependenciesMeta: { c: { optional: true } } }))
+    assert.equal(lock.packages[A].edges.c.target, 'node_modules/c')
   })
 
   it('a range met by an alias in the folder of its name', () => {
-    assert.equal(parse(edit((l) => (l.packages['node_modules/a'].dependencies['my-q'] = '^1.0.0'))).packages['node_modules/a'].edges['my-q'].target, 'node_modules/my-q')
+    assert.equal(parse(asking(A, { 'my-q': '^1.0.0' })).packages[A].edges['my-q'].target, 'node_modules/my-q')
   })
 
   it('engines in a sequence, as old packages have them', () => {
-    assert.deepEqual(parse(edit((l) => (l.packages['node_modules/b'].engines = ['node >=0.6.0']))).packages['node_modules/b'].engines, ['node >=0.6.0'])
+    assert.deepEqual(parse(having(B, { engines: ['node >=0.6.0'] })).packages[B].engines, ['node >=0.6.0'])
   })
 
   it('a version a spec accepts besides, by acceptDependencies', () => {
-    const lock = parse(edit((l) => {
-      l.packages['node_modules/a'].dependencies.b = '^3.0.0'
-      l.packages['node_modules/a'].acceptDependencies = { b: '^1.0.0' }
-    }))
-    assert.equal(lock.packages['node_modules/a'].edges.b.accept, '^1.0.0')
+    const lock = parse(having(A, { dependencies: { b: '^3.0.0' }, acceptDependencies: { b: '^1.0.0' } }))
+    assert.equal(lock.packages[A].edges.b.accept, '^1.0.0')
   })
 
   it('with legacy-peer-deps, no peer', () => {
-    const text = edit((l) => {
-      l.packages['node_modules/a'].peerDependencies.c = '^9.0.0'
-    })
-    assert.equal(parse(text, { semver, legacyPeerDeps: true }).packages['node_modules/a'].edges.c, undefined)
+    const text = asking(A, { c: '^9.0.0' }, 'peerDependencies')
+    assert.equal(parse(text, { semver, legacyPeerDeps: true }).packages[A].edges.c, undefined)
   })
 
   it('a tag, met by a package from a URL', () => {
-    assert.equal(parse(edit((l) => (l.packages['node_modules/a'].dependencies.b = 'latest'))).packages['node_modules/a'].edges.b.target, 'node_modules/b')
+    assert.equal(parse(asking(A, { b: 'latest' })).packages[A].edges.b.target, 'node_modules/b')
   })
 
   it('a workspace by an object of globs', () => {
-    assert.equal(parse(edit((l) => (l.packages[''].workspaces = { packages: ['packages/*'] }))).importers['packages/ws'].workspace, true)
+    assert.equal(parse(having('', { workspaces: { packages: ['packages/*'] } })).importers['packages/ws'].workspace, true)
   })
 })
 
@@ -281,11 +276,11 @@ describe('the syntax is npm\'s', () => {
   })
 
   it('no byte order mark, which npm does not write', () => {
-    refuses(`﻿${text}`, 'expected "{" alone on the first line and an indented key on the next, as npm writes the file at line 1')
+    refuses(`\uFEFF${text}`, 'expected "{" alone on the first line and an indented key on the next, as npm writes the file at line 1')
   })
 
   it('what npm reads as a merge conflict', () => {
-    refuses(edit((l) => (l.packages['node_modules/b'].deprecated = '<<<<<<< ======= >>>>>>>')), 'npm reads a file with "<<<<<<<", "=======", ">>>>>>>" in it as a merge conflict')
+    refuses(having(B, { deprecated: '<<<<<<< ======= >>>>>>>' }), 'npm reads a file with "<<<<<<<", "=======", ">>>>>>>" in it as a merge conflict')
   })
 
   it('JSON at all', () => {
@@ -308,42 +303,42 @@ describe('the lockfile npm writes, and no other', () => {
   it('the project\'s name and version above', () => {
     refuses(edit((l) => (l.name = 'other')), 'expected the project\'s, "base"', 'name')
     refuses(edit((l) => (l.version = '2.0.0')), 'expected the project\'s, "1.0.0"', 'version')
-    refuses(edit((l) => delete l.packages[''].version), 'a version, where the project has none', 'version')
+    refuses(having('', { version: undefined }), 'a version, where the project has none', 'version')
   })
 
   it('a package with a shrinkwrap of its own', () => {
-    refuses(edit((l) => (l.packages['node_modules/b'].hasShrinkwrap = true)), 'a shrinkwrap of its own, which is not supported', `${P('node_modules/b')}.hasShrinkwrap`)
+    refuses(having(B, { hasShrinkwrap: true }), 'a shrinkwrap of its own, which is not supported', P(B, 'hasShrinkwrap'))
   })
 
   it('a package npm prunes', () => {
-    refuses(edit((l) => (l.packages['node_modules/b'].extraneous = true)), 'nothing leads to it, and npm prunes it rather than install it', `${P('node_modules/b')}.extraneous`)
+    refuses(having(B, { extraneous: true }), 'nothing leads to it, and npm prunes it rather than install it', P(B, 'extraneous'))
     refuses(edit((l) => (l.packages['node_modules/z'] = { version: '1.0.0', resolved: registry('z', '1.0.0'), integrity: I })), 'nothing installed leads to it, so npm takes it as extraneous, and prunes it', P('node_modules/z'))
   })
 
   it('no field npm does not write, nor an empty one', () => {
-    refuses(edit((l) => (l.packages['node_modules/b'].requires = { c: '1' })), 'unsupported field "requires"', P('node_modules/b'))
-    refuses(edit((l) => (l.packages['node_modules/b'].devDependencies = {})), 'unsupported field "devDependencies"', P('node_modules/b'))
-    refuses(edit((l) => (l.packages['node_modules/b'].dependencies = {})), 'expected what npm writes, which leaves an empty mapping out', `${P('node_modules/b')}.dependencies`)
-    refuses(edit((l) => (l.packages['node_modules/b'].os = [])), 'expected what npm writes, which leaves an empty sequence out', `${P('node_modules/b')}.os`)
-    refuses(edit((l) => (l.packages['node_modules/b'].dev = false)), 'expected true, found the boolean false', `${P('node_modules/b')}.dev`)
-    refuses(edit((l) => (l.packages['node_modules/b'].license = '')), 'expected a non-empty string', `${P('node_modules/b')}.license`)
-    refuses(edit((l) => (l.packages['node_modules/b'].license = null)), 'expected a string, found null', `${P('node_modules/b')}.license`)
+    refuses(having(B, { requires: { c: '1' } }), 'unsupported field "requires"', P(B))
+    refuses(having(B, { devDependencies: {} }), 'unsupported field "devDependencies"', P(B))
+    refuses(having(B, { dependencies: {} }), 'expected what npm writes, which leaves an empty mapping out', P(B, 'dependencies'))
+    refuses(having(B, { os: [] }), 'expected what npm writes, which leaves an empty sequence out', P(B, 'os'))
+    refuses(having(B, { dev: false }), 'expected true, found the boolean false', P(B, 'dev'))
+    refuses(having(B, { license: '' }), 'expected a non-empty string', P(B, 'license'))
+    refuses(having(B, { license: null }), 'expected a string, found null', P(B, 'license'))
   })
 
   it('names npm writes, of packages, folders and dependencies', () => {
-    refuses(edit((l) => (l.packages['node_modules/my-q'].name = 'Q!')), '"Q!" is not a package name', `${P('node_modules/my-q')}.name`)
-    refuses(edit((l) => (l.packages['node_modules/a'].name = 'a')), 'the name of its folder, which npm leaves out', `${P('node_modules/a')}.name`)
-    refuses(edit((l) => (l.packages['node_modules/a'].dependencies = { '.b': '1' })), '".b" is not a package name', `${P('node_modules/a')}.dependencies[".b"]`)
+    refuses(having('node_modules/my-q', { name: 'Q!' }), '"Q!" is not a package name', P('node_modules/my-q', 'name'))
+    refuses(having(A, { name: 'a' }), 'the name of its folder, which npm leaves out', P(A, 'name'))
+    refuses(having(A, { dependencies: { '.b': '1' } }), '".b" is not a package name', P(A, 'dependencies', '.b'))
     // ASCII alone: to a case-insensitive Unicode match, `ſ` is `s` and the
     // Kelvin sign `k`, which a file system that normalizes names reads as `K`.
     for (const name of ['\u017Fafe', '\u212Aoa', '@\u017F/x']) {
-      refuses(edit((l) => (l.packages['node_modules/a'].dependencies = { [name]: '1' })), `${JSON.stringify(name)} is not a package name`, at(`${P('node_modules/a')}.dependencies`, name))
+      refuses(having(A, { dependencies: { [name]: '1' } }), `${JSON.stringify(name)} is not a package name`, P(A, 'dependencies', name))
     }
   })
 
   it('bins as npm normalizes them: a name, and a path within the package', () => {
-    const bin = (value) => edit((l) => (l.packages['node_modules/dv'].bin = value))
-    const where = (name) => at(`${P('node_modules/dv')}.bin`, name)
+    const bin = (value) => having(DV, { bin: value })
+    const where = (name) => P(DV, 'bin', name)
     for (const name of ['../dv', 'a/dv', 'dv:x', 'd\\v', '.', '..', 'd\nv']) {
       refuses(bin({ [name]: 'cli.js' }), `${JSON.stringify(name)} is not the name of a bin, as npm writes one`, where(name))
     }
@@ -351,78 +346,73 @@ describe('the lockfile npm writes, and no other', () => {
     for (const target of ['../cli.js', '/cli.js', './cli.js', 'bin//cli.js', 'bin\\cli.js', 'bin/../../cli.js', 'bin/./cli.js', 'C:/Windows/System32/cmd.exe', 'D:tool.js', 'z:/']) {
       refuses(bin({ dv: target }), `${JSON.stringify(target)} is not a path within the package, as npm writes a bin's`, where('dv'))
     }
-    assert.deepEqual(plain(parse(bin({ dv: 'bin/', 'dv-2': 'lib/cli.js' })).packages['node_modules/dv'].bin), { dv: 'bin/', 'dv-2': 'lib/cli.js' })
+    assert.deepEqual(plain(parse(bin({ dv: 'bin/', 'dv-2': 'lib/cli.js' })).packages[DV].bin), { dv: 'bin/', 'dv-2': 'lib/cli.js' })
   })
 
   it('a version of a package', () => {
-    refuses(edit((l) => (l.packages['node_modules/b'].version = 'v1.0.0')), '"v1.0.0" is not a version', `${P('node_modules/b')}.version`)
-    refuses(edit((l) => delete l.packages['node_modules/b'].version), 'expected a version, which only a package from a git repository is read without', `${P('node_modules/b')}.version`)
-    refuses(edit((l) => delete l.packages['node_modules/f'].version), 'expected a version, which only a package from a git repository is read without', `${P('node_modules/f')}.version`)
+    refuses(having(B, { version: 'v1.0.0' }), '"v1.0.0" is not a version', P(B, 'version'))
+    refuses(having(B, { version: undefined }), 'expected a version, which only a package from a git repository is read without', P(B, 'version'))
+    refuses(having('node_modules/f', { version: undefined }), 'expected a version, which only a package from a git repository is read without', P('node_modules/f', 'version'))
   })
 
   it('devOptional where neither dev nor optional is', () => {
-    refuses(edit((l) => (l.packages['node_modules/dv'].devOptional = true)), 'set beside dev or optional, where npm leaves it out', `${P('node_modules/dv')}.devOptional`)
+    refuses(having(DV, { devOptional: true }), 'set beside dev or optional, where npm leaves it out', P(DV, 'devOptional'))
   })
 })
 
 describe('where a package comes from', () => {
-  const b = (field) => `${P('node_modules/b')}.${field}`
-
   it('a tarball with its integrity', () => {
-    refuses(edit((l) => delete l.packages['node_modules/b'].integrity), 'expected an integrity, which npm checks the tarball with', P('node_modules/b'))
-    refuses(edit((l) => (l.packages['node_modules/b'].integrity = 'sha512-abc')), '"sha512-abc" is not a sha1, sha256, sha384 or sha512 integrity', b('integrity'))
-    refuses(edit((l) => (l.packages['node_modules/b'].integrity = `${I} ${I}`)), 'two sha512 integrities', b('integrity'))
-    refuses(edit((l) => (l.packages['node_modules/b'].integrity = `${I}  ${S1}`)), 'expected a non-empty string', b('integrity'))
+    refuses(having(B, { integrity: undefined }), 'expected an integrity, which npm checks the tarball with', P(B))
+    refuses(having(B, { integrity: 'sha512-abc' }), '"sha512-abc" is not a sha1, sha256, sha384 or sha512 integrity', P(B, 'integrity'))
+    refuses(having(B, { integrity: `${I} ${I}` }), 'two sha512 integrities', P(B, 'integrity'))
+    refuses(having(B, { integrity: `${I}  ${S1}` }), 'expected a non-empty string', P(B, 'integrity'))
   })
 
   it('the registry\'s tarball of its name and version', () => {
-    refuses(edit((l) => (l.packages['node_modules/b'].resolved = registry('c', '1.0.0'))), `"${registry('c', '1.0.0')}" is not the registry's tarball of b@1.0.0`, b('resolved'))
-    const scoped = parse(edit((l) => (l.packages['node_modules/@s/o'].resolved = 'https://registry.npmjs.org/@s%2fo/-/o-1.0.0.tgz')))
+    refuses(having(B, { resolved: registry('c', '1.0.0') }), `"${registry('c', '1.0.0')}" is not the registry's tarball of b@1.0.0`, P(B, 'resolved'))
+    const scoped = parse(having('node_modules/@s/o', { resolved: 'https://registry.npmjs.org/@s%2fo/-/o-1.0.0.tgz' }))
     assert.equal(scoped.packages['node_modules/@s/o'].resolution.tarball, 'https://registry.npmjs.org/@s%2fo/-/o-1.0.0.tgz')
   })
 
   it('the registry\'s by its other name, or by a name a dot ends, which DNS and TLS take for the same host', () => {
     for (const host of ['registry.npmjs.com', 'registry.npmjs.org.', 'REGISTRY.NPMJS.ORG.', 'registry.yarnpkg.com..']) {
       const url = `https://${host}/c/-/c-1.0.0.tgz`
-      refuses(edit((l) => (l.packages['node_modules/b'].resolved = url)), `"${url}" is not the registry's tarball of b@1.0.0`, b('resolved'))
+      refuses(having(B, { resolved: url }), `"${url}" is not the registry's tarball of b@1.0.0`, P(B, 'resolved'))
     }
-    assert.equal(parse(edit((l) => (l.packages['node_modules/b'].resolved = 'https://registry.npmjs.org./b/-/b-1.0.0.tgz'))).packages['node_modules/b'].resolution.tarball, 'https://registry.npmjs.org./b/-/b-1.0.0.tgz')
+    assert.equal(parse(having(B, { resolved: 'https://registry.npmjs.org./b/-/b-1.0.0.tgz' })).packages[B].resolution.tarball, 'https://registry.npmjs.org./b/-/b-1.0.0.tgz')
   })
 
   it('a URL, a file: tarball or a git URL alone', () => {
-    refuses(edit((l) => (l.packages['node_modules/b'].resolved = 'ftp://example.com/b.tgz')), '"ftp://example.com/b.tgz" is not an http(s) URL, a file: tarball or a git URL', b('resolved'))
-    refuses(edit((l) => (l.packages['node_modules/b'].resolved = 'file:/abs/b.tgz')), '"/abs/b.tgz" is not a relative path in normal form', b('resolved'))
-    refuses(edit((l) => (l.packages['node_modules/b'].resolved = 'file:vendor/b')), '"file:vendor/b" is a directory, which npm packs again at every install: not supported', b('resolved'))
-    refuses(edit((l) => (l.packages['node_modules/f'].resolved = 'https://github.com/user/f')), '"https://github.com/user/f" is a repository to npm, which it reads as one on a git host', `${P('node_modules/f')}.resolved`)
+    refuses(having(B, { resolved: 'ftp://example.com/b.tgz' }), '"ftp://example.com/b.tgz" is not an http(s) URL, a file: tarball or a git URL', P(B, 'resolved'))
+    refuses(having(B, { resolved: 'file:/abs/b.tgz' }), '"/abs/b.tgz" is not a relative path in normal form', P(B, 'resolved'))
+    refuses(having(B, { resolved: 'file:vendor/b' }), '"file:vendor/b" is a directory, which npm packs again at every install: not supported', P(B, 'resolved'))
+    refuses(having('node_modules/f', { resolved: 'https://github.com/user/f' }), '"https://github.com/user/f" is a repository to npm, which it reads as one on a git host', P('node_modules/f', 'resolved'))
   })
 
   it('a git repository at a full commit, with no integrity', () => {
-    const e = `${P('node_modules/e')}.resolved`
-    refuses(edit((l) => (l.packages['node_modules/e'].resolved = 'git+ssh://git@github.com/user/e.git#main')), 'expected a full commit hash after the "#" of "git+ssh://git@github.com/user/e.git#main"', e)
-    refuses(edit((l) => (l.packages['node_modules/e'].integrity = I)), 'an integrity, which npm does not check for a git repository', `${P('node_modules/e')}.integrity`)
+    const e = P(E, 'resolved')
+    refuses(having(E, { resolved: 'git+ssh://git@github.com/user/e.git#main' }), 'expected a full commit hash after the "#" of "git+ssh://git@github.com/user/e.git#main"', e)
+    refuses(having(E, { integrity: I }), 'an integrity, which npm does not check for a git repository', P(E, 'integrity'))
   })
 
   it('a git repository git reads as a place alone, by a protocol npm reads as git\'s', () => {
-    const e = `${P('node_modules/e')}.resolved`
+    const e = P(E, 'resolved')
     for (const repo of ['git+ssh://-oProxyCommand=x/e.git', 'git+ssh://git@-oProxyCommand=x/e.git']) {
-      refuses(edit((l) => (l.packages['node_modules/e'].resolved = `${repo}#${C}`)), `"${repo}" has a "-" where git or ssh would read an option`, e)
+      refuses(having(E, { resolved: `${repo}#${C}` }), `"${repo}" has a "-" where git or ssh would read an option`, e)
     }
     for (const resolved of [`git+ext::sh%20-c%20x#${C}`, `git+file:///srv/e.git#${C}`, `git+fd::17#${C}`]) {
-      refuses(edit((l) => (l.packages['node_modules/e'].resolved = resolved)), `"${resolved}" is not an http(s) URL, a file: tarball or a git URL`, e)
+      refuses(having(E, { resolved }), `"${resolved}" is not an http(s) URL, a file: tarball or a git URL`, e)
     }
   })
 
   it('something, but for a package another bundles', () => {
-    refuses(edit((l) => {
-      delete l.packages['node_modules/b'].resolved
-      delete l.packages['node_modules/b'].integrity
-    }), 'expected where it comes from, resolved or an integrity', P('node_modules/b'))
-    refuses(edit((l) => (l.packages['node_modules/t/node_modules/x'].integrity = I)), 'npm takes it from the tarball of "node_modules/t", and from nothing else', `${P('node_modules/t/node_modules/x')}.integrity`)
+    refuses(having(B, { resolved: undefined, integrity: undefined }), 'expected where it comes from, resolved or an integrity', P(B))
+    refuses(having('node_modules/t/node_modules/x', { integrity: I }), 'npm takes it from the tarball of "node_modules/t", and from nothing else', P('node_modules/t/node_modules/x', 'integrity'))
   })
 
   it('inBundle where it is bundled alone', () => {
-    refuses(edit((l) => delete l.packages['node_modules/t/node_modules/x'].inBundle), 'expected true, as "node_modules/t" bundles it', `${P('node_modules/t/node_modules/x')}.inBundle`)
-    refuses(edit((l) => (l.packages['node_modules/b'].inBundle = true)), 'set, where nothing bundles it', `${P('node_modules/b')}.inBundle`)
+    refuses(having('node_modules/t/node_modules/x', { inBundle: undefined }), 'expected true, as "node_modules/t" bundles it', P('node_modules/t/node_modules/x', 'inBundle'))
+    refuses(having(B, { inBundle: true }), 'set, where nothing bundles it', P(B, 'inBundle'))
   })
 })
 
@@ -436,19 +426,19 @@ describe('the tree is npm\'s', () => {
   })
 
   it('a package in the node_modules of one the lockfile has', () => {
-    refuses(edit((l) => (l.packages['node_modules/z/node_modules/b'] = l.packages['node_modules/b'])), 'in the node_modules of "node_modules/z", which the lockfile does not have', P('node_modules/z/node_modules/b'))
-    refuses(edit((l) => (l.packages['node_modules/d/node_modules/b'] = l.packages['node_modules/b'])), 'in the node_modules of "node_modules/d", a link, in which npm installs nothing', P('node_modules/d/node_modules/b'))
+    refuses(edit((l) => (l.packages['node_modules/z/node_modules/b'] = l.packages[B])), 'in the node_modules of "node_modules/z", which the lockfile does not have', P('node_modules/z/node_modules/b'))
+    refuses(edit((l) => (l.packages['node_modules/d/node_modules/b'] = l.packages[B])), 'in the node_modules of "node_modules/d", a link, in which npm installs nothing', P('node_modules/d/node_modules/b'))
   })
 
   it('no two folders npm takes for one', () => {
-    refuses(edit((l) => (l.packages['node_modules/B'] = { ...l.packages['node_modules/b'], resolved: registry('B', '1.0.0') })), 'in the folder of "node_modules/b" to npm, which takes names in one case', P('node_modules/B'))
+    refuses(edit((l) => (l.packages['node_modules/B'] = { ...l.packages[B], resolved: registry('B', '1.0.0') })), 'in the folder of "node_modules/b" to npm, which takes names in one case', P('node_modules/B'))
   })
 
   it('a link to a directory of the lockfile\'s', () => {
-    refuses(edit((l) => (l.packages['node_modules/d'].resolved = 'e')), '"e" is not in the lockfile, where npm looks for what a link leads to', `${P('node_modules/d')}.resolved`)
-    refuses(edit((l) => (l.packages['node_modules/a/node_modules/x'] = { resolved: 'node_modules/d', link: true })), '"node_modules/d" is a link, where npm links the project, a directory or a package', `${P('node_modules/a/node_modules/x')}.resolved`)
-    refuses(edit((l) => (l.packages['node_modules/d'].link = 'yes')), 'expected true, found the string "yes"', `${P('node_modules/d')}.link`)
-    refuses(edit((l) => (l.packages['node_modules/d'].version = '1.0.0')), 'unsupported field "version"', P('node_modules/d'))
+    refuses(having('node_modules/d', { resolved: 'e' }), '"e" is not in the lockfile, where npm looks for what a link leads to', P('node_modules/d', 'resolved'))
+    refuses(edit((l) => (l.packages['node_modules/a/node_modules/x'] = { resolved: 'node_modules/d', link: true })), '"node_modules/d" is a link, where npm links the project, a directory or a package', P('node_modules/a/node_modules/x', 'resolved'))
+    refuses(having('node_modules/d', { link: 'yes' }), 'expected true, found the string "yes"', P('node_modules/d', 'link'))
+    refuses(having('node_modules/d', { version: '1.0.0' }), 'unsupported field "version"', P('node_modules/d'))
     refuses(edit((l) => (l.packages.e = { resolved: 'd', link: true })), 'a link outside a node_modules, where npm writes none', P('e'))
   })
 
@@ -457,106 +447,99 @@ describe('the tree is npm\'s', () => {
   })
 
   it('a bundle of a package, or of the project', () => {
-    refuses(edit((l) => (l.packages.d.bundleDependencies = ['b'])), 'a bundle of a directory, which is not supported', `${P('d')}.bundleDependencies`)
+    refuses(having('d', { bundleDependencies: ['b'] }), 'a bundle of a directory, which is not supported', P('d', 'bundleDependencies'))
   })
 
   it('workspaces of one name each, by globs npm reads', () => {
     refuses(edit((l) => (l.packages[''].workspaces = ['packages/*', 'd'], l.packages.d.name = 'ws')), 'the name of the workspace "packages/ws" too, of which npm keeps one', P('d'))
-    refuses(edit((l) => (l.packages[''].workspaces = ['!packages/*'])), '"!packages/*" is a glob not read here', `${P('')}.workspaces[0]`)
+    refuses(having('', { workspaces: ['!packages/*'] }), '"!packages/*" is a glob not read here', `${P('')}.workspaces[0]`)
     // npm finds no workspace by a glob of a "#", which yarn 1 reads as a
     // comment, where this would find "#ws".
-    refuses(edit((l) => (l.packages[''].workspaces = ['./#ws'])), '"#ws" is a glob not read here', `${P('')}.workspaces[0]`)
+    refuses(having('', { workspaces: ['./#ws'] }), '"#ws" is a glob not read here', `${P('')}.workspaces[0]`)
   })
 })
 
 describe('each dependency is met where npm looks for it', () => {
-  const a = (name) => `${P('node_modules/a')}.dependencies.${name}`
-
   it('by something', () => {
-    refuses(edit((l) => (l.packages['node_modules/a'].dependencies.z = '1.0.0')), '"1.0.0" is met by nothing where npm looks for "z", so npm would install it', a('z'))
-    refuses(edit((l) => (l.packages['node_modules/a'].optionalDependencies = { z: '1.0.0' })), '"1.0.0" is met by nothing where npm looks for "z", so npm would install it', `${P('node_modules/a')}.optionalDependencies.z`)
-    refuses(edit((l) => (l.packages['node_modules/a'].peerDependencies.z = '1.0.0')), '"1.0.0" is met by nothing where npm looks for "z", so npm would install it', `${P('node_modules/a')}.peerDependencies.z`)
+    refuses(asking(A, { z: '1.0.0' }), '"1.0.0" is met by nothing where npm looks for "z", so npm would install it', P(A, 'dependencies', 'z'))
+    refuses(having(A, { optionalDependencies: { z: '1.0.0' } }), '"1.0.0" is met by nothing where npm looks for "z", so npm would install it', P(A, 'optionalDependencies', 'z'))
+    refuses(asking(A, { z: '1.0.0' }, 'peerDependencies'), '"1.0.0" is met by nothing where npm looks for "z", so npm would install it', P(A, 'peerDependencies', 'z'))
   })
 
   it('by a version of its range', () => {
-    refuses(edit((l) => (l.packages['node_modules/a'].dependencies.b = '^2.0.0')), '"^2.0.0" is not satisfied by "node_modules/b", 1.0.0, so npm would install another', a('b'))
-    refuses(edit((l) => (l.packages['node_modules/a'].peerDependencies.c = '^3.0.0')), '"^3.0.0" is not satisfied by "node_modules/c", 2.0.0, so npm would install another', `${P('node_modules/a')}.peerDependencies.c`)
-    assert.equal(parse(edit((l) => (l.packages['node_modules/a'].dependencies.b = '^2.0.0')), { checkVersions: false }).packages['node_modules/a'].edges.b.target, 'node_modules/b')
+    refuses(asking(A, { b: '^2.0.0' }), '"^2.0.0" is not satisfied by "node_modules/b", 1.0.0, so npm would install another', P(A, 'dependencies', 'b'))
+    refuses(asking(A, { c: '^3.0.0' }, 'peerDependencies'), '"^3.0.0" is not satisfied by "node_modules/c", 2.0.0, so npm would install another', P(A, 'peerDependencies', 'c'))
+    assert.equal(parse(asking(A, { b: '^2.0.0' }), { checkVersions: false }).packages[A].edges.b.target, 'node_modules/b')
   })
 
   it('by the package an alias names', () => {
-    refuses(edit((l) => (l.packages[''].dependencies['my-q'] = 'npm:p@^1.0.0')), '"npm:p@^1.0.0" asks for "p", and "node_modules/my-q" is "q", which npm does not check, so npm would install another', `${P('')}.dependencies["my-q"]`)
+    refuses(asking('', { 'my-q': 'npm:p@^1.0.0' }), '"npm:p@^1.0.0" asks for "p", and "node_modules/my-q" is "q", which npm does not check, so npm would install another', P('', 'dependencies', 'my-q'))
   })
 
   it('by a package from a URL, for a tag', () => {
     const text = edit((l) => {
-      l.packages['node_modules/a'].dependencies.b = 'latest'
-      delete l.packages['node_modules/b'].resolved
+      l.packages[A].dependencies.b = 'latest'
+      delete l.packages[B].resolved
     })
-    refuses(text, '"latest" is a tag, which npm holds met by a tarball from a URL alone, and "node_modules/b" is none, so npm would install another', a('b'))
-    refuses(edit((l) => (l.packages['node_modules/a'].dependencies.b = 'a b')), '"a b" is a tag npm refuses, of a character a URL escapes', a('b'))
+    refuses(text, '"latest" is a tag, which npm holds met by a tarball from a URL alone, and "node_modules/b" is none, so npm would install another', P(A, 'dependencies', 'b'))
+    refuses(asking(A, { b: 'a b' }), '"a b" is a tag npm refuses, of a character a URL escapes', P(A, 'dependencies', 'b'))
   })
 
   it('by the tarball or the directory it names', () => {
-    refuses(edit((l) => (l.packages[''].dependencies.t = 'file:vendor/t-2.0.0.tgz')), '"file:vendor/t-2.0.0.tgz" asks for the tarball "file:vendor/t-2.0.0.tgz", and "node_modules/t" is from another, so npm would install another', `${P('')}.dependencies.t`)
-    refuses(edit((l) => (l.packages[''].dependencies.f = 'https://example.com/g.tgz')), '"https://example.com/g.tgz" asks for the tarball "https://example.com/g.tgz", and "node_modules/f" is from another, so npm would install another', `${P('')}.dependencies.f`)
-    refuses(edit((l) => (l.packages[''].dependencies.d = 'file:./e')), '"file:./e" asks for a link to "e", and "node_modules/d" is one to "d", so npm would install another', `${P('')}.dependencies.d`)
-    refuses(edit((l) => (l.packages[''].dependencies.b = 'file:b')), '"file:b" asks for a link to "b", and "node_modules/b" is no link, so npm would install another', `${P('')}.dependencies.b`)
-    refuses(edit((l) => (l.packages[''].dependencies.d = 'file:/abs/d')), '"file:/abs/d" is a path from the root, a drive or the home directory, which a lockfile does not hold', `${P('')}.dependencies.d`)
+    refuses(asking('', { t: 'file:vendor/t-2.0.0.tgz' }), '"file:vendor/t-2.0.0.tgz" asks for the tarball "file:vendor/t-2.0.0.tgz", and "node_modules/t" is from another, so npm would install another', P('', 'dependencies', 't'))
+    refuses(asking('', { f: 'https://example.com/g.tgz' }), '"https://example.com/g.tgz" asks for the tarball "https://example.com/g.tgz", and "node_modules/f" is from another, so npm would install another', P('', 'dependencies', 'f'))
+    refuses(asking('', { d: 'file:./e' }), '"file:./e" asks for a link to "e", and "node_modules/d" is one to "d", so npm would install another', P('', 'dependencies', 'd'))
+    refuses(asking('', { b: 'file:b' }), '"file:b" asks for a link to "b", and "node_modules/b" is no link, so npm would install another', P('', 'dependencies', 'b'))
+    refuses(asking('', { d: 'file:/abs/d' }), '"file:/abs/d" is a path from the root, a drive or the home directory, which a lockfile does not hold', P('', 'dependencies', 'd'))
   })
 
   it('by the repository it names, at its commit and in its range', () => {
-    const e = `${P('')}.dependencies.e`
-    refuses(edit((l) => (l.packages[''].dependencies.e = 'github:other/e')), '"github:other/e" asks for another repository than "node_modules/e" is from, so npm would install another', e)
-    refuses(edit((l) => (l.packages[''].dependencies.e = `github:user/e#${'f'.repeat(40)}`)), `"github:user/e#${'f'.repeat(40)}" asks for another repository than "node_modules/e" is from, or another commit, so npm would install another`, e)
-    refuses(edit((l) => (l.packages[''].dependencies.e = 'github:user/e#semver:^4.0.0')), '"github:user/e#semver:^4.0.0" asks for a version of the repository "node_modules/e" is not, 3.0.0, so npm would install another', e)
-    refuses(edit((l) => (l.packages[''].dependencies.e = 'git+https://example.com/e.git')), '"git+https://example.com/e.git" asks for another repository than "node_modules/e" is from, so npm would install another', e)
-    refuses(edit((l) => (l.packages[''].dependencies.b = 'github:user/b')), '"github:user/b" asks for a git repository, and "node_modules/b" is from none, so npm would install another', `${P('')}.dependencies.b`)
+    const e = P('', 'dependencies', 'e')
+    const other = 'f'.repeat(40)
+    refuses(asking('', { e: 'github:other/e' }), '"github:other/e" asks for another repository than "node_modules/e" is from, so npm would install another', e)
+    refuses(asking('', { e: `github:user/e#${other}` }), `"github:user/e#${other}" asks for another repository than "node_modules/e" is from, or another commit, so npm would install another`, e)
+    refuses(asking('', { e: 'github:user/e#semver:^4.0.0' }), '"github:user/e#semver:^4.0.0" asks for a version of the repository "node_modules/e" is not, 3.0.0, so npm would install another', e)
+    refuses(asking('', { e: 'git+https://example.com/e.git' }), '"git+https://example.com/e.git" asks for another repository than "node_modules/e" is from, so npm would install another', e)
+    refuses(asking('', { b: 'github:user/b' }), '"github:user/b" asks for a git repository, and "node_modules/b" is from none, so npm would install another', P('', 'dependencies', 'b'))
     // npm takes another commit of a repository on no host it knows.
     const elsewhere = (spec) => edit((l) => {
       l.packages[''].dependencies.e = spec
-      l.packages['node_modules/e'].resolved = `git+https://example.com/e.git#${C}`
+      l.packages[E].resolved = `git+https://example.com/e.git#${C}`
     })
-    assert.equal(parse(elsewhere('git+https://example.com/e.git')).packages['node_modules/e'].resolution.commit, C)
-    refuses(elsewhere(`git+https://example.com/e.git#${'f'.repeat(40)}`), `"git+https://example.com/e.git#${'f'.repeat(40)}" asks for another commit than "node_modules/e" is of, which npm does not check of a repository on no host it knows, so npm would install another`, e)
+    assert.equal(parse(elsewhere('git+https://example.com/e.git')).packages[E].resolution.commit, C)
+    refuses(elsewhere(`git+https://example.com/e.git#${other}`), `"git+https://example.com/e.git#${other}" asks for another commit than "node_modules/e" is of, which npm does not check of a repository on no host it knows, so npm would install another`, e)
     for (const spec of ['user/e', 'git+ssh://git@github.com/user/e.git', 'https://github.com/user/e', `github:user/e#${C}`, 'git@github.com:user/e.git#main']) {
-      assert.equal(parse(edit((l) => (l.packages[''].dependencies.e = spec))).importers['.'].edges.e.target, 'node_modules/e', spec)
+      assert.equal(parse(asking('', { e: spec })).importers['.'].edges.e.target, 'node_modules/e', spec)
     }
   })
 
   it('of a repository whose package.json has no version', () => {
     const versionless = (spec) => edit((l) => {
       l.packages[''].dependencies.e = spec
-      delete l.packages['node_modules/e'].version
+      delete l.packages[E].version
     })
-    assert.equal(parse(versionless('github:user/e')).packages['node_modules/e'].version, undefined)
-    refuses(versionless('github:user/e#semver:^3.0.0'), '"github:user/e#semver:^3.0.0" asks for a version of the repository "node_modules/e" is not, of no version, so npm would install another', `${P('')}.dependencies.e`)
+    assert.equal(parse(versionless('github:user/e')).packages[E].version, undefined)
+    refuses(versionless('github:user/e#semver:^3.0.0'), '"github:user/e#semver:^3.0.0" asks for a version of the repository "node_modules/e" is not, of no version, so npm would install another', P('', 'dependencies', 'e'))
   })
 
   it('by what npm reads as a spec', () => {
-    refuses(edit((l) => (l.packages[''].dependencies.b = 'workspace:*')), '"workspace:*" is of a protocol npm does not read, "workspace:"', `${P('')}.dependencies.b`)
-    refuses(edit((l) => (l.packages[''].dependencies.e = 'github:user/e#path:sub')), '"github:user/e#path:sub" is a subdirectory of a repository, which is not supported', `${P('')}.dependencies.e`)
-    refuses(edit((l) => (l.packages[''].dependencies['my-q'] = 'npm:npm:q@1')), '"npm:npm:q@1" is an alias of an alias, which npm refuses', `${P('')}.dependencies["my-q"]`)
-    refuses(edit((l) => (l.packages[''].dependencies['my-q'] = 'npm:file:q')), '"npm:file:q" is an alias of no package of the registry, which npm refuses', `${P('')}.dependencies["my-q"]`)
+    refuses(asking('', { b: 'workspace:*' }), '"workspace:*" is of a protocol npm does not read, "workspace:"', P('', 'dependencies', 'b'))
+    refuses(asking('', { e: 'github:user/e#path:sub' }), '"github:user/e#path:sub" is a subdirectory of a repository, which is not supported', P('', 'dependencies', 'e'))
+    refuses(asking('', { 'my-q': 'npm:npm:q@1' }), '"npm:npm:q@1" is an alias of an alias, which npm refuses', P('', 'dependencies', 'my-q'))
+    refuses(asking('', { 'my-q': 'npm:file:q' }), '"npm:file:q" is an alias of no package of the registry, which npm refuses', P('', 'dependencies', 'my-q'))
   })
 
   it('a peer not in the node_modules of what asks for it', () => {
-    refuses(edit((l) => {
-      l.packages['node_modules/a/node_modules/c'] = l.packages['node_modules/c']
-      l.packages['node_modules/a'].dependencies.c = '2.0.0'
-      delete l.packages['node_modules/a'].dependencies.c
-    }), '"^2.0.0" is met in the node_modules of the package that asks for it, which npm holds a peer not to be', `${P('node_modules/a')}.peerDependencies.c`)
+    refuses(edit((l) => (l.packages['node_modules/a/node_modules/c'] = l.packages['node_modules/c'])), '"^2.0.0" is met in the node_modules of the package that asks for it, which npm holds a peer not to be', P(A, 'peerDependencies', 'c'))
   })
 
   it('a workspace linked by its name', () => {
-    refuses(edit((l) => (l.packages['node_modules/ws'].resolved = 'd', l.packages['node_modules/b/node_modules/ws'] = { resolved: 'packages/ws', link: true })), '"file:packages/ws" asks for a link to "packages/ws", and "node_modules/ws" is one to "d", so npm would install another', `${P('')}.workspaces`)
+    refuses(edit((l) => (l.packages['node_modules/ws'].resolved = 'd', l.packages['node_modules/b/node_modules/ws'] = { resolved: 'packages/ws', link: true })), '"file:packages/ws" asks for a link to "packages/ws", and "node_modules/ws" is one to "d", so npm would install another', P('', 'workspaces'))
   })
 
   it('names in one case', () => {
-    refuses(edit((l) => (l.packages['node_modules/a'].dependencies.B = '1.0.0')), '"b" too, to npm, which takes names in one case', `${P('node_modules/a')}.dependencies.B`)
-    refuses(edit((l) => {
-      l.packages['node_modules/a'].dependencies = { B: '1.0.0' }
-    }), 'is met by "node_modules/b", which npm takes for it, though the names are in other cases', `${P('node_modules/a')}.dependencies.B`)
+    refuses(asking(A, { B: '1.0.0' }), '"b" too, to npm, which takes names in one case', P(A, 'dependencies', 'B'))
+    refuses(having(A, { dependencies: { B: '1.0.0' } }), 'is met by "node_modules/b", which npm takes for it, though the names are in other cases', P(A, 'dependencies', 'B'))
   })
 })
 
@@ -573,15 +556,15 @@ describe('the flags npm writes', () => {
   })
 
   it('as any one version of npm sets them', () => {
-    assert.equal(parse(linked(() => {})).packages['node_modules/dv'].dev, true)
-    assert.equal(parse(linked((l) => delete l.packages['node_modules/dv'].dev)).packages['node_modules/dv'].dev, false)
+    assert.equal(parse(linked(() => {})).packages[DV].dev, true)
+    assert.equal(parse(linked((l) => delete l.packages[DV].dev)).packages[DV].dev, false)
     const optional = (change) => edit((l) => {
       l.packages['node_modules/@s/o'].dependencies = { a: '*' }
       l.packages['node_modules/@s/o/node_modules/a'] = { resolved: 'node_modules/a', link: true }
       change(l)
     })
-    assert.equal(parse(optional(() => {})).packages['node_modules/a'].optional, false)
-    assert.equal(parse(optional((l) => (l.packages['node_modules/a'].optional = true))).packages['node_modules/a'].optional, true)
+    assert.equal(parse(optional(() => {})).packages[A].optional, false)
+    assert.equal(parse(optional((l) => (l.packages[A].optional = true))).packages[A].optional, true)
   })
 
   it('of a package nothing asks for, which a link leads into', () => {
@@ -589,45 +572,45 @@ describe('the flags npm writes', () => {
     // dev, optional and peer; npm 9 to 11.6.0 clear them.
     const unasked = (change) => linked((l) => {
       delete l.packages[''].devDependencies.dv
-      change(l.packages['node_modules/dv'])
+      change(l.packages[DV])
     })
-    const dv = (change) => parse(unasked(change)).packages['node_modules/dv']
-    assert.deepEqual(['dev', 'optional', 'devOptional', 'peer'].map((flag) => dv((entry) => Object.assign(entry, { optional: true, peer: true }))[flag]), [true, true, true, true])
+    const dv = (change) => parse(unasked(change)).packages[DV]
+    assert.deepEqual(flags(dv((entry) => Object.assign(entry, { optional: true, peer: true }))), ['dev', 'optional', 'devOptional', 'peer'])
     assert.equal(dv((entry) => delete entry.dev).devOptional, false)
-    refuses(unasked((entry) => Object.assign(entry, { dev: undefined, devOptional: true, peer: true })), 'expected true, as npm sets it from what depends on it', `${P('node_modules/dv')}.dev`)
+    refuses(unasked((entry) => Object.assign(entry, { dev: undefined, devOptional: true, peer: true })), 'expected true, as npm sets it from what depends on it', P(DV, 'dev'))
   })
 
   it('as the npm that installs sets them, where given', () => {
     const lock = linked(() => {})
-    assert.equal(parse(lock, { semver, npm: '11.17.0' }).packages['node_modules/dv'].dev, true)
-    refuses(lock, 'expected none, as npm 11.6.0 sets it from what depends on it', `${P('node_modules/dv')}.dev`, { semver, npm: '11.6.0' })
-    refuses(lock, 'expected none, as npm 10.9.9 sets it from what depends on it', `${P('node_modules/dv')}.dev`, { semver, npm: '10.9.9' })
-    assert.equal(parse(lock, { semver, npm: '11.6.3' }).packages['node_modules/dv'].dev, true)
+    assert.equal(parse(lock, { semver, npm: '11.17.0' }).packages[DV].dev, true)
+    refuses(lock, 'expected none, as npm 11.6.0 sets it from what depends on it', P(DV, 'dev'), { semver, npm: '11.6.0' })
+    refuses(lock, 'expected none, as npm 10.9.9 sets it from what depends on it', P(DV, 'dev'), { semver, npm: '10.9.9' })
+    assert.equal(parse(lock, { semver, npm: '11.6.3' }).packages[DV].dev, true)
     assert.throws(() => parse(lock, { semver, npm: '11.6.2' }), { name: 'TypeError', message: 'npm: 11.6.2 works the flags out in a way not read here' })
-    const cleared = linked((l) => delete l.packages['node_modules/dv'].dev)
-    assert.equal(parse(cleared, { semver, npm: '11.6.0' }).packages['node_modules/dv'].dev, false)
-    assert.equal(parse(cleared, { semver, npm: '10.9.9' }).packages['node_modules/dv'].dev, false)
-    refuses(cleared, 'expected true, as npm 11.18.0 sets it from what depends on it', `${P('node_modules/dv')}.dev`, { semver, npm: '11.18.0' })
-    refuses(cleared, 'expected true, as npm 12.2.0 sets it from what depends on it', `${P('node_modules/dv')}.dev`, { semver, npm: '12.2.0' })
+    const cleared = linked((l) => delete l.packages[DV].dev)
+    assert.equal(parse(cleared, { semver, npm: '11.6.0' }).packages[DV].dev, false)
+    assert.equal(parse(cleared, { semver, npm: '10.9.9' }).packages[DV].dev, false)
+    refuses(cleared, 'expected true, as npm 11.18.0 sets it from what depends on it', P(DV, 'dev'), { semver, npm: '11.18.0' })
+    refuses(cleared, 'expected true, as npm 12.2.0 sets it from what depends on it', P(DV, 'dev'), { semver, npm: '12.2.0' })
   })
 
   it('refused where no version sets them so, as the latest would', () => {
-    refuses(linked((l) => (l.packages['node_modules/dv'].optional = true)), 'expected none, as npm sets it from what depends on it', `${P('node_modules/dv')}.optional`)
+    refuses(linked((l) => (l.packages[DV].optional = true)), 'expected none, as npm sets it from what depends on it', P(DV, 'optional'))
   })
 
   it('as npm sets them from what depends on each', () => {
-    refuses(edit((l) => delete l.packages['node_modules/dv'].dev), 'expected true, as npm sets it from what depends on it', `${P('node_modules/dv')}.dev`)
-    refuses(edit((l) => (l.packages['node_modules/b'].dev = true)), 'expected none, as npm sets it from what depends on it', `${P('node_modules/b')}.dev`)
-    refuses(edit((l) => (l.packages['node_modules/b'].peer = true)), 'expected none, as npm sets it from what depends on it', `${P('node_modules/b')}.peer`)
-    refuses(edit((l) => delete l.packages['node_modules/@s/o'].optional), 'expected true, as npm sets it from what depends on it', `${P('node_modules/@s/o')}.optional`)
-    refuses(edit((l) => (l.packages.d.dev = true)), 'expected none, as npm sets it from what depends on it', `${P('d')}.dev`)
-    refuses(edit((l) => (l.packages[''].dev = true)), 'expected none, as npm sets it from what depends on it', `${P('')}.dev`)
+    refuses(having(DV, { dev: undefined }), 'expected true, as npm sets it from what depends on it', P(DV, 'dev'))
+    refuses(having(B, { dev: true }), 'expected none, as npm sets it from what depends on it', P(B, 'dev'))
+    refuses(having(B, { peer: true }), 'expected none, as npm sets it from what depends on it', P(B, 'peer'))
+    refuses(having('node_modules/@s/o', { optional: undefined }), 'expected true, as npm sets it from what depends on it', P('node_modules/@s/o', 'optional'))
+    refuses(having('d', { dev: true }), 'expected none, as npm sets it from what depends on it', P('d', 'dev'))
+    refuses(having('', { dev: true }), 'expected none, as npm sets it from what depends on it', P('', 'dev'))
   })
 
   it('what an optional peer alone leads to is extraneous', () => {
     refuses(edit((l) => {
       delete l.packages[''].dependencies.c
-      l.packages['node_modules/a'].peerDependenciesMeta = { c: { optional: true } }
+      l.packages[A].peerDependenciesMeta = { c: { optional: true } }
     }), 'nothing installed leads to it, so npm takes it as extraneous, and prunes it', P('node_modules/c'))
   })
 })
@@ -664,7 +647,7 @@ describe('a lockfile of version 2, with the tree again for npm 6', () => {
   it('by its own resolved, where nothing met asks for it', () => {
     const lock = parse(v2((l) => {
       delete l.packages[''].dependencies.e
-      l.packages['node_modules/a'].dependencies.l = '*'
+      l.packages[A].dependencies.l = '*'
       l.packages['node_modules/a/node_modules/l'] = { resolved: 'node_modules/e', link: true }
       l.dependencies.a.requires.l = '*'
       l.dependencies.a.dependencies = { l: { version: 'file:node_modules/e' } }
@@ -698,10 +681,10 @@ describe('a lockfile of version 2, with the tree again for npm 6', () => {
     refuses(v2((l) => (l.dependencies.b.requires = {})), 'expected none, found a mapping, as npm writes it of "node_modules/b"', `${D('b')}.requires`)
     // A package that asks for peers alone asks for nothing npm writes.
     const peers = (requires) => v2((l) => {
-      l.packages['node_modules/b'].peerDependencies = { c: '^2.0.0' }
+      l.packages[B].peerDependencies = { c: '^2.0.0' }
       l.dependencies.b.requires = requires
     })
-    assert.equal(parse(peers({})).packages['node_modules/b'].edges.c.type, 'peer')
+    assert.equal(parse(peers({})).packages[B].edges.c.type, 'peer')
     refuses(peers(undefined), 'expected a mapping, found nothing', `${D('b')}.requires`)
   })
 
@@ -766,12 +749,14 @@ describe('a lockfile of version 2, with the tree again for npm 6', () => {
 describe('arguments', () => {
   it('a string, and the options this reader takes', () => {
     assert.throws(() => parseNpmLockfile(Buffer.from(write(BASE))), { name: 'TypeError', message: 'expected a string' })
-    assert.throws(() => parseNpmLockfile(write(BASE)), { name: 'TypeError', message: 'checkVersions needs semver: pass it as semver, or set checkVersions to false' })
-    assert.throws(() => parseNpmLockfile(write(BASE), { semver: {} }), { name: 'TypeError', message: 'semver: expected the semver package, with satisfies, valid, validRange' })
-    assert.throws(() => parseNpmLockfile(write(BASE), { manifests: {} }), { name: 'TypeError', message: 'unknown option "manifests", of checkVersions, semver, legacyPeerDeps, npm, overrides' })
-    assert.throws(() => parseNpmLockfile(write(BASE), { checkVersions: 0 }), { name: 'TypeError', message: 'checkVersions: expected a boolean' })
-    assert.throws(() => parseNpmLockfile(write(BASE), { checkVersions: false, npm: 'v11.12.1' }), { name: 'TypeError', message: 'npm: expected a version of npm 9 or later, such as 11.12.1' })
-    assert.throws(() => parseNpmLockfile(write(BASE), { checkVersions: false, npm: '8.19.4' }), { name: 'TypeError', message: 'npm: expected a version of npm 9 or later, such as 11.12.1' })
+    for (const [options, message] of [
+      [undefined, 'checkVersions needs semver: pass it as semver, or set checkVersions to false'],
+      [{ semver: {} }, 'semver: expected the semver package, with satisfies, valid, validRange'],
+      [{ manifests: {} }, 'unknown option "manifests", of checkVersions, semver, legacyPeerDeps, npm, overrides'],
+      [{ checkVersions: 0 }, 'checkVersions: expected a boolean'],
+      [{ checkVersions: false, npm: 'v11.12.1' }, 'npm: expected a version of npm 9 or later, such as 11.12.1'],
+      [{ checkVersions: false, npm: '8.19.4' }, 'npm: expected a version of npm 9 or later, such as 11.12.1'],
+    ]) assert.throws(() => parseNpmLockfile(write(BASE), options), { name: 'TypeError', message })
   })
 })
 
@@ -798,14 +783,7 @@ describe('anything else is refused, as a LockfileError', () => {
     let read = 0
     for (let i = 0; i < 5000; i++) {
       const lock = scramble(rand, rand.next() < 0.5 ? BASE : BASE_V2)
-      try {
-        parse(write(lock))
-        read++
-      } catch (error) {
-        // Written out only for a failure, as for thousands of refusals it
-        // takes a while.
-        if (!(error instanceof LockfileError)) assert.fail(`${error.stack}\n${write(lock)}`)
-      }
+      if (outcome(parse, write(lock)).value !== undefined) read++
     }
     assert.ok(read > 100, `only ${read} lockfiles were read`)
   })
@@ -847,17 +825,17 @@ describe('a lockfile of version 1', () => {
 
   it('a repository by its URL, or by a shortcut as npm 6 writes it, saved by its ssh URL', () => {
     const repo = { type: 'git', repo: 'git+ssh://git@github.com/user/e.git', commit: C }
-    assert.deepEqual(plain(lock.packages['node_modules/e'].resolution), repo)
-    assert.deepEqual(plain(parse(edit1((l) => (l.dependencies.e = { version: `github:user/e#${C}`, from: 'github:user/e#semver:^3.0.0' }))).packages['node_modules/e'].resolution), repo)
+    assert.deepEqual(plain(lock.packages[E].resolution), repo)
+    assert.deepEqual(plain(parse(edit1((l) => (l.dependencies.e = { version: `github:user/e#${C}`, from: 'github:user/e#semver:^3.0.0' }))).packages[E].resolution), repo)
   })
 
   it('each requires met where npm looks, a range by a tarball, a repository or a directory taken as met', () => {
     refuses(edit1((l) => delete l.dependencies.b), '"^1.0.0" is met by nothing where npm looks for "b", so npm would install it', `${D('a')}.requires.b`)
     refuses(edit1((l) => (l.dependencies.a.requires.b = '^2.0.0')), '"^2.0.0" is not satisfied by "node_modules/b", 1.0.0, so npm would install another', `${D('a')}.requires.b`)
-    assert.equal(parse(edit1((l) => (l.dependencies.a.requires.f = '^4.0.0'))).packages['node_modules/a'].requires.f.target, 'node_modules/f')
-    assert.equal(parse(edit1((l) => (l.dependencies.a.requires.f = 'npm:f-pkg@^4.0.0'))).packages['node_modules/a'].requires.f.target, 'node_modules/f')
-    assert.equal(parse(edit1((l) => (l.dependencies.a.requires.e = 'github:user/e#semver:^3.0.0'))).packages['node_modules/a'].requires.e.target, 'node_modules/e')
-    assert.equal(parse(edit1((l) => (l.dependencies.a.requires.b = '^2.0.0')), { checkVersions: false }).packages['node_modules/a'].requires.b.target, 'node_modules/b')
+    assert.equal(parse(edit1((l) => (l.dependencies.a.requires.f = '^4.0.0'))).packages[A].requires.f.target, 'node_modules/f')
+    assert.equal(parse(edit1((l) => (l.dependencies.a.requires.f = 'npm:f-pkg@^4.0.0'))).packages[A].requires.f.target, 'node_modules/f')
+    assert.equal(parse(edit1((l) => (l.dependencies.a.requires.e = 'github:user/e#semver:^3.0.0'))).packages[A].requires.e.target, 'node_modules/e')
+    assert.equal(parse(edit1((l) => (l.dependencies.a.requires.b = '^2.0.0')), { checkVersions: false }).packages[A].requires.b.target, 'node_modules/b')
   })
 
   // As npm 6 and npm 11.12.1 write a directory that asks for a directory and a tarball by a path.

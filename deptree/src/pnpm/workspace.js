@@ -17,7 +17,8 @@ function compileName(name, dot) {
 }
 
 // A glob normalized as tinyglobby does, as `**` or a pattern per name.
-function compile(glob, where, dot) {
+function compile(glob, dot) {
+  const where = 'pnpm-workspace.yaml: packages'
   const path = normalize(`./${glob}/package.json`)
   if (path.startsWith('../')) throw new DeptreeError(`${quote(glob)} reaches outside the workspace's directory, which is not supported`, where)
   const names = path.split('/')
@@ -50,7 +51,7 @@ function compileAll(packages, major) {
   const exclude = []
   for (const glob of packages ?? []) {
     const negative = glob.startsWith('!')
-    const compiled = compile(negative ? glob.slice(1) : glob, 'pnpm-workspace.yaml: packages', negative && major >= 11)
+    const compiled = compile(negative ? glob.slice(1) : glob, negative && major >= 11)
     ;(negative ? exclude : include).push({ ...compiled, wild: twelve && glob.includes('*') })
   }
   return {
@@ -119,7 +120,7 @@ const MANIFESTS = ['package.json', 'package.json5', 'package.yaml']
 // Every directory tinyglobby walks into is read, and no other. It walks into
 // a node_modules only under a directory with a leading dot, which is
 // refused, as what is installed there is no project buildPnpmTree builds.
-export function findProjects(project, packages, major = 10) {
+export function findProjects(project, packages, major) {
   const globs = compileAll(packages, major)
   const ids = []
   const pending = [{ names: [] }]

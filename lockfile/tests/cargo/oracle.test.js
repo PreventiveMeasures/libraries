@@ -5,6 +5,7 @@ import { LockfileError, matchCargoPlatform } from '../../cargo.js'
 import { matches, parseVersion } from '../../rust-semver.js'
 import { parseRequirement } from '../../src/cargo/dependency.js'
 import { parseCfg, parsePlatform, platformMatches } from '../../src/crate/cargo-platform.js'
+import { refusal } from '../helpers.js'
 
 // Version requirements and platforms, against what the semver and
 // cargo-platform crates cargo reads them with make of each, from
@@ -32,9 +33,7 @@ describe('version requirements, as the semver crate reads them', () => {
   })
 
   it('says where a requirement is', () => {
-    assert.throws(() => parseRequirement('>=1 <2', 'dependencies.a.version'), {
-      message: 'dependencies.a.version: ">=1 <2" is not a version requirement',
-    })
+    assert.throws(() => parseRequirement('>=1 <2', 'dependencies.a.version'), refusal('">=1 <2" is not a version requirement', 'dependencies.a.version'))
   })
 })
 

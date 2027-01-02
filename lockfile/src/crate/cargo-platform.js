@@ -41,7 +41,7 @@ function parser(source) {
     pos++
     const value = tokens[pos++]?.string
     if (value === undefined) refuse()
-    return { name: token.ident, value, key: `${token.ident}="${value}"` }
+    return { name: token.ident, key: `${token.ident}="${value}"` }
   }
   const expr = (depth = 0) => {
     const token = peek()
@@ -59,8 +59,8 @@ function parser(source) {
       eat(')')
       return { op: token.ident, list }
     }
-    const { name, value, key } = cfg()
-    if (value === undefined && (name === 'true' || name === 'false')) return { op: name, list: [] }
+    const { name, key } = cfg()
+    if (key === 'true' || key === 'false') return { op: key }
     return { op: 'cfg', name, key }
   }
   return { expr, cfg, done: () => peek() === undefined }

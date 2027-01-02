@@ -3,6 +3,7 @@
 // nest, or one hash in their place past `peersSuffixMaxLength`.
 
 import { fromBase32 } from '@exodus/bytes/base32.js'
+import { fromHex } from '@exodus/bytes/hex.js'
 import { LockfileError, attempt, quote } from '../error.js'
 import { checkName } from '../names.js'
 
@@ -57,11 +58,11 @@ export function splitSnapshotKey(key, where) {
   return { base: key.slice(0, start), patchHash: hash, peers: readGroups(key.slice(peers), key, where) }
 }
 
-// A bare hash as pnpm writes one: lowercase hex, or base32 unpadded. Either
-// decoder takes either case, and refuses all else.
-export const fromBase32Bare = (hash) => fromBase32(hash, { padding: false })
-
-export const isHash = (hash, bytes, decode) => attempt(() => hash === hash.toLowerCase() && decode(hash).length === bytes, () => false)
+// A bare hash of 16 bytes as pnpm writes one: lowercase hex, or base32
+// unpadded. Either decoder takes either case, and refuses all else.
+const isBare = (hash, decode) => attempt(() => hash === hash.toLowerCase() && decode(hash).length === 16, () => false)
+export const isBase32Hash = (hash) => isBare(hash, (text) => fromBase32(text, { padding: false }))
+export const isBareHash = (hash) => isBase32Hash(hash) || isBare(hash, fromHex)
 
 export function splitPackageKey(key, where) {
   const sep = key.indexOf('@', 1)

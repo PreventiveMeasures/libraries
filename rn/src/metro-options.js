@@ -135,7 +135,7 @@ function reactNativePolyfills(project, fail) {
 
 // Metro's defaults as @react-native/metro-config sets them, with react-native's own modules before the
 // entry and asset registry.
-function fallback(project, fail, resolver = {}, inlinings = inliningsOf(null, project.locate?.('metro-transform-plugins') ?? null, false)) {
+function fallback(project, fail, resolver, inlinings) {
   let polyfills = null
   return {
     file: null,
@@ -188,7 +188,7 @@ export async function metroOptions(cwd, project, fail, { file = null, name, serv
   const metroConfig = locateThrough(project, 'metro-config', ['@react-native/metro-config']) ?? locateThrough(project, 'metro-config', ['react-native', '@react-native/community-cli-plugin'])
   if (metroConfig === null) {
     const found = file ?? ['js', 'cjs', 'mjs', 'json', 'ts'].map((ext) => `metro.config.${ext}`).find((each) => existsSync(resolve(cwd, each)))
-    return found === undefined ? fallback(project, fail) : fail(`loading ${found} needs metro-config, as react-native has it: npm i -D metro-config`)
+    return found === undefined ? fallback(project, fail, {}, inliningsOf(null, project.locate('metro-transform-plugins'), false)) : fail(`loading ${found} needs metro-config, as react-native has it: npm i -D metro-config`)
   }
   const metro = project.load(metroConfig)
   const fromConfig = createRequire(metroConfig)

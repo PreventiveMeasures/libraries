@@ -17,4 +17,4 @@ export function lineComparisonKey({ ignoreCase = false, whitespace = 'none' } = 
   return key ? (line) => fold(key(line)) : fold
 }
 
-export const splitRecords = (text) => text.match(/[^\n]*\n|[^\n]+/gu) ?? []
+export const splitRecords = (text) => text.match(/[^\n]+\n?|\n/gu) ?? []

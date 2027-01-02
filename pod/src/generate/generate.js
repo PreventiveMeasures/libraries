@@ -60,7 +60,7 @@ function headerLinks(targets, sandbox) {
 // framework may be linked statically, neither vendored binaries nor pods built static.
 function checkStaticDependencies(aggregates) {
   for (const aggregate of aggregates) {
-    const dynamic = aggregate.podTargets.filter((target) => target.shouldBuild && !target.static)
+    const dynamic = aggregate.podTargets.filter((target) => target.builtDynamic)
     const under = new Set(dynamic.flatMap((target) => target.dependencies))
     const binaries = aggregate.podTargets.filter((target) => !target.shouldBuild && under.has(target)).flatMap(({ settings }) => [
       ...settings.vendored.staticFrameworks, ...settings.vendored.staticLibraries, ...settings.xcframeworks.filter((one) => !one.dynamic).map((one) => one.name),
@@ -109,7 +109,7 @@ export function generate(input) {
   for (const target of podTargets) addPodTarget(project, target, write)
   // PodsProjectGenerator#add_system_framework_dependencies: a dynamic framework links its podspec's system
   // frameworks itself; a static one leaves them to the app.
-  for (const target of podTargets.filter((one) => one.shouldBuild && !one.static)) {
+  for (const target of podTargets.filter((one) => one.builtDynamic)) {
     for (const name of target.consumers.flatMap((consumer) => consumer.frameworks)) addSystemFramework(project, target.native, name)
   }
   for (const aggregate of aggregates) {

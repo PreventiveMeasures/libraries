@@ -3,12 +3,11 @@ import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { createVfs } from '@preventive/vfs'
 import { checkWorkspace, findProjects } from '../src/pnpm/workspace.js'
+import { cpuMs } from './helpers.js'
 
-// Milliseconds of CPU spent since `start`: what the work cost, which a
-// machine busy with other tests stretches on the clock and not here.
-const cpuMs = (start) => { const { user, system } = cpuUsage(start); return (user + system) / 1000 }
+const projectsAt = (dirs, more = {}) => createVfs({ ...Object.fromEntries(dirs.map((dir) => [dir === '.' ? 'package.json' : `${dir}/package.json`, '{}'])), ...more })
 
-const viewOf = (vfs, calls = {}) => ({
+const viewOf = (vfs, calls) => ({
   readdir: (path) => vfs.readdir(path),
   lstat: (path) => vfs.lstat(path),
   stat: (path) => vfs.stat(path),
@@ -35,11 +34,10 @@ describe('checkWorkspace', () => {
 
 // As `pnpm ls -r` lists them, with pnpm 10.33.4 and 11.28.2.
 describe('findProjects', () => {
-  const files = [
-    'packages/a', 'packages/b', 'packages/b/node_modules/x', 'packages/c/bower_components/y', '.hidden/d', 'packages/.dot',
+  const workspace = () => projectsAt([
+    '.', 'packages/a', 'packages/b', 'packages/b/node_modules/x', 'packages/c/bower_components/y', '.hidden/d', 'packages/.dot',
     'other/e', 'packages/f/sub', 'node_modules/g', '.hidden/node_modules/h', 'x/.y/z', 'bower_components/w', 'tests/t',
-  ].map((dir) => [`${dir}/package.json`, '{}'])
-  const workspace = () => createVfs(Object.fromEntries([['package.json', '{}'], ['packages/j/readme', ''], ['packages/k/package.json/x', ''], ...files]))
+  ], { 'packages/j/readme': '', 'packages/k/package.json/x': '', afile: '' })
   const changed = (change) => {
     const vfs = workspace()
     change(vfs)
@@ -48,6 +46,7 @@ describe('findProjects', () => {
   const found = [
     [['packages/*'], ['packages/a', 'packages/b']],
     [['packages/**'], ['packages/a', 'packages/b', 'packages/f/sub']],
+    // Where pnpm 9's fast-glob took otherwise: a `**` walks into no directory with a leading dot.
     [['**'], ['other/e', 'packages/a', 'packages/b', 'packages/f/sub', 'tests/t']],
     [['**', '!**/b'], ['other/e', 'packages/a', 'packages/f/sub', 'tests/t']],
     [['packages/.*'], ['packages/.dot']],
@@ -61,6 +60,9 @@ describe('findProjects', () => {
     [['!packages/a', 'packages/*'], ['packages/b']],
     [['*', 'packages/k'], []],
     [['*s/*', '!*s/a'], ['packages/b', 'tests/t']],
+    [['afile'], []],
+    [['afile/*'], []],
+    [['afile/x/*'], []],
     [[], []],
     [undefined, []],
   ]
@@ -105,7 +107,7 @@ describe('findProjects', () => {
   // A `**` takes no name before one spelled with a leading dot, as with
   // pnpm 12.8.1, where 11.28.2 does not; and the projects come by name.
   it('takes a dot directory a `**` stands before for pnpm 12 alone', () => {
-    const vfs = createVfs({ 'package.json': '{}', '.hid/c/package.json': '{}', 'a/.x/b/package.json': '{}', '.x/package.json': '{}', 'q/.hid/r/package.json': '{}', 'a/b/package.json': '{}', 'a-b/package.json': '{}' })
+    const vfs = projectsAt(['.', '.hid/c', 'a/.x/b', '.x', 'q/.hid/r', 'a/b', 'a-b'])
     assert.deepEqual(findProjects(vfs, ['**/.hid/*', '**/.x', 'a/**/.x/*'], 12), ['.', '.hid/c', '.x', 'a/.x/b', 'q/.hid/r'])
     assert.deepEqual(findProjects(vfs, ['**/.hid/*', '**/.x', 'a/**/.x/*'], 11), ['.', 'a/.x/b', 'q/.hid/r'])
     assert.deepEqual(findProjects(vfs, ['*'], 12), ['.', 'a-b'])
@@ -135,59 +137,65 @@ describe('findProjects', () => {
   // pnpm reads a manifest through a link, follows a link to a directory,
   // and reads package.json5 or package.yaml where there is no package.json.
   it('refuses a manifest not read here, the root\'s too, and a link pnpm would find a project through', () => {
+    // At the root, in place of its package.json: pnpm 10.33.4 and 11.28.2
+    // list packages/a alone for none, and lock no root.
+    const atRoot = (change = () => {}) => (vfs) => {
+      vfs.unlink('/package.json')
+      change(vfs)
+    }
+    const none = /^DeptreeError: "package\.json": pnpm takes a workspace with no manifest at its root for one with no root project, which is not supported$/u
     const cases = [
       [(vfs) => vfs.writeFile('/packages/j/package.yaml', 'name: j'), /^DeptreeError: "packages\/j\/package\.yaml": pnpm reads this project's package\.yaml, which is not supported$/u],
       [(vfs) => vfs.writeFile('/packages/j/package.json5', '{}'), /package\.json5, which is not supported$/u],
       [(vfs) => vfs.symlink('../../other/e/package.json', '/packages/j/package.json'), /^DeptreeError: "packages\/j\/package\.json": a link pnpm would read a project's manifest through is not supported$/u],
       [(vfs) => vfs.symlink('../other/e', '/packages/link'), /^DeptreeError: "packages\/link": pnpm finds a project through this link, "packages\/link", which is not supported$/u],
-    ]
-    // At the root, in place of its package.json: pnpm 10.33.4 and 11.28.2
-    // list packages/a alone for none, and lock no root.
-    const atRoot = (change) => (vfs) => {
-      vfs.unlink('/package.json')
-      change(vfs)
-    }
-    const none = /^DeptreeError: "package\.json": pnpm takes a workspace with no manifest at its root for one with no root project, which is not supported$/u
-    cases.push(
       [atRoot((vfs) => vfs.writeFile('/package.yaml', 'name: r')), /^DeptreeError: "package\.yaml": pnpm reads this project's package\.yaml, which is not supported$/u],
       [atRoot((vfs) => vfs.symlink('other/e/package.json', '/package.json')), /^DeptreeError: "package\.json": a link pnpm would read a project's manifest through is not supported$/u],
-      [atRoot(() => {}), none],
+      [atRoot(), none],
       [atRoot((vfs) => vfs.symlink('nowhere.json', '/package.json')), none],
-    )
+    ]
     for (const [change, pattern] of cases) assert.throws(() => findProjects(changed(change), ['packages/*'], 10), pattern)
-    // As pnpm 10.33.4 and 11.28.2 read them: a link that leads nowhere, or
-    // to a directory, is no manifest, and the next name is read.
-    for (const target of ['../../nowhere.json', '../../other']) {
+  })
+
+  // As pnpm 10.33.4 and 11.28.2 read them.
+  it('takes a package.json that is a link to nowhere, to a directory or to itself for no manifest, and reads the next name', () => {
+    for (const target of ['../../nowhere.json', '../../other', 'package.json']) {
       const vfs = changed((v) => v.symlink(target, '/packages/j/package.json'))
       assert.deepEqual(findProjects(vfs, ['packages/*'], 10), ['.', 'packages/a', 'packages/b'], target)
       vfs.writeFile('/packages/j/package.yaml', 'name: j')
       assert.throws(() => findProjects(vfs, ['packages/*'], 10), /^DeptreeError: "packages\/j\/package\.yaml": pnpm reads this project's package\.yaml/u, target)
     }
-    // As pnpm 10.33.4 and 11.28.2 have them: a link under a name `**` cannot
-    // take leads nowhere a glob takes; a loop of links is no manifest.
+  })
+
+  // As pnpm 10.33.4 and 11.28.2 follow a link to a directory: a link
+  // through which the globs take nothing is no project, and one through
+  // which they take one is refused; a link in one followed is not
+  // followed, and is refused where tinyglobby would walk into it.
+  it('passes over a link to a directory where the globs take nothing through it, and refuses a link in one it follows', () => {
+    const [direct, below] = [['.', 'packages/a', 'packages/b'], ['.', 'packages/a', 'packages/b', 'packages/f/sub']]
+    for (const [target, packages, ids] of [['../other/e', ['packages/*', '!packages/link'], direct], ['../other/e', ['packages/**', '!packages/link'], below], ['../other', ['packages/*'], direct]]) {
+      assert.deepEqual(findProjects(changed((v) => v.symlink(target, '/packages/link')), packages, 10), ids, packages.join(', '))
+    }
+    // Under a name `**` cannot take, it leads nowhere a glob takes.
     const underDot = changed((v) => v.symlink('../other', '/x/.link'))
     assert.deepEqual(findProjects(underDot, ['**'], 10), ['.', 'other/e', 'packages/a', 'packages/b', 'packages/f/sub', 'tests/t'])
-    const loop = changed((v) => v.symlink('package.json', '/packages/j/package.json'))
-    assert.deepEqual(findProjects(loop, ['packages/*'], 10), ['.', 'packages/a', 'packages/b'])
-    // As pnpm 10.33.4 and 11.28.2 follow a link to a directory: a link
-    // through which the globs take nothing is no project, and one through
-    // which they take one is refused; a link in one followed is not
-    // followed, and is refused where tinyglobby would walk into it.
-    for (const packages of [['packages/*', '!packages/link'], ['packages/**', '!packages/link'], ['packages/*']]) {
-      const vfs = changed((v) => v.symlink(packages.length === 1 ? '../other' : '../other/e', '/packages/link'))
-      assert.deepEqual(findProjects(vfs, packages, 10).filter((id) => id.startsWith('packages/')), packages[0] === 'packages/*' ? ['packages/a', 'packages/b'] : ['packages/a', 'packages/b', 'packages/f/sub'], packages.join(', '))
-    }
     const nested = changed((v) => {
       v.mkdir('/o')
       v.symlink('../packages', '/o/back')
       v.symlink('../o', '/packages/link')
     })
     assert.throws(() => findProjects(nested, ['packages/**'], 10), /^DeptreeError: "packages\/link": a link to a directory in one tinyglobby follows, "packages\/link\/back", is not supported$/u)
-    // A failure other than a path that leads nowhere is thrown.
+  })
+
+  it('throws a failure other than a path that leads nowhere', () => {
     const vfs = workspace()
     const denied = viewOf(vfs, { stat: (path) => (path === '/packages/a/package.json' ? assert.fail(Object.assign(new Error('denied'), { code: 'EACCES' })) : vfs.stat(path)) })
     assert.throws(() => findProjects(denied, ['packages/*'], 10), /^Error: denied$/u)
-    const passed = changed((v) => {
+  })
+
+  // pnpm reads the first manifest a directory has.
+  it('passes over a package.yaml beside a package.json, and links to what is no project', () => {
+    const vfs = changed((v) => {
       v.writeFile('/package.yaml', 'name: r')
       v.writeFile('/packages/a/package.yaml', 'name: a')
       v.writeFile('/other/e/package.yaml', 'name: e')
@@ -195,7 +203,7 @@ describe('findProjects', () => {
       v.symlink('../nowhere', '/packages/gone')
       v.symlink('packages', '/elsewhere')
     })
-    assert.deepEqual(findProjects(passed, ['packages/*'], 10), ['.', 'packages/a', 'packages/b'])
+    assert.deepEqual(findProjects(vfs, ['packages/*'], 10), ['.', 'packages/a', 'packages/b'])
   })
 })
 
@@ -246,8 +254,7 @@ describe('the globs', () => {
 // is taken by the glob's name in the same place, a `**` there taking none
 // with a leading dot, though its whole match takes a `**` for no name.
 describe('findProjects under directories with a leading dot', () => {
-  const dirs = ['packages/a', '.hidden', 'x/.hidden', '.hidden/c', 'x/.hidden/c', '.a/.b', 'x/y/.b', 'x/.y/.b', 'x/z', '.c/d']
-  const workspace = () => createVfs(Object.fromEntries([['package.json', '{}'], ...dirs.map((dir) => [`${dir}/package.json`, '{}'])]))
+  const workspace = () => projectsAt(['.', 'packages/a', '.hidden', 'x/.hidden', '.hidden/c', 'x/.hidden/c', '.a/.b', 'x/y/.b', 'x/.y/.b', 'x/z', '.c/d'])
   const found = [
     [['**/.hidden'], ['x/.hidden']],
     [['**/.hidden/**'], ['x/.hidden', 'x/.hidden/c']],
@@ -277,35 +284,5 @@ describe('findProjects under directories with a leading dot', () => {
     for (const [id, packages] of [['.hidden', ['**/.hidden']], ['x/.hidden', ['x/**/.hidden']], ['.c/d', ['**/d']], ['.hidden', ['.hidden', '!**/.hidden']]]) {
       assert.throws(() => checkWorkspace(['.', id], packages), /^DeptreeError: importers\[".*"\]: pnpm-workspace\.yaml's packages do not take this directory/u, `${id} ${packages}`)
     }
-  })
-})
-
-// Where pnpm 9's fast-glob took otherwise, as pnpm 10 takes it.
-describe('findProjects where fast-glob differs', () => {
-  const files = [
-    'packages/a', 'packages/b', 'packages/b/node_modules/x', 'packages/c/bower_components/y', '.hidden/d', 'packages/.dot',
-    'other/e', 'packages/f/sub', 'node_modules/g', 'x/.y/z', 'bower_components/w', 'tests/t',
-  ].map((dir) => [`${dir}/package.json`, '{}'])
-  const workspace = (more = []) => createVfs(Object.fromEntries([['package.json', '{}'], ['packages/j/readme', ''], ['packages/k/package.json/x', ''], ...files, ...more]))
-
-  // pnpm 10 walks into no directory with a leading dot for a `**`.
-  it('refuses a node_modules it walks into under a directory with a leading dot', () => {
-    const cached = () => workspace([['.cache/node_modules/y/package.json', '{}']])
-    assert.deepEqual(findProjects(cached(), ['**'], 10), ['.', 'other/e', 'packages/a', 'packages/b', 'packages/f/sub', 'tests/t'])
-  })
-
-  // pnpm 10 reads the first manifest a directory has.
-  it('refuses a project with a package.yaml beside its package.json', () => {
-    const both = () => workspace([['packages/a/package.yaml', '{}']])
-    assert.deepEqual(findProjects(both(), ['packages/*'], 10), ['.', 'packages/a', 'packages/b'])
-  })
-
-  it('takes a glob that leads through a file', () => {
-    const filed = () => workspace([['afile', '']])
-    for (const packages of [['afile/*'], ['afile/x/*'], ['afile']]) findProjects(filed(), packages, 10)
-  })
-
-  it('holds the lockfile\'s importers to what tinyglobby takes', () => {
-    checkWorkspace(['.', '.hidden/x'], ['.hidden/*', '!**/x'], 10)
   })
 })

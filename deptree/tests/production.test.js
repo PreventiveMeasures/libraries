@@ -3,6 +3,7 @@ import { afterEach, describe, it } from 'node:test'
 import { DeptreeError, buildPnpmTree } from '../pnpm.js'
 import { buildNpmTree } from '../npm.js'
 import { buildYarn1Tree } from '../yarn1.js'
+import { dep, lockfileOf, entry as packageOf } from './helpers.js'
 import { HOST, stubRegistry, tarball, url } from './registry.js'
 
 // `production`: trees of the shapes real installs made with pnpm 9.15.9,
@@ -42,17 +43,30 @@ const PNPM_TARBALLS = await Promise.all([
 ])
 
 describe('buildPnpmTree with production', () => {
-  const I = Object.fromEntries(PNPM_TARBALLS.map((t) => [`${t.name}@${t.version}`, t.integrity]))
-  const packages = (keys, extra = {}) => keys.map((key) => `  ${key}:\n    resolution: {integrity: ${I[key]}}\n${extra[key] ?? ''}`).join('\n')
-  const head = "lockfileVersion: '9.0'\n\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\n\nimporters:\n\n"
+  const byKey = new Map(PNPM_TARBALLS.map((t) => [`${t.name}@${t.version}`, t]))
+  const optionalPeer = (name, range) => `    peerDependencies:\n      ${name}: ${range}\n    peerDependenciesMeta:\n      ${name}:\n        optional: true\n`
+  // The packages are the graph's, `peers` by key what an entry says of its own.
+  const locked = (importers, graph, peers) => {
+    const packages = new Set(Object.keys(graph).map((key) => key.replace(/\(.*$/u, '')))
+    return lockfileOf(importers, [...packages].map((key) => packageOf(byKey.get(key), peers[key])), graph)
+  }
 
   // debug's optional peer supports-color is the root's devDependency, as is
   // a version of is-number that is-odd needs another of.
-  const DEBUG_ROOT = '    dependencies:\n      debug:\n        specifier: 4.3.7\n        version: 4.3.7(supports-color@8.1.1)\n      is-odd:\n        specifier: 3.0.1\n        version: 3.0.1\n    devDependencies:\n      is-number:\n        specifier: 7.0.0\n        version: 7.0.0\n      supports-color:\n        specifier: 8.1.1\n        version: 8.1.1\n'
-  const DEBUG_PEER = "    peerDependencies:\n      supports-color: '*'\n    peerDependenciesMeta:\n      supports-color:\n        optional: true\n"
-  const DEBUG_PACKAGES = `packages:\n\n${packages(['debug@4.3.7', 'has-flag@4.0.0', 'is-number@6.0.0', 'is-number@7.0.0', 'is-odd@3.0.1', 'ms@2.1.3', 'supports-color@8.1.1'], { 'debug@4.3.7': DEBUG_PEER })}`
-  const DEBUG_SNAPSHOTS = 'snapshots:\n\n  debug@4.3.7(supports-color@8.1.1):\n    dependencies:\n      ms: 2.1.3\n    optionalDependencies:\n      supports-color: 8.1.1\n\n  has-flag@4.0.0: {}\n\n  is-number@6.0.0: {}\n\n  is-number@7.0.0: {}\n\n  is-odd@3.0.1:\n    dependencies:\n      is-number: 6.0.0\n\n  ms@2.1.3: {}\n\n  supports-color@8.1.1:\n    dependencies:\n      has-flag: 4.0.0\n'
-  const DEBUG = `${head}  .:\n${DEBUG_ROOT}\n${DEBUG_PACKAGES}\n${DEBUG_SNAPSHOTS}`
+  const DEBUG_DEP = dep('debug', '4.3.7(supports-color@8.1.1)', '4.3.7')
+  const DEBUG_ROOT = { dependencies: [DEBUG_DEP, dep('is-odd', '3.0.1')], devDependencies: [dep('is-number', '7.0.0'), dep('supports-color', '8.1.1')] }
+  const DEBUG_PEER = { 'debug@4.3.7': optionalPeer('supports-color', "'*'") }
+  const debugWith = (peer, version) => `    dependencies:\n      ms: 2.1.3\n    optionalDependencies:\n      ${peer}: ${version}\n`
+  const DEBUG_GRAPH = {
+    'debug@4.3.7(supports-color@8.1.1)': debugWith('supports-color', '8.1.1'),
+    'has-flag@4.0.0': {},
+    'is-number@6.0.0': {},
+    'is-number@7.0.0': {},
+    'is-odd@3.0.1': { 'is-number': '6.0.0' },
+    'ms@2.1.3': {},
+    'supports-color@8.1.1': { 'has-flag': '4.0.0' },
+  }
+  const DEBUG = locked({ '.': DEBUG_ROOT }, DEBUG_GRAPH, DEBUG_PEER)
   const ROOT = JSON.stringify({ name: 'root', version: '1.0.0', dependencies: { debug: '4.3.7', 'is-odd': '3.0.1' }, devDependencies: { 'is-number': '7.0.0', 'supports-color': '8.1.1' } })
 
   const build = (pnpm, options = {}) => {
@@ -118,7 +132,7 @@ describe('buildPnpmTree with production', () => {
       await assert.rejects(build(pnpm), refused, pnpm)
       assert.ok((await build(pnpm, { production: false })).vfs.isDirectory('/node_modules/.pnpm/supports-color@8.1.1/node_modules/supports-color'), pnpm)
     }
-    const listed = `${head}  .:\n    dependencies:\n      debug:\n        specifier: 4.3.7\n        version: 4.3.7(supports-color@8.1.1)\n      is-odd:\n        specifier: 3.0.1\n        version: 3.0.1\n      supports-color:\n        specifier: 8.1.1\n        version: 8.1.1\n    devDependencies:\n      is-number:\n        specifier: 7.0.0\n        version: 7.0.0\n\n${DEBUG_PACKAGES}\n${DEBUG_SNAPSHOTS}`
+    const listed = locked({ '.': { dependencies: [...DEBUG_ROOT.dependencies, dep('supports-color', '8.1.1')], devDependencies: [dep('is-number', '7.0.0')] } }, DEBUG_GRAPH, DEBUG_PEER)
     const manifests = { '.': JSON.stringify({ name: 'root', version: '1.0.0', dependencies: { debug: '4.3.7', 'is-odd': '3.0.1', 'supports-color': '8.1.1' }, devDependencies: { 'is-number': '7.0.0' } }) }
     const fixed = layout((await build('12.8.1', { lockfile: listed, manifests })).vfs)
     assert.ok(fixed.includes('node_modules/supports-color -> .pnpm/supports-color@8.1.1/node_modules/supports-color'))
@@ -127,20 +141,24 @@ describe('buildPnpmTree with production', () => {
 
   // ajv-formats asks for ajv as its own dependency and as an optional peer,
   // which it resolved as its own: the root has it only by another alias.
-  const AJV = `${head}  .:\n    dependencies:\n      ajv-formats:\n        specifier: 3.0.1\n        version: 3.0.1\n    devDependencies:\n      my-ajv:\n        specifier: npm:ajv@8.17.1\n        version: ajv@8.17.1\n\npackages:\n\n${packages(['ajv-formats@3.0.1', 'ajv@8.17.1'], { 'ajv-formats@3.0.1': '    peerDependencies:\n      ajv: ^8.0.0\n    peerDependenciesMeta:\n      ajv:\n        optional: true\n' })}\nsnapshots:\n\n  ajv-formats@3.0.1:\n    dependencies:\n      ajv: 8.17.1\n\n  ajv@8.17.1: {}\n`
-  const AJV_ROOT = JSON.stringify({ name: 'root', version: '1.0.0', dependencies: { 'ajv-formats': '3.0.1' }, devDependencies: { 'my-ajv': 'npm:ajv@8.17.1' } })
-  const buildAjv = (pnpm) => {
-    stubRegistry(PNPM_TARBALLS)
-    return buildPnpmTree({ lockfile: AJV, manifests: { '.': AJV_ROOT }, host: { ...HOST, pnpm }, production: true })
+  const AJV = {
+    lockfile: locked(
+      { '.': { dependencies: [dep('ajv-formats', '3.0.1')], devDependencies: [dep('my-ajv', 'ajv@8.17.1', 'npm:ajv@8.17.1')] } },
+      { 'ajv-formats@3.0.1': { ajv: '8.17.1' }, 'ajv@8.17.1': {} },
+      { 'ajv-formats@3.0.1': optionalPeer('ajv', '^8.0.0') },
+    ),
+    manifests: { '.': JSON.stringify({ name: 'root', version: '1.0.0', dependencies: { 'ajv-formats': '3.0.1' }, devDependencies: { 'my-ajv': 'npm:ajv@8.17.1' } }) },
   }
   const KEPT = ['node_modules/.pnpm/ajv-formats@3.0.1/node_modules/ajv -> ../../ajv@8.17.1/node_modules/ajv', 'node_modules/.pnpm/ajv-formats@3.0.1/node_modules/ajv-formats/', 'node_modules/.pnpm/ajv@8.17.1/node_modules/ajv/', 'node_modules/.pnpm/node_modules/ajv -> ../ajv@8.17.1/node_modules/ajv', 'node_modules/ajv-formats -> .pnpm/ajv-formats@3.0.1/node_modules/ajv-formats']
   const DROPPED = ['node_modules/.pnpm/ajv-formats@3.0.1/node_modules/ajv-formats/', 'node_modules/ajv-formats -> .pnpm/ajv-formats@3.0.1/node_modules/ajv-formats']
   for (const [pnpm, expected] of [['10.33.4', KEPT], ['11.27.1', KEPT], ['11.28.6', DROPPED], ['11.28.7', KEPT], ['12.6.0', KEPT], ['12.14.0', DROPPED], ['12.15.0', KEPT]]) {
     it(`takes, for pnpm ${pnpm}, a dependency by an optional peer's name for one to it ${expected === KEPT ? 'only where the key binds it' : 'whatever the key binds'}`, async () => {
-      const { vfs } = await buildAjv(pnpm)
+      const { vfs } = await build(pnpm, AJV)
       assert.deepEqual(layout(vfs), expected)
     })
   }
+
+  const top = (...names) => names.map((name) => `node_modules/${name}/`)
 
   it('lays out with sizeEstimateOnly and lazy what it builds', async () => {
     const { vfs } = await build('11.28.9')
@@ -159,12 +177,14 @@ describe('buildPnpmTree with production', () => {
   // devDependencies, a link to packages/b among them, are not installed.
   it('leaves them out of the hoisted layout', async () => {
     const workspace = 'nodeLinker: hoisted\npackageImportMethod: copy\npackages:\n  - packages/*\n'
-    const lockfile = `${head}  .:\n${DEBUG_ROOT}\n  packages/a:\n    dependencies:\n      debug:\n        specifier: 4.3.7\n        version: 4.3.7(supports-color@8.1.1)\n    devDependencies:\n      b:\n        specifier: workspace:*\n        version: link:../b\n      is-number:\n        specifier: 7.0.0\n        version: 7.0.0\n\n  packages/b:\n    dependencies:\n      is-odd:\n        specifier: 3.0.1\n        version: 3.0.1\n\n${DEBUG_PACKAGES}\n${DEBUG_SNAPSHOTS}`
+    const lockfile = locked({
+      '.': DEBUG_ROOT,
+      'packages/a': { dependencies: [DEBUG_DEP], devDependencies: [dep('b', 'link:../b', 'workspace:*'), dep('is-number', '7.0.0')] },
+      'packages/b': { dependencies: [dep('is-odd', '3.0.1')] },
+    }, DEBUG_GRAPH, DEBUG_PEER)
     const manifests = { '.': ROOT, 'packages/a': JSON.stringify({ name: 'a', version: '1.0.0', dependencies: { debug: '4.3.7' }, devDependencies: { b: 'workspace:*', 'is-number': '7.0.0' } }), 'packages/b': JSON.stringify({ name: 'b', version: '1.0.0', dependencies: { 'is-odd': '3.0.1' } }) }
-    const top = (...names) => names.map((name) => `node_modules/${name}/`)
     for (const [pnpm, expected] of [['10.33.4', top('debug', 'has-flag', 'is-number', 'is-odd', 'ms', 'supports-color')], ['11.28.9', ['node_modules/a -> ../packages/a', 'node_modules/b -> ../packages/b', ...top('debug', 'is-number', 'is-odd', 'ms')]]]) {
-      stubRegistry(PNPM_TARBALLS)
-      const { vfs } = await buildPnpmTree({ lockfile, manifests, workspace, host: { ...HOST, pnpm }, production: true })
+      const { vfs } = await build(pnpm, { lockfile, manifests, workspace })
       assert.deepEqual(layout(vfs), expected)
       assert.equal(JSON.parse(vfs.readText('/node_modules/is-number/package.json')).version, '6.0.0')
     }
@@ -173,24 +193,32 @@ describe('buildPnpmTree with production', () => {
   // debug's optional peer has a name a plain object inherits: the lists --prod
   // leaves are read by alias, as the lockfile reader's are, with none.
   it('reads a dependency by a name of Object.prototype as any other in pnpm 12\'s hoisted layout', async () => {
-    const lockfile = `${head}  .:\n    dependencies:\n      debug:\n        specifier: 4.3.7\n        version: 4.3.7(constructor@8.1.1)\n    devDependencies:\n      constructor:\n        specifier: 8.1.1\n        version: 8.1.1\n\npackages:\n\n${packages(['constructor@8.1.1', 'debug@4.3.7', 'ms@2.1.3'], { 'debug@4.3.7': DEBUG_PEER.replaceAll('supports-color', 'constructor') })}\nsnapshots:\n\n  constructor@8.1.1: {}\n\n  debug@4.3.7(constructor@8.1.1):\n    dependencies:\n      ms: 2.1.3\n    optionalDependencies:\n      constructor: 8.1.1\n\n  ms@2.1.3: {}\n`
+    const lockfile = locked(
+      { '.': { dependencies: [dep('debug', '4.3.7(constructor@8.1.1)', '4.3.7')], devDependencies: [dep('constructor', '8.1.1')] } },
+      { 'constructor@8.1.1': {}, 'debug@4.3.7(constructor@8.1.1)': debugWith('constructor', '8.1.1'), 'ms@2.1.3': {} },
+      { 'debug@4.3.7': optionalPeer('constructor', "'*'") },
+    )
     const manifests = { '.': JSON.stringify({ name: 'root', version: '1.0.0', dependencies: { debug: '4.3.7' }, devDependencies: { constructor: '8.1.1' } }) }
-    stubRegistry(PNPM_TARBALLS)
-    const { vfs } = await buildPnpmTree({ lockfile, manifests, workspace: 'nodeLinker: hoisted\npackageImportMethod: copy\n', host: { ...HOST, pnpm: '12.26.0' }, production: true })
+    const { vfs } = await build('12.26.0', { lockfile, manifests, workspace: 'nodeLinker: hoisted\npackageImportMethod: copy\n' })
     assert.deepEqual(layout(vfs), ['node_modules/debug/', 'node_modules/ms/'])
   })
 
   // As pnpm 11.27.1, 11.28.13 and 11.29.0 hoisted, and 11.27.1, 11.28.13 and 12.23.0 isolated, installed.
   it('says as `dev` of the whole tree what --prod leaves out, which may hoist the rest otherwise', async () => {
-    const snapshot = (key, deps) => `  ${key}:${deps.length === 0 ? ' {}' : ''}\n${deps.join('')}`
-    const debugOf = (color) => snapshot(`debug@4.4.3(supports-color@${color})`, ['    dependencies:\n      ms: 2.1.3\n', `    optionalDependencies:\n      supports-color: ${color}\n`])
-    const lockfile = `${head}  .:\n    dependencies:\n      debug:\n        specifier: 4.4.3\n        version: 4.4.3(supports-color@8.1.1)\n    devDependencies:\n      supports-color:\n        specifier: 8.1.1\n        version: 8.1.1\n\n  packages/b:\n    dependencies:\n      debug:\n        specifier: 4.4.3\n        version: 4.4.3(supports-color@10.2.2)\n      supports-color:\n        specifier: 10.2.2\n        version: 10.2.2\n\npackages:\n\n${packages(['debug@4.4.3', 'has-flag@4.0.0', 'ms@2.1.3', 'supports-color@10.2.2', 'supports-color@8.1.1'], { 'debug@4.4.3': DEBUG_PEER })}\nsnapshots:\n\n${[debugOf('10.2.2'), debugOf('8.1.1'), snapshot('has-flag@4.0.0', []), snapshot('ms@2.1.3', []), snapshot('supports-color@10.2.2', []), snapshot('supports-color@8.1.1', ['    dependencies:\n      has-flag: 4.0.0\n'])].join('\n')}`
+    const debugOf = (color) => dep('debug', `4.4.3(supports-color@${color})`, '4.4.3')
+    const lockfile = locked({
+      '.': { dependencies: [debugOf('8.1.1')], devDependencies: [dep('supports-color', '8.1.1')] },
+      'packages/b': { dependencies: [debugOf('10.2.2'), dep('supports-color', '10.2.2')] },
+    }, {
+      'debug@4.4.3(supports-color@10.2.2)': debugWith('supports-color', '10.2.2'),
+      'debug@4.4.3(supports-color@8.1.1)': debugWith('supports-color', '8.1.1'),
+      'has-flag@4.0.0': {},
+      'ms@2.1.3': {},
+      'supports-color@10.2.2': {},
+      'supports-color@8.1.1': { 'has-flag': '4.0.0' },
+    }, { 'debug@4.4.3': optionalPeer('supports-color', "'*'") })
     const manifests = { '.': JSON.stringify({ name: 'root', version: '1.0.0', private: true, dependencies: { debug: '4.4.3' }, devDependencies: { 'supports-color': '8.1.1' } }), 'packages/b': JSON.stringify({ name: 'b', version: '1.0.0', dependencies: { debug: '4.4.3', 'supports-color': '10.2.2' } }) }
-    const tree = (pnpm, linker, production) => {
-      stubRegistry(PNPM_TARBALLS)
-      return buildPnpmTree({ lockfile, manifests, workspace: `nodeLinker: ${linker}\npackageImportMethod: copy\npackages:\n  - packages/*\n`, host: { ...HOST, pnpm }, production })
-    }
-    const top = (...names) => names.map((name) => `node_modules/${name}/`)
+    const tree = (pnpm, linker, production) => build(pnpm, { lockfile, manifests, workspace: `nodeLinker: ${linker}\npackageImportMethod: copy\npackages:\n  - packages/*\n`, production })
     const color = (vfs, dir) => JSON.parse(vfs.readText(`/${dir}/supports-color/package.json`)).version
     const b = ['node_modules/b -> ../packages/b']
     const cases = [

@@ -75,7 +75,7 @@ function comparePre(a, b) {
     const by = (dx && sign(x.length, y.length)) || sign(x, y)
     if (by !== 0) return by
   }
-  return left.length === right.length ? 0 : -1
+  return -1
 }
 
 // Past a part the comparator leaves out, 0 for the same prerelease, and NaN, which no comparison holds, for another.
@@ -112,7 +112,7 @@ const MATCH = new Map([
 function versionOf(value) {
   const { major, minor, patch, pre, build } = value ?? {}
   const valid = isU64(major) && isU64(minor) && isU64(patch) && typeof pre === 'string' && PRERELEASE.test(pre) && typeof build === 'string' && METADATA.test(build)
-  return valid ? { major, minor, patch, pre, build } : undefined
+  return valid ? { major, minor, patch, pre } : undefined
 }
 
 function comparatorOf(value) {

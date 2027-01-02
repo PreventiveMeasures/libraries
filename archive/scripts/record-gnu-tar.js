@@ -1,5 +1,5 @@
 // Records what GNU tar writes for the trees below into
-// tests/fixtures/gnu-tar.js. Needs Linux, GNU tar 1.35 on the PATH and
+// tests/tar/fixtures/gnu-tar.js. Needs Linux, GNU tar 1.35 on the PATH and
 // root (two entries are device nodes):
 //
 //     node archive/scripts/record-gnu-tar.js
@@ -99,7 +99,7 @@ function normalize(spec, expect) {
   return {
     name: spec.name,
     type,
-    mode: spec.mode ?? DEFAULT_MODE[type] ?? 0o644,
+    mode: DEFAULT_MODE[type] ?? 0o644,
     uid: 0,
     gid: 0,
     mtime: T,

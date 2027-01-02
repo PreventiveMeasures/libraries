@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
-import { LockfileError, parseSoldeerLockfile } from '../../soldeer.js'
+import { parseSoldeerLockfile } from '../../soldeer.js'
 import { parseToml } from '../../toml.js'
+import { plain, refusal } from '../helpers.js'
 import { toml } from './toml.js'
 
 // Real lockfiles, each with the soldeer.toml it was written for: Soldeer
@@ -14,8 +15,6 @@ const FIXTURES = new URL('fixtures/', import.meta.url)
 const text = (name) => readFileSync(new URL(`${name}.lock`, FIXTURES), 'utf8')
 const config = (name) => parseToml(readFileSync(new URL(`${name}.toml`, FIXTURES), 'utf8'))
 const read = (name) => parseSoldeerLockfile(text(name), { config: config(name) })
-
-const plain = (value) => structuredClone(value)
 
 const OZ = 'https://soldeer-revisions.s3.amazonaws.com/@openzeppelin-contracts/5_1_0_19-10-2024_10:28:52_contracts.zip'
 
@@ -80,28 +79,28 @@ describe('what else Soldeer 0.12 writes', () => {
 })
 
 describe('the config, as Soldeer 0.12 holds it to the lockfile', () => {
-  const refuses = (edit, message) => {
+  const refuses = (edit, message, where) => {
     const dependencies = { ...config('soldeer-0.12.0').dependencies, ...edit }
     for (const [name, value] of Object.entries(dependencies)) if (value === undefined) delete dependencies[name]
-    assert.throws(() => parseSoldeerLockfile(text('soldeer-0.12.0'), { config: toml({ dependencies }) }), (error) => error instanceof LockfileError && error.message === message)
+    assert.throws(() => parseSoldeerLockfile(text('soldeer-0.12.0'), { config: toml({ dependencies }) }), refusal(message, where))
   }
 
   it('a dependency the lockfile has no entry for, and an entry no dependency asks for', () => {
-    refuses({ 'forge-std': undefined }, 'dependencies["forge-std"]: nothing in the config asks for it, and Soldeer drops it')
-    refuses({ extra: '1.0.0' }, 'config.dependencies.extra: no entry in the lockfile, which Soldeer then resolves anew')
+    refuses({ 'forge-std': undefined }, 'nothing in the config asks for it, and Soldeer drops it', 'dependencies["forge-std"]')
+    refuses({ extra: '1.0.0' }, 'no entry in the lockfile, which Soldeer then resolves anew', 'config.dependencies.extra')
   })
 
   it('a range the locked version does not satisfy, and a version not the very one for a URL or git', () => {
-    refuses({ '@openzeppelin-contracts': '~5.2.0' }, 'config.dependencies["@openzeppelin-contracts"].version: "~5.2.0", which its entry\'s version, "5.1.0", does not satisfy')
+    refuses({ '@openzeppelin-contracts': '~5.2.0' }, '"~5.2.0", which its entry\'s version, "5.1.0", does not satisfy', 'config.dependencies["@openzeppelin-contracts"].version')
     // No operator is the very version, where semver would take it as ^.
-    refuses({ '@openzeppelin-contracts': '5.0.0' }, 'config.dependencies["@openzeppelin-contracts"].version: "5.0.0", which its entry\'s version, "5.1.0", does not satisfy')
-    refuses({ oz: { version: '5.1', url: OZ } }, 'config.dependencies.oz.version: "5.1", which its entry\'s version, "5.1.0", is not')
+    refuses({ '@openzeppelin-contracts': '5.0.0' }, '"5.0.0", which its entry\'s version, "5.1.0", does not satisfy', 'config.dependencies["@openzeppelin-contracts"].version')
+    refuses({ oz: { version: '5.1', url: OZ } }, '"5.1", which its entry\'s version, "5.1.0", is not', 'config.dependencies.oz.version')
   })
 
   it('another URL, repository or commit than the entry\'s, or another kind', () => {
-    refuses({ oz: { version: '5.1.0', url: `${OZ}?x` } }, `config.dependencies.oz.url: "${OZ}?x", where its entry has "${OZ}"`)
-    refuses({ isarray: { version: '2.0.5', git: 'https://example.com/isarray.git' } }, 'config.dependencies.isarray.git: "https://example.com/isarray.git", where its entry has "https://github.com/juliangruber/isarray.git"')
-    refuses({ 'is-number': { version: '7.0.0', git: 'https://github.com/jonschlinkert/is-number.git', rev: '98e8ff1' } }, 'config.dependencies["is-number"].rev: "98e8ff1", where its entry has "98e8ff1da1a89f93d1397a24d7413ed15421c139"')
-    refuses({ solady: { version: '0.0.238', git: 'https://example.com/solady.git' } }, 'config.dependencies.solady: a git dependency, whose entry is a registry one')
+    refuses({ oz: { version: '5.1.0', url: `${OZ}?x` } }, `"${OZ}?x", where its entry has "${OZ}"`, 'config.dependencies.oz.url')
+    refuses({ isarray: { version: '2.0.5', git: 'https://example.com/isarray.git' } }, '"https://example.com/isarray.git", where its entry has "https://github.com/juliangruber/isarray.git"', 'config.dependencies.isarray.git')
+    refuses({ 'is-number': { version: '7.0.0', git: 'https://github.com/jonschlinkert/is-number.git', rev: '98e8ff1' } }, '"98e8ff1", where its entry has "98e8ff1da1a89f93d1397a24d7413ed15421c139"', 'config.dependencies["is-number"].rev')
+    refuses({ solady: { version: '0.0.238', git: 'https://example.com/solady.git' } }, 'a git dependency, whose entry is a registry one', 'config.dependencies.solady')
   })
 })

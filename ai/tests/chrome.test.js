@@ -1,17 +1,16 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync } from 'node:fs'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { after, before, describe, it, mock } from 'node:test'
-import { CHROME_ADAPTER, IGNORED_DEFAULT_ARGS, closeChrome, launchArgs, launchOptions, openTab, turnInPage, turnRequest } from '../src/chrome/index.js'
+import { CHROME_ADAPTER, IGNORED_DEFAULT_ARGS, closeChrome, launchArgs, launchOptions, openTab, sendChromeTurn, trackTurn, turnInPage, turnRequest } from '../src/chrome/index.js'
 import { chromePreflight, findModelDir, graftPlanIn, identifiesAs, localStateFor, portableGuide, rootOwning } from '../src/chrome/model.js'
 import { CHROME_SHAPE, explainCreateFailure, toChatCompletions, toolConstraint, toolInstructions } from '../src/chrome/wire.js'
-import { sendChromeTurn, trackTurn } from '../src/chrome/index.js'
 import { claimProfile, dropProfile, isScratchProfile, pruneProfileRoot, removeProfileDir, sweepStaleProfiles } from '../src/chrome/profile.js'
 import { baseModelFor, calculateCost, getMaxTokens, modelVersionFor, specNamesFor } from '../src/models.js'
 import { getProvider, providerStamp, setProvider, turnCost } from '../src/providers.js'
+import { setEnv } from './helpers.js'
 
 // The chrome provider, minus the model. Everything the adapter decides —
 // what goes to the browser, what comes back, what that costs — is settled in
@@ -24,10 +23,21 @@ const TOOLS = [
   { name: 'list_dir', description: 'List a directory', input_schema: { type: 'object', properties: {} } },
 ]
 
-// A model dir that exists, so preflight passes without a 4 GB download.
-function fakeModelDir() {
+// A directory of the test's own, gone when it ends.
+function tempDir(t) {
   const dir = mkdtempSync(join(tmpdir(), 'ai-chrome-test-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+// Selects chrome for a test, which takes no key: its preflight checks weights,
+// not auth. The model dir it is pointed at, and which this returns, is one that
+// exists, so preflight passes without a 4 GB download.
+function selectChrome(t) {
+  const dir = tempDir(t)
   writeFileSync(join(dir, 'weights.bin'), '')
+  t.after(setEnv({ CHROME_MODEL_DIR: dir }))
+  setProvider('chrome')
   return dir
 }
 
@@ -56,43 +66,23 @@ function scratchProfile() {
 // body: those all run up front, before any test.
 function isolateTmpdir(prefix) {
   const sandbox = mkdtempSync(join(tmpdir(), prefix))
-  const restore = {}
-  for (const key of ['TMPDIR', 'TMP', 'TEMP']) {
-    restore[key] = process.env[key]
-    process.env[key] = sandbox
-  }
+  const restore = setEnv({ TMPDIR: sandbox, TMP: sandbox, TEMP: sandbox })
   return () => {
-    for (const [key, value] of Object.entries(restore)) {
-      if (value === undefined) delete process.env[key]
-      else process.env[key] = value
-    }
+    restore()
     rmSync(sandbox, { recursive: true, force: true })
   }
 }
 
-// chrome selects without a key — its preflight checks weights, not auth — so
-// turnCost can be asked what a local run costs.
-function withChrome(fn) {
-  const previous = process.env.CHROME_MODEL_DIR
-  process.env.CHROME_MODEL_DIR = fakeModelDir()
-  try {
-    setProvider('chrome')
-    fn()
-  } finally {
-    if (previous === undefined) delete process.env.CHROME_MODEL_DIR
-    else process.env.CHROME_MODEL_DIR = previous
-  }
-}
-
 describe('chrome registry rows', () => {
-  it('carry no price, and cost nothing to run — the compute was already paid for', () => {
+  it('carry no price, and cost nothing to run — the compute was already paid for', (t) => {
     // Unpriced rather than priced at zero: nobody sells these, so the table
     // has no rate to state. That a run costs nothing is the provider's
     // answer, and turnCost is where it is given.
+    selectChrome(t)
     const usage = { input: 1e6, output: 1e6, cacheRead: 1e6, cacheWrite5m: 0, cacheWrite1h: 0 }
     for (const model of ['chrome/gemini-nano-v3', 'chrome/gemma-4-e2b-it', 'chrome/gemma-4-e4b-it', 'chrome/gemma-4-12b-it']) {
       assert.equal(calculateCost(model, usage), null, model)
-      withChrome(() => assert.equal(turnCost(model, usage), 0, model))
+      assert.equal(turnCost(model, usage), 0, model)
     }
   })
 
@@ -139,20 +129,16 @@ describe('chrome foundational model version', () => {
     // AIApiFoundationalModel:model_version carries that key, which is how a
     // row picks its own size. nano wants the default use case and so names no
     // key of its own.
+    //
+    // One key per gemma size, which chrome://flags/#gemma4-for-built-in-ai
+    // could not do: it hard-codes model_version to v4, so every gemma row asked
+    // for the 2b use case however its weights were linked: Broker State showed
+    // prompt_api_gemma4 Requested and pending while prompt_api_gemma4_4b sat
+    // there available and unasked-for.
     assert.equal(modelVersionFor(baseModelFor('chrome/gemini-nano-v3')), 'v3')
     assert.equal(modelVersionFor(baseModelFor('chrome/gemma-4-e2b-it')), 'v4')
     assert.equal(modelVersionFor(baseModelFor('chrome/gemma-4-e4b-it')), 'v4_4b')
     assert.equal(modelVersionFor(baseModelFor('chrome/gemma-4-12b-it')), 'v4_12b')
-  })
-
-  it('tells the gemma sizes apart, which the flag could not', () => {
-    // chrome://flags/#gemma4-for-built-in-ai hard-codes model_version to v4,
-    // so every gemma row asked for the 2b use case however its weights were
-    // linked: Broker State showed prompt_api_gemma4 Requested and pending
-    // while prompt_api_gemma4_4b sat there available and unasked-for.
-    const keys = ['chrome/gemma-4-e2b-it', 'chrome/gemma-4-e4b-it', 'chrome/gemma-4-12b-it']
-      .map((model) => modelVersionFor(baseModelFor(model)))
-    assert.equal(new Set(keys).size, keys.length, `expected distinct keys, got ${keys.join(', ')}`)
   })
 
   it('puts the key on the command line, and only for a gemma row', () => {
@@ -198,8 +184,9 @@ describe('chrome profile graft', () => {
     // The two stores nest differently and Chrome reads the shape, so a link
     // has to land where the original sat: one level down for nano, two for
     // the gemma models, which key a content hash above the version.
-    assert.deepEqual(plan('/udd/OptGuideOnDeviceModel/2025.1.1.1000').at(-1).rel, 'OptGuideOnDeviceModel/2025.1.1.1000')
-    assert.deepEqual(plan('/udd/OptGuideManifestModel/h/2026.1.3.1000').at(-1).rel, 'OptGuideManifestModel/h/2026.1.3.1000')
+    for (const rel of ['OptGuideOnDeviceModel/2025.1.1.1000', 'OptGuideManifestModel/h/2026.1.3.1000']) {
+      assert.deepEqual(plan(`/udd/${rel}`), [{ from: `/udd/${rel}`, rel }])
+    }
   })
 
   it('skips a model dir that has no place inside the profile', () => {
@@ -239,8 +226,7 @@ describe('chrome missing model', () => {
   it('sends the caller to chrome://on-device-internals rather than downloading', (t) => {
     // The provider does not download, and neither may the browser it
     // launches, so a model Chrome has not got is a stop with somewhere to go.
-    const dir = mkdtempSync(join(tmpdir(), 'ai-chrome-test-missing-'))
-    t.after(() => { rmSync(dir, { recursive: true, force: true }); delete process.env.CHROME_MODEL_DIR })
+    t.after(setEnv({ CHROME_MODEL_DIR: undefined }))
     let err
     try { findModelDir('gemma4_12b') } catch (e) { err = e }
     // A machine that happens to HAVE a 12b installed proves nothing here.
@@ -277,17 +263,20 @@ describe('chrome inherited prefs', () => {
     twoB: '/udd/OptGuideManifestModel/hash2b/2026.1.1.1000',
     fourB: '/udd/OptGuideManifestModel/hash4b/2026.1.2.1000',
   }
-  const ledger = (dir) => portableGuide(GUIDE, dir).optimization_guide.model_execution.manifest_asset_ledger
+  // The standing requests a launch of the model in `dir` takes over from `ledger`.
+  const requested = (ledger, dir, baseModel) =>
+    portableGuide({ model_execution: { manifest_asset_ledger: ledger } }, dir, baseModel).optimization_guide.model_execution.manifest_asset_ledger
 
   it('requests the one component the launch links', () => {
     // Every ledger entry is a standing REQUEST, not a record of an install.
     // Three of them against a profile that links one model is two fetches: a
     // nano launch pulling gemma4, a gemma4 launch pulling nano_v3. The entry
     // itself is passed through, so a field Chrome adds to it still arrives.
-    assert.deepEqual(ledger(DIRS.twoB), { hash2b: GUIDE.model_execution.manifest_asset_ledger.hash2b })
-    assert.deepEqual(ledger(DIRS.fourB), { hash4b: GUIDE.model_execution.manifest_asset_ledger.hash4b })
+    const { manifest_asset_ledger: ledger } = GUIDE.model_execution
+    assert.deepEqual(requested(ledger, DIRS.twoB), { hash2b: ledger.hash2b })
+    assert.deepEqual(requested(ledger, DIRS.fourB), { hash4b: ledger.hash4b })
     // Nano's store has no hash in the path, so the version names its entry.
-    assert.deepEqual(ledger(DIRS.nano), { hashnano: GUIDE.model_execution.manifest_asset_ledger.hashnano })
+    assert.deepEqual(requested(ledger, DIRS.nano), { hashnano: ledger.hashnano })
   })
 
   it('names the one thing it takes rather than deleting the rest', () => {
@@ -313,11 +302,7 @@ describe('chrome inherited prefs', () => {
       hashother: { asset_id: 'some_other_component', requested_version: '2026.1.1.1000' },
       hash2b: { asset_id: 'gemma4_component', requested_version: '2026.1.1.1000' },
     }
-    const guide = { model_execution: { manifest_asset_ledger: shared } }
-    assert.deepEqual(
-      portableGuide(guide, DIRS.twoB).optimization_guide.model_execution.manifest_asset_ledger,
-      { hash2b: shared.hash2b },
-    )
+    assert.deepEqual(requested(shared, DIRS.twoB), { hash2b: shared.hash2b })
   })
 
   it('takes the entry the row names when a version is all the path carries', () => {
@@ -328,11 +313,7 @@ describe('chrome inherited prefs', () => {
       hashother: { asset_id: 'some_other_component', requested_version: '2025.1.1.1000' },
       hashnano: { asset_id: 'nano_v3_gpu_component', requested_version: '2025.1.1.1000' },
     }
-    const guide = { model_execution: { manifest_asset_ledger: shared } }
-    assert.deepEqual(
-      portableGuide(guide, DIRS.nano, 'nano_v3').optimization_guide.model_execution.manifest_asset_ledger,
-      { hashnano: shared.hashnano },
-    )
+    assert.deepEqual(requested(shared, DIRS.nano, 'nano_v3'), { hashnano: shared.hashnano })
   })
 
   it('still finds the entry when the request has moved past what is installed', () => {
@@ -340,11 +321,7 @@ describe('chrome inherited prefs', () => {
     // not got yet. Demanding that it match the directory too would find
     // nothing here — and a profile that asks for no model does not load one.
     const ahead = { hash2b: { asset_id: 'gemma4_component', requested_version: '2026.9.9.9999' } }
-    const guide = { model_execution: { manifest_asset_ledger: ahead } }
-    assert.deepEqual(
-      portableGuide(guide, DIRS.twoB).optimization_guide.model_execution.manifest_asset_ledger,
-      { hash2b: ahead.hash2b },
-    )
+    assert.deepEqual(requested(ahead, DIRS.twoB), { hash2b: ahead.hash2b })
   })
 
   it('inherits nothing when it cannot identify the launched component', () => {
@@ -386,27 +363,21 @@ describe('chrome create failure', () => {
   const refused = () => ({ name: 'InvalidStateError', message: chromeSays, availability: 'available' })
 
   it('names the row, the variant, and keeps the browser\'s own reason', () => {
-    const error = refused()
-    explainCreateFailure(error, 'chrome/gemma-4-12b-it', 'gemma4_12b')
-    assert.match(error.message, /chrome\/gemma-4-12b-it/u)
-    assert.match(error.message, /model_version\/v4_12b/u)
     // Chrome's text is kept rather than replaced — it is the only part that
     // improves if Chrome ever starts explaining itself.
-    assert.match(error.message, /unable to create a session/u)
-    // Not a missing model: availability() found it, so saying otherwise
-    // sends the reader after the wrong thing.
-    assert.match(error.message, /nothing is missing/u)
-    assert.match(error.message, /chrome:\/\/on-device-internals/u)
-  })
-
-  it('says so when availability contradicts the failure', () => {
-    // Chrome's message ends "check the result of availability() first", and
-    // availability() answers `available`. Repeating that advice sends the
-    // reader in a circle, so what is left to have failed is named instead.
+    //
+    // Not a missing model: availability() found it, so saying otherwise sends
+    // the reader after the wrong thing. Nor Chrome's own advice, which ends
+    // "check the result of availability() first": it answers `available`, and
+    // repeating that sends the reader in a circle, so what is left to have
+    // failed is named instead.
     const error = refused()
     explainCreateFailure(error, 'chrome/gemma-4-12b-it', 'gemma4_12b')
-    assert.match(error.message, /running the weights/u)
-    assert.match(error.message, /too\s+large for this device/u)
+    assert.equal(error.message, 'chrome/gemma-4-12b-it could not start a session (model_version/v4_12b). ' +
+      'Chrome said: create failed: InvalidStateError: The device is unable to create a session to run the model. ' +
+      'availability() reports "available", so nothing is missing — what failed is running the weights, ' +
+      'which is what a model too large for this device looks like. ' +
+      'The event log in chrome://on-device-internals names the reason (CHROME_HEADLESS=0 to reach it), or use a smaller row.')
   })
 
   it('says the plain thing when availability agrees with the failure', () => {
@@ -500,15 +471,14 @@ describe('chrome launch options', () => {
     // puts a renderer compromise in the caller's own account.
     assert.equal(options().chromiumSandbox, true)
     assert.ok(!launchArgs('/some/model/dir', 'nano_v3').some((arg) => arg.includes('no-sandbox')))
-    t.after(() => { delete process.env.CHROME_SANDBOX })
-    process.env.CHROME_SANDBOX = '0'
+    t.after(setEnv({ CHROME_SANDBOX: '0' }))
     assert.equal(options().chromiumSandbox, false)
   })
 })
 
 describe('chrome model identification', () => {
-  const withManifest = (specName, componentName = 'Optimization Guide On Device Model') => {
-    const dir = mkdtempSync(join(tmpdir(), 'ai-chrome-test-manifest-'))
+  const withManifest = (t, specName, componentName = 'Optimization Guide On Device Model') => {
+    const dir = tempDir(t)
     writeFileSync(join(dir, 'manifest.json'), JSON.stringify({
       manifest_version: 2, name: componentName, version: '2025.1.1.1000',
       // Omitted entirely when there is no spec — which is how the 12B
@@ -521,18 +491,15 @@ describe('chrome model identification', () => {
   it('matches the manifest name Chrome actually writes, not the registry id', (t) => {
     // The internals page calls it nano_v3_gpu_high_tier_model; the manifest
     // calls it v3Nano. Comparing those as strings rejected a working model.
-    const dir = withManifest('v3Nano')
-    t.after(() => rmSync(dir, { recursive: true, force: true }))
-    assert.ok(identifiesAs(dir, 'nano_v3'))
+    assert.ok(identifiesAs(withManifest(t, 'v3Nano'), 'nano_v3'))
   })
 
   it('keeps the two gemma rows apart', (t) => {
     // The names share no shape — gemma4-2b-it against gemma-4-E4B-it — so
     // anything loose enough to relate one to `gemma4_2b` relates both, and
     // picking the wrong one silently is the bug this check prevents.
-    const twoB = withManifest('gemma4-2b-it')
-    const fourB = withManifest('gemma-4-E4B-it')
-    t.after(() => { for (const d of [twoB, fourB]) rmSync(d, { recursive: true, force: true }) })
+    const twoB = withManifest(t, 'gemma4-2b-it')
+    const fourB = withManifest(t, 'gemma-4-E4B-it')
     assert.ok(identifiesAs(twoB, 'gemma4_2b'), 'gemma4_2b should match the 2b manifest')
     assert.ok(identifiesAs(fourB, 'gemma4_4b'), 'gemma4_4b should match the E4B manifest')
     assert.equal(identifiesAs(fourB, 'gemma4_2b'), false, 'gemma4_2b must NOT match the 4b model')
@@ -551,11 +518,10 @@ describe('chrome model identification', () => {
     // optimization_guide_on-device_gemma4_12b_model, which is the row's own id
     // in a template — so nothing is transcribed and a future size needs no
     // edit.
-    const twelveB = withManifest(null, 'Optimization Guide On-Device Gemma4 12B Model')
+    const twelveB = withManifest(t, null, 'Optimization Guide On-Device Gemma4 12B Model')
     // And the generic name the spec-carrying manifests use up there, which the
     // fallback must not turn into a match for anything.
-    const generic = withManifest('gemma4-2b-it')
-    t.after(() => { for (const d of [twelveB, generic]) rmSync(d, { recursive: true, force: true }) })
+    const generic = withManifest(t, 'gemma4-2b-it')
     assert.ok(identifiesAs(twelveB, 'gemma4_12b'), 'the 12B row should match its manifest')
     assert.equal(identifiesAs(twelveB, 'gemma4_2b'), false, '2b must not match the 12B model')
     assert.equal(identifiesAs(twelveB, 'gemma4_4b'), false, '4b must not match the 12B model')
@@ -570,58 +536,47 @@ describe('chrome model identification', () => {
     // The point of deriving the name: a hypothetical gemma4_27b needs a
     // registry row and nothing else. Its manifest would identify itself the
     // same way, and a transcribed title could not have anticipated it.
-    const dir = withManifest(null, 'Optimization Guide On-Device Gemma4 27B Model')
-    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    const dir = withManifest(t, null, 'Optimization Guide On-Device Gemma4 27B Model')
     assert.ok(identifiesAs(dir, 'gemma4_27b'))
     assert.equal(identifiesAs(dir, 'gemma4_12b'), false)
   })
 
   it('ignores case and punctuation drift, but not a different model', (t) => {
-    const dir = withManifest('Gemma4_2B_IT')
-    t.after(() => rmSync(dir, { recursive: true, force: true }))
-    assert.ok(identifiesAs(dir, 'gemma4_2b'))
+    assert.ok(identifiesAs(withManifest(t, 'Gemma4_2B_IT'), 'gemma4_2b'))
   })
 
   it('refuses a directory with no manifest rather than guessing', (t) => {
-    const dir = mkdtempSync(join(tmpdir(), 'ai-chrome-test-bare-'))
-    t.after(() => rmSync(dir, { recursive: true, force: true }))
-    assert.equal(identifiesAs(dir, 'nano_v3'), false)
+    assert.equal(identifiesAs(tempDir(t), 'nano_v3'), false)
   })
 })
 
 describe('chrome request body', () => {
   const build = (messages, opts) => CHROME_SHAPE.buildRequestBody('chrome/gemma-4-e2b-it', 4096, 'be terse', messages, opts)
 
-  it('splits history from the turn being asked', () => {
+  it('splits history from the turn being asked, and sends no output cap — the Prompt API has none', (t) => {
+    t.after(setEnv({ CHROME_OUTPUT_LANGUAGE: undefined }))
     const body = build([
       { role: 'user', content: 'one' },
       { role: 'assistant', content: 'two' },
       { role: 'user', content: 'three' },
     ])
-    assert.deepEqual(body.initialPrompts, [
-      { role: 'system', content: 'be terse' },
-      { role: 'user', content: 'one' },
-      { role: 'assistant', content: 'two' },
-    ])
-    assert.equal(body.prompt, 'three')
-  })
-
-  it('sends no output cap — the Prompt API has none', () => {
-    const body = build([{ role: 'user', content: 'hi' }])
-    assert.equal(body.max_tokens, undefined)
-    assert.equal(body.max_completion_tokens, undefined)
+    assert.deepEqual(body, {
+      model: 'chrome/gemma-4-e2b-it',
+      language: 'en',
+      initialPrompts: [
+        { role: 'system', content: 'be terse' },
+        { role: 'user', content: 'one' },
+        { role: 'assistant', content: 'two' },
+      ],
+      prompt: 'three',
+    })
   })
 
   it('treats an empty tool list as no tools at all', () => {
     // `anyOf: []` is a constraint nothing can satisfy, so a request that
     // wanted no tools came back a Prompt API failure.
-    const body = CHROME_SHAPE.buildRequestBody('chrome/gemma-4-e2b-it', 4096, 'sys', [{ role: 'user', content: 'go' }], { tools: [] })
-    assert.equal(body.responseConstraint, undefined)
-    assert.equal(body.initialPrompts[0].content, 'sys')
-  })
-
-  it('carries no constraint when there are no tools', () => {
-    assert.equal(build([{ role: 'user', content: 'hi' }]).responseConstraint, undefined)
+    const messages = [{ role: 'user', content: 'go' }]
+    assert.deepEqual(build(messages, { tools: [] }), build(messages))
   })
 
   it('constrains the answer and describes the tools when there are', () => {
@@ -668,8 +623,7 @@ describe('chrome response shaping', () => {
 
   it('reports usage in the shape normalizeOneUsage already reads', () => {
     const json = toChatCompletions({ text: 'x', usage: { prompt_tokens: 40, completion_tokens: 3 } }, false)
-    assert.equal(json.usage.prompt_tokens, 40)
-    assert.equal(json.usage.completion_tokens, 3)
+    assert.deepEqual(json.usage, { prompt_tokens: 40, completion_tokens: 3 })
   })
 
   it('turns a constrained answer into tool calls', () => {
@@ -729,10 +683,8 @@ describe('chrome tool-result threading', () => {
     const calls = CHROME_SHAPE.extractToolCalls(json)
     CHROME_SHAPE.appendToolResults(messages, json, calls, ['contents of a.js'])
 
-    assert.equal(messages.length, 3)
+    // Roles Chrome's initialPrompts accepts, which are system, user and assistant.
     assert.deepEqual(messages.map((m) => m.role), ['user', 'assistant', 'user'])
-    // Every role Chrome's initialPrompts accepts, and nothing else.
-    for (const m of messages) assert.ok(['system', 'user', 'assistant'].includes(m.role), m.role)
     // The assistant turn shows the call it made, not an empty message.
     assert.match(messages[1].content, /read_file/u)
     assert.match(messages[2].content, /contents of a\.js/u)
@@ -750,9 +702,10 @@ describe('chrome tool-result threading', () => {
     const json = toChatCompletions({ text: raw }, true)
     CHROME_SHAPE.appendToolResults(messages, json, CHROME_SHAPE.extractToolCalls(json), ['contents of a.js'])
 
-    const replayed = JSON.parse(messages[1].content)
-    assert.equal(replayed.text, 'Reading it now.')
-    assert.deepEqual(replayed.tool_calls, [{ name: 'read_file', arguments: { path: 'a.js' } }])
+    assert.deepEqual(JSON.parse(messages[1].content), {
+      text: 'Reading it now.',
+      tool_calls: [{ name: 'read_file', arguments: { path: 'a.js' } }],
+    })
   })
 
   it('threads a second turn back into a well-formed body', () => {
@@ -852,8 +805,7 @@ describe('chrome exit cleanup', () => {
   it('does not hand the signal back to a process that is already handling it', { skip, timeout: 30_000 }, (t) => {
     // Re-sending is only how the default gets restored. An application's own
     // handler already had the original, and would run its shutdown twice.
-    const out = join(mkdtempSync(join(tmpdir(), 'ai-chrome-test-signal-')), 'report')
-    t.after(() => rmSync(dirname(out), { recursive: true, force: true }))
+    const out = join(tempDir(t), 'report')
     const child = spawnSync(process.execPath, ['--input-type=module', '--eval', `
       import { appendFileSync, writeFileSync } from 'node:fs'
       import { claimProfile } from ${JSON.stringify(new URL('../src/chrome/profile.js', import.meta.url).href)}
@@ -903,8 +855,7 @@ describe('chrome exit cleanup', () => {
   })
 
   it('takes its profile with it when a signal ends the process', { skip, timeout: 30_000 }, (t) => {
-    const out = join(mkdtempSync(join(tmpdir(), 'ai-chrome-test-signal-')), 'profile-path')
-    t.after(() => rmSync(dirname(out), { recursive: true, force: true }))
+    const out = join(tempDir(t), 'profile-path')
     const child = spawnSync(process.execPath, ['--input-type=module', '--eval', `
       import { writeFileSync } from 'node:fs'
       import { claimProfile } from ${JSON.stringify(new URL('../src/chrome/profile.js', import.meta.url).href)}
@@ -930,12 +881,11 @@ describe('chrome idle close', () => {
   // Its own temp dir: the observable end of closeChrome with nothing open is
   // that it takes the shared directory, so that is what says it ran.
   let restore
-  let idleMs
+  let restoreIdle
   const IDLE = 200
   before(() => {
     restore = isolateTmpdir('ai-chrome-test-idle-')
-    idleMs = process.env.CHROME_IDLE_MS
-    process.env.CHROME_IDLE_MS = String(IDLE)
+    restoreIdle = setEnv({ CHROME_IDLE_MS: String(IDLE) })
     // The clock is mocked. On the real one a 10ms wait between turns that a
     // loaded runner fired 10ms late let a 20ms window run out between them,
     // and widening the window enough to absorb that left the turns spanning
@@ -949,8 +899,7 @@ describe('chrome idle close', () => {
   after(() => {
     mock.timers.reset()
     restore()
-    if (idleMs === undefined) delete process.env.CHROME_IDLE_MS
-    else process.env.CHROME_IDLE_MS = idleMs
+    restoreIdle()
   })
 
   // tick() runs the close's timer synchronously, but closeChrome finishes a
@@ -1004,8 +953,7 @@ describe('chrome idle close', () => {
     // A cold launch takes longer than the window, so it has to hold the close
     // off too. Pointed at weights that are not there, so this fails inside the
     // launch — which still arms the close only because the launch is tracked.
-    t.after(() => { delete process.env.CHROME_MODEL_DIR })
-    process.env.CHROME_MODEL_DIR = join(tmpdir(), 'no-weights-here')
+    t.after(setEnv({ CHROME_MODEL_DIR: join(tmpdir(), 'no-weights-here') }))
     scratchRoot()
     await assert.rejects(sendChromeTurn('chrome/gemini-nano-v3', {}), /CHROME_MODEL_DIR/u)
     await elapse(IDLE)
@@ -1176,8 +1124,8 @@ describe('chrome scratch-profile cleanup', () => {
   // platform behaviour the cleanup leans on: a recursive delete unlinks a
   // symlink rather than following it. If that ever stopped holding, the
   // provider would delete weights that are not its own, silently.
-  it('deletes the profile without following the symlink into the model', () => {
-    const root = mkdtempSync(join(tmpdir(), 'ai-chrome-test-root-'))
+  it('deletes the profile without following the symlink into the model', (t) => {
+    const root = tempDir(t)
     const model = join(root, 'model')
     mkdirSync(model)
     writeFileSync(join(model, 'weights.bin'), 'the user\'s copy')
@@ -1190,7 +1138,6 @@ describe('chrome scratch-profile cleanup', () => {
 
     assert.equal(existsSync(profile), false, 'the scratch profile should be gone')
     assert.equal(readFileSync(join(model, 'weights.bin'), 'utf8'), 'the user\'s copy')
-    rmSync(root, { recursive: true, force: true })
   })
 })
 
@@ -1210,19 +1157,17 @@ describe('CHROME_ADAPTER', () => {
     }
   })
 
-  it('is the entry providers.js registers under `chrome`', () => {
+  it('is the entry providers.js registers under `chrome`', (t) => {
     // setProvider runs the adapter's own preflight, and nothing else vouches for it.
-    withChrome(() => {
-      assert.equal(providerStamp(), 'chrome')
-      assert.equal(getProvider().send, CHROME_ADAPTER.send)
-    })
+    selectChrome(t)
+    assert.equal(providerStamp(), 'chrome')
+    assert.equal(getProvider().send, CHROME_ADAPTER.send)
   })
 })
 
 describe('chrome preflight', () => {
   it('refuses rather than downloading a second copy of the weights', (t) => {
-    t.after(() => { delete process.env.CHROME_MODEL_DIR })
-    process.env.CHROME_MODEL_DIR = ''
+    t.after(setEnv({ CHROME_MODEL_DIR: '' }))
     // Nothing under a home dir this test controls, so on a machine with no
     // model this is the real path; on one with a model, CHROME_MODEL_DIR
     // below proves the other half.
@@ -1231,11 +1176,10 @@ describe('chrome preflight', () => {
   })
 
   it('accepts a model dir it is pointed at, and selects the provider', (t) => {
-    t.after(() => { delete process.env.CHROME_MODEL_DIR })
-    process.env.CHROME_MODEL_DIR = fakeModelDir()
-    assert.equal(findModelDir(), process.env.CHROME_MODEL_DIR)
     // No key, no URL — the two things setProvider demands of everyone else.
-    assert.doesNotThrow(() => setProvider('chrome'))
+    const dir = selectChrome(t)
+    assert.equal(findModelDir(), dir)
+    assert.equal(providerStamp(), 'chrome')
   })
 })
 

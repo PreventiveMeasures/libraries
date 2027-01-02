@@ -1,9 +1,9 @@
 // `report/src/finding.js` — the finding readers shared by the viewer and
-// the markdown writer (write-md.js). The text shapers (title / body split,
-// description sections, evidence notes) are pinned through the
-// viewer's re-exports in tests/description-sections.test.js; this
-// suite covers the two readers that take the layer switch as an
-// argument, and the severity readers, at the library boundary.
+// the markdown writer (write-md.js). The other text shapers (description
+// sections, evidence notes) are pinned through the viewer's re-exports in
+// tests/description-sections.test.js; this suite covers the revalidation,
+// run and severity readers, the title / body split and the export marker,
+// at the library boundary.
 
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'

@@ -42,12 +42,11 @@ function inferPlatform(name) {
 // pnpm 11's effectivePlatform, for a package checked as optional: one that declares no platform takes
 // one from its name only where an os is named with a cpu or libc, as from 11.28.12 and 12.19.
 function effectivePlatform(pkg) {
-  if (pkg.os !== undefined && pkg.cpu !== undefined && pkg.libc !== undefined) return pkg
   const inferred = inferPlatform(pkg.name)
   const declares = pkg.os !== undefined || pkg.cpu !== undefined || pkg.libc !== undefined
   const target = inferred.os !== undefined && (inferred.cpu !== undefined || inferred.libc !== undefined)
-  if (declares ? Object.values(inferred).every((value) => value === undefined) : !target) return pkg
-  return { ...pkg, os: pkg.os ?? inferred.os, cpu: pkg.cpu ?? inferred.cpu, libc: pkg.libc ?? inferred.libc }
+  if (!declares && !target) return pkg
+  return { os: pkg.os ?? inferred.os, cpu: pkg.cpu ?? inferred.cpu, libc: pkg.libc ?? inferred.libc }
 }
 
 const current = (value, supported) => (supported ?? ['current']).map((item) => (item === 'current' ? value : item))
@@ -214,7 +213,8 @@ function skippedSnapshots11(lockfile, check) {
     if (!reached.has(key)) reached.set(key, optional && check(key, pkg, true, true) === false)
     if (optional && reached.get(key)) continue
     installed.add(key)
-    queue.push(...edgesOf(pkg.dependencies, false), ...edgesOf(pkg.optionalDependencies, true))
+    // One by one, here and wherever a list may be as long as a lockfile: spread into a call, some 125,000 overflow the stack.
+    for (const edge of [...edgesOf(pkg.dependencies, false), ...edgesOf(pkg.optionalDependencies, true)]) queue.push(edge)
   }
   const checked = checkEach(reached.keys(), (key) => check(key, lockfile.packages[key], !installed.has(key) || !required.has(key)))
   const seen = new Set(starts)

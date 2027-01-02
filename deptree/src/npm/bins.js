@@ -56,10 +56,5 @@ export function fixClaimed(location, paths, { files, dirs }) {
 }
 
 export function fixBins(nodes, fetched) {
-  const changed = new Map()
-  for (const [node, paths] of claimedBins(nodes)) {
-    const fixed = fixClaimed(node.location, paths, fetched.get(node))
-    if (fixed.size > 0) changed.set(node.location, fixed)
-  }
-  return changed
+  return new Map(claimedBins(nodes).entries().map(([node, paths]) => [node, fixClaimed(node.location, paths, fetched.get(node))]))
 }

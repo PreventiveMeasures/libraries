@@ -1,8 +1,9 @@
-import http from 'node:http'
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
 import { after, before, describe, it } from 'node:test'
 
 import { RETRIES, fetchJSON, isTransientHttpFailure, parseRetryAfter, retryDelayMs, setFetchConcurrency } from '../src/fetch-json.js'
+import { listen } from './helpers.js'
 
 // The body a kimi-k3 run dies on, verbatim. It arrives under two statuses
 // — a 400 as often as a 429 — which is the whole reason the classifier
@@ -11,10 +12,7 @@ const UNAVAILABLE = '{"error":{"code":"upstream_unavailable","message":"Model un
 
 describe('isTransientHttpFailure', () => {
   it('flags a rate limit and every server error', () => {
-    assert.equal(isTransientHttpFailure(429, ''), true)
-    assert.equal(isTransientHttpFailure(500, ''), true)
-    assert.equal(isTransientHttpFailure(503, ''), true)
-    assert.equal(isTransientHttpFailure(529, ''), true)
+    for (const status of [429, 500, 503, 529]) assert.equal(isTransientHttpFailure(status, ''), true, `${status}`)
   })
 
   it('flags an upstream-unavailable body under ANY status', () => {
@@ -131,7 +129,7 @@ describe('retryDelayMs', () => {
   })
 })
 
-describe('the retry budgets', () => {
+describe('RETRIES', () => {
   it('is the default budget, and the most a non-transient failure gets', () => {
     // A larger `retries` buys only the transient class more; a smaller one
     // caps both, so this is a ceiling on the non-transient class, not a floor.
@@ -159,9 +157,8 @@ describe('fetchJSON retries', () => {
   const realSetTimeout = globalThis.setTimeout
 
   before(async () => {
-    server = http.createServer((req, res) => { requests++; handler(requests, res) })
-    await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve) })
-    url = `http://127.0.0.1:${server.address().port}/`
+    server = createServer((req, res) => { requests++; handler(requests, res) })
+    url = await listen(server)
     // The mock goes on HERE, one line before the loop schedules its wait,
     // and comes off as soon as that wait has been jumped — a window that
     // holds no I/O, only microtasks, so no request is ever in flight
@@ -181,9 +178,9 @@ describe('fetchJSON retries', () => {
     }
   })
 
-  after(async () => {
+  after(() => {
     console.error = originalError
-    await new Promise((resolve) => { server.close(resolve) })
+    server.close()
   })
 
   // The loop announces each wait immediately before taking it:
@@ -353,17 +350,16 @@ describe('setFetchConcurrency', () => {
   before(async () => {
     // Slow enough that the requests behind the first are still waiting for a slot when the limit
     // changes.
-    server = http.createServer((req, res) => {
+    server = createServer((req, res) => {
       most = Math.max(most, ++inFlight)
       setTimeout(() => { inFlight--; res.end('{}') }, 20)
     })
-    await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve) })
-    url = `http://127.0.0.1:${server.address().port}/`
+    url = await listen(server)
   })
 
-  after(async () => {
+  after(() => {
     setFetchConcurrency(Infinity)
-    await new Promise((resolve) => { server.close(resolve) })
+    server.close()
   })
 
   it('still runs the requests queued under the limit it replaced', { timeout: 5000 }, async () => {

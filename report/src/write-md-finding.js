@@ -74,11 +74,12 @@ function severityText(f, ctx) {
   return text
 }
 
+const codeLink = (label, url) => (isHttpUrl(url) ? link(code(label), url) : code(label))
+
 function locationText(f, ctx) {
   const label = locationLabel(f)
   if (!label) return ''
-  const url = ctx.hooks.location(f)
-  const ref = isHttpUrl(url) ? link(code(label), url) : code(label)
+  const ref = codeLink(label, ctx.hooks.location(f))
   const name = findingDisplayName(f)
   return name ? `${ref} \u00B7 ${code(name)}` : ref
 }
@@ -142,7 +143,7 @@ function evidenceList(f, ctx) {
     const label = locationLabel(row)
     const url = ctx.hooks.evidence(row, f, i)
     let ref = ''
-    if (label) ref = isHttpUrl(url) ? link(code(label), url) : code(label)
+    if (label) ref = codeLink(label, url)
     else if (isHttpUrl(url)) ref = autolink(url)
     const note = prose(evidenceNote(row))
     const head = marker + (ref || '(no reference)')
@@ -188,19 +189,19 @@ function caseBlocks(f, ctx, depth) {
   return blocks
 }
 
-export function groupSection(group, ctx, { headingText, depth }) {
-  const blocks = [heading(depth, headingText)]
-  if (group.length === 1) return joinBlocks([...blocks, ...caseBlocks(group[0], ctx, depth + 1)])
+export function groupSection(group, ctx, headingText) {
+  const blocks = [heading(3, headingText)]
+  if (group.length === 1) return joinBlocks([...blocks, ...caseBlocks(group[0], ctx, 4)])
   const reports = [...new Set(group.map((f) => ctx.hooks.report(f)).filter(Boolean))]
   const from = reports.length > 1 ? ` \u2014 reported in ${reports.map((r) => code(r)).join(', ')}` : ''
   blocks.push(`${plural(group.length, 'case')} of this finding${from}.`)
   const groupTitle = findingTitle(group[0])
   group.forEach((f, i) => {
     const loc = locationLabel(f)
-    blocks.push(heading(depth + 1, `Case ${i + 1} of ${group.length}${loc ? ` \u2014 ${code(loc)}` : ''}`))
+    blocks.push(heading(4, `Case ${i + 1} of ${group.length}${loc ? ` \u2014 ${code(loc)}` : ''}`))
     const own = findingTitle(f)
     if (own && own !== groupTitle) blocks.push(prose(own))
-    blocks.push(...caseBlocks(f, ctx, depth + 2))
+    blocks.push(...caseBlocks(f, ctx, 5))
   })
   return joinBlocks(blocks)
 }

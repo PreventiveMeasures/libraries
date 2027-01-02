@@ -81,9 +81,9 @@ export function readChecksums(lines, specs, sources) {
       continue
     }
     const key = fullName(item)
-    const named = quote(line.split(' ', 2).join(' '))
-    if (!(key in specs)) throw fail(`${named} is no gem of the sources`, number)
-    if (listed.has(key)) throw fail(`${named} a second time, where Bundler lists each gem once`, number)
+    const named = () => quote(line.split(' ', 2).join(' '))
+    if (!(key in specs)) throw fail(`${named()} is no gem of the sources`, number)
+    if (listed.has(key)) throw fail(`${named()} a second time, where Bundler lists each gem once`, number)
     listed.add(key)
     const spec = specs[key]
     if (item.checksum === undefined) continue

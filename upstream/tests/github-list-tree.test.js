@@ -1,21 +1,12 @@
 import assert from 'node:assert/strict'
-import { Buffer } from 'node:buffer'
-import { afterEach, describe, it } from 'node:test'
+import { describe, it } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 
 import { createClient } from '../github.js'
-import { objectId } from '../src/tree.js'
-import { SHA, SHA2, deepOf, forbidRequests, json, stubGitHub, stubTrees, treeOf } from './github-stub.js'
+import { forbidRequests } from './fetch-stub.js'
+import { API, SHA, SHA2, blob, deepOf, json, pathsOf, stubGitHub, stubTrees, treeOf } from './github-stub.js'
 
-const realFetch = globalThis.fetch
-afterEach(() => {
-  globalThis.fetch = realFetch
-})
-
-const API = 'https://api.github.com/repos/acme/app'
-const blob = (text, mode = '100644') => ({ mode, type: 'blob', sha: objectId('blob', Buffer.from(text)).toString('hex') })
 const list = (options) => createClient({ token: 't0ken' }).listRepoTree({ repo: 'acme/app', sha: SHA, ...options })
-const urls = (calls) => calls.map(({ url }) => url.slice(API.length))
 const byPath = (a, b) => (a.path < b.path ? -1 : 1)
 const sorted = (entries) => entries.toSorted(byPath)
 
@@ -40,7 +31,7 @@ describe('listRepoTree', () => {
   it("is the commit's tree in one listing, every entry by its path, as git has it", async () => {
     const calls = stubTrees(REPO)
     assert.deepEqual(await list(), { entries: DEEP, cut: false })
-    assert.deepEqual(urls(calls), [`/git/commits/${SHA}`, `/git/trees/${REPO.tree}?recursive=1`])
+    assert.deepEqual(pathsOf(calls), [`/git/commits/${SHA}`, `/git/trees/${REPO.tree}?recursive=1`])
     assert.deepEqual(await list({ paths: [] }), { entries: DEEP, cut: false })
   })
 
@@ -49,8 +40,8 @@ describe('listRepoTree', () => {
     const { entries, cut } = await list()
     assert.deepEqual(sorted(entries), sorted(DEEP))
     assert.equal(cut, false)
-    assert.deepEqual(urls(calls).slice(0, 3), [`/git/commits/${SHA}`, `/git/trees/${REPO.tree}?recursive=1`, `/git/trees/${REPO.tree}`])
-    assert.deepEqual(urls(calls).slice(3).toSorted(), [
+    assert.deepEqual(pathsOf(calls).slice(0, 3), [`/git/commits/${SHA}`, `/git/trees/${REPO.tree}?recursive=1`, `/git/trees/${REPO.tree}`])
+    assert.deepEqual(pathsOf(calls).slice(3).toSorted(), [
       ...['apps', 'bin', 'docs'].map((path) => `/git/trees/${at(path)}?recursive=1`), `/git/trees/${at('apps')}`,
       ...['apps/cli', 'apps/web'].map((path) => `/git/trees/${at(path)}?recursive=1`),
     ].toSorted())

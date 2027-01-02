@@ -4,12 +4,17 @@
 
 import { satisfies, validRange } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
-import { matchesGlob } from '../glob.js'
+import { matchesGlob, placesOf } from '../glob.js'
+import { checkDepth } from './hoist.js'
 
 // The microtask turns each request beneath a top-level one takes, all at once, before it checks for a
 // package of its version, a tarball URL as many as the registry. A directory is read at the top level
 // alone; beneath, only one read already, which yarn reads once all else has run, taking the first's.
 const TURNS = { registry: 5, workspace: 3, directory: 1 }
+
+// The most names and requests kept for the references made again (see check): two aliases of one package in
+// each of n packages in a row make 2^n, which yarn runs out of memory on, though some way past this.
+const MOST_AGAIN = 2_000_000
 
 // yarn's normalizePattern.
 export function splitPattern(pattern) {
@@ -76,13 +81,14 @@ function locOf({ kind, name, version, entry, dir }) {
 }
 
 class Resolver {
-  constructor({ lockfile, workspaces, rules, isDirectory, production = false }) {
+  constructor({ lockfile, workspaces, rules, isDirectory, production }) {
     Object.assign(this, { lockfile, workspaces, rules, isDirectory, production })
     this.patterns = new Map()
     this.byName = new Map()
     this.delayed = []
     this.late = []
     this.diverted = []
+    this.again = 0
   }
 
   addPattern(pattern, ref) {
@@ -98,20 +104,20 @@ class Resolver {
   infoOf(request) {
     const { name, range, hasVersion } = splitPattern(request.pattern)
     const workspace = this.workspaces.get(name)
-    if (workspace !== undefined && satisfies(workspace.version, range, { loose: true })) return { kind: 'workspace', name: workspace.name, version: workspace.version, workspace }
+    if (workspace !== undefined && satisfies(workspace.version, range, { loose: true })) return { kind: 'workspace', name: workspace.name, version: workspace.version, workspace, finds: true }
     const where = quote(request.pattern)
     const kind = kindOf(range, where)
     const entry = this.lockfile.packages[request.pattern]
     if (entry === undefined) throw new DeptreeError('yarn would resolve this pattern anew: the lockfile has no entry for it', where)
-    if (hasVersion && validRange(range) && !satisfies(entry.version, range)) {
+    if (hasVersion && kind === 'range' && !satisfies(entry.version, range)) {
       throw new DeptreeError(`yarn would resolve this pattern anew: the lockfile has ${entry.version}, which the range does not take`, where)
     }
-    if (kind !== 'directory') return { kind: 'registry', name, version: entry.version, entry, tag: kind === 'tag' }
+    if (kind !== 'directory') return { kind: 'registry', name, version: entry.version, entry, tag: kind === 'tag', finds: kind === 'range' }
     const dir = directoryOf(range, where)
     if (request.parentNames !== undefined && this.copyOf(name, dir) === undefined) {
       throw new DeptreeError('a file: directory asked for beneath the top level, and not by the root or a resolution first, is not supported', where)
     }
-    return { kind, name, version: entry.version, entry, dir }
+    return { kind, name, version: entry.version, entry, dir, finds: true }
   }
 
   refsOf(name) {
@@ -131,23 +137,43 @@ class Resolver {
     return this.rules.find((rule) => rule.name === name && matchesGlob(rule.glob, path))
   }
 
-  resolvedOf(name, range, info) {
-    return info.kind === 'directory' ? this.copyOf(name, info.dir) : this.exactMatch(name, validRange(range) ? info.version : range)
+  // The package a request finds resolved already; one of a tag, an alias or a tarball URL never `finds` one.
+  resolvedOf(name, info) {
+    if (!info.finds) return undefined
+    if (info.kind === 'directory') return this.copyOf(name, info.dir)
+    return this.refsOf(name).find((ref) => ref.version === info.version)
   }
 
-  exactMatch(name, version) {
-    return this.refsOf(name).find((ref) => ref.version === version)
+  // How far each resolution's glob has got along the names a request comes by, and its own.
+  standingOf(request) {
+    if (request.standing === undefined) {
+      const path = [...request.parentNames ?? [], splitPattern(request.pattern).name].join('/')
+      request.standing = this.rules.map(({ glob }) => placesOf(glob, path).join()).join('\n')
+    }
+    return request.standing
+  }
+
+  // Refuses a request beneath one of its own pattern through none but those that never find a package, each
+  // `above` the next, which comes again without end; but where a resolution's glob has got further along
+  // the names since, it may yet divert one of them.
+  checkEnds(request) {
+    for (let { above } = request; above !== undefined; above = above.above) {
+      if (above.pattern !== request.pattern || this.standingOf(above) !== this.standingOf(request)) continue
+      throw new DeptreeError('it depends on itself through tags, aliases or tarball URLs alone, each of which yarn resolves anew wherever it is asked for, without end, until it runs out of memory', quote(request.pattern))
+    }
   }
 
   // Waits where a package of its name and version is resolved already; else makes the reference and hands
-  // back its own requests. A tag or an alias never finds one, so each request of one makes a reference of
-  // its own, the last of which its pattern names.
+  // back its own requests. Each request that never finds one makes a reference of its own, the last of which
+  // its pattern names.
   check(request, info) {
-    const { name, range } = splitPattern(request.pattern)
-    if (this.resolvedOf(name, range, info) !== undefined) {
+    const { name } = splitPattern(request.pattern)
+    if (this.resolvedOf(name, info) !== undefined) {
       this.delayed.push(request)
       return []
     }
+    if (!info.finds) this.checkEnds(request)
+    checkDepth(request.parentNames?.length ?? 0, request.pattern)
     const ref = {
       name: info.name,
       version: info.version,
@@ -161,9 +187,11 @@ class Resolver {
       asked: asked(info, quote(request.pattern), this.production),
       optional: request.optional,
     }
-    this.addPattern(request.pattern, ref)
     const parentNames = [...request.parentNames ?? [], name]
-    return ref.asked.map((dep) => ({ pattern: dep.pattern, parentNames, optional: dep.optional || (!dep.dev && request.optional) }))
+    if (this.patterns.has(request.pattern)) this.again += parentNames.length + ref.asked.length
+    if (this.again > MOST_AGAIN) throw new DeptreeError('yarn resolves a tag, an alias or a tarball URL anew wherever it is asked for, which here is more often than is supported', quote(request.pattern))
+    this.addPattern(request.pattern, ref)
+    return ref.asked.map((dep) => ({ pattern: dep.pattern, parentNames, optional: dep.optional || (!dep.dev && request.optional), above: info.finds ? undefined : request }))
   }
 
   divert(request, rule) {
@@ -204,13 +232,14 @@ class Resolver {
         const next = queue.pop()
         if (seen.has(next.pattern)) continue
         seen.add(next.pattern)
-        const { name, range } = splitPattern(next.pattern)
+        const { name } = splitPattern(next.pattern)
         if (this.rules.some((rule) => rule.name === name)) return undefined
         const info = this.infoOf(next)
         const deps = asked(info, quote(next.pattern))
         if (info.kind === 'directory') return undefined
         names.add(name).add(info.name)
-        if (this.resolvedOf(name, range, info) === undefined) queue.push(...deps)
+        if (this.resolvedOf(name, info) !== undefined) continue
+        for (const dep of deps) queue.push(dep)
       }
     } catch (error) {
       if (error instanceof DeptreeError) return undefined
@@ -245,7 +274,6 @@ class Resolver {
       if (found) throw new DeptreeError(`yarn installs the directory ${quote(range)} for it, which is not supported`, where)
     }
     waiting[0].left = 1
-    return waiting
   }
 
   // A microtask turn: the requests a check makes start where it stood.
@@ -254,8 +282,11 @@ class Resolver {
     for (const strand of strands) {
       if (--strand.left > 0) {
         next.push(strand)
-      } else {
-        next.push(...this.check(strand.request, strand.info).map((child) => this.start(child)).filter(Boolean))
+        continue
+      }
+      for (const child of this.check(strand.request, strand.info)) {
+        const started = this.start(child)
+        if (started !== undefined) next.push(started)
       }
     }
     return next
@@ -264,10 +295,10 @@ class Resolver {
   run(request) {
     let strands = [this.start(request)].filter(Boolean)
     while (strands.length > 0) {
-      if (strands.every((strand) => strand.left === Infinity)) strands = this.answer(strands)
+      if (strands.every((strand) => strand.left === Infinity)) this.answer(strands)
       strands = this.turn(strands)
     }
-    this.delayed.push(...this.late)
+    for (const late of this.late) this.delayed.push(late)
     this.late = []
   }
 
@@ -275,8 +306,7 @@ class Resolver {
   settle() {
     for (const request of this.delayed) {
       const { name } = splitPattern(request.pattern)
-      const info = this.infoOf(request)
-      const ref = info.kind === 'directory' ? this.copyOf(name, info.dir) : this.exactMatch(name, info.version)
+      const ref = this.resolvedOf(name, this.infoOf(request))
       ref.requests.push(request)
       this.addPattern(request.pattern, ref)
       if (!request.optional) ref.optional = false

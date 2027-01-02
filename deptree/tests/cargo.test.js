@@ -5,22 +5,23 @@ import { pack } from '@preventive/archive/tar.js'
 import { createVfs } from '@preventive/vfs'
 import { DeptreeError, LockfileError, TomlError, buildCargoTree, findCargoMembers } from '../cargo.js'
 import { vendoredPackages } from '../src/cargo/registry.js'
-import { gathered, rawTar, sha256, slowed, stubRegistry } from './registry.js'
+import { listing } from './listing.js'
+import { gathered, rawTar, sha256, slowed, stubCrates } from './registry.js'
 
 const HOST = Object.freeze({ cargo: '1.97.0', os: 'linux' })
 const CRATES_IO = 'registry+https://github.com/rust-lang/crates.io-index'
 const encoder = new TextEncoder()
 
-// As cargo package normalizes a manifest, with `extra` after it.
-const published = (name, version, extra = '', packageKeys = '') => `[package]\nedition = "2021"\nname = "${name}"\nversion = "${version}"\n${packageKeys}build = false\nautobins = false\nautoexamples = false\nautotests = false\nautobenches = false\n\n[lib]\nname = "${name.replaceAll('-', '_')}"\npath = "src/lib.rs"\n${extra}`
+// As cargo package normalizes a manifest.
+const published = (name, version, packageKeys = '') => `[package]\nedition = "2021"\nname = "${name}"\nversion = "${version}"\n${packageKeys}build = false\nautobins = false\nautoexamples = false\nautotests = false\nautobenches = false\n\n[lib]\nname = "${name.replaceAll('-', '_')}"\npath = "src/lib.rs"\n`
 
 // A .crate as cargo package packs one, a GNU tar gzipped: every entry under
 // `<name>-<version>/`. `files` maps a path there to text, or to an entry's
 // fields; `entries` are entries as given, by their full names.
-async function crate(name, version, files = {}, { extra, packageKeys, entries = [] } = {}) {
+async function crate(name, version, files = {}, { packageKeys, entries = [] } = {}) {
   const top = `${name}-${version}`
   const list = [
-    { name: `${top}/Cargo.toml`, data: encoder.encode(published(name, version, extra, packageKeys)) },
+    { name: `${top}/Cargo.toml`, data: encoder.encode(published(name, version, packageKeys)) },
     { name: `${top}/src/lib.rs`, data: new Uint8Array() },
     ...Object.entries(files).map(([path, file]) => {
       const { data = '', ...fields } = typeof file === 'string' ? { data: file } : file
@@ -32,10 +33,6 @@ async function crate(name, version, files = {}, { extra, packageKeys, entries = 
 }
 
 const gzipped = (name, version, bytes) => ({ name, version, bytes, checksum: sha256(bytes), key: `${name} ${version} (${CRATES_IO})` })
-
-const crateUrl = (name, version) => `https://static.crates.io/crates/${name}/${name}-${version}.crate`
-
-const stubCrates = (crates) => stubRegistry(crates, crateUrl)
 
 // As cargo writes Cargo.lock: a path package where there is no checksum, each
 // dependency by name alone where the lockfile has one package of that name.
@@ -62,15 +59,6 @@ async function build(crates, options = {}) {
 async function read(crates, files) {
   stubCrates(crates)
   return await buildCargoTree({ project: createVfs(files), host: HOST })
-}
-
-function listing(vfs, at) {
-  const out = {}
-  for (const { path, type } of vfs.walk(at)) {
-    const { mode } = vfs.lstat(path)
-    out[path.slice(at.length + 1) || '.'] = type === 'directory' ? `dir ${mode.toString(8)}` : `${mode.toString(8)} ${path.endsWith('.cargo-checksum.json') ? '' : vfs.readText(path)}`.trimEnd()
-  }
-  return out
 }
 
 // The entries of a crate cargo 1.97 was recorded vendoring, and the
@@ -108,17 +96,18 @@ describe('buildCargoTree', () => {
   it('unpacks each .crate as cargo vendor does', async () => {
     const weird = await crate('weird', '1.0.0', WEIRD)
     const { vfs, stats } = await build([weird])
+    const checksums = `{${COMMENT}"files":{${WEIRD_SUMS}},"package":"${weird.checksum}"}`
     // Cargo passes over what is under a `.git` and the rest before it makes
     // any directory on the way, so `sub` is not made.
     assert.deepEqual(listing(vfs, '/vendor/weird'), {
       '.': 'dir 750',
       '.GIT': 'dir 755',
       '.GIT/y': '644 y',
-      '.cargo-checksum.json': '644',
+      '.cargo-checksum.json': `644 ${checksums}`,
       '.cargo_vcs_info.json': '644 {}',
       '.hidden': 'dir 755',
       '.hidden/file': '644 h',
-      'Cargo.toml': `644 ${published('weird', '1.0.0').trimEnd()}`,
+      'Cargo.toml': `644 ${published('weird', '1.0.0')}`,
       'Cargo.toml.orig': '644 orig',
       all: '755 a',
       deep: 'dir 755',
@@ -129,7 +118,7 @@ describe('buildCargoTree', () => {
       'run.sh': '755 run',
       secret: '600 s',
       src: 'dir 755',
-      'src/lib.rs': '644',
+      'src/lib.rs': '644 ',
       suid: '755 u',
       'x.rej': '644 rej',
       'ünï cödé': '644 n',
@@ -137,16 +126,15 @@ describe('buildCargoTree', () => {
       '\u{1F600}': '644 astral',
     })
     assert.equal(vfs.lstat('/vendor').mode, 0o755)
-    assert.equal(vfs.readText('/vendor/weird/.cargo-checksum.json'), `{${COMMENT}"files":{${WEIRD_SUMS}},"package":"${weird.checksum}"}`)
-    assert.deepEqual(stats, { packages: 2, vendored: 1, files: 17, bytes: vfs.readFile('/vendor/weird/.cargo-checksum.json').length + 29 + published('weird', '1.0.0').length })
+    assert.deepEqual(stats, { packages: 2, vendored: 1, files: 17, bytes: Buffer.byteLength(checksums) + 29 + published('weird', '1.0.0').length })
   })
 
   it('writes the $comment from cargo 1.97 on, as cargo does', async () => {
     const leaf = await crate('leaf', '1.0.0')
     const text = async (cargo) => (await build([leaf], { host: { ...HOST, cargo } })).vfs.readText('/vendor/leaf/.cargo-checksum.json')
     const files = `"files":{"Cargo.toml":"${sha256(published('leaf', '1.0.0'))}","src/lib.rs":"${sha256('')}"},"package":"${leaf.checksum}"}`
-    for (const cargo of ['1.94.0', '1.94.1', '1.95.0', '1.96.0']) assert.equal(await text(cargo), `{${files}`)
-    for (const cargo of ['1.97.0', '1.98.1', '1.99.0']) assert.equal(await text(cargo), `{${COMMENT}${files}`)
+    for (const cargo of ['1.94.0', '1.94.1', '1.95.0', '1.96.0']) assert.equal(await text(cargo), `{${files}`, cargo)
+    for (const cargo of ['1.97.0', '1.98.1', '1.99.0']) assert.equal(await text(cargo), `{${COMMENT}${files}`, cargo)
   })
 
   it('names each directory after the package, and after its version but for the greatest of a name', async () => {
@@ -219,7 +207,7 @@ describe('a workspace', () => {
     const { crates, files, lockfile } = await workspace()
     const project = await read(crates, { ...files, 'Cargo.lock': lockfile, 'crates/lib/src/lib.rs': '' })
     assert.deepEqual(project.installed.map(({ path }) => path), ['vendor/dup-0.1.0', 'vendor/dup'])
-    assert.deepEqual(project.stats, { packages: 7, vendored: 2, files: 6, bytes: project.stats.bytes })
+    assert.deepEqual(project.stats, { packages: 7, vendored: 2, files: 6, bytes: 1172 })
     const given = await build(crates, { lockfile, manifests: manifestsOf(files) })
     assert.deepEqual(listing(given.vfs, '/vendor'), listing(project.vfs, '/vendor'))
   })
@@ -397,18 +385,18 @@ describe('fetching', () => {
   it('fetches sixteen .crates at a time', async () => {
     const crates = await Promise.all(Array.from({ length: 20 }, (_, i) => crate(`pkg-${String.fromCodePoint(122 - i)}`, '1.0.0', { a: String(i) })))
     stubCrates(crates)
-    const count = gathered(16)
+    const most = gathered(16)
     const { stats } = await buildCargoTree(givenOf(crates))
-    assert.equal(count.most, 16)
+    assert.equal(most(), 16)
     assert.equal(stats.vendored, 20)
   })
 
   it('refuses once every fetch started has ended', async () => {
     const crates = [await crate('aaa', '1.0.0'), await crate('bbb', '1.0.0')]
     stubCrates(crates)
-    const count = slowed(20, (input) => (input.includes('/aaa/') ? Response.json({ errors: [] }, { status: 404 }) : undefined))
+    const open = slowed(20, (input) => (input.includes('/aaa/') ? Response.json({ errors: [] }, { status: 404 }) : undefined))
     await assert.rejects(buildCargoTree(givenOf(crates)), /^DeptreeError: packages\["aaa 1\.0\.0 /u)
-    assert.equal(count.open, 0)
+    assert.equal(open(), 0)
   })
 })
 

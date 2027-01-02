@@ -3,7 +3,7 @@
 
 import { dirname, relative, resolve } from 'node:path'
 
-import { ASSET, EMPTY, newState, posixRelative } from './build-host.js'
+import { ASSET, EMPTY, newState, posixRelative, realOf } from './build-host.js'
 import { defaults, diskHost } from './defaults.js'
 import { unmatchedImports } from './esm-imports.js'
 import { jsval } from './jsval.js'
@@ -79,10 +79,12 @@ export function withDefaults(options) {
     sourcemap: false,
     prelude: null,
     // cache: Map<path, { contents, result, at }>, reused while a file is unchanged; store: rn-serve's on-disk
-    // load cache; kept(path): a load result to reuse without reading the file, else undefined.
+    // load cache; kept(path): a load result to reuse without reading the file, else undefined;
+    // assetData(run, path, make, read): an asset's data, make()'s or a build before's, its files noted in `read`.
     cache: null,
     store: null,
     kept: null,
+    assetData: null,
     checkImports: false,
     // restrictions.js's restrictionsOf().
     restrict: null,
@@ -146,17 +148,9 @@ const realSources = (file) => {
 // Kept in `store` to spare a later run loading the config. A missing entry is left to the build to report.
 export async function loweredOf({ babel, babelPlugins, host = diskHost, projectRoot, entry, store }) {
   if (babel === null) return {}
-  const path = realOrGiven(host, resolve(projectRoot, entry))
+  const path = realOf(host, resolve(projectRoot, entry))
   const lowered = () => loweredAt(babelPlugins, path)
   return await (store === null ? lowered() : store.keep('lowered', path, lowered))
-}
-
-const realOrGiven = (host, path) => {
-  try {
-    return host.realpath(path)
-  } catch {
-    return path
-  }
 }
 
 export async function loweredAt(babelPlugins, path) {

@@ -3,10 +3,7 @@ import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { createVfs } from '@preventive/vfs'
 import { packDirectory } from '../src/pnpm/packlist.js'
-
-// Milliseconds of CPU spent since `start`: what the work cost, which a
-// machine busy with other tests stretches on the clock and not here.
-const cpuMs = (start) => { const { user, system } = cpuUsage(start); return (user + system) / 1000 }
+import { cpuMs } from './helpers.js'
 
 // What pnpm 10, 11 and 12 install of a `file:` dependency's directory.
 // Each list here is what real installs of these versions kept, file for file.
@@ -16,10 +13,11 @@ const V12 = '12.8.1'
 const NPM_PACKLISTS = ['10.30.3', V10, '11.27.0', V11]
 
 const textOf = (paths) => Object.fromEntries(paths.map((path) => [path, `// ${path}\n`]))
+const NAMED = { name: 'foo', version: '1.0.0' }
+const directory = (files, manifest = JSON.stringify(NAMED)) => createVfs(Object.fromEntries(Object.entries({ 'package.json': manifest, ...files }).map(([path, text]) => [`d/${path}`, text])))
 const pack = (files, pnpm, fields = {}, { raw } = {}) => {
-  const manifest = { name: 'foo', version: '1.0.0', ...fields }
-  const all = { 'package.json': raw ?? JSON.stringify(manifest), ...Array.isArray(files) ? textOf(files) : files }
-  const vfs = createVfs(Object.fromEntries(Object.entries(all).map(([path, text]) => [`d/${path}`, text])))
+  const manifest = { ...NAMED, ...fields }
+  const vfs = directory(Array.isArray(files) ? textOf(files) : files, raw ?? JSON.stringify(manifest))
   return [...packDirectory(vfs, 'd', manifest, pnpm, 'x').keys()]
 }
 
@@ -57,7 +55,7 @@ describe('packDirectory by the built-in rules', () => {
       'Node_Modules/q.js', 'node_modules/n/index.js', 'lib/README.orig',
     ]
     keeps(files, fields, {
-      [`${V10}`]: ['Node_Modules/q.js', 'bun.lockb', 'cli.js', 'index.js', 'lib/README.orig', 'lib/yarn.lock', 'package.json', 'yarn.lock.d/b'],
+      [V10]: ['Node_Modules/q.js', 'bun.lockb', 'cli.js', 'index.js', 'lib/README.orig', 'lib/yarn.lock', 'package.json', 'yarn.lock.d/b'],
       [V11]: ['cli.js', 'index.js', 'lib/yarn.lock', 'package.json', 'yarn.lock.d/b'],
       [V12]: ['.DS_store', '._foo', '.lock-wscript', 'NPM-DEBUG.LOG', 'Node_Modules/q.js', 'X.ORIG', 'Yarn.Lock', 'build/config.gypi', 'bun.lockb', 'cli.js', 'cvs/x', 'index.js', 'package.json', 'star*.js', 'x.orig/a.js', 'yarn.lock.d/b'],
     })
@@ -69,7 +67,7 @@ describe('packDirectory by the built-in rules', () => {
   // npm-packlist 5 reads a bin normalized, npm-packlist 10 as it is.
   it('keeps what main, browser and bin name, each by its own rules', () => {
     keeps(['index.js', '.npmrc', 'x.orig', 'yarn.lock', '.git/a.js'], { browser: '.npmrc', main: 'x.orig', bin: { foo: 'yarn.lock', bar: './.git/a.js' } }, {
-      [`${V10}`]: ['.npmrc', 'index.js', 'package.json', 'x.orig', 'yarn.lock'],
+      [V10]: ['.npmrc', 'index.js', 'package.json', 'x.orig', 'yarn.lock'],
       [V11]: ['.git/a.js', '.npmrc', 'index.js', 'package.json', 'x.orig', 'yarn.lock'],
       [V12]: ['index.js', 'package.json'],
     })
@@ -151,7 +149,7 @@ describe('packDirectory by package.json\'s files', () => {
   // with it; npm-packlist 10 walks into `LIB` no more than into lib.
   it('matches without case for pnpm 10 and 11, and with it for pnpm 12', () => {
     keeps(textOf([...COMMON, 'Docs/A.md']), { files: ['LIB', 'Index.JS', 'docs'] }, {
-      [`${V10}`]: ['Docs/A.md', 'LICENSE', 'README.md', 'docs/guide.md', 'index.js', 'lib/a.js', 'lib/b.js', 'lib/sub/c.js', 'lib/sub/d.ts', 'package.json'],
+      [V10]: ['Docs/A.md', 'LICENSE', 'README.md', 'docs/guide.md', 'index.js', 'lib/a.js', 'lib/b.js', 'lib/sub/c.js', 'lib/sub/d.ts', 'package.json'],
       [V11]: ['Docs/A.md', 'LICENSE', 'README.md', 'docs/guide.md', 'index.js', 'package.json'],
       [V12]: ['LICENSE', 'README.md', 'docs/guide.md', 'package.json'],
     })
@@ -160,11 +158,11 @@ describe('packDirectory by package.json\'s files', () => {
   // npm-packlist 5 keeps each path a glob takes in spite of its own rules.
   it('keeps for pnpm 10 what a glob takes that their rules leave out', () => {
     keeps(textOf(COMMON), { files: ['index.js/', 'lib/a.js', 'lib/*'] }, {
-      [`${V10}`]: ['LICENSE', 'README.md', 'lib/.DS_Store', 'lib/a.js', 'lib/b.js', 'lib/sub/c.js', 'lib/sub/d.ts', 'lib/x.orig', 'package.json'],
+      [V10]: ['LICENSE', 'README.md', 'lib/.DS_Store', 'lib/a.js', 'lib/b.js', 'lib/sub/c.js', 'lib/sub/d.ts', 'lib/x.orig', 'package.json'],
       [`${V11} ${V12}`]: ['LICENSE', 'README.md', 'lib/a.js', 'lib/b.js', 'lib/sub/c.js', 'lib/sub/d.ts', 'package.json'],
     })
     keeps(textOf([...COMMON, '.eslintrc', 'lib/.hidden.js', '.github/ci.yml']), { files: ['.*', 'lib/.*'] }, {
-      [`${V10}`]: ['.eslintrc', '.github/ci.yml', '.npmrc', 'LICENSE', 'README.md', 'lib/.DS_Store', 'lib/.hidden.js', 'package.json'],
+      [V10]: ['.eslintrc', '.github/ci.yml', '.npmrc', 'LICENSE', 'README.md', 'lib/.DS_Store', 'lib/.hidden.js', 'package.json'],
       [V11]: ['.eslintrc', 'LICENSE', 'README.md', 'lib/.hidden.js', 'package.json'],
       [V12]: ['.eslintrc', '.github/ci.yml', 'LICENSE', 'README.md', 'lib/.hidden.js', 'package.json'],
     })
@@ -224,7 +222,7 @@ describe('packDirectory by .npmignore and .gitignore', () => {
   // `[object Object]`, which takes one character of those for pnpm 10 and 11.
   it('keeps what npm-packlist makes of a bin or a browser it reads as text', () => {
     keeps({ ...textOf(['cli.js', 'c', 'l', 'i', 's', 'j', 'x']), '.npmignore': 'c\nl\nx\ns\n' }, { bin: 'cli.js' }, {
-      [`${V10}`]: ['cli.js', 'i', 'j', 'package.json'],
+      [V10]: ['cli.js', 'i', 'j', 'package.json'],
       [V11]: ['c', 'cli.js', 'i', 'j', 'l', 'package.json', 's'],
       [V12]: ['.npmignore', 'cli.js', 'i', 'j', 'package.json'],
     })
@@ -268,7 +266,7 @@ describe('packDirectory by the version that installs', () => {
     const files = { ...textOf(['lib/a.js', 'index.js', 'test/t.js', 'x.orig']), '.npmignore': 'test\n' }
     const raw = '\uFEFF{"name":"foo","version":"1.0.0","main":"x.orig","files":["lib"]}'
     keeps(files, { main: 'x.orig', files: ['lib'] }, {
-      [`${V10}`]: ['index.js', 'lib/a.js', 'package.json'],
+      [V10]: ['index.js', 'lib/a.js', 'package.json'],
       [V11]: ['lib/a.js', 'package.json', 'x.orig'],
       [V12]: ['lib/a.js', 'package.json'],
     }, { raw })
@@ -277,6 +275,7 @@ describe('packDirectory by the version that installs', () => {
 })
 
 describe('packDirectory refuses', () => {
+  const modesOf = (vfs, pnpm) => [...packDirectory(vfs, 'd', NAMED, pnpm, 'x')].map(([path, { mode }]) => [path, mode])
   const refused = [
     ['braces in files', [], { files: ['lib/{a,b}.js'] }, /^DeptreeError: x: "lib\/\{a,b\}\.js" has glob syntax, which is not followed here: of glob syntax, only \* and \? are$/u],
     ['a class in files', [], { files: ['lib/[ab].js'] }, /"lib\/\[ab\]\.js" has glob syntax/u],
@@ -305,49 +304,39 @@ describe('packDirectory refuses', () => {
   })
 
   it('a link, and a mode a checkout does not have', () => {
-    const manifest = { name: 'foo', version: '1.0.0' }
-    const vfs = createVfs({ 'd/package.json': JSON.stringify(manifest), 'd/a.js': '' })
+    const vfs = directory({ 'a.js': '' })
     vfs.symlink('a.js', '/d/b.js')
-    for (const pnpm of [V10, V11, V12]) assert.throws(() => packDirectory(vfs, 'd', manifest, pnpm, 'x'), /^DeptreeError: x: "b\.js": a link in a directory pnpm installs a copy of is not supported$/u, pnpm)
-    const odd = createVfs({ 'd/package.json': JSON.stringify(manifest), 'd/a.js': '' })
+    for (const pnpm of [V10, V11, V12]) assert.throws(() => packDirectory(vfs, 'd', NAMED, pnpm, 'x'), /^DeptreeError: x: "b\.js": a link in a directory pnpm installs a copy of is not supported$/u, pnpm)
+    const odd = directory({ 'a.js': '' })
     odd.chmod('/d/a.js', 0o600)
-    assert.throws(() => packDirectory(odd, 'd', manifest, V10, 'x'), /^DeptreeError: x: "a\.js": its mode, 600, is not 644, 664, 755 or 775, which is not supported$/u)
+    assert.throws(() => packDirectory(odd, 'd', NAMED, V10, 'x'), /^DeptreeError: x: "a\.js": its mode, 600, is not 644, 664, 755 or 775, which is not supported$/u)
   })
 
   // Not refused: a checkout's modes under umask 002, kept as they are.
   it('nothing of 664 or 775', () => {
-    const manifest = { name: 'foo', version: '1.0.0' }
-    const vfs = createVfs({ 'd/package.json': JSON.stringify(manifest), 'd/a.js': '', 'd/b.sh': '' })
-    vfs.chmod('/d/package.json', 0o664)
-    vfs.chmod('/d/a.js', 0o664)
-    vfs.chmod('/d/b.sh', 0o775)
-    for (const pnpm of [V10, V11, V12]) {
-      const modes = [...packDirectory(vfs, 'd', manifest, pnpm, 'x')].map(([path, { mode }]) => [path, mode])
-      assert.deepEqual(modes, [['a.js', 0o664], ['b.sh', 0o775], ['package.json', 0o664]], pnpm)
-    }
+    const vfs = directory({ 'a.js': '', 'b.sh': '' })
+    for (const [path, mode] of [['package.json', 0o664], ['a.js', 0o664], ['b.sh', 0o775]]) vfs.chmod(`/d/${path}`, mode)
+    for (const pnpm of [V10, V11, V12]) assert.deepEqual(modesOf(vfs, pnpm), [['a.js', 0o664], ['b.sh', 0o775], ['package.json', 0o664]], pnpm)
   })
 
   // pnpm 12.8.0 installs each file of a `file:` directory at 644, whatever
   // its mode, and 12.8.1 keeps it again: a mode but 644 is refused for
   // 12.8.0 alone, and 644 is taken.
   it('for pnpm 12.8.0, a mode but 644', () => {
-    const manifest = { name: 'foo', version: '1.0.0' }
     for (const mode of [0o664, 0o755, 0o775]) {
-      const vfs = createVfs({ 'd/package.json': JSON.stringify(manifest), 'd/a.sh': '' })
+      const vfs = directory({ 'a.sh': '' })
       vfs.chmod('/d/a.sh', mode)
-      assert.throws(() => packDirectory(vfs, 'd', manifest, '12.8.0', 'x'), new RegExp(`^DeptreeError: x: "a\\.sh": its mode, ${mode.toString(8)}, is not 644, which pnpm 12\\.8\\.0 installs it at, and that is not supported$`, 'u'))
-      for (const pnpm of ['12.7.0', V12]) assert.equal(packDirectory(vfs, 'd', manifest, pnpm, 'x').get('a.sh').mode, mode, pnpm)
+      assert.throws(() => packDirectory(vfs, 'd', NAMED, '12.8.0', 'x'), new RegExp(`^DeptreeError: x: "a\\.sh": its mode, ${mode.toString(8)}, is not 644, which pnpm 12\\.8\\.0 installs it at, and that is not supported$`, 'u'))
+      for (const pnpm of ['12.7.0', V12]) assert.deepEqual(modesOf(vfs, pnpm), [['a.sh', mode], ['package.json', 0o644]], pnpm)
     }
-    const vfs = createVfs({ 'd/package.json': JSON.stringify(manifest), 'd/a.js': '' })
-    assert.deepEqual([...packDirectory(vfs, 'd', manifest, '12.8.0', 'x')].map(([path, { mode }]) => [path, mode]), [['a.js', 0o644], ['package.json', 0o644]])
+    assert.deepEqual(modesOf(directory({ 'a.js': '' }), '12.8.0'), [['a.js', 0o644], ['package.json', 0o644]])
   })
 
   // A link the rules leave out is never looked at.
   it('no link a .gitignore leaves out', () => {
-    const manifest = { name: 'foo', version: '1.0.0' }
-    const vfs = createVfs({ 'd/package.json': JSON.stringify(manifest), 'd/a.js': '', 'd/.gitignore': 'b.js\n' })
+    const vfs = directory({ 'a.js': '', '.gitignore': 'b.js\n' })
     vfs.symlink('a.js', '/d/b.js')
-    assert.deepEqual([...packDirectory(vfs, 'd', manifest, V10, 'x').keys()], ['a.js', 'package.json'])
+    assert.deepEqual([...packDirectory(vfs, 'd', NAMED, V10, 'x').keys()], ['a.js', 'package.json'])
   })
 })
 

@@ -1,6 +1,6 @@
 // Records what Info-ZIP zip writes for the trees below, and what Python's
 // zipfile writes when it cannot seek (data descriptors), into
-// tests/fixtures/info-zip.js. Needs Linux, Info-ZIP zip 3.0 and python3:
+// tests/zip/fixtures/info-zip.js. Needs Linux, Info-ZIP zip 3.0 and python3:
 //
 //     node archive/scripts/record-info-zip.js
 //

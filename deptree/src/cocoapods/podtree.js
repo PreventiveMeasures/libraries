@@ -71,7 +71,7 @@ export class PodTree {
         // A link to nothing at all, which leads nowhere.
         if (++followed > this.limits.links || node.target === '') return undefined
         if (node.target.startsWith('/')) throw new DeptreeError(`${quote(next)} links to the absolute ${quote(node.target)}`, this.where)
-        pending.push(...node.target.split('/').toReversed())
+        for (const segment of node.target.split('/').toReversed()) pending.push(segment)
         continue
       }
       if (node.type === 'file' && pending.length > 0) return undefined

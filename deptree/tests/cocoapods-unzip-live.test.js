@@ -4,8 +4,7 @@ import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
-import { DeptreeError } from '../src/error.js'
-import { portExtract, random, rawZipCaseOf, sorted, zipCaseOf } from './cocoapods-archives.js'
+import { compareExtractions, random, rawZipCaseOf, zipCaseOf } from './cocoapods-archives.js'
 
 // Info-ZIP's unzip on the machine, if any, against the port: `unzip file.zip
 // -d <dir>` as RemoteFile runs it, with nothing on stdin, under a umask of
@@ -61,23 +60,7 @@ describe('the port, against unzip', { skip: SKIP }, () => {
       const r = random(seed)
       const cases = []
       for (let i = 0; i < 300; i++) cases.push({ ...await caseOf(r), flatten: false })
-      const unzipped = unzipExtract(cases)
-      let compared = 0
-      let refused = 0
-      for (const [i, one] of cases.entries()) {
-        const expected = unzipped[i]
-        let ours
-        try {
-          ours = await portExtract(one)
-        } catch (error) {
-          if (!(error instanceof DeptreeError)) throw error
-          refused++
-          continue
-        }
-        assert.equal(expected.error, undefined, `unzip fails on what the port takes: ${expected.error} ${JSON.stringify(one)}`)
-        assert.deepEqual(sorted(ours), sorted(expected.entries), JSON.stringify(one))
-        compared++
-      }
+      const { compared, refused } = await compareExtractions(cases, unzipExtract(cases), 'unzip')
       assert.ok(compared > 100 && refused > 20, `compared ${compared}, refused ${refused}`)
     })
   }

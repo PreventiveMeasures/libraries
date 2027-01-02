@@ -6,20 +6,14 @@ import { describe, it } from 'node:test'
 // `ai/` is the model layer — the registry, the provider adapters and the
 // wire formats they are assembled from, the request transport, the
 // conversation loop, and the response cache. It is meant to stand on its
-// own: nothing in it may reach into the pipeline that uses it (src/), the
-// shared helpers (common/), or the server, so the layer can be read,
-// tested and lifted out without dragging the rest of the repo behind it.
-// Dependencies run one way — src/ imports ai/, never the reverse.
+// own: nothing in it may reach into another package of this repo by path,
+// so the layer can be read, tested and published without the rest.
 //
 // Enforced here rather than left to review because a single `../` is all
 // it takes to undo, and it reads as harmless in a diff.
-//
-// The other half of the boundary — that nothing outside reaches PAST
-// index.js into the modules behind it — is tests/ai-surface.test.js.
 const AI_DIR = new URL('../', import.meta.url)
-const SRC_DIR = new URL('src/', AI_DIR)
-
-const sourced = (name) => name.endsWith('.js') || name.endsWith('.d.ts')
+const read = (name) => readFileSync(new URL(name, AI_DIR), 'utf8')
+const shipped = JSON.parse(read('package.json')).files
 
 // The front door plus the modules behind it. `tests/` is deliberately left
 // out: these files are inside the layer either way, and a test may reach for
@@ -28,12 +22,11 @@ const sourced = (name) => name.endsWith('.js') || name.endsWith('.d.ts')
 // Recursive, because src/ has subdirectories — a flat read silently stops
 // checking any module that moves into one.
 const files = [
-  new URL('index.js', AI_DIR),
-  new URL('index.d.ts', AI_DIR),
-  ...readdirSync(SRC_DIR, { recursive: true })
-    .map((name) => name.split(sep).join('/'))
-    .filter(sourced)
-    .map((name) => new URL(name, SRC_DIR)),
+  'index.js',
+  'index.d.ts',
+  ...readdirSync(new URL('src/', AI_DIR), { recursive: true })
+    .filter((name) => name.endsWith('.js') || name.endsWith('.d.ts'))
+    .map((name) => `src/${name.split(sep).join('/')}`),
 ]
 
 // Every way a module specifier can be written: static import/export-from,
@@ -42,30 +35,6 @@ const files = [
 // being decorative).
 const SPECIFIER_RE = /(?:\bfrom|\bimport|\brequire)\s*\(?\s*(?<quote>['"`])(?<spec>[^'"`]+)\k<quote>/gu
 
-function specifiersOf(source) {
-  return [...source.matchAll(SPECIFIER_RE)].map((m) => m.groups.spec)
-}
-
-// Everything the package can reach at run time has to be IN the package.
-// src/ollama.js was absent from `files` for a whole PR: providers.js imports
-// it unconditionally, so an install would have failed on every provider, and
-// the boundary checks below all read the filesystem rather than the manifest.
-describe('ai/ ships every module it imports', () => {
-  const manifest = JSON.parse(readFileSync(new URL('package.json', AI_DIR), 'utf8'))
-  const shipped = new Set(manifest.files)
-
-  it('lists a plausible set of files', () => {
-    assert.ok(shipped.size > 5, `expected a files allowlist, found ${shipped.size}`)
-  })
-
-  for (const file of files) {
-    const name = file.href.slice(AI_DIR.href.length)
-    it(`files includes ${name}`, () => {
-      assert.ok(shipped.has(name), `${name} is in src/ but not in package.json files`)
-    })
-  }
-})
-
 describe('ai/ is self-contained', () => {
   it('has files to check, including the nested ones', () => {
     // A typo'd directory or an extension this stopped matching would make
@@ -73,25 +42,28 @@ describe('ai/ is self-contained', () => {
     assert.ok(files.length > 5, `expected the ai/ modules, found ${files.length}`)
     // And a subdirectory has to be reached, or the check silently shrinks to
     // whatever happens to sit at the top of src/.
-    const names = files.map((file) => file.href.slice(AI_DIR.href.length))
-    assert.ok(names.some((name) => name.split('/').length > 2), `expected a nested module, found ${names.join(', ')}`)
+    assert.ok(files.some((name) => name.split('/').length > 2), `expected a nested module, found ${files.join(', ')}`)
   })
 
-  for (const file of files) {
-    const name = file.href.slice(AI_DIR.href.length)
+  // Everything the package can reach at run time has to be IN the package.
+  // src/ollama.js was absent from `files` for a whole PR: providers.js imports
+  // it unconditionally, so an install would have failed on every provider, and
+  // the boundary check below reads the filesystem rather than the manifest.
+  it('ships every module it imports', () => {
+    assert.deepEqual(files.filter((name) => !shipped.includes(name)), [], 'not in package.json files')
+  })
+
+  for (const name of files) {
     it(`${name} imports nothing outside ai/`, () => {
-      for (const spec of specifiersOf(readFileSync(file, 'utf8'))) {
+      const relative = [...read(name).matchAll(SPECIFIER_RE)]
+        .map((m) => m.groups.spec)
         // A bare specifier is node: or an npm dependency — both fine, they
         // travel with the package rather than with this repo's layout.
-        if (!spec.startsWith('.')) continue
-        // Anything relative has to land back inside ai/, wherever within it
-        // the importing file happens to sit.
-        const target = new URL(spec, file)
-        assert.ok(
-          target.href.startsWith(AI_DIR.href),
-          `${name} imports ${spec} — ai/ may only import within itself, node: builtins and npm packages`,
-        )
-      }
+        .filter((spec) => spec.startsWith('.'))
+      // Anything relative has to land back inside ai/, wherever within it
+      // the importing file happens to sit.
+      const outside = relative.filter((spec) => !new URL(spec, new URL(name, AI_DIR)).href.startsWith(AI_DIR.href))
+      assert.deepEqual(outside, [], 'ai/ may only import within itself, node: builtins and npm packages')
     })
   }
 })
@@ -102,12 +74,9 @@ describe('ai/ is self-contained', () => {
 // a bidirectional override or a lookalike letter. A comment says it in
 // ASCII; a string or regexp that needs a character writes it as a \u escape.
 describe('ai/ ships printable ASCII alone', () => {
-  const dir = new URL('../', import.meta.url)
-  const published = JSON.parse(readFileSync(new URL('package.json', dir), 'utf8')).files
-
-  for (const name of ['package.json', ...published]) {
+  for (const name of ['package.json', ...shipped]) {
     it(`${name} is printable ASCII`, () => {
-      const text = readFileSync(new URL(name, dir), 'utf8')
+      const text = read(name)
       const at = text.search(/[^\n\u0020-\u007E]/u)
       if (at === -1) return
       const line = text.slice(0, at).split('\n').length

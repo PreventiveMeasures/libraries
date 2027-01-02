@@ -1,5 +1,5 @@
 import { LockfileError, at, quote } from '../error.js'
-import { unwritten } from '../lines.js'
+import { checkWritten } from '../lines.js'
 import { checkRepo, isCommit, isHexSha256, isHttpUrlAnyCase } from '../names.js'
 import { compareCodePoints } from '../order.js'
 import { checkOptions, string } from '../shape.js'
@@ -60,10 +60,6 @@ function layout(version, entries) {
   return `${[...head, ...tables].join('\n\n')}\n`
 }
 
-function checkLayout(text, expected) {
-  if (text !== expected) throw unwritten(text.split('\n'), expected.split('\n'), 'Soldeer')
-}
-
 export function parseSoldeerLockfile(text, options = {}) {
   if (typeof text !== 'string') throw new TypeError('expected a string')
   const { config } = checkOptions(options, ['config'])
@@ -87,7 +83,7 @@ export function parseSoldeerLockfile(text, options = {}) {
     entries.push(read)
   }
   // As read, as an object lists a name like `9` first.
-  checkLayout(text, layout(version, entries))
+  checkWritten(text, layout(version, entries), 'Soldeer')
   if (config !== undefined) checkConfig(config, dependencies)
   return { lockfileVersion: version ?? 1, dependencies }
 }

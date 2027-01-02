@@ -1,28 +1,21 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { after, describe, it } from 'node:test'
+import { symlink } from 'node:fs/promises'
+import { join } from 'node:path'
+import { describe, it } from 'node:test'
 
 import { findGitCheckout } from '../git.js'
+import { ownDir, plant } from './files.js'
 
 const SHA = '3f786850e387550fdab836ed7e6dc881de23001b'
 const SHA2 = '89e6c98d92887913cadf06b2adb97f26cde4849b'
 
-const base = await mkdtemp(join(tmpdir(), 'upstream-git-test-'))
+const base = ownDir('git')
 let count = 0
-
-after(async () => {
-  await rm(base, { recursive: true, force: true })
-})
 
 // A checkout on disk, from a map of paths under it to file contents.
 async function checkout(files) {
   const root = join(base, `repo-${++count}`)
-  for (const [path, contents] of Object.entries(files)) {
-    await mkdir(dirname(join(root, path)), { recursive: true })
-    await writeFile(join(root, path), contents)
-  }
+  for (const [path, contents] of Object.entries(files)) await plant(join(root, path), contents)
   return root
 }
 
@@ -86,9 +79,7 @@ describe('findGitCheckout', () => {
       'https://github.com:443/acme/app.git',
     ]
     for (const url of urls) {
-      const result = await findGitCheckout(await checkout({ '.git/HEAD': `${SHA}\n`, '.git/config': config(url) }))
-      assert.deepEqual(result, { github: 'acme/app', directory: '', url: 'https://github.com/acme/app', commit: SHA }, url)
-      assert.doesNotMatch(JSON.stringify(result), /secret|x-access-token|git@|\.git\b/u)
+      assert.deepEqual(await findGitCheckout(await checkout({ '.git/HEAD': `${SHA}\n`, '.git/config': config(url) })), { github: 'acme/app', directory: '', url: 'https://github.com/acme/app', commit: SHA }, url)
     }
   })
 
