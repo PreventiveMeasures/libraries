@@ -3,7 +3,7 @@
 import { join } from 'node:path'
 
 import { COMPILED } from './project-resources.js'
-import { addDependency, addFile, addSystemFramework, configurationsOf, isOldFormat, newFile, newGroup, newTarget, setAll, targetDefaults } from './project.js'
+import { addDependency, addFile, addSystemFramework, isOldFormat, newFile, newGroup, newTarget, setAll, sharedConfigurationsOf, targetDefaults } from './project.js'
 import { BUILD_DIR, intermediate } from './settings.js'
 import * as support from './support.js'
 
@@ -48,7 +48,7 @@ function resourceOutputs(resources) {
 // `write` writes a file of the target's support files; `aggregate.configText` is its .xcconfig.
 export function addAggregateTarget(project, aggregate, write) {
   const settings = {
-    ...targetDefaults(aggregate.platform.target, project.objectVersion),
+    ...targetDefaults(aggregate.archs),
     MACH_O_TYPE: 'staticlib',
     OTHER_LDFLAGS: '',
     OTHER_LIBTOOLFLAGS: '',
@@ -65,7 +65,7 @@ export function addAggregateTarget(project, aggregate, write) {
     write(aggregate, name, text)
     return newFile(project, group, join(dir, name))
   }
-  for (const configuration of configurationsOf(native)) configuration.baseConfigurationReference = addSupport(`${aggregate.label}.${configuration.name.replaceAll('/', '-').toLowerCase()}.xcconfig`, aggregate.configText)
+  for (const configuration of sharedConfigurationsOf(project, native)) configuration.baseConfigurationReference = addSupport(`${aggregate.label}.${configuration.name.replaceAll('/', '-').toLowerCase()}.xcconfig`, aggregate.configText)
   if (aggregate.framework) {
     addSupport(`${aggregate.label}-Info.plist`, support.infoPlist('1.0.0', 'FMWK'))
     setAll(native, 'INFOPLIST_FILE', `Target Support Files/${aggregate.label}/${aggregate.label}-Info.plist`)

@@ -2,6 +2,7 @@
 // value, the platform's over it, and an inherited attribute's parent's under both. Test and app specs are skipped.
 
 import { PodError, quote } from '../error.js'
+import { stripHeredoc } from '../heredoc.js'
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 const HI = { container: 'hash', inherited: true }
@@ -80,7 +81,7 @@ function prepare(name, attribute, value) {
   if (attribute.container === 'array') return listOf(value)
   if (value === undefined || value === null) return undefined
   if (name === 'resource_bundles') return Object.fromEntries(Object.entries(value).map(([key, patterns]) => [key, listOf(patterns)]))
-  if (name === 'prefix_header_contents') return (Array.isArray(value) ? value.join('\n') : String(value)).replace(/\n$/u, '')
+  if (name === 'prefix_header_contents') return stripHeredoc(Array.isArray(value) ? value.join('\n') : String(value)).replace(/\n$/u, '')
   return value
 }
 
@@ -138,5 +139,6 @@ export function rootOf(root, where) {
     staticFramework: attributes.static_framework === true,
     license: isObject(license) ? license : typeof license === 'string' ? { type: license } : {},
     infoPlist: isObject(attributes.info_plist) ? attributes.info_plist : {},
+    prefixHeader: attributes.prefix_header_file !== false,
   }
 }

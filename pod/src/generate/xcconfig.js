@@ -86,7 +86,8 @@ function settingsOf(config) {
   return result
 }
 
+// A setting given as nil is an empty one.
 export function configText(config) {
-  const lines = Object.entries(settingsOf(config)).sort(([a], [b]) => byBytes(a, b)).map(([key, value]) => `${key} = ${value}`.trim())
+  const lines = Object.entries(settingsOf(config)).sort(([a], [b]) => byBytes(a, b)).map(([key, value]) => `${key} = ${value ?? ''}`.trim())
   return `${lines.join('\n')}\n`
 }

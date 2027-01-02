@@ -4,14 +4,15 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
+import { fileURLToPath } from 'node:url'
 
 import { compress } from '@preventive/archive/compression.js'
 import { pack } from '@preventive/archive/tar.js'
 
 import { install } from '../src/install.js'
 
-const FIXTURE = new URL('fixtures/frameworks/', import.meta.url).pathname
-const LIBRARIES = new URL('fixtures/libraries/', import.meta.url).pathname
+const FIXTURE = fileURLToPath(new URL('fixtures/frameworks/', import.meta.url))
+const LIBRARIES = fileURLToPath(new URL('fixtures/libraries/', import.meta.url))
 const ARCHIVE = 'https://github.com/acme/gamma/archive/refs/tags/3.0.0.tar.gz'
 const sha = (algorithm, bytes) => createHash(algorithm).update(bytes).digest('hex')
 const walk = (dir, prefix = '') => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(join(dir, entry.name), `${prefix}${entry.name}/`) : [`${prefix}${entry.name}`]))
@@ -78,6 +79,11 @@ describe('install', () => {
     const again = await install(dir, GITHUB)
     assert.deepEqual([again.downloaded, again.written, asked], [[], 0, [ARCHIVE]])
     assert.equal(existsSync(join(dir, 'Pods/Target Support Files/Alpha/stale.txt')), false)
+  })
+
+  it('refuses a deployment target that is no text, as 16.10 is 16.1', async () => {
+    const { dir } = await project((spec) => spec, { platform: { ios: 16.4 } })
+    await assert.rejects(install(dir, GITHUB), /pod\.config\.json: platform must be the platform and its deployment target/u)
   })
 
   it('refuses a podspec that is not the one the lockfile has the checksum of', async () => {
@@ -246,5 +252,7 @@ end
     assert.match(readFileSync(join(dir, 'Pods/Pods.xcodeproj/project.pbxproj'), 'utf8'), /Prepared\.h in Headers/u)
     const failing = await project((spec) => ({ ...spec, prepare_command: 'echo before >&2; false; echo after >&2' }), { prepareCommands: ['Gamma'] })
     await assert.rejects(install(failing.dir, GITHUB), /pods\["Gamma"\]: its prepare_command failed, with status 1:\nbefore$/u)
+    const printing = await project((spec) => ({ ...spec, prepare_command: 'for to in 1 2; do head -c 1200000 /dev/zero >&$to; done' }), { prepareCommands: ['Gamma'] })
+    assert.deepEqual((await install(printing.dir, GITHUB)).downloaded, ['Gamma'])
   })
 })

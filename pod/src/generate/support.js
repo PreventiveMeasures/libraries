@@ -1,16 +1,17 @@
 import { readFileSync } from 'node:fs'
 import { basename, join, posix } from 'node:path'
 
+import { stripHeredoc } from '../heredoc.js'
 import { byBytes, compareVersions } from '../order.js'
-import { licenseOf } from './files.js'
+import { licenseOf, specLicense } from './files.js'
 
 const script = (name) => readFileSync(new URL(`scripts/${name}`, import.meta.url), 'utf8')
 
 const PLATFORM_HEADER = '#ifdef __OBJC__\n#import <UIKit/UIKit.h>\n#else\n#ifndef FOUNDATION_EXPORT\n#if defined(__cplusplus)\n#define FOUNDATION_EXPORT extern "C"\n#else\n#define FOUNDATION_EXPORT extern\n#endif\n#endif\n#endif\n\n'
 const header = (imports) => `${PLATFORM_HEADER}${imports.map((path) => `#import "${path}"\n`).join('')}`
 
-export const moduleMap = (target) =>
-  `${target.framework ? 'framework ' : ''}module ${target.moduleName} {\n  umbrella header "${target.label}-umbrella.h"\n\n  export *\n  module * { export * }\n}\n`
+export const moduleMap = (target, excluded = []) =>
+  `${target.framework ? 'framework ' : ''}module ${target.moduleName} {\n  umbrella header "${target.label}-umbrella.h"\n${excluded.map((name) => `  exclude header "${name}"\n`).join('')}\n  export *\n  module * { export * }\n}\n`
 
 // A pod's public headers as its umbrella header imports them: by name or from header_mappings_dir, and under
 // header_dir where it is not a framework.
@@ -66,8 +67,8 @@ export function infoPlist(version, type, extra = {}) {
 
 function licenseText(target) {
   const { license } = target.root
-  if (typeof license.text === 'string') return license.text
-  const file = typeof license.file === 'string' ? (target.list.files.includes(license.file) ? license.file : undefined) : licenseOf(target.list, {})
+  if (typeof license.text === 'string') return stripHeredoc(license.text)
+  const file = typeof license.file === 'string' ? specLicense(target) : licenseOf(target)
   return file === undefined ? undefined : readFileSync(join(target.dir, file), 'utf8')
 }
 

@@ -80,9 +80,9 @@ export function configOf(settings, specSettings) {
 export function mergedXcconfigs(byConsumer) {
   const merged = {}
   for (const [key, entries] of Map.groupBy(byConsumer.flatMap((xcconfig) => Object.entries(xcconfig)), ([name]) => name)) {
-    const unique = [...new Set(entries.map(([, value]) => value))]
+    const unique = [...new Map(entries.map(([, value]) => [JSON.stringify(value), value])).values()]
     const flags = unique.every((value) => typeof value === 'string' && /^(?:yes|no)$/iu.test(value))
-    if (!flags && PLURAL.has(key)) merged[key] = unique.join(' ')
+    if (!flags && PLURAL.has(key)) merged[key] = unique.flat(Infinity).join(' ')
     else if (unique.length === 1) [merged[key]] = unique
   }
   return merged

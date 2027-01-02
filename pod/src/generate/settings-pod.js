@@ -2,14 +2,14 @@
 
 import { basename, extname, posix } from 'node:path'
 
-import { byBytes } from '../order.js'
+import { byBytes, compareVersions } from '../order.js'
 import { isDynamic, readXcframework } from './binaries.js'
 import { privateSearchPaths, publicSearchPaths } from './headers.js'
 import { BUILD_DIR, COMMON, configOf, intermediate, lazy, libraryHeaders, linkerFlags, mergedXcconfigs, sorted, swiftFlags, uniqueSorted } from './settings.js'
 
 const stem = (path) => basename(path, extname(path))
 const linkerName = (path) => stem(path).replace(/^lib/u, '')
-const DEVELOPER_FRAMEWORKS = '$(PLATFORM_DIR)/Developer/Library/Frameworks'
+export const DEVELOPER_FRAMEWORKS = '$(PLATFORM_DIR)/Developer/Library/Frameworks'
 const developerPaths = (frameworks) => (frameworks.includes('XCTest') || frameworks.includes('SenTestingKit') ? [DEVELOPER_FRAMEWORKS] : [])
 
 // PodTarget#framework_paths and PodTargetInstaller.dsym_paths, from Pods/: the .dSYM beside each vended dynamic
@@ -137,6 +137,9 @@ function settingsOf(target, my) {
   const moduleMaps = sorted(dependents.map((other) => other.settings.moduleMapFileToImport).filter((file) => file !== undefined))
   const xcframeworkHeaders = libraryHeaders([...my.xcframeworks, ...dependents.flatMap((other) => other.settings.xcframeworks)])
   const frameworkSearchPaths = [...developerPaths([...frameworks, ...weakFrameworks]), ...dependents.flatMap((other) => other.settings.frameworkSearchPathsToImport), ...my.frameworkSearchPathsToImport]
+  // BuildSettings#should_apply_xctunwrap_fix?: below iOS 12.2, XCTUnwrap is in a library beside the framework.
+  const unwraps = compareVersions(target.platform.target, '12.2') < 0 && [...my.frameworksToImport, ...my.weakFrameworksToImport].includes('XCTest')
+  const developerLibraries = unwraps ? ['$(PLATFORM_DIR)/Developer/usr/lib'] : []
   const librarySearchPaths = target.static ? [] : [...my.librarySearchPathsToImport, ...dependents.flatMap((other) => other.settings.dynamicLibrarySearchPaths)]
   return {
     ...COMMON,
@@ -148,15 +151,16 @@ function settingsOf(target, my) {
     PODS_ROOT: '${SRCROOT}',
     PODS_TARGET_SRCROOT: `\${PODS_ROOT}/${target.sandboxPath}`,
     PODS_DEVELOPMENT_LANGUAGE: '${DEVELOPMENT_LANGUAGE}',
-    SYSTEM_FRAMEWORK_SEARCH_PATHS: [],
-    LIBRARY_SEARCH_PATHS: uniqueSorted(librarySearchPaths).filter((path) => path !== ownBuildDir),
+    SYSTEM_FRAMEWORK_SEARCH_PATHS: unwraps ? [DEVELOPER_FRAMEWORKS] : [],
+    LIBRARY_SEARCH_PATHS: uniqueSorted([...developerLibraries, ...librarySearchPaths]).filter((path) => path !== ownBuildDir),
     HEADER_SEARCH_PATHS: sorted([...headerSearchPaths(target, true), ...xcframeworkHeaders]),
-    SWIFT_INCLUDE_PATHS: uniqueSorted([...dependents.flatMap((other) => other.settings.swiftIncludePathsToImport), ...dependents.flatMap((other) => other.settings.staticLibrarySearchPaths)]),
+    SWIFT_INCLUDE_PATHS: uniqueSorted([...dependents.flatMap((other) => other.settings.swiftIncludePathsToImport), ...dependents.flatMap((other) => other.settings.staticLibrarySearchPaths), ...developerLibraries]),
     // Inherited alone, so that a spec's own comes after `$(inherited)`.
     LD_RUNPATH_SEARCH_PATHS: undefined,
     SKIP_INSTALL: 'YES',
     PRODUCT_BUNDLE_IDENTIFIER: 'org.cocoapods.${PRODUCT_NAME:rfc1034identifier}',
     CONFIGURATION_BUILD_DIR: ownBuildDir,
     APPLICATION_EXTENSION_API_ONLY: target.extensionApiOnly ? 'YES' : undefined,
+    BUILD_LIBRARY_FOR_DISTRIBUTION: target.forDistribution ? 'YES' : undefined,
   }
 }

@@ -6,9 +6,10 @@
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const [from, name] = process.argv.slice(2)
-const out = new URL(`${name}/`, import.meta.url).pathname
+const out = fileURLToPath(new URL(`${name}/`, import.meta.url))
 const GENERATED = new Set(['Headers', 'Local Podspecs', 'Manifest.lock', 'Pods.xcodeproj', 'Target Support Files'])
 const sha1 = (bytes) => createHash('sha1').update(bytes).digest('hex')
 const walk = (dir, prefix = '') => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(join(dir, entry.name), `${prefix}${entry.name}/`) : [`${prefix}${entry.name}`]))
