@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
-import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { parseYarn1Lockfile } from '../../yarn1.js'
-import { C as H, I, cpuMs, outcome, plain, refusal, replaced } from '../helpers.js'
+import { C as H, I, inTime, outcome, plain, refusal, replaced } from '../helpers.js'
 import { semver } from './semver.js'
 
 // One small yarn.lock with a package of every kind — from the registry,
@@ -826,12 +825,7 @@ describe('with semver, each request resolved as yarn resolves it', () => {
 describe('in time linear in its length, whatever a key or a manifest holds', () => {
   const long = 100000
   // Read or refused, either within a second.
-  const quick = (text, manifests) => {
-    const start = cpuUsage()
-    outcome((doc) => parse(doc, manifests), text)
-    const took = cpuMs(start)
-    assert.ok(took < 1000, `${Math.round(took)} ms`)
-  }
+  const quick = (text, manifests) => inTime(1000, () => outcome((doc) => parse(doc, manifests), text))
 
   it('a hosted repository with no colon in its key', () => {
     quick(`${BASE}\nx@a/${'b'.repeat(long)}:\n  version "1.0.0"\n  resolved "https://codeload.github.com/a/b/tar.gz/${H}"\n`)
@@ -842,10 +836,7 @@ describe('in time linear in its length, whatever a key or a manifest holds', () 
   it('an entry of many aliases of another package', () => {
     const aliases = Array.from({ length: 60000 }, (_, index) => `"z@npm:b@${index}"`)
     const text = `${BASE}\n${aliases.join(', ')}, z@1.0.0:\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/b/-/b-1.0.0.tgz#${H}"\n`
-    const start = cpuUsage()
-    refuses(text, '"z@1.0.0" asks for the registry, and is given what "z@npm:b@0" names, which only a resolution may, as the manifests would say', '["z@npm:b@0"]', undefined, crude)
-    const took = cpuMs(start)
-    assert.ok(took < 1000, `${Math.round(took)} ms`)
+    inTime(1000, () => refuses(text, '"z@1.0.0" asks for the registry, and is given what "z@npm:b@0" names, which only a resolution may, as the manifests would say', '["z@npm:b@0"]', undefined, crude))
   })
 
   const roots = {
@@ -864,10 +855,7 @@ describe('in time linear in its length, whatever a key or a manifest holds', () 
   it('an entry of many `file:` patterns, the first of them long', () => {
     const patterns = Array.from({ length: 10000 }, (_, index) => `"z@file:./x${index}/../z"`)
     const text = `${BASE}\n"z@file:./${'x/../'.repeat(10000)}z", ${patterns.join(', ')}:\n  version "1.0.0"\n`
-    const start = cpuUsage()
-    const { packages } = parse(text)
-    const took = cpuMs(start)
+    const { packages } = inTime(1000, () => parse(text))
     assert.equal(packages['z@file:./x9999/../z'].patterns.length, 10001)
-    assert.ok(took < 1000, `${Math.round(took)} ms`)
   })
 })

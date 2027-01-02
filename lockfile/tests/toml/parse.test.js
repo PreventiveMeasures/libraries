@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
-import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { TomlDateTime, TomlError, TomlFloat, isInlineTable, parseToml } from '../../toml.js'
-import { cpuMs } from '../helpers.js'
+import { inTime } from '../helpers.js'
 
 // Tables come back with a null prototype, which strict deepEqual holds
 // against a literal; structuredClone gives them Object.prototype back and
@@ -324,10 +323,7 @@ describe('what it costs', () => {
   // many of them would cost its length again for each.
   it('a line of two hundred thousand values in two seconds', () => {
     const text = `a = [${Array.from({ length: 200_000 }, (_, i) => i).join(', ')}]\n`
-    const start = cpuUsage()
-    assert.equal(parseToml(text).a.length, 200_000)
-    const took = cpuMs(start)
-    assert.ok(took < 2000, `${Math.round(took)} ms`)
+    assert.equal(inTime(2000, () => parseToml(text)).a.length, 200_000)
   })
 })
 
