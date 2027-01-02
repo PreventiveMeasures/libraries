@@ -77,6 +77,16 @@ describe('call', () => {
     assert.equal((await invalidEntries()).length, 1)
   })
 
+  it('asks once for the same call made twice at once in a run, and waits for no other run\'s', async () => {
+    const [tally, failed] = [newTally(), newTally()]
+    const failing = call({ ...base('at once'), ask: () => Promise.resolve({ text: null, error: 'aborted', usage, history: [] }), tally: failed })
+    const twice = [1, 2].map((n) => call({ ...base('at once'), ask: scripted(`{"n":${n}}`), tally }))
+    await assert.rejects(failing, /aborted/u)
+    assert.deepEqual(await Promise.all(twice), [{ n: 1 }, { n: 1 }])
+    assert.deepEqual({ ...tally, usage: undefined }, { calls: 1, hits: 1, misses: 1, usage: undefined })
+    assert.deepEqual(await call({ ...base('at once'), ask: never, tally: failed }), { n: 1 })
+  })
+
   it('judges a cached entry with the parse it was given, so a stricter reader misses', async () => {
     const tally = newTally()
     await call({ ...base('strict'), ask: scripted('{"n":"x"}'), tally })

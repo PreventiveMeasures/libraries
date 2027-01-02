@@ -14,6 +14,12 @@ describe('extractJSON', () => {
     assert.deepEqual(extractJSON('```\n[1]\n```'), [1])
   })
 
+  it('reads the object around a fence quoted in a string of it, and the fence where the prose has braces', () => {
+    const quoting = { score: 90, evidence: 'Reset with:\n```js\nsave({})\n```' }
+    assert.deepEqual(extractJSON(JSON.stringify(quoting)), quoting)
+    assert.deepEqual(extractJSON('For {x}, rows [1]:\n```json\n[1,2]\n```'), [1, 2])
+  })
+
   it('prefers the object when a bracketed aside precedes it', () => {
     assert.deepEqual(extractJSON('The picks [see below]: {"picks":[]}'), { picks: [] })
   })
