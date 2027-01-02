@@ -136,6 +136,7 @@ describe('getRepo', () => {
       { repository: 'https://evil.example#@github.com/acme/app' },
       { repository: 'https://evil.example?@github.com/acme/app' },
       { repository: 'https://evil.example\\@github.com/acme/app' },
+      { repository: 'https://evil.example#@github.com/acme/app/tree/main/pkg' },
       { homepage: 'https://acme.example/docs' },
       { bugs: 'https://tracker.example/acme/issues' },
     ]) {
@@ -146,6 +147,9 @@ describe('getRepo', () => {
       [{ repository: 'git@github.com:acme/app.git', homepage: 'https://acme.example' }, APP],
       [{ bugs: { url: 'http://github.com/acme/app/issues' } }, APP],
       [{ homepage: 'https://www.github.com/Acme/App/tree/main/pkg#readme' }, { github: 'Acme/App', directory: 'pkg', url: 'https://github.com/Acme/App' }],
+      [{ repository: 'ssh://git@github.com/acme/app/tree/main/pkg#readme' }, { ...APP, directory: 'pkg' }],
+      [{ repository: { url: 'https://github.com/acme/app/tree/main/pkg', directory: 'x' } }, { ...APP, directory: 'x' }],
+      ...['Zod-/x', 'Rob--W/x', 'mona_octo/x'].map((github) => [{ repository: github }, { github, url: `https://github.com/${github}` }]),
     ]) {
       assert.deepEqual(getRepo(pkg), link, JSON.stringify(pkg))
     }
@@ -158,6 +162,12 @@ describe('getRepo', () => {
       getRepo({ repository })
       assert.ok(cpuMs(started) < 1000, repository.slice(0, 27))
     }
+  })
+
+  it("reads a long run of slashes in a homepage's tree path in linear time", { timeout: 10_000 }, () => {
+    const started = cpuUsage()
+    assert.equal(getRepo({ homepage: `https://github.com/acme/app/tree/main/x${'/'.repeat(20_000)}y` }).directory, undefined)
+    assert.ok(cpuMs(started) < 100)
   })
 
   it('throws only for what is not a package.json object', () => {

@@ -30,6 +30,13 @@ const versionsIn = coveredBy((constraints) => {
   return parsed && ((normal) => normal === undefined || allows(parsed, normal))
 }, normalize)
 
+// Here a pre-release is in a range around it, where Composer's `<1.2.0` ends before 1.2.0's and its `>=1.2.0` starts
+// with them: `1.2.0-stable` does neither. Its `>=1.2` starts with them as semver's does, so stays.
+const BOUND = /(<\s*v?\d+(?:\.\d+)*|>=\s*v?\d+(?:\.\d+){2})(?=[\s,|]|$)/giu
+const constraintOf = (range) => range.replaceAll(BOUND, '$1-stable')
+export const parseRange = (range) => parseConstraints(constraintOf(range))
+export const versionsInRange = (asked, range) => versionsIn(asked, constraintOf(range))
+
 function toRow(name, advisory, asked) {
   const ghsa = ghsaOf(advisory)
   const id = ghsa ?? advisory.advisoryId

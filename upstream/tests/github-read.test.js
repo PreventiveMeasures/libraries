@@ -54,7 +54,7 @@ describe('arguments, before any request', () => {
 
   it('refuses a repo that is not `owner/name` by GitHub rules', async () => {
     const calls = forbidRequests()
-    const bad = ['octocat', 'a/b/c', '../x', 'a/..', 'a/.', 'git.hub/x', '-acme/x', 'acme-/x', 'ac--me/x', `${'a'.repeat(40)}/x`, `a/${'x'.repeat(101)}`, 'a/b?c', 'a/b#c', 'a/b c', '', undefined, ['acme/app']]
+    const bad = ['octocat', 'a/b/c', '../x', 'a/..', 'a/.', 'git.hub/x', '-acme/x', '_acme/x', 'ac_me/x', '\u212Aelvin/x', `${'a'.repeat(40)}/x`, `a/${'x'.repeat(101)}`, 'a/b?c', 'a/b#c', 'a/b c', '', undefined, ['acme/app']]
     for (const repo of bad) {
       await assert.rejects(client().getRepo({ repo }), /getRepo: repo must be "owner\/name"/u, String(repo))
     }
@@ -397,6 +397,11 @@ describe('getRepoFile', () => {
       [`${API}/contents/big.txt?ref=main`, 'application/vnd.github+json'],
       [`${API}/git/blobs/${blobSha(bytes)}`, 'application/vnd.github.raw'],
     ])
+  })
+
+  it('keeps a byte order mark', async () => {
+    stubGitHub(() => fileAt('a.csproj', '\uFEFF<Project />'))
+    assert.equal(await read('a.csproj'), '\uFEFF<Project />')
   })
 
   it('refuses a blob that does not hash to what the object named', async () => {

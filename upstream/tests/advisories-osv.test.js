@@ -296,6 +296,24 @@ describe('cargo', () => {
   })
 })
 
+describe("GHSAs OSV joins and GitHub's records tell apart", () => {
+  it('reports each, though other records name both, and a version of one that the record above it leaves', async () => {
+    const [A, B, BETWEEN, PYSEC] = ['GHSA-aaaa-aaaa-aaaa', 'GHSA-cccc-cccc-cccc', 'GHSA-bbbb-bbbb-bbbb', 'PYSEC-2026-1']
+    const joined = (id) => ghsa(id, { aliases: [A, B].filter((other) => other !== id), published: '2026-01-02T00:00:00Z', modified: '2026-01-03T00:00:00Z' })
+    const records = [
+      joined(A),
+      joined(B),
+      // OSV's own `related` may name the record's own CVE.
+      ghsa(BETWEEN, { aliases: ['CVE-2026-0003'], related: ['CVE-2026-0003'] }),
+      { id: PYSEC, aliases: [A, B, BETWEEN] },
+    ]
+    const onGithub = [A, B].map((id) => [`https://raw.githubusercontent.com/github/advisory-database/main/advisories/unreviewed/2026/01/${id}/${id}.json`, { id, aliases: [] }])
+    stubFetch(byUrl(Object.fromEntries(onGithub)), osv({ 'jose@1.0.0': [A, BETWEEN, B, PYSEC], 'jose@2.0.0': [BETWEEN, B] }, records))
+    const found = await advisories([{ ecosystem: 'pypi', name: 'jose', versions: ['1.0.0', '2.0.0'] }])
+    assert.deepEqual(found.map(({ id, related, versions }) => [id, related, versions]), [[A, [B], ['1.0.0']], [BETWEEN, undefined, ['2.0.0']], [B, [A], ['1.0.0']]])
+  })
+})
+
 describe("OSV's ranges", () => {
   const semver = (...events) => ({ type: 'SEMVER', events })
   const entry = (name, ecosystem, ...ranges) => ({ package: { name, ecosystem }, ranges })
@@ -391,6 +409,16 @@ describe("OSV's ranges", () => {
     ])
   })
 
+  it("reads a Drupal module's entry, and a crate's by any spelling of its name", async () => {
+    const affecting = (id, name, ecosystem) => ({ id, affected: [entry(name, ecosystem, semver({ introduced: '0' }, { fixed: '2.0.0' }))] })
+    stubOsv({ 'drupal/commerce@1.0.0': ['DRUPAL-CONTRIB-2026-382'], 'ic-cdk@1.0.0': ['GHSA-aaaa-aaaa-aaaa'] }, [
+      affecting('DRUPAL-CONTRIB-2026-382', 'drupal/commerce', 'Packagist:https://packages.drupal.org/8'),
+      affecting('GHSA-aaaa-aaaa-aaaa', 'IC_cdk', 'crates.io'),
+    ])
+    const found = await advisories([composer('drupal/commerce', ['1.0.0']), cargo('ic-cdk', ['1.0.0'])])
+    assert.deepEqual(found.map(({ range }) => range), ['< 2.0.0', '< 2.0.0'])
+  })
+
   it("orders a Composer package's as Composer does, past a `v`", async () => {
     const ecosystem = (...events) => ({ type: 'ECOSYSTEM', events })
     stubOsv({ 'drupal/core@v10.4.2': ['GHSA-aaaa-aaaa-aaaa'] }, [
@@ -478,18 +506,26 @@ describe('composer', () => {
 
   it('takes Composer release versions, and refuses dev versions and malformed names, before any request', async () => {
     const calls = stubOsv()
-    for (const version of ['1.2.3', 'v1.2.3', '1.2.3.4', '2.0.0-beta1', '2.0.0-RC2', '1.0.0-p1', '1.0']) {
+    for (const version of ['1.2.3', 'v1.2.3', '1.2.3.4', '2.0.0-beta1', '2.0.0-RC2', '1.0.0-p1', '1.0', '6.7.0+bedrock-1.26.30']) {
       await advisories([composer('acme/app', [version])])
     }
     // OSV once each, and Packagist.
-    assert.equal(calls.length, 14)
+    assert.equal(calls.length, 16)
     for (const version of ['dev-main', '2.x-dev', '1.0.0-dev', '^1.0', '1.0.0 ', '', undefined]) {
       await assert.rejects(advisories([composer('acme/app', [version])]), /advisories: package\.versions must be a Composer release version/u, String(version))
     }
     for (const name of ['acme', 'Acme/App', 'acme/', '/app', 'acme/app/x', '../app', 'acme/ap p', undefined]) {
       await assert.rejects(advisories([composer(name, ['1.0.0'])]), /advisories: package\.name must be a Composer package name/u, String(name))
     }
-    assert.equal(calls.length, 14)
+    assert.equal(calls.length, 16)
+  })
+
+  it('refuses a long name or version in linear time', { timeout: 10_000 }, async () => {
+    for (const [name, version] of [['a'.repeat(26), '1.0.0'], ['acme/app', `1.0.0-beta${'1'.repeat(26)}x`]]) {
+      const started = process.cpuUsage()
+      await assert.rejects(advisories([composer(name, [version])]), /must be a Composer/u)
+      assert.ok(process.cpuUsage(started).user < 100_000, name)
+    }
   })
 })
 
@@ -533,6 +569,17 @@ describe('cargo and composer, with a GitHub client', () => {
     assert.deepEqual(toCrates.map(({ url }) => new URL(url).searchParams.getAll('ids[]')), [['local-only', 'not-on-crates-io', 'smallvec']])
     assert.match(toCrates[0].headers['User-Agent'], /^@preventive\/upstream /u)
     assert.deepEqual(urlsOf(calls, GITHUB_API), [listing('servo/rust-smallvec')])
+  })
+
+  it("takes a repository's advisory of a package by any spelling of its name", async () => {
+    stubAll({
+      listings: {
+        'WWBN/AVideo': [repoAdvisory('GHSA-aaaa-aaaa-aaaa', [vuln('composer', 'WWBN/AVideo', '< 2.0.0')])],
+        'dfinity/cdk-rs': [repoAdvisory('GHSA-bbbb-bbbb-bbbb', [vuln('rust', 'IC_cdk', '< 2.0.0')])],
+      },
+    })
+    const found = await advisories([composer('wwbn/avideo', ['1.0.0'], { github: 'WWBN/AVideo' }), cargo('ic-cdk', ['1.0.0'], { github: 'dfinity/cdk-rs' })], options)
+    assert.deepEqual(found.map(({ name }) => name).toSorted(), ['ic-cdk', 'wwbn/avideo'])
   })
 
   it("takes a repository's range of `none` as no version affected, whatever it names as patched", async () => {
@@ -670,7 +717,7 @@ describe('cargo and composer, with a GitHub client', () => {
     assert.deepEqual(urlsOf(calls), [BATCH])
   })
 
-  it('reads a Composer version past its `v`, and takes one semver cannot read as every version', async () => {
+  it('reads a Composer version past its `v`, and takes a range Composer cannot read as every version', async () => {
     const calls = stubAll({
       hits: { 'monolog/monolog@v1.2.3': ['GHSA-f57v-q966-7fh6'] },
       records: [{ id: 'GHSA-f57v-q966-7fh6', aliases: [], summary: 'Header injection', severity: [{ type: 'CVSS_V3', score: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H' }] }],
@@ -679,7 +726,7 @@ describe('cargo and composer, with a GitHub client', () => {
         'Seldaek/monolog': [
           repoAdvisory('GHSA-f57v-q966-7fh6', [vuln('composer', 'monolog/monolog', '< 9.0.0')], { severity: 'medium', cvss_severities: cvss3(6.1, 'CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N') }),
           repoAdvisory('GHSA-bbbb-bbbb-bbbb', [vuln('composer', 'monolog/monolog', '>= 1.0.0, < 1.3.0')]),
-          repoAdvisory('GHSA-cccc-cccc-cccc', [vuln('composer', 'monolog/monolog', '>= 2.0.0')]),
+          repoAdvisory('GHSA-cccc-cccc-cccc', [vuln('composer', 'monolog/monolog', 'before 1.0.0')]),
         ],
       },
     })
@@ -690,12 +737,29 @@ describe('cargo and composer, with a GitHub client', () => {
     assert.deepEqual(found.map(({ source, id, severity, range, versions }) => [source, id, severity, range, versions]), [
       ['osv', 'GHSA-f57v-q966-7fh6', 'critical', '< 9.0.0', ['1.2.3.4', 'v1.2.3']],
       ['repository', 'GHSA-bbbb-bbbb-bbbb', 'high', '>= 1.0.0, < 1.3.0', ['1.2.3.4', 'v1.2.3']],
-      ['repository', 'GHSA-cccc-cccc-cccc', 'high', '>= 2.0.0', ['1.2.3.4']],
+      ['repository', 'GHSA-cccc-cccc-cccc', 'high', 'before 1.0.0', ['1.2.3.4', 'v1.2.3']],
     ])
     // Each source's score comes with its own vector, the higher kept: OSV's
     // record's 9.8, which its one vector scores, not the listing's 6.1.
     assert.deepEqual([found[0].cvss, found[0].cvssVector], [9.8, 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H'])
     assert.deepEqual(urlsOf(calls, P2).toSorted(), [`${P2}acme/private.json`, `${P2}monolog/monolog.json`])
+  })
+
+  it("holds a Composer version to its repository's range in Composer's order, a pre-release in one around it", async () => {
+    const versions = ['2.4.6', '2.4.6-beta1', '2.4.6-p1', '2.4.6-p3', '6.6.0.0-RC1', '6.6.10.18', '6.6.5.0']
+    for (const [range, patched, affected] of [
+      ['>= 2.4.6, < 2.4.7', '2.4.7', ['2.4.6', '2.4.6-p1', '2.4.6-p3']],
+      ['< 2.4.6', '2.4.6', ['2.4.6-beta1']],
+      ['>= 2.4.0', '2.4.6-p3', ['2.4.6', '2.4.6-beta1', '2.4.6-p1']],
+      ['>= 6.6.0.0', '6.6.10.18', ['6.6.0.0-RC1', '6.6.5.0']],
+      ['>= 6.6, < 6.6.5', '6.6.5', ['6.6.0.0-RC1']],
+      // One only semver reads.
+      ['< 2.4.6-lts', '2.4.6', ['2.4.6-beta1', '6.6.0.0-RC1', '6.6.5.0', '6.6.10.18']],
+    ]) {
+      stubAll({ listings: { 'acme/shop': [repoAdvisory('GHSA-aaaa-aaaa-aaaa', [vuln('composer', 'acme/shop', range, patched)])] } })
+      const [found] = await advisories([composer('acme/shop', versions, { github: 'acme/shop' })], options)
+      assert.deepEqual(found.versions, affected, range)
+    }
   })
 
   it('throws when a repository cannot be looked up, or an answer is about something not asked', async () => {

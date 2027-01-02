@@ -167,6 +167,11 @@ describe('resolveCrateRepos', () => {
     assert.deepEqual(calls, [['serde', 'local', 'gitlab', 'missing']])
   })
 
+  it("reads the repo off a page in its tree, as a workspace's crates give it", async () => {
+    stubCratesApi({ 'web-sys': 'https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys' })
+    assert.deepEqual([...await resolveCrateRepos(['web-sys'])], [['web-sys', { github: 'wasm-bindgen/wasm-bindgen' }]])
+  })
+
   it('caches a repo found, and with cachedOnly answers from the cache alone', async () => {
     stubCratesApi({ serde: 'https://github.com/serde-rs/serde', local: null })
     await resolveCrateRepos(['serde', 'local'])

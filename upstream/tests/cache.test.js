@@ -86,6 +86,17 @@ describe('the cache', () => {
     assert.equal(await readCacheJSON('npm/repos', 'taken.json'), null)
   })
 
+  // As two worker threads have it: one pid, and a module each.
+  it('writes each entry through a temp file of its own', async () => {
+    const [one, two] = await Promise.all([1, 2].map((id) => import(`../src/cache.js?${id}`)))
+    for (const writer of [one, two]) writer.setCacheDir(join(base, 'cache'))
+    async function* slow() {
+      await two.writeCache('npm/tarballs', 'twice.tgz', 'two')
+      yield 'one'
+    }
+    assert.equal(await one.writeCache('npm/tarballs', 'twice.tgz', slow()), true)
+  })
+
   // Left out, it is the default directory; false, none (cache-dir.test.js).
   it('refuses a cache directory that is not a path', () => {
     for (const dir of ['', 42, null, true, 'a\u0000b']) assert.throws(() => setCacheDir(dir), /setCacheDir: dir must be a directory path/u, String(dir))

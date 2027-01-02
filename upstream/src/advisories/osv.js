@@ -2,18 +2,17 @@ import assert from 'node:assert/strict'
 
 import { assertCrateName, assertCrateVersion, assertGemName, assertGemVersion, assertion, isGhsa, isRepo, isStrings, matches, show } from '../args.js'
 import { isFresh, readJSON, writeJSON } from '../cache.js'
-import { GITHUB_RAW, OSV_API, OSV_EXPORTS, buildUrl, isNotFound, recover, request } from '../http.js'
+import { GITHUB_RAW, OSV_API, OSV_EXPORTS, buildUrl, encodeSegment, isNotFound, recover, request } from '../http.js'
 import { chunks, pool } from '../pool.js'
 import { assertPypiName, assertPypiVersion, compareVersions as comparePypiVersions, normalName, readRange as readPypiRange } from '../pypi/version.js'
 import { compareVersions as compareGemVersions, readRange as readGemRange } from '../rubygems/version.js'
-import { isExactVersion } from '../semver.js'
-import { absorbInto, advisoryUrl, coveredBy, detailsOf, inRange, isCve, isId, isText, metrics, order, worst } from './common.js'
+import { absorbInto, advisoryUrl, coveredBy, detailsOf, isCve, isId, isText, metrics, order, worst } from './common.js'
 import { cvssScore, ratingOf } from './cvss.js'
 import { withStatedVector } from './dos-only.js'
 import { bySemver } from './github.js'
 import { outsideGithubRanges, rangeOf } from './osv-ranges.js'
-import { boundGemRange, boundPypiRange } from './patched.js'
-import { packagistRows } from './packagist.js'
+import { boundComposerRange, boundGemRange, boundPypiRange } from './patched.js'
+import { packagistRows, parseRange, versionsInRange } from './packagist.js'
 import { composerRepos, crateRepos, gemRepos, pypiRepos } from './repos.js'
 import { rubysecRows, sameIds } from './rubysec.js'
 
@@ -33,11 +32,15 @@ const categoriesOf = (record, entries) => (record.id.startsWith('RUSTSEC-')
 const rank = (id) => (id.startsWith('RUSTSEC-') ? 0 : (isGhsa(id) ? 1 : 2))
 const first = (a, b) => rank(a.id) - rank(b.id) || order(a.id, b.id)
 const named = (a, b) => a.aliases.includes(b.id) || b.aliases.includes(a.id)
+const toldApart = (a, b) => a.related?.includes(b.id) || b.related?.includes(a.id)
 // GitHub's advisory database, its records by whether GitHub reviewed them,
 // then the year and month each was published:
 // advisories/github-reviewed/2026/03/GHSA-37ch-88jc-xwx2/GHSA-37ch-88jc-xwx2.json.
 const GITHUB_ADVISORIES = ['github', 'advisory-database', 'main', 'advisories']
 const PUBLISHED = /^(?<year>\d{4})-(?<month>\d{2})-\d{2}T/u
+
+// crates.io takes a name in any case, and `_` as `-`.
+const crateKey = (name) => name.toLowerCase().replaceAll('_', '-')
 
 export const CARGO = {
   osv: 'crates.io',
@@ -45,6 +48,7 @@ export const CARGO = {
   lookUp: crateRepos,
   assertName: assertCrateName,
   assertVersion: assertCrateVersion,
+  nameKey: crateKey,
   advisories: (asked, options) => osvRows(CARGO, asked, options),
 }
 // OSV, and Packagist's own, which has the FriendsOfPHP advisories OSV lacks.
@@ -52,13 +56,14 @@ export const COMPOSER = {
   osv: 'Packagist',
   github: 'composer',
   lookUp: composerRepos,
-  assertName: assertion('a Composer package name', matches(/^(?=.{3,256}$)[a-z\d](?:[_.-]?[a-z\d]+)*\/[a-z\d](?:(?:[_.]|-{1,2})?[a-z\d]+)*$/u)),
-  assertVersion: assertion('a Composer release version', matches(/^(?=.{1,64}$)v?\d+(?:\.\d+){0,3}(?:[._-]?(?:stable|beta|b|RC|alpha|a|patch|pl|p)(?:[.-]?\d+)*)?$/iu)),
-  // What semver can't read (1.2.3.4, 1.0.0-p1) is covered by every range.
-  versionsIn: bySemver((version, range) => {
-    const plain = version.replace(/^v/iu, '')
-    return !isExactVersion(plain) || inRange(plain, range)
-  }),
+  // Composer's own regexes backtrack exponentially: here each repeat starts with its separator.
+  assertName: assertion('a Composer package name', matches(/^(?=.{3,256}$)[a-z\d]+(?:[_.-][a-z\d]+)*\/[a-z\d]+(?:(?:[_.]|-{1,2})[a-z\d]+)*$/u)),
+  assertVersion: assertion('a Composer release version', matches(/^(?=.{1,64}$)v?\d+(?:\.\d+){0,3}(?:[._-]?(?:stable|beta|b|RC|alpha|a|patch|pl|p)\d*(?:[.-]\d+)*)?(?:\+[!-~]+)?$/iu)),
+  // A repository may write its name as `WWBN/AVideo`.
+  nameKey: (name) => name.toLowerCase(),
+  bound: boundComposerRange,
+  // Semver reads some ranges Composer can't, as `< 4.24.0-lts`.
+  versionsIn: (asked, range) => (parseRange(range) === undefined ? bySemver()(asked, range) : versionsInRange(asked, range)),
   advisories: async (asked, options) => {
     const [osv, packagist] = await Promise.all([osvRows(COMPOSER, asked, options), packagistRows(asked)])
     return [...osv, ...sameIds(packagist, osv)]
@@ -105,13 +110,19 @@ async function osvNames(ecosystem, cache) {
   const kept = await readJSON('osv/names', ecosystem, cache)
   const { at, records } = isKept(kept) ? kept : { at: undefined, records: {} }
   if (isFresh(at, NAMES_TTL_MS)) return Object.values(records).flatMap(({ names }) => names)
-  const list = (await request(buildUrl(OSV_EXPORTS, [ecosystem, 'modified_id.csv']), { as: 'text' })).split('\n').filter(Boolean).map((line) => LISTED.exec(line)?.groups)
+  const list = (await request(buildUrl(OSV_EXPORTS, [encodeSegment(ecosystem), 'modified_id.csv']), { as: 'text' })).split('\n').filter(Boolean).map((line) => LISTED.exec(line)?.groups)
   assert.ok(list.every((entry) => entry && isId(entry.id)), `advisories: malformed list of OSV's ${ecosystem} records`)
   const changed = list.filter(({ id, modified }) => records[id]?.modified !== modified)
   const read = new Map((await pool(changed.map(({ id }) => id), RECORDS_AT_ONCE, getVuln)).map((record) => [record.id, namesIn(record, ecosystem)]))
   const fresh = Object.fromEntries(list.map(({ id, modified }) => [id, { modified, names: read.get(id) ?? records[id].names }]))
   await writeJSON('osv/names', ecosystem, { at: Date.now(), records: fresh }, cache)
   return Object.values(fresh).flatMap(({ names }) => names)
+}
+
+// OSV matches a Swift package or an Action only as its records spell it, case and all.
+export async function askedAsOsv(ecosystem, asked, cache) {
+  const spellings = Map.groupBy(await osvNames(ecosystem, cache), (name) => name.toLowerCase())
+  return new Map([...asked.keys()].flatMap((name) => (spellings.get(name.toLowerCase()) ?? [name]).map((osvName) => [osvName, name])))
 }
 
 export const SWIFT = {
@@ -123,11 +134,8 @@ export const SWIFT = {
   // GitHub's URLs are case-insensitive.
   nameKey: (name) => name.toLowerCase(),
   advisories: async (asked, options) => {
-    // OSV matches a Swift package only as it spells it, case and all.
-    const spelling = new Map((await osvNames('SwiftURL', options.cache)).map((name) => [name.toLowerCase(), name]))
-    const osvName = (name) => spelling.get(name.toLowerCase()) ?? name
-    const askedAs = new Map([...asked.keys()].map((name) => [osvName(name), name]))
-    const rows = await osvRows(SWIFT, new Map([...asked].map(([name, versions]) => [osvName(name), versions])), options)
+    const askedAs = await askedAsOsv('SwiftURL', asked, options.cache)
+    const rows = await osvRows(SWIFT, new Map([...askedAs].map(([osvName, name]) => [osvName, asked.get(name)])), options)
     return rows.map((row) => ({ ...row, name: askedAs.get(row.name) }))
   },
 }
@@ -181,7 +189,8 @@ export async function getVuln(id) {
   assert.ok(record?.id === id, `advisories: OSV answered for ${show(record?.id)}, not ${id}`)
   assert.ok((record.aliases === undefined || isStrings(record.aliases)) && (record.summary === undefined || isText(record.summary))
     && (record.withdrawn === undefined || typeof record.withdrawn === 'string'), `advisories: malformed OSV record ${id}`)
-  return { ...record, aliases: (record.aliases ?? []).filter(isId) }
+  // OSV's own `related` may name the record's own CVE: it is for `apart` alone to tell.
+  return { ...record, aliases: (record.aliases ?? []).filter(isId), related: undefined }
 }
 
 // The ids GitHub's own record of a GHSA names, found in its advisory database by OSV's `published` and
@@ -213,12 +222,13 @@ export async function apart(record, cache) {
   return related.length > 0 ? { ...record, aliases: record.aliases.filter((id) => !isRelated(id)), related } : record
 }
 
-// An entry names a package as OSV spells it; a Python one in any spelling
-// PEP 503 normalizes alike, as it was asked.
-const NAME_KEYS = { __proto__: null, PyPI: normalName }
+// An entry names a package as OSV spells it; a Python one, a crate or an
+// Action in any spelling, as it was asked.
+const NAME_KEYS = { __proto__: null, PyPI: normalName, 'crates.io': crateKey, 'GitHub Actions': (name) => name.toLowerCase() }
 export const isEntryOf = (ecosystem, name) => {
   const key = NAME_KEYS[ecosystem] ?? ((each) => each)
-  return (entry) => entry?.package?.ecosystem === ecosystem && typeof entry.package.name === 'string' && key(entry.package.name) === key(name)
+  // A Drupal module's is of `Packagist:https://packages.drupal.org/8`.
+  return (entry) => String(entry?.package?.ecosystem).split(':')[0] === ecosystem && typeof entry.package.name === 'string' && key(entry.package.name) === key(name)
 }
 
 const entriesOf = (record, ecosystem, name) => (Array.isArray(record.affected) ? record.affected.filter(isEntryOf(ecosystem, name)) : [])
@@ -292,19 +302,20 @@ export async function osvRows({ osv }, asked, { details, cache, githubAliases })
   }
   const groups = new Map()
   for (const record of records) {
-    if (groups.has(record)) continue
+    const same = records.filter((other) => !toldApart(record, other))
     const group = [record]
-    for (const member of group) group.push(...records.filter((other) => !group.includes(other) && named(member, other)))
-    for (const member of group) groups.set(member, group)
+    for (const member of group) group.push(...same.filter((other) => !group.includes(other) && named(member, other)))
+    groups.set(record.id, group)
   }
   const rows = []
   const absorbed = []
-  for (const record of records) {
-    const group = groups.get(record)
-    const above = group.filter((other) => first(other, record) < 0)
+  for (const record of records.toSorted(first)) {
+    const group = groups.get(record.id)
+    // Not records: one above may leave a version to a GHSA told apart from this one.
+    const above = rows.filter((row) => groups.get(row.id).includes(record))
     const aliases = [...new Set([...record.aliases, ...group.map((other) => other.id)])].filter((id) => id !== record.id)
     for (const [name, versions] of hits.get(record.id)) {
-      const rest = [...versions].filter((version) => !above.some((other) => hits.get(other.id).get(name)?.has(version)))
+      const rest = [...versions].filter((version) => !above.some((row) => row.name === name && row.versions.includes(version)))
       if (rest.length > 0) rows.push(withGhsaSeverity(toAdvisory(osv, name, rest, { ...record, aliases }, details), group))
       else if (versions.size > 0) absorbed.push(withStatedVector({ id: record.id, name, versions: [...versions], ...scoresOf(record) }, record.details))
     }

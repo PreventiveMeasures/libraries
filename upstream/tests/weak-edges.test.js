@@ -16,6 +16,8 @@ const observed = [
   ['react-native-codegen-discovery', codegen, file('react-native-shimmer', 'package.json')],
   ['react-native-codegen-discovery', codegen, file('react-native-shimmer', 'react-native.config.js')],
   ['react-native-codegen-discovery', codegen, file(undefined, 'tools/package.json', true)],
+  // From react-native 0.80, whose config may be .cjs from 0.89.
+  ['react-native-codegen-discovery', file('react-native', 'scripts/codegen/generate-artifacts-executor/utils.js'), file(undefined, 'react-native.config.cjs', true)],
   ['react-native-release-version', release, file('react-native', 'package.json')],
   ['react-native-platform-config', config, file('@react-native-community/cli-platform-android', 'build/index.js')],
   ['react-native-platform-config', config, file('@react-native-community/cli-platform-ios', 'build/index.js')],
@@ -26,6 +28,7 @@ const observed = [
   ['babel-typescript-preset', file('@babel/core', 'lib/config/helpers/deep.js'), file('@babel/preset-typescript', 'lib/helpers.js')],
   ['babel-react-native-preset', babel, file('@react-native/babel-preset', 'index.js')],
   ['babel-react-native-preset', plugins, file('@react-native/babel-preset', 'src/index.js')],
+  ['babel-react-native-preset', file('@babel/core', 'lib/config/files/index.js'), file('@react-native/babel-preset', 'src/index.js')],
   ['babel-reanimated-plugin', babel, file('react-native-reanimated', 'plugin/index.js')],
   ['babel-reanimated-plugin', plugins, file('@org/react-native-reanimated', 'plugin/index.js')],
   ...['template-literals', 'shorthand-properties', 'nullish-coalescing-operator', 'export-namespace-from', 'typescript']

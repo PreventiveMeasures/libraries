@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { constants } from 'node:fs'
 import { mkdir, open, rename, rm, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { devNull, homedir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { gunzip, gzip } from 'node:zlib'
@@ -34,6 +34,9 @@ export function home() {
   }
 }
 
+// For a cache of another tool's: there is no file under /dev/null.
+export const homeOrNowhere = () => home() ?? devNull
+
 // Only Linux and the BSDs follow the XDG Base Directory spec, so macOS and
 // Windows take no XDG_CACHE_HOME, as Go's os.UserCacheDir and Rust's dirs
 // take none.
@@ -47,7 +50,6 @@ export function cacheDirFor(name) {
 export const defaultCacheDir = cacheDirFor('PreventiveMeasures')
 
 let root
-let tmpSeq = 0
 
 export function setCacheDir(dir = defaultCacheDir) {
   if (dir === false) {
@@ -114,7 +116,8 @@ export async function readCacheJSON(dir, key, { compressed = false } = {}) {
 export async function writeCache(dir, key, data) {
   const path = cachePath(dir, key)
   if (path === null) return false
-  const tmp = `${path}.${process.pid}.${++tmpSeq}.tmp`
+  // Random, as worker threads share a pid, and containers sharing the directory can.
+  const tmp = `${path}.${crypto.randomUUID()}.tmp`
   try {
     await mkdir(dirname(path), { recursive: true })
     await writeFile(tmp, data)

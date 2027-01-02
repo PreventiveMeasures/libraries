@@ -10,6 +10,8 @@ const bugsRegex = /^(?i:https?:\/\/github\.com)(?::\d{1,5})?\/(?<repo>[\w-]+\/[\
 const shorthandRegex = /^(?:github:)?(?<repo>[\w-]+\/[\w.-]+)$/u
 // The ref is one segment: a branch with a `/` reads as part of the directory.
 const homepageRegex = /^(?:https?:\/\/)?(?:www\.)?github\.com(?::\d{1,5})?\/(?<repo>[\w-]+\/[\w.-]+?)(?:\.git)?(?:\/(?:tree\/[^/]+(?:\/(?<directory>.*))?)?)?$/iu
+// A directory's page, by any URL a repo itself is named by.
+const treeRegex = /^(?<url>[^/]+\/\/[^/]+\/[^/]+\/[^/]+)\/tree\/[^/?#]+(?:\/(?<directory>[^?#]*))?/u
 const str = (value) => (typeof value === 'string' ? value : '')
 // Read past the whitespace around it, as `homepage` is.
 const urlOf = (field) => str(field?.url ?? field).trim()
@@ -30,9 +32,9 @@ function repositoryRepo(url) {
   return repoIn(shorthandRegex, repo) ?? githubRepoOfUrl(repo)
 }
 
-// Spaces are kept: git allows them at either end of a name.
+// Spaces are kept: git allows them at either end of a name. The lookbehind has a run of slashes tried once.
 function repoSubdirectory(value) {
-  const path = str(value).replace(/^(?:\.\/|\/)+/u, '').replace(/\/+$/u, '')
+  const path = str(value).replace(/^(?:\.\/|\/)+/u, '').replace(/(?<!\/)\/+$/u, '')
   return isRepoPath(path) ? path : undefined // No empty, `.`, `..` or `.git` part: a path inside the repo.
 }
 
@@ -49,14 +51,15 @@ export const assertRepoDirectory = assertion('a path inside the repository', isR
 export function getRepo(pkg) {
   assert.ok(pkg && typeof pkg === 'object' && !Array.isArray(pkg), 'getRepo: expected a package.json object')
   const { bugs, repository } = pkg
-  const declared = repositoryRepo(urlOf(repository))
+  const tree = treeRegex.exec(urlOf(repository))?.groups
+  const declared = repositoryRepo(tree?.url ?? urlOf(repository))
   const homepage = homepageRegex.exec(homepageUrl(pkg.homepage))?.groups
   const homepageRepo = withoutDotGit(homepage?.repo)
   // `repository` first: it is the field a publisher maintains, where a
   // `bugs` tracker can be left pointing at a former owner or misspelt.
   const github = [declared, repoIn(bugsRegex, urlOf(bugs)), homepageRepo].find(isRepo)
   if (github === undefined) return {}
-  const directory = (sameName(declared, github) ? declaredDirectory(repository?.directory) : undefined)
+  const directory = (sameName(declared, github) ? declaredDirectory(repository?.directory) ?? repoSubdirectory(decodePath(tree?.directory)) : undefined)
     ?? (sameName(homepageRepo, github) ? repoSubdirectory(decodePath(homepage.directory)) : undefined)
   return { github, ...(directory !== undefined && { directory }), url: `https://github.com/${github}` }
 }

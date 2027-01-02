@@ -93,7 +93,7 @@ export interface Client {
    * under its `directory`, each list sorted by path
    *
    * Also a project file no name tells, by a lockfile beside it named after it: a Python script `uv lock --script`
-   * locked, or a Stack or Cabal project file of another name. Read from GitHub's listings, each hashed back to its
+   * locked, or a Gemfile, Stack or Cabal file of another name. Read from GitHub's listings, each hashed back to its
    * tree's id, so none is left out or changed. Not looked in: a submodule, or a `node_modules`. A symlink is no
    * file. Refused where a path found is one `getRepoFile()` does not take.
    */
@@ -133,7 +133,7 @@ export interface Client {
   /**
    * A file's text at `ref`, or on the default branch, held to the blob GitHub names for it
    *
-   * Refused for a directory, a symlink or a submodule, and for anything but UTF-8.
+   * A byte order mark is kept. Refused for a directory, a symlink or a submodule, and for anything but UTF-8.
    */
   getRepoFile(options: { repo: RepoName; path: string; ref?: string }): Promise<string>;
   /** The commit at the head of `branch`, or of the default branch */

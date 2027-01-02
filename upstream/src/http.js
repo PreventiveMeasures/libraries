@@ -39,7 +39,6 @@ const LIMITS = {
   text: { bytes: 128 * 1024 * 1024, ms: 30_000 },
   bytes: { bytes: MAX_BYTES, ms: 300_000 },
 }
-const decoder = new TextDecoder('utf-8', { fatal: true })
 
 export class HttpError extends Error {
   constructor(status, message, headers) {
@@ -56,9 +55,9 @@ export const recover = (expected, value) => (err) => {
   return value
 }
 
-export function decode(bytes, from) {
+export function decode(bytes, from, options) {
   try {
-    return decoder.decode(bytes)
+    return new TextDecoder('utf-8', { fatal: true, ...options }).decode(bytes)
   } catch (cause) {
     throw new Error(`Malformed UTF-8 from ${from}`, { cause })
   }

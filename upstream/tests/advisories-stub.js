@@ -11,6 +11,7 @@ import { setCacheDir } from '../npm.js'
 export const BULK = 'https://registry.npmjs.org/-/npm/v1/security/advisories/bulk'
 export const BATCH = 'https://api.osv.dev/v1/querybatch'
 export const VULN = 'https://api.osv.dev/v1/vulns/'
+export const ACTIONS_LIST = 'https://osv-vulnerabilities.storage.googleapis.com/GitHub%20Actions/modified_id.csv'
 export const PACKAGIST = 'https://packagist.org/api/security-advisories/'
 export const GITHUB_API = 'https://api.github.com/'
 export const listing = (repo) => `${GITHUB_API}repos/${repo}/security-advisories?state=published&per_page=100`
@@ -48,9 +49,10 @@ export const byUrl = (answers) => ({ url }) => (answers[url] instanceof Response
 export const listings = (byRepo = {}) => byUrl(Object.fromEntries(Object.entries(byRepo).map(([repo, list]) => [listing(repo), list])))
 
 // A source: OSV, with the ids in `hits` by `name@version`, or by name alone
-// where a query has no version, and `records`.
+// where a query has no version, `records`, and of Actions a list of `spelled`.
 const keyOf = ({ package: { name }, version }) => (version === undefined ? name : `${name}@${version}`)
-export const osv = (hits = {}, records = []) => ({ url, body }) => {
+export const osv = (hits = {}, records = [], spelled = []) => ({ url, body }) => {
+  if (url === ACTIONS_LIST) return new Response(spelled.map((id) => `2026-01-01T00:00:00Z,${id}\n`).join(''))
   if (url === BATCH) return { results: body.queries.map((query) => ({ vulns: hits[keyOf(query)]?.map((id) => ({ id, modified: '2026-01-01T00:00:00Z' })) })) }
   if (url.startsWith(VULN)) return records.find(({ id }) => url === `${VULN}${id}`) ?? Response.json({ code: 5, message: 'Bug not found.' }, { status: 404 })
   return undefined
@@ -67,6 +69,7 @@ export function stubUrls(answers) {
   stubFetch(({ url, body }) => {
     if (REFS.test(url)) return new Response('000eversion 2\n0000')
     if (url === BATCH && body.queries.every((query) => query.package.ecosystem === 'GitHub Actions')) return { results: body.queries.map(() => ({})) }
+    if (url === ACTIONS_LIST) return new Response('')
     calls.push(url)
     return byUrl(answers)({ url })
   })

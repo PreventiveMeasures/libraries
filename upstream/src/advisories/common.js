@@ -26,6 +26,9 @@ export const mayBeInRange = (version, range) => valid(version) === null || inRan
 
 export const overlap = (a, b) => validRange(a, SEMVER) !== null && intersects(a, b, SEMVER)
 
+// Not loose, as semver then drops each word it doesn't know, and has `before 1.5.0` as `1.5.0`.
+export const isReadable = (range) => validRange(npmRange(range), { includePrerelease: true }) !== null
+
 // One set with no upper bound, as `>= 0` and `*` are.
 const HIGHEST = `${Number.MAX_SAFE_INTEGER}.${Number.MAX_SAFE_INTEGER}.${Number.MAX_SAFE_INTEGER}`
 export const isOpenAbove = (range) => !range.includes('|') && inRange(HIGHEST, range)
