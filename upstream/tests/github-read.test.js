@@ -5,9 +5,7 @@ import { describe, it } from 'node:test'
 
 import { HttpError, createClient } from '../github.js'
 import { forbidRequests } from './fetch-stub.js'
-import { API, SHA, SHA2, json, pathsOf, stubGitHub } from './github-stub.js'
-
-const client = () => createClient({ token: 't0ken' })
+import { API, SHA, SHA2, client, json, pathsOf, stubGitHub } from './github-stub.js'
 
 describe('createClient', () => {
   it('needs a token, or null for an anonymous client', () => {

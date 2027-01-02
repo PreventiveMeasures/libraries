@@ -501,6 +501,14 @@ describe("npm's own cache, for getMeta given a dist", () => {
 
 describe('the caches of other tools', () => {
   const legacyPath = (name, version) => join(NPM_CACHE, name, version, 'package.tgz')
+  // pkg@1.0.0 and @scope/pkg@2.0.0-rc.1, served with only the version document asked for.
+  const servesBoth = async () => {
+    for (const [name, version] of [['pkg', '1.0.0'], ['@scope/pkg', '2.0.0-rc.1']]) {
+      const calls = stubRegistry({ name, version })
+      assert.deepEqual(await getTarball(name, version), BYTES, name)
+      assert.deepEqual(calls, [`https://registry.npmjs.org/${name}/${version}`])
+    }
+  }
 
   it('serves what cacache filed under the sha512, asking only for the version document', async () => {
     await plant(contentPath(BYTES), BYTES)
@@ -513,12 +521,7 @@ describe('the caches of other tools', () => {
   it("serves npm 4's <name>/<version>/package.tgz, a scoped name nested", async () => {
     await plant(legacyPath('pkg', '1.0.0'), BYTES)
     await plant(legacyPath('@scope/pkg', '2.0.0-rc.1'), BYTES)
-    let calls = stubRegistry()
-    assert.deepEqual(await getTarball('pkg', '1.0.0'), BYTES)
-    assert.deepEqual(calls, [DOC])
-    calls = stubRegistry({ name: '@scope/pkg', version: '2.0.0-rc.1' })
-    assert.deepEqual(await getTarball('@scope/pkg', '2.0.0-rc.1'), BYTES)
-    assert.deepEqual(calls, ['https://registry.npmjs.org/@scope/pkg/2.0.0-rc.1'])
+    await servesBoth()
   })
 
   it('passes over bytes that do not match the registry, and downloads', async () => {
@@ -571,14 +574,9 @@ describe('the caches of other tools', () => {
     const audit = join(HOME, '.audit', 'cache', 'tgz')
     await plant(join(audit, 'pkg-1.0.0.tgz'), BYTES)
     await plant(join(audit, 'scope:pkg-2.0.0-rc.1.tgz'), BYTES)
-    let calls = stubRegistry()
-    assert.deepEqual(await getTarball('pkg', '1.0.0'), BYTES)
-    assert.deepEqual(calls, [DOC])
-    calls = stubRegistry({ name: '@scope/pkg', version: '2.0.0-rc.1' })
-    assert.deepEqual(await getTarball('@scope/pkg', '2.0.0-rc.1'), BYTES)
-    assert.deepEqual(calls, ['https://registry.npmjs.org/@scope/pkg/2.0.0-rc.1'])
+    await servesBoth()
     await plant(join(audit, 'pkg-1.0.0.tgz'), LONGER)
-    calls = stubRegistry()
+    const calls = stubRegistry()
     assert.deepEqual(await getTarball('pkg', '1.0.0'), BYTES)
     assert.deepEqual(calls, [DOC, TGZ])
   })

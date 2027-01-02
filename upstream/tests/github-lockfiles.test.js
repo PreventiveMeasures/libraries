@@ -2,12 +2,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 
-import { createClient } from '../github.js'
 import { FORMATS, lockfileOf, projectFormats } from '../src/lockfiles.js'
 import { forbidRequests } from './fetch-stub.js'
-import { API, SHA, SHA2, blob, deepOf, json, pathsOf, stubTrees as stub, stubGitHub, treeOf } from './github-stub.js'
+import { API, SHA, SHA2, blob, client, deepOf, json, pathsOf, stubTrees as stub, stubGitHub, treeOf } from './github-stub.js'
 
-const client = () => createClient({ token: 't0ken' })
 const lockfileFormat = (name) => lockfileOf(name)?.format
 const FILE = blob('{}\n')
 const LINK = blob('../pnpm-lock.yaml', '120000')

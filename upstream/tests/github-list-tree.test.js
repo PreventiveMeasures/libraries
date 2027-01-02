@@ -2,11 +2,10 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 
-import { createClient } from '../github.js'
 import { forbidRequests } from './fetch-stub.js'
-import { API, SHA, SHA2, blob, deepOf, json, pathsOf, stubGitHub, stubTrees, treeOf } from './github-stub.js'
+import { API, SHA, SHA2, blob, client, deepOf, json, pathsOf, stubGitHub, stubTrees, treeOf } from './github-stub.js'
 
-const list = (options) => createClient({ token: 't0ken' }).listRepoTree({ repo: 'acme/app', sha: SHA, ...options })
+const list = (options) => client().listRepoTree({ repo: 'acme/app', sha: SHA, ...options })
 const byPath = (a, b) => (a.path < b.path ? -1 : 1)
 const sorted = (entries) => entries.toSorted(byPath)
 
@@ -105,7 +104,7 @@ describe('listRepoTree', () => {
     }
     for (const maxTrees of [0, -1, 1.5, '6']) await assert.rejects(list({ maxTrees }), /listRepoTree: maxTrees must be a positive integer/u, String(maxTrees))
     await assert.rejects(list({ directory: 'apps' }), /listRepoTree: unknown option directory/u)
-    await assert.rejects(createClient({ token: 't0ken' }).listRepoTree(), /listRepoTree: options must be an options object/u)
+    await assert.rejects(client().listRepoTree(), /listRepoTree: options must be an options object/u)
     assert.deepEqual(calls, [])
   })
 
