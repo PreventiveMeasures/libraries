@@ -110,6 +110,34 @@ describe('a source\'s module requests, read with no parser', () => {
     }
   })
 
+  it('past a space that is not ASCII, a JSX closing tag, and one that ends in props spread', () => {
+    assert.deepEqual(scanned("await\u00A0import('a')\nconst e = <A></A>; require('b')\nconst f = <A { /* all */ ...props} />; require('c')"), ['dynamic-import a', 'require b', 'require c'])
+  })
+
+  it('`export A from`, which React Native\'s Babel presets compile', () => {
+    assert.deepEqual(scanned("export A from 'a'\nexport B, { c } from 'b'\nexport const from = 'c', d = 'd'"), ['export-from a', 'export-from b'])
+  })
+
+  it('no method named require or import', () => {
+    assert.deepEqual(scanned("class A { require(id) {}\n async import(a, b = {}) {} }\ninterface I { require(id?: string): any }\nclass B extends require(c) {}\nrequire(d)\n{ e() }"), ['require null', 'require null'])
+  })
+
+  it('no import() that is a type, but in plain JavaScript, which has none', () => {
+    const text = "let a: typeof import('a'); import('b').B; import('c').then(d); await import('e').f"
+    const read = (...of) => scanSpecifiers(...of).map(({ specifier }) => specifier)
+    assert.deepEqual(read(text), ['c', 'e'])
+    assert.deepEqual(read(text, undefined, 'jsx'), ['a', 'b', 'c', 'e'])
+    assert.deepEqual(read(`// @flow strict\n${text}`, undefined, 'jsx'), ['c', 'e'])
+  })
+
+  it('`typeof import()` in TypeScript by where it is, a type or an expression', () => {
+    const requests = (text) => scanSpecifiers(text, undefined, 'ts').length
+    for (const text of ['const a = typeof @', "x(b, typeof @ === 'object')", 'if (typeof @) c()', 'x(typeof @)', 'd.x((typeof @))', 'return typeof @', 'a && typeof @', 'a || typeof @',
+      '!typeof @', '`${typeof @}`', 'a !== typeof @', 'f(); typeof @', 'const a: string = (typeof @)']) assert.equal(requests(text.replace('@', "import('a')")), 1, text)
+    for (const text of ['let a: typeof @', 'type A = typeof @', 'type A<B> = typeof @', 'x<typeof @>()', 'x<A, typeof @>()', 'a as typeof @', 'a as (typeof @)', 'type A = (typeof @)["b"]', 'type A = B | typeof @',
+      'type A = keyof typeof @', 'type A = () => typeof @', 'function f<T = typeof @>() {}', 'type A = B extends typeof @ ? 1 : 2']) assert.equal(requests(text.replace('@', "import('a')")), 0, text)
+  })
+
   it('a computed specifier as null, as the parser reads one, and one cut off too', () => {
     assert.deepEqual(scanned("require(name); require('a' + b); import(`t${x}`); require(`./t`, 1); require('cut"), [
       'require null', 'require null', 'dynamic-import null', 'require ./t', 'require null',

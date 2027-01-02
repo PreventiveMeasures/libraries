@@ -73,6 +73,7 @@ describe('a map is read whole or not at all', () => {
     assert.deepEqual(readSourceMap(map).files.map((f) => f.path), ['../lib/a.js', '../lib/x/b.js'])
     assert.deepEqual(readSourceMap(map, { path: 'dist/esm/index.js.map' }).files.map((f) => [f.source, f.path]), [['../lib/a.js', 'dist/lib/a.js'], ['../lib/x/b.js', 'dist/lib/x/b.js']])
     assert.equal(readSourceMap({ ...map, sourceRoot: 'src/' }).files[0].path, 'src/a.js')
+    assert.equal(readSourceMap({ ...map, sourceRoot: null }).files[0].path, 'a.js')
   })
 
   it('makes one file of a source listed twice, and keeps a null one apart', () => {
@@ -113,6 +114,12 @@ describe('an index map is its sections laid over one another', () => {
     assert.deepEqual(lines(segmentsOf(readSourceMap(indexed))), [[[0, 0]], [[0, 0], [5, 1], [9, 0]]])
     const map = readSourceMap({ version: 3, sections: [{ offset: { line: 2, column: 3 }, map: { version: 3, sources: ['c.js'], mappings: 'AAAA;CAAA' } }] })
     assert.deepEqual(lines(segmentsOf(map)), [[], [], [[3, 0]], [[1, 0]]])
+  })
+
+  it('ends a section where the next begins, whatever its own mappings have past there', () => {
+    const over = { ...a, mappings: 'AAAA;AAAA,KAAA,CAAA;AAAA' }
+    const map = readSourceMap({ version: 3, sections: [{ offset: { line: 0, column: 0 }, map: over }, { offset: { line: 1, column: 5 }, map: b }] })
+    assert.deepEqual(lines(segmentsOf(map)), [[[0, 0]], [[0, 0], [5, 1], [9, 0]]])
   })
 
   it('finds the file a position came from across the seam', () => {

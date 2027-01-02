@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
+import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { bundleEdges } from '@preventive/sourcemap/edges.js'
 import { bundleEdges as liteEdges } from '@preventive/sourcemap/edges-lite.js'
 import { bundle as fixture } from './fixtures.js'
-import { handWritten, shown } from './helpers.js'
+import { handWritten, minified, shown } from './helpers.js'
 
 // webpack keeps a module apart as a factory in a table by its id, and its
 // require calls name that id, so an edge is exact; the modules it
@@ -85,6 +86,28 @@ describe('every shape webpack writes its table in', () => {
     ]), ['src/a.js -> src/b.js [dependency]'])
   })
 
+  it('by ids a minifier took the quotes off, but no object of functions that is a module\'s own, or System\'s', () => {
+    // And an external's name as esbuild escapes it, minifying the bundle.
+    assert.deepEqual(generated([
+      [null, 'System.register([],function(e,t){return{execute:function(){(()=>{var e={'],
+      ['webpack://p/./a%20b.js', 'RnhZ(e,t,o){o("g/15");o("ext")},'],
+      ['webpack://p/./b.js', '"g/15"(e,t,o){},'],
+      ['webpack://p/external%20commonjs%20%22ext%22', 'ext(e){e.exports=require("ext")}};'],
+      [RUNTIME, 'function o(r){var n={exports:{}};return e[r](n,n.exports,o),n.exports}'],
+      ['webpack://p/./main.js', 'const own={get(e){return o("RnhZ")}}'],
+      [RUNTIME, '})()}}});'],
+    ]), ['a b.js -> (ext, package ext) [dependency]', 'a b.js -> b.js [dependency]', 'main.js -> a b.js [dependency]'])
+  })
+
+  it('an array put after a hole; and every call an import() of a module in it is, but none of a parameter named as the require', () => {
+    assert.deepEqual(generated([
+      [RUNTIME, 'exports.modules=Array(31).concat(['],
+      ['webpack://p/./a.js', 'function(e,t,n){n(32);p.then(()=>n.t(33,23));p.then(n.bind(null,34));p.then(n.t.bind(null,35,7));(n=>n(36))(x)},'],
+      ...['b', 'c', 'd', 'e', 'f'].map((name) => [`webpack://p/./${name}.js`, 'function(){},']),
+      [RUNTIME, ']);'],
+    ]), ['b', 'c', 'd', 'e'].map((name) => `a.js -> ${name}.js [dependency]`))
+  })
+
   it('and the require calls of concatenated modules, written ahead of their own code', () => {
     // webpack maps no file to a concatenated module's require of a table
     // entry, and an inlined external's to its stand-in.
@@ -98,6 +121,87 @@ describe('every shape webpack writes its table in', () => {
       [RUNTIME, '})();'],
     ]), ['main.js -> (ext, package ext) [dependency]', 'main.js -> c.js [dependency]'])
   })
+})
+
+describe('a require webpack writes for one of several modules in one scope, mapped to no file', () => {
+  const RUN = [
+    [RUNTIME, '(()=>{var e={'],
+    ['webpack://p/./one.js', '7(e){e.exports=1}};'],
+    [RUNTIME, 'function o(r){var n={exports:{}};return e[r](n,n.exports,o),n.exports}'],
+  ]
+
+  it('is of the file it is in, or that names what it declares, not of the one that follows', () => {
+    assert.deepEqual(generated([
+      ...RUN,
+      ['webpack://p/./a.js', 'const a='],
+      [null, 'o(7);var t=o(7),r=o.n(t);'],
+      ['webpack://p/./b.js', 'const s=2;'],
+      ['webpack://p/./main.js', 'log(r()(1),s);'],
+      ['webpack://p/./last.js', 'o(7)'],
+      [RUNTIME, '})();'],
+    ]), ['a.js -> one.js [dependency]', 'last.js -> one.js [dependency]', 'main.js -> b.js [reference]', 'main.js -> one.js [dependency]'])
+  })
+
+  it('is of the file that follows where nothing names it, or none, each found in one walk', () => {
+    const many = (length, file, code) => Array.from({ length }, (_, i) => [file, code(i)])
+    const [map, code] = handWritten([
+      ...RUN, ...many(2000, null, (i) => `var a${i}=o(7)+a${i - 1};`), ['webpack://p/./main.js', 'log(a1999);'], [null, 'o(7);'], ['webpack://p/./effect.js', 'log(1);'],
+      ...many(1000, null, () => 'o(7);'), ...many(5000, RUNTIME, () => 'e=e;'), [RUNTIME, '})();'],
+    ])
+    const start = cpuUsage()
+    assert.deepEqual(shown(bundleEdges(map, code).edges), ['effect.js -> one.js [dependency]', 'main.js -> one.js [dependency]'])
+    const { user, system } = cpuUsage(start)
+    assert.ok(user + system < 400_000, `took ${(user + system) / 1000}ms of CPU`)
+  })
+
+  it('in a CommonJS module run there is that module\'s, which the files that name it use', () => {
+    assert.deepEqual(generated([
+      ...RUN,
+      [null, 'var r=o.cw(function(r,o){'],
+      ['webpack://p/./two.js', 'var e=t();r.exports=e'],
+      [null, '}),x=o.cw(function(e){'],
+      [EXT, 'e.exports=require("ext")'],
+      [null, '}),t=()=>o(7);function i(){return i.c||(i.c=o.n(r()))}r();'],
+      ['webpack://p/./b.js', 'log(2);'],
+      ['webpack://p/./main.js', 'log(i(),x());'],
+      [RUNTIME, '})();'],
+    ]), ['main.js -> (ext, package ext) [dependency]', 'main.js -> two.js [reference]', 'two.js -> one.js [dependency]'])
+  })
+
+  it('is one for an external taken from a global too, which no call loads', () => {
+    assert.deepEqual(shown(bundleEdges(...minified([
+      [RUNTIME, '(()=>{var e={};'],
+      ['webpack://p/external "React"', 'const r=React;'],
+      [null, 'var n=e.n(r);'],
+      ['webpack://p/./b.js', 'const b=2;'],
+      ['webpack://p/./main.js', 'log(n().x,b);'],
+      [RUNTIME, '})();'],
+    ])).edges), ['main.js -> (React, package React) [dependency]', 'main.js -> b.js [reference]'])
+  })
+
+  it('is found in a module of the table too, which is the last of those in it', () => {
+    assert.deepEqual(generated([
+      [RUNTIME, '(()=>{var e={'],
+      ['webpack://p/./a.js', '1(e,t,o){o(2)},'],
+      [null, '2(e,t,o){var n=o(3);'],
+      ['webpack://p/./b.js', 'log(1);log(2);log(3);'],
+      ['webpack://p/./root.js', 'log(n)'],
+      [null, '},'],
+      ['webpack://p/./c.js', '3(e,t,o){}}})();'],
+    ]), ['a.js -> root.js [dependency]', 'root.js -> c.js [dependency]'])
+  })
+})
+
+it('gives a module of the table esbuild leaves unmapped, or webpack\'s code in one, no file before it', () => {
+  assert.deepEqual(shown(bundleEdges(...minified([
+    [RUNTIME, '(()=>{var e={1(e,t,o){'],
+    ['webpack://p/./a.js', 'o(2);o(3);o(4);o(5)'],
+    [null, '},2(e){'],
+    [EXT, 'e.exports=require("ext")'],
+    [null, '},3(e,t,o){o.d(t,{x:()=>n});'],
+    ['webpack://p/./b.js', 'const n=7'],
+    [null, '},4(e,t,o){o(1)},5(e,t,o){var n=o(1)}};})();'],
+  ])).edges), ['a.js -> (ext, package ext) [dependency]', 'a.js -> b.js [dependency]'])
 })
 
 it('takes no table inside a module for webpack\'s: an array of functions there is the module\'s own', () => {

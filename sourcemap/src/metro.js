@@ -36,10 +36,12 @@ function paramsOf(line) {
 // instead, as the argument to its require-shaped parameters: called, or
 // spread, `...r(5)`, but no method `x.r(5)` or `this.#r(5)`.
 function inlinedIds(text) {
-  const names = /^[^(]*\(\s*(?:function\s*[\w$]*\s*)?\(([^)]*)\)/u.exec(text)?.[1].split(',').slice(1, 4).map((name) => name.trim().replaceAll('$', '\\$'))
+  const names = /^[^(]*\(\s*(?:function\s*[\w$]*\s*)?\(([^)]*)\)/u.exec(text)?.[1].split(',').slice(1).map((name) => name.trim().replaceAll('$', '\\$'))
   if (!names?.length) return []
-  const calls = text.matchAll(new RegExp(`(?<=[^\\w$.#]|\\.\\.\\.)(?:${names.join('|')})\\((\\d+|"(?:[^"\\\\]|\\\\.)*")[,)]`, 'gu'))
-  return [...new Set([...calls].map((call) => JSON.parse(call[1])))]
+  // Padded to the width of what it replaced; an import()'s goes to its loader, `r(6  )(5  ,d.paths)`.
+  const id = '(\\d+|"(?:[^"\\\\]|\\\\.)*")\\s*'
+  const calls = text.matchAll(new RegExp(`(?<=[^\\w$.#]|\\.\\.\\.)(?:${names.slice(0, 3).join('|')})\\(${id}[,)]|\\(${id},\\s*${names.at(-1)}\\.paths\\b`, 'gu'))
+  return [...new Set([...calls].map((call) => JSON.parse(call[1] ?? call[2])))]
 }
 
 function dependencyIds(list, text) {
@@ -90,35 +92,40 @@ function fromBundle(code, map) {
 const isScript = (file) => file.path !== null && !['json', null].includes(languageOf(file.path))
 const isAsset = (file) => file.path !== null && languageOf(file.path) === null
 
-// The helper modules Babel's binding `name` stands for: `_classCallCheck2`
-// for one it imports, or one its module transform or JSX imports; the
-// `_callSuper` it writes in place calls two it imports.
-function helpersOf(name) {
-  const imported = /^_([A-Za-z]+)\d+$/u.exec(name)?.[1]
-  if (imported) return [imported, 'interopRequireDefault']
-  const own = /^_(interopRequire(?:Default|Wildcard)|jsx(?:Dev)?Runtime|callSuper)$/u.exec(name)?.[1]
-  if (own === 'callSuper') return ['getPrototypeOf', 'possibleConstructorReturn', 'interopRequireDefault']
-  return own ? [own] : []
+const REGISTRIES = new Set(['react-native/src/asset-registry.js', '@react-native/assets-registry/registry.js', 'react-native/Libraries/Image/AssetRegistry.js'])
+const isRegistry = (file) => REGISTRIES.has(`${file?.package?.name}/${file?.package?.path}`)
+
+// The helper modules Babel's binding `name` stands for, of those `bundled`: `_classCallCheck2` for one an ES module
+// imports, `_classCallCheck` for one a CommonJS module, Babel's module transform or JSX does; the `_callSuper` it
+// writes in place calls two it imports.
+function helpersOf(name, bundled) {
+  const [, helper, digits] = /^_([A-Za-z]+)(\d*)$/u.exec(name) ?? []
+  if (/^jsx(?:Dev)?Runtime$/u.test(helper)) return [helper]
+  if (helper === 'callSuper' && !digits) return ['getPrototypeOf', 'possibleConstructorReturn']
+  if (!bundled.has(helper)) return []
+  return digits ? [helper, 'interopRequireDefault'] : [helper]
 }
 
 const HELPER_MODULES = { jsxRuntime: 'react/jsx-runtime', jsxDevRuntime: 'react/jsx-dev-runtime' }
 
-// Not one a prebuilt file declares for itself.
+// Not one a prebuilt file declares for itself, or names at all: a method of its own, `this._get()`.
 function helperRequests(map) {
   const { sources, names, nameList } = segmentsOf(map)
+  // Babel writes isNativeReflectConstruct in place, along with callSuper.
+  const bundled = new Set(map.files.map((file) => /\/@babel\/runtime\/helpers\/(?!isNativeReflectConstruct)(\w+)\.js$/u.exec(file.path)?.[1]))
   const helpers = new Map()
   const shapes = new Map()
   const bindings = map.files.map(() => new Set())
   for (let k = 0; k < names.length; k++) {
     if (names[k] < 0 || sources[k] < 0) continue
-    if (!shapes.has(names[k])) shapes.set(names[k], helpersOf(nameList[names[k]]).length > 0)
+    if (!shapes.has(names[k])) shapes.set(names[k], helpersOf(nameList[names[k]], bundled).length > 0)
     if (shapes.get(names[k])) bindings[sources[k]].add(nameList[names[k]])
   }
   for (const [i, named] of bindings.entries()) {
     if (named.size === 0) continue
     const file = map.files[i]
-    const declared = new Set((file.content ?? '').matchAll(/(?:function|var|let|const)\s+(_[A-Za-z]+\d*)\b/gu).map((match) => match[1]))
-    const modules = [...named].filter((name) => !declared.has(name) && !declared.has(name.replace(/\d+$/u, ''))).flatMap(helpersOf)
+    const isOwn = (name) => new RegExp(`(?:function|var|let|const)\\s+${name.replace(/\d+$/u, '')}\\b|(?<![\\w$])${name}(?![\\w$])`, 'u').test(file.content ?? '')
+    const modules = [...named].filter((name) => !isOwn(name)).flatMap((name) => helpersOf(name, bundled))
     if (modules.length > 0) helpers.set(file, modules.map((module) => HELPER_MODULES[module] ?? `@babel/runtime/helpers/${module}`))
   }
   return helpers
@@ -152,11 +159,12 @@ function fromMap(map) {
   // Sources carried empty are sources still; Metro's own alone say nothing.
   if (!map.files.some((file) => file.content !== null && !isPrelude(file) && !isModuleSystem(file))) throw new Error('bundleEdges: the Metro map carries no sourcesContent, which its edges are read from; pass the bundle as `code`')
   const index = indexFiles(map.files)
-  // An asset's one import, the registry, the walk reached right after the
-  // first asset; an import() also imports Metro's asyncRequire.
-  const registry = map.files[map.files.findIndex(isAsset) + 1]
+  // An asset's one import, the registry, the walk reached right after the first asset, if other code did not require it
+  // before; an import() also imports Metro's asyncRequire.
+  const next = map.files[map.files.findIndex(isAsset) + 1]
+  const registry = [next, ...map.files].find(isRegistry) ?? next
   const asyncRequire = map.files.find((file) => isRuntime(file, 'src/modules/asyncRequire.js'))
-  const scanned = new Map(map.files.filter((file) => file.content !== null && isScript(file)).map((from) => [from, scanSpecifiers(from.content)]))
+  const scanned = new Map(map.files.filter((file) => file.content !== null && isScript(file)).map((from) => [from, scanSpecifiers(from.content, undefined, languageOf(from.path))]))
   const helpers = helperRequests(map)
   const named = [...scanned].map(([from, found]) => [from, found.flatMap(({ specifier }) => (specifier === null ? [] : [specifier]))])
   const resolve = resolverFor([...named, ...helpers], index)

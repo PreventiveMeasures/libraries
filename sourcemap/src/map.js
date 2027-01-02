@@ -1,4 +1,4 @@
-import { packageOf, sourcePath } from './files.js'
+import { isEscaped, packageOf, sourcePath, unescapedSource } from './files.js'
 
 export class SourceMapError extends Error {
   name = 'SourceMapError'
@@ -45,6 +45,9 @@ function decodeMappings(parts) {
   for (const { mappings, files, line, column, names: nameBase, nameCount } of parts) {
     if (typeof mappings !== 'string') throw new SourceMapError('mappings is not a string')
     while (starts.length <= line) starts.push(count)
+    // What the part before has past here is this part's to say.
+    while (starts.length > line + 1) count = starts.pop()
+    while (count > starts[line] && columns[count - 1] >= column) count--
     const state = [0, 0, 0, 0, 0]
     let field = 0
     let value = 0
@@ -110,14 +113,14 @@ function stringArray(value, field) {
 }
 
 // One file a source string, however many sections or entries list it.
-function intern(read, source, content, ignored) {
+function intern(read, source, content, ignored, escaped) {
   const known = read.bySource.get(source)
   if (known !== undefined) {
     read.files[known].content ??= content
     read.files[known].ignored ||= ignored
     return known
   }
-  const path = source === null ? null : sourcePath(source, read.mapPath)
+  const path = source === null ? null : sourcePath(escaped ? unescapedSource(source) : source, read.mapPath)
   read.files.push({ source, path, package: path === null ? null : packageOf(path), content, ignored })
   if (source !== null) read.bySource.set(source, read.files.length - 1)
   return read.files.length - 1
@@ -126,14 +129,16 @@ function intern(read, source, content, ignored) {
 // x_google_ignoreList is what Chrome read before ignoreList was standard.
 function readPlain(json, read, line, column) {
   check(json.version === 3, `version ${JSON.stringify(json.version)} is not 3`)
-  check(json.sourceRoot === undefined || typeof json.sourceRoot === 'string', 'sourceRoot is not a string')
+  // lightningcss writes null for none.
+  check(json.sourceRoot == null || typeof json.sourceRoot === 'string', 'sourceRoot is not a string')
   const sources = stringArray(json.sources, 'sources')
   const contents = stringArray(json.sourcesContent, 'sourcesContent')
   const ignoreList = json.ignoreList ?? json.x_google_ignoreList ?? []
   check(Array.isArray(ignoreList) && ignoreList.every((i) => Number.isInteger(i) && i >= 0 && i < sources.length), 'ignoreList is not a list of indices into sources')
   const ignored = new Set(ignoreList)
   const root = json.sourceRoot ? json.sourceRoot.replace(/\/?$/u, '/') : ''
-  const files = sources.map((source, i) => intern(read, source === null ? null : root + source, contents[i] ?? null, ignored.has(i)))
+  const escaped = sources.some(isEscaped)
+  const files = sources.map((source, i) => intern(read, source === null ? null : root + source, contents[i] ?? null, ignored.has(i), escaped))
   const names = Array.isArray(json.names) ? json.names : []
   read.parts.push({ mappings: json.mappings, files, line, column, names: read.names.length, nameCount: names.length })
   // One by one: spread into a single call, a big map's names overflow the stack.
@@ -190,7 +195,7 @@ export function lineStarts(code) {
 }
 
 // The last index of sorted `array[lo..hi)` at or before `value`, or lo - 1.
-function lastAtOrBefore(array, lo, hi, value) {
+export function lastAtOrBefore(array, lo, hi, value) {
   let [low, high] = [lo, hi]
   while (low < high) {
     const mid = (low + high) >> 1
@@ -217,22 +222,47 @@ function segmentAt(segments, [line, column]) {
   return found < from ? -1 : found
 }
 
-export function fileAt(map, starts, offset) {
+// The file of the segment an offset falls under; but none between two files on a line where the statement that segment
+// is in, by `within`, has ended: the map leaves that code out, as esbuild's own around a module.
+export function fileAt(map, starts, offset, within = () => true) {
   const segments = segmentsOf(map)
-  const found = segmentAt(segments, positionOf(starts, offset))
-  return found < 0 || segments.sources[found] < 0 ? null : map.files[segments.sources[found]]
+  const [line, column] = positionOf(starts, offset)
+  const found = segmentAt(segments, [line, column])
+  const source = segments.sources[found]
+  const between = found + 1 < segments.starts[line + 1] && segments.sources[found + 1] !== source
+  return found < 0 || source < 0 || (between && !within(starts[line] + segments.columns[found], offset)) ? null : map.files[source]
 }
 
-export function fileAfter(map, starts, offset, skip) {
+// The first segment at or after `offset`.
+function indexFrom({ columns, starts: lines }, starts, offset) {
+  const [line, column] = positionOf(starts, offset)
+  return line >= lines.length - 1 ? columns.length : lastAtOrBefore(columns, lines[line], lines[line + 1], column - 1) + 1
+}
+
+function sourcesWithin(map, starts, start, end) {
   const segments = segmentsOf(map)
-  const [first, column] = positionOf(starts, offset)
-  if (first >= segments.starts.length - 1) return null
-  const from = lastAtOrBefore(segments.columns, segments.starts[first], segments.starts[first + 1], column - 1) + 1
-  for (let k = from; k < segments.columns.length; k++) {
-    const file = map.files[segments.sources[k]]
-    if (file && !skip(file)) return file
-  }
-  return null
+  return segments.sources.subarray(indexFrom(segments, starts, start), indexFrom(segments, starts, end))
+}
+
+// The one file the segments starting over [start, end) name, or null.
+export function soleFileWithin(map, starts, start, end) {
+  const sources = sourcesWithin(map, starts, start, end)
+  const sole = sources.find((source) => source >= 0)
+  return sources.every((source) => source < 0 || source === sole) ? map.files[sole] ?? null : null
+}
+
+// The last file they name, or null.
+export const lastFileWithin = (map, starts, start, end) => map.files[sourcesWithin(map, starts, start, end).findLast((source) => source >= 0)] ?? null
+
+// Of an offset, the first file named at or after it but those to `skip`, or null. Read once, back to front, as many
+// offsets may be ahead of one long run of what is skipped.
+export function filesAfter(map, starts, skip) {
+  const segments = segmentsOf(map)
+  const { sources } = segments
+  const kept = map.files.map((file) => !skip(file))
+  const next = new Int32Array(sources.length + 1).fill(-1)
+  for (let k = sources.length - 1; k >= 0; k--) next[k] = kept[sources[k]] ? sources[k] : next[k + 1]
+  return (offset) => map.files[next[indexFrom(segments, starts, offset)]] ?? null
 }
 
 // The file most segments over [start, end) name, counting the one `start`

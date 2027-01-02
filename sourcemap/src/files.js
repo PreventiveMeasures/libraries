@@ -1,4 +1,6 @@
-export const WEBPACK = /^webpack(?:-internal)?:\/\/[^/]*\//u
+// The namespace is by default the bundled package's name, its scope with it; `@fx` is whole only before a path of
+// webpack's, `@fx/./a.js`, `@fx/webpack/bootstrap` or `@fx/external "a/b"`.
+export const WEBPACK = /^webpack(?:-internal)?:\/\/(?:@[^/]+\/(?!\.{1,2}\/|webpack\/(?!\.|webpack\/|external ))[\w.~-]+|[^/]*)\//u
 const SCHEME = /^[a-z][\d+.a-z-]*:/iu
 const FILE = /^file:/iu
 // The URL Standard's special schemes, whose URLs have a host however
@@ -59,6 +61,12 @@ function unescaped(text) {
   }
 }
 
+// Minifying webpack's bundle, esbuild escapes its sources as URLs, but for their queries. The names webpack gives with a
+// space tell such a map from webpack's own, where a `%20` is a file's.
+const ESCAPED = /^webpack(?:-internal)?:\/\/(?:@[^/]+\/)?[^/]*\/(?:external|webpack\/runtime\/\w+)%20/u
+export const isEscaped = (source) => ESCAPED.test(source)
+export const unescapedSource = (source) => (WEBPACK.test(source) ? source.replace(/^[^#?]*|#.*$/gsu, unescaped) : source)
+
 // webpack:// paths are from webpack's context, not from the map. A scheme
 // with no root (data:, a virtual module) names no file.
 export function sourcePath(source, mapPath) {
@@ -82,9 +90,10 @@ export function sourcePath(source, mapPath) {
   return rootOf(path) && !isUrl(base) ? normalize(path) : resolvePath(base, path)
 }
 
-// npm's rule, as lockfile holds it: ASCII, and never `.`- or `_`-led, which
-// leaves out the tools' own directories (.bin, .pnpm, .vite).
-const NAME = /^(?:@[\dA-Za-z~-][\w.~-]*\/)?[\dA-Za-z~-][\w.~-]*$/u
+// npm's rule, as lockfile holds it: ASCII, and never `.`-led, nor `_`-led but
+// in a scoped name, `@_ts/max`, which leaves out the tools' own directories
+// (.bin, .pnpm, .vite).
+const NAME = /^(?:@[\w~-][\w.~-]*\/[\w~-]|[\dA-Za-z~-])[\w.~-]*$/u
 
 function packageName(specifier) {
   const name = specifier.split('/').slice(0, specifier.startsWith('@') ? 2 : 1).join('/')
