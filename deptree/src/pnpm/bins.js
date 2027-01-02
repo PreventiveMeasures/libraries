@@ -226,13 +226,14 @@ function linkCopies(builds, phases, { keepsModules, major }) {
   return { fixed, contested }
 }
 
-// The packages whose files hoistedBinTargets reads, but those the lockfile says have no bins and whose
-// build, where any patch is configured (`building`), links none of their dependencies' (lazy.js)
+// The packages whose files hoistedBinTargets reads (lazy.js): those the lockfile says have bins, or that may come with
+// others beside one that has, or whose build, where any patch is configured (`building`), links their dependencies'
 export function hoistedBinReads({ nodes, building, packages }) {
   const reads = new Set()
   for (const node of nodes.values()) {
     const { hasBin, resolution, bundledDependencies, patchHash, dependencies, optionalDependencies } = node.pkg
-    if (hasBin || resolution.type === 'directory' || bundledDependencies !== undefined) reads.add(node.dir)
+    if (hasBin || resolution.type === 'directory') reads.add(node.dir).add(node.modules.slice(0, -'/node_modules'.length))
+    else if (bundledDependencies !== undefined) reads.add(node.dir)
     else if (building && (patchHash !== undefined || Object.values({ ...dependencies, ...optionalDependencies }).some((key) => packages[key]?.hasBin))) reads.add(node.dir)
   }
   return reads

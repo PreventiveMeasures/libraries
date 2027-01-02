@@ -37,6 +37,7 @@ const TARBALLS = await Promise.all([
   tarball('reads-ms', '1.0.0', {}, { manifest: { peerDependencies: { ms: '*', 'ms-next': 'npm:ms@*' } } }),
   tarball('holds', '1.0.0', {}, { manifest: { dependencies: { 'reads-ms': '1.0.0' } } }),
   tarball('bundles', '1.0.0', { 'node_modules/tool/package.json': '{"name":"a tool","version":"x","bin":{"x":"cli.js"}}', 'node_modules/tool/cli.js': CRLF_BIN, 'node_modules/bare/cli.js': CRLF_BIN }, { manifest: { dependencies: { ms: '2.0.0' } } }),
+  tarball('has-cli', '1.0.0', { 'node_modules/tool/package.json': '{"name":"zz-tool","version":"x","bin":{"x":"cli.js"}}', 'node_modules/tool/cli.js': CRLF_BIN }, { manifest: { dependencies: { cli: 'npm:tool@1.0.0' } } }),
 ])
 const byKey = new Map(TARBALLS.map((t) => [`${t.name}@${t.version}`, t]))
 // What each version's document says of its size.
@@ -239,6 +240,19 @@ describe('buildPnpmTree with the hoisted linker', () => {
           assert.deepEqual(['tool', 'bare'].map((name) => vfs.stat(`/node_modules/bundles/node_modules/${name}/cli.js`).mode), [0o755, 0o644])
         }
       }
+    }
+  })
+
+  // has-cli comes with a zz-tool, which the lockfile does not say, and which is linked for x rather than cli.
+  it('reads the commands a package came with for those put beside them, with lazy in any order', async () => {
+    const spec = { projects: { '.': { dependencies: { cli: 'zzz@1.0.0', 'has-cli': 'has-cli@1.0.0' } } }, graph: { 'zzz@1.0.0': {}, 'has-cli@1.0.0': { dependencies: { cli: 'tool@1.0.0' } }, 'tool@1.0.0': {} } }
+    for (const builder of [build, build11]) {
+      const full = await builder(spec)
+      assert.equal(full.vfs.stat('/node_modules/has-cli/node_modules/cli/cli.js').mode, 0o644)
+      const lazy = await builder({ ...spec, lazy: true })
+      await lazy.unpack(['node_modules/has-cli/node_modules/cli'])
+      await lazy.unpack(lazy.installed.map(({ path }) => path))
+      assert.deepEqual(contents(lazy.vfs), contents(full.vfs))
     }
   })
 
