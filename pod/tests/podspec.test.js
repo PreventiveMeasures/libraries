@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
+import { fileURLToPath } from 'node:url'
 
+import { jsonSpecJson } from '../src/podspec/json.js'
 import { podspecJson } from '../src/podspec/read.js'
 
 // Each fixture is a podspec in the form read, with the JSON CocoaPods 1.16.2 itself writes of it beside it,
 // Specification.from_file(...).to_pretty_json, by a Ruby whose json writes an empty list over lines.
-const FIXTURES = new URL('fixtures/podspecs/', import.meta.url).pathname
+const FIXTURES = fileURLToPath(new URL('fixtures/podspecs/', import.meta.url))
 const read = (path) => (existsSync(path) ? readFileSync(path, 'utf8') : undefined)
 const convert = (source, files = {}, context = undefined) => podspecJson('/pod/Name.podspec', source, { read: (path) => files[path] }, 'pods["Name"]', context).forms
 const spec = (body, before = '') => `${before}Pod::Spec.new do |s|\n  s.name = 'Name'\n${body}end\n`
@@ -25,6 +27,34 @@ describe('podspecJson', () => {
     const [, json] = convert(spec("  s.version = '1.0'\n  s.frameworks = 'A', 'B'\n  s.ios.frameworks = %w(C)\n  s.summary = <<~TEXT\n    Two\n      lines.\n  TEXT\n"))
     assert.deepEqual(JSON.parse(json), { name: 'Name', version: '1.0', frameworks: ['A', 'B'], ios: { frameworks: ['C'] }, summary: 'Two\n  lines.', platforms: { osx: null, ios: null, tvos: null, visionos: null, watchos: null } })
     assert.deepEqual(Object.keys(JSON.parse(json)), ['name', 'version', 'frameworks', 'ios', 'summary', 'platforms'])
+  })
+
+  for (const [what, body, expected] of [
+    ['names a platform as CocoaPods does', "  s.platforms = { :macos => '10.13', :iOS => '9.0', 'xrOS' => '1.0' }\n", { platforms: { osx: '10.13', ios: '9.0', visionos: '1.0' } }],
+    ['takes a symbol by itself for no platform', '  s.platforms = :ios\n', { platforms: { osx: null, ios: null, tvos: null, visionos: null, watchos: null } }],
+    ['keeps a hash as it was where it was given, but not a list in it', "  list = ['a']\n  config = { 'A' => { 'B' => '1' }, 'L' => list }\n  s.pod_target_xcconfig = config\n  config['A'] = '2'\n  list << 'b'\n", { pod_target_xcconfig: { A: { B: '1' }, L: ['a', 'b'] } }],
+    ["takes the indentation off a text by Ruby's lines and white space", '  s.description = <<-A\n    One\n    two\n\u3000three\n  A\n  s.summary = <<-B\n    One\u2028    two\n    three\n  B\n', { description: 'One\n    two\n\u3000three', summary: 'One\u2028    two\nthree' }],
+    ['tells a symbol from a `:` after a value', "  yes = true\n  s.source = {:http=>'a', :git=>\"b\", tag:yes, commit: yes ? s.name:\"e\", branch: yes ? 'f':\"g\", path: yes ? :ab:'c'}\n  s.summary = [:a==:a, :a!=:a].join\n", { source: { http: 'a', git: 'b', tag: true, commit: 'Name', branch: 'f', path: 'ab' }, summary: 'truefalse' }],
+    ['reads on from a line that ends with what needs a value', "  s.summary =\n    'a' + # and\n\n    'b' if 1 <\n    2\n  s.homepage = \\\n    'a' ==\n    'a' ? 'same' :\n    'other'\n\f\n", { summary: 'ab', homepage: 'same' }],
+    ['has a specification by its name in its block alone, where a subspec has its whole name and the version of the root', "  s.version = '1.0'\n  s.subspec 'Core' do |s|\n    s.subspec :Deep do |s|\n      s.source_files = \"#{s.name}/#{s.version}\"\n    end\n  end\n  s.summary = s.name\n", { summary: 'Name', subspecs: [{ name: 'Core', subspecs: [{ name: 'Deep', source_files: 'Name/Core/Deep/1.0' }] }] }],
+    ['passes over blocks and modifiers after a value of two lines, and words that are keys', "  if ENV['X']\n    a = x ? b.select do |c|\n      c\n    end : []\n    d = x ? if y then 1 else 2 end : { end: 1, if: 2 }\n    f = %w(a\n      b) if y\n    g = 'a' \\\n      unless y\n  end\n  s.summary = 'C'\n", { summary: 'C' }],
+  ]) {
+    it(what, () => {
+      assert.partialDeepStrictEqual(JSON.parse(convert(spec(body))[1]), expected)
+    })
+  }
+
+  it('reads the line ends and the byte order mark of an editor on Windows', () => {
+    const source = spec('  s.description = <<-DESC\n    One\n    two\n  DESC\n  s.summary = "a \\\n    b\nc"\n')
+    const [, json] = convert(`\uFEFF${source.replaceAll('\n', '\r\n')}`)
+    assert.equal(json, convert(source)[1])
+    assert.equal(JSON.parse(json).summary, 'a     b\nc')
+  })
+
+  it('tells a test spec from a library in a JSON podspec by its test_type, not by its list', () => {
+    const [library, unit] = [{ name: 'Library' }, { name: 'Unit', test_type: 'unit' }]
+    const written = JSON.parse(jsonSpecJson(JSON.stringify({ name: 'Name', testspecs: [library], subspecs: [unit] }))[1])
+    assert.deepEqual([written.testspecs, written.subspecs], [[unit], [library]])
   })
 
   it('reads a file from the directory of the podspec, a package.json as what it says', () => {
@@ -54,6 +84,12 @@ describe('podspecJson', () => {
       [spec("  s.dependency 'A', :path => '../a'\n"), /line 3: `=>` after a statement/u],
       [spec('  s.summary = "#{@ivar}"\n'), /line 3: `@ivar`/u],
       [spec("  s.summary = %q(a)\n"), /line 3: a `%q` literal/u],
+      [spec('  s.summary = "\\033[1m"\n'), /line 3: the escape `\\0`/u],
+      [spec('  s.summary = "a \\\n b"\n  use_helper(s)\n'), /line 5: `use_helper`/u],
+      [spec("  \u00A0s.summary = 'a'\n"), /line 3: `\u00A0s\.summary`/u],
+      [spec("  if ENV['A'] == '1' or ENV['B'] == '1'\n  end\n"), /line 3: `or` after a condition/u],
+      [spec("  if s.name == 'A'\n  elsif s.name and false\n  end\n"), /line 4: `and` after a condition/u],
+      [spec("  s.info_plist = { 'A' => text }\n  s.subspec 'Core' do |s|\n    text << 'b'\n  end\n", "text = 'a'\n"), /line 6: a `<<` to a text/u],
       [spec('', "require 'shellwords'\n"), /line 1: `require`/u],
       [spec('', 'def helper; end\n'), /line 1: `def`/u],
       [`${spec('')}puts 'done'\n`, /line 4: more after the specification/u],

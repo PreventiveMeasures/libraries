@@ -6,15 +6,14 @@ import { dirname } from 'node:path'
 
 import { PodError } from '../error.js'
 import { PROXIES, expression, interpolate, list, sum } from './expr.js'
-import { addDependency, newSpec, setAttribute, specJson } from './json.js'
+import { addDependency, newSpec, rootOf, setAttribute, specJson } from './json.js'
 import { plus } from './methods.js'
 import { accept, changed, expect, fail, is, next, peek, skipLines, text, truthy } from './parse.js'
-import { tokenize } from './tokens.js'
+import { ENDS, tokenize } from './tokens.js'
 
 const SPECS = { subspec: 'library', test_spec: 'test', app_spec: 'app' }
 const DEFAULT_NAMES = { test: 'Tests', app: 'App' }
-// What a value ends with, which makes an `if` after it on its line a modifier; and the words that are no value.
-const ENDS = new Set(['name', 'global', 'string', 'symbol', 'number', 'words', 'command', ')', ']', '}'])
+// The words that are no value, so that an `if` after one is no modifier.
 const WORDS = new Set(['then', 'else', 'elsif', 'do', 'and', 'or', 'not'])
 // The blocks whose `end` is not told from their words alone, which a branch passed over may not have.
 const BLOCKS = new Set(['case', 'while', 'until', 'for', 'begin', 'def', 'class', 'module'])
@@ -40,10 +39,7 @@ function another(p) {
 // What follows `=` or a call's name: one value, or several, which are a list.
 function values(p) {
   const items = [expression(p)]
-  while (accept(p, ',')) {
-    skipLines(p)
-    items.push(another(p))
-  }
+  while (accept(p, ',')) items.push(another(p))
   return items
 }
 const one = (items) => (items.length === 1 ? items[0] : items)
@@ -51,19 +47,20 @@ const one = (items) => (items.length === 1 ? items[0] : items)
 const endStatement = (p) => (is(p, 'newline') || is(p, ';') ? next(p) : (is(p, '}') && p.state.braces > 0) || fail(p, `\`${peek(p).value ?? peek(p).type}\` after a statement`))
 const branchEnds = (p) => is(p, 'name', 'end') || is(p, 'name', 'else') || is(p, 'name', 'elsif')
 
-// `do |name| ... end` of a specification, which its statements have by that name.
+// `do |name| ... end` of a specification, which its statements alone have by that name.
 function block(p, spec) {
   expect(p, 'name', 'do')
   const name = is(p, '|') ? p.tokens[p.at + 1].value : undefined
+  const outer = p.specs
   if (name !== undefined) {
     next(p)
     expect(p, 'name')
     expect(p, '|')
-    p.specs.set(name, spec)
+    p.specs = new Map(outer).set(name, spec)
   }
   for (skipLines(p); !is(p, 'name', 'end'); skipLines(p)) statement(p)
   next(p)
-  p.specs.delete(name)
+  p.specs = outer
 }
 
 // `s.attribute = ...`, `s.dependency ...` and `s.subspec ... do`.
@@ -128,7 +125,7 @@ const hasIn = (spec, wanted) => has(spec.attributes, wanted) || spec.subspecs.so
 function append(p, token, refuse) {
   let local = p.locals.get(token.value)
   const others = [...[...p.locals].filter(([name]) => name !== token.value).map(([, value]) => value), ...p.globals.values()]
-  if (typeof local === 'string' && (p.frozen || others.some((value) => has(value, local)) || [...p.specs.values()].some((spec) => hasIn(spec, local)))) refuse('a `<<` to a text that may not be added to, or that something else may have')
+  if (typeof local === 'string' && (p.frozen || others.some((value) => has(value, local)) || [...p.specs.values()].some((spec) => hasIn(rootOf(spec), local)))) refuse('a `<<` to a text that may not be added to, or that something else may have')
   while (is(p, '<<')) {
     next(p)
     const added = sum(p)
@@ -194,18 +191,24 @@ function pass(p, braces = false) {
     if (token.type === 'end of file') fail(p, 'a condition, or a block, without its end')
     if (braces && token.type === '}' && depth-- === 0) return
     if (braces && token.type === '{') depth++
-    if (braces || token.type !== 'name' || before.type === '.' || p.tokens[p.at + 1].type === ':') continue
+    if (braces || token.type !== 'name' || before.type === '.' || token.label) continue
     if (BLOCKS.has(token.value)) fail(p, `\`${token.value}\` where a condition does not hold`)
-    const modifies = before.line === token.line && ENDS.has(before.type) && !WORDS.has(before.value)
+    const modifies = ENDS.has(before.type) && !WORDS.has(before.value)
     if (token.value === 'do' || ((token.value === 'if' || token.value === 'unless') && !modifies)) depth++
     else if (depth === 0 && branchEnds(p)) return
     else if (token.value === 'end') depth--
   }
 }
 
+// Of an `if`, `unless` or `elsif`. A part of it that is not read is refused, not passed over with the branch.
+function condition(p) {
+  const value = truthy(expression(p))
+  return is(p, 'newline') || is(p, ';') || is(p, 'name', 'then') ? value : fail(p, `\`${peek(p).value ?? peek(p).type}\` after a condition`)
+}
+
 // `if ... elsif ... else ... end` and `unless`: the branch that holds is read, the others passed over.
 function conditional(p) {
-  let holds = (next(p).value === 'if') === truthy(expression(p))
+  let holds = (next(p).value === 'if') === condition(p)
   for (let done = false; ; ) {
     accept(p, 'name', 'then')
     if (holds && !done) {
@@ -214,7 +217,7 @@ function conditional(p) {
     } else pass(p)
     const word = next(p).value
     if (word === 'end') return
-    holds = !done && (word === 'else' || truthy(expression(p)))
+    holds = !done && (word === 'else' || condition(p))
   }
 }
 
@@ -226,7 +229,7 @@ function modifierAt(p) {
     if (type === 'end of file' || (depth === 0 && type === 'name' && value === 'do')) return -1
     if (type === '(' || type === '[' || type === '{') depth++
     else if ((type === ')' || type === ']' || type === '}') && depth-- === 0) return -1
-    else if (depth === 0 && (type === 'newline' || type === ';') && p.tokens[at - 1].type !== ',') return -1
+    else if (depth === 0 && (type === 'newline' || type === ';')) return -1
     else if (depth === 0 && at > p.at && type === 'name' && (value === 'if' || value === 'unless')) return at
   }
 }
@@ -256,7 +259,8 @@ function statement(p) {
 
 // `files` is `{ read, glob, kind }` and `context` what it is read in, both podspec.js's; `conditions` says what of
 // the context it was read by.
-export function podspecJson(path, source, files, where, context = ALONE) {
+export function podspecJson(path, written, files, where, context = ALONE) {
+  const source = written.replace(/^\uFEFF/u, '').replaceAll('\r\n', '\n')
   const p = { tokens: tokenize(source, where), at: 0, where, path, dir: dirname(path), files, context, locals: new Map(), globals: new Map(), specs: new Map(), env: new Map(), helpers: new Set(), state: { changes: 0, braces: 0 }, frozen: /^#\s*frozen_string_literal:\s*true/mu.test(source) }
   let root
   for (skipLines(p); !is(p, 'end of file'); skipLines(p)) {
