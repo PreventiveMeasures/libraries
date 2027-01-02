@@ -1,10 +1,10 @@
 // A pod's directory as CocoaPods' PathList lists it and matches its file patterns, and Dir.glob, which a podspec
 // read without Ruby may call. Paths are from the pod's directory.
 
-import { readdirSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { anyMatcher, expandBraces } from '@preventive/deptree/src/cocoapods/fnmatch.js'
+import { MAX_EXPANDED, anyMatcher, expandBraces } from '@preventive/deptree/src/cocoapods/fnmatch.js'
 
 import { PodError, quote } from './error.js'
 import { byBytes } from './order.js'
@@ -61,14 +61,37 @@ export function glob(list, patterns, { dirPattern, exclude = [], includeDirs = f
   return found
 }
 
-// Dir.glob from `dir`, for a podspec that lists files itself: files and directories in byte order. Only what is
+// ruby_brace_expand: a pattern for each alternative of the first braces, in turn, and of those in or after them.
+function* alternatives(pattern) {
+  const cuts = []
+  let depth = 0
+  for (let i = pattern.indexOf('{'); i !== -1 && i < pattern.length; i++) {
+    if (pattern[i] === '{') depth++
+    if (depth === 1 && '{,}'.includes(pattern[i])) cuts.push(i)
+    if (pattern[i] !== '}' || --depth > 0) continue
+    for (let n = 1; n < cuts.length; n++) yield* alternatives(pattern.slice(0, cuts[0]) + pattern.slice(cuts[n - 1] + 1, cuts[n]) + pattern.slice(i + 1))
+    return
+  }
+  yield pattern
+}
+
+// Dir.glob from `dir`, for a podspec that lists files itself: files and directories in Ruby's order. Only what is
 // under the pattern's part before its first wildcard is listed, and case is ignored, as on a Mac's volume.
 export function dirGlob(dir, pattern, where) {
   const segments = pattern.split('/')
   const literal = segments.findIndex((segment) => /[*?[{\\]/u.test(segment))
   if (pattern.startsWith('/') || literal === -1) throw new PodError(`a glob of ${quote(pattern)}, which is from no directory of the podspec's, or has no wildcard`, where)
   const base = segments.slice(0, literal).join('/')
+  const rest = segments.slice(literal)
+  // Braces before any `**` are taken in turn where the walk comes to them: what two alternatives match is there twice.
+  const at = rest.findIndex((segment) => segment === '**' || segment.includes('{'))
+  const turns = rest[at]?.includes('{') ? alternatives(rest.join('/')).take(MAX_EXPANDED + 1).toArray() : [rest.join('/')]
+  if (turns.length > MAX_EXPANDED) throw new PodError(`a glob of ${quote(pattern)}, which expands to too many`, where)
+  if (turns.some((one) => /(?:^|\/)\.{0,2}(?:\/|$)/u.test(one))) throw new PodError(`a glob of ${quote(pattern)}, which has no name, a \`.\` or a \`..\` after a \`/\` past its first wildcard`, where)
+  if (!existsSync(`${join(dir, base)}/`)) return []
   const list = listPod(join(dir, base), where)
-  const found = glob(list, [segments.slice(literal).join('/')], { includeDirs: true })
-  return found.map((path) => (base === '' ? path : `${base}/${path}`)).sort(byBytes)
+  // By the names in each directory, one with what is in it before the next: a NUL is less than any byte of them.
+  const keyOf = (path, turn) => path.split('/').toSpliced(at, 0, String(turn).padStart(4, '0')).join('\0')
+  const found = turns.flatMap((one, turn) => glob(list, [one], { includeDirs: true }).map((path) => [keyOf(path, turn), path]))
+  return found.sort(([a], [b]) => byBytes(a, b)).map(([, path]) => (base === '' ? path : `${base}/${path}`))
 }

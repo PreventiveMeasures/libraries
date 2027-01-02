@@ -2,6 +2,7 @@
 // Podfile.lock has the sha1 of. A hash is a Map, so that its keys keep their order.
 
 import { PodError, quote } from '../error.js'
+import { stripHeredoc } from '../heredoc.js'
 import { compareVersions, maxVersion } from '../order.js'
 
 // The attribute each singular writer sets.
@@ -21,6 +22,8 @@ export const plain = (value) => (typeof value === 'string' && value.startsWith(S
 
 export const newSpec = (parent, name, kind = 'library') => ({ attributes: new Map([['name', name], ...(kind === 'test' ? [['test_type', 'unit']] : [])]), subspecs: [], parent, kind })
 
+export const rootOf = (spec) => (spec.parent === undefined ? spec : rootOf(spec.parent))
+
 // JSON.parse puts integer keys first, losing their order, so `refuse`, where given, is called on one.
 export function toMaps(value, refuse) {
   if (Array.isArray(value)) return value.map((item) => toMaps(item, refuse))
@@ -32,12 +35,8 @@ export function toMaps(value, refuse) {
 // String#strip, which takes NULs too off the end.
 export const strip = (text) => text.replace(/^[\t\n\v\f\r ]+/u, '').replace(/[\t\n\v\f\r \0]+$/u, '')
 
-// Specification#store_attribute's strip_heredoc and strip of a string.
-function stripped(text) {
-  const indents = [...text.matchAll(/^[ \t]*(?=\S)/gmu)].map((match) => match[0]).sort()
-  const dedented = indents.length === 0 || indents[0] === '' ? text : text.replaceAll(new RegExp(`^${indents[0]}`, 'gmu'), '')
-  return strip(dedented)
-}
+// Specification.convert_keys_to_string: a hash is stored as a copy, but not the lists in it.
+const copied = (value) => (value instanceof Map ? new Map([...value].map(([key, item]) => [key, copied(item)])) : value)
 
 // `s.<writer> = value`, or with `platform`, `s.<platform>.<writer> = value`.
 export function setAttribute(spec, writer, value, platform, fail) {
@@ -52,7 +51,7 @@ export function setAttribute(spec, writer, value, platform, fail) {
   }
   const name = SINGULAR[writer] ?? writer
   if (!ROOT.has(name) && !PER_PLATFORM.has(name)) fail(`the attribute ${quote(writer)}`)
-  const stored = typeof value === 'string' ? stripped(value) : value
+  const stored = typeof value === 'string' ? strip(stripHeredoc(value)) : copied(value)
   if (platform === undefined) return void spec.attributes.set(name, stored)
   if (!PER_PLATFORM.has(name)) fail(`${quote(writer)} set for a platform`)
   if (!spec.attributes.has(platform)) spec.attributes.set(platform, new Map())
@@ -70,7 +69,8 @@ export function addDependency(spec, args, platform, fail) {
 
 function platformHash(spec) {
   const value = spec.attributes.get('platforms')
-  if (typeof value === 'string') return new Map([[plain(value), null]])
+  // A symbol by itself names none.
+  if (typeof value === 'string' && plain(value) === value) return new Map([[value, null]])
   if (Array.isArray(value)) return new Map(value.map((name) => [plain(name), null]))
   return value instanceof Map ? value : new Map()
 }
@@ -81,13 +81,15 @@ function deploymentTarget(spec, name) {
   }
   return null
 }
+// Platform.new's name of a platform.
+const platformName = (name) => String(name).toLowerCase().replace(/^macos$/u, 'osx').replace(/^xros$/u, 'visionos')
 // Specification#available_platforms, each with its deployment target: its own, else its parent's, else all.
 function availablePlatforms(spec) {
   let names = []
   for (let at = spec; at !== undefined && names.length === 0; at = at.parent) names = [...platformHash(at).keys()]
-  const unknown = names.find((name) => !PLATFORMS.includes(name))
+  const unknown = names.find((name) => !PLATFORMS.includes(platformName(name)))
   if (unknown !== undefined) throw new PodError(`its podspec names the platform ${quote(String(unknown))}`)
-  return (names.length === 0 ? PLATFORMS : names).map((name) => [name, deploymentTarget(spec, name)])
+  return (names.length === 0 ? PLATFORMS : names).map((name) => [platformName(name), deploymentTarget(spec, name)])
 }
 const samePlatforms = (a, b) => a.length === b.length && a.every(([name, target], i) => name === b[i][0] && (target === b[i][1] || (target !== null && b[i][1] !== null && compareVersions(target, b[i][1]) === 0)))
 
@@ -144,7 +146,8 @@ function fromHash(hash, parent, kind) {
   const refuse = () => {
     throw new PodError('its podspec has a hash with a number for a key, whose place is not known')
   }
-  const spec = { attributes: new Map(), subspecs: [], parent, kind }
+  // A test spec is one by its test_type, whichever list it is in.
+  const spec = { attributes: new Map(), subspecs: [], parent, kind: kind === 'app' ? 'app' : hash.test_type == null ? 'library' : 'test' }
   for (const [key, value] of Object.entries(hash)) {
     const inner = { subspecs: 'library', testspecs: 'test', appspecs: 'app' }[key]
     if (inner === undefined) spec.attributes.set(key, toMaps(value, refuse))

@@ -1,12 +1,14 @@
 // Both sides of a `&&`, a `||` and a `?:` are read, so one that is refused refuses the podspec.
 
 import { call, defined, environment, global, helper, isHelper } from './calls.js'
-import { PLATFORMS, SYMBOL } from './json.js'
+import { PLATFORMS, SYMBOL, plain, rootOf } from './json.js'
 import { METHODS, ordered, plus } from './methods.js'
 import { accept, expect, fail, is, next, peek, skipLines, text, truthy, untaken } from './parse.js'
 import { tokenize } from './tokens.js'
 
 export const PROXIES = new Set([...PLATFORMS, 'macos'])
+// Gem::Version.correct?
+const VERSION = /^\s*(?:\d+(?:[.-][0-9A-Za-z]+)*)?\s*$/u
 
 export function list(p, close) {
   const items = []
@@ -28,7 +30,6 @@ function pairs(p, close, args) {
     if (args !== undefined && byName.size === 0 && !shorthand && !is(p, '=>')) args.push(key)
     else {
       expect(p, shorthand ? ':' : '=>')
-      skipLines(p)
       byName.set(text(p, key), expression(p))
     }
     skipLines(p)
@@ -48,7 +49,12 @@ export function interpolate(p, parts) {
   }).join('')
 }
 
-// `s.name`, `s.version` and `s.respond_to?(:platform)`.
+function fullName(spec) {
+  const name = plain(spec.attributes.get('name'))
+  return spec.parent === undefined ? name : `${fullName(spec.parent)}/${name}`
+}
+
+// `s.name`, `s.version`, which a subspec has of its root, and `s.respond_to?(:platform)`.
 function ofSpec(p, token) {
   expect(p, '.')
   const attribute = expect(p, 'name').value
@@ -58,8 +64,9 @@ function ofSpec(p, token) {
     expect(p, ')')
     return PROXIES.has(platform) ? true : fail(p, `\`respond_to?\` of \`${platform}\``, token)
   }
-  const value = p.specs.get(token.value).attributes.get(attribute)
-  return (attribute === 'name' || attribute === 'version') && typeof value === 'string' ? value : fail(p, `\`${token.value}.${attribute}\` read`, token)
+  const spec = p.specs.get(token.value)
+  const value = { name: fullName(spec), version: rootOf(spec).attributes.get('version') }[attribute]
+  return typeof value === 'string' ? value : fail(p, `\`${token.value}.${attribute}\` read`, token)
 }
 
 // `Pod::VERSION`, the lockfile's CocoaPods; and `Gem::Version.new(text)`.
@@ -72,7 +79,7 @@ function constant(p, token) {
   expect(p, 'name', 'new')
   expect(p, '(')
   const [version, ...more] = list(p, ')')
-  return typeof version === 'string' && more.length === 0 ? { version } : fail(p, 'a version of what is no text', token)
+  return typeof version === 'string' && VERSION.test(version) && more.length === 0 ? { version } : fail(p, 'a version of what is none', token)
 }
 
 function named(p, token) {
@@ -183,7 +190,6 @@ function logical(p, operator, operand) {
   let value = operand(p)
   while (is(p, operator)) {
     const token = next(p)
-    skipLines(p)
     const before = p.state.changes
     const other = operand(p)
     if (truthy(value) === (operator === '&&')) value = other
@@ -197,12 +203,10 @@ export function expression(p) {
   const value = logical(p, '||', both)
   if (!is(p, '?')) return value
   const token = next(p)
-  skipLines(p)
   const before = p.state.changes
   const held = expression(p)
   const between = p.state.changes
   expect(p, ':')
-  skipLines(p)
   const other = expression(p)
   untaken(p, truthy(value) ? p.state.changes !== between : between !== before, token)
   return truthy(value) ? held : other
