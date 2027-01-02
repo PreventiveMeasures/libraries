@@ -6,7 +6,7 @@ import { listOverrides } from '../src/pnpm/overrides.js'
 
 // Checked against pnpm 10.33.4's own createVersionsOverrider on the cases
 // in the commit that brought it, with no difference.
-const hook = (overrides, { extensions, ignored = [], major } = {}) => createHook({ overrides: listOverrides(overrides, {}, major), extensions, ignored, major })
+const hook = (overrides, { extensions, ignored = [], major, pnpm, catalogs = {} } = {}) => createHook({ overrides: listOverrides(overrides, catalogs, major), extensions, ignored, major, pnpm, catalogs })
 
 describe('createHook', () => {
   it('replaces a dependency an override targets, and removes one overridden with -', () => {
@@ -72,6 +72,37 @@ describe('createHook', () => {
     }
   })
 
+  it('holds a range, for pnpm 11 and 12, to the catalog entry a dependency names', () => {
+    const catalogs = { __proto__: null, default: { foo: '^1.0.0' } }
+    const read = (major, spec) => hook({ 'foo@<1.5.0': '>=1.5.0' }, { major, catalogs })({ dependencies: { foo: spec } }, 'x').dependencies.foo
+    assert.deepEqual([10, 11, 12].map((major) => read(major, 'catalog:')), ['catalog:', '>=1.5.0', '>=1.5.0'])
+    assert.equal(read(12, 'catalog:none'), 'catalog:none')
+  })
+
+  it('takes a wildcard, and a kind of dependency, for pnpm 12', () => {
+    const manifest = { name: 'x', dependencies: { '@s/a': '1', c: '1' }, devDependencies: { c: '1' }, optionalDependencies: { '@s/b': '1' }, peerDependencies: { c: '1' } }
+    const cases = [
+      [{ '@s/*': '2' }, { '@s/a': '2', '@s/b': '2' }],
+      [{ '@s/*': '2', '@s/a': '3' }, { '@s/a': '3', '@s/b': '2' }],
+      [{ 'c:prod': '2', 'c:peer': '3', '@s/*:optional': '4' }, { c: '2', 'c peer': '3', '@s/b': '4' }],
+      [{ 'c:prod': '2', c: '3' }, { c: '2', 'c dev': '3', 'c peer': '3' }],
+      [{ '*>@s/a': '2', 'x>@s/*': '3', 'y*>c': '4' }, { '@s/a': '3', '@s/b': '3' }],
+    ]
+    for (const [overrides, changed] of cases) {
+      const { dependencies, devDependencies, optionalDependencies, peerDependencies } = hook(overrides, { major: 12 })(manifest, 'x')
+      const read = { ...dependencies, ...optionalDependencies, 'c dev': devDependencies.c, 'c peer': peerDependencies.c }
+      assert.deepEqual(read, { '@s/a': '1', '@s/b': '1', c: '1', 'c dev': '1', 'c peer': '1', ...changed }, JSON.stringify(overrides))
+    }
+    assert.deepEqual(hook({ '*>c': '2' }, { major: 12 })({ name: 5, dependencies: { c: '1' } }, 'x').dependencies, { c: '1' })
+  })
+
+  it('leaves a peer as it is where the override is no range, and removes an optional dependency for good, from pnpm 12.17', () => {
+    const manifest = { dependencies: { foo: '^1.0.0' }, optionalDependencies: { foo: '^2.0.0' }, peerDependencies: { types: '*' } }
+    for (const [pnpm, dependencies] of [['12.16.0', { foo: '^1.0.0', types: 'npm:fork@1.0.0' }], ['12.17.0', {}]]) {
+      assert.deepEqual(hook({ types: 'npm:fork@1.0.0', 'foo@^2': '-' }, { major: 12, pnpm })(manifest, 'x').dependencies, dependencies, pnpm)
+    }
+  })
+
   it('overrides a peer in place where the override is a range, and as a dependency where it is not', () => {
     const read = hook({ react: '18.2.0', 'react-dom': 'npm:react-dom@18.2.0', gone: '-' })({ peerDependencies: { react: '^18.0.0', 'react-dom': '^18.0.0', gone: '*' } }, 'x')
     assert.deepEqual(read, { peerDependencies: { react: '18.2.0', 'react-dom': '^18.0.0' }, dependencies: { 'react-dom': 'npm:react-dom@18.2.0' } })
@@ -102,6 +133,9 @@ describe('createHook', () => {
     const local = hook11({ a: 'link:packages/a', b: 'file:./b/', c: './c' })
     assert.deepEqual(local({ dependencies: { a: '1', b: '1', c: '1' } }, 'x', { dir: 'packages/x' }).dependencies, { a: 'link:../a', b: 'file:../../b', c: '../../c' })
     assert.deepEqual(local({ dependencies: { a: '1', c: '1' } }, 'x', { dir: '.' }).dependencies, { a: 'link:packages/a', c: './c' })
+    const projects = hook11({ a: 'workspace:./packages/a/', b: 'workspace:^1.0.0' })
+    assert.deepEqual(projects({ dependencies: { a: '1', b: '1' } }, 'x', { dir: 'packages/x' }).dependencies, { a: 'workspace:../a', b: 'workspace:^1.0.0' })
+    assert.deepEqual(projects({ dependencies: { a: '1' } }, 'x', { dir: 'packages' }).dependencies, { a: 'workspace:./a' })
     for (const spec of ['link:/abs', 'file:~/x', '~/x', '../d', 'link:a/../../d', 'link:C:/x']) {
       assert.throws(() => listOverrides({ a: spec }, {}, 11), /^DeptreeError: overrides\["a"\]: ".*" is not a directory under the lockfile's, which is not supported$/u, spec)
     }

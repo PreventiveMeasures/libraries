@@ -5,6 +5,7 @@ import { valid } from '@preventive/upstream/semver.js'
 import { join } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { own } from '../manifest.js'
+import { wildcard } from '../matcher.js'
 import { within } from '../mount.js'
 
 // From validate-npm-package-name 5, by which pnpm reads a selector's name.
@@ -27,12 +28,25 @@ export function parseWanted(raw) {
 // pnpm's DELIMITER_REGEX: `foo@>1` is one package, `bar@2>foo@1` two.
 const DELIMITER = /[^ @|]>/u
 
-export function parseSelector(selector, where) {
+// As pnpm 12 reads one side of a selector: a `*` in its name is any text, and a kind of dependency may end it,
+// but after an `@`.
+const KINDS = { prod: 'dependencies', optional: 'optionalDependencies', peer: 'peerDependencies' }
+function parsePattern(raw) {
+  const [, selector, kind] = /^(.*[^@]):(prod|optional|peer)$/su.exec(raw) ?? [undefined, raw]
+  const parsed = parseWanted(selector)
+  if (parsed === undefined || parsed.range?.includes(':')) return undefined
+  return { ...parsed, kind: KINDS[kind], matches: parsed.name.includes('*') ? wildcard(parsed.name) : undefined }
+}
+
+export function parseSelector(selector, where, major = 10) {
   const split = selector.search(DELIMITER)
-  const parsed = selector.isWellFormed() ? (split === -1 ? [selector] : [selector.slice(0, split + 1), selector.slice(split + 2)]).map(parseWanted) : [undefined]
-  if (parsed.includes(undefined)) throw new DeptreeError(`pnpm cannot parse the selector ${quote(selector)}`, where)
+  const parse = major >= 12 ? parsePattern : parseWanted
+  const parsed = selector.isWellFormed() ? (split === -1 ? [selector] : [selector.slice(0, split + 1), selector.slice(split + 2)]).map((side) => parse(major >= 11 ? side.trim() : side)) : [undefined]
+  if (parsed.includes(undefined) || (parsed.length === 2 && parsed[0].kind !== undefined)) throw new DeptreeError(`pnpm cannot parse the selector ${quote(selector)}`, where)
   return parsed.length === 1 ? { target: parsed[0] } : { parent: parsed[0], target: parsed[1] }
 }
+
+export const selects = ({ name, matches }, given) => (matches === undefined ? given === name : typeof given === 'string' && matches(given))
 
 export function replaceReferences(overrides, manifest, where) {
   const deps = { ...manifest.devDependencies, ...manifest.dependencies, ...manifest.optionalDependencies }
@@ -66,14 +80,23 @@ function fromCatalog(catalogs, spec, name, where, major) {
   return found
 }
 
+export const BARE_PATH = /^(?:[./]|~\/)/u
+
 // As pnpm's local resolver reads a specifier.
 export function localOf(spec, where) {
-  const protocol = ['file:', 'link:'].find((prefix) => spec.startsWith(prefix)) ?? (/^(?:[./]|~\/)/u.test(spec) ? '' : undefined)
+  const protocol = ['file:', 'link:'].find((prefix) => spec.startsWith(prefix)) ?? (BARE_PATH.test(spec) ? '' : undefined)
   if (protocol === undefined) return undefined
   const path = spec.slice(protocol.length).replace(/\/+$/u, '')
   const dir = /^(?:[/\\]|~[/\\]|[A-Za-z]:)/u.test(path) || path.includes('\\') ? '..' : join('.', path)
   if (!within('.', dir)) throw new DeptreeError(`${quote(spec)} is not a directory under the lockfile's, which is not supported`, where)
   return { protocol, dir }
+}
+
+// A `workspace:` path, which pnpm 11 and 12 read from the lockfile's directory, not from the project it is written into.
+function workspacePathOf(spec) {
+  if (!spec.startsWith('workspace:.') || spec.includes('\\')) return undefined
+  const dir = join('.', spec.slice('workspace:'.length).replace(/\/+$/u, ''))
+  return within('.', dir) ? { protocol: 'workspace:', dir } : undefined
 }
 
 export function listOverrides(overrides, catalogs, major = 10) {
@@ -83,10 +106,12 @@ export function listOverrides(overrides, catalogs, major = 10) {
     const selector = major >= 11 ? raw.trim() : raw
     if (seen.has(selector)) throw new DeptreeError(`${quote(selector)} is another selector's too, once pnpm 11 trims them`, where)
     seen.add(selector)
-    const { parent, target } = parseSelector(selector, where)
+    const { parent, target } = parseSelector(selector, where, major)
+    if (target.matches !== undefined && catalogOf(given) !== undefined) throw new DeptreeError('an override of a wildcard to a catalog is not supported', where)
     const spec = fromCatalog(catalogs, given, target.name, where, major)
-    if (major < 11 || (target.range !== '' && parent?.range !== '')) return { selector, parent, target, spec, local: localOf(spec, where) }
+    if (major < 11 || (target.range !== '' && parent?.range !== '')) return { selector, parent, target, spec, local: localOf(spec, where) ?? (major >= 11 ? workspacePathOf(spec) : undefined) }
     if (parent !== undefined) throw new DeptreeError('an empty range with a parent is refused by pnpm 11', where)
+    if (target.matches !== undefined || target.kind !== undefined) throw new DeptreeError('an empty range with a wildcard or a kind of dependency is refused by pnpm 12', where)
     if (valid(spec) === null) throw new DeptreeError(`${quote(spec)} is not the exact version pnpm 11 holds a converging override to`, where)
     return { selector, target, spec, converge: true }
   })
