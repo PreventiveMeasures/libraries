@@ -31,6 +31,23 @@ describe('parseSelector', () => {
   }
 })
 
+describe('parseSelector for pnpm 12', () => {
+  it('reads a wildcard and a kind of dependency', () => {
+    const { parent, target } = parseSelector('*r@1>@s/*@^2:peer', 'x', 12)
+    assert.deepEqual([parent.name, parent.range, parent.kind], ['*r', '1', undefined])
+    assert.deepEqual([target.name, target.range, target.kind], ['@s/*', '^2', 'peerDependencies'])
+  })
+
+  it('refuses a kind of a parent, and a `:` in a range', () => {
+    for (const selector of ['bar:prod>foo', 'foo@npm:bar@1', 'foo@:peer', 'foo:dev', ':peer']) assert.throws(() => parseSelector(selector, 'x', 12), /^DeptreeError: x: pnpm cannot parse the selector/u, selector)
+  })
+
+  it('refuses one as converging, or to a catalog', () => {
+    assert.throws(() => listOverrides({ '@s/*@': '1.0.0' }, {}, 12), /^DeptreeError: overrides\["@s\/\*@"\]: an empty range with a wildcard or a kind of dependency is refused by pnpm 12$/u)
+    assert.throws(() => listOverrides({ '@s/*': 'catalog:' }, {}, 12), /^DeptreeError: overrides\["@s\/\*"\]: an override of a wildcard to a catalog is not supported$/u)
+  })
+})
+
 describe('listOverrides', () => {
   const parseOverrides = (overrides, catalogs) => Object.fromEntries(listOverrides(overrides, catalogs).map(({ selector, spec }) => [selector, spec]))
   const catalogs = { __proto__: null, default: { foo: '^1.0.0', rec: 'catalog:', ws: 'workspace:*', ln: 'link:../x' }, next: { foo: '^2.0.0' } }
@@ -53,6 +70,7 @@ describe('listOverrides for pnpm 11', () => {
 
   it('trims each selector, as the lockfile records it', () => {
     assert.deepEqual(list({ ' foo ': '1.0.0' }).map(({ selector }) => selector), ['foo'])
+    assert.deepEqual(list({ 'bar> foo': '1.0.0' }).map(({ selector, target }) => [selector, target.name]), [['bar> foo', 'foo']])
     assert.throws(() => list({ foo: '1.0.0', ' foo': '2.0.0' }), /"foo" is another selector's too, once pnpm 11 trims them/u)
   })
 
@@ -96,14 +114,14 @@ snapshots:
     dependencies:
       t: ${links || 'file:vendor/t'}
 ${links ? '' : '\n  t@file:vendor/t: {}\n'}`)).lockfile
-  const check = (lockfile, overrides = {}, extensions = {}) => checkLocalChildren(lockfile, { overrides: listOverrides(overrides, {}, 11), extensions: listExtensions(extensions, 11) })
+  const check = (lockfile, overrides = {}, extensions = {}) => checkLocalChildren(lockfile, { overrides: listOverrides(overrides, {}, 12), extensions: listExtensions(extensions, 11) })
 
   it('takes a project, a peer an importer links too, or what an override or a package extension names', async () => {
     check(await locked({ links: 'link:packages/p' }))
     check(await locked({ links: 'link:vendor/t', peer: true }))
     check(await locked({ links: 'link:vendor/t', peer: true, inner: true }))
     check(await locked({ links: 'link:vendor/t' }), { t: 'link:./vendor/t' })
-    check(await locked({ links: 'link:vendor/t' }), { 'a@1>t': 'link:vendor/t/' })
+    for (const selector of ['a@1>t', '*@1>t*']) check(await locked({ links: 'link:vendor/t' }), { [selector]: 'link:vendor/t/' })
     check(await locked(), { t: 'file:./vendor/t' })
     check(await locked({ links: 'link:vendor/t' }), {}, { 'a@1': { dependencies: { t: 'link:vendor/t' } } })
   })
@@ -113,6 +131,7 @@ ${links ? '' : '\n  t@file:vendor/t: {}\n'}`)).lockfile
     const linked = await locked({ links: 'link:vendor/t' })
     for (const lockfile of [linked, await locked({ links: 'link:vendor/t', inner: true }), await locked()]) assert.throws(() => check(lockfile), refused)
     assert.throws(() => check(linked, { 'b>t': 'link:vendor/t', t: 'link:vendor/u' }), refused)
+    for (const selector of ['b*>t', 'a>u*']) assert.throws(() => check(linked, { [selector]: 'link:vendor/t' }), refused)
     assert.throws(() => check(linked, {}, { 'a@2': { dependencies: { t: 'link:vendor/t' } } }), refused)
     assert.throws(() => check(linked, { 't@^1': 'link:vendor/t' }), /an override with a range for "t" names its directory/u)
   })
