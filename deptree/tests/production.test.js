@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { afterEach, describe, it } from 'node:test'
+import { describe, it } from 'node:test'
 import { DeptreeError, buildPnpmTree } from '../pnpm.js'
 import { buildNpmTree } from '../npm.js'
 import { buildYarn1Tree } from '../yarn1.js'
@@ -11,9 +11,6 @@ import { HOST, stubRegistry, tarball, url } from './registry.js'
 // npm 10.9.9 and 11.12.1 `ci --omit=dev`, and yarn 1.22.22 `install
 // --production`, each from a lockfile that pnpm, npm or yarn wrote for them,
 // from the tarballs made here.
-
-const realFetch = globalThis.fetch
-afterEach(() => { globalThis.fetch = realFetch })
 
 // Each link and where it leads, and each directory a package.json or
 // nothing is in, as the real installs were listed.

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { DeptreeError } from '../pnpm.js'
 import { checkPatchOfBins, fixBin } from '../src/pnpm/bins.js'
 import { commandsOf } from '../src/pnpm/commands.js'
 
@@ -8,6 +7,7 @@ const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 const file = (text, mode = 0o644) => ({ data: typeof text === 'string' ? encoder.encode(text) : text, mode })
 const filesOf = (entries) => new Map(Object.entries(entries).map(([path, text]) => [path, file(text)]))
+const refusal = (message) => ({ name: 'DeptreeError', message })
 const patched = (files, changes) => {
   const all = new Map(files)
   for (const [path, text] of Object.entries(changes)) {
@@ -27,7 +27,7 @@ describe('fixBin', () => {
   })
 
   it('refuses a CRLF #! line in a file that is not UTF-8, which pnpm would rewrite', () => {
-    assert.throws(() => fixBin(file(new Uint8Array([0x23, 0x21, 0x78, 0x0d, 0x0a, 0xff])), 'x'), (error) => error instanceof DeptreeError && /is not UTF-8/u.test(error.message))
+    assert.throws(() => fixBin(file(new Uint8Array([0x23, 0x21, 0x78, 0x0d, 0x0a, 0xff])), 'x'), refusal('x: a bin with a CRLF `#!` line is not UTF-8, which pnpm would rewrite'))
   })
 })
 
@@ -41,23 +41,24 @@ describe('checkPatchOfBins', () => {
     check({ 'lib.js': 'changed', 'cli.js': '#!/usr/bin/env node\nchanged\n', 'package.json': JSON.stringify({ ...manifest, description: 'd', directories: { doc: 'docs' } }) })
   })
 
+  const BINS = 'x: the patch changes the name, version or bins package.json gives, which pnpm reads both before and after it'
   const refused = [
-    ['a change to its bins', { 'package.json': JSON.stringify({ ...manifest, bin: { x: 'lib.js' } }) }, /changes the name, version or bins/u],
-    ['a change to directories.bin', { 'package.json': JSON.stringify({ ...manifest, directories: { bin: 'bin' } }) }, /changes the name, version or bins/u],
-    ['a change to its version, which ranks its commands', { 'package.json': JSON.stringify({ ...manifest, version: '1.0.1' }) }, /changes the name, version or bins/u],
-    ['an engines.runtime that has pnpm look for a Node to run its bins with', { 'package.json': JSON.stringify({ ...manifest, engines: { runtime: { name: 'node', onFail: 'download' } } }) }, /its engines\.runtime has pnpm look for a Node/u],
-    ['a bin\'s file removed', { 'cli.js': undefined }, /makes or removes "cli\.js"/u],
-    ['a change to a bin with a CRLF #! line', { 'cli.js': '#!/usr/bin/env node\r\nx\n' }, /a bin with a CRLF/u],
-    ['package.json removed', { 'package.json': undefined }, /removes package\.json/u],
+    ['a change to its bins', { 'package.json': JSON.stringify({ ...manifest, bin: { x: 'lib.js' } }) }, BINS],
+    ['a change to directories.bin', { 'package.json': JSON.stringify({ ...manifest, directories: { bin: 'bin' } }) }, BINS],
+    ['a change to its version, which ranks its commands', { 'package.json': JSON.stringify({ ...manifest, version: '1.0.1' }) }, BINS],
+    ['an engines.runtime that has pnpm look for a Node to run its bins with', { 'package.json': JSON.stringify({ ...manifest, engines: { runtime: { name: 'node', onFail: 'download' } } }) }, '"x@1.0.0": its engines.runtime has pnpm look for a Node to run its bins with, which is not supported'],
+    ['a bin\'s file removed', { 'cli.js': undefined }, 'x: the patch makes or removes "cli.js", which a bin names, and which pnpm links before and after it'],
+    ['a change to a bin with a CRLF #! line', { 'cli.js': '#!/usr/bin/env node\r\nx\n' }, 'x: the patch changes "cli.js", a bin with a CRLF `#!` line, which pnpm rewrites before and after it'],
+    ['package.json removed', { 'package.json': undefined }, 'x: the patch removes package.json'],
   ]
-  for (const [what, changes, pattern] of refused) {
-    it(`refuses ${what}`, () => assert.throws(() => check(changes), (error) => error instanceof DeptreeError && pattern.test(error.message)))
+  for (const [what, changes, message] of refused) {
+    it(`refuses ${what}`, () => assert.throws(() => check(changes), refusal(message)))
   }
 
   it('refuses a change to the mode of a bin\'s file', () => {
     const files = new Map(node.files)
     files.set('cli.js', { ...files.get('cli.js'), mode: 0o755 })
-    assert.throws(() => checkPatchOfBins(node, files, new Set(['cli.js']), 'x', 10), /the patch changes the mode of "cli\.js", which a bin names/u)
+    assert.throws(() => checkPatchOfBins(node, files, new Set(['cli.js']), 'x', 10), refusal('x: the patch changes the mode of "cli.js", which a bin names, and which pnpm links before and after it'))
   })
 
   it('gives back package.json, patched', () => {
@@ -77,15 +78,15 @@ describe('checkPatchOfBins', () => {
   })
 
   it('refuses a file made under directories.bin, or a bundled package\'s bins changed', () => {
-    assert.throws(() => checkY({ 'bin/new.js': '' }), /^DeptreeError: y: the patch changes whether "bin\/new\.js" is a bin/u)
-    assert.throws(() => checkY({ 'node_modules/q/package.json': bundledOf({ bin: { q: 'r.js' } }) }), /^DeptreeError: y: the patch changes whether "node_modules\/q\/q\.js" is a bin/u)
+    assert.throws(() => checkY({ 'bin/new.js': '' }), refusal('y: the patch changes whether "bin/new.js" is a bin, which pnpm reads both before and after it'))
+    assert.throws(() => checkY({ 'node_modules/q/package.json': bundledOf({ bin: { q: 'r.js' } }) }), refusal('y: the patch changes whether "node_modules/q/q.js" is a bin, which pnpm reads both before and after it'))
   })
 
   // A bundled package's commands are ranked by their names, and its name
   // and version, which pnpm reads again after the patch.
   it('refuses a bundled package\'s commands, name or version changed where its bins are the same files', () => {
     for (const fields of [{ bin: { q: 'r.js', r: 'q.js' } }, { name: 'p' }, { version: '1.0.1' }]) {
-      assert.throws(() => checkY({ 'node_modules/q/package.json': bundledOf(fields) }), /^DeptreeError: y: the patch changes the commands that name "node_modules\/q\/[qr]\.js", or the name or version they are ranked by/u, JSON.stringify(fields))
+      assert.throws(() => checkY({ 'node_modules/q/package.json': bundledOf(fields) }), refusal('y: the patch changes the commands that name "node_modules/q/q.js", or the name or version they are ranked by, which pnpm reads both before and after it'), JSON.stringify(fields))
     }
     checkY({ 'node_modules/q/package.json': bundledOf({ description: 'd' }) })
   })

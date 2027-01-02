@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict'
-import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { createVfs } from '@preventive/vfs'
 import { checkWorkspace, findProjects } from '../src/pnpm/workspace.js'
-import { cpuMs } from './helpers.js'
+import { inTime } from './helpers.js'
 
 const projectsAt = (dirs, more = {}) => createVfs({ ...Object.fromEntries(dirs.map((dir) => [dir === '.' ? 'package.json' : `${dir}/package.json`, '{}'])), ...more })
 
@@ -242,10 +241,7 @@ describe('the globs', () => {
   })
 
   it('match as many `**` as there are names in time', () => {
-    const start = cpuUsage()
-    assert.throws(() => checkWorkspace(['.', 'd/'.repeat(15) + 'd'], [`${'**/'.repeat(16)}x`]), /do not take this directory/u)
-    const took = cpuMs(start)
-    assert.ok(took < 1000, `${took}ms`)
+    inTime(() => assert.throws(() => checkWorkspace(['.', 'd/'.repeat(15) + 'd'], [`${'**/'.repeat(16)}x`]), /do not take this directory/u))
   })
 })
 
