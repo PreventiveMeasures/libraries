@@ -1,14 +1,15 @@
 // npm-packlist's walks over ignore-walk, kept to their steps, odd ones and all: 5.1.3 over ignore-walk 5 for
-// pnpm 10, 10.0.4 over 8 for pnpm 11. A walker asks its parent of each entry by a path from there, and reads
+// pnpm 10, 10.0.4 over 8 for pnpm 11, whose port pnpm 12 has. A walker asks its parent of each entry by a path from there, and reads
 // the ignore files among its entries in ignoreFiles' order; `view` refuses what is not followed here.
 
 import { basename, dirname, join, normalize } from '@preventive/vfs/path.js'
 import { quote } from '../error.js'
 import { isMapping } from '../manifest.js'
 import { glob } from './glob.js'
-import { NO_TRAVERSAL_5, caseless, fromParts, rulesOf } from './minimatch.js'
+import { NO_TRAVERSAL_5, caseless, compile, fromParts, rulesOf } from './minimatch.js'
 
-const DEFAULTS = ['.npmignore', '.gitignore', '**/.git', '**/.svn', '**/.hg', '**/CVS', '**/.git/**', '**/.svn/**', '**/.hg/**', '**/CVS/**', '/.lock-wscript', '/.wafpickle-*', '/build/config.gypi', 'npm-debug.log', '**/.npmrc', '.*.swp', '.DS_Store', '**/.DS_Store/**', '._*', '**/._*/**', '*.orig']
+const CRUFT = ['.npmignore', '.gitignore', '/.lock-wscript', '/.wafpickle-*', '/build/config.gypi', 'npm-debug.log', '.*.swp', '.DS_Store', '**/.DS_Store/**', '._*', '**/._*/**', '*.orig']
+const DEFAULTS = [...CRUFT, '**/.git', '**/.svn', '**/.hg', '**/CVS', '**/.git/**', '**/.svn/**', '**/.hg/**', '**/CVS/**', '**/.npmrc']
 
 const BUILTIN = Symbol('built-in rules')
 const NECESSARY = Symbol('necessary rules')
@@ -90,7 +91,7 @@ function visit(view, walker, entries, engine, result = new Set()) {
     // directory needs it where the whole one keeps the entry.
     const file = engine.filter(walker, entry, false)
     const dir = file ? undefined : engine.filter(walker, entry, true)
-    if ((!file && !dir) || entry.includes('*')) continue
+    if ((!file && !dir) || (engine.major < 12 && entry.includes('*'))) continue
     const rel = relOf(walker, entry)
     if (view.type(rel) !== 'directory') {
       if (file) result.add(rel)
@@ -180,11 +181,15 @@ function processPackage(view, walker, pkg, where, alternates) {
   walker.rules.set(STRICT, rulesOf([...strict, ...fields, ...alternates ? ['!/package.yaml', '!/package.json5'] : []], '10.2', where))
 }
 
-// pnpm's normalizePackage: `./` taken off main, browser and each bin.
+// The name pnpm 11 and 12 write a lockfile under, before they rename it.
+const STAGED_LOCKFILE = /^\.pnpm-lock\.yaml\.\d+\.[^.]+\.tmp$/u
+const entriesAt = (view) => view.entries('').filter((entry) => !STAGED_LOCKFILE.test(entry))
+
+// pnpm's normalizePackage: `./` taken off main, browser and each bin, a string one given a name.
 const stripDotSlash = (path) => (typeof path === 'string' ? path.replace(/^\.[/\\]/u, '') : path)
 
 export function pack11(view, manifest, where, alternates) {
-  const { bin } = manifest
+  const bin = typeof manifest.bin === 'string' ? { bin: manifest.bin } : manifest.bin
   const pkg = {
     ...manifest,
     main: stripDotSlash(manifest.main),
@@ -214,5 +219,71 @@ export function pack11(view, manifest, where, alternates) {
       requiredFiles: parent.requiredFiles.map(normalize).filter((path) => dirname(path) === entry).map((path) => basename(path)),
     }),
   }
-  return visit(view, root, view.entries(''), engine)
+  return visit(view, root, entriesAt(view), engine)
+}
+
+// What no rule takes back in pnpm 12: at any depth, and at the top.
+const LEFT_12 = new Set(['.git', '.svn', '.hg', 'CVS', '.npmrc'])
+const TOP_12 = new Set(['node_modules', 'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lockb'])
+
+// A path of `files` or a field as pnpm 12 reads it, and whether that stays inside.
+const fieldPath = (path) => path.replace(/^(?:\.\/)+/u, '').replace(/^\/+/u, '')
+const staysInside = (path) => path !== '' && !path.includes('\\') && !path.split('/').includes('..') && path.split('/')[0] !== '.'
+
+// The rules pnpm 12 makes of `files`, those that name a file after the rest and those that leave one out last, and
+// the files it names outright that none leaves out.
+function filesRules12(view, files, where) {
+  const [rules, kept, left] = [[compile('*', '12', where)], [], []]
+  const named = new Set()
+  for (const given of files) {
+    const entry = `${given.startsWith('./') ? given.slice(1) : given}${given.endsWith('/*') ? '*' : ''}`
+    const here = `${where}: files[${quote(given)}]`
+    const rule = compile(`!${entry}`, '12', here)
+    const path = entry.replace(/^!+/u, '').replace(/^\/+/u, '')
+    const type = path === '' ? 'directory' : staysInside(path) ? view.type(path) : undefined
+    if (type === 'file') {
+      (rule.negate ? kept : left).push(rule)
+      if (!entry.startsWith('!')) named.add(fieldPath(entry))
+    } else rules.push(rule, ...type === 'directory' ? [compile(`!${entry}/**`, '12', here)] : [])
+  }
+  rules.push(...kept, ...left)
+  const keeps = (path) => rules.findLast((rule) => rule.test(`/${path}`) || rule.test(path)).negate
+  return { rules, named: new Set([...named].filter(keeps)) }
+}
+
+// Below a directory the rules leave out, pnpm 12 walks only the way to a file named outright, which it keeps.
+export function pack12(view, manifest, where) {
+  const { files, main, browser, bin, pnpm } = manifest
+  const lists = Array.isArray(files)
+  const { rules, named } = lists ? filesRules12(view, files, where) : { rules: [], named: new Set() }
+  const inside = (paths) => paths.filter((path) => typeof path === 'string').map(fieldPath).filter(staysInside).map((path) => path.split('/').filter((part) => part !== '' && part !== '.'))
+  for (const parts of inside([pnpm?.config])) named.add(parts.join('/'))
+  // `!/<path>`, of that path alone, case and all.
+  const fields = inside([main, browser, ...isMapping(bin) ? Object.values(bin) : [bin]]).map((parts) => fromParts(true, [['', ...parts.map((part) => ({ test: (name) => name === part }))]], '12'))
+  const defaults = rulesOf([...CRUFT, '/archived-packages/**'], '10.2', where)
+  const own = [...rules, ...rulesOf(['!/package.json', '!/package.yaml', '!/package.json5'], '10.2', where), ...MUST_HAVES_10, ...fields]
+  const includes = (walker, entry, partial) => !walker.isWay && filter10(walker, entry, partial)
+  const walkerOf = (ignoreFiles, fields12) => ({ rules: new Map([[BUILTIN, defaults]]), ignoreFiles: [BUILTIN, ...ignoreFiles], ...fields12 })
+  const engine = {
+    major: 12,
+    filter(walker, entry, partial) {
+      if (LEFT_12.has(entry) || (walker.rel === '' && TOP_12.has(entry))) return false
+      const rel = relOf(walker, entry)
+      return includes(walker, entry, partial) || (partial ? named.values().some((path) => path.startsWith(`${rel}/`)) : named.has(rel))
+    },
+    readIgnore(walker, entry) {
+      const rel = relOf(walker, entry)
+      if (!walker.isWay && view.type(rel) === 'file') walker.rules.set(entry, readRules(view, rel, '12', where))
+    },
+    child: (parent, entry, rel) => walkerOf(['.npmignore', '.gitignore'], {
+      rel,
+      parent,
+      basename: entry,
+      isWay: !includes(parent, entry, true),
+      exact: includes(parent, entry, false) || includes(parent, `${entry}/`, false),
+    }),
+  }
+  const root = walkerOf([...lists ? [] : ['.npmignore', '.gitignore'], STRICT], { rel: '' })
+  root.rules.set(STRICT, own)
+  return visit(view, root, entriesAt(view), engine)
 }
