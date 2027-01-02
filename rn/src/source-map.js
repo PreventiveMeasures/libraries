@@ -7,13 +7,24 @@ import { relative, resolve } from 'node:path'
 const NAMESPACED = /^metro-([a-z]+):(.*)$/su
 const THIRD_PARTY = /(?:^|[/\\])node_modules[/\\]/u
 
+// esbuild writes a path in a map as a URL, but for transform()'s, and reads one so in a map it is given.
+export const withUrl = (map, path) => map.replace(JSON.stringify(path), () => JSON.stringify(path.replaceAll(/[%#?]/gu, encodeURIComponent)))
+export const sourcePath = (source) => {
+  try {
+    return decodeURIComponent(source)
+  } catch {
+    // Of a map a package has, not one esbuild wrote.
+    return source
+  }
+}
+
 // A map's `sources` written so, with the indices of those to ignore. They are relative to `outDir`.
 export function remappedSources(given, { outDir, projectRoot }, sourceOf) {
   const ignored = []
   const sources = given.map((source, i) => {
     const namespaced = NAMESPACED.exec(source)
     if (namespaced !== null && namespaced[1] !== 'polyfill' && namespaced[1] !== 'asset') return source
-    const path = namespaced === null ? resolve(outDir, source) : resolve(projectRoot, namespaced[2])
+    const path = namespaced === null ? resolve(outDir, sourcePath(source)) : resolve(projectRoot, namespaced[2])
     if (THIRD_PARTY.test(path)) ignored.push(i)
     return sourceOf(path)
   })

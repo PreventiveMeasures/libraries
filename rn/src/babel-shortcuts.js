@@ -43,6 +43,18 @@ export function resolvedTransform(corePath) {
   }
 }
 
+// loadOptionsSync(), by Babel 7's own loadFullConfig(), as it says nothing of the files a preset names by
+// addExternalDependency(). Options of such are added to `external`. Null where Babel has no such module.
+export function optionsLoader(corePath, external) {
+  const load = attempt(() => createRequire(corePath)(join(dirname(corePath), 'config', 'full.js')).default.sync)
+  if (typeof load !== 'function') return null
+  return (given) => {
+    const loaded = load(given)
+    if (loaded?.externalDependencies.some((files) => files.length > 0)) external.add(loaded.options)
+    return loaded?.options ?? null
+  }
+}
+
 const attempt = (get) => {
   try {
     return get() ?? null

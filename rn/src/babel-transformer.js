@@ -1,10 +1,11 @@
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
-import { memoizeHelpers, quietPaths, resolvedTransform } from './babel-shortcuts.js'
+import { memoizeHelpers, optionsLoader, quietPaths, resolvedTransform } from './babel-shortcuts.js'
 import { switchesOf } from './babel-switches.js'
 import { esModuleOf } from './es-module.js'
 import { babelrcFinder } from './babelrc.js'
+import { CALLS } from './metro-calls.js'
 import { workletsGate } from './worklets.js'
 
 const COMMONJS = 'transform-modules-commonjs'
@@ -17,10 +18,13 @@ export function transformerOf({ corePath, options, profile, fingerprintOf = null
   memoizeHelpers(core)
   quietPaths(corePath)
   const transformSync = resolvedTransform(corePath) ?? core.transformSync
+  const external = new WeakSet()
+  const loadOptions = optionsLoader(corePath, external) ?? core.loadOptionsSync
   const cwd = given.cwd ?? process.cwd()
   const loadPlugin = (plugin) => core.loadOptionsSync({ babelrc: false, configFile: false, cwd: given.cwd, plugins: [plugin] }).plugins[0]
   // Metro's inline-requires, run after all of the config's plugins, its presets' included.
   const inlining = inlineRequires === null ? null : loadPlugin([gatedInlining(createRequire(inlineRequires.plugin)(inlineRequires.plugin).inlineRequiresPlugin), inlineRequires.options])
+  const calls = loadPlugin(CALLS)
   // rn.config.json's switches, loaded with the config in loadConfig() so the fingerprint covers them.
   let switchedNow = null
   const switchedOf = () => (switchedNow ??= switchesOf(core, switches, { cwd: given.cwd, root: given.root, caller: given.caller, envName: given.envName }, { ...given, filename: join(cwd, 'index.js') }))
@@ -35,47 +39,55 @@ export function transformerOf({ corePath, options, profile, fingerprintOf = null
   // loading each file's config. Only the project's own files get Fast Refresh's plugins.
   const dependencyPlugins = [...(given.plugins ?? []), IMPORTS]
   const projectPlugins = ownPlugins.length === 0 ? dependencyPlugins : [...dependencyPlugins, ...ownPlugins]
-  const configOf = (filename) => core.loadOptionsSync({ ...given, filename, ...(finds?.(filename) === false && { babelrc: false }), plugins: filename.includes('node_modules') ? dependencyPlugins : projectPlugins })
+  // The source's name in a map is a URL.
+  const optionsOf = (filename) => ({ ...given, filename, sourceFileName: encodeURIComponent(basename(filename)) })
+  const configOf = (filename) => loadOptions({ ...optionsOf(filename), ...(finds?.(filename) === false && { babelrc: false }), plugins: filename.includes('node_modules') ? dependencyPlugins : projectPlugins })
+  // A file the config ignores has none of its plugins, but Metro's own.
+  const ignoring = { babelrc: false, configFile: false, extends: undefined, presets: [], plugins: [IMPORTS] }
   const profiler = profile ? profilerOf(corePath) : null
   // keepPlugins (--self-test's second build) runs every plugin in full.
   const gate = keepPlugins ? () => {} : resolverGate(core, cwd, () => profiler?.skip())
   const quiet = keepPlugins ? () => false : workletsGate({ cwd, envName: given.envName })
   const listOf = lister()
-  const run = (source, filename, without) => {
+  const run = (source, filename, without, entry) => {
     const switched = switchedOf()
     if (switched.errors.length > 0) throw new Error(switched.errors[0])
     const start = performance.now()
-    const config = configOf(filename)
+    const configured = configOf(filename)
+    const config = configured ?? core.loadOptionsSync({ ...optionsOf(filename), ...ignoring })
     profiler?.time('config', start)
     const plugins = config.plugins.flatMap((plugin) => {
       if (switched.off.has(plugin.key)) return syntaxOf(plugin) ?? []
       return switched.on.has(plugin.key) || (!without.includes(plugin.key) && !quiet(plugin, source)) ? [plugin] : []
     })
     const own = new Set(config.plugins.map(({ key }) => key))
-    for (const { key, name, plugin } of switched.added) {
+    for (const { key, name, plugin } of configured === null ? [] : switched.added) {
       if (own.has(key)) continue
       if (plugin === null) throw new Error(`rn.config.json's babel switches on ${name}: the Babel config has no plugin of that key for this file, and Babel finds no plugin of that name`)
       plugins.push(plugin)
     }
     if (inlining !== null && !inlineRequires.blockList.includes(filename)) plugins.push(inlining)
+    plugins.push(calls)
     plugins.forEach(gate)
     // The AST kept for lowered().
     const babelOptions = { ...config, plugins: listOf(plugins), ast: true }
     const result = transformSync(source, profiler?.timing(babelOptions) ?? babelOptions)
     // No metadata where a plugin before IMPORTS stops the traversal.
-    const { imports, namesCommonJs, module = null } = result.metadata.rnBundle ?? { imports: [], namesCommonJs: false }
+    const { imports, namesCommonJs, module = null, optional = [] } = result.metadata.rnBundle ?? { imports: [], namesCommonJs: false }
     // An ES module built without CommonJS (--esm) that uses `module` or `exports` unbound is rebuilt with it.
-    if (namesCommonJs && without.includes(COMMONJS) && !switched.on.has(COMMONJS)) return run(source, filename, without.filter((key) => key !== COMMONJS))
+    if (namesCommonJs && without.includes(COMMONJS) && !switched.on.has(COMMONJS)) return run(source, filename, without.filter((key) => key !== COMMONJS), entry)
     // The block-scoping plugin run, else the config's (skipped where it had nothing to do), unless switched off.
-    const blockScoping = switched.off.has(BLOCK_SCOPING) ? null : ([...plugins, ...config.plugins].find(({ key }) => key === BLOCK_SCOPING) ?? null)
+    // An ignored file's is the entry's, by whose config esbuild is told to add no let or const.
+    const scoping = configured === null ? configOf(entry) : config
+    const blockScoping = switched.off.has(BLOCK_SCOPING) ? null : ([...plugins, ...(scoping?.plugins ?? [])].find(({ key }) => key === BLOCK_SCOPING) ?? null)
     // An ES module that names `module` or `exports` is CommonJS too: its exports aren't only those it declares.
     const esModule = module === null ? {} : { module: { ...module, ...(namesCommonJs && { commonJs: true }) } }
-    return { code: lowered(core, config, result, given.sourceMaps, blockScoping), imports: [...imports], ...esModule, ...(result.externalDependencies?.size > 0 && { uncacheable: true }) }
+    return { code: lowered(core, config, result, given.sourceMaps, blockScoping), imports: [...imports], ...(optional.length > 0 && { optional }), ...esModule, ...((external.has(config) || result.externalDependencies?.size > 0) && { uncacheable: true }) }
   }
-  const transform = ({ source, filename, without }) => {
+  const transform = ({ source, filename, without, entry = join(cwd, 'index.js') }) => {
     const start = profiler?.start()
     try {
-      return { ...run(source, filename, without), ...(profiler && { spent: profiler.spent(start) }) }
+      return { ...run(source, filename, without, entry), ...(profiler && { spent: profiler.spent(start) }) }
     } catch (error) {
       return { error: error.message, ...(error.loc && { loc: { line: error.loc.line, column: error.loc.column } }) }
     }
@@ -99,7 +111,7 @@ const IMPORTS = {
   visitor: {
     Program: {
       enter(path, { file }) {
-        file.metadata.rnBundle = { imports: new Set(), namesCommonJs: path.node.sourceType === 'module' && (path.scope.hasGlobal('module') || path.scope.hasGlobal('exports')), module: esModuleOf(path.node) }
+        file.metadata.rnBundle = { imports: new Set(), locations: new Set(), namesCommonJs: path.node.sourceType === 'module' && (path.scope.hasGlobal('module') || path.scope.hasGlobal('exports')), module: esModuleOf(path.node) }
       },
       // Again with types (and Flow enums) stripped, unless an earlier exit made it CommonJS (the config's
       // own CommonJS plugin, before a preset's): then the entry's record stays.
@@ -108,7 +120,9 @@ const IMPORTS = {
       },
     },
     'ImportDeclaration|ExportNamedDeclaration|ExportAllDeclaration'({ node }, { file }) {
-      if (node.source != null && node.loc != null && (node.importKind ?? node.exportKind) !== 'type') file.metadata.rnBundle.imports.add(node.source.value)
+      if (node.source == null || node.loc == null || (node.importKind ?? node.exportKind) === 'type') return
+      file.metadata.rnBundle.imports.add(node.source.value)
+      file.metadata.rnBundle.locations.add(node.loc)
     },
   },
 }

@@ -4,7 +4,7 @@ import { isAbsolute, join, resolve } from 'node:path'
 
 import { assetModule } from './assets.js'
 import { ASSET, EMPTY, assetDataOf, importResolution, resolvedModule } from './build-host.js'
-import { TS_AS_JS, assetLoaded, esbuildPath, loadCached, loweredAt, notResolved, realPath, resolvedAs, supportedOf, withDefaults } from './bundle.js'
+import { TS_AS_JS, assetLoaded, esbuildPath, loadCached, loweredAt, notResolved, optional, realPath, resolvedAs, supportedOf, withDefaults } from './bundle.js'
 import { TRANSFORM_PROFILES, bigBuild, buildEnvOf, defines, flowStripper, peers, projectBabel } from './cli.js'
 import { diskHost } from './defaults.js'
 import { createMetroResolver } from './resolve.js'
@@ -60,7 +60,8 @@ export function createMetroLoader(options) {
         }
       }
       const from = namespace === 'file' ? realPath(importer) : namespace === ASSET ? resolve(projectRoot, importer) : join(dir, 'index.js')
-      return resolvedAs(projectRoot, resolvedModule(resolution(from, path, kind, namespace === 'file' ? pluginData : undefined)), file)
+      const data = namespace === 'file' ? pluginData : undefined
+      return resolvedAs(projectRoot, resolvedModule(resolution(from, path, kind, data)), file) ?? optional({ path, kind, pluginData: data })
     },
     async load({ path, namespace = 'file' }) {
       if (namespace === EMPTY) return { contents: '', loader: 'js' }

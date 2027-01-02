@@ -202,6 +202,14 @@ describe('rn-bundle, of a project with a .babelrc, or @react-native/babel-preset
     assert.equal(await platform(preset.root), 'preset, for the project false ios default true false')
     assert.equal(await platform(nested.root, '--dev', '--unstable-transform-profile=hermes-stable'), 'preset, for the project true ios hermes-stable true false')
   })
+
+  it("runs either beside a babel.config.*, of a name Metro's transformer doesn't look for where the preset is", async () => {
+    const config = "module.exports = { plugins: [{ visitor: { StringLiteral({ node }) { node.value = node.value.replace(/^(?!config, )/u, 'config, ') } } }] }\n"
+    for (const [{ root }, name, expected] of [[babelrc, 'babel.config.js', 'config, babelrc'], [preset, 'babel.config.cjs', 'config, preset, for the project false ios default true false']]) {
+      writeFileSync(join(root, name), config)
+      assert.equal(await platform(root), expected)
+    }
+  })
 })
 
 describe('rn-bundle with the project\'s own esbuild', () => {
@@ -246,7 +254,7 @@ describe('rn-bundle with a Metro config', () => {
     'anim/spin.riv': 'RIVE',
     'anim/spin@2x.riv': 'RIVE@2x',
     'anim/wave.lottie': 'PK',
-        'serializer.js': "globalThis.order = []\nconsole.log(JSON.stringify(require('./later.mjs')))\n",
+        'serializer.js': "globalThis.order = []\nrequire('./scripts/before')\nconsole.log(JSON.stringify(require('./later.mjs')))\n",
     'later.mjs': "export const later = 'mjs'\n",
     'blocked.js': "console.log(require('./lib/blocked/hidden'))\n",
     'lib/blocked/hidden.js': "module.exports = 'hidden'\n",
@@ -291,7 +299,7 @@ describe('rn-bundle with a Metro config', () => {
     const r = await bundleWith(['--metro-config=serializer.config.js'], 'serializer.js')
     assert.equal(r.status, 0, r.stderr)
     assert.deepEqual(outputOf(), { later: 'mjs' })
-    assert.match(readFileSync(join(root, 'config-out.js'), 'utf8'), /"polyfill"\)[\s\S]*"extra"\)[\s\S]*"before"\)/u)
+    assert.match(readFileSync(join(root, 'config-out.js'), 'utf8'), /"polyfill"\)[\s\S]*"extra"\)[\s\S]*require_before\(\)[\s\S]*order = \[\]/u)
     const blocked = await bundleWith(['--metro-config=serializer.config.js'], 'blocked.js')
     assert.equal(blocked.status, 1)
     assert.match(blocked.stderr, /esbuild resolved lib\/blocked\/hidden\.js where Metro resolves nothing/u)
@@ -325,6 +333,25 @@ describe('rn-bundle with a Metro config', () => {
     writeFileSync(join(root, 'imports.config.js'), templateConfig("{ resolver: { unstable_enablePackageExports: true }, transformer: { getTransformOptions: async (entries, { platform }) => ({ transform: { inlineRequires: true, experimentalImportSupport: platform === 'ios' } }) } }"))
     const r = await bundleWith(['--metro-config=imports.config.js'], 'anim.js')
     assert.deepEqual([r.status, r.stderr], [1, "rn-bundle: imports.config.js: transformer.getTransformOptions gives experimentalImportSupport true, Metro's own transform of import and export: rn-bundle does it as Metro's default alone\n"])
+  })
+})
+
+describe('rn-bundle, of an app in a workspace, with a Metro config', () => {
+  const { root, cleanup } = writeTree({
+    ...METRO_CONFIG,
+    'node_modules/react-native/Libraries/Image/AssetRegistry.js': 'exports.registerAsset = () => 1\n',
+    'app/metro.config.js': "module.exports = { watchFolders: ['../shared'] }\n",
+    'app/index.js': "require('./img/a.png')\nrequire('../shared/img/b.png')\nrequire('../apart/c.png')\n",
+    'app/img/a.png': png(1, 1),
+    'shared/img/b.png': png(1, 1),
+    'apart/c.png': png(1, 1),
+  })
+  after(cleanup)
+
+  it("places an asset of a watch folder by the folder's index, as Metro does, the project root its first; one of none by its `..`", async () => {
+    const r = await runBundle(['--platform=ios', '--assets-dest=ios', '--output=out.js', 'index.js'], { cwd: join(root, 'app') })
+    assert.equal(r.status, 0, r.stderr)
+    assert.deepEqual(listFiles(join(root, 'app/ios')), ['assets/[metro-watchFolders]/1/img/b.png', 'assets/_apart/c.png', 'assets/img/a.png'])
   })
 })
 
@@ -556,6 +583,8 @@ describe("rn-bundle, with Metro's inline requires, as @react-native/metro-config
     'a.js': "import { b } from './b'\nimport { unused } from './c'\nconsole.log('a')\nexport const run = (version) => console.log(b, version)\n",
     'b.js': "console.log('b')\nexport const b = 'b'\n",
     'c.js': "console.log('c')\nexport const unused = 'c'\n",
+    'own.js': "import cond from 'cond'\nconst own = require('cond')\nconsole.log(cond, own)\n",
+    ...pkg('cond', { 'package.json': { name: 'cond', exports: { import: './esm.js', require: './cjs.js' } }, 'esm.js': "export default 'import'\n", 'cjs.js': "module.exports = 'require'\n" }),
     'node_modules/react/package.json': { name: 'react', main: 'index.js' },
     'node_modules/react/index.js': "console.log('react')\nexports.version = '19'\n",
     'node_modules/@babel/core': linked('@babel/core'),
@@ -604,9 +633,9 @@ describe("rn-bundle, with Metro's inline requires, as @react-native/metro-config
   after(() => {
     for (const tree of [inlining, eager, unloaded, off, own, kept, nulled, unmatched]) tree.cleanup()
   })
-  const built = (root, args = []) => runBundle(['--platform=ios', ...args, '--output=out.js', 'index.js'], { cwd: root })
-  const run = async (root, args = []) => {
-    const r = await built(root, args)
+  const built = (root, args = [], entry = 'index.js') => runBundle(['--platform=ios', ...args, '--output=out.js', entry], { cwd: root })
+  const run = async (root, args = [], entry = 'index.js') => {
+    const r = await built(root, args, entry)
     assert.equal(r.status, 0, r.stderr)
     return printed(join(root, 'out.js')).trim().split('\n')
   }
@@ -614,6 +643,8 @@ describe("rn-bundle, with Metro's inline requires, as @react-native/metro-config
   it('runs a module where it is first used, as Metro does: not one of nonInlinedRequires (React), nor one never used', async () => {
     assert.deepEqual(await run(inlining.root), ['react', 'index', 'a', 'b', 'b 19'])
     assert.deepEqual(await run(inlining.root, ['--dev']), ['react', 'index', 'a', 'b', 'b 19'])
+    // One it moves an import still, the file's own of the same package a require.
+    assert.deepEqual(await run(inlining.root, [], 'own.js'), ['import require'])
   })
 
   it("runs each module as it is imported, where Metro's config inlines none", async () => {

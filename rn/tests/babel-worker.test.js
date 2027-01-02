@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
+import { spawnSync } from 'node:child_process'
 import { realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
@@ -332,9 +333,22 @@ describe('babelWorkers', () => {
 
 describe('babelWorkers, of a plugin of files it names', () => {
   const { root, cleanup } = writeTree({
+    'telling.cjs': "module.exports = (api, { gate }) => ({ post() { Atomics.store(gate, 0, 1); Atomics.notify(gate, 0) } })\n",
+    // It waits, so as to read the answer only once closing.
+    'closing.mjs': `
+      const [module, core, plugin] = process.argv.slice(2)
+      const { babelWorkers } = await import(module)
+      const gate = new Int32Array(new SharedArrayBuffer(4))
+      const transform = babelWorkers(core, { babelrc: false, configFile: false, keepPlugins: true, plugins: [[plugin, { gate }]] }, null, 1)
+      transform('a()', '/a.js').catch(() => {})
+      Atomics.wait(gate, 0, 0, 5000)
+      Atomics.wait(gate, 0, 1, 20)
+      await transform.close()
+    `,
     'mark.cjs': "module.exports = ({ types: t }) => ({ name: 'mark', visitor: { Program: { exit(path) { path.pushContainer('body', t.expressionStatement(t.stringLiteral('marked'))) } } } })\n",
     // Its output of a file it names, which may change.
     'external.cjs': "module.exports = (api) => { api.cache.never(); api.addExternalDependency(__dirname + '/dep.txt'); return { name: 'external', visitor: {} } }\n",
+    'external-preset.cjs': "module.exports = (api) => { api.cache.never(); api.addExternalDependency(__dirname + '/dep.txt'); return {} }\n",
   })
   after(cleanup)
   const options = { babelrc: false, configFile: false, cwd: root, compact: false, plugins: [join(root, 'mark.cjs')] }
@@ -344,6 +358,13 @@ describe('babelWorkers, of a plugin of files it names', () => {
     assert.deepEqual(await transform('a()', join(root, 'a.js')), { code: 'a();\n"marked";', imports: [] })
     const external = babelWorkers(CORE, { ...options, plugins: [join(root, 'external.cjs')] }, null, 1)
     assert.deepEqual(await external('a()', join(root, 'a.js')), { code: 'a();', imports: [], uncacheable: true })
+    const preset = babelWorkers(CORE, { ...options, plugins: [], presets: [join(root, 'external-preset.cjs')] }, null, 1)
+    assert.deepEqual(await preset('a()', join(root, 'a.js')), { code: 'a();', imports: [], uncacheable: true })
+  })
+
+  it('keeps the process till close() has stopped each worker, though one had sent an answer', () => {
+    // Node ends one whose top level still awaits with 13.
+    assert.equal(spawnSync(process.execPath, [join(root, 'closing.mjs'), import.meta.resolve('../src/babel-worker.js'), CORE, join(root, 'telling.cjs')]).status, 0)
   })
 })
 

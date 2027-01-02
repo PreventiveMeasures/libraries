@@ -247,14 +247,15 @@ export const reactNativeApp = (modern) => ({
   ...(modern
     ? {
         'node_modules/react-native/package.json': { name: 'react-native', version: '0.88.1', exports: { './asset-registry': './src/asset-registry.js', './setup-env': './src/setup-env.js', './Libraries/*': './Libraries/*' } },
-        'node_modules/react-native/src/asset-registry.js': REGISTRY,
-        'node_modules/react-native/src/setup-env.js': "(globalThis.order ??= []).push('setup-env')\n",
+        // Metro runs the setup before the entry only where the app's graph has it.
+        'node_modules/react-native/src/asset-registry.js': `require('./setup-env')\n${REGISTRY}`,
+        'node_modules/react-native/src/setup-env.js': "exports.order = (globalThis.order ??= []).push('setup-env')\n",
         // Kept, delegating, but no longer what runs before the entry.
         'node_modules/react-native/Libraries/Core/InitializeCore.js': "require('../../src/setup-env')\n;(globalThis.order ??= []).push('InitializeCore')\n",
       }
     : {
         'node_modules/react-native/package.json': { name: 'react-native', version: '0.86.0' },
-        'node_modules/react-native/Libraries/Image/AssetRegistry.js': REGISTRY,
+        'node_modules/react-native/Libraries/Image/AssetRegistry.js': `require('../Core/InitializeCore')\n${REGISTRY}`,
         'node_modules/react-native/Libraries/Core/InitializeCore.js': "(globalThis.order ??= []).push('InitializeCore')\n",
       }),
   'node_modules/@react-native/metro-config/package.json': { name: '@react-native/metro-config', main: 'index.js' },

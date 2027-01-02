@@ -69,6 +69,19 @@ describe('readMetroAssetExts', () => {
     assert.throws(() => readMetroAssetExts(root, { oxc: null }), /reading the assetExts of metro\.config\.js needs oxc-parser/u)
   })
 
+  it('reads a JSON config as JSON, and throws on a config that does not parse', () => {
+    const read = (file, source) => {
+      writeFileSync(join(root, file), source)
+      return readMetroAssetExts(root, { file }).slice(defaults.assetExts.length)
+    }
+    assert.deepEqual(read('marked.json', '\uFEFF{ "resolver": { "assetExts": ["riv"] } }'), ['riv'])
+    assert.deepEqual(read('package.json', '{ "metro": { "resolver": { "assetExts": ["glow"] } } }'), ['glow'])
+    // A top-level return, which Node takes in CommonJS.
+    assert.deepEqual(read('return.js', "module.exports = { assetExts: ['riv'] }\nreturn\n"), ['riv'])
+    assert.throws(() => read('bad.json', '{'), /^Error: cannot read the assetExts of bad\.json: /u)
+    assert.throws(() => read('bad.js', 'module.exports = {'), /^Error: cannot read the assetExts of bad\.js: /u)
+  })
+
   it("is Metro's defaults where the project has no metro.config.js", () => {
     assert.deepEqual(readMetroAssetExts(bare.root), [...defaults.assetExts])
   })

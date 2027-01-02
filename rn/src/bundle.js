@@ -1,13 +1,15 @@
 // In the layout of Metro's serializer: the prelude, the polyfills, the modules run before the entry, then
 // the entry.
 
+import { Buffer } from 'node:buffer'
 import { dirname, relative, resolve } from 'node:path'
 
-import { ASSET, EMPTY, newState, posixRelative, realOf } from './build-host.js'
+import { ASSET, EMPTY, TOP_LEVEL_THIS, newState, posixRelative, realOf } from './build-host.js'
 import { defaults, diskHost } from './defaults.js'
 import { unmatchedImports } from './esm-imports.js'
 import { jsval } from './jsval.js'
 import { loadFile } from './load.js'
+import { REQUIRED } from './metro-calls.js'
 import { GLOBAL } from './serializer.js'
 
 // Syntax Babel leaves, for esbuild to lower.
@@ -61,7 +63,7 @@ export function withDefaults(options) {
   return {
     host: diskHost,
     stripFlow: null,
-    // babel(source, path, without) runs the project's Babel config; babelPlugins(path) maps its plugins to options.
+    // babel(source, path, without, entry) runs the project's Babel config; babelPlugins(path) maps its plugins to options.
     babel: null,
     babelPlugins: null,
     keepPlugins: false,
@@ -70,6 +72,7 @@ export function withDefaults(options) {
     assetRegistryPath: null,
     runBeforeMain: null,
     polyfills: [],
+    watchFolders: [],
     // blockList: RegExps of files Metro doesn't see.
     assetExts: defaults.assetExts,
     resolver: {},
@@ -99,12 +102,12 @@ export async function bundle(options) {
   // With `esm`, linking() may build again: keep what was loaded.
   if (run.esm !== false) run.cache ??= new Map()
   const lowered = await loweredOf(run)
-  return linking(run, async () => {
+  return linking(run, () => {
     // State first, to know whether anything runs before the entry, which needs a main module.
     const state = newState(run)
     const graph = metroGraph(run, state)
     const main = run.polyfills.length > 0 || state.before.length > 0
-    return graph.result(await run.esbuild.build(buildOptions(run, graph.plugin, main, lowered)))
+    return settled(run, graph, () => run.esbuild.build(buildOptions(run, graph.plugin, main, lowered)))
   })
 }
 
@@ -134,8 +137,15 @@ export async function linking({ esm, cache, projectRoot }, build) {
 // esbuild treats .mjs/.mts as Node's ES modules whatever their code (a default import of CommonJS is all of
 // module.exports, not Babel's exports.default), so they're renamed for it and mapped back in messages and maps.
 export const esbuildPath = (path) => path.replace(/\.m([jt])s$/u, '.m$1s.rn.$1s')
-export const realPath = (path) => path.replace(/(\.m[jt]s)\.rn\.[jt]s$/u, '$1')
-const realMessage = (message) => (message.location?.file === undefined ? message : { ...message, location: { ...message.location, file: realPath(message.location.file) } })
+export const realPath = (path) => path.replaceAll(/(\.m[jt]s)\.rn\.[jt]s\b/gu, '$1')
+const realText = (text) => realPath(text).replaceAll(REQUIRED, '')
+// Its column and length are in bytes.
+const realLocation = ({ lineText = '', column, length, ...location }) => {
+  const line = Buffer.from(lineText)
+  const lengthOf = (start, end) => Buffer.byteLength(realText(line.toString('utf8', start, end)))
+  return { ...location, file: realPath(location.file), lineText: realText(lineText), column: lengthOf(0, column), length: lengthOf(column, column + length) }
+}
+export const realMessage = ({ text, location, notes, ...message }) => ({ ...message, text: realText(text), location: location && realLocation(location), ...(notes && { notes: notes.map(realMessage) }) })
 const encoder = new TextEncoder()
 const realSources = (file) => {
   if (!file.path.endsWith('.map')) return file
@@ -143,6 +153,17 @@ const realSources = (file) => {
   if (!map.sources.some((source) => realPath(source) !== source)) return file
   const text = JSON.stringify({ ...map, sources: map.sources.map(realPath) })
   return { path: file.path, text, contents: encoder.encode(text) }
+}
+
+// Metro runs before the entry only what the entry's graph has, known once built: a build of others is made again.
+export async function settled(run, graph, build) {
+  const [made] = await Promise.allSettled([build()])
+  const state = graph.state()
+  const was = run.before ?? state?.before
+  run.before = state?.reachedBefore(realOf(run.host, resolve(run.projectRoot, run.entry)))
+  if (run.before?.join('\0') !== was?.join('\0')) return settled(run, graph, build)
+  if (made.status === 'rejected') throw made.reason
+  return graph.result(made.value)
 }
 
 // Kept in `store` to spare a later run loading the config. A missing entry is left to the build to report.
@@ -158,9 +179,10 @@ export async function loweredAt(babelPlugins, path) {
   return Object.assign({}, ...Object.entries(BABEL_LOWERS).flatMap(([key, features]) => (plugins.has(key) ? [features] : [])))
 }
 
-// keepNames: with `esm`, esbuild joins the ES modules in one scope, renaming clashes (`Text3`) and so
-// their functions' `name`, which React shows; Babel's CommonJS keeps it. Not when minifying, as in Metro.
-export function buildOptions({ entry, outfile, projectRoot, define, minify, babel, prelude, sourcemap, esm }, plugin, main, lowered) {
+// keepNames: esbuild renames a function whose name shadows another or, with `esm`, clashes with one (`Text3`), and so
+// its `name`, which React shows. Not when minifying, as in Metro.
+// dynamic-import: Hermes can't compile an import() esbuild leaves, an optional one of what isn't installed.
+export function buildOptions({ entry, outfile, projectRoot, define, minify, babel, prelude, sourcemap }, plugin, main, lowered) {
   return {
     entryPoints: [main ? MAIN : entry],
     absWorkingDir: projectRoot,
@@ -170,10 +192,10 @@ export function buildOptions({ entry, outfile, projectRoot, define, minify, babe
     format: 'iife',
     platform: 'neutral',
     logLevel: 'silent',
-    define,
+    define: { ...TOP_LEVEL_THIS, ...define },
     minify,
-    ...(esm !== false && !minify && { keepNames: true }),
-    supported: supportedOf(babel, lowered),
+    keepNames: !minify,
+    supported: { ...supportedOf(babel, lowered), 'dynamic-import': false },
     plugins: [plugin],
     ...(babel !== null && { tsconfigRaw: TS_AS_JS }),
     ...(prelude !== null && { banner: { js: prelude } }),
@@ -217,7 +239,9 @@ export function metroGraph(run, first = null) {
       state = next ?? newState(run, read, (made) => (state = made))
       next = null
     })
-    build.onResolve({ filter: ANY }, ({ path: specifier, importer: from, kind, namespace, pluginData }) => {
+    build.onResolve({ filter: ANY }, (args) => {
+      const { path: specifier, importer: from, kind, namespace, pluginData } = args
+      if (pluginData === ESBUILD_OWN) return undefined
       if (kind === 'entry-point') {
         // Noted before the lookup, so a watcher sees a deleted entry made again.
         const path = resolve(projectRoot, entry)
@@ -231,8 +255,8 @@ export function metroGraph(run, first = null) {
         return taken(state, state.fileOf(polyfill), () => named(projectRoot, polyfill, 'metro-polyfill'))
       }
       if (namespace === MAIN && specifier === ENTRY) return file(importer)
-      const found = state.resolveImport(importer, specifier, kind, pluginData)
-      return taken(state, found, () => resolvedAs(projectRoot, found, file))
+      const found = namespace === MAIN ? state.resolveBefore(importer, specifier) : state.resolveImport(importer, specifier, kind, pluginData)
+      return found === null ? unresolved(build, projectRoot, args) : taken(state, found, () => resolvedAs(projectRoot, found, file))
     })
     build.onLoad({ filter: ANY, namespace: 'file' }, async ({ path: esbuilt }) => {
       const path = realPath(esbuilt)
@@ -246,7 +270,7 @@ export function metroGraph(run, first = null) {
     build.onLoad({ filter: ANY, namespace: ASSET }, ({ path }) => assetLoaded(projectRoot, path, state.assetSource))
     build.onLoad({ filter: ANY, namespace: EMPTY }, () => ({ contents: '', loader: 'js' }))
     build.onLoad({ filter: ANY, namespace: MAIN }, () => {
-      const specifiers = [...polyfills.map((path) => POLYFILL + path), ...state.before, ENTRY]
+      const specifiers = [...polyfills.map((path) => POLYFILL + path), ...(run.before ?? state.before), ENTRY]
       return { contents: specifiers.map((specifier) => `import ${jsval(specifier)}\n`).join(''), loader: 'js', resolveDir: projectRoot }
     })
     build.onLoad({ filter: ANY, namespace: 'metro-polyfill' }, async ({ path }) => {
@@ -264,6 +288,7 @@ export function metroGraph(run, first = null) {
     // unread: rn-bundle's serializer will parse it when writing Metro's source paths.
     result: ({ outputFiles, warnings }) => ({ outputFiles: run.sourcemap && resolved.keys().some((path) => esbuildPath(path) !== path) ? outputFiles.map(realSources) : outputFiles, warnings: [...warnings, ...importWarnings(run, esModules, state.graph, run.esm !== false)], assets: state.assets(), graph: state.graph, files: [...read] }),
     files: () => [...read],
+    state: () => state,
   }
   return graph
 }
@@ -296,6 +321,19 @@ export function resolvedAs(projectRoot, found, file) {
 function taken(state, found, as) {
   const errors = state.forbidden(found)
   return errors.length === 0 ? as() : { errors: errors.map((text) => ({ text })) }
+}
+
+// One Metro takes for optional where esbuild wouldn't: Babel makes `await import()` in a try block a `yield import()`.
+export const optional = ({ path, kind, pluginData }) => (kind === 'dynamic-import' && pluginData?.optional?.includes(path) ? { path, external: true } : undefined)
+
+// esbuild may find a file by rules of its own (x.ts of './x.js'). Asked at each import, as it loads a file but once; it
+// loads none of require.resolve()'s.
+const ESBUILD_OWN = Symbol('esbuild-own')
+async function unresolved(build, projectRoot, { path, kind, pluginData, importer, namespace, resolveDir }) {
+  const left = optional({ path, kind, pluginData })
+  if (left !== undefined || kind === 'require-resolve') return left
+  const found = await build.resolve(path, { kind, importer, namespace, resolveDir, pluginData: ESBUILD_OWN })
+  return found.namespace === 'file' && !found.external ? notResolved(projectRoot, found.path) : undefined
 }
 
 export const notResolved = (projectRoot, path) => ({ errors: [{ text: `esbuild resolved ${relative(projectRoot, path)} where Metro resolves nothing` }] })

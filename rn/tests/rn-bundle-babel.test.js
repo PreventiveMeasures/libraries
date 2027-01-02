@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
 
 import { memoized, printed, writeTree } from './fixtures.js'
-import { BABEL_APP, BIN, MODERN, babelConfig, linked, lowered, md5, notInstalled, runBundle } from './rn-bundle-app.js'
+import { BABEL_APP, BIN, MODERN, PLATFORM_PLUGIN, babelConfig, linked, lowered, md5, notInstalled, runBundle } from './rn-bundle-app.js'
 
 describe('rn-bundle, with a Babel config', () => {
   const { root, cleanup } = writeTree(BABEL_APP)
@@ -220,6 +220,23 @@ describe('rn-bundle, with Babel, with a .babelrc of a directory of its own', () 
     const r = await runBundle(['--platform=ios', '--output=out.js', 'index.js'], { cwd: root })
     assert.equal(r.status, 0, r.stderr)
     assert.deepEqual(JSON.parse(printed(join(root, 'out.js'))), ['sub', null])
+  })
+})
+
+describe('rn-bundle, with Babel, of a file its config ignores', () => {
+  const { root, cleanup } = writeTree({
+    'babel.config.js': "module.exports = { only: ['./src'], plugins: ['./platform-plugin.js', () => ({ name: 'transform-block-scoping', visitor: { VariableDeclaration(path) { path.node.kind = 'var' } } })] }\n",
+    'platform-plugin.js': PLATFORM_PLUGIN,
+    'src/index.js': "console.log(JSON.stringify([__PLATFORM__, require('../vendor/lib')]))\n",
+    'vendor/lib.js': 'let platform = typeof __PLATFORM__\nmodule.exports = platform\n',
+    'node_modules/@babel/core': linked('@babel/core'),
+  })
+  after(cleanup)
+
+  it("runs none of the config's plugins over it, but the entry's that lowers let and const", async () => {
+    const r = await runBundle(['--platform=ios', '--output=out.js', 'src/index.js'], { cwd: root })
+    assert.equal(r.status, 0, r.stderr)
+    assert.deepEqual(JSON.parse(printed(join(root, 'out.js'))), ['ios', 'undefined'])
   })
 })
 

@@ -34,7 +34,7 @@ describe("workletsGate, of Reanimated's Babel plugin", () => {
   })
 
   it("keeps it where a worklet's directive or marker is, or a name it makes a worklet of the callbacks to, its own too", () => {
-    for (const source of ["function f() {\n  'worklet'\n}\n", 'class A {\n  __workletClass = true\n}\n', 'useAnimatedStyle(() => ({}))\n', 'withTiming(1, {}, done)\n', 'Gesture.Pan().onUpdate(update)\n', 'FadeIn.withCallback(done)\n', 'useNewHook(() => 1)\n']) {
+    for (const source of ["function f() {\n  'worklet'\n}\n", 'class A {\n  __workletClass = true\n}\n', 'useAnimatedStyle(() => ({}))\n', 'withTiming(1, {}, done)\n', 'Gesture.Pan().onUpdate(update)\n', 'FadeIn.withCallback(done)\n', 'SharedTransition.duration(1).custom(build)\n', 'registerCustomSerializable({ pack })\n', 'useNewHook(() => 1)\n']) {
       assert.equal(quiet(worklets, source), false, source)
     }
   })
