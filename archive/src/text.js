@@ -4,8 +4,9 @@ import { ArchiveError } from './error.js'
 // Escaped, so a name in a message cannot carry a terminal sequence, and cut
 // short, not inside a surrogate pair, so a long one cannot flood it
 export function quote(text) {
-  if (text.length <= 200) return JSON.stringify(text)
-  return JSON.stringify(`${text.slice(0, text.codePointAt(199) > 0xffff ? 199 : 200)}\u2026`)
+  const cut = text.length <= 200 ? text : `${text.slice(0, text.codePointAt(199) > 0xffff ? 199 : 200)}\u2026`
+  // JSON leaves those past the C0 controls raw
+  return JSON.stringify(cut).replaceAll(new RegExp(UNSAFE, 'gu'), (char) => `\\u${char.codePointAt(0).toString(16).padStart(4, '0')}`)
 }
 
 // Controls, line and paragraph separators, and bidi controls: each breaks or reorders a name as shown

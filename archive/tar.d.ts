@@ -87,6 +87,8 @@ export interface UnpackOptions extends SymlinkOptions {
    * `a/b//c` is `/c` once two are.
    */
   emptySegments?: boolean;
+  /** Let a symlink's target pass through other symlinks (default: false). `unpackStream()` refuses this */
+  symlinkChains?: boolean;
 }
 
 /** A pax header of an entry's own, a global one, or GNU's long name or long link */

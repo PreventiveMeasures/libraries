@@ -571,6 +571,17 @@ describe('archiveOf', () => {
 
   const U = (mode) => mode * 0x10000
 
+  it('extracts a macOS framework\'s links, which lead through its Versions/Current, and one that leads to itself', async () => {
+    const links = { 'F/B': 'Versions/Current/B', 'F/Versions/Current': 'A' }
+    const entries = [...Object.entries(links).map(([name, linkname]) => ({ name, type: 'symlink', linkname })), { name: 'F/Versions/A/B', data: Buffer.from('b') }]
+    const out = { dirs: [], files: { 'F/Versions/A/B': '644' }, links }
+    // pack() refuses them together.
+    const tar = Buffer.concat([...entries.map((entry) => pack([entry], { blocking: 1 }).subarray(0, -1024)), Buffer.alloc(1024)])
+    assert.deepEqual(await extract(tar, { ...TGZ, flatten: false }), out)
+    assert.deepEqual(await extract(rawZip(entries.map(({ name, linkname, data }) => ({ name, data: data ?? linkname, attributes: U(data ? 0o100644 : 0o120777) }))), ZIPPED), out)
+    assert.deepEqual((await extract(await zip([{ name: 'self', type: 'symlink', linkname: 'self' }, { name: 'f', data: Buffer.from('f') }]), ZIPPED)).links, { self: 'self' })
+  })
+
   it('extracts a zip as unzip does, a Unix maker\'s modes as they are but for the special bits, flattened only where asked', async () => {
     const made = await zip([
       { name: 'Pod-1.0/', type: 'directory', mode: 0o700 },

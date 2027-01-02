@@ -13,7 +13,7 @@ const isDotGit = (name) => /^(?:\.git|git~1)[. ]*(?::|$)/iu.test(name)
 
 // https://github.com/<repo>, ssh://git@github.com/<repo> and git@github.com:<repo>, `.git` after it or
 // not, scheme and host in any case, the owner and name as GitHub takes them
-const REPO = String.raw`(?<repo>(?=[\dA-Za-z-]{1,39}\/)[\dA-Za-z](?:-?[\dA-Za-z])*\/[\w.-]{1,100}?)(?:\.git)?`
+const REPO = String.raw`(?<repo>(?=[\w-]{1,39}\/)[\dA-Za-z][\dA-Za-z-]*(?:_[\dA-Za-z]{3,8})?\/[\w.-]{1,100}?)(?:\.git)?`
 const URL_FORM = new RegExp(String.raw`^(?:(?i:https):\/\/|(?i:ssh):\/\/git@)(?i:github\.com)\/${REPO}\/?$`, 'u')
 const SCP_FORM = new RegExp(String.raw`^git@(?i:github\.com):${REPO}$`, 'u')
 

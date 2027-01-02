@@ -27,6 +27,7 @@ describe('quote', () => {
   it('escapes what a terminal would act on', () => {
     assert.equal(quote('a\u001B[31mb\n'), String.raw`"a\u001b[31mb\n"`)
     assert.equal(quote('a"b\\c'), '"a\\"b\\\\c"')
+    assert.equal(quote('a\u007F\u009B\u2028\u202E'), String.raw`"a\u007f\u009b\u2028\u202e"`)
   })
   it('cuts a long name, and never through a surrogate pair', () => {
     assert.equal(quote('x'.repeat(200)), `"${'x'.repeat(200)}"`)

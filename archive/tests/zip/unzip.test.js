@@ -136,6 +136,13 @@ describe('what it reads', () => {
     assert.equal((await unzip(archive([entry('a', utf8('x'), { extra: ut(T + 1) })])))[0].mtime, T + 1)
     assert.equal((await unzip(archive([entry('a', utf8('x'))])))[0].mtime, T)
     assert.equal((await unzip(archive([entry('a', utf8('x'), { extra: ut(-1) })])))[0].mtime, -1)
+    assert.equal((await unzip(archive([entry('a', utf8('x'), { date: 0 })])))[0].mtime, Date.UTC(1980, 0, 1) / 1000, 'no time recorded')
+  })
+  it('the last of several extended timestamps, held to the local header\'s last, which may have more times', async () => {
+    const times = record([[2, 0x5455], [2, 13], [1, 7], [4, T + 1], [4, T + 2], [4, T + 3]])
+    for (const [extra, centralExtra, mtime] of [[concat([ut(T), times]), concat([ut(T), ut(T + 1)]), T + 1], [new Uint8Array(0), ut(T + 1), T + 1], [times, new Uint8Array(0), T]]) {
+      assert.equal((await unzip(archive([entry('a', utf8('x'), { extra, centralExtra })])))[0].mtime, mtime)
+    }
   })
   it('a symlink by its Unix mode, with its target as its data', async () => {
     const [l] = await unzip(archive([entry('l', utf8('a/b'), { attributes: 0o120777 * 0x10000 })]))
@@ -230,6 +237,18 @@ describe('symlink chains, where asked for', () => {
   })
 })
 
+describe('a leading slash, where asked for', () => {
+  it('is dropped from the name with leadingSlash, and refused without', async () => {
+    const slashed = archive([entry('/', new Uint8Array(0), { attributes: 0o40755 * 0x10000 }), entry('/d/b', utf8('y'))])
+    await assert.rejects(unzip(slashed), /entry name "\/" is absolute/u)
+    assert.deepEqual((await unzip(slashed, { leadingSlash: true })).map((e) => [e.storedName, e.name]), [['/', '.'], ['/d/b', 'd/b']])
+    for (const name of ['//server/a', '/../a', '/C:/a']) await assert.rejects(unzip(archive([entry(name, utf8('x'))]), { leadingSlash: true }), ArchiveError, name)
+  })
+  it('takes a boolean', async () => {
+    await assert.rejects(unzip(archive([]), { leadingSlash: 1 }), /leadingSlash 1 is not a boolean/u)
+  })
+})
+
 describe('what it refuses', () => {
   const x = () => entry('a', utf8('x'))
   const refused = [
@@ -253,6 +272,7 @@ describe('what it refuses', () => {
     ['a local header with other flags', () => archive([entry('a', utf8('x'), { localFlags: 1 })]), /the local header has different flags at byte 0/u],
     ['a local header with a descriptor bit the central directory lacks', () => archive([entry('a', utf8('x'), { localFlags: 8, localCrc: 0, localCsize: 0, localUsize: 0, descriptor: record([[4, crc32(utf8('x'))], [4, 1], [4, 1]]) })]), /the local header has different flags/u],
     ['a local header with another time', () => archive([entry('a', utf8('x'), { localTime: 1 })]), /the local header has a different time/u],
+    ['a local header with another extended timestamp', () => archive([entry('a', utf8('x'), { extra: ut(T + 1), centralExtra: ut(T) })]), /the local header has a different extended timestamp at byte 0/u],
     ['a compression method it does not have', () => archive([entry('a', utf8('x'), { method: 12, localMethod: 12 })]), /compression method 12 is not stored or deflate/u],
     ['a local header naming another entry', () => archive([entry('a', utf8('x'), { localName: utf8('b') })]), /the local header names a different entry/u],
     ['a local header with another method', () => archive([entry('a', utf8('x'), { localMethod: 8 })]), /the local header has a different compression method/u],
@@ -278,7 +298,9 @@ describe('what it refuses', () => {
     ['a name twice as a different entry', () => archive([x(), entry('a', utf8('y'))]), /duplicate entry "a" differs in data/u],
     ['an entry inside a file', () => archive([x(), entry('a/b', utf8('y'))]), /"a\/b" is inside "a", which is not a directory/u],
     ['an invalid DOS time', () => archive([entry('a', utf8('x'), { date: (40 << 9) | (13 << 5) | 1 })]), /an entry has an invalid DOS time/u],
+    ['a DOS time without a date', () => archive([entry('a', utf8('x'), { date: 0, time: 1 })]), /an entry has an invalid DOS time/u],
     ['an extra field past its room', () => archive([entry('a', utf8('x'), { extra: record([[2, 0x5455], [2, 9], [1, 1]]) })]), /an extra field runs past its room/u],
+    ['an extra field cut inside its header', () => archive([entry('a', utf8('x'), { centralExtra: new Uint8Array(3) })]), /an extra field runs past its room at byte 32/u],
     ['an extended timestamp cut short', () => archive([entry('a', utf8('x'), { extra: record([[2, 0x5455], [2, 1], [1, 1]]) })]), /an extended timestamp is cut short/u],
     // unzip takes the name in this field over the one in the header when its
     // CRC-32 matches that header name, so the name checked here is not the
@@ -291,6 +313,10 @@ describe('what it refuses', () => {
       await assert.rejects(unzip(bytes()), message)
     })
   }
+  it('refuses a comment that holds a second archive, which unzip reads instead', async () => {
+    const comment = concat([archive([entry('b', utf8('y'))]), utf8('\n')])
+    await assert.rejects(unzip(archive([x()], { end: { comment } })), /no end of central directory record/u)
+  })
   it('refuses bytes that belong to no entry, and entries that overlap', async () => {
     await assert.rejects(unzip(archive([x()], { gap: new Uint8Array(1) })), /bytes belong to no entry at byte 32/u)
     await assert.rejects(unzip(archive([entry('a', utf8('x'), { offset: 1 })])), /bytes belong to no entry at byte 0/u)
