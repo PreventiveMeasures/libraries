@@ -16,10 +16,10 @@ describe('prune', () => {
   let made = 0
   // A cache of these packs ({ [name]: { ago, size, files } }: last used so
   // long ago, a segment of `size` bytes, and other files of it, each [name,
-  // written so long ago]), entries ({ [name]: last used so long ago }) and
-  // directories of entries of the layout before: each directory's mtime that
+  // written so long ago]), entries and last builds ({ [name]: last used so
+  // long ago }), and directories of entries of the layout before: each directory's mtime that
   // of its last use.
-  const cacheOf = ({ packs = {}, entries = {}, legacy = [] }) => {
+  const cacheOf = ({ packs = {}, entries = {}, builds = {}, legacy = [] }) => {
     const dir = join(root, `cache-${made++}`)
     const stamp = (path, ago) => utimesSync(path, new Date(NOW - ago), new Date(NOW - ago))
     for (const [name, { ago, size = 1, files = [] }] of Object.entries(packs)) {
@@ -38,6 +38,11 @@ describe('prune', () => {
       writeFileSync(join(path, 'ab', 'cd'), '{}')
       stamp(path, ago)
     }
+    for (const [name, ago] of Object.entries(builds)) {
+      mkdirSync(join(dir, 'builds'), { recursive: true })
+      writeFileSync(join(dir, 'builds', name), '[]')
+      stamp(join(dir, 'builds', name), ago)
+    }
     for (const name of legacy) {
       mkdirSync(join(dir, name), { recursive: true })
       writeFileSync(join(dir, name, 'cd'), '{}')
@@ -47,12 +52,7 @@ describe('prune', () => {
   const left = (dir, of) => (existsSync(join(dir, of)) ? readdirSync(join(dir, of)).toSorted() : [])
 
   it('removes the packs, entries and last builds no run has used for STALE, and those alone', async () => {
-    const dir = cacheOf({ packs: { old: { ago: STALE + HOUR }, used: { ago: STALE - HOUR } }, entries: { old: STALE + HOUR, used: HOUR } })
-    mkdirSync(join(dir, 'builds'))
-    for (const [name, ago] of [['old.json', STALE + HOUR], ['used.json', HOUR]]) {
-      writeFileSync(join(dir, 'builds', name), '[]')
-      utimesSync(join(dir, 'builds', name), new Date(NOW - ago), new Date(NOW - ago))
-    }
+    const dir = cacheOf({ packs: { old: { ago: STALE + HOUR }, used: { ago: STALE - HOUR } }, entries: { old: STALE + HOUR, used: HOUR }, builds: { 'old.json': STALE + HOUR, 'used.json': HOUR } })
     await prune(dir, { now: NOW })
     assert.deepEqual([left(dir, 'packs'), left(dir, 'entries'), left(dir, 'builds')], [['used'], ['used'], ['used.json']])
   })

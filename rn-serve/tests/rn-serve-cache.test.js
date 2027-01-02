@@ -6,26 +6,16 @@ import { after, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { linked, run, writeTree } from './fixtures.js'
-import { envOf, fetchText, serve, until } from './rn-serve-app.js'
+import { envOf, fetchText, loggingConfig, serve, until } from './rn-serve-app.js'
 
 // Its directory in the OS's temporary directory.
 const CACHE = `rn-serve-cache-${process.getuid()}`
 
 describe('rn-serve, its cache of each file as it loads', () => {
-  const config = (comment) => [
-    `// ${comment}`,
-    "const { appendFileSync } = require('node:fs')",
-    "const { basename, join } = require('node:path')",
-    'module.exports = (api) => {',
-    '  api.cache(true)',
-    "  const logged = () => ({ pre(file) { appendFileSync(join(__dirname, 'transformed.log'), `${basename(file.opts.filename)}\\n`) } })",
-    "  return { plugins: ['@babel/plugin-transform-modules-commonjs', logged] }",
-    '}',
-    '',
-  ].join('\n')
+  const config = loggingConfig('@babel/plugin-transform-modules-commonjs')
   const { root, cleanup } = writeTree({
     'package.json': { name: 'app' },
-    'babel.config.js': config('A config.'),
+    'babel.config.js': config,
     'index.js': "import { other } from './lib/other'\nglobalThis.result = other\n",
     'lib/other.js': "export const other = 'other'\n",
     ...linked('@babel/core', '@babel/plugin-transform-modules-commonjs'),
@@ -64,7 +54,7 @@ describe('rn-serve, its cache of each file as it loads', () => {
     assert.deepEqual(await served(['--esm']), ['other', 2, '0 hits, 2 misses'])
     assert.deepEqual(await served(['--esm']), ['other', 0, '2 hits, 0 misses'])
     assert.deepEqual(await served(), ['other', 0, '2 hits, 0 misses'])
-    writeFileSync(join(root, 'babel.config.js'), config('A config, changed.'))
+    writeFileSync(join(root, 'babel.config.js'), `// Changed.\n${config}`)
     assert.deepEqual(await served(), ['other', 2, '0 hits, 2 misses'])
     assert.deepEqual(await served(['--reset-cache']), ['other', 2, '0 hits, 2 misses'])
     assert.deepEqual(await served(), ['other', 0, '2 hits, 0 misses'])
