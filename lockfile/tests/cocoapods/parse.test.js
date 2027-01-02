@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { LockfileError, parsePodfileLock } from '../../cocoapods.js'
-import { cpuMs, plain, refusal, replaced } from '../helpers.js'
+import { inTime, plain, refusal, replaced } from '../helpers.js'
 
 const sha = (char) => char.repeat(40)
 const COMMIT = '0123456789abcdef0123456789abcdef01234567'
@@ -273,10 +272,7 @@ describe('in time linear in its length', () => {
     const line = (index) => `  P${'x'.repeat(16400)}${index}: ${sha('a')}`
     // One flat string, so that the time is the reader's alone.
     const text = ['SPEC CHECKSUMS:', ...Array.from({ length: 2000 }, (_, index) => line(index)), ''].join('\n')
-    const start = cpuUsage()
-    await refuses(text, 'a key longer than 1024 characters, which Psych does not read at line 2')
-    const took = cpuMs(start)
-    assert.ok(took < 1000, `${Math.round(took)} ms`)
+    await inTime(1000, () => refuses(text, 'a key longer than 1024 characters, which Psych does not read at line 2'))
   })
 })
 

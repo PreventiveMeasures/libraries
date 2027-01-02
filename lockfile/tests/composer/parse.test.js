@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict'
-import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { LockfileError, parseComposerLock } from '../../composer.js'
 import { allows, normalize, parseConstraints } from '../../composer-semver.js'
-import { cpuMs, plainJson, refusal, replaced } from '../helpers.js'
+import { inTime, plainJson, refusal, replaced } from '../helpers.js'
 
 const C = 'c'.repeat(40)
 const README = [
@@ -528,12 +527,7 @@ describe('the work, bound by the file', () => {
   // then for one quadratic to fail in seconds, and not in a minute.
   const LENGTHS = [...Array.from({ length: 25 }, (_, i) => 16 + i), 40_000, 100_000]
   const quickly = (char, run) => {
-    for (const length of LENGTHS) {
-      const start = cpuUsage()
-      run(char.repeat(length))
-      const took = cpuMs(start)
-      assert.ok(took < 1000, `${Math.round(took)} ms at ${length}`)
-    }
+    for (const length of LENGTHS) inTime(1000, () => run(char.repeat(length)), `${length} characters`)
   }
   const quoted = (text) => JSON.stringify(text.length > 200 ? `${text.slice(0, 200)}…` : text)
 

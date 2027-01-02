@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
-import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { parseCargoManifest } from '../../cargo.js'
-import { cpuMs, outcome, refusal, replaced } from '../helpers.js'
+import { inTime, outcome, refusal, replaced } from '../helpers.js'
 import { random } from '../random.js'
 
 // A workspace root with a package of its own, and a member that inherits
@@ -352,18 +351,13 @@ describe('one dependency name given for many targets', () => {
   for (const [name, value] of Object.entries(many)) {
     it(`reads ${name}, in time linear in how many`, () => {
       const text = given(Array.from({ length: 20000 }, (_, index) => value(index)))
-      const start = cpuUsage()
-      assert.equal(parseCargoManifest(text).package.dependencies.length, 20000)
-      const took = cpuMs(start)
-      assert.ok(took < 2000, `${Math.round(took)} ms`)
+      assert.equal(inTime(2000, () => parseCargoManifest(text)).package.dependencies.length, 20000)
     })
   }
 
   it('reads an inherited path once, however long', () => {
     const root = parseCargoManifest(`[workspace]\n\n[workspace.dependencies]\nq = { path = "${'../x/'.repeat(20000)}" }\n`)
-    const start = cpuUsage()
-    assert.equal(parseCargoManifest(given(Array.from({ length: 5000 }, () => '{ workspace = true }')), root).package.dependencies.length, 5000)
-    const took = cpuMs(start)
-    assert.ok(took < 2000, `${Math.round(took)} ms`)
+    const text = given(Array.from({ length: 5000 }, () => '{ workspace = true }'))
+    assert.equal(inTime(2000, () => parseCargoManifest(text, root)).package.dependencies.length, 5000)
   })
 })

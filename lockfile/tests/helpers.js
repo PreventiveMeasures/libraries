@@ -21,11 +21,17 @@ export const refusal = (message, where) => (error) => {
 export const plain = (value) => structuredClone(value)
 export const plainJson = (value) => JSON.parse(JSON.stringify(value))
 
-// The ms of CPU since `start`, a cpuUsage(), which a busy machine does not
-// stretch as it does the time.
-export function cpuMs(start) {
-  const { user, system } = cpuUsage(start)
-  return (user + system) / 1000
+// What `run` returns, or resolves to, had within `ms` of CPU, which a busy
+// machine does not stretch as it does the time. `of` says which of several.
+export function inTime(ms, run, of = '') {
+  const start = cpuUsage()
+  const checked = (result) => {
+    const { user, system } = cpuUsage(start)
+    assert.ok(user + system < ms * 1000, `${Math.round((user + system) / 1000)} ms${of && ` of ${of}`}`)
+    return result
+  }
+  const result = run()
+  return result instanceof Promise ? result.then(checked) : checked(result)
 }
 
 // `text` with each `[from, to]` replaced, once, in turn; `from` has to be there.

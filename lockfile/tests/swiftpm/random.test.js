@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
-import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { LockfileError, parsePackageResolved } from '../../swiftpm.js'
-import { cpuMs } from '../helpers.js'
+import { inTime } from '../helpers.js'
 import { random } from '../random.js'
 import { FIXTURES } from './fixtures.js'
 import { readPin, write } from './write.js'
@@ -73,10 +72,8 @@ describe('the work, bound by the file', () => {
   it('of many pins: linear', async () => {
     const pins = Object.fromEntries(Array.from({ length: 50000 }, (_, index) => `p${String(index).padStart(5, '0')}`).map((identity) => [identity, pin(identity, { version: '1.0.0' })]))
     const text = v2(pins)
-    const start = cpuUsage()
-    assert.equal(Object.keys((await parsePackageResolved(text)).pins).length, 50000)
-    const took = cpuMs(start)
-    assert.ok(took < 2000, `${Math.round(took)} ms`)
+    const { pins: read } = await inTime(2000, () => parsePackageResolved(text))
+    assert.equal(Object.keys(read).length, 50000)
   })
 
   it('of lines a megabyte long, read or refused at once', async () => {
@@ -89,15 +86,14 @@ describe('the work, bound by the file', () => {
       v2({ a: { ...pin('a'), location: 'a'.repeat(LONG) } }),
       v2({ a: { ...pin('a'), identity: 'a-'.repeat(LONG / 2), kind: 'registry', location: undefined, revision: undefined, version: '1.0.0' } }),
     ]
-    const start = cpuUsage()
-    for (const doc of docs) {
-      try {
-        await parsePackageResolved(doc)
-      } catch (error) {
-        assert.ok(error instanceof LockfileError, error)
+    await inTime(1000, async () => {
+      for (const doc of docs) {
+        try {
+          await parsePackageResolved(doc)
+        } catch (error) {
+          assert.ok(error instanceof LockfileError, error)
+        }
       }
-    }
-    const took = cpuMs(start)
-    assert.ok(took < 1000, `${Math.round(took)} ms`)
+    })
   })
 })
