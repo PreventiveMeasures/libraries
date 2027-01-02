@@ -2,6 +2,7 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 
 import { memoizeHelpers, quietPaths, resolvedTransform } from './babel-shortcuts.js'
+import { leanTraversal } from './babel-traverse.js'
 import { switchesOf } from './babel-switches.js'
 import { esModuleOf } from './es-module.js'
 import { babelrcFinder } from './babelrc.js'
@@ -16,6 +17,8 @@ export function transformerOf({ corePath, options, profile, fingerprintOf = null
   const core = createRequire(corePath)(corePath)
   memoizeHelpers(core)
   quietPaths(corePath)
+  // --self-test's second build traverses by Babel's own code.
+  if (!keepPlugins) leanTraversal(corePath)
   const transformSync = resolvedTransform(corePath) ?? core.transformSync
   const cwd = given.cwd ?? process.cwd()
   const loadPlugin = (plugin) => core.loadOptionsSync({ babelrc: false, configFile: false, cwd: given.cwd, plugins: [plugin] }).plugins[0]
