@@ -60,6 +60,15 @@ describe('a diff is recognised by its own markers', () => {
     assert.deepEqual(styled(unified).slice(2, 5), [['@@ -1,2 +1,2 @@ int main() {', 'cyan'], ['-x', 'red'], ['+y', 'green']])
   })
 
+  it('tells the header of a file whose name begins with a digit from a range line', () => {
+    assert.deepEqual(styled('*** 1.js\n--- 2.js\n***************\n*** 1 ****\n').slice(0, 2), [['*** 1.js', 'bold'], ['--- 2.js', 'bold']])
+  })
+
+  it('styles a mark alone on its line, as --suppress-blank-empty leaves it on an empty one', () => {
+    assert.deepEqual(styled('2d1\n<\n3a3\n>'), [['2d1', 'cyan'], ['<', 'red'], ['3a3', 'cyan'], ['>', 'green']])
+    assert.deepEqual(styled('***************\n*** 1,2 ****\n-\n!\n--- 1 ----\n+').filter(([line]) => line.length === 1), [['-', 'red'], ['!', 'yellow'], ['+', 'green']])
+  })
+
   it('marks a missing newline apart from the line it follows', () => {
     assert.deepEqual(styled('@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+a\n').at(-2), ['+a', 'green'])
     assert.deepEqual(styled('@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+a\n')[2], ['\\ No newline at end of file', 'gray'])
@@ -75,6 +84,8 @@ describe('what is not a diff is left alone', () => {
     ['command output', 'a.txt\nsub/b.js\n'],
     ['an empty string', ''],
     ['a lone dash rule', '---\n'],
+    ['a banner of stars', '***************\n* Section 2  *\n***************\n'],
+    ['a word like a change command', '1a2\nfoo\n'],
   ]) {
     it(label, () => {
       assert.equal(diffFormat(text), null)

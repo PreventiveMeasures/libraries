@@ -1,24 +1,25 @@
 // Read from the markers alone, so a patch shown by `cat` reads as a diff that ran.
 
-import { CONTEXT_FENCE, MARKERS, NORMAL_COMMAND, UNIFIED_HUNK } from './markers.js'
+import { CONTEXT_FENCE, CONTEXT_NEW, CONTEXT_OLD, MARKERS, NORMAL_COMMAND, UNIFIED_HUNK, opensHunk } from './markers.js'
 
-// Longest prefix first, so `---` is a file header rather than a removed line
+// Longest prefix first, so `---` is a file header rather than a removed line. --suppress-blank-empty leaves
+// a mark alone on an empty line.
 const RULES = {
   unified: [
     [/^--- /u, 'bold'], [/^\+\+\+ /u, 'bold'], [UNIFIED_HUNK, 'cyan'],
     [/^\+/u, 'green'], [/^-/u, 'red'], [/^\\ /u, 'gray'],
   ],
   context: [
-    [CONTEXT_FENCE, 'cyan'], [/^\*{3} \d/u, 'cyan'], [/^--- \d/u, 'cyan'],
+    [CONTEXT_FENCE, 'cyan'], [CONTEXT_OLD, 'cyan'], [CONTEXT_NEW, 'cyan'],
     [/^\*{3} /u, 'bold'], [/^--- /u, 'bold'],
-    [/^! /u, 'yellow'], [/^\+ /u, 'green'], [/^- /u, 'red'],
+    [/^!(?: |$)/u, 'yellow'], [/^\+(?: |$)/u, 'green'], [/^-(?: |$)/u, 'red'],
   ],
   normal: [
-    [NORMAL_COMMAND, 'cyan'], [/^< /u, 'red'], [/^> /u, 'green'], [/^---$/u, 'gray'],
+    [NORMAL_COMMAND, 'cyan'], [/^<(?: |$)/u, 'red'], [/^>(?: |$)/u, 'green'], [/^---$/u, 'gray'],
   ],
 }
 
-const formatOf = (lines) => MARKERS.find(([, marker]) => lines.some((line) => marker.test(line)))?.[0] ?? null
+const formatOf = (lines) => MARKERS.find((marker) => lines.some((_, i) => opensHunk(marker, lines, i)))?.[0] ?? null
 
 export const diffFormat = (text) => formatOf(text.split('\n'))
 

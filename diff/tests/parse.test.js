@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { applyChangeSet, applyRecords } from '../src/apply.js'
 import { splitRecords } from '../src/compare.js'
@@ -160,6 +161,20 @@ describe('a patch with CRLF line ends is not read', () => {
   }
 })
 
+// Recorded from GNU diff 3.10 with --suppress-blank-empty
+describe('a mark with nothing after it is an empty line', () => {
+  for (const [name, a, b, patch] of [
+    ['normal', 'x\n\nz\n', 'x\nz\n\n\n', '2d1\n<\n3a3,4\n>\n>\n'],
+    ['context', 'x\n\n\nq\ny\n', 'x\nw\n\nq\n\n', '***************\n*** 1,5 ****\n  x\n!\n\n  q\n! y\n--- 1,5 ----\n  x\n! w\n\n  q\n!\n'],
+    // As patch takes it; diff writes `!` here
+    ['context, where the next line alone says the second side is there', 'x\ny\nz\n', 'x\n\nz\n', '***************\n*** 2 ****\n- y\n--- 2 ----\n+\n'],
+  ]) {
+    it(name, () => {
+      assert.equal(applyChangeSet(a, parseDiff(patch)[0].blocks), b)
+    })
+  }
+})
+
 // A CR before a line's newline is that line's text, as diff writes it and as a
 // pnpm patch of a file with CRLF line ends carries it, and so it is written.
 describe('a CR in a line is its content', () => {
@@ -174,6 +189,24 @@ describe('a CR in a line is its content', () => {
       }
     })
   }
+})
+
+describe('a name is read to the end of its line', () => {
+  it('with a CR or a U+2028 in it, though not at its end', () => {
+    for (const name of ['f() {\r  return 1', "const LS = '\u2028'"]) {
+      for (const format of ['unified', 'context']) {
+        const [file] = parseDiff(`--- ${name}\t2026\n${diff('a\n', 'b\n', { format, label: () => name })}`)
+        assert.deepEqual([file.old, file.hunks[0].label], [name, name], format)
+      }
+    }
+    assert.equal(parseDiff('--- a\r\n@@ -1 +1 @@\n-a\n+b\n')[0].old, null)
+    assert.deepEqual(parseDiff('@@ -1 +1 @@ f() {\r\n-a\n+b\n'), [])
+  })
+  it('in time linear in the line', () => {
+    const start = cpuUsage()
+    assert.deepEqual(parseDiff(`--- ${'\t'.repeat(80_000)}\r\n`), [])
+    assert.ok(cpuUsage(start).user < 500_000)
+  })
 })
 
 describe('the header names the files, when it is there to', () => {
@@ -234,6 +267,10 @@ describe('what cannot be read is refused, and says where', () => {
     // would show it.
     assert.equal(thrown.line, 4)
     assert.match(thrown.message, /line 5$/u)
+  })
+  it('passes over a row of stars or a word like a change command in the text around a patch', () => {
+    const banner = '***************\n* Section 2  *\n***************\n1a2\nfoo\n\n'
+    for (const patch of [diff('a\n', 'b\n', { format: 'context' }), '1c1\n<\ta\n---\n>\tb\n']) assert.deepEqual(parseDiff(`${banner}${patch}\n${banner}`), parseDiff(patch))
   })
   it('says nothing about text that is not a diff', () => {
     assert.deepEqual(parseDiff('just some prose\nand more of it\n'), [])
