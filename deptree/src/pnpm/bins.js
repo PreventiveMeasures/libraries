@@ -29,12 +29,12 @@ export const requiresBuild = (manifest, files, major) => Boolean((manifest.scrip
 
 // `contested` holds the files that may be fixed or not, and why; `ordered` is whether pnpm always comes
 // to the commands in this order; `fixNode` whether pnpm 12 links again, fixing a direct `node`, or else
-// why it may or may not
-function linker(major) {
+// why it may or may not, `twice` unless given
+function linker(major, twice = false) {
   const fixed = new Map()
   const contested = new Map()
   const contest = (tied, why) => tied.filter(({ owner }) => owner !== undefined).forEach(({ target, owner }) => contested.set(target, { owner, why }))
-  const link = (commands, { ordered, where, fixNode = false }) => {
+  const link = (commands, { ordered, where, fixNode = twice }) => {
     const unknown = commands.some((command) => command.unknown)
     const best = new Map()
     for (const command of commands) {
@@ -67,7 +67,7 @@ function commandReader(nodes, projects, major) {
   return (dir, { normalize = false } = {}) => {
     const node = nodes.get(dir)
     if (node !== undefined) {
-      if (!cache.has(dir)) cache.set(dir, commandsOf(dir, node.manifest, node.files, dir, quote(node.key), major))
+      if (!cache.has(dir)) cache.set(dir, commandsOf(dir, node.manifest, node.files, dir, quote(node.key), major, node.folded))
       return cache.get(dir)
     }
     const manifest = projects.get(dir)
@@ -102,7 +102,7 @@ export function binTargets({ nodes, projects, direct, links, publicHoist, buildi
   const commandsOfDir = commandReader(nodes, projects, major)
   const mayHaveBin = mayHaveBinIn(nodes)
 
-  const { fixed, contested, link } = linker(major)
+  const { fixed, contested, link } = linker(major, major < 12 && building && 'whether pnpm 11 links it again as it builds')
 
   for (const node of nodes.values()) {
     const where = quote(node.key)
@@ -112,12 +112,13 @@ export function binTargets({ nodes, projects, direct, links, publicHoist, buildi
       const commands = children.filter(mayHaveBin).flatMap((dir) => commandsOfDir(dir))
       const bundled = node.pkg.bundledDependencies === undefined ? [] : bundledCommands(node, where, major)
       const own = mayHaveBin(node.dir) ? commandsOfDir(node.dir) : []
-      link([...commands, ...bundled, ...own], { ordered: false, where })
+      link([...commands, ...bundled, ...own], { ordered: false, where, fixNode: [node.dir, ...children].some((dir) => nodes.get(dir)?.pkg.patchHash !== undefined) })
       continue
     }
     const withBins = children.filter((dir) => nodes.get(dir)?.pkg.hasBin).flatMap((dir) => commandsOfDir(dir))
     if (children.every((dir) => nodes.has(dir))) link(withBins, { ordered: true, where })
-    else link(children.flatMap((dir) => commandsOfDir(dir, { normalize: true })), { ordered: false, where })
+    // Read from the directory of its links, where one of its own name is not.
+    else link([...node.children].flatMap(([alias, dir]) => (alias === node.name ? [] : commandsOfDir(dir, { normalize: true }))), { ordered: false, where })
     if (node.pkg.bundledDependencies !== undefined) link(bundledCommands(node, where, major), { ordered: false, where })
     if (building && (node.pkg.patchHash !== undefined || requiresBuild(node.manifest, node.files, major))) {
       link([...withBins, ...commandsOfDir(node.dir)], { ordered: true, where })
@@ -237,28 +238,32 @@ export function hoistedBinReads({ nodes, building, packages }) {
   return reads
 }
 
-// pnpm's hoisted linker links each node_modules' bins as it fills it, then each project's again, its own
-// dependencies first; between, where a patch is configured, each of `builds` links its dependencies' and
-// its own. `modules` are those node_modules, with their packages by alias and a project's package.json.
+// pnpm's hoisted linker links each node_modules' bins as it fills it, those its package came with too, then each
+// project's again, its own dependencies first; between, where a patch is configured, each of `builds` links its
+// dependencies' and its own. `modules` are those node_modules, with their packages by alias and a project's package.json.
 export function hoistedBinTargets({ nodes, projects, modules, builds, hardlinks, keepsModules, idOf, major }) {
   const commandsOfDir = commandReader(nodes, projects, major)
-  const filling = linker(major)
-  const projectsAgain = linker(major)
+  const twice = `whether pnpm ${major} links it into one .bin twice`
+  const filling = linker(major, twice)
+  const projectsAgain = linker(major, twice)
+  const bundled = new Map(nodes.values().map((node) => [`${node.dir}/node_modules`, bundledCommands(node, quote(node.key), major, { filling: true })]))
   for (const { dir, entries, manifest } of modules) {
     const where = quote(dir)
     if (manifest === undefined) {
-      filling.link(entries.flatMap(([, target]) => commandsOfDir(target)), { ordered: false, where })
+      filling.link([...entries.flatMap(([, target]) => commandsOfDir(target)), ...bundled.get(dir) ?? []], { ordered: false, where })
+      bundled.delete(dir)
       continue
     }
     projectsAgain.link(preferOwn(entries, manifest, commandsOfDir), { ordered: false, where })
   }
+  for (const [dir, commands] of bundled) filling.link(commands, { ordered: false, where: quote(dir) })
   // A package's dependencies are built first, but where they depend on each other
   const pkgs = new Map(nodes.values().map((node) => [idOf(node.key), node.pkg]))
   const edges = (id) => Object.values({ ...pkgs.get(id)?.dependencies, ...pkgs.get(id)?.optionalDependencies }).map(idOf)
   const building = builds.map((build) => {
     const where = quote(build.key)
     const node = nodes.get(build.candidates[0])
-    const { fixed, contested, link } = linker(major)
+    const { fixed, contested, link } = linker(major, twice)
     link([...build.children.filter(([, dir]) => nodes.get(dir)?.pkg.hasBin).flatMap(([, dir]) => commandsOfDir(dir)), ...commandsOfDir(node.dir)], { ordered: true, where })
     if (node.pkg.bundledDependencies !== undefined) link(bundledCommands(node, where, major), { ordered: false, where })
     // Not linked to the others, the copy built alone has its own bins fixed.

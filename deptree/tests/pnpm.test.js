@@ -490,6 +490,55 @@ describe('buildPnpmTree packages', () => {
     const dir = await tarball('d', '1.0.0', { 'dir/f.js': '' }, { manifest: { bin: { d: 'dir' } } })
     await assert.rejects(only([dir], { fields: HAS_BIN, host: HOST_12 }), /^DeptreeError: "d@1\.0\.0": its bin "dir" is a directory, which pnpm 12 fails on$/u)
   })
+
+  it('fixes a bin named in another case than its file, which pnpm finds on macOS', async () => {
+    const [a, b, c] = await Promise.all([
+      tarball('a', '1.0.0', { 'bin/a.js': '#!a\n' }, { manifest: { bin: { a: 'Bin/A.js' } } }),
+      tarball('b', '1.0.0', { 'tools/b.js': '#!b\n' }, { manifest: { directories: { bin: 'Tools' } } }),
+      tarball('c', '1.0.0', { 'node_modules/q/package.json': '{"name":"q","version":"1.0.0","bin":"Q.js"}', 'node_modules/q/q.js': '#!q\n' }, { manifest: { bundleDependencies: ['q'] } }),
+    ])
+    for (const [host, mode] of [[HOST, 0o644], [{ ...HOST, os: 'darwin', libc: 'unknown' }, 0o755], [{ ...HOST_12, os: 'darwin', libc: 'unknown' }, 0o755]]) {
+      for (const [t, file, fields] of [[a, 'bin/a.js', HAS_BIN], [b, 'tools/b.js', HAS_BIN], [c, 'node_modules/q/q.js', '    bundledDependencies: [q]\n']]) {
+        const { vfs } = await only([t], { fields, host })
+        assert.equal(vfs.stat(`/node_modules/${t.name}/${file}`).mode, mode, `${host.pnpm} ${host.os} ${file}`)
+      }
+    }
+  })
+
+  // pnpm 11 and 12 link `node` with no fix of its file but where they link it again, for a dependency patched.
+  it('makes the file a dependency\'s `node` runs executable where pnpm 12 links it again, and refuses it for pnpm 11', async () => {
+    const [n, u] = await Promise.all([
+      tarball('n', '1.0.0', { 'n.js': '#!/usr/bin/env node\n' }, { manifest: { bin: { node: 'n.js' } } }),
+      tarball('u', '1.0.0', {}, { manifest: { dependencies: { n: '1.0.0', p: '1.0.0' } } }),
+    ])
+    const p = tarballOf('p')
+    stubRegistry([n, u, p])
+    const mode = async (host, version, options) => {
+      const { vfs } = await buildPnpmTree({
+        lockfile: lockfileOf([dep('u')], [entry(n, HAS_BIN), entry(p), entry(u)], { 'n@1.0.0': {}, [`p@${version}`]: {}, 'u@1.0.0': { n: '1.0.0', p: version } }, options && { fields: `patchedDependencies:\n  p@1.0.0: ${H}\n` }),
+        manifests: { '.': rootOf({ u: '1.0.0' }) },
+        host,
+        ...options,
+      })
+      return modeOf(vfs, 'n@1.0.0', 'n.js')
+    }
+    const patched = [`1.0.0(patch_hash=${H})`, { workspace: PATCHED_IN_YAML, patches: { 'patches/p.patch': PATCH } }]
+    assert.deepEqual([await mode(HOST_12, '1.0.0'), await mode(HOST_12, ...patched)], [0o644, 0o755])
+    await assert.rejects(mode(HOST_11, ...patched), /^DeptreeError: "n@1\.0\.0": whether pnpm makes "n\.js" executable turns on whether pnpm 11 links it again as it builds$/u)
+  })
+
+  // pnpm 10 and 11 read its bins from the directory of its links then, where one of its own name is not.
+  it('leaves the bins of a package\'s dependency on its own name be where another is linked to a directory', async () => {
+    const [bar, foo] = await Promise.all([
+      tarball('bar', '1.0.0', { 'cli.js': '#!bar\n' }, { manifest: { bin: { cmd: 'cli.js' } } }),
+      tarball('foo', '1.0.0', {}, { manifest: { dependencies: { foo: 'npm:bar@1.0.0', v: '*' } } }),
+    ])
+    stubRegistry([bar, foo])
+    const manifest = rootOf({ foo: '1.0.0' }, { pnpm: { overrides: { v: 'link:vendor/v' } } })
+    const locked = lockfileOf([dep('foo')], [entry(bar, HAS_BIN), entry(foo)], { 'bar@1.0.0': {}, 'foo@1.0.0': { foo: 'bar@1.0.0', v: 'link:vendor/v' } }, { fields: 'overrides:\n  v: link:vendor/v\n' })
+    const { vfs } = await buildPnpmTree({ lockfile: locked, manifests: { '.': manifest }, host: HOST, project: createVfs({ 'package.json': manifest, 'vendor/v/package.json': '{"name":"v","version":"1.0.0"}' }) })
+    assert.equal(vfs.stat('/node_modules/.pnpm/foo@1.0.0/node_modules/foo/node_modules/foo/cli.js').mode, 0o644)
+  })
 })
 
 // For a `bin` naming none beside a directories.bin, pnpm resolves hasBin

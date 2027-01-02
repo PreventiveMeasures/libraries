@@ -92,7 +92,7 @@ async function fetchNodes(nodes, checks, project, host, fetching) {
   for (const node of nodes.values()) {
     const got = fetched.get(packageKeyOf(node.key))
     if (got !== undefined) checkFetched(node, got, checks)
-    byDir.set(node.dir, { ...node, files: got?.files, manifest: got?.manifest, about: got?.about ?? NO_ABOUT, size: got?.size })
+    byDir.set(node.dir, { ...node, files: got?.files, manifest: got?.manifest, about: got?.about ?? NO_ABOUT, size: got?.size, folded: host.os === 'darwin' })
   }
   return { byDir, tarballs: [...fetched.values()].filter((got) => !got.local).length }
 }
@@ -153,10 +153,9 @@ function linksOf(byDir, direct, settings, projects, major, hoisting) {
 // The import methods with which each copy of a package is its own.
 const COPYING = new Set(['copy', 'clone', 'clone-or-copy'])
 
-// The hoisted layout is built where each copy of a package is its own; pnpm 12's from 12.23.0, as it
-// replaced its hoister then, and with none of the settings that change it
+// The hoisted layout is built where each copy of a package is its own; pnpm 12's with none of the settings
+// that change it
 function checkHoisted(settings, host) {
-  if (host.major >= 12 && compareVersions(host.pnpm, '12.23.0') < 0) throw new DeptreeError(`pnpm ${host.pnpm}'s hoisted layout is not supported: pnpm 12's is built for from 12.23.0 on, as pnpm replaced its hoister in 12.23.0`, 'nodeLinker')
   if (!COPYING.has(settings.packageImportMethod)) {
     throw new DeptreeError(`${quote(settings.packageImportMethod)} is not supported with the hoisted layout, which is built only where each copy of a package is its own: with copy, clone or clone-or-copy`, 'packageImportMethod')
   }
@@ -173,7 +172,7 @@ async function buildHoisted({ lockfile, checks, settings, host, project, install
   const { major } = host
   const since = (version) => compareVersions(host.pnpm, version) >= 0
   const directories = since('11.24.0')
-  const { placed, links, projects } = hoistedLayout(lockfile, { autoInstallPeers: settings.autoInstallPeers, skipped, directories, rootLinks: since('11.28.1') })
+  const { placed, links, projects } = hoistedLayout(lockfile, { autoInstallPeers: settings.autoInstallPeers, skipped, directories, rootLinks: since('11.28.1'), nested: major >= 11 })
   if (since('11.28.0')) for (const [path, id] of workspaceHoists(placed, lockfile, settings, names)) links.set(path, id)
   for (const node of placed.values()) checkSource(node, installed)
   // pnpm builds where any patch is configured, though scripts are ignored.
