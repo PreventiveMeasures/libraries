@@ -17,6 +17,7 @@ import type { MetroResolverOptions } from './metro-resolver.js';
 
 /** What `resolve()` reads of esbuild's onResolve arguments */
 export interface ResolveArgs {
+  /** The specifier; `?metro-require` ends one that a file `load()` made both imports and requires, where required */
   path: string;
   importer: string;
   namespace: string;
@@ -29,6 +30,8 @@ export interface ResolveArgs {
 export interface ResolveResult {
   path: string;
   namespace?: 'metro-asset' | 'metro-empty';
+  /** An optional `import()` of what isn't installed, which Hermes compiles only with esbuild's `'dynamic-import': false` */
+  external?: true;
 }
 
 /** What `load()` reads of esbuild's onLoad arguments */
@@ -102,7 +105,7 @@ export interface MetroLoader {
    *
    * An import from another namespace's file (stdin) resolves from `resolveDir`. Undefined where Metro
    * resolves nothing, which leaves it to esbuild; a file esbuild finds then, `load()` refuses, as rn-bundle
-   * does.
+   * does, unless another import resolved to it.
    */
   resolve(args: ResolveArgs): ResolveResult | undefined;
   /**

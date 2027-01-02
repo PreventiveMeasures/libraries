@@ -4,10 +4,12 @@ import { basename, join } from 'node:path'
 import { after, describe, it } from 'node:test'
 import { runInNewContext } from 'node:vm'
 
-import { buildHost, newState } from '../src/build-host.js'
+import { babelWorkers } from '../src/babel-worker.js'
+import { buildHost, metroResolverOf, newState } from '../src/build-host.js'
 import { bundle } from '../src/bundle.js'
 import { diskHost } from '../src/defaults.js'
 import { restrictionsOf } from '../src/restrictions.js'
+import { metroSourceMap } from '../src/source-map.js'
 import { png, vfsOf, writeTree } from './fixtures.js'
 
 const require = createRequire(import.meta.url)
@@ -21,6 +23,12 @@ const APP = {
   'node_modules/dep/lib/main.js': "module.exports = 'dep'\n",
   'lib/value.js': 'export const value = 1\n',
   'lib/typed.ts': "type T = number\n\nexport const typed: T = 2\nexport function fail(): never {\n  throw new Error('typed')\n}\n",
+  // esbuild takes lib/typed.ts for lib/typed.js.
+  'wrong.js': "import './lib/typed'\nimport './lib/typed.js'\n",
+  'left.js': "try {\n  require('./none.js')\n} catch {\n  globalThis.result = 'none'\n}\nif (globalThis.never) require('https://example.com/x.js')(require.resolve('./lib/typed.js'))\n",
+  'this.js': "require('./lib/umd')\n",
+  'lib/umd.js': '(function (root) {\n  root.result = 1\n})(this)\n',
+  'a:[id]%20#.js': 'console.log(1)\n',
 }
 
 // The bundle run in a context of its own. -> its globalThis.result.
@@ -63,6 +71,36 @@ describe('bundle', () => {
       assert.deepEqual([basename(originalSource), originalLine + 1, originalColumn], ['typed.ts', 5, 2], transform === null ? 'esbuild' : 'Babel')
     }
   })
+
+  it('names a source as its file is named, where esbuild and Babel have it as a URL', async () => {
+    const babel = babelWorkers(require.resolve('@babel/core'), { babelrc: false, configFile: false, sourceMaps: 'inline', sourceRoot: '' })
+    for (const transform of [null, babel]) {
+      const result = await bundle({ ...options, entry: 'a:[id]%20#.js', babel: transform, sourcemap: true })
+      const map = metroSourceMap(result.outputFiles.find(({ path }) => path.endsWith('.map')).text, { outDir: root, projectRoot: root })
+      assert.deepEqual(JSON.parse(map).sources, files('a:[id]%20#.js'))
+    }
+    await babel.close()
+  })
+
+  it('refuses the file esbuild finds where Metro resolves nothing, at the import, though another import has it; not what loads none', async () => {
+    await assert.rejects(bundle({ ...options, entry: 'wrong.js' }), ({ errors: [{ text, location }] }) => text === 'esbuild resolved lib/typed.ts where Metro resolves nothing' && location.line === 2)
+    assert.equal(run(js(await bundle({ ...options, entry: 'left.js' }))), 'none')
+  })
+
+  it("calls a CommonJS module with the global object as `this`, as Metro's function has it", async () => {
+    assert.equal(run(js(await bundle({ ...options, entry: 'this.js' }))), 1)
+  })
+
+  it('runs before the entry only what its graph has, as Metro does', async () => {
+    const result = await bundle({ ...options, runBeforeMain: files('lib/value.js', 'this.js') })
+    assert.deepEqual([run(js(result)), js(result).includes('root.result')], [[1, 2, 'dep'], false])
+  })
+
+  it('fails where esbuild itself does, building again for what runs before the entry', async () => {
+    let builds = 0
+    const stopping = { ...esbuild, build: (given) => (builds++ === 0 ? esbuild.build(given) : Promise.reject(new Error('The service was stopped'))) }
+    await assert.rejects(bundle({ ...options, esbuild: stopping, runBeforeMain: files('this.js') }), /^Error: The service was stopped$/u)
+  })
 })
 describe("buildHost, a build's host", () => {
   it('asks the host of each path once: a file, a directory, a real path; and notes each file it looks for or reads', () => {
@@ -74,6 +112,25 @@ describe("buildHost, a build's host", () => {
     assert.deepEqual(asked, [['isFile', '/a.js'], ['isFile', '/b'], ['isDirectory', '/b'], ['realpath', '/a.js']])
     once.readFile('/c.js')
     assert.deepEqual([...read], ['/a.js', '/b', '/c.js'])
+  })
+})
+
+describe('metroResolverOf', () => {
+  it('hides a file blockList matches by its real path, and a link by its own, as Metro does', () => {
+    const host = buildHost(vfsOf({
+      'packages/ui/node_modules/dep': { link: '../../../store/dep' },
+      'store/dep/index.js': '',
+      'node_modules/dep/index.js': '',
+    }), new Set())
+    for (const [pattern, expected] of [
+      [/\/store\//u, '/node_modules/dep/index.js'],
+      [/\/ui\/node_modules\/dep$/u, '/node_modules/dep/index.js'],
+      // Of the path a file is imported by, which is no file's.
+      [/\/ui\/node_modules\/dep\//u, '/store/dep/index.js'],
+    ]) {
+      const resolve = metroResolverOf({ host, assetExts: [], blockList: [pattern] })
+      assert.equal(resolve('/packages/ui/index.js', 'dep', { platform: 'ios' }).filePath, expected, String(pattern))
+    }
   })
 })
 

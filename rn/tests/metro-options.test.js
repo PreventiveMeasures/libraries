@@ -63,6 +63,9 @@ describe("metroOptions, of a config over @react-native/metro-config's", () => {
     // extraNodeModules by name, as Metro reads it: a Proxy's too.
     const lazy = await load("{ resolver: { extraNodeModules: new Proxy({}, { get: (_, name) => `../${String(name)}` }) } }")
     assert.equal(lazy.resolver.extraNodeModules.shared, join(root, '../shared'))
+    // Given the entry by its path from the project root, as Metro gives it, for a config of several entries.
+    const several = await load("{ serializer: { getModulesRunBeforeMainModule: (entry) => (entry === 'index.js' ? ['/setup.js'] : []) } }")
+    assert.deepEqual(['index.js', 'lib/index.js'].map((entry) => several.runBeforeMain(join(root, entry))), [['/setup.js'], []])
   })
 
   it('refuses a Babel transformer and a serializer of its own', async () => {

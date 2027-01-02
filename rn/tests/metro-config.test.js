@@ -6,7 +6,7 @@ import { describe, it } from 'node:test'
 import { metroAssetExts, scanMetroAssetExts } from '../metro-config.js'
 
 const { parseSync } = createRequire(import.meta.url)('oxc-parser')
-const program = (source) => parseSync('metro.config.js', source, { sourceType: 'unambiguous' }).program
+const program = (source) => parseSync('metro.config.ts', source, { sourceType: 'unambiguous' }).program
 
 // [label, metro.config.js, what the AST reader reads, what the scan reads (null: a parser is needed)]
 const CONFIGS = [
@@ -38,6 +38,11 @@ const CONFIGS = [
   ['also in a comment', ['// assetExts: also lottie, below', "module.exports = { assetExts: [...defaults.assetExts, 'riv'] }"], ['riv'], null],
   ['through a variable and a branch', ["const extra = ['riv']", 'module.exports = { resolver: { assetExts: [...base, ...(web ? [] : extra)] } }'], ['riv'], null],
   ['filtered, then concatenated', ["const c = { resolver: { assetExts: base.filter((ext) => ext !== 'svg').concat(['riv']) } }"], ['riv'], null],
+  ['through optional chains', ["config.resolver.assetExts = config.resolver.assetExts?.concat(['riv'])", "const c = { assetExts: config?.resolver?.assetExts?.filter((ext) => ext !== 'svg').concat('glb') }"], ['riv', 'glb'], null],
+  ['of a quoted member, and a computed key', ["config.resolver['assetExts'].push('riv')", "config['resolver']['assetExts']['push']('glb')", "const c = { ['assetExts']: ['vrm'] }"], ['riv', 'glb', 'vrm'], null],
+  ['of another computed member', ["config.resolver[assetExts].push('riv')"], [], null],
+  ['made a set, or spliced in', ["config.resolver.assetExts = [...new Set([...config.resolver.assetExts, 'riv'])]", "config.resolver.assetExts.splice(0, 0, 'glb')"], ['riv', 'glb'], null],
+  ["through TypeScript's assertions", ["config.resolver!.assetExts!.push('riv')", ";(config.resolver as any).assetExts = ['glb'] as string[]", "export default { resolver: { assetExts: (['vrm'] satisfies string[]) } }"], ['riv', 'glb', 'vrm'], null],
 ]
 
 describe('metroAssetExts and scanMetroAssetExts', () => {

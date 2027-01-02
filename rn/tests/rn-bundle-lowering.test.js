@@ -307,8 +307,11 @@ describe('rn-bundle --esm, with a Babel config that makes modules CommonJS', () 
     'node_modules/cond/package.json': { name: 'cond', exports: { import: './esm.js', require: './cjs.js' } },
     'node_modules/cond/esm.js': "export default 'import'\n",
     'node_modules/cond/cjs.js': "module.exports = 'require'\n",
-    // A name two modules declare, which esbuild renames in one, joining them.
-    'names.js': "import { Button as A } from './lib/button-a'\nimport { Button as B } from './lib/button-b'\nconsole.log(JSON.stringify([A.name, B.name]))\n",
+    // Its own require of what it imports, by a parameter's name too; an optional import() of what isn't installed.
+    'own.js': "import cond from 'cond'\nimport { absent } from './lib/node.mjs'\nconst own = (require) => require('cond')\nfunction* load() {\n  try {\n    yield import(`nowhere`)\n  } catch {}\n}\nconsole.log(JSON.stringify([cond, require(`cond`), own((name) => name), absent ?? null]))\n",
+    'gone.js': "import cond from 'cond'\nimport gone from 'nowhere'\nconsole.log(cond, gone, 'é', require('cond'), require('nowhere'))\n",
+    // A name two modules declare, which esbuild renames in one, joining them, and one that shadows its variable's.
+    'names.js': "import { Button as A } from './lib/button-a'\nimport { Button as B } from './lib/button-b'\nconst memo = (type) => type\nconst Row = memo(function Row() {})\nconsole.log(JSON.stringify([A.name, B.name, Row.name]))\n",
     'lib/button-a.js': 'export function Button() {}\n',
     'lib/button-b.js': 'export function Button() {}\n',
     'node_modules/@babel/core': linked('@babel/core'),
@@ -326,6 +329,22 @@ describe('rn-bundle --esm, with a Babel config that makes modules CommonJS', () 
   it('resolves an import Babel makes a require call as an ESM import, as Metro does', async () => {
     const { out } = await build()
     assert.deepEqual([out.cond, out.required], ['import', 'require'])
+  })
+
+  it("resolves the file's own require of what it imports too as a require, and leaves an optional import() of nothing to reject", async () => {
+    const r = await runBundle(['--platform=ios', '--esm', '--output=out.js', 'own.js'], { cwd: root })
+    assert.equal(r.status, 0, r.stderr)
+    assert.deepEqual(JSON.parse(printed(join(root, 'out.js'))), ['import', 'require', 'cond', null])
+    // Hermes takes no import().
+    assert.doesNotMatch(readFileSync(join(root, 'out.js'), 'utf8'), /\bimport\(/u)
+    assert.match(r.stderr, /No matching export in "lib\/node\.mjs" for import "absent"/u)
+  })
+
+  it('names what it cannot resolve as the source does, in its line too', async () => {
+    const { stderr } = await runBundle(['--platform=ios', '--output=out.js', 'gone.js'], { cwd: root })
+    assert.deepEqual(stderr.match(/(?<=\[ERROR\] ).*/gu), ['Could not resolve "nowhere"', 'Could not resolve "nowhere"'])
+    const [, line, marks] = /│ (.*"é".*)\n *╵ (.*)\n/u.exec(stderr)
+    assert.equal(line.slice(marks.indexOf('~'), marks.length), '"nowhere"')
   })
 
   it('leaves import and export to esbuild, which links the modules and drops what is unused of them', async () => {
@@ -371,8 +390,8 @@ describe('rn-bundle --esm, with a Babel config that makes modules CommonJS', () 
       assert.equal(r.status, 0, r.stderr)
       return JSON.parse(printed(join(root, 'out.js')))
     }
-    assert.deepEqual(await names('--esm'), ['Button', 'Button'])
-    assert.deepEqual(await names(), ['Button', 'Button'])
+    assert.deepEqual(await names('--esm'), ['Button', 'Button', 'Row'])
+    assert.deepEqual(await names(), ['Button', 'Button', 'Row'])
     // Minified, of neither its name, as Metro's minifier has it.
     for (const minified of [await names('--esm', '--minify'), await names('--minify')]) assert.ok(!minified.includes('Button'), String(minified))
   })

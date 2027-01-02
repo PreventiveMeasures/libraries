@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
+import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
@@ -76,5 +77,12 @@ describe('resolverOf, of babel-plugin-module-resolver', () => {
     assert.notEqual(of({ alias: { '@babel/runtime': './runtime' } }, "var h = require('@babel/runtime/helpers/custom')\n"), 'babel')
     // react-native's deep imports, warned of by their specifier.
     assert.equal(of({ alias: { 'react-native': './shim' } }, "import 'react-native/Libraries/x'\n", [['warn-on-deep-imports', {}]]), 'babel')
+  })
+
+  it('reads a banner of slashes in linear time, and a string of megabytes', () => {
+    const start = cpuUsage()
+    assert.equal(of({ alias }, `// function\n${'/'.repeat(38)}\n`), null)
+    assert.ok(cpuUsage(start).user < 500_000)
+    assert.equal(of({ alias }, `export default "${'QUJD'.repeat(3_000_000)}"\n`), null)
   })
 })

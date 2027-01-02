@@ -1,13 +1,16 @@
-import { basename, dirname, relative, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 
 import { assetData, assetModule, assetRecord } from './assets.js'
 import { aliasing } from './babel-aliases.js'
+import { REQUIRED } from './metro-calls.js'
 import { createMetroResolver, memo } from './resolve.js'
 import { packagesOf } from './restrictions.js'
 import { reactNativeOf } from './serializer.js'
 
 export const EMPTY = 'metro-empty'
 export const ASSET = 'metro-asset'
+// Metro calls a module's function with no `this`, where esbuild has a CommonJS module's `exports`, or undefined.
+export const TOP_LEVEL_THIS = { this: 'globalThis' }
 
 export const posixRelative = (from, to) => relative(from, to).replaceAll('\\', '/')
 
@@ -32,9 +35,16 @@ export function newState(run, read = new Set(), made = () => {}) {
       memo(graph, importer, () => new Map()).set(specifier, resolved)
       return resolvedModule(resolved)
     },
+    // Not noted among the entry's imports, for reachedBefore() to tell.
+    resolveBefore: (entryKey, specifier) => resolvedModule(resolution(entryKey, specifier, 'import-statement')),
+    reachedBefore(entryKey) {
+      const reached = new Set([entryKey])
+      for (const key of reached) for (const resolved of graph.get(key)?.values() ?? []) if (resolved !== null) reached.add(resolvedModule(resolved).key)
+      return state.before.filter((specifier) => reached.has(state.resolveBefore(entryKey, specifier)?.key))
+    },
     // The files it reads are noted even if that fails (an empty image).
     assetSource(path) {
-      const make = () => assetDataOf({ projectRoot, platform, host }, path)
+      const make = () => assetDataOf({ ...run, host }, path)
       const data = run.assetData == null ? make() : run.assetData(run, path, make, read)
       assets.set(path, data)
       return assetModule(data, registry)
@@ -59,8 +69,9 @@ export function newState(run, read = new Set(), made = () => {}) {
 
 // A require Babel made of an ES import (in pluginData.imports) resolves as one.
 export function importResolution(resolveModule, { platform, aliases = null }) {
-  return (importer, specifier, kind, { imports = [], aliases: mapped = null } = {}) => {
-    const isESMImport = kind === 'import-statement' || kind === 'dynamic-import' || (kind === 'require-call' && imports.includes(specifier))
+  return (importer, given, kind, { imports = [], aliases: mapped = null } = {}) => {
+    const specifier = given.replace(REQUIRED, '')
+    const isESMImport = kind === 'import-statement' || kind === 'dynamic-import' || (kind === 'require-call' && imports.includes(given))
     const map = mapped === null ? aliases : aliasing(mapped)
     return resolveModule(importer, map?.(importer, specifier) ?? specifier, { platform, isESMImport })
   }
@@ -92,11 +103,30 @@ export function realOf(host, path) {
   }
 }
 
-export const assetDataOf = ({ projectRoot, platform, host }, path) => assetData(path, { urlPath: posixRelative(projectRoot, path), platform, host })
+// As Metro's getAssetUrlPath: by the first watch folder that has it. Metro sees no asset outside them; its `..` stay.
+function assetUrlPath(roots, path) {
+  const inRoots = roots.map((root) => posixRelative(root, path))
+  const at = inRoots.findIndex((each) => !each.startsWith('../') && !isAbsolute(each))
+  return at < 1 ? inRoots[0] : `[metro-watchFolders]/${at - 1}/${inRoots[at]}`
+}
 
-// Metro's file map has no file `blockList` matches.
+export const assetDataOf = ({ projectRoot, watchFolders = [], platform, host }, path) => assetData(path, { urlPath: assetUrlPath([realOf(host, projectRoot), ...watchFolders], path), platform, host })
+
+// Metro's file map has no file `blockList` matches by its real path, nor a link it matches by the link's own.
+function unblocked(blockList, host) {
+  const matches = (path) => blockList.some((pattern) => pattern.test(path))
+  const known = new Map()
+  const throughBlocked = (path) => memo(known, path, () => {
+    const dir = dirname(path)
+    if (dir === path) return false
+    const own = join(host.realpath(dir), basename(path))
+    return throughBlocked(dir) || (host.realpath(path) !== own && matches(own))
+  })
+  return (path) => host.isFile(path) && !matches(host.realpath(path)) && !throughBlocked(path)
+}
+
 export function metroResolverOf({ host, assetExts, resolver = {}, blockList = null }) {
-  const seen = blockList === null ? host : { ...host, isFile: (path) => !blockList.some((pattern) => pattern.test(path)) && host.isFile(path) }
+  const seen = blockList === null ? host : { ...host, isFile: unblocked(blockList, host) }
   return createMetroResolver({ ...resolver, host: seen, assetExts })
 }
 

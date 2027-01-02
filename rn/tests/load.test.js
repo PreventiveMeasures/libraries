@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { createRequire } from 'node:module'
+import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 
 import { loadFile } from '../src/load.js'
@@ -34,6 +35,22 @@ for (const name of ['esbuild', 'esbuild-0.25']) {
         assert.ok(input.without.includes('syntax-flow'))
         assert.ok(!input.code.includes(': number'))
       }
+    })
+
+    it("keeps an ES module's top-level `this` the global object, but where the config's CommonJS makes it undefined", async () => {
+      for (const file of ['/app/index.js', '/app/index.ts']) {
+        for (const [allowTopLevelThis, top] of [[true, 'globalThis'], [false, 'void 0']]) {
+          const { input } = await load('export const top = this\n', { babelPlugins: () => new Map([['transform-modules-commonjs', { allowTopLevelThis }]]) }, file)
+          assert.equal(input.code, `export const top = ${top};\n`)
+        }
+      }
+    })
+
+    it('has each name as the source has it where esbuild numbers one that shadows another, at the same columns', async () => {
+      const { input } = await load('const Row = memo(function Row() {})\nRow.Row2D = 1\n')
+      assert.equal(input.code, 'const Row = memo(function Row () {\n});\nRow.Row2D = 1;\n')
+      // Not a namespace's variable, which would then be another's.
+      assert.match((await load('namespace N { export const v = 1; export const g = (N) => [N, v] }\n', {}, '/app/index.ts')).input.code, /\(N3\) => \[N3, N2\.v\]/u)
     })
 
     it('still detects and strips Flow without a pragma', async () => {
@@ -71,6 +88,22 @@ for (const name of ['esbuild', 'esbuild-0.25']) {
         assert.equal(transformed.length, count)
         assert.equal(input.code.includes('from "react"'), react)
       }
+    })
+
+    it("locates an error of flow-parser's or Babel's by bytes, as esbuild's own are", async () => {
+      const failing = (loc) => () => {
+        throw Object.assign(new Error('Syntax Error.'), { loc })
+      }
+      const at = async (babel) => (await load("/** @jsx h */\rconst s = '日本'; let t = s s\r\n", { babel })).result.errors[0].location
+      for (const babel of [null, failing({ line: 2, column: 26 })]) assert.deepEqual(await at(babel), { file: 'index.js', line: 2, column: 30, lineText: "const s = '日本'; let t = s s" })
+      // Of other text, which a plugin parsed.
+      assert.deepEqual(await at(failing({ line: 9, column: 3 })), { file: 'index.js', line: 9, column: 3 })
+    })
+
+    it('looks for a call with type arguments past a banner of slashes in linear time', async () => {
+      const start = cpuUsage()
+      await load(`// @flow\ntype Names = Array<string>\n${'/'.repeat(40)}\n`, { stripFlow: null })
+      assert.ok(cpuUsage(start).user < 500_000)
     })
 
     it('leaves executable Flow and its pragma to the Babel config', async () => {

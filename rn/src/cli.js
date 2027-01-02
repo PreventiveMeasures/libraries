@@ -101,14 +101,13 @@ function ofTransformer(project, name) {
 
 const firstIn = (cwd, names) => names.map((name) => resolve(cwd, name)).find((file) => existsSync(file))
 
-// As @react-native/metro-babel-transformer's getBabelRC finds it.
+// As @react-native/metro-babel-transformer's getBabelRC finds it. Babel itself loads any babel.config.* besides.
 function babelConfigOf(cwd, project) {
-  const configFile = firstIn(cwd, ['babel.config.js', 'babel.config.cjs', 'babel.config.mjs', 'babel.config.json'])
-  if (configFile !== undefined) return { options: { configFile }, what: configFile }
-  const babelrc = firstIn(cwd, ['.babelrc', '.babelrc.js'])
-  if (babelrc !== undefined) return { options: { configFile: false, extends: babelrc }, what: babelrc }
-  const preset = ofTransformer(project, '@react-native/babel-preset')
-  return preset === null ? null : { options: { configFile: false }, preset }
+  const configFile = firstIn(cwd, ['babel.config.js', 'babel.config.cjs', 'babel.config.mjs', 'babel.config.json']) ?? false
+  const found = firstIn(cwd, ['.babelrc', '.babelrc.js', 'babel.config.js'])
+  if (found !== undefined) return { options: { configFile, ...(found !== configFile && { extends: found }) }, what: found }
+  const preset = ofTransformer(project, '@react-native/babel-preset') ?? undefined
+  return configFile === false && preset === undefined ? null : { options: { configFile }, what: configFile, preset }
 }
 
 // Metro's transform profiles, as `react-native bundle --unstable-transform-profile` takes them.
@@ -120,7 +119,7 @@ export function projectBabel(cwd, project, fail, { sourceMaps = false, profile =
   const config = babelConfigOf(cwd, project)
   if (config === null) return null
   const corePath = ofTransformer(project, '@babel/core')
-  if (corePath === null) return config.preset ? null : fail(`${config.what} needs @babel/core installed in the project`)
+  if (corePath === null) return config.what ? fail(`${config.what} needs @babel/core installed in the project`) : null
   // Loaded here only when first needed, after the workers load their own.
   let core = null
   const loadCore = () => (core ??= project.load(corePath))

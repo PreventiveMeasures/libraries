@@ -23,17 +23,17 @@ const READS_NONE = new Set([
 ])
 // @react-native/babel-preset's own plugins, which have no name and are keyed by path.
 const PRESET_OWN = /[\\/]@react-native[\\/]babel-preset[\\/.]/u
-// Whitespace or comments between two JS tokens.
-const GAP = String.raw`(?:\s|\/\/[^\n\r\u2028\u2029]*|\/\*[\s\S]*?\*\/)*`
+// Whitespace or comments between two JS tokens, each only as a whole, so a failing match takes linear time.
+export const GAP = String.raw`(?:\s|\/\/.*(?!.)|\/\*[^*]*\*+(?:[^*/][^*]*\*+)*\/)*`
 // `require` other than called or accessed, or declared as a function or class (in comments and
 // strings too): the file may bind its own, whose calls module-resolver maps but esbuild won't resolve.
-const BINDS_REQUIRE = new RegExp(String.raw`(?<![\w$.])require(?![\w$]|${GAP}[(.])|\b(?:function|class)${GAP}\*?${GAP}require\b`, 'u')
+const BINDS_REQUIRE = new RegExp(String.raw`(?<![\w$.])require(?![\w$]|${GAP}[(.])|\b(?:function|class)${GAP}(?:\*${GAP})?require\b`, 'u')
 // Single-character string escapes; a line continuation is nothing.
 const ESCAPED = { b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '\n': '', '\r': '', '\r\n': '', '\u2028': '', '\u2029': '' }
-// A string's body after its opening quote, through the closing one: on one line for quotes, or a
-// template without `${` for a backtick. An escape is a backslash and one character (CRLF counts
-// as one), so a failing match takes linear time.
-const BODIES = { "'": /(?:\\(?:\r\n|[^])|[^\\\n\r'])*'/uy, '"': /(?:\\(?:\r\n|[^])|[^\\\n\r"])*"/uy, '`': /(?:\\[^]|[^\\`$]|\$(?!\{))*`/uy }
+// A string's body after its opening quote, through the closing one: on one line for quotes, or a template without
+// `${` for a backtick. An escape is a backslash and one character (CRLF counts as one).
+// eslint-disable-next-line require-unicode-regexp -- with it, or one step a character, V8 throws on megabytes
+const BODIES = { "'": /[^\\\n\r']*(?:\\(?:\r\n|[^])[^\\\n\r']*)*'/y, '"': /[^\\\n\r"]*(?:\\(?:\r\n|[^])[^\\\n\r"]*)*"/y, '`': /[^\\`$]*(?:(?:\\[^]|\$(?!\{))[^\\`$]*)*`/y }
 
 const PREPARED = new WeakMap()
 const HELPERS = new Map()

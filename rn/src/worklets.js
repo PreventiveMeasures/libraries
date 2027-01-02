@@ -16,6 +16,7 @@ const NAMES = [
   'runOnUI', 'executeOnUIRuntimeSync', 'scheduleOnUI', 'runOnUISync', 'runOnUIAsync', 'runOnRuntime', 'runOnRuntimeSync', 'runOnRuntimeAsync',
   'scheduleOnRuntime', 'runOnRuntimeSyncWithId', 'scheduleOnRuntimeWithId', 'useTapGesture', 'usePanGesture', 'usePinchGesture',
   'useRotationGesture', 'useFlingGesture', 'useLongPressGesture', 'useNativeGesture', 'useManualGesture', 'useHoverGesture', 'Gesture',
+  'SharedTransition', 'registerCustomSerializable',
 ]
 // More such names, as quoted in the plugin's own code, for versions newer than NAMES.
 const NAMED = /(["'])((?:use|with|run|schedule|execute|create)[A-Z][A-Za-z]*)\1/gu
