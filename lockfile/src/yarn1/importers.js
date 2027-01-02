@@ -69,7 +69,9 @@ function readTargets(manifest, dir, where, context) {
   for (const kind of KINDS) importer[kind] = Object.create(null)
   for (const [name, { kind, value, here, range }] of listed) {
     const target = fromLockfile(range ?? value, dir, here)
-    importer[kind][name] = resolveRequest({ name, range: target, pattern: `${checkName(name, here)}@${target}`, where: here }, context)
+    const request = { targets: importer[kind], name, range: target, pattern: `${checkName(name, here)}@${target}`, where: here }
+    importer[kind][name] = resolveRequest(request, context)
+    context.requests.push(request)
   }
   return importer
 }
@@ -173,7 +175,7 @@ export function readImporters(manifests, packages, requests, semver) {
   }
   for (const request of requests) if (request.pattern in packages) checkLinked(request, workspaces, semver)
   linkRequests(requests, packages, workspaces, semver)
-  const context = { packages, workspaces, semver }
+  const context = { packages, workspaces, semver, requests }
   const importers = mapping(manifests, WHERE, (manifest, here, dir) => readTargets(manifest, dir, here, context))
   const rules = readResolutions(root.resolutions, at(rootAt, 'resolutions'), semver)
   // yarn resolves each resolution's pattern too, linked as a request is.
@@ -184,5 +186,5 @@ export function readImporters(manifests, packages, requests, semver) {
   checkReached(importers, packages, rules)
   // yarn asks for the root's own through an aggregator where it has workspaces.
   const aggregated = Array.isArray(root.workspaces?.packages ?? root.workspaces)
-  return { importers, workspaces, rules, aggregated }
+  return { importers, workspaces, rules, aggregated, requests }
 }

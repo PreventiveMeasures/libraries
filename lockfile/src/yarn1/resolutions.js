@@ -36,22 +36,24 @@ function checkOwn(rules, packages, explained, semver) {
   }
 }
 
-// yarn writes no entry for what a workspace's version answers, so two requests
-// for one may be of one range, which yarn gives one thing alone.
-function answering(refuse) {
+// yarn writes no entry for what a workspace's version answers, and gives each
+// request of one pattern one thing alone.
+function answering(requests, refuse) {
+  const asked = new Map(requests.map(({ targets }) => [targets, new Map()]))
+  for (const { targets, name, pattern } of requests) asked.get(targets).set(name, pattern)
   const answers = new Map()
   return (node, kind, alias, rule) => {
-    const target = node[kind][alias]
-    const answer = rule?.target ?? target
-    const earlier = answers.get(target) ?? answer
-    if (earlier !== answer) throw refuse(node, kind, alias, `leads to both ${quote(earlier)} and ${quote(answer)}, by where resolutions apply, and yarn gives both one of them where they are asked for by one range`)
-    answers.set(target, answer)
+    const pattern = asked.get(node[kind]).get(alias)
+    const answer = rule?.target ?? node[kind][alias]
+    const earlier = answers.get(pattern) ?? answer
+    if (earlier !== answer) throw refuse(node, kind, alias, `leads to both ${quote(earlier)} and ${quote(answer)}, by where resolutions apply, and yarn gives each request for ${quote(pattern)} one of them`)
+    answers.set(pattern, answer)
   }
 }
 
 // Each request, on each path yarn may make it by, leads where the first rule
 // to match resolves it.
-function checkApplied(packages, patterns, { importers, workspaces, rules, aggregated }, explained, semver) {
+function checkApplied(packages, patterns, { importers, workspaces, rules, aggregated, requests }, explained, semver) {
   const tests = rules.map((rule) => rule.tests)
   const consume = (masks, name) => name.split('/').reduce((states, segment) => states.map((mask, i) => step(tests[i], mask, segment)), masks)
   const refuse = (node, kind, alias, detail) => {
@@ -62,7 +64,7 @@ function checkApplied(packages, patterns, { importers, workspaces, rules, aggreg
   const queue = []
   const plain = new Set()
   const rewritten = new Map()
-  const answer = answering(refuse)
+  const answer = answering(requests, refuse)
   const { alike, anew } = askedOf(packages, patterns, explained, semver)
   // yarn writes one entry for a pattern, so cannot give it one thing where
   // a rule rewrites it to another pattern and another where none does.

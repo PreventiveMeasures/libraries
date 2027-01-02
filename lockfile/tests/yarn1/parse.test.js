@@ -862,10 +862,12 @@ describe('with semver, each request resolved as yarn resolves it', () => {
   it('a dependency of a workspace\'s that another answers, given what a resolution names', () => {
     const v = { name: 'v', version: '1.0.0', dependencies: { w: '^1.0.0' } }
     const { w: _w, ...dependencies } = MANIFESTS['.'].dependencies
-    const manifests = (resolutions) => ({ ...withRoot({ workspaces: ['w', 'v', 'u'], dependencies, resolutions }), v, u: { ...v, name: 'u' } })
+    const manifests = (resolutions, range = '^1.0.0') => ({ ...withRoot({ workspaces: ['w', 'v', 'u'], dependencies, resolutions }), v, u: { ...v, name: 'u', dependencies: { w: range } } })
     const text = adding(F, entry('w@2.0.0', '2.0.0', registry('w', '2.0.0')))
     assert.equal(parse(text, manifests({ '**/w': '2.0.0' })).importers.v.dependencies.w, 'w@2.0.0')
-    refuses(text, '"link:w" leads to both "link:w" and "w@2.0.0", by where resolutions apply, and yarn gives both one of them where they are asked for by one range', 'manifests.v.dependencies.w', manifests({ '**/v/w': '2.0.0' }))
+    refuses(text, '"link:w" leads to both "link:w" and "w@2.0.0", by where resolutions apply, and yarn gives each request for "w@^1.0.0" one of them', 'manifests.v.dependencies.w', manifests({ '**/v/w': '2.0.0' }))
+    const { u, v: given } = parse(text, manifests({ '**/v/w': '2.0.0' }, '~1.0.0')).importers
+    assert.deepEqual([u.dependencies.w, given.dependencies.w], ['link:w', 'w@2.0.0'])
   })
 
   it('a tag aside, and an alias, beside another entry of the name and version, by semver or without it', () => {

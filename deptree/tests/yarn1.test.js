@@ -344,10 +344,11 @@ describe('buildYarn1Tree', () => {
   })
 
   it('gives a workspace\'s dependency on another the resolution\'s package, where one applies', async () => {
-    const at = (path) => build({ project: workspacesOf([entry('b@1.0.0', 'b@1.0.0')], { resolutions: { [path]: '1.0.0' } }, { b: { version: '2.0.0' }, t: { dependencies: { b: '^2.0.0' } } }) })
+    const at = (path) => build({ project: workspacesOf([entry('b@1.0.0', 'b@1.0.0')], { resolutions: { [path]: '1.0.0' } }, { b: { version: '2.0.0' }, t: { dependencies: { b: '^2.0.0' } }, u: { dependencies: { b: '~2.0.0' } } }) })
     const { vfs } = await at('**/t/b')
     assert.equal(vfs.readlink('/node_modules/b'), '../packages/b')
     assert.equal(vfs.readText('/packages/t/node_modules/b/index.js'), 'b1')
+    assert.deepEqual(vfs.readdir('/packages'), ['t'])
     await assert.rejects(at('b'), { name: 'DeptreeError', message: '"b@2.0.0": yarn installs either the workspace or "b@1.0.0", which a resolution gives it, by the order it fetches them in, which is not set' })
   })
 
