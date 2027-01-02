@@ -30,10 +30,12 @@ describe('sameCode', () => {
     assert.equal(sameCode('const x:number=(a as any)+1', 'const x: number = (a as any) + 1;\n', 'ts'), true)
     assert.equal(sameCode('import{a,b,}from"m";f(a,b,);x={a,b,};y=[a,b,]', 'import { a, b } from "m";\nf(a, b);\nx = { a, b };\ny = [a, b];\n'), true, 'trailing commas dropped')
     assert.equal(sameCode('y=[1,// one\n2,// two\n]', 'y = [\n  1, // one\n  2 // two\n];\n'), true, 'and before a comment')
+    assert.equal(sameCode('f(a,/* b,*/ // c,\n/**/)', 'f(\n  a /* b,*/ // c,\n  /**/\n);\n'), true, 'and before many, commas in them')
     for (const end of ['\r', '\r\n', '\u2028', '\u2029']) assert.equal(sameCode(`f(a,// c${end})`, 'f(\n  a // c\n);\n'), true, `a line comment ended by ${JSON.stringify(end)}`)
     assert.equal(sameCode('type P=A|B|C;let x:(A|B)[];f<A|B>();g(x as {a:1}|null)', 'type P =\n  | A\n  | B\n  | C;\nlet x: (\n  | A\n  | B\n)[];\nf<\n  | A\n  | B\n>();\ng(\n  x as\n    | { a: 1 }\n    | null\n);\n', 'ts'), true,
       'a union broken over lines, each part led by `|`')
     assert.equal(sameCode('type I=A&B;type M={[K in A|B]:1}', 'type I =\n  & A\n  & B;\ntype M = {\n  [K in\n    | A\n    | B]: 1;\n};\n', 'ts'), true, 'an intersection led by `&`, a mapped type\'s keys by `|`')
+    assert.equal(sameCode("type A=|'x';type B=&C[]", "type A = 'x';\ntype B = C[];\n", 'ts'), true, 'or of one part, which it is')
     assert.equal(sameCode('a()// x  \nb()/* y */', 'a(); // x\nb(); /* y */\n'), true, 'blanks ending a comment')
     assert.equal(sameCode('a()//\n  //  \r\n// x\nb()//', 'a();\n// x\nb();\n'), true, 'an empty `//` dropped')
     assert.equal(sameCode('a()//\nb()', 'a(); //\nb();\n'), true, 'or kept')
@@ -71,6 +73,8 @@ describe('sameCode', () => {
     assert.equal(sameCode('a=1.5', 'a = 1.25;\n'), false, 'a number')
     assert.equal(sameCode('a()/* keep me */', 'a();\n'), false, 'a comment')
     assert.equal(sameCode('a()/**/', 'a();\n'), false, 'an empty block comment')
+    assert.equal(sameCode('#!/bin/a\nf()', 'f();\n'), false, 'a hashbang')
+    assert.equal(sameCode('return', 'return;\n', 'mjs'), false, 'a `return` no module may have')
     assert.equal(sameCode('a()//', 'a(); //x\n'), false, 'an empty `//` filled')
     // What reads alike once parentheses and semicolons are set aside, but means otherwise.
     assert.equal(sameCode('x = (a + b) * c\n', 'x = a + b * c\n'), false, 'parentheses that group')
@@ -99,6 +103,7 @@ describe('sameCode', () => {
 
   it('compares strings and comments as written, but for quotes and a comment\'s indentation', () => {
     assert.equal(sameCode('/**\n     * a  b\n     */\nf()//x(y)', '/**\n * a  b\n */\nf(); //x(y)\n'), true)
+    assert.equal(sameCode('/*\r\n  a\r\n  \r\n  b\r\n*/\r\nf()', '/*\n  a\n\n  b\n*/\nf();\n'), true, 'a line of blanks alone in one, its breaks CRLF')
     for (const [text, formatted, what] of [['a()/* a b */', 'a(); /* ab */\n', 'a space in a comment'], ['a()/* A  B */', 'a(); /* A B */\n', 'spaces within one of its lines'],
       ['a()// x(y)', 'a(); // xy\n', 'parentheses in one'], ["a()// 'x'", 'a(); // "x"\n', 'quotes in one']]) assert.equal(sameCode(text, formatted), false, what)
     assert.equal(sameCss('a{/* columns: A  B */x:y}', 'a {\n  /* columns: A B */\n  x: y;\n}\n'), false)
@@ -126,6 +131,9 @@ describe('sameCode', () => {
       ['a{b:c}/* x */d{e:f}', 'a {\n  b: c;\n} /* x */\nd {\n  e: f;\n}\n'], ['a{b:url( x )}', 'a {\n  b: url(x);\n}\n'],
       ['a{background:linear-gradient(#ABC,#DEF)}', 'a {\n  background: linear-gradient(#abc, #def);\n}\n'],
       ['/**\n     * a  b\n     */\na{b:c}', '/**\n * a  b\n */\na {\n  b: c;\n}\n'],
+      ["a{width:var(--w,VAR(--s,8PX));font-family:var(--f,'A b' , c);margin:var(--m,- 1px)}", 'a {\n  width: var(--w, VAR(--s, 8px));\n  font-family: var(--f, "A b", c);\n  margin: var(--m, - 1px);\n}\n'],
+      ['a{border-color:var(--c,#DDD);box-shadow:0 0 var(--b) #FFF}', 'a {\n  border-color: var(--c, #ddd);\n  box-shadow: 0 0 var(--b) #fff;\n}\n'],
+      ['a{;b:c;;d:e;;}', 'a {\n  b: c;\n  d: e;\n}\n'],
     ]) assert.equal(sameCss(before, after), true, before)
   })
 
@@ -152,6 +160,7 @@ describe('sameCode', () => {
       ['a{x:calc(1px + 2px)}', 'a {\n  x: calc(1px +2px);\n}\n', 'the spaces calc() needs'], [':root{--x:# fff}', ':root {\n  --x: #fff;\n}\n', 'two tokens made one'], ['a{--x:5 %}', 'a {\n  --x: 5%;\n}\n', 'and with `%`'],
       ['[a*=x]{}', '[a^="x"] {\n}\n', 'an attribute\'s matcher'], ['[a=x i]{}', '[a="x" s] {\n}\n', 'its flag'], ['[a=\\41]{}', '[a="\\\\41"] {\n}\n', 'an escape quoted'],
       ['a{background:-moz-element(#ABC)}', 'a {\n  background: -moz-element(#abc);\n}\n', 'an element\'s id, as Prettier lowers it'],
+      ['a{background:-moz-element(#ABC) var(--b)}', 'a {\n  background: -moz-element(#abc) var(--b);\n}\n', 'and beside a `var()`'],
       [':root{--token:#ABC}', ':root {\n  --token: #abc;\n}\n', 'a custom property\'s value, as Prettier lowers it'],
       ['a{--x:{foo}}', 'a {\n  --x: {\n    foo;\n  };\n}\n', 'a `;` added in a custom property\'s block, as Prettier adds it'],
       ['a{b:"x\n}', 'a {\n  b: "x\n}\n', 'text css-tree finds an error in']]) assert.equal(sameCss(before, after), false, what)
@@ -160,10 +169,12 @@ describe('sameCode', () => {
   it('reads text in time linear in its length', { timeout: 20_000 }, () => {
     const start = cpuUsage()
     for (const text of ['a:b'.repeat(12_500) + '{c:d}', `a{${'b:c;'.repeat(12_500)}}`, '/*'.repeat(25_000), `a${' '.repeat(300_000)}b{}`, `[a=${' '.repeat(300_000)}b]{}`,
-      `/*${' '.repeat(300_000)}*/`, `a{${'color:#ABC;'.repeat(5000)}}`, `a{${'b:#ABC;'.repeat(5000)}}`, `a{background:${'url(x) #ABC 1px, '.repeat(2500)}red}`, `a{--x:${'.5 '.repeat(25_000)}}`]) {
+      `/*${' '.repeat(300_000)}*/`, `a{${'color:#ABC;'.repeat(5000)}}`, `a{${'b:#ABC;'.repeat(5000)}}`, `a{background:${'url(x) #ABC 1px, '.repeat(2500)}red}`, `a{--x:${'.5 '.repeat(25_000)}}`,
+      `a{--x:a${' '.repeat(40_000)}b}`, `a{b:1.${'0'.repeat(40_000)}1}`]) {
       sameCss(text, text)
     }
-    for (const text of ['/*'.repeat(100_000), `['"${'\\"'.repeat(100_000)}']`, '"'.repeat(100_000)]) sameCode(text, text, 'json')
+    for (const text of ['/*'.repeat(100_000), `['"${'\\"'.repeat(100_000)}']`, '"'.repeat(100_000), `[1.${'0'.repeat(40_000)}1]`]) sameCode(text, text, 'json')
+    for (const text of [`a()//${' '.repeat(40_000)}x`, `f(a)\n${'//,\n'.repeat(20_000)}`, `f("${',/*'.repeat(20_000)}")`]) assert.ok(sameCode(text, text, 'js'))
     // A comma, comments after it, and no bracket: each comment read one way, not split every way, which
     // for these takes seconds, doubling with each comment more.
     for (const text of [`f(a,${'/* x */ '.repeat(29)}b)`, `f(a,${'// x // y\n'.repeat(17)}b)`]) assert.ok(sameCode(text, text, 'js'))
@@ -205,6 +216,14 @@ describe('sameCode', () => {
       ['f(x=>{return a// c\n})', 'f((x) => a);\n', 'a comment in its block'], ['f(function(){return a})', 'f(() => a);\n', 'a function']]) assert.equal(sameCode(before, after), false, what)
   })
 
+  it('takes the text among JSX tags as JSX reads it, blanks holding a line break as one space, or as none beside a tag', () => {
+    const nbsp = String.fromCodePoint(0xA0)
+    for (const [before, after, same, what] of [['x=<a>\n    <b/>\n    c\td\n    e\n</a>', 'x = (\n  <a>\n    <b />\n    c\td e\n  </a>\n);\n', true, 'lines indented otherwise, and joined'],
+      ['x=<> <b/> c {d}</>', "x = (\n  <>\n    {' '}\n    <b />\n    {' '}\n    c{' '}\n    {d}\n  </>\n);\n", true, 'a space beside one written out'], ['x=<a>b{" "}c</a>', 'x = <a>b c</a>;\n', true, 'and one no longer so'],
+      ['x=<a><b/> c</a>', 'x = (\n  <a>\n    <b />\n    c\n  </a>\n);\n', false, 'a space lost at a line break'], ['x=<a>b\n c</a>', 'x = <a>bc</a>;\n', false, 'two words made one'],
+      [`x=<a>b${nbsp}\n c</a>`, `x = (\n  <a>\n    b${nbsp}\n    c\n  </a>\n);\n`, false, 'a no-break space at a line\'s end, read otherwise by compilers']]) assert.equal(sameCode(before, after, 'jsx'), same, what)
+  })
+
   it('takes no other kind of file', () => {
     assert.equal(sameCode('a', 'a', 'md'), false)
     assert.equal(sameCode('a: 1', 'a: 1', 'yaml'), false)
@@ -228,6 +247,20 @@ describe('format', () => {
 
   it('answers rather than throws where its own check gives out', async () => {
     assert.ok('code' in await format(`x = ${Array.from({ length: 10_000 }, () => 'a').join(' || ')}`, 'js'))
+  })
+
+  it('answers rather than ends the process where a file nests past what oxfmt and the parser have a stack for', async () => {
+    const nest = (n, open, middle, close = '') => `${open.repeat(n)}${middle}${close.repeat(n)}`
+    for (const [text, extension] of [[nest(20_000, '(")"+', 'a', ')'), 'js'], [nest(3000, 'a=>', 'b'), 'ts'], [`a${'()'.repeat(3000)}`, 'js'], [nest(5000, '[', '', ']'), 'json'], [nest(200, '@media a{', '', '}'), 'css'], [`a{b:url(${'c('.repeat(5000)})}`, 'css']]) {
+      assert.deepEqual(await format(text, extension), { error: 'unformattable' }, text.slice(0, 20))
+    }
+    // Nor does a chain, or an `else if`, take as much; and what a string, a template or a comment holds nests nothing.
+    for (const [text, extension] of [[`x = new Map()${'.set(a, b)'.repeat(2000)}`, 'js'], [nest(1500, 'if (a) b()\nelse ', 'c()'), 'js'], [`f("${'['.repeat(1000)}", \`${'{'.repeat(1000)}\`) // ${'('.repeat(1000)}`, 'js'],
+      [`a{b:"${'('.repeat(100)}"}/*${'{'.repeat(100)}*/`, 'css']]) assert.ok('code' in await format(text, extension), text.slice(0, 20))
+  })
+
+  it('takes a file as Node runs it: a hashbang ending in blanks, a CommonJS `return` at the top level, `1e0`', async () => {
+    assert.deepEqual(await format('#!/usr/bin/env node \nif(process.env.CI)return\nmodule.exports=1e0', 'js'), { code: '#!/usr/bin/env node\nif (process.env.CI) return;\nmodule.exports = 1;\n' })
   })
 
   it('ends the line a block comment over more than one ends, indented as its first', async () => {
@@ -337,6 +370,7 @@ describe('format', () => {
     for (const text of [`function f(x){if(x===0)return ${call}}`, `function f(x){if(x===0){return ${call}}}`]) {
       assert.deepEqual(await format(text, 'js'), { code: `function f(x) {\n  if (x === 0) {\n    return ${call};\n  }\n}\n` }, text)
     }
+    assert.deepEqual(await format('if (a) {\n  ;(b as any).c = d\n}\n', 'ts'), { code: 'if (a) (b as any).c = d;\n' }, 'an empty one beside it')
     assert.deepEqual(await format('for(;;){if(a){break}if(b){continue}if(c){throw e}if(d){e()}}', 'js'),
       { code: 'for (;;) {\n  if (a) break;\n  if (b) continue;\n  if (c) throw e;\n  if (d) e();\n}\n' }, 'whichever statement it holds')
     assert.deepEqual(await format('function f(x:number){if(x){return x as T}}', 'ts'), { code: 'function f(x: number) {\n  if (x) return x as T;\n}\n' }, 'in TypeScript')
@@ -412,6 +446,7 @@ describe('layoutBlankLines', () => {
     assert.deepEqual(await layoutBlankLines('const s = `a\n\n${b}`;\n\nx();\n', 'js'), [3], 'past a substitution')
     assert.deepEqual(await layoutBlankLines('const e = <p title="x\n\ny">\n  a\n\n  <b />\n</p>;\n\nexport default e;\n', 'jsx'), [7], 'a JSX string\'s and its text\'s')
     assert.deepEqual(await layoutBlankLines('type T = `a\n\nb`;\n\nexport type U = 1;\n', 'ts'), [3], 'a template literal type\'s')
+    assert.deepEqual(await layoutBlankLines('type T = `a\n\n${B}\n\n`;\n\nexport type U = 1;\n', 'ts'), [5], 'and past what it substitutes')
     assert.deepEqual(await layoutBlankLines('a {\n  b: c;\n}\n\n/* x\n\ny */\nd {\n  e: f;\n}\n', 'css'), [3], 'a style sheet\'s comment\'s')
     assert.deepEqual(await layoutBlankLines('{\n  "a": 1,\n\n  "b": 2\n}\n', 'json'), [2], 'JSON\'s')
   })

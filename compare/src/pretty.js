@@ -1,8 +1,9 @@
 import { getOxc } from '#oxc'
-import { bracesAside, brokenBare, conciseArrow, unbrace, unbraced } from './braces.js'
+import { bracesAside, brokenBare, conciseArrow, itemsOf, unbrace, unbraced } from './braces.js'
 import { blanksFrom, comments, emptyComments, keptComments, unempty } from './comments.js'
 import { indentless, sameCss } from './css.js'
 import { NUMBER, numberSpelling, scriptForm } from './form.js'
+import { cssNestsDeep, nestsDeep, treeNestsDeep } from './nesting.js'
 import { loadCssTree, loadFormatter } from './peers.js'
 
 // So files alike but for layout print alike: objects by width alone, not kept broken after `{`; lists broken
@@ -31,10 +32,12 @@ const sameList = (a, b) => a.length === b.length && a.every((item, i) => item ==
 
 // null for a text that is no script's, or does not parse.
 export function parsed(text, extension) {
-  if (!SCRIPTS.has(extension)) return null
+  if (!SCRIPTS.has(extension) || nestsDeep(text)) return null
   const lang = extension === 'tsx' ? 'tsx' : /^[cm]?ts$/u.test(extension) ? 'ts' : 'jsx'
-  const sourceType = extension.startsWith('m') ? 'module' : extension.startsWith('c') ? 'commonjs' : 'unambiguous'
-  const result = getOxc().parseSync(`file.${extension}`, text, { lang, sourceType, preserveParens: false })
+  const read = (sourceType) => getOxc().parseSync(`file.${extension}`, text, { lang, sourceType, preserveParens: false })
+  let result = read(extension.startsWith('m') ? 'module' : extension.startsWith('c') ? 'commonjs' : 'unambiguous')
+  // Neither a module nor a script, it may be CommonJS, which may return at its top level.
+  if (result.errors.length > 0 && !extension.startsWith('m')) result = read('commonjs')
   return result.errors.length > 0 ? null : result
 }
 
@@ -48,6 +51,8 @@ function chain(node, operator) {
   }
   return operands
 }
+// A union or intersection of one type, led by its `|` or `&`, is that type.
+const alone = (node) => ((node?.type === 'TSUnionType' || node?.type === 'TSIntersectionType') && node.types.length === 1 ? alone(node.types[0]) : node)
 // `!0` and `!1`, as a minifier writes `true` and `false`: the literal each reads as, which nothing binds
 // otherwise, so that either reads alike wherever it is; in a script without types alone, as TypeScript
 // types `!0` as `boolean` and `true` as `true`, and refuses `!0 as const`.
@@ -75,7 +80,7 @@ function literal(node, reads, held) {
 // A property keyed `__proto__`, which written out in full in an object sets its prototype, and as a shorthand
 // doesn't: whether a property is a shorthand is compared of it alone (longhand).
 const protoKey = (node) => !node.computed && (node.key?.name === '__proto__' || node.key?.value === '__proto__')
-const fields = (node) => Object.keys(node).filter((key) => !POSITION.has(key) && !(node.type === 'Literal' && (key === 'raw' || key === 'regex' || (key === 'value' && node.regex)))
+const fields = (node) => Object.keys(node).filter((key) => !POSITION.has(key) && key !== 'hashbang' && !(node.type === 'Literal' && (key === 'raw' || key === 'regex' || (key === 'value' && node.regex)))
   && !(node.type === 'Property' && key === 'shorthand' && !protoKey(node)))
 
 // `{ x: x }` as `{ x }`, and `{ x: x = 1 }` in a pattern as `{ x = 1 }`: an edit, null for any other,
@@ -99,7 +104,7 @@ function rebraced(code, extension, parse) {
 function sameTree(a, b, reads) {
   const work = [[a, b, false]]
   while (work.length > 0) {
-    let [x, y, held] = work.pop()
+    let [x, y, held] = work.pop().map(alone)
     if (x.type && x.type === y?.type) [x, y] = [unbraced(x), unbraced(y)]
     if ((reads.booleans || reads.templates) && x.type !== y?.type) {
       x = literal(x, reads, held)
@@ -107,7 +112,7 @@ function sameTree(a, b, reads) {
     }
     if (typeof y !== 'object' || y === null || Array.isArray(x) !== Array.isArray(y)) return false
     let pairs
-    if (Array.isArray(x)) pairs = [x, y].map((list) => list.filter((node) => node?.type !== 'EmptyStatement'))
+    if (Array.isArray(x)) pairs = [itemsOf(x), itemsOf(y)]
     else if (x.type === 'LogicalExpression' && y.type === 'LogicalExpression' && x.operator === y.operator) pairs = [chain(x, x.operator), chain(y, y.operator)]
     else {
       const keys = fields(x)
@@ -336,6 +341,7 @@ export async function format(text, extension) {
   let tree
   try {
     tree = parsed(text, extension)
+    if (SCRIPTS.has(extension) ? tree === null || treeNestsDeep(tree.program) : kind.csstree ? cssNestsDeep(kind.csstree, text) : nestsDeep(text)) return { error: 'unformattable' }
   } catch {
     return { error: 'pretty-mismatch' }
   }

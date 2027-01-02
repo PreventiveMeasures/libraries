@@ -49,13 +49,14 @@ function writeDisk(root, entries) {
 // for every run, as Node caches them.
 const CLI = join(import.meta.dirname, '..', 'bin', 'deptree.js')
 const COMPILED = temp('deptree-bin-compiled-')
-function cli(home, args, { preload, env = {} } = {}) {
+function cli(home, args, { preload, env = {}, through = [] } = {}) {
   const node = preload === undefined ? [] : ['--import', pathToFileURL(join(home, preload)).href]
   // Every scope's own token too, as @acme's ACME_NPM_TOKEN or NPM_TOKEN_ACME.
   const outer = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().includes('NPM_TOKEN')))
   const tokens = { GITHUB_TOKEN: undefined, GH_TOKEN: undefined, NPM_CONFIG_CACHE: undefined, CARGO_HOME: undefined, FORCE_COLOR: undefined }
   const caches = { HOME: home, XDG_CACHE_HOME: join(home, 'xdg'), LOCALAPPDATA: join(home, 'local'), npm_config_cache: join(home, 'cache'), NODE_COMPILE_CACHE: COMPILED, NO_COLOR: '1' }
-  const r = spawnSync(process.execPath, [...node, CLI, ...args], { env: { ...outer, ...tokens, ...caches, ...env }, encoding: 'utf8', timeout: 30_000 })
+  const [command, ...rest] = [...through, process.execPath, ...node, CLI, ...args]
+  const r = spawnSync(command, rest, { env: { ...outer, ...tokens, ...caches, ...env }, encoding: 'utf8', timeout: 30_000 })
   assert.equal(r.error, undefined)
   return r
 }
@@ -339,6 +340,17 @@ describe('deptree compare', async () => {
     ].join('\n'), 'byte for byte where stdout is no terminal, so that patch -p1 applies it')
     assert.match(r.stderr, /^0 only in the tree, 2 only on disk, 1 different$/mu)
     assert.equal(r.status, 1)
+  })
+
+  it('gives a binary file no patch', () => {
+    const binary = join(home, 'binary')
+    writeDisk(binary, side({ ...files, 'node_modules/a/index.js': file('a\0') }))
+    assert.equal(run('--diff', binary).stdout, '~ node_modules/a/index.js  (content)\n')
+  })
+
+  it('ends as it would where its reader has read enough', () => {
+    const { stderr } = cli(home, ['compare', '--npm', '11.12.1', project], { through: ['sh', '-c', '{ "$@"; echo "exit $?" >&2; } | :', 'sh'] })
+    assert.match(stderr, /1 different; 1 left out \(--all lists them\)\nexit 1\n$/u)
   })
 
   it('exits 2 on trouble, saying what', () => {

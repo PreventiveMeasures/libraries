@@ -67,7 +67,7 @@ anonymously.
   --metadata         fetch each package's version document from npm's
                      registry too, and hold its tarball's dist to it
   --all              list what is left out too
-  --diff             follow each file of other content with its patch, as
+  --diff             follow each text file of other content with its patch, as
                      git diff writes it, for patch -p1 or git apply in <dir>
   -h, --help         show this message
 `
@@ -183,7 +183,11 @@ async function main(argv) {
   // A file of other content, with its mode lines where those differ too, as
   // patch -p1 carries out no link's. A name that ends in a space git apply
   // reads, and patch does not.
-  const patch = ({ content, status }) => (values.diff && content ? painted(formatPatch([status])) : '')
+  const patch = ({ content, status }) => {
+    const text = values.diff && content ? formatPatch([status]) : ''
+    // A binary file's has no hunk, and git apply refuses the others with it.
+    return text.includes('\n@@ ') ? painted(text) : ''
+  }
   process.stdout.write(listed.map((change) => line(change) + patch(change)).join(''))
   note(summary(listed, left.size))
   if (name === 'pnpm') pruneHint(listed)
@@ -270,6 +274,13 @@ const note = (text) => process.stderr.write(`${text}\n`)
 const fail = (message) => {
   process.stderr.write(message)
   process.exit(2)
+}
+
+// `head`, or a pager quit, closes the pipe early.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on('error', (error) => {
+    if (error.code !== 'EPIPE') throw error
+  })
 }
 
 try {

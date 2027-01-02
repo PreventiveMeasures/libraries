@@ -23,9 +23,13 @@ export function conciseArrow(text, node) {
 // A statement such an `if` may hold bare or braced alike: none an `else` after it could join.
 const SIMPLE = new Set(['ExpressionStatement', 'ReturnStatement', 'ThrowStatement', 'BreakStatement', 'ContinueStatement'])
 
-// The one such statement an `if` holds in braces, else null.
-const braced = (node) => (node.type === 'IfStatement' && node.alternate === null && node.consequent.type === 'BlockStatement'
-  && node.consequent.body.length === 1 && SIMPLE.has(node.consequent.body[0].type) ? node.consequent.body[0] : null)
+// The one such statement an `if` holds in braces, else null: an empty one beside it, as the `;` that leads a line in
+// code written without them, does nothing.
+function braced({ type, alternate, consequent }) {
+  if (type !== 'IfStatement' || alternate !== null || consequent.type !== 'BlockStatement') return null
+  const [only, second] = consequent.body.filter((statement) => statement.type !== 'EmptyStatement')
+  return second === undefined && SIMPLE.has(only?.type) ? only : null
+}
 
 // Either as it reads without its braces, for the check's tree.
 export function unbraced(node) {
@@ -33,8 +37,28 @@ export function unbraced(node) {
   return lone ? { ...node, expression: true, body: lone.argument } : only ? { ...node, consequent: only } : node
 }
 
-// Either's braces, and an arrow's `return`, set aside for the check's text form.
+// `{' '}`, as oxfmt writes a space among JSX's children at a line break, or drops one elsewhere.
+const isSpace = ({ type, expression }) => type === 'JSXExpressionContainer'
+  && (expression.value === ' ' || (expression.quasis?.length === 1 && expression.quasis[0].value.cooked === ' '))
+
+// Text among them as JSX reads it: blanks holding a line break as one space, or as none beside a tag or `{`; as written
+// where a no-break space, say, is among them, which compilers don't read alike.
+const jsxText = (raw) => raw.replaceAll(/(?<!\s)[\t ]*[\n\r][\t\n\r ]*(?!\s)/gu, (run, at) => (at === 0 || at + run.length === raw.length ? '' : ' '))
+
+// A list but for its empty statements, JSX text and the spaces beside it joined.
+export function itemsOf(list) {
+  const items = []
+  for (const node of list) {
+    const text = node?.type === 'JSXText' ? jsxText(node.raw) : node && isSpace(node) ? ' ' : null
+    if (text !== null && typeof items.at(-1) === 'string') items.push(items.pop() + text)
+    else if (text !== '' && node?.type !== 'EmptyStatement') items.push(text ?? node)
+  }
+  return items
+}
+
+// Either's braces, an arrow's `return`, and JSX's `{' '}`, set aside for the check's text form.
 export function bracesAside(node) {
+  if (node.type === 'JSXElement' || node.type === 'JSXFragment') return node.children.filter(isSpace).map(({ start, end }) => [start, end, ''])
   const lone = lonelyReturn(node)
   if (lone) return [[node.body.start, node.body.start + 1, ''], [lone.start, lone.start + 'return'.length, ''], [node.body.end - 1, node.body.end, '']]
   return braced(node) ? [[node.consequent.start, node.consequent.start + 1, ''], [node.consequent.end - 1, node.consequent.end, '']] : []

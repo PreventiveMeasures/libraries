@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { compareTrees, formatPatch } from '../compare.js'
 
@@ -47,6 +48,13 @@ describe('renames by path', () => {
   it('pairs nothing by family where a file has two partners', () => {
     assert.deepEqual(renames({ 'src/a.js': SOURCE }, { 'dist/a.js': FIFTH, 'esm/a.js': FIFTH }), ['added dist/a.js', 'added esm/a.js', 'deleted src/a.js'])
     assert.deepEqual(renames({ 'dist/a.js': SOURCE, 'esm/a.js': SOURCE }, { 'out/a.js': FIFTH }), ['deleted dist/a.js', 'deleted esm/a.js', 'added out/a.js'])
+  })
+
+  it('reads a path thousands of directories deep at a cost of its length', () => {
+    const side = (top, data) => Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`${top}/${'a/'.repeat(2000)}${i}.js`, data])), start = cpuUsage()
+    assert.equal(renames(side('lib', SOURCE), side('dist', FIFTH)).filter((line) => line.endsWith('20%')).length, 5)
+    const { user, system } = cpuUsage(start)
+    assert.ok(user + system < 600_000)
   })
 
   it('gives way to a candidate halfway closer to 100% than the pair, on either side', () => {
