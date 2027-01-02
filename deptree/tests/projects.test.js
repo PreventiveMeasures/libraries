@@ -5,12 +5,10 @@ import { listExtensions } from '../src/pnpm/extensions.js'
 import { createHook } from '../src/pnpm/hook.js'
 import { listOverrides } from '../src/pnpm/overrides.js'
 import { checkProjects, readManifests } from '../src/pnpm/projects.js'
-import { dep, entry, lockfileOf } from './helpers.js'
-import { HOST, sri } from './registry.js'
+import { I, dep, entry, lockfileOf } from './helpers.js'
+import { HOST } from './registry.js'
 
 // As pnpm's satisfiesPackageManifest holds a project to its importer.
-
-const I = sri('')
 
 const LOCKFILE = (await parsePnpmLockfile(`lockfileVersion: '9.0'
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { basename, relative } from 'node:path/posix'
-import { afterEach, describe, it } from 'node:test'
+import { describe, it } from 'node:test'
 import { buildPnpmTree } from '../pnpm.js'
 import { hoistedBuilds, hoistedTree, packageIdOf } from '../src/pnpm/hoisted.js'
 import { hoistedLayout12 } from '../src/pnpm/hoisted12.js'
@@ -10,9 +10,6 @@ import { HOST, sha256, stubRegistry, tarball } from './registry.js'
 // The trees pnpm 10's and 11's hoisted linker installs, from tarballs made
 // here. What each test holds them to is what real installs of pnpm 10 and 11
 // made of trees of the same shape.
-
-const realFetch = globalThis.fetch
-afterEach(() => { globalThis.fetch = realFetch })
 
 const CRLF_BIN = { data: '#!/usr/bin/env node\r\nconsole.log(1)\r\n', mode: 0o644 }
 

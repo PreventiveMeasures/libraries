@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict'
-import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { createVfs } from '@preventive/vfs'
 import { packDirectory } from '../src/pnpm/packlist.js'
-import { cpuMs } from './helpers.js'
+import { inTime } from './helpers.js'
 
 // What pnpm 10, 11 and 12 install of a `file:` dependency's directory.
 // Each list here is what real installs of these versions kept, file for file.
@@ -345,16 +344,15 @@ describe('packDirectory bounds', () => {
   const own = (pnpm, name) => (pnpm === V12 ? [name] : [])
 
   it('matches in time linear in the path and the pattern', () => {
-    const start = cpuUsage()
     const name = 'a'.repeat(250)
     const glob = `${'*a'.repeat(60)}b`
-    for (const pnpm of ALL) {
-      assert.deepEqual(pack({ [name]: '', b: '' }, pnpm, { files: [glob] }), ['package.json'], pnpm)
-      assert.deepEqual(pack({ [`l/${name}`]: '', '.npmignore': `${glob}\n` }, pnpm), [...own(pnpm, '.npmignore'), `l/${name}`, 'package.json'], pnpm)
-      assert.deepEqual(pack({ x: '', 'a/b/x': '', y: '', '.npmignore': `${'**/'.repeat(100)}x\n` }, pnpm), [...own(pnpm, '.npmignore'), 'package.json', 'y'], pnpm)
-    }
-    const took = cpuMs(start)
-    assert.ok(took < 1000, `${took}ms`)
+    inTime(() => {
+      for (const pnpm of ALL) {
+        assert.deepEqual(pack({ [name]: '', b: '' }, pnpm, { files: [glob] }), ['package.json'], pnpm)
+        assert.deepEqual(pack({ [`l/${name}`]: '', '.npmignore': `${glob}\n` }, pnpm), [...own(pnpm, '.npmignore'), `l/${name}`, 'package.json'], pnpm)
+        assert.deepEqual(pack({ x: '', 'a/b/x': '', y: '', '.npmignore': `${'**/'.repeat(100)}x\n` }, pnpm), [...own(pnpm, '.npmignore'), 'package.json', 'y'], pnpm)
+      }
+    })
   })
 
   // Past it minimatch may make too large a regexp, which pnpm 10 and 11

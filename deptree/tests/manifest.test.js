@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { cpuUsage } from 'node:process'
 import { describe, it } from 'node:test'
 import { createVfs } from '@preventive/vfs'
 import { DeptreeError } from '../src/error.js'
@@ -14,7 +13,7 @@ import { checkWorkspace } from '../src/pnpm/workspace.js'
 import { Hoister } from '../src/yarn1/hoist.js'
 import { resolvePeers } from '../src/yarn1/peers.js'
 import { resolve } from '../src/yarn1/resolve.js'
-import { cpuMs } from './helpers.js'
+import { inTime } from './helpers.js'
 
 // What a project's own files may make of a builder, held to bounds: no
 // path out of the project, no nesting or chain that runs a recursion out of
@@ -50,11 +49,11 @@ describe('a glob or a name pattern', () => {
   // As a regexp, each of these takes hours.
   it('matched in time linear in the name', () => {
     const glob = '*a*a*a*a*a*a*a*a*b'
-    const start = cpuUsage()
-    assert.equal(createMatcher([glob])('a'.repeat(214)), false)
-    assert.equal(matchesGlob(glob, 'a'.repeat(255)), false)
-    assert.throws(() => checkWorkspace(['a'.repeat(255)], [glob]), /do not take this directory/u)
-    assert.ok(cpuMs(start) < 1000)
+    inTime(() => {
+      assert.equal(createMatcher([glob])('a'.repeat(214)), false)
+      assert.equal(matchesGlob(glob, 'a'.repeat(255)), false)
+      assert.throws(() => checkWorkspace(['a'.repeat(255)], [glob]), /do not take this directory/u)
+    })
   })
 
   it('matched as pnpm matches a name, and npm and yarn a path', () => {

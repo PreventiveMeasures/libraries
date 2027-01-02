@@ -4,12 +4,11 @@ import { parsePnpmLockfile } from '@preventive/lockfile/pnpm.js'
 import { buildGraph } from '../src/pnpm/graph.js'
 import { hoist } from '../src/pnpm/hoist.js'
 import { skippedSnapshots } from '../src/pnpm/install.js'
-import { HOST, sri } from './registry.js'
+import { I } from './helpers.js'
+import { HOST } from './registry.js'
 
 // What is checked here is the order pnpm walks a lockfile in, which
 // decides what is left out and what is hoisted.
-
-const I = sri('')
 
 // A key as pnpm writes it, quoted where it starts with a scope.
 const yaml = (key) => (key.startsWith('@') ? `'${key}'` : key)

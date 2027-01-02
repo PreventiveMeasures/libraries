@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { afterEach } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { crc32, deflateRawSync, deflateSync } from 'node:zlib'
 import { compress } from '@preventive/archive/compression.js'
@@ -14,6 +15,10 @@ process.env.HOME = NOWHERE
 process.env.npm_config_cache = NOWHERE
 delete process.env.NPM_CONFIG_CACHE
 delete process.env.CARGO_HOME
+
+// Each test stubs fetch for itself.
+const realFetch = globalThis.fetch
+afterEach(() => { globalThis.fetch = realFetch })
 
 const encoder = new TextEncoder()
 
