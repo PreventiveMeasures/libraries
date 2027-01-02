@@ -2,7 +2,7 @@
 
 import { dirname } from 'node:path'
 
-import { buildOptions, linking, loweredOf, metroGraph, withDefaults } from '@preventive/rn/src/bundle.js'
+import { buildOptions, linking, loweredOf, metroGraph, settled, withDefaults } from '@preventive/rn/src/bundle.js'
 import { resolutionOf } from './resolution.js'
 
 // options.changedAt(path): the dev bundler's version of the last change its watcher saw of it or a directory it is in.
@@ -21,7 +21,7 @@ export async function createBundler(options) {
       graph.onProgress = onProgress
       run.changes = changes
       run.at = at
-      return linking(run, async () => graph.result(await context.rebuild())).catch((error) => {
+      return linking(run, () => settled(run, graph, () => context.rebuild())).catch((error) => {
         throw Object.assign(error, { files: graph.files() })
       })
     },

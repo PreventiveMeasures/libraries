@@ -59,3 +59,19 @@ describe("Babel's workers, of plugins switched on", () => {
     assert.ok(fingerprint.reads.some(([path]) => path === join(root, 'data.txt')), JSON.stringify(fingerprint.reads))
   })
 })
+
+describe("Babel's workers, of a config that is an ES module", () => {
+  const { root, cleanup } = writeTree({
+    'package.json': { name: 'app' },
+    'babel.config.mjs': "import { readFileSync } from 'node:fs'\nimport own from './own.mjs'\nreadFileSync(new URL('data.txt', import.meta.url))\nexport default { plugins: [own] }\n",
+    'own.mjs': 'export default () => ({ visitor: {} })\n',
+    'data.txt': 'data',
+  })
+  after(cleanup)
+
+  it('have the fingerprint of what it imports and reads', () => {
+    const { modules, reads } = transformerOf({ corePath: CORE, options: { cwd: root, root, configFile: join(root, 'babel.config.mjs') }, profile: false, fingerprintOf: workerFingerprint }).fingerprint
+    assert.ok(modules.includes(join(root, 'own.mjs')), String(modules))
+    assert.ok(reads.some(([path]) => path === join(root, 'data.txt')), String(reads))
+  })
+})

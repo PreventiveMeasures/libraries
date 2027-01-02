@@ -120,7 +120,7 @@ describe('rn-serve', () => {
     const { stack, codeFrame } = JSON.parse(String(r.body))
     assert.deepEqual(stack, [{ file: join(app, 'index.js'), lineNumber: 6, column: 2, methodName: 'boom', collapse: false }, { file: 'http://elsewhere/x.bundle', lineNumber: 1, column: 1, collapse: false }])
     assert.deepEqual(codeFrame.location, { row: 6, column: 2 })
-    assert.match(codeFrame.content, /^>6 \| {3}throw new Error\('boom'\)\n {3}\| {3}\^$/mu)
+    assert.match(codeFrame.content, /^> 6 \| {3}throw new Error\('boom'\)\n {4}\| {3}\^$/mu)
     const bad = await symbolicated(server, [1])
     assert.deepEqual([bad.status, JSON.parse(String(bad.body)).error], [400, 'Bad frame at line 0: Expected frame to be a JSON object'])
     assert.equal((await fetchRaw(`${server.url}/symbolicate`, { method: 'POST', body: 'x'.repeat(2 * 1024 * 1024) }).catch(() => ({ status: 413 }))).status, 413)

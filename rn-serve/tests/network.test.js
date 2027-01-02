@@ -184,6 +184,20 @@ describe('network: React Native DevTools\' Network panel', () => {
     assert.deepEqual(told, ['disable', 'enable'])
   })
 
+  it('goes on with the DevTools dev-middleware keeps as the device connects anew, until they close', async () => {
+    const network = inspector()
+    const socket = socketOf()
+    network.debuggerConnected(socket)
+    served(network)
+    await sleep(0)
+    connect(network, { has: 'r2' })
+    const { told } = report(network, 'r2')
+    await sleep(0)
+    assert.deepEqual(told, ['enable'])
+    socket.close()
+    assert.deepEqual(told, ['enable', 'disable'])
+  })
+
   it('tells a reporter at once where no DevTools may come, and lets it keep the requests of its start while one may, a while', async () => {
     const network = inspector({ wait: 30 })
     assert.deepEqual(report(network).told, ['disable'])

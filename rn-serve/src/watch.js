@@ -32,6 +32,12 @@ export function createWatcher(projectRoot, onChange, { watch = fsWatch, recursiv
   const watchers = new Map()
   let read = new Set()
   let dirs = new Set()
+  // Since when each of those is known as one, as Date.now(): 0 once a change of it is told of.
+  let known = new Map()
+  const tell = (path, event) => {
+    if (known.has(path)) known.set(path, 0)
+    onChange(path, event)
+  }
   // Those watched each on its own.
   let wanted = new Set()
   // The recursive watch of the root has the directories inside it.
@@ -55,7 +61,7 @@ export function createWatcher(projectRoot, onChange, { watch = fsWatch, recursiv
         // Only the build's directories count, of all the recursive watch sees. There, edits count only to files a build
         // read (a log written beside them mustn't rebuild); adds, removes and renames count for any, as they may change resolution.
         if (!dirs.has(dirname(path)) && !dirs.has(path)) return
-        if (event !== 'change' || read.has(path)) onChange(path, event)
+        if (event !== 'change' || read.has(path)) tell(path, event)
       })
       // A watch that fails (its directory removed, say) counts as a change.
       watcher.on('error', () => {
@@ -76,10 +82,12 @@ export function createWatcher(projectRoot, onChange, { watch = fsWatch, recursiv
     const dirTimes = new Map()
     for (const path of read) {
       const dir = dirname(path)
-      if (!watched.has(watchedBy(dir))) continue
+      const anew = watched.has(watchedBy(dir))
+      // Elsewhere, an edit was dropped if no build done had read the path.
+      if (!anew && known.get(path) < since) continue
       if (!dirTimes.has(dir)) dirTimes.set(dir, mtimeOf(dir))
-      const mtime = mtimeOf(path) ?? dirTimes.get(dir)
-      if (mtime !== null && mtime >= since - SLACK_MS) onChange(path, 'rename')
+      const mtime = mtimeOf(path) ?? (anew || known.get(dir) >= since ? dirTimes.get(dir) : null)
+      if (mtime !== null && mtime >= since - SLACK_MS) tell(path, 'rename')
     }
   }
   return {
@@ -87,6 +95,8 @@ export function createWatcher(projectRoot, onChange, { watch = fsWatch, recursiv
     update(files, since = null) {
       read = new Set(files)
       dirs = dirsOf(projectRoot, read)
+      const now = Date.now()
+      known = new Map([...dirs, ...read].map((path) => [path, known.get(path) ?? now]))
       wanted = new Set(dirs.values().map(watchedBy))
       for (const [dir, watcher] of watchers) {
         if (wanted.has(dir)) continue
@@ -99,7 +109,7 @@ export function createWatcher(projectRoot, onChange, { watch = fsWatch, recursiv
         add(dir)
         if (watchers.has(dir)) watched.add(dir)
       }
-      if (since !== null && watched.size > 0) unseen(watched, since)
+      if (since !== null) unseen(watched, since)
     },
     close() {
       for (const watcher of watchers.values()) watcher.close()

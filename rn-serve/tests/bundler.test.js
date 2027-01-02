@@ -81,6 +81,14 @@ describe('createBundler', () => {
     assert.ok(error.files.includes(join(root, 'lib/value.js')))
   })
 
+  it('runs before the entry only what its graph has, as each edit leaves it, as Metro does', async (t) => {
+    const ENTRY = 'globalThis.result = globalThis.order ?? null\n'
+    const { edit, built } = await bundling(t, { 'index.js': ENTRY, 'setup.js': "globalThis.order = 'setup'\n" }, { runBeforeMain: ['./setup.js'] })
+    assert.equal(await built(), null)
+    edit('index.js', `${ENTRY}require('./setup')\n`)
+    assert.equal(await built(), 'setup')
+  })
+
   it('reads the manifests anew for its first build too, whenever that is', async (t) => {
     const { edit, built } = await bundling(t, APP)
     // The root manifest, which finding what runs before the entry reads, now redirects dep.

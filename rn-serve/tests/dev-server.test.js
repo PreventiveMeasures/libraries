@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
 import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, sep } from 'node:path'
+import { duplexPair } from 'node:stream'
 import { after, describe, it } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 
@@ -16,7 +18,8 @@ import { createDevBundler } from '../src/dev-bundler.js'
 import { moduleUrls } from '../src/hot.js'
 import { servedSourceMap, sourceOfRequest, sourceRoutes } from '../src/source-map.js'
 import { createWatcher } from '../src/watch.js'
-import { RUNTIME, run, writeTree } from './fixtures.js'
+import { acceptWebSocket } from '../src/websocket.js'
+import { METRO, RUNTIME, run, writeTree } from './fixtures.js'
 
 describe('the gate', () => {
   const gate = createGate({ hostnames: ['my-mac', 'my-mac.local'] })
@@ -226,6 +229,20 @@ describe('source maps, as Metro serves them', () => {
     assert.equal(sourceOfRequest(new URL(`http://localhost${named.sources[0]}`).pathname, routes), join(projectRoot, 'src/a#b?c.js'))
   })
 
+  it('names each file as it is on disk, though esbuild has it as a URL', async () => {
+    const names = ['a%20b.js', 'c#d.mjs', 'poly%20fill.js']
+    const { root, cleanup } = writeTree({ 'index.js': "import './a%20b'\nimport './c#d.mjs'\n", ...Object.fromEntries(names.map((name) => [name, 'f()\n'])) })
+    const bundler = createDevBundler({ projectRoot: root, esbuild, runtime: RUNTIME, metro: { ...METRO, polyfills: () => [join(root, 'poly%20fill.js')] }, targetOptions: () => ({}) })
+    try {
+      const outcome = await bundler.get({ entryFile: './index', platform: 'ios', dev: true, minify: false })
+      const served = JSON.parse(servedSourceMap(outcome.map, { projectRoot: root, routes: [] }))
+      for (const { sources } of [outcome.index(), served]) assert.deepEqual(names.filter((name) => !sources.includes(join(root, name))), [], String(sources))
+    } finally {
+      await bundler.dispose()
+      cleanup()
+    }
+  })
+
   it('reads a source request back to its file, inside its route alone', () => {
     assert.equal(sourceOfRequest('/[metro-project]/node_modules/x/a%20b.js', routes), join(projectRoot, 'node_modules/x/a b.js'))
     assert.equal(sourceOfRequest('/[metro-watchFolders]/1/shared/s.js', routes), join(sep, 'work', 'shared', 's.js'))
@@ -267,8 +284,8 @@ describe('source map lookups', () => {
 describe('symbolication', () => {
   it('draws a code frame as @babel/code-frame does, uncolored', () => {
     const source = ['one', 'two', 'three', '\tfour()', 'five', 'six', 'seven', 'eight', 'nine', 'ten'].join('\n')
-    assert.equal(drawCodeFrame(source, 4, 2), [' 2 | two', ' 3 | three', '>4 | \tfour()', '   | \t ^', ' 5 | five', ' 6 | six', ' 7 | seven'].join('\n'))
-    assert.equal(drawCodeFrame(source, 9, null), ['  7 | seven', '  8 | eight', '> 9 | nine', ' 10 | ten'].join('\n'))
+    assert.equal(drawCodeFrame(source, 4, 2), ['  2 | two', '  3 | three', '> 4 | \tfour()', '    | \t ^', '  5 | five', '  6 | six', '  7 | seven'].join('\n'))
+    assert.equal(drawCodeFrame(source, 9, null), ['   7 | seven', '   8 | eight', '>  9 | nine', '  10 | ten'].join('\n'))
   })
 
   it('takes a stack as Metro does, and refuses what it does not', () => {
@@ -402,6 +419,35 @@ describe('watching', () => {
     }
   })
 
+  it('tells once of an edit made as a build ran, of a path no build done had read by then', () => {
+    const { root, cleanup } = writeTree({ 'index.js': '', 'a.js': '' })
+    const [index, a] = ['index.js', 'a.js'].map((name) => join(root, name))
+    const fake = fakeWatch()
+    const changes = []
+    const watcher = createWatcher(root, (path) => changes.push(path), { watch: fake.watch, recursive: false })
+    const start = Date.now() - 60_000
+    for (const path of [index, a, root]) utimesSync(path, new Date(start - 1000), new Date(start - 1000))
+    try {
+      watcher.update([index], start)
+      writeFileSync(a, '1')
+      fake.fire(root, 'a.js')
+      const later = Date.now() + 60_000
+      // Of a build begun after the edit.
+      watcher.update([index, a], later)
+      assert.deepEqual(changes, [])
+      watcher.update([index, a], start)
+      watcher.update([index, a], start)
+      assert.deepEqual(changes, [a])
+      // One never there, in a directory known as it changed, whose watch told of what was added.
+      utimesSync(root, new Date(later), new Date(later))
+      watcher.update([index, a, join(root, 'none.js')], later)
+      assert.deepEqual(changes, [a])
+    } finally {
+      watcher.close()
+      cleanup()
+    }
+  })
+
   it('sees edits in a directory removed and made again, as a checkout or a generator does', async () => {
     const { root, cleanup } = writeTree({ 'index.js': '', 'gen/a.js': '1' })
     const dir = join(root, 'gen')
@@ -518,5 +564,16 @@ describe('the dev bundler, in the module format', () => {
     for (const minify of [false, true]) await index(minify)
     assert.match((await alone('../shared/Shared.js', false)).js, /var shared = "shared";/u)
     assert.doesNotMatch((await alone('../shared/Shared.js', true)).js, /var shared = /u)
+  })
+})
+
+describe('a WebSocket', () => {
+  it('is closed as its app is killed, which ends the connection with no close frame', async () => {
+    const [app, socket] = duplexPair()
+    let closed = false
+    acceptWebSocket({ method: 'GET', headers: { upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': Buffer.alloc(16).toString('base64') } }, Object.assign(socket, { setNoDelay() {} }), Buffer.alloc(0), () => ({ onClose: () => (closed = true) }))
+    app.resume().end()
+    await once(app, 'end', { signal: AbortSignal.timeout(1000) })
+    assert.ok(closed)
   })
 })

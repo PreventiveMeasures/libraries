@@ -35,11 +35,14 @@ export function createNetworkInspector({ wait = WAIT, maxBodies = MAX_BODIES } =
   let count = 0
   return {
     // dev-middleware's unstable_customInspectorMessageHandler, per DevTools connection; a device has one at a time.
-    handler({ device, debugger: frontend }) {
+    handler({ page, device, debugger: frontend }) {
       for (const other of hub.sessions) if (other.device.id === device.id && other.socket === null) end(hub, other)
-      const session = { device, frontend, socket: connecting, network: 'pending', reporter: null, enabling: new Set(), asking: new Set(), scripts: new Map() }
+      // With no DevTools connecting, it is made anew for those dev-middleware keeps, in order, as their device connects anew.
+      const kept = connecting === null ? hub.sessions.values().find((other) => other.device.id === device.id && other.page === page.id) : undefined
+      hub.sessions.delete(kept)
+      const session = Object.assign(kept ?? { socket: connecting, network: 'pending', reporter: null, scripts: new Map() }, { page: page.id, device, frontend, enabling: new Set(), asking: new Set() })
       hub.sessions.add(session)
-      session.socket?.once('close', () => end(hub, session))
+      if (kept === undefined) session.socket?.once('close', () => end(hub, session))
       return {
         handleDebuggerMessage: (message) => debuggerMessage(hub, session, message),
         handleDeviceMessage: (message) => deviceMessage(hub, session, message),

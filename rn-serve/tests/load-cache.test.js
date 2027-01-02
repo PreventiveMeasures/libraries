@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, sep } from 'node:path'
 import { after, describe, it } from 'node:test'
@@ -10,6 +10,7 @@ import esbuild from 'esbuild'
 import { loadCached, loweredOf } from '@preventive/rn/src/bundle.js'
 import { peers, projectBabel } from '@preventive/rn/src/cli.js'
 import { configKeyOf, fingerprintOf, withDependencies } from '../src/fingerprint.js'
+import { createDevBundler } from '../src/dev-bundler.js'
 import { createLoadCache, ownModules } from '../src/load-cache.js'
 import { linked, packedRecords, writeTree } from './fixtures.js'
 
@@ -200,6 +201,36 @@ describe('loadCached, with a store of load-cache.js', () => {
     assert.deepEqual([first.contents, stripped], ['// @flow\nconst n = 1\n', 1])
     assert.deepEqual(await run({ babel: false }).load('flow.js', flow, { stripFlow }), first)
     assert.equal(stripped, 1)
+  })
+})
+
+describe('a dev bundler, with a store', () => {
+  const APP = "import './a'\n"
+  const { root, cleanup } = writeTree({ 'index.js': "import './app'\n", 'app.js': APP, 'a.js': '', 'other.js': '' })
+  after(cleanup)
+  // -> [hits, misses] of each build of a run of rn-serve.
+  const run = async (steps) => {
+    const store = createLoadCache(join(root, 'cache'), { esbuild })
+    const counts = []
+    const bundler = createDevBundler({ projectRoot: root, esbuild, targetOptions: () => ({ store: store(null) }), onBuild: ({ cached: { hits, misses } }) => counts.push([hits, misses]) })
+    await steps((entryFile) => bundler.get({ entryFile, platform: 'ios', dev: true, minify: false }), (code) => {
+      writeFileSync(join(root, 'app.js'), code)
+      bundler.changed(join(root, 'app.js'), 'change')
+    })
+    await bundler.dispose()
+    await store.settled()
+    return counts
+  }
+
+  it('loads from it each file of a second bundle, and of a build after one that failed', async () => {
+    assert.deepEqual(await run(async (get) => [await get('./index'), await get('./other')]), [[0, 3], [0, 1]])
+    assert.deepEqual(await run(async (get, edit) => {
+      edit('const = 1')
+      await get('./index')
+      edit(APP)
+      await get('./index')
+      await get('./other')
+    }), [[1, 1], [2, 0], [1, 0]])
   })
 })
 
@@ -435,6 +466,42 @@ describe('configKeyOf', () => {
       assert.deepEqual([keys.every((each) => typeof each === 'string'), new Set(keys).size, globalThis.shownAlias], [true, 3, 1])
     } finally {
       delete globalThis.shownAlias
+      cleanup()
+    }
+  })
+
+  it("is of all each plugin of the file's own comes to, alone, and the same of each run", () => {
+    const { root, cleanup } = writeTree({
+      'package.json': { name: 'app' },
+      ...linked('@babel/core'),
+      'babel.config.js': "module.exports = { plugins: [() => ({ visitor: {} })], overrides: [{ test: './esm', plugins: ['./own.mjs'] }, { test: './given', plugins: [() => require('./given.cjs')] }, { test: './package', plugins: ['own'] }, { test: './shared', plugins: [() => require('shared')('./other')] }] }\n",
+      'own.mjs': "import plugin from './made.mjs'\nexport default () => plugin\n",
+      'made.mjs': 'export default { visitor: {} }\n',
+      'given.cjs': 'module.exports = { visitor: {} }\n',
+      'node_modules/babel-plugin-own/package.json': { name: 'babel-plugin-own', main: 'index.js' },
+      'node_modules/babel-plugin-own/index.js': "module.exports = () => require('./made')\n",
+      'node_modules/babel-plugin-own/made.js': 'module.exports = { visitor: {} }\n',
+      'node_modules/shared/package.json': { name: 'shared' },
+      'node_modules/shared/index.js': 'module.exports = (name) => require(name)\n',
+      'node_modules/shared/other.js': 'module.exports = { visitor: {} }\n',
+    })
+    const DIRS = ['esm', 'given', 'package', 'shared']
+    let keys = []
+    // The files of keys other than before an edit.
+    const changed = (edited) => {
+      if (edited !== null) appendFileSync(join(root, edited), '\n')
+      // As where the root config requires `shared` too, for another of its files.
+      const covered = new Set([...['babel.config.js', 'node_modules/shared/package.json', 'node_modules/shared/index.js'].map((path) => join(root, path)), ...withDependencies([createRequire(import.meta.url).resolve('@babel/core')])])
+      const key = configKeyOf(createRequire(join(root, 'index.js'))('@babel/core'), { cwd: root, root }, modules)
+      const before = keys
+      keys = DIRS.map((dir) => key(join(root, dir, 'a.js'), covered))
+      return DIRS.filter((_, i) => keys[i] !== before[i])
+    }
+    try {
+      for (const path of Object.keys(modules)) if (path.includes(BABEL_CORE)) delete modules[path]
+      const edits = [null, null, 'made.mjs', 'given.cjs', 'node_modules/babel-plugin-own/made.js', 'node_modules/babel-plugin-own/package.json', 'node_modules/shared/other.js']
+      assert.deepEqual(edits.map(changed), [DIRS, [], ['esm'], ['given'], ['package'], ['package'], ['shared']])
+    } finally {
       cleanup()
     }
   })

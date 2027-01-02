@@ -41,7 +41,8 @@ const APP = {
   'polyfill.js': "globalThis.log = ['polyfill']\nglobalThis.refreshes = 0\nglobalThis.fullRefreshes = []\n",
   'node_modules/react-native/package.json': { name: 'react-native', version: '0.81.0' },
   'node_modules/react-native/Libraries/Core/InitializeCore.js': INITIALIZE_CORE,
-  'node_modules/react-native/Libraries/Image/AssetRegistry.js': ASSET_REGISTRY,
+  // Metro runs the setup before the entry only where the app's graph has it.
+  'node_modules/react-native/Libraries/Image/AssetRegistry.js': `require('../Core/InitializeCore')\n${ASSET_REGISTRY}`,
   ...linked('react-refresh'),
 }
 
@@ -82,6 +83,25 @@ describe('the module format, of names JSON and JavaScript read otherwise', () =>
     const { js } = await bundlerOf(root, { polyfills: [] }).rebuild()
     assert.ok(!js.includes(LS))
     assert.deepEqual(run(js), ['proto', 'separated'])
+  })
+})
+
+describe("the module format, of a function's name, a module's `this` and an import of types alone", () => {
+  const { root, cleanup } = writeTree({
+    'index.ts': "import { A } from './types'\nconst f = (function () {\n  return function f() {}\n})()\nglobalThis.result = [f.name, this === globalThis, 1 as A]\n",
+    'types.ts': 'export type A = number\n',
+  })
+  after(cleanup)
+
+  it("keeps the name, has `this` the global object, as Metro's, and leaves out the import, as TypeScript does", async () => {
+    const { js, modules } = await bundlerOf(root, { entry: 'index.ts', polyfills: [] }).rebuild()
+    assert.deepEqual([modules.size, run(js)], [1, ['f', true, 1]])
+  })
+
+  it('keeps an import Babel left', async () => {
+    const babel = () => Promise.resolve("import { A } from './index.ts'\n")
+    const { modules } = await bundlerOf(root, { entry: 'index.ts', polyfills: [], babel, esm: true }).rebuild()
+    assert.deepEqual(modules.values().next().value.deps, [0])
   })
 })
 
@@ -210,6 +230,8 @@ describe('the module format', () => {
     assert.equal(value(context, 'app.Greeting()'), 'Hello world')
     // The optional dependency fails as Node's would, in its try block; the module stays strict.
     assert.deepEqual(value(context, '{ ...app.logo, id: typeof app.logo.id }'), { id: 'number', flash: 'MODULE_NOT_FOUND', strict: true })
+    const alone = await bundlerOf(root, { entry: 'label.js' }).rebuild()
+    assert.deepEqual(value(runApp(alone.js).context, 'log'), ['polyfill', 'label'])
   })
 
   it('keeps each module strict that was, minified too', async () => {
@@ -302,7 +324,7 @@ describe('the module format, with metro-runtime 0.81 (react-native 0.78)', () =>
     // As Babel's preset makes a module CommonJS: its exports values.
     'Greeting.js': "Object.defineProperty(exports, '__esModule', { value: true })\nlog.push('Greeting')\nexports.Greeting = function Greeting() {\n  return 'Hello'\n}\n",
     'Card.js': "log.push('Card')\nexport function Card() {\n  return 'card'\n}\n",
-    'index.js': "import { Greeting } from './Greeting'\nimport { Card } from './Card'\nlog.push('index')\nglobalThis.app = { Greeting, Card }\n",
+    'index.js': "import 'react-native/Libraries/Image/AssetRegistry'\nimport { Greeting } from './Greeting'\nimport { Card } from './Card'\nlog.push('index')\nglobalThis.app = { Greeting, Card }\n",
   })
   after(cleanup)
   // How often the app refreshed, and reloaded, of an edit.
@@ -325,7 +347,9 @@ describe('the module format, with metro-runtime 0.81 (react-native 0.78)', () =>
 describe("the module format, of the project's Babel output, its imports require calls", () => {
   const { root, cleanup } = writeTree({
     ...APP,
-    'index.js': "import cond from 'cond'\nglobalThis.result = { cond, required: require('./required') }\n",
+    'index.js': "import cond from 'cond'\nimport { load } from './optional'\nglobalThis.result = { cond, required: require('./required'), own: require('cond') }\nload().next().value.catch((error) => { result.optional = error.code })\n",
+    // As Babel leaves `await import()`, of what isn't installed.
+    'optional.js': "export function* load() {\n  try {\n    yield import('nowhere')\n  } catch {}\n}\n",
     'required.js': "module.exports = require('cond')\n",
     // As the package's exports have it, for an import and for a require call.
     'node_modules/cond/package.json': { name: 'cond', exports: { import: './esm.js', require: './cjs.js' } },
@@ -334,9 +358,11 @@ describe("the module format, of the project's Babel output, its imports require 
   })
   after(cleanup)
 
-  it('resolves an import Babel makes a require call as an ESM import, as Metro does', async () => {
+  it("resolves an import Babel makes a require call as an ESM import, the file's own require as one, and leaves an optional import() to reject, as Metro does", async () => {
     const { js } = await bundlerOf(root, { babel: commonJsBabel() }).rebuild()
-    assert.deepEqual(runApp(js).result, { cond: 'import', required: 'require' })
+    const { context } = runApp(js)
+    await sleep(1)
+    assert.deepEqual(value(context, 'result'), { cond: 'import', required: 'require', own: 'require', optional: 'MODULE_NOT_FOUND' })
   })
 })
 
@@ -380,8 +406,8 @@ describe("the module format, of rn.config.json's restrictions", () => {
 
   it('fails on the entry, a module run before it, and a polyfill', async () => {
     assert.deepEqual(await errorsOf({ disallowedPaths: ['{index,polyfill}.js', '**/InitializeCore.js'] }), [
+      [`node_modules/react-native/Libraries/Core/InitializeCore.js matches "**/InitializeCore.js" of rn.config.json's disallowedPaths`, 'node_modules/react-native/Libraries/Image/AssetRegistry.js'],
       [`index.js matches "{index,polyfill}.js" of rn.config.json's disallowedPaths`, null],
-      [`node_modules/react-native/Libraries/Core/InitializeCore.js matches "**/InitializeCore.js" of rn.config.json's disallowedPaths`, null],
       [`polyfill.js matches "{index,polyfill}.js" of rn.config.json's disallowedPaths`, null],
     ])
   })
