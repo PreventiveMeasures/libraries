@@ -143,12 +143,15 @@ const reloadApps = () => log(`rn-serve: reloading ${devServer.broadcast('reload'
 // A change rebuilds every bundle, 50 ms after the last one, a refresh at a time.
 let timer = null
 let refreshing = Promise.resolve()
-const watcher = createWatcher(projectRoot, (path, event) => {
-  devBundler.changed(path, event)
+const refreshSoon = () => {
   clearTimeout(timer)
   timer = setTimeout(() => {
     refreshing = refreshing.then(refresh).catch((error) => log(`rn-serve: ${error?.stack ?? error}`))
   }, 50)
+}
+const watcher = createWatcher(projectRoot, (path, event) => {
+  devBundler.changed(path, event)
+  refreshSoon()
 }, { onError: (error) => log(`rn-serve: can't watch: ${error.message}`) })
 
 const wildcard = host === '0.0.0.0' || host === '::'
@@ -242,9 +245,11 @@ function status(ms, cached) {
 
 // Logs each build, built or failed, and its warnings: of a bundle, those its build before didn't have.
 const warned = new Map()
-function built({ request, outcome, ms, cached }) {
+function built({ request, outcome, ms, cached, behind }) {
   // A file it read may have changed before its directory was watched: told of then, as the watcher can't.
   watcher.update(devBundler.files(), Date.now() - ms)
+  // A refresh passes over a bundle first building.
+  if (behind) refreshSoon()
   // Prune once per run, after the first build has touched its packs; also drop the old Babel-only cache.
   if (cacheDir !== null) pruned ??= prune(cacheDir, { before: [usersOwn('rn-serve-babel')] })
   const what = `${bundleName(request)} ${status(ms, cached)}`
@@ -300,10 +305,11 @@ function mountDebugger(serverUrl) {
       unstable_customInspectorMessageHandler: network.handler,
     })
     const listen = (path, listener) => mounted.websocketEndpoints?.[path]?.prependListener?.('connection', listener)
-    listen('/inspector/debug', network.debuggerConnected)
+    // Each connection's own socket: dev-middleware removes a WebSocket's listeners as it keeps it for a device reconnecting.
+    listen('/inspector/debug', (ws, { socket }) => network.debuggerConnected(socket))
     if (devtools) {
       const opener = createDevToolsOpener((device) => void openDebugger(serverUrl, device))
-      listen('/inspector/debug', opener.debuggerConnected)
+      listen('/inspector/debug', (ws, request) => opener.debuggerConnected(request.socket, request))
       listen('/inspector/device', opener.deviceConnected)
     }
     devServer.mount(mounted)

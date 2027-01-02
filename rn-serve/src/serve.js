@@ -48,8 +48,6 @@ export async function bundlingError(esbuild, errors, projectRoot) {
   }
 }
 
-const bundleKey = ({ entryFile, platform, dev, minify }) => [entryFile, platform, dev, minify].join('\0')
-
 const bundleOfUrl = (url) => {
   const parsed = URL.parse(url)
   return parsed === null ? null : attempt(() => bundleRequest(parsed))
@@ -74,7 +72,7 @@ export const rootOfHeader = (header) => attempt(() => decodeURIComponent(header)
 export function createDevServer({ projectRoot, watchFolders = [projectRoot], esbuild, devBundler, gate, log = () => {}, clientLogs = true, style }) {
   const sources = sourceRoutes(projectRoot, watchFolders)
   // One client log, and so one group state, for all apps, as in Metro.
-  const hot = createHot(clientLogs ? createClientLog(log, style) : () => {})
+  const hot = createHot(devBundler, clientLogs ? createClientLog(log, style) : () => {})
   const network = createNetworkInspector()
   const rootHeader = rootHeaderOf(projectRoot)
   let mounted = { middleware: (request, response, next) => next(), websocketEndpoints: {} }
@@ -195,7 +193,7 @@ function multipart(response) {
 async function serveBundle(request, response, bundle, { devBundler, esbuild, projectRoot, sources }) {
   const parts = bundle.kind === 'bundle' && request.method === 'GET' && /\bmultipart\/mixed\b/iu.test(request.headers.accept ?? '') ? multipart(response) : null
   const send = parts?.end ?? ((status, body, headers) => reply(response, status, body, headers))
-  const outcome = await devBundler.get(bundle, { onProgress: parts?.progress })
+  const outcome = await devBundler.get(bundle, { onProgress: parts?.progress, served: bundle.kind === 'bundle' && request.method === 'GET' })
   if (outcome === null) return send(404, JSON.stringify({ type: 'NotFoundError', message: `rn-serve: the project has no entry ${bundle.entryFile}`, errors: [] }), JSON_TYPE)
   if (!outcome.ok) return send(500, JSON.stringify(await bundlingError(esbuild, outcome.errors, projectRoot)), JSON_TYPE)
   if (bundle.kind === 'map') {
@@ -252,9 +250,12 @@ function createMessages() {
   }
 }
 
-// As Metro's HmrServer. Each HMRClient's bundles: bundle key -> the URL it named it by.
-function createHot(clientLog) {
+// As Metro's HmrServer. Each HMRClient's bundles, by their build's key: the URL it named each by, and `at`, the build
+// it runs, as it was last served or updated.
+function createHot(devBundler, clientLog) {
   const clients = new Map()
+  // The last sent of each build, by its key.
+  const errors = new Map()
   const sendAll = (client, messages) => {
     for (const message of messages) client.send(JSON.stringify(message))
   }
@@ -263,8 +264,19 @@ function createHot(clientLog) {
     const register = (url) => {
       if (typeof url !== 'string') return
       const normal = toNormalUrl(url)
-      const bundle = bundleOfUrl(normal)
-      if (bundle !== null) bundles.set(bundleKey(bundle), normal)
+      const request = bundleOfUrl(normal)
+      if (request === null) return
+      const key = devBundler.keyOf(request)
+      bundles.set(key, { request, url: normal, at: bundles.get(key)?.at ?? devBundler.buildOf(key)?.served })
+    }
+    // What the last build has that the app doesn't, or its error.
+    const missed = ([key, bundle]) => {
+      const last = devBundler.buildOf(key)?.last
+      if (last?.ok === false && errors.has(key)) return [{ type: 'error', body: errors.get(key) }]
+      if (last?.modules === undefined || bundle.at?.modules === undefined) return []
+      const body = hotUpdate(bundle.at, last, bundle.url)
+      bundle.at = last
+      return body === null ? [] : [{ type: 'update', body: { ...body, isInitialUpdate: true } }]
     }
     // The bundle its own URL names (?bundleEntry=index.bundle&platform=ios), on the Host it used.
     const query = new URL(client.request.url, 'http://localhost').searchParams
@@ -274,8 +286,8 @@ function createHot(clientLog) {
       const data = attempt(() => JSON.parse(text))
       if (data?.type === 'register-entrypoints') {
         if (Array.isArray(data.entryPoints)) data.entryPoints.forEach(register)
-        // An empty initial update (the app has the latest build) tells HMRClient it's connected.
-        sendAll(client, [{ type: 'update-start', body: { isInitialUpdate: true } }, { type: 'update-done', body: {} }, { type: 'bundle-registered' }])
+        // An initial update, though empty, tells HMRClient it's connected.
+        sendAll(client, [{ type: 'update-start', body: { isInitialUpdate: true } }, ...[...bundles].flatMap(missed), { type: 'update-done', body: {} }, { type: 'bundle-registered' }])
       } else if (data?.type === 'heartbeat') {
         client.send(text)
       } else if (data?.type === 'log') {
@@ -284,20 +296,26 @@ function createHot(clientLog) {
     }
     return { onMessage, onClose: () => clients.delete(client) }
   }
+  // By the build its request comes to now, as a file added or removed may have changed that.
+  const named = (bundles, key) => bundles.values().find(({ request }) => devBundler.keyOf(request) === key)
   const error = (body, requests) => {
     const text = JSON.stringify({ type: 'error', body })
-    const failed = new Set(requests.map(bundleKey))
+    const failed = requests.map(devBundler.keyOf)
+    for (const key of failed) errors.set(key, body)
     for (const [client, bundles] of clients) {
-      if (bundles.size === 0 || bundles.keys().some((key) => failed.has(key))) client.send(text)
+      if (bundles.size === 0 || failed.some((key) => named(bundles, key))) client.send(text)
     }
   }
   // With `recovered`, even where nothing changed, as an app shows a build error until an update.
   const update = (request, before, after, { recovered }) => {
-    const key = bundleKey(request)
+    const key = devBundler.keyOf(request)
     let sent = 0
     for (const [client, bundles] of clients) {
-      const url = bundles.get(key)
-      const body = url === undefined ? null : hotUpdate(before, after, url, { always: recovered })
+      const bundle = named(bundles, key)
+      // An app that connected since may run a later build.
+      if (bundle === undefined || bundle.at?.version > after.version) continue
+      const body = hotUpdate(bundle.at ?? before, after, bundle.url, { always: recovered })
+      bundle.at = after
       if (body === null) continue
       sendAll(client, [{ type: 'update-start', body: { isInitialUpdate: false } }, { type: 'update', body }, { type: 'update-done', body: {} }])
       sent++

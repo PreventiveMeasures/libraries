@@ -43,8 +43,9 @@ export function createLoadCache(dir, { esbuild, flow = null }) {
     writes = Promise.all([writes, written])
     return written
   }
-  const storeFor = (babel) => storeOf(babel, () => targetOf(babel), { salt, entries, track })
-  return Object.assign(storeFor, { settled: () => writes })
+  const settled = () => writes
+  const storeFor = (babel) => storeOf(babel, () => targetOf(babel), { salt, entries, track, settled })
+  return Object.assign(storeFor, { settled })
 }
 
 async function fingerprintFor(babel, entries) {
@@ -68,7 +69,7 @@ const CONFIG_KEYS = new WeakMap()
 const configKeysOf = (babel) => memo(CONFIG_KEYS, babel, () => configKeyOf(babel.core(), babel.configOptions, createRequire(import.meta.url).cache))
 const newTally = () => ({ hits: 0, misses: 0, memory: 0, unkept: {}, ms: 0 })
 
-function storeOf(babel, target, { salt, entries, track }) {
+function storeOf(babel, target, { salt, entries, track, settled }) {
   let tally = newTally()
   const timed = (run) => {
     const start = performance.now()
@@ -81,6 +82,7 @@ function storeOf(babel, target, { salt, entries, track }) {
   let pack = null
   let reading = null
   const read = async () => {
+    await settled()
     const made = await target().pack
     const start = performance.now()
     await made.load()
@@ -132,15 +134,16 @@ function storeOf(babel, target, { salt, entries, track }) {
       if (what === 'unkept') tally.unkept[why] = (tally.unkept[why] ?? 0) + 1
       else tally[what]++
     },
-    start: () => {
+    start: (full) => {
       tally = newTally()
+      if (full) reading = null
       if (babel !== null) CONFIG_KEYS.get(babel)?.start()
-      void target().pack.then((made) => made.start())
+      void target().pack.then((made) => made.start(full))
     },
-    finish: () => {
+    finish: (ok) => {
       const was = tally
       tally = newTally()
-      return { tally: was, written: track(target().pack.then((made) => made.finish())) }
+      return { tally: was, written: track(target().pack.then((made) => made.finish(ok))) }
     },
   }
 }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
 import { cpSync, existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join, relative } from 'node:path'
 import { after, describe, it } from 'node:test'
@@ -12,7 +13,8 @@ import { createDevBundler } from '../src/dev-bundler.js'
 import { indexMappings } from '../src/mappings.js'
 import { createDevServer } from '../src/serve.js'
 import { outcomeSourceMap, servedSourceMap, sourceRoutes } from '../src/source-map.js'
-import { OLD_RUNTIME, RUNTIME, commonJsBabel, png, run, runApp, writeTree } from './fixtures.js'
+import { METRO, OLD_RUNTIME, RUNTIME, commonJsBabel, png, run, runApp, writeTree } from './fixtures.js'
+import { socket } from './rn-serve-app.js'
 
 const REQUEST = { kind: 'bundle', entryFile: './index', platform: 'ios', dev: true, minify: false }
 const devBundlerOf = (root, options = {}) => createDevBundler({ projectRoot: root, esbuild, targetOptions: () => ({ define: {} }), ...options })
@@ -78,6 +80,16 @@ describe('keptLookups', () => {
     } finally {
       cleanup()
     }
+  })
+})
+
+describe('keptLookups, of many changes in a directory', () => {
+  it('lists it anew once', () => {
+    let listed = 0
+    const kept = keptLookups({ ...diskHost, dirents: () => (listed++, []) })
+    const changes = ['/a/x.js', '/a/y.js'].map((path) => ({ path, event: 'rename' }))
+    for (const { path } of changes) kept.host.isFile(path)
+    assert.deepEqual([kept.keeps(changes), listed], [true, 2])
   })
 })
 
@@ -200,6 +212,25 @@ describe('a dev bundler, of a change as it builds, and of files no build reads',
       }
     })
   }
+
+  it('says a change was seen as it built, and refreshes from the build before, though a request had the change built', async () => {
+    const { root, cleanup } = writeTree({ 'index.js': '' })
+    const behind = []
+    const readFile = (path) => {
+      if (behind.length === 0 && path === join(root, 'index.js')) devBundler.changed(path, 'change')
+      return diskHost.readFile(path)
+    }
+    const devBundler = devBundlerOf(root, { host: { ...diskHost, readFile, readFileAsync: undefined }, onBuild: (build) => behind.push(build.behind) })
+    try {
+      const first = await devBundler.get(REQUEST)
+      const second = await devBundler.get(REQUEST)
+      const [{ before, after: last }] = await devBundler.refresh()
+      assert.deepEqual([before === first, last === second, behind], [true, true, [true, false]])
+    } finally {
+      await devBundler.dispose()
+      cleanup()
+    }
+  })
 
   it('reads again a file kept in memory that a build no longer read, which the watcher then watched no more', async () => {
     const project = projectOf({ 'index.js': "import { a } from './a'\nglobalThis.result = a\n", 'a.js': "import { b } from './b'\nexport const a = b\n", 'b.js': "export const b = 'b'\n" })
@@ -464,6 +495,66 @@ describe('a dev server', () => {
   })
 })
 
+describe('a dev server, of apps with Fast Refresh', () => {
+  const label = (n) => `module.exports = 'label ${n}'\n`
+
+  it('updates each from the build it was served, whichever had the last built and however it names the entry, or tells it the error of that', async (t) => {
+    const { root, cleanup } = writeTree({ 'index.js': "require('./a')\nrequire('./b')\n", 'a.js': label(1), 'b.js': label(1) })
+    const bundler = devBundlerOf(root, { runtime: RUNTIME })
+    const { server, close, hotUpdate, hotError } = createDevServer({ projectRoot: root, esbuild, devBundler: bundler, gate: () => null })
+    t.after(async () => {
+      close()
+      await bundler.dispose()
+      cleanup()
+    })
+    await once(server.listen(0, '127.0.0.1'), 'listening')
+    const url = `http://127.0.0.1:${server.address().port}`
+    // An app served its bundle. -> connect() -> told(), each update since, [initial, ...labels], or its error.
+    const launch = async (entry) => {
+      const entryPoints = [`${url}/${entry}.bundle?platform=ios`]
+      await (await fetch(entryPoints[0])).text()
+      return async () => {
+        const { ws, messages } = await socket(`${url}/hot`)
+        ws.send(JSON.stringify({ type: 'register-entrypoints', entryPoints }))
+        return async () => {
+          ws.send('{"type":"heartbeat"}')
+          while (messages.at(-1)?.type !== 'heartbeat') await once(ws, 'message')
+          return messages.splice(0).flatMap(({ type, body }) => (type === 'update' ? [body.isInitialUpdate, ...body.modified.map(({ module: [, code] }) => /label \d/u.exec(code)[0])] : type === 'error' ? type : []))
+        }
+      }
+    }
+    const edit = (name, code) => {
+      if (code === null) rmSync(join(root, name))
+      else writeFileSync(join(root, name), code)
+      bundler.changed(join(root, name), code === null ? 'rename' : 'change')
+    }
+    const refresh = async () => {
+      for (const { request, before, after: built, good } of await bundler.refresh()) {
+        if (built.ok) hotUpdate(request, good, built, { recovered: !before.ok })
+        else hotError({}, [request])
+      }
+    }
+    const connect = await launch('index')
+    edit('a.js', label(2))
+    await refresh()
+    const app = await connect()
+    assert.deepEqual(await app(), [true, 'label 2'])
+    edit('a.js', label(3))
+    const other = await (await launch('index.js'))()
+    await refresh()
+    assert.deepEqual([await app(), await other()], [[false, 'label 3'], []])
+    edit('b.js', 'const = 1')
+    await refresh()
+    assert.deepEqual([await app(), await other(), await (await connect())()], [['error'], ['error'], ['error']])
+    edit('b.js', label(4))
+    await refresh()
+    assert.deepEqual([await app(), await other()], [[false, 'label 4'], [false, 'label 4']])
+    edit('index.js', null)
+    await refresh()
+    assert.deepEqual(await app(), ['error'])
+  })
+})
+
 describe('a dev bundler, serving sources', () => {
   for (const [format, runtime] of [['bundle', null], ['module', OLD_RUNTIME]]) {
     it(`serves current sources from retained builds, including the last good build during errors, and drops evicted sources, of the ${format} format`, async () => {
@@ -496,6 +587,7 @@ describe('a dev bundler, serving sources', () => {
         bundler.changed()
         assert.equal((await bundler.get(REQUEST)).ok, false)
         assert.deepEqual(source('dep.js'), [EDITED, EDITED])
+        if (format === 'module') assert.equal((await bundler.get({ ...REQUEST, entryFile: './dep.js', shallow: true }))?.ok, true)
         edit('index.js', 'globalThis.value = 2\n')
         bundler.changed()
         assert.equal((await bundler.get(REQUEST)).ok, true)
@@ -530,6 +622,23 @@ describe('a dev bundler, serving assets', () => {
       bundler.changed()
       assert.equal((await bundler.get(REQUEST)).ok, false)
       assert.equal(logo(), 'logo')
+    } finally {
+      await bundler.dispose()
+      cleanup()
+    }
+  })
+
+  it("names one of a watch folder as Metro's server does", async () => {
+    const { root, cleanup } = writeTree({
+      'app/index.js': "require('../shared/logo.png')\n",
+      'shared/logo.png': png(20, 10),
+      'node_modules/react-native/package.json': { name: 'react-native' },
+      'node_modules/react-native/Libraries/Image/AssetRegistry.js': 'exports.registerAsset = () => 1\n',
+    })
+    const bundler = devBundlerOf(join(root, 'app'), { metro: { ...METRO, watchFolders: [root] } })
+    try {
+      await bundler.get(REQUEST)
+      assert.ok(bundler.asset('/assets/[metro-watchFolders]/0/shared', 'logo', 'png'))
     } finally {
       await bundler.dispose()
       cleanup()

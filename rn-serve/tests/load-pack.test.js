@@ -48,6 +48,25 @@ describe('createPack', () => {
     await pack.finish()
   })
 
+  it('reads it again for a build of files none before it had, and after one that failed, then writes as one what all of them asked for', async () => {
+    const dir = join(root, 'f')
+    for (let n = 0; n < 8; n++) await build(dir, { set: [[n, n]] })
+    const pack = createPack(dir)
+    const ask = async ({ full = false, ok = true }, ...asked) => {
+      pack.start(full)
+      await pack.load()
+      const got = asked.map((n) => pack.get(key(n)))
+      await pack.finish(ok)
+      return got
+    }
+    assert.deepEqual(await ask({ full: true, ok: false }, 0), [0])
+    assert.equal(segments(dir).length, 8)
+    assert.deepEqual(await ask({}, 1), [1])
+    assert.equal(segments(dir).length, 1)
+    assert.deepEqual(await ask({}, 1), [null])
+    assert.deepEqual(await ask({ full: true }, 0, 1, 2), [0, 1, null])
+  })
+
   it('writes the segments as one, of as many as it has, of those the build asked for', async () => {
     const dir = join(root, 'c')
     for (let n = 0; n < 8; n++) await build(dir, { set: [[n, n]] })

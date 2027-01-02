@@ -3,7 +3,7 @@
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import fs, { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
-import { Module, createRequire } from 'node:module'
+import { Module, createRequire, registerHooks, syncBuiltinESMExports } from 'node:module'
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -13,7 +13,6 @@ const LOCKFILES = ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnp
 // node:fs sync calls (Babel loads configs sync) that read a file, and those that only check for one.
 const READS = ['readFileSync', 'readdirSync']
 const LOOKS = ['existsSync', 'statSync', 'lstatSync', 'accessSync']
-const NODE_MODULES = `${sep}node_modules${sep}`
 export const digest = (data) => createHash('sha256').update(data).digest('hex')
 export const memo = (map, key, make) => {
   if (!map.has(key)) map.set(key, make())
@@ -32,12 +31,25 @@ const shown = (_, value) => (typeof value === 'function' || value instanceof Reg
 function patched(object, names, wrap, run) {
   const originals = Object.fromEntries(names.map((name) => [name, object[name]]))
   for (const name of names) object[name] = wrap(originals[name], name)
+  const hooks = registerHooks({ resolve: noted })
   try {
     return run()
   } finally {
+    hooks.deregister()
     Object.assign(object, originals)
   }
 }
+
+// What each module had resolved as patched() ran, by its path: require.cache doesn't have what an ES module imports.
+const IMPORTS = new Map()
+function noted(specifier, context, next) {
+  const found = next(specifier, context)
+  const [from, to] = [context.parentURL, found.url].map((url) => attempt(() => fileURLToPath(url)))
+  if (from !== null && to !== null) memo(IMPORTS, from, () => new Set()).add(to)
+  return found
+}
+// What each module had required or imported as a key first took it: it may require more as a build runs it.
+const TAKEN = new Map()
 
 // -> Map<path, whether read> of what `load` read or only checked for. A function a config keeps from node:fs
 // (`const { readFileSync } = require('node:fs')`) stops recording once `load` is done.
@@ -55,7 +67,12 @@ function readsOf(load) {
     if (reading) note(path, READS.includes(name))
     return original(path, ...rest)
   }
-  patched(fs, [...READS, ...LOOKS], wrap, load)
+  // An ES module imports what of node:fs was last synced.
+  patched(fs, [...READS, ...LOOKS], wrap, () => {
+    syncBuiltinESMExports()
+    return load()
+  })
+  syncBuiltinESMExports()
   reading = false
   return reads
 }
@@ -100,7 +117,7 @@ export function withDependencies(modules, from = null) {
 // `load` is babel-transformer.js's loadConfig(). The inputs are given back for a later run to check (load-cache.js).
 export function workerFingerprint({ load, corePath, cwd, options }) {
   const reads = [...readsOf(load)]
-  const modules = withDependencies(Object.keys(createRequire(corePath).cache), cwd)
+  const modules = withDependencies([...Object.keys(createRequire(corePath).cache), ...[...IMPORTS.values()].flatMap((paths) => [...paths])], cwd)
   return { fingerprint: fingerprintOf(modules, options, reads), options, modules, reads }
 }
 
@@ -166,34 +183,42 @@ function lookingOnce(looked, load) {
 // file or fails. Call start() as each build starts.
 export function configKeyOf(core, options, modules) {
   const { cwd = process.cwd(), root, caller, envName } = options
-  // A digest of the code of the module at `path` and of the project's own modules it requires,
-  // transitively, per `modules` (require.cache): once a run, so later transforms' requires don't change it.
+  const takenBy = (path) => memo(TAKEN, path, () => [...(modules[path]?.children ?? []).map(({ filename }) => filename), ...(IMPORTS.get(path) ?? [])])
+  const isCovered = (path, covered) => covered.has(path) || covered.has(manifestOf(path))
+  // A digest of the code of the modules at `paths` and of those they require or import, transitively, per `modules`
+  // (require.cache) and IMPORTS, but of `covered` packages: once a run.
   const codes = new Map()
-  const code = (path) =>
-    memo(codes, path, () => {
-      const reached = new Set([path])
-      for (const each of reached) if (!each.includes(NODE_MODULES)) for (const child of modules[each]?.children ?? []) reached.add(child.filename)
-      return digest(JSON.stringify([...reached].toSorted().map((each) => [each, fileDigest(each)])))
+  const code = (paths, covered) =>
+    memo(codes, paths.join('\0'), () => {
+      const reached = new Set(paths)
+      for (const each of reached) for (const child of takenBy(each)) if (!isCovered(child, covered)) reached.add(child)
+      return digest(JSON.stringify(withDependencies([...reached]).toSorted().map((each) => [each, fileDigest(each)])))
     })
   // Each item of a config's, with its id: its type, name, file and options, digested once a run, as Babel
   // reuses them across files: a big alias map took 1 ms a key.
   const digests = new WeakMap()
+  // One given as a function has no file: `own` tells it apart, by a number a key can't have, as it differs by run.
+  const values = new Map()
   const itemsOf = (config) =>
     ['plugin', 'preset'].flatMap((type) =>
       config[`${type}s`].map((item) => {
         const given = typeof item.options === 'object' && item.options !== null ? memo(digests, item.options, () => digest(JSON.stringify(item.options, shown))) : item.options
-        return { item, type, id: JSON.stringify([type, item.name, item.file?.resolved, given]) }
+        const id = JSON.stringify([type, item.name, item.file?.resolved, given])
+        return { item, type, id, own: item.file === undefined ? `${id}${memo(values, item.value, () => values.size)}` : id }
       }),
     )
   // The root config's items: the workers' fingerprint covers what their factories require.
-  const rooted = new Set(attempt(() => itemsOf(core.loadPartialConfigSync({ ...options, filename: join(cwd, 'index.js') }).options).map(({ id }) => id)))
+  const rooted = new Set(attempt(() => itemsOf(core.loadPartialConfigSync({ ...options, filename: join(cwd, 'index.js') }).options).map(({ own }) => own)))
   // loadPartialConfig() runs no factories, so each other item is built alone, once a run, to see what it requires.
   const createItem = core.createConfigItemSync ?? core.createConfigItem
   const required = new Map()
-  const requiredOf = ({ item, type, id }) =>
-    memo(required, id, () => {
-      const own = createItem(item.options === undefined ? item.value : [item.value, item.options], { dirname: item.dirname, type })
-      return requiresOf(() => core.loadOptionsSync({ cwd, root, caller, envName, babelrc: false, configFile: false, [`${type}s`]: [own] })).map((path) => [path, code(path)])
+  const requiredOf = ({ item, type, own }, covered) =>
+    memo(required, own, () => {
+      // A function of its own, as Babel runs none again that it ran for another target.
+      const factory = typeof item.value === 'function' ? (...args) => item.value(...args) : item.value
+      const alone = createItem(item.options === undefined ? factory : [factory, item.options], { dirname: item.dirname, type })
+      const paths = requiresOf(() => core.loadOptionsSync({ cwd, root, caller, envName, babelrc: false, configFile: false, [`${type}s`]: [alone] }))
+      return code(paths.filter((path) => !isCovered(path, covered)), covered)
     })
   const looked = new Map()
   // Most files have no .babelrc, which Babel would look for in each directory up to its package's for each.
@@ -205,8 +230,8 @@ export function configKeyOf(core, options, modules) {
       if (partial === null) return null
       const items = itemsOf(partial.options)
       // Digest the code before any factory runs here.
-      const files = [...partial.files, ...items.map(({ item }) => item.file?.resolved)].filter((path) => path !== undefined && !covered.has(path)).map((path) => [path, code(path)])
-      const factories = items.filter(({ id }) => !rooted.has(id)).map(requiredOf)
+      const files = [...partial.files, ...items.map(({ item }) => item.file?.resolved)].filter((path) => path !== undefined && !covered.has(path)).map((path) => [path, code([path], covered)])
+      const factories = items.filter(({ own }) => !rooted.has(own)).map((each) => requiredOf(each, covered))
       return digest(JSON.stringify([files, factories, items.map(({ id }) => id), { ...partial.options, plugins: undefined, presets: undefined }], shown))
     })
   const start = () => {

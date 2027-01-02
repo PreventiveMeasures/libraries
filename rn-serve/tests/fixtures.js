@@ -39,6 +39,9 @@ export const ASSET_REGISTRY = 'const assets = []\nexports.registerAsset = (asset
 // rn's Babel, of no config but the plugin that makes a module CommonJS, and these.
 export const commonJsBabel = (...plugins) => babelWorkers(fileURLToPath(import.meta.resolve('@babel/core')), { babelrc: false, configFile: false, compact: false, plugins: [fileURLToPath(import.meta.resolve('@babel/plugin-transform-modules-commonjs')), ...plugins] })
 
+// What createDevBundler() takes of a Metro config that sets nothing.
+export const METRO = { assetExts: ['png'], resolver: {}, blockList: null, polyfills: () => [], minifyRefusal: null, transformRefusal: () => null, inlineRequires: () => null }
+
 // What a promise is rejected with, or null.
 export const failureOf = (promise) => promise.then(() => null, (error) => error)
 

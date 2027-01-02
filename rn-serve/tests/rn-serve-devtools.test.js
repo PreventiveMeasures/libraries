@@ -53,6 +53,9 @@ describe("rn-serve, with @react-native/dev-middleware and rn.config.json's devto
     '  }',
     '  return server',
     '}',
+    'const [device, debug] = [endpoint(), endpoint()]',
+    // As it keeps the DevTools of a device that connects anew.
+    "debug.on('connection', (ws) => device.on('connection', () => ws.removeAllListeners()))",
     'const opened = []',
     'exports.createDevMiddleware = () => ({',
     '  middleware: (request, response, next) => {',
@@ -61,7 +64,7 @@ describe("rn-serve, with @react-native/dev-middleware and rn.config.json's devto
     '    else return next()',
     '    response.end()',
     '  },',
-    "  websocketEndpoints: { '/inspector/device': endpoint(), '/inspector/debug': endpoint() },",
+    "  websocketEndpoints: { '/inspector/device': device, '/inspector/debug': debug },",
     '})',
     '',
   ].join('\n')

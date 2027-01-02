@@ -71,7 +71,7 @@ export function drawCodeFrame(source, line1, column0) {
   const width = String(end).length
   return lines.slice(start, end).map((text, i) => {
     const number = start + 1 + i
-    const gutter = `${String(number).padStart(width)} |`
+    const gutter = ` ${String(number).padStart(width)} |`
     const line = text.length > 0 ? ` ${text}` : ''
     if (number !== line1) return ` ${gutter}${line}`
     const caret = column0 == null ? '' : `\n ${gutter.replaceAll(/\d/gu, ' ')} ${text.slice(0, column0).replaceAll(/[^\t]/gu, ' ')}^`

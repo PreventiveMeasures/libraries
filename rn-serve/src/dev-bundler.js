@@ -6,6 +6,7 @@ import { utf8 } from '@preventive/rn/src/bundle.js'
 import { nodeEnvOf } from '@preventive/rn/src/cli.js'
 import { defaults, diskHost } from '@preventive/rn/src/defaults.js'
 import { prelude } from '@preventive/rn/src/serializer.js'
+import { sourcePath } from '@preventive/rn/src/source-map.js'
 import { createBundler } from './bundler.js'
 import { attempt, memo } from './fingerprint.js'
 import { moduleName } from './hot.js'
@@ -22,7 +23,7 @@ export const inside = (root, path) => {
 }
 
 // targetOptions({ platform, dev, inlineRequires }) gives bundle()'s options for the project's files. `metro` is
-// metroOptions()'s config; `injected`, createModuleBundler()'s.
+// metroOptions()'s config; `injected`, createModuleBundler()'s. onBuild()'s `behind`: a change was seen as it built.
 export function createDevBundler({ projectRoot, esbuild, targetOptions, host = diskHost, metro = NO_METRO, runtime = null, injected = [], maxBuilds = 8, onBuild = () => {} }) {
   const config = { projectRoot, esbuild, targetOptions, host, metro, runtime, injected, onBuild, caches: new Map(), ids: new Map(), edits: createEdits() }
   const builds = new Map()
@@ -32,10 +33,7 @@ export function createDevBundler({ projectRoot, esbuild, targetOptions, host = d
     if (build.version !== version) {
       const at = version
       build.version = at
-      build.outcome = build.outcome
-        .catch(() => {})
-        .then(() => run(config, build, at))
-        .finally(uncovered)
+      build.outcome = build.outcome.catch(() => {}).then(() => run(config, build, at)).finally(uncovered)
     }
     return build.outcome
   }
@@ -51,8 +49,9 @@ export function createDevBundler({ projectRoot, esbuild, targetOptions, host = d
     return Promise.all(dropped)
   }
 
-  // Null where the request names no entry here. A `shallow` request is a module's, from the last build.
-  const get = async (request, { onProgress = null } = {}) => {
+  // Null where the request names no entry here. A `shallow` request is a module's, from the last build. `served`: for
+  // an app to run.
+  const get = async (request, { onProgress = null, served = false } = {}) => {
     if (request.shallow) return moduleOutcome(builds, request, projectRoot)
     if (request.minify && metro.minifyRefusal !== null) return refused(metro.minifyRefusal)
     const entryPath = entryOf(config, request)
@@ -61,15 +60,17 @@ export function createDevBundler({ projectRoot, esbuild, targetOptions, host = d
     const target = { platform: request.platform, dev: request.dev }
     const [transformRefusal, inlineRequires] = await Promise.all([metro.transformRefusal(entryPath, target), metro.inlineRequires(entryPath, target)])
     if (transformRefusal !== null) return refused(transformRefusal)
-    const key = [entryPath, request.platform, request.dev, request.minify].join('\0')
+    const key = keyOf(request, entryPath)
     // Its `changes`, a watcher's since its last build started; null, a full build: its first, or one asked for.
-    const build = builds.get(key) ?? { request, entryPath, ...open(config, request, entryPath, inlineRequires), last: null, good: null, version: null, outcome: Promise.resolve(), waiting: new Set(), changes: null }
+    // `told`: its last and good builds as of the last refresh(). `served`: the last an app got.
+    const build = builds.get(key) ?? { request, entryPath, ...open(config, request, entryPath, inlineRequires), last: null, good: null, told: null, served: null, version: null, outcome: Promise.resolve(), waiting: new Set(), changes: null }
     builds.delete(key)
     builds.set(key, build)
     // Its build on its chain before another request may evict it.
     build.waiting.add(onProgress)
     const outcome = outcomeOf(build).finally(() => build.waiting.delete(onProgress))
     void evict(maxBuilds)
+    if (served && (await outcome).ok) build.served = await outcome
     return outcome
   }
 
@@ -83,6 +84,9 @@ export function createDevBundler({ projectRoot, esbuild, targetOptions, host = d
 
   return {
     get,
+    // Of the build a request comes to, however it names the entry.
+    keyOf: (request) => keyOf(request, entryOf(config, request)),
+    buildOf: (key) => builds.get(key),
     // `event` is fs.watch()'s. Of no path (a rebuild `b` asks for), each builds all anew, resolving and reading each
     // file again.
     changed(path = null, event = null) {
@@ -101,10 +105,11 @@ export function createDevBundler({ projectRoot, esbuild, targetOptions, host = d
       const out = []
       for (const [key, build] of [...builds]) {
         if (build.last === null) continue
-        const { last: before, good } = build
+        const { last: before, good } = build.told
         const entryPath = entryOf(config, build.request)
         if (entryPath === null || entryPath === build.entryPath) {
           out.push({ request: build.request, before, after: await outcomeOf(build), good })
+          build.told = { last: build.last, good: build.good }
           continue
         }
         builds.delete(key)
@@ -168,6 +173,8 @@ async function drop(build) {
   }
 }
 
+const keyOf = ({ platform, dev, minify }, entryPath) => [entryPath, platform, dev, minify].join('\0')
+
 const resolving = (metro, dev) => ({ assetExts: metro.assetExts, resolver: { ...metro.resolver, dev }, blockList: metro.blockList })
 
 // The entry a request names, as Metro resolves it from the project root, and only there.
@@ -199,6 +206,7 @@ function open({ projectRoot, esbuild, targetOptions, host, metro, runtime, injec
     polyfills: metro.polyfills(platform),
     runBeforeMain: metro.runBeforeMain?.(entryPath),
     assetRegistryPath: metro.assetRegistryPath,
+    watchFolders: metro.watchFolders ?? [],
     prelude: prelude(options.define?.__DEV__ ?? String(dev), nodeEnvOf(dev, options.define)),
   }
   const bundler = dev && runtime !== null ? createModuleBundler({ ...common, runtime, injected, ids, builds: cached.modules }) : createBundler({ ...common, outfile: 'rn-serve.bundle.js', sourcemap: true })
@@ -208,7 +216,7 @@ function open({ projectRoot, esbuild, targetOptions, host, metro, runtime, injec
 async function run({ projectRoot, onBuild }, build, at) {
   const bundler = await build.bundler
   const start = performance.now()
-  build.store?.start()
+  build.store?.start(build.changes === null || build.good === null)
   // Those seen since: a change seen as it builds is the next build's.
   const { changes } = build
   build.changes = []
@@ -230,15 +238,16 @@ async function run({ projectRoot, onBuild }, build, at) {
     if (!Array.isArray(error?.errors)) throw error
     build.last = { ok: false, version: at, errors: error.errors, files: new Set(error.files) }
   }
-  onBuild({ request: build.request, outcome: build.last, ms: Math.round(performance.now() - start), cached: build.store?.finish().tally ?? null })
+  if (changes === null) build.told = { last: build.last, good: build.good }
+  onBuild({ request: build.request, outcome: build.last, ms: Math.round(performance.now() - start), cached: build.store?.finish(build.last.ok).tally ?? null, behind: build.changes?.length !== 0 })
   return build.last
 }
 
 function moduleOutcome(builds, { entryFile, platform, dev, minify }, projectRoot) {
   const name = moduleName(entryFile)
-  for (const { request, last } of [...builds.values()].toReversed()) {
-    if (request.platform !== platform || request.dev !== dev || request.minify !== minify || last?.modules === undefined) continue
-    const record = last.modules.values().find((each) => each.name === name)
+  for (const { request, good } of [...builds.values()].toReversed()) {
+    if (request.platform !== platform || request.dev !== dev || request.minify !== minify || good?.modules === undefined) continue
+    const record = good.modules.values().find((each) => each.name === name)
     if (record !== undefined) return withIndex({ ok: true }, projectRoot, moduleBundled(record))
   }
   return null
@@ -250,7 +259,7 @@ function withIndex(outcome, projectRoot, bundled = null) {
   let index = null
   const indexOf = () => {
     const { originalPositionFor, sources } = bundled?.index() ?? indexOfMap(JSON.parse(made.map))
-    return { originalPositionFor, sources: sources.map((source) => (NAMESPACED.test(source) ? undefined : resolve(projectRoot, source))) }
+    return { originalPositionFor, sources: sources.map((source) => (NAMESPACED.test(source) ? undefined : resolve(projectRoot, sourcePath(source)))) }
   }
   const made = { ...outcome, index: () => (index ??= indexOf()) }
   return bundled === null ? made : withBundled(made, bundled)
