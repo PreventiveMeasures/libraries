@@ -71,6 +71,10 @@ describe('readCargoVendor', () => {
     assert.equal(readCargoVendor(zero, { z: { manifest: '[package]\nname = "z"\n', checksum: checksum(SUM) } })[`z 0.0.0 (${CRATES})`].directory, 'z')
   })
 
+  it('trims the version of a manifest, as cargo does', () => {
+    assert.equal(readCargoVendor(lock, withLog({ manifest: manifest('log', ' 0.4.0 ') }))[`log 0.4.0 (${GIT})`].directory, 'log')
+  })
+
   it('throws a TypeError for an entry that is not two texts', () => {
     assert.throws(() => readCargoVendor(lock, { ...VENDOR, rand: { manifest: VENDOR.rand.manifest } }), TypeError)
   })
@@ -114,6 +118,11 @@ describe('parseCargoChecksum', () => {
   it('reads a git checkout\'s as having no checksum of its own', () => {
     assert.equal(parseCargoChecksum(checksum(null)).checksum, undefined)
     assert.equal(parseCargoChecksum(JSON.stringify({ $comment: 'x', files: {}, package: null })).checksum, undefined)
+  })
+
+  // V8's regex engine runs out of stack, a RangeError, looping over one.
+  it('counts no key within a string of millions of characters', () => {
+    assert.equal(parseCargoChecksum(JSON.stringify({ $comment: ':":'.repeat(2 ** 22), files: {}, package: null })).checksum, undefined)
   })
 
   // JSON.parse would take the second "a.rs", and a check of the file

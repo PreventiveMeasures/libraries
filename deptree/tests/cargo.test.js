@@ -225,6 +225,19 @@ describe('a workspace', () => {
     await refused(lockOf(swapped), { 'Cargo.toml': app, 'other/Cargo.toml': '[package]\nname = "inner"\nversion = "0.0.2"\nedition = "2021"\n' }, /^DeptreeError: crates\/lib\/Cargo\.toml: dependencies\.inner: the lockfile resolves it to "inner 0\.0\.2", not "inner 0\.0\.1", which its path leads to$/u)
   })
 
+  it('takes any path for a dependency cargo does not read: a package\'s that is no member, which no feature turns on', async () => {
+    const { crates, files, packages, lockfile } = await workspace()
+    const run = (dir, path, lock = lockfile) => {
+      const manifest = `crates/${dir}/Cargo.toml`
+      return read(crates, { ...files, [manifest]: files[manifest].replace('[dependencies]\n', `[dependencies]\ngone = { path = "${path}", optional = true }\n`), 'Cargo.lock': lock })
+    }
+    for (const path of ['gone', '../../../gone']) assert.equal((await run('extra', path)).stats.vendored, 2)
+    const on = lockOf([...packages.filter(({ name }) => name !== 'extra'), { name: 'extra', version: '0.3.0', deps: ['gone', 'leaf'] }, { name: 'gone', version: '1.0.0' }])
+    await assert.rejects(run('extra', 'gone', on), /^DeptreeError: crates\/extra\/Cargo\.toml: dependencies\.gone: "crates\/extra\/gone\/Cargo\.toml" is not there, which cargo fails on$/u)
+    await assert.rejects(run('extra', '../../../gone', on), /leads out of the project, which is not read$/u)
+    await assert.rejects(run('lib', 'gone'), /^DeptreeError: crates\/lib\/Cargo\.toml: dependencies\.gone: "crates\/lib\/gone\/Cargo\.toml" is not there, which cargo fails on$/u)
+  })
+
   it('refuses what cargo refuses of one, and what it reads otherwise than this', async () => {
     const { crates, files, lockfile } = await workspace()
     const refused = (changed, message) => assert.rejects(read(crates, { ...files, ...changed, 'Cargo.lock': lockfile }), message)
@@ -238,7 +251,7 @@ describe('a workspace', () => {
     await refused({ 'crates/Cargo.toml': '[workspace]\n' }, /^DeptreeError: crates\/Cargo\.toml: a \[workspace\] between a package and the root, one workspace in another, is not supported$/u)
     await refused({ 'patched/Cargo.toml': `${files['patched/Cargo.toml'].replace('[package]\n', '[package]\nworkspace = "../crates"\n')}` }, /^DeptreeError: patched\/Cargo\.toml: package\.workspace: a package\.workspace pointing elsewhere than the root is not supported$/u)
     await refused({ 'Cargo.toml': root.replace('[package]\n', '[package]\nworkspace = ".."\n') }, /^DeptreeError: Cargo\.toml: package\.workspace: a root that points to a workspace above it/u)
-    await refused({ 'Cargo.toml': root.replace('exclude = [', 'exclude = ["", ') }, /^DeptreeError: Cargo\.toml: workspace\.exclude: the root is excluded from its own workspace, which cargo refuses$/u)
+    await refused({ 'Cargo.toml': root.replace('exclude = [', 'exclude = ["", ') }, /^DeptreeError: crates\/lib\/Cargo\.toml: package\.edition: inherits from a workspace, and no workspace root is given$/u)
     await refused({ 'Cargo.toml': root.replace('[workspace.package]', 'default-members = ["crates/extra", "patched"]\n\n[workspace.package]') }, /^DeptreeError: Cargo\.toml: workspace\.default-members: "patched" is no member, which cargo refuses$/u)
     await refused({ 'Cargo.toml': root.replace('crates/lib', '../lib') }, /^DeptreeError: Cargo\.toml: dependencies\.lib: "\.\.\/lib" leads out of the project, which is not read$/u)
     await refused({ 'Cargo.toml': root.replace('"crates/lib"', '"crates/extra/../lib"') }, /^DeptreeError: Cargo\.toml: dependencies\.lib: "crates\/extra\/\.\.\/lib" has a `\.\.` after a name, which is not supported$/u)
@@ -254,6 +267,18 @@ describe('a workspace', () => {
     // The default member excluded but taken by `members` is one cargo takes.
     const defaults = root.replace('[workspace.package]', 'default-members = ["crates/extra", "crates/lib"]\n\n[workspace.package]')
     assert.equal((await read(crates, { ...files, 'Cargo.toml': defaults, 'Cargo.lock': lockfile })).stats.vendored, 2)
+  })
+
+  it('takes a 2024 edition package that turns off the default features of what it inherits for cargo 1.99 alone', async () => {
+    const { crates, files, lockfile } = await workspace()
+    const run = (cargo, edition) => {
+      const root = files['Cargo.toml'].replace('edition = "2021"', `edition = "${edition}"`).replace('{ workspace = true }', '{ workspace = true, default-features = false }')
+      stubCrates(crates)
+      return buildCargoTree({ lockfile, manifests: manifestsOf({ ...files, 'Cargo.toml': root }), host: { ...HOST, cargo } })
+    }
+    await assert.rejects(run('1.98.1', 2024), /^DeptreeError: Cargo\.toml: dependencies\.dup: `default-features = false` over the workspace's, which cargo refuses before 1\.99$/u)
+    await run('1.99.0', 2024)
+    await run('1.98.1', 2021)
   })
 
   it('reads a [patch] from .cargo/config.toml, or .cargo/config where it is', async () => {
@@ -280,6 +305,7 @@ describe('findCargoMembers', () => {
     assert.deepEqual(findCargoMembers({ project: createVfs(files) }), ['.', 'crates/lib', 'crates/lib/inner'])
     const virtual = { 'Cargo.toml': '[workspace]\nmembers = ["b", "a"]\n', 'a/Cargo.toml': '[package]\nname = "a"\nversion = "0.1.0"\n\n[dependencies]\nc = { path = "../c" }\n', 'b/Cargo.toml': '[package]\nname = "b"\nversion = "0.1.0"\n', 'c/Cargo.toml': '[package]\nname = "c"\nversion = "0.1.0"\n' }
     assert.deepEqual(findCargoMembers({ project: createVfs(virtual) }), ['a', 'b', 'c'])
+    assert.deepEqual(findCargoMembers({ project: createVfs({ ...files, 'Cargo.toml': files['Cargo.toml'].replace('exclude = [', 'exclude = [".", '), 'crates/lib/Cargo.toml': virtual['b/Cargo.toml'] }) }), ['.'], 'the root alone where `exclude` takes it')
   })
 
   it('refuses as buildCargoTree refuses, a path in another case on macOS alone', async () => {
@@ -316,6 +342,7 @@ describe('a .crate', () => {
     await refused(crate('bad', '1.0.5', { '.cargo-checksum.json': '{}' }), /: "bad-1\.0\.5\/\.cargo-checksum\.json": a \.cargo-checksum\.json of its own, which cargo vendor lists and then writes over, so that cargo cannot build from it$/u)
     await refused(gzipped('bad', '1.0.8', await compress(rawTar([{ name: 'bad-1.0.8', data: 'x' }]), 'gzip')), /: "bad-1\.0\.8": the package's directory is not a directory$/u)
     await refused(rawCrate('bad', '1.0.9', [{ name: 'bad-1.0.9/a\\b', data: 'x' }]), /: the \.crate cannot be read: /u)
+    await refused(rawCrate('bad', '1.0.10', [{ name: 'pax_global_header', data: '13 comment=x\n', type: 'g' }, { name: 'bad-1.0.10/a', data: 'a' }]), /: "bad-1\.0\.10\/a": a global pax header ahead of it, which cargo refuses$/u)
   })
 
   // As cargo 1.97 was recorded vendoring each, run as a user but root: an
@@ -337,11 +364,14 @@ describe('a .crate', () => {
     await refused(crate('modes', '1.0.6', { wo: { data: 'w', mode: 0o200 } }), /: "modes-1\.0\.6\/wo": mode 200, which keeps cargo from reading it back to checksum it as any user but root, is not supported$/u)
   })
 
-  it('passes over what cargo vendor passes over before it looks at its type', async () => {
-    const files = { '.git/link': { type: 'symlink', linkname: '../src/lib.rs' }, '.cargo-ok': { type: 'symlink', linkname: 'src/lib.rs' }, '.gitignore': { type: 'symlink', linkname: 'src/lib.rs' }, 'sub/.cargo-ok/f': 'f' }
+  it('passes over what cargo vendor passes over, once cargo can unpack it', async () => {
+    const files = { '.git/config': '', '.cargo-ok': 'ok', '.gitignore': '', 'sub/.cargo-ok/f': 'f' }
     const { vfs } = await build([await crate('skips', '1.0.0', files)])
     assert.deepEqual(Object.keys(listing(vfs, '/vendor/skips')).sort(), ['.', '.cargo-checksum.json', 'Cargo.toml', 'src', 'src/lib.rs', 'sub', 'sub/.cargo-ok', 'sub/.cargo-ok/f'])
-    await assert.rejects(build([await crate('skips', '1.0.1', { 'sub/.cargo-ok': { type: 'symlink', linkname: '../src/lib.rs' } })]), /: "skips-1\.0\.1\/sub\/\.cargo-ok": a symlink, which cargo refuses$/u)
+    for (const path of ['.git/link', '.cargo-ok', '.gitignore', 'sub/.cargo-ok']) {
+      await refused(crate('skips', '1.0.1', { [path]: { type: 'symlink', linkname: 'x' } }), new RegExp(`: "skips-1\\.0\\.1/${RegExp.escape(path)}": a symlink, which cargo refuses$`, 'u'))
+    }
+    await refused(crate('skips', '1.0.2', { '.cargo-ok/f': '' }), /: "skips-1\.0\.2\/\.cargo-ok\/f": in a \.cargo-ok directory, where cargo fails to write its own \.cargo-ok$/u)
   })
 
   it('refuses a gzip cargo reads otherwise than the platform: more than one member, a header CRC, a pax size', async () => {

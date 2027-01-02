@@ -67,7 +67,8 @@ function share(graph, values, selected, options) {
   const specific = Map.groupBy(values.filter(isSpecific), (value) => value.dep)
   for (const key of graph.members) {
     if (key === current) result.set(key, [values.filter((value) => !isSpecific(value)), !options.noDefaultFeatures])
-    else if (selected.includes(key)) result.set(key, [(specific.get(nameOf(key)) ?? []).map((value) => featureValue(value.feature)), true])
+    // As a feature's name, whatever it says: `member/dep:name` is refused.
+    else if (selected.includes(key)) result.set(key, [(specific.get(nameOf(key)) ?? []).map(({ feature }) => ({ dep: undefined, feature, weak: false })), true])
   }
   return result
 }

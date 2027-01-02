@@ -33,7 +33,7 @@ describe('patchesCargoSource', () => {
     const corp = { ...CRATES_IO, registry: 'corp' }
     assert.deepEqual(['corp', 'crates-io', 'https://corp.example/index'].map((key) => patchesCargoSource(key, corp)), [true, false, false])
     const indexed = { ...CRATES_IO, index: 'sparse+https://corp.example/index/' }
-    assert.deepEqual(['sparse+https://corp.example/index', 'https://corp.example/index', 'corp'].map((key) => patchesCargoSource(key, indexed)), [true, false, false])
+    assert.deepEqual(['sparse+https://corp.example/index', 'sparse+https://corp.example/index.git/', 'https://corp.example/index', 'corp'].map((key) => patchesCargoSource(key, indexed)), [true, false, false, false])
   })
 
   it('patches a git repository by its URL whatever the reference, in lower case on github.com alone', () => {

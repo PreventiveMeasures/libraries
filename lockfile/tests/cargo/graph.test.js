@@ -441,6 +441,11 @@ describe('resolveCargoFeatures', () => {
     assert.deepEqual({ ...buildOf(v1, { packages: ['a 0.1.0'], features: ['extra'] }) }, { 'a 0.1.0': { normal: ['extra'], host: undefined } })
   })
 
+  it('refuses `dep:` after a member\'s name under resolver 1', () => {
+    const v1 = link({ change: { 'app 0.1.0': replaced(APP, ['edition = "2021"', 'edition = "2015"']), 'a 0.1.0': replaced(MANIFESTS['a 0.1.0'], ['b?/fast', 'dep:b']) } })
+    assert.throws(() => buildOf(v1, { packages: MEMBERS, features: ['a/dep:b'] }), refusal('"dep:b" is asked of "a 0.1.0", which has no such feature', 'features'))
+  })
+
   it('refuses a package built that depends on one package by two names, where the build turns both on', () => {
     const twice = (spec) => linkWith(`${APP}bb = { package = "b", version = "2"${spec} }\n`)
     assert.throws(() => buildOf(twice('')), byTwoNames(B2, 'b', 'bb'))

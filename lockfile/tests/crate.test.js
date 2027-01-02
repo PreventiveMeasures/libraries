@@ -60,7 +60,8 @@ describe('rust-semver.js, as the semver crate reads and matches', () => {
 
   it('in time linear in its length, whatever it is', () => {
     const long = 100000
-    for (const text of ['1.2.3-' + '1a.'.repeat(long) + '!', '>=1.2.3-' + '0'.repeat(long) + '!', ' '.repeat(long) + '1' + ' '.repeat(long) + 'x', Array.from({ length: long }, () => '1').join(',')]) {
+    // The last ran V8's regex engine out of stack, a RangeError.
+    for (const text of ['1.2.3-' + '1a.'.repeat(long) + '!', '>=1.2.3-' + '0'.repeat(long) + '!', ' '.repeat(long) + '1' + ' '.repeat(long) + 'x', Array.from({ length: long }, () => '1').join(','), `1.2.3-${'a'.repeat(2 ** 23)}`]) {
       inTime(1000, () => {
         assert.equal(parseVersion(text), undefined)
         assert.equal(parseVersionReq(text), undefined)
@@ -76,7 +77,7 @@ describe('rust-semver.js, as the semver crate reads and matches', () => {
     const version = parseVersion('1.0.0')
     const [comparator] = parseVersionReq('1.0.0')
     const notComparators = { name: 'TypeError', message: 'expected comparators, as parseVersionReq makes' }
-    for (const forged of [{ ...version, major: 1 }, { ...version, minor: -1n }, { ...version, patch: 2n ** 64n }, { ...version, pre: 'a..b' }, { ...version, build: 'a..b' }, { ...version, build: 7 }, { major: 1n, minor: 0n, patch: 0n, pre: '' }, null]) {
+    for (const forged of [{ ...version, major: 1 }, { ...version, minor: -1n }, { ...version, patch: 2n ** 64n }, { ...version, pre: 'a..b' }, { ...version, pre: 'a'.repeat(2 ** 23) }, { ...version, build: 'a..b' }, { ...version, build: 7 }, { major: 1n, minor: 0n, patch: 0n, pre: '' }, null]) {
       assert.throws(() => matches([comparator], forged), { name: 'TypeError', message: 'expected a version, as parseVersion makes' })
     }
     for (const forged of [{ ...comparator, op: '!' }, { ...comparator, minor: undefined }, { ...comparator, patch: undefined, pre: 'rc' }, { ...comparator, pre: '01' }, '1.0.0']) {

@@ -251,7 +251,8 @@ export function parseCargoManifest(text: string, workspace?: CargoManifest): Car
  * rest is not read: [source] changes where a package is fetched from, not what the lockfile names it by.
  *
  * @param texts - The closest to where cargo runs first: `.cargo/config.toml` there, then in each directory
- *   up, then in cargo's home, with a `--config` value before them all
+ *   up, then in cargo's home, with a `--config` value before them all; a file an `include` names, which is
+ *   not followed, after the one that names it, the last first
  */
 export function parseCargoConfig(texts: string[]): CargoConfig;
 
@@ -331,8 +332,9 @@ export function matchCargoPlatform(platform: CargoPlatform): (target: string) =>
 /**
  * Whether [patch.<key>] patches a dependency of `source`, as `linkCargo` and cargo match them
  *
- * By URL, each made canonical (github.com's in https and lower case, no trailing `/` or `.git`), whatever
- * the kind or git reference. `crates-io` and https://github.com/rust-lang/crates.io-index patch crates.io,
+ * By URL, each made canonical (github.com's in https and lower case, no trailing `/` or `.git`; a `sparse+`
+ * one only less a trailing `/`), whatever the kind or git reference. `crates-io` and
+ * https://github.com/rust-lang/crates.io-index patch crates.io,
  * whichever protocol cargo fetches it by; `sparse+https://index.crates.io` does not. A registry named by
  * name alone is patched by a table of that name alone; a path dependency by none.
  */
