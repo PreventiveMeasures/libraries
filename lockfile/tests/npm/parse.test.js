@@ -106,6 +106,10 @@ describe('the base lockfile', () => {
     }
   })
 
+  it('with an empty line after every line, as npm writes it where package.json has one after its "{"', () => {
+    assert.deepEqual(plain(parse(write(BASE).replaceAll('\n', '\n\n'))), plain(lock))
+  })
+
   it('without semver, versions unchecked', () => {
     assert.deepEqual(plain(parse(write(BASE), { checkVersions: false })), plain(lock))
   })
@@ -178,6 +182,11 @@ describe('what else npm writes is read', () => {
     assert.deepEqual(plain(b.funding), [{ type: 'github', url: 'https://github.com/sponsors/b' }, 'https://b.example'])
   })
 
+  it('a platform as one string, and `true` for a message', () => {
+    const b = parse(having(B, { libc: 'glibc', deprecated: true })).packages[B]
+    assert.deepEqual([b.libc, b.deprecated], [['glibc'], 'true'])
+  })
+
   it('of funding, the type and URL npm reads', () => {
     const funding = (value) => plain(parse(having(B, { funding: value })).packages[B].funding)
     assert.deepEqual(funding({ url: 'https://b.example', custom: { a: 1 } }), { type: undefined, url: 'https://b.example' })
@@ -201,7 +210,15 @@ describe('what else npm writes is read', () => {
     assert.equal(parse(self('devDependencies', { dev: true })).importers['.'].dev, true)
     refuses(self('dependencies', { dev: true }), 'expected none, as npm sets it from what depends on it', P('', 'dev'))
     refuses(self('devDependencies', { dev: true }, {}), 'expected true, as the project\'s in packages', 'dev')
-    refuses(self('devDependencies', {}, { dev: true }), 'expected none, as the project\'s in packages', 'dev')
+    // A later npm takes the flag out of packages alone.
+    assert.equal(parse(self('devDependencies', {}, { dev: true })).importers['.'].dev, false)
+  })
+
+  it('any name of the project and of a directory, its folder\'s among them', () => {
+    for (const name of ['My App', 'd']) {
+      const lock = parse(edit((l) => (l.name = l.packages[''].name = l.packages.d.name = name)))
+      assert.deepEqual([lock.name, lock.importers['.'].name, lock.importers.d.name], [name, name, name])
+    }
   })
 
   it('more than one integrity, a space apart', () => {
@@ -231,7 +248,7 @@ describe('what else npm writes is read', () => {
   })
 
   it('engines in a sequence, as old packages have them', () => {
-    assert.deepEqual(parse(having(B, { engines: ['node >=0.6.0'] })).packages[B].engines, ['node >=0.6.0'])
+    for (const engines of [['node >=0.6.0'], 'node >=0.6.0']) assert.deepEqual(parse(having(B, { engines })).packages[B].engines, ['node >=0.6.0'])
   })
 
   it('a version a spec accepts besides, by acceptDependencies', () => {
@@ -250,6 +267,21 @@ describe('what else npm writes is read', () => {
 
   it('a workspace by an object of globs', () => {
     assert.equal(parse(having('', { workspaces: { packages: ['packages/*'] } })).importers['packages/ws'].workspace, true)
+  })
+
+  it('a workspace by a glob that ends in a "/"', () => {
+    assert.equal(parse(having('', { workspaces: ['packages/*/'] })).importers['packages/ws'].workspace, true)
+  })
+
+  it('the project as a workspace of its own, by "." or, beside another glob, "./"', () => {
+    const own = (workspaces, name = 'base') => edit((l) => {
+      Object.assign(l.packages[''], { name, workspaces })
+      l.packages['node_modules/base'] = { resolved: '', link: true }
+    })
+    for (const text of [own(['.', 'packages/*']), own(['./', 'packages/*']), own(['.', 'packages/*'], undefined)]) {
+      assert.deepEqual(plain(parse(text).importers['.'].edges.base), { type: 'workspace', spec: 'file:.', accept: undefined, target: 'link:.' })
+    }
+    refuses(own(['./']), '"" is a glob not read here', `${P('', 'workspaces')}[0]`)
   })
 })
 
@@ -303,7 +335,8 @@ describe('the lockfile npm writes, and no other', () => {
   it('the project\'s name and version above', () => {
     refuses(edit((l) => (l.name = 'other')), 'expected the project\'s, "base"', 'name')
     refuses(edit((l) => (l.version = '2.0.0')), 'expected the project\'s, "1.0.0"', 'version')
-    refuses(having('', { version: undefined }), 'a version, where the project has none', 'version')
+    // npm leaves that of the lockfile before of a project that has none anymore.
+    assert.equal(parse(having('', { version: undefined })).version, undefined)
   })
 
   it('a package with a shrinkwrap of its own', () => {
@@ -353,6 +386,7 @@ describe('the lockfile npm writes, and no other', () => {
     refuses(having(B, { version: 'v1.0.0' }), '"v1.0.0" is not a version', P(B, 'version'))
     refuses(having(B, { version: undefined }), 'expected a version, which only a package from a git repository is read without', P(B, 'version'))
     refuses(having('node_modules/f', { version: undefined }), 'expected a version, which only a package from a git repository is read without', P('node_modules/f', 'version'))
+    refuses(edit((l) => (l.packages[B] = { resolved: {} })), 'expected a string, found a mapping', P(B, 'resolved'))
   })
 
   it('devOptional where neither dev nor optional is', () => {
@@ -374,6 +408,14 @@ describe('where a package comes from', () => {
     assert.equal(scoped.packages['node_modules/@s/o'].resolution.tarball, 'https://registry.npmjs.org/@s%2fo/-/o-1.0.0.tgz')
   })
 
+  it('the registry\'s, named after the version as it was published', () => {
+    const named = (version, file) => having(B, { version, resolved: `https://registry.npmjs.org/b/-/${file}` })
+    for (const [version, file] of [['3.0.0-rc5', 'b-3.0.0rc5.tgz'], ['2013.8.11-518', 'b-2013.08.11-0518.tgz'], ['0.3.0', 'b@0.3.0.tgz']]) {
+      assert.equal(parse(named(version, file), { checkVersions: false }).packages[B].version, version)
+    }
+    refuses(named('1.0.1', 'b-1.0.10.tgz'), '"https://registry.npmjs.org/b/-/b-1.0.10.tgz" is not the registry\'s tarball of b@1.0.1', P(B, 'resolved'))
+  })
+
   it('the registry\'s by its other name, or by a name a dot ends, which DNS and TLS take for the same host', () => {
     for (const host of ['registry.npmjs.com', 'registry.npmjs.org.', 'REGISTRY.NPMJS.ORG.', 'registry.yarnpkg.com..']) {
       const url = `https://${host}/c/-/c-1.0.0.tgz`
@@ -389,10 +431,12 @@ describe('where a package comes from', () => {
     refuses(having('node_modules/f', { resolved: 'https://github.com/user/f' }), '"https://github.com/user/f" is a repository to npm, which it reads as one on a git host', P('node_modules/f', 'resolved'))
   })
 
-  it('a git repository at a full commit, with no integrity', () => {
+  it('a git repository at a full commit, with an integrity npm does not check', () => {
     const e = P(E, 'resolved')
     refuses(having(E, { resolved: 'git+ssh://git@github.com/user/e.git#main' }), 'expected a full commit hash after the "#" of "git+ssh://git@github.com/user/e.git#main"', e)
-    refuses(having(E, { integrity: I }), 'an integrity, which npm does not check for a git repository', P(E, 'integrity'))
+    const v2 = (integrity) => edit((l) => (l.packages[E].integrity = I, l.dependencies.e.integrity = integrity), BASE_V2)
+    for (const text of [having(E, { integrity: I }), v2(I)]) assert.equal(parse(text).packages[E].resolution.commit, C)
+    refuses(v2(S1), `expected "${I}", found the string "${S1}", as npm writes it of "node_modules/e"`, `${D('e')}.integrity`)
   })
 
   it('a git repository git reads as a place alone, by a protocol npm reads as git\'s', () => {
@@ -826,6 +870,7 @@ describe('a lockfile of version 1', () => {
   it('a repository by its URL, or by a shortcut as npm 6 writes it, saved by its ssh URL', () => {
     const repo = { type: 'git', repo: 'git+ssh://git@github.com/user/e.git', commit: C }
     assert.deepEqual(plain(lock.packages[E].resolution), repo)
+    assert.deepEqual(plain(parse(edit1((l) => (l.dependencies.e.integrity = I))).packages[E].resolution), repo)
     assert.deepEqual(plain(parse(edit1((l) => (l.dependencies.e = { version: `github:user/e#${C}`, from: 'github:user/e#semver:^3.0.0' }))).packages[E].resolution), repo)
   })
 

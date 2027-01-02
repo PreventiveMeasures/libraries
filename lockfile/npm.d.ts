@@ -75,7 +75,7 @@ export interface NpmManifest {
   /** By name */
   edges: Record<string, NpmEdge>;
   bundleDependencies: string[];
-  /** Old packages list engines in an array, in which npm finds none */
+  /** Old packages list engines in an array, or give a string, an array of it here: npm finds none in either */
   engines: Record<string, string> | string[];
   /** Absent means any */
   os: string[] | undefined;
@@ -98,7 +98,7 @@ export interface NpmManifest {
 
 /** The project, or a directory a link leads to */
 export interface NpmImporter extends Omit<NpmManifest, 'name'> {
-  /** The project's may have none; any other's is its folder's where npm writes none */
+  /** Any text; the project's may have none, and any other's is its folder's where npm writes none */
   name: string | undefined;
   /** One of the project's workspaces */
   workspace: boolean;

@@ -81,7 +81,17 @@ describe('the registry\'s tarball', () => {
     for (const [name, version] of [['../x', '1.0.0'], ['a/b/c', '1.0.0'], ['@s/..', '1.0.0'], ['.a', '1.0.0'], ['a%2f..', '1.0.0'], ['a', '1.0.0/../../x'], ['a', '1.0.0?x'], ['a', '1.0.0#x'], ['a', ''], ['kKoa', '1.0.0']]) {
       refused(() => ownTarball(tarballUrl(name, version), name, version, I, 'w'), `w: ${JSON.stringify(`${name}@${version}`)} is no package the registry's URL names as it is`)
     }
-    assert.deepEqual(ownTarball(tarballUrl('@s/a', '1.0.0-rc.1+b'), '@s/a', '1.0.0-rc.1+b', I, 'w'), { name: '@s/a', version: '1.0.0-rc.1+b', integrity: I })
+    assert.deepEqual(ownTarball(tarballUrl('@s/a', '1.0.0-rc.1+b'), '@s/a', '1.0.0-rc.1+b', I, 'w'), { name: '@s/a', version: '1.0.0-rc.1+b', integrity: I, tarball: tarballUrl('@s/a', '1.0.0-rc.1+b') })
+  })
+
+  it('of an old version named after it as published, and of no other', () => {
+    const at = (base) => `https://registry.npmjs.org/a/-/${base}.tgz`
+    for (const [version, base] of [['1.2.0-dev-x', 'a-001.0002.0000-dev-x'], ['1.0.0-rc5', 'a-1.0.0rc5'], ['1.0.0', 'a@1.0.0']]) {
+      assert.equal(ownTarball(at(base), 'a', version, I, 'w').tarball, at(base))
+    }
+    for (const base of ['a-1.0.0rc6', 'a-v1.0.0rc5', 'a-x/../a-1.0.0rc5', 'a-1.0.0rc5.tgz?x']) {
+      refused(() => ownTarball(at(base), 'a', '1.0.0-rc5', I, 'w'), 'w: only the registry\'s own tarball of a@1.0.0-rc5, https://registry.npmjs.org/a/-/a-1.0.0-rc5.tgz, is supported')
+    }
   })
 
   it('fetched by its name and version as such, and its sha512 alone, before anything is fetched', async () => {

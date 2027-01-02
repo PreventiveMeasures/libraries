@@ -311,6 +311,17 @@ describe('buildNpmTree with production', () => {
     await assert.rejects(build('10.9.9', options), (error) => error instanceof DeptreeError && /is not the host's, and it is not optional, which npm fails on/u.test(error.message))
     assert.deepEqual(layout((await build('11.12.1', options)).vfs), TREE)
   })
+
+  it('installs the dev packages nested in a workspace whose package.json has no name', async () => {
+    const project = { name: 'root', version: '1.0.0', workspaces: ['packages/*'] }
+    for (const [name, paths] of [[undefined, ['packages/w/node_modules/is-number']], ['w', []]]) {
+      const w = { name, version: '1.0.0', devDependencies: { 'is-number': '6.0.0' } }
+      const packages = { '': project, 'node_modules/w': { resolved: 'packages/w', link: true }, 'packages/w': { ...w, name: undefined }, 'packages/w/node_modules/is-number': entry('is-number@6.0.0', { dev: true }) }
+      const lockfile = `${JSON.stringify({ name: 'root', version: '1.0.0', lockfileVersion: 3, requires: true, packages }, null, 2)}\n`
+      const { installed } = await build('11.12.1', { lockfile, manifests: { '.': JSON.stringify(project), 'packages/w': JSON.stringify(w) } })
+      assert.deepEqual(installed.map(({ path }) => path), paths, name)
+    }
+  })
 })
 
 const YARN_TARBALLS = await Promise.all([

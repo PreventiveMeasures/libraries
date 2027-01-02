@@ -4,7 +4,7 @@
 
 import { basename, dirname, join } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
-import { parentsOf } from '../mount.js'
+import { parentsOf, spelledIn } from '../mount.js'
 import { fixShebang, isModules } from '../tarball.js'
 
 const collator = new Intl.Collator('en')
@@ -39,12 +39,13 @@ export function claimedBins(nodes) {
   return claimed
 }
 
-export function fixClaimed(location, paths, { files, dirs }) {
+export function fixClaimed(location, paths, { files, dirs }, folded) {
   const where = `packages[${quote(location)}].bin`
   const changed = new Map()
-  for (const path of paths) {
+  const spell = spelledIn({ files, dirs }, folded)
+  for (const path of paths.map(spell)) {
     if (isModules(path.split('/')[0])) throw new DeptreeError(`${quote(path)} is in the package's own node_modules, where npm installs its dependencies, which is not supported`, where)
-    if (parentsOf(path).some((dir) => files.has(dir))) throw new DeptreeError(`${quote(path)} runs through a file, which npm fails on`, where)
+    if (parentsOf(path).some((dir) => files.has(spell(dir)))) throw new DeptreeError(`${quote(path)} runs through a file, which npm fails on`, where)
     const file = files.get(path)
     if (file === undefined) {
       if (!dirs.has(path)) continue
@@ -55,6 +56,6 @@ export function fixClaimed(location, paths, { files, dirs }) {
   return changed
 }
 
-export function fixBins(nodes, fetched) {
-  return new Map(claimedBins(nodes).entries().map(([node, paths]) => [node, fixClaimed(node.location, paths, fetched.get(node))]))
+export function fixBins(nodes, fetched, folded) {
+  return new Map(claimedBins(nodes).entries().map(([node, paths]) => [node, fixClaimed(node.location, paths, fetched.get(node), folded)]))
 }

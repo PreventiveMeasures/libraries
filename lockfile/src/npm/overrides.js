@@ -4,6 +4,7 @@
 import { LockfileError, attempt, placed, quote } from '../error.js'
 import { isName } from '../names.js'
 import { isMapping } from '../shape.js'
+import { inDepBundle } from './bundles.js'
 import { readSpec } from './spec.js'
 import { edgeAt, fromPath } from './tree.js'
 
@@ -107,9 +108,15 @@ function contextsOf(nodes, ruleFor, forwards) {
 
 // Gives each edge an override may apply to `overrides`: each rule npm may hold it to, with its spec, and undefined
 // where npm may hold it to its own. Sets of flat overrides never conflict (doOverrideSetsConflict).
-export function applyOverrides(nodes, rules, semver, forwards) {
+export function applyOverrides(nodes, rules, semver, forwards, npm) {
   if (rules.length === 0) return
   const root = nodes.get('')
+  // What a dependency bundles is held to its own spec all the same, and by npm 11 what the project does.
+  const waysOf = (to) => {
+    if (!to?.inBundle) return [false]
+    if (inDepBundle(to, root)) return [true]
+    return npm === undefined ? [false, true] : [release(npm) < 12000000]
+  }
   const ruleFor = (context, edge) => placed(() => ruleOf(context, edge, rules, semver), edgeAt(edge))
   const { contexts, reached } = contextsOf(nodes, ruleFor, forwards)
   for (const node of nodes.values()) {
@@ -118,7 +125,7 @@ export function applyOverrides(nodes, rules, semver, forwards) {
       const taken = new Set([...contexts.get(node) ?? []].map((context) => ruleFor(context, edge)))
       const held = rules.filter((rule) => taken.has(rule) && rule.name === edge.name)
       if (held.length === 0) continue
-      edge.overrides = held.map((rule) => ({ ...rule, spec: overriddenSpec(edge, rule, root) }))
+      edge.overrides = held.flatMap((rule) => waysOf(edge.to).map((bundled) => ({ ...rule, spec: overriddenSpec(edge, rule, root), bundled })))
       if (held.length < taken.size || !reached.has(node)) edge.overrides.push(undefined)
       if (node !== root) continue
       // Node#assertRootOverrides.

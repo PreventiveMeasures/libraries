@@ -10,6 +10,12 @@ import { DeptreeError, quote } from './error.js'
 // with lower case first for a capital sharp s.
 export const fold = (name) => name.normalize('NFD').toLowerCase().toUpperCase().toLowerCase()
 
+export function spelledIn({ files, dirs }, folded) {
+  if (!folded) return (path) => path
+  const spelled = new Map([...files.keys(), ...dirs].map((path) => [fold(path), path]))
+  return (path) => spelled.get(fold(path)) ?? path
+}
+
 const where = (path) => `vfs[${quote(path)}]`
 
 export function checkTarget(target) {

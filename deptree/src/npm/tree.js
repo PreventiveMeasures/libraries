@@ -12,7 +12,7 @@ import { claimedBins, fixBins, fixClaimed } from './bins.js'
 import { omittedOf, skippedOf, whereOf } from './compat.js'
 import { graphOf } from './graph.js'
 import { checkHost, inputsOf } from './inputs.js'
-import { WILDCARD, checkManifests, checkReferences, overridesOf, recalculates, rootEdgesOf } from './manifests.js'
+import { WILDCARD, checkManifests, checkReferences, inOrderOf, overridesOf, recalculates, rootEdgesOf } from './manifests.js'
 import { fetchNpmPackage, registryTarball } from './package.js'
 
 function checkLinks(lockfile) {
@@ -57,7 +57,7 @@ function tarballsOf(nodes) {
 
 async function fetchAll(tarballs, host, fetching) {
   const fetched = new Map()
-  const fetch = (tarball, where) => (fetching.sizeEstimateOnly ? fetchSize(tarball.name, tarball.version, tarball.integrity, where, fetching) : fetchNpmPackage(tarball, where, host.ratio, fetching))
+  const fetch = (tarball, where) => (fetching.sizeEstimateOnly ? fetchSize(tarball.name, tarball.version, tarball.integrity, where, fetching, tarball.tarball) : fetchNpmPackage(tarball, where, host.ratio, fetching))
   await eachConcurrently(tarballs.values(), async ({ tarball, where, nodes: copies }) => {
     const pkg = await fetch(tarball, where)
     for (const node of copies) fetched.set(node, pkg)
@@ -127,7 +127,7 @@ function lazyUnpacker({ vfs, kept, tarballOf, settings, host, fetching, stats, f
     const tree = new Vfs()
     const written = { files: 0, bytes: 0, links: 0 }
     try {
-      const fixed = claimed.has(node) ? fixClaimed(node.location, claimed.get(node), got) : undefined
+      const fixed = claimed.has(node) ? fixClaimed(node.location, claimed.get(node), got, folded) : undefined
       writeFiles(tree, node.location, { dirs: got.dirs, files: withFixed(got.files, fixed) }, written)
       writeInto(vfs, tree, folded)
     } catch (error) {
@@ -168,9 +168,13 @@ export async function buildNpmTree(options) {
   const recalculated = !host.reuse || recalculates(entriesOf(inputs.lockfile)[''], rootEdges)
   const overrides = overridesOf(manifests, host)
   checkReferences(overrides, manifests, () => entriesOf(inputs.lockfile))
-  const lockfile = parseNpmLockfile(inputs.lockfile, { semver: { intersects, satisfies, valid, validRange }, legacyPeerDeps: settings.legacyPeerDeps, npm: recalculated ? host.npm : undefined, overrides })
+  const read = (source) => parseNpmLockfile(source, { semver: { intersects, satisfies, valid, validRange }, legacyPeerDeps: settings.legacyPeerDeps, npm: recalculated ? host.npm : undefined, overrides })
+  const lockfile = read(inputs.lockfile)
   if (lockfile.lockfileVersion === 1) throw new DeptreeError('of lockfileVersion 1, which has no package.json of its packages, npm fetching each from the registry: not supported', 'package-lock.json')
   checkManifests({ lockfile, manifests, settings, host, rootEdges })
+  // npm 10 sets the flags in one walk by the order of each package.json's lists, which can end in others.
+  const ordered = host.reuse && recalculated ? inOrderOf(inputs.lockfile, manifests) : inputs.lockfile
+  if (ordered !== inputs.lockfile) read(ordered)
   checkLinks(lockfile)
   checkSpecs(lockfile, host)
   const nodes = graphOf(lockfile, manifests)
@@ -179,7 +183,7 @@ export async function buildNpmTree(options) {
   const kept = nodes.values().filter((node) => node.kind === 'package' && !skipped.has(node) && !omitted.has(node)).toArray()
   const tarballs = tarballsOf(kept)
   const fetched = fetching.lazy ? new Map() : await fetchAll(tarballs, host, fetching)
-  const changed = settings.binLinks && !fetching.sizeEstimateOnly && !fetching.lazy ? fixBins(kept, fetched) : new Map()
+  const changed = settings.binLinks && !fetching.sizeEstimateOnly && !fetching.lazy ? fixBins(kept, fetched, folded) : new Map()
   const residue = host.reuse ? residueOf(nodes, [...skipped, ...omitted]) : new Set()
   const { vfs, stats: written } = writeTree({ lockfile, kept, fetched, changed, residue, sizeEstimateOnly: fetching.sizeEstimateOnly, lazy: fetching.lazy })
   const packages = Object.keys(lockfile.packages).length

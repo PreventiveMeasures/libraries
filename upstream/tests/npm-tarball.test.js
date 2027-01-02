@@ -64,6 +64,14 @@ describe('getTarball', () => {
     }
   })
 
+  // As the registry has express@3.0.0-rc5 and watch@0.3.0.
+  it("takes an old version's tarball by the name it was published by", async () => {
+    for (const [version, file] of [['3.0.0-rc5', 'pkg-3.0.0rc5.tgz'], ['0.3.0', 'pkg@0.3.0.tgz']]) {
+      stubRegistry({ version, dist: { tarball: `https://registry.npmjs.org/pkg/-/${file}` } })
+      assert.deepEqual(await getTarball('pkg', version), BYTES, file)
+    }
+  })
+
   it("takes a scoped package's tarball, filed under the name without its scope", async () => {
     const calls = stubRegistry({ name: '@scope/pkg' })
     assert.deepEqual(await getTarball('@scope/pkg', '1.0.0'), BYTES)

@@ -4,6 +4,7 @@
 import { validRange } from '@preventive/upstream/semver.js'
 import { join } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
+import { matchesGlob } from '../glob.js'
 import { isMapping, own } from '../manifest.js'
 import { checkRuns } from './compat.js'
 import { checkDevEngines } from './dev-engines.js'
@@ -13,7 +14,7 @@ const where = (dir) => `manifests[${quote(dir)}]`
 // semver 7.8.4 (npm 11.17 on) reads `1.x.0` otherwise.
 export const WILDCARD = /(?:^|[^\w-])[*Xx]\.\d/u
 
-const NAME = /^(?:@[\dA-Za-z~-][\w.~-]*\/)?[\dA-Za-z~-][\w.~-]*$/u
+const NAME = /^(?:@[\w~-][\w.~-]*\/[\w~-]|[\dA-Za-z~-])[\w.~-]*$/u
 
 // The root's flat overrides for the lockfile reader, or undefined for none; `.` at the top npm passes over.
 export function overridesOf(manifests, host) {
@@ -108,6 +109,9 @@ function compareEdges(edges, importer, at) {
 // It reads the lockfile as written, before the lockfile reader refuses a list that is not a mapping.
 const LISTS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'peerDependenciesMeta']
 export function recalculates(lists, edges) {
+  // A glob that ends in a "/" finds a workspace on disk alone, and so gives the lockfile no edge to it.
+  const globs = [lists?.workspaces?.packages ?? lists?.workspaces].flat().filter((glob) => typeof glob === 'string' && !glob.endsWith('/')).map((glob) => glob.replace(/^\.?\/+/u, ''))
+  if (edges.values().some(({ type, spec }) => type === 'workspace' && !globs.some((glob) => matchesGlob(glob, spec.slice('file:'.length))))) return true
   const [dependencies, devDependencies, optionalDependencies, peerDependencies, peerDependenciesMeta] = LISTS.map((list) => (isMapping(lists?.[list]) ? lists[list] : {}))
   const byType = { dev: devDependencies, optional: optionalDependencies, peer: { ...peerDependencies }, peerOptional: {}, prod: { ...dependencies } }
   for (const [name, meta] of Object.entries(peerDependenciesMeta)) {
@@ -125,6 +129,18 @@ export function recalculates(lists, edges) {
     }
   }
   return left.size > 0
+}
+
+export function inOrderOf(source, manifests) {
+  const doc = JSON.parse(source)
+  for (const [dir, manifest] of manifests) {
+    const entry = doc.packages[dir === '.' ? '' : dir] ?? {}
+    for (const list of LISTS.filter((name) => isMapping(entry[name]))) {
+      const names = Object.keys({ ...manifest[list], ...entry[list] }).filter((name) => own(entry[list], name) !== undefined)
+      entry[list] = Object.fromEntries(names.map((name) => [name, entry[list][name]]))
+    }
+  }
+  return `${JSON.stringify(doc, null, 2)}\n`
 }
 
 // map-workspaces names a workspace by its package.json, or its folder.
@@ -160,6 +176,7 @@ export function checkManifests({ lockfile, manifests, settings, host, rootEdges 
   const root = manifests.get('.')
   if (host.allowScripts && root.allowScripts !== undefined) throw new DeptreeError('allowScripts, which npm reads for whose bins to link, is not supported', `${where('.')}.allowScripts`)
   checkDevEngines(root.devEngines, host, `${where('.')}.devEngines`)
+  if (lockfile.importers['.'].workspace) throw new DeptreeError('the project as a workspace of its own, which npm links in its node_modules, is not supported', `${where('.')}.workspaces`)
   for (const [dir, importer] of Object.entries(lockfile.importers)) {
     if (dir === '.') continue
     if (!importer.workspace) throw new DeptreeError('a directory linked by file:, not a workspace, is not supported', `importers[${quote(dir)}]`)

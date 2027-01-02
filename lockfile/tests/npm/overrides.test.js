@@ -140,6 +140,19 @@ describe('a directory a link leads to', () => {
   })
 })
 
+describe('a bundled package', () => {
+  it('held to an override by npm 12 where the project bundles it, and by no npm where a dependency does', () => {
+    const lock = project()
+    lock.packages[''].bundleDependencies = ['a']
+    for (const name of ['node_modules/a', 'node_modules/a/node_modules/b']) lock.packages[name].inBundle = true
+    assert.ok(parse(lock, OVERRIDES, { npm: '12.0.0' }))
+    refuses(lock, OVERRIDES, '"2.2.3" is not satisfied by "node_modules/a/node_modules/b", 2.6.6, so npm would install another', at('node_modules/a'), { npm: '11.21.3' })
+    refuses(lock, OVERRIDES, '"2.2.3" is met by the override "b@2" and not without an override, either of which npm may apply by where it reaches the package from or by its release, which is not followed here', at('node_modules/a'))
+    // BASE's `t` bundles `x` 1.0.0.
+    assert.ok(parse(BASE, { x: '2.0.0' }, { npm: '12.0.0' }))
+  })
+})
+
 describe('of version 2, the tree for npm 6', () => {
   it('asks for what the override makes a package ask for', () => {
     const lock = structuredClone(BASE_V2)

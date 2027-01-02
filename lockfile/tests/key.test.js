@@ -63,10 +63,10 @@ describe('a package key is a name and what follows it', () => {
 })
 
 describe('names', () => {
-  for (const name of ['a', 'JSONStream', '@s/a', '@s.x/a-b.c_d~e', 'constructor', '1', '-a', '~a', 'n'.repeat(214)]) {
+  for (const name of ['a', 'JSONStream', '@s/a', '@s.x/a-b.c_d~e', '@_ts/max', '@s/_x', 'constructor', '1', '-a', '~a', 'n'.repeat(214)]) {
     it(`takes ${name.slice(0, 20)}`, () => assert.equal(checkName(name, 'here'), name))
   }
-  for (const name of ['', '.a', '_a', 'a b', 'a/b', '@s', '@s/', '@/a', '@s/a/b', 'a(b)', "a'", 'a!', 'a*', '..', '__proto__', 'ä', 'n'.repeat(215)]) {
+  for (const name of ['', '.a', '_a', 'a b', 'a/b', '@s', '@s/', '@/a', '@s/a/b', '@s/.a', '@../a', 'a(b)', "a'", 'a!', 'a*', '..', '__proto__', 'ä', 'n'.repeat(215)]) {
     it(`refuses ${JSON.stringify(name.slice(0, 20))}`, () => assert.throws(() => checkName(name, 'here'), LockfileError))
   }
 })

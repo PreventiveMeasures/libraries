@@ -47,6 +47,8 @@ function unpack(entries, where) {
     // `package//x` is `/x` once stripped, which tar 6.2.1 drops as escaping the package and tar 7 extracts at
     // `x`; an empty segment past it is resolved away by both
     if (segments[1] === '') throw new DeptreeError(`${quote(storedName)} has an empty segment after its top directory, which tar's releases read otherwise`, where)
+    // tar 7 takes a drive's letter off, whatever the OS
+    if (/^[A-Za-z]:/u.test(segments[1])) throw new DeptreeError(`${quote(storedName)} has a drive letter after its top directory, which tar's releases read otherwise`, where)
     if (!isCommentOnly(globalPax, extended)) throw new DeptreeError(`${quote(storedName)} has a pax header tar's releases read otherwise`, where)
     if (top !== undefined && segments[0] !== top) throw new DeptreeError('the tarball has entries under more than one directory', where)
     top = segments[0]
@@ -70,7 +72,7 @@ function unpack(entries, where) {
 }
 
 export async function fetchNpmPackage(tarball, where, ratio, fetching) {
-  const { bytes, entries, inflated, integrity, about } = await fetchTarball(tarball.name, tarball.version, tarball.integrity, where, fetching)
+  const { bytes, entries, inflated, integrity, about } = await fetchTarball(tarball.name, tarball.version, tarball.integrity, where, fetching, tarball.tarball)
   await (ratio && checkRatio(bytes, inflated, where))
   checkPaxSizes(entries, where)
   return { ...unpack(entries, where), integrity, about }

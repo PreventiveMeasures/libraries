@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { assertArgs, assertion, matches, show } from '../args.js'
 import { readJSON, writeJSON } from '../cache.js'
 import { NPM_REGISTRY, buildUrl, isNotFound, recover } from '../http.js'
+import { clean } from '../semver.js'
 import { getDocument } from './registry.js'
 
 const DIR = 'npm/versions' // No expiry: the registry never takes a version twice, nor changes its dist.
@@ -20,7 +21,10 @@ export function checkedDist(method, name, version, dist) {
   assertIntegrity(method, 'dist.integrity', integrity)
   const segments = name.split('/')
   const expected = buildUrl(NPM_REGISTRY, [...segments, '-', `${segments.at(-1)}-${version}.tgz`])
-  assert.ok(tarball === expected, `${method}: dist.tarball must be ${expected}, got ${show(tarball)}`)
+  // An old one keeps the name it was published by: express-3.0.0rc5.tgz is 3.0.0-rc5's, watch@0.3.0.tgz 0.3.0's.
+  const base = buildUrl(NPM_REGISTRY, [...segments, '-', segments.at(-1)])
+  const published = typeof tarball === 'string' && tarball.startsWith(base) && /^[-@](\d[\dA-Za-z.-]*)\.tgz$/u.exec(tarball.slice(base.length))?.[1]
+  assert.ok(tarball === expected || (published && clean(published, { loose: true }) === version), `${method}: dist.tarball must be ${expected}, got ${show(tarball)}`)
   return { tarball, integrity }
 }
 

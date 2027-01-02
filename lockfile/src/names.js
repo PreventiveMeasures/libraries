@@ -7,10 +7,10 @@ import { checkerOf, text } from './shape.js'
 
 export const checker = checkerOf(text)
 
-// npm's rule for a name, less the `'!()*` it stopped taking in new names: `(` would start a peer suffix in a
-// pnpm key. Capitals stay, as old names have them; none starts with `.` or `_`, so none is `..` or `__proto__`.
-// ASCII alone, as npm takes: `/k/iu` takes the Kelvin sign, which a file system that normalizes names makes `K`.
-const NAME = /^(?:@[\dA-Za-z~-][\w.~-]*\/)?[\dA-Za-z~-][\w.~-]*$/u
+// npm's rule for a name, less the `'!()*` it stopped taking in new names: `(` would start a peer suffix in a pnpm
+// key. Capitals stay, as old names have them; none is `..` or `__proto__`, as `_` starts one only in a scope. ASCII
+// alone, as npm takes: `/k/iu` takes the Kelvin sign, which a file system that normalizes names makes `K`.
+const NAME = /^(?:@[\w~-][\w.~-]*\/[\w~-]|[\dA-Za-z~-])[\w.~-]*$/u
 
 export const isName = (name) => name.length <= 214 && NAME.test(name)
 
@@ -171,12 +171,20 @@ export const isHttpUrlAnyCase = (value) => isHttpUrl(value.replace(/^https?:/iu,
 // named after its version.
 const REGISTRIES = new Set(['registry.npmjs.org', 'registry.npmjs.com', 'registry.yarnpkg.com'])
 
+// The registry names an old version's tarball as it was published: with zeros ahead of a number, or no `-` ahead of a
+// prerelease (esprima-fb-3001.0001.0000-dev-harmony-fb, express-3.0.0rc5), or an `@` ahead of it all (watch@0.3.0).
+const dropZeros = (parts) => parts.split('.').map((part) => (/^\d+$/u.test(part) ? part.replace(/^0+(?=\d)/u, '') : part)).join('.')
+const asSemver = (version) => version.replace(/^(\d+\.\d+\.\d+)(?:-?([\dA-Za-z-][^+]*))?/u, (...parts) => parts.slice(1, 3).filter(Boolean).map(dropZeros).join('-'))
+
 export function checkRegistryTarball(tarball, name, version, where) {
   const url = new URL(tarball)
   // A host a dot ends is the same host to DNS and to TLS. A run of dots is
   // tried from its start alone, as otherwise in quadratic time.
   const host = url.hostname.replace(/(?<!\.)\.+$/u, '')
-  if (REGISTRIES.has(host) && url.pathname.replace(/^(\/@[^/]+)%2f/iu, '$1/') !== `/${name}/-/${name.slice(name.indexOf('/') + 1)}-${version}.tgz`) {
+  const path = url.pathname.replace(/^(\/@[^/]+)%2f/iu, '$1/')
+  const base = `/${name}/-/${name.slice(name.indexOf('/') + 1)}`
+  const published = /^[-@](.*)\.tgz$/u.exec(path.slice(base.length))?.[1] ?? ''
+  if (REGISTRIES.has(host) && (!path.startsWith(base) || asSemver(published) !== version)) {
     throw new LockfileError(`${quote(tarball)} is not the registry's tarball of ${name}@${version}`, where)
   }
 }
