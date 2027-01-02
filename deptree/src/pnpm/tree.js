@@ -6,12 +6,12 @@ import { eachConcurrently } from '../concurrent.js'
 import { DeptreeError, quote, refusalOf } from '../error.js'
 import { checkNoModules, checkTarget, fold, makeDirs, mount, within, writeLink } from '../mount.js'
 import { checkProject, productionOf } from '../project.js'
-import { NO_ABOUT, REGISTRY, fetchSize, fetchingOf, tarballUrl } from '../tarball.js'
+import { NO_ABOUT, REGISTRY, fetchSize, fetchingOf, isOwnUrl } from '../tarball.js'
 import { binReads, binTargets, hoistedBinReads, hoistedBinTargets, hoistedBinTargets12, requiresBuild } from './bins.js'
 import { buildGraph } from './graph.js'
 import { hoist } from './hoist.js'
 import { checkNoneDropped, hoistedBuilds, hoistedLayout, hoistedModules, mayDrop, modulesOf, packageIdOf, prodPackages, workspaceHoists } from './hoisted.js'
-import { checkLocalChildren, checkLocalOverrides, createFreshnessCheck, readDirectoryPackage, readLinked } from './local.js'
+import { checkLocalChildren, checkLocalOverrides, readDirectoryPackage, readLinked } from './local.js'
 import { hoistedLayout12, hoistedLinks12 } from './hoisted12.js'
 import { createPatchedCheck, createWalkerCheck, skippedSnapshots } from './install.js'
 import { lazyUnpacker } from './lazy.js'
@@ -22,7 +22,7 @@ import { listExtensions } from './extensions.js'
 import { createHook } from './hook.js'
 import { productionLockfile, reachedInProd, unwalkedEdges } from './production.js'
 import { listOverrides } from './overrides.js'
-import { checkHost, inputsOf, manifestsOf, patchesOf, readLockfile } from './inputs.js'
+import { checkHost, inReadOrder, inputsOf, manifestsOf, patchesOf, readLockfile } from './inputs.js'
 import { checkProjects, pinsPnpm, workspaceNames } from './projects.js'
 import { readSettings } from './settings.js'
 import { checkUpToDate } from './uptodate.js'
@@ -59,7 +59,7 @@ function checkSource(node, installed) {
     return
   }
   const fromRegistry = pkg.version !== undefined && packageKeyOf(key) === `${pkg.name}@${pkg.version}` && resolution.type === 'tarball'
-    && resolution.path === undefined && !resolution.gitHosted && (resolution.tarball ?? tarballUrl(pkg.name, pkg.version)) === tarballUrl(pkg.name, pkg.version)
+    && resolution.path === undefined && !resolution.gitHosted && (resolution.tarball === undefined || isOwnUrl(resolution.tarball, pkg.name, pkg.version))
   if (!fromRegistry) throw new DeptreeError(`only packages from ${REGISTRY} are supported`, quote(key))
   if (!resolution.integrity?.startsWith('sha512-')) throw new DeptreeError('expected a sha512 integrity', quote(key))
 }
@@ -70,7 +70,7 @@ const bytesOf = (files) => files.values().reduce((sum, file) => sum + file.data.
 async function fetchAll(nodes, project, host, fetching) {
   const packages = new Map([...nodes.values()].map(({ key, pkg }) => [packageKeyOf(key), pkg]))
   const fetched = new Map()
-  const fetch = (pkg, where) => (fetching.sizeEstimateOnly ? fetchSize(pkg.name, pkg.version, pkg.resolution.integrity, where, fetching) : fetchPackage(pkg, where, host.major, fetching))
+  const fetch = (pkg, where) => (fetching.sizeEstimateOnly ? fetchSize(pkg.name, pkg.version, pkg.resolution.integrity, where, fetching, pkg.resolution.tarball) : fetchPackage(pkg, where, host.major, fetching))
   const read = (pkg, where) => {
     const got = readDirectoryPackage(project, pkg, where, host)
     return fetching.sizeEstimateOnly ? { ...got, size: bytesOf(got.files) } : got
@@ -242,6 +242,10 @@ async function buildIsolated({ lockfile, checks, settings, host, project, instal
   return { byDir, links, fixes, reads: () => binReads(linking), tarballs, dev }
 }
 
+// Whether pnpm makes node_modules/.pnpm though no package or link goes there: for the lock.yaml it keeps in it
+// where a project has a dependency, of those --prod installs alone in pnpm 12.
+const makesVirtualStore = ({ importers }) => Object.values(importers).some((importer) => Object.keys({ ...importer.dependencies, ...importer.devDependencies, ...importer.optionalDependencies }).length > 0)
+
 export async function buildPnpmTree(options) {
   const opts = options ?? {}
   const { project, host: given, vfs: into } = opts
@@ -276,31 +280,30 @@ export async function buildPnpmTree(options) {
   const installed = checkLocalOverrides(overrides, project)
   const patched = await checkUpToDate(lockfile, settings, { overrides, extensions }, patchesOf(inputs, settings.patchedDependencies), host)
   const hook = createHook({ overrides, extensions, ignored: settings.ignoredOptionalDependencies, major, pnpm: host.pnpm, catalogs: settings.catalogs })
-  const fresh = createFreshnessCheck(lockfile, host, extensions, settings.autoInstallPeers)
   const drops = createPeerDrop(host, settings.autoInstallPeers)
-  const directories = createDirectoryCheck(lockfile, { host, hook, project, installed, settings, fresh, drops })
+  const directories = createDirectoryCheck(lockfile, { host, hook, project, projects: manifests, installed, settings, drops })
   checkProjects(lockfile, manifests, { hook, extensions, host, settings, env, directories })
   checkOptional(lockfile)
   if (major >= 11) checkLocalChildren(lockfile, { overrides, extensions })
   const names = settings.hoistWorkspacePackages ? workspaceNames(manifests) : new Map()
-  const skippedOf = (walked) => skippedSnapshots(walked, { host, settings })
+  const skippedOf = (walked, scanned) => skippedSnapshots(walked, { host, settings }, scanned)
   const peers = { ...host, resolvePeersFromWorkspaceRoot: settings.resolvePeersFromWorkspaceRoot }
-  const { installing, skipped, incompatible } = production ? productionLockfile(lockfile, peers, skippedOf) : { installing: lockfile, ...skippedOf(lockfile) }
-  const unwalked = production ? new Map() : unwalkedEdges(lockfile, peers)
   const hoisted = settings.nodeLinker === 'hoisted'
+  const ordered = major < 11 && !hoisted ? inReadOrder(lockfile, inputs) : lockfile
+  const { installing, skipped, incompatible } = production ? productionLockfile(ordered, peers, skippedOf) : { installing: ordered, ...skippedOf(ordered) }
+  const unwalked = production ? new Map() : unwalkedEdges(lockfile, peers)
   if (hoisted) checkHoisted(settings, host)
-  const checks = { lockfile, hook, fresh, drops }
+  const checks = { lockfile, hook, drops, major }
   const { byDir, links, fixes, reads, builds, early, tarballs, dev, left = skipped } = await (hoisted ? (major >= 12 ? buildHoisted12 : buildHoisted) : buildIsolated)({ lockfile: installing, checks, settings, host, project, installed, manifests, names, patched, skipped, unwalked, fetching })
   const laidOut = fetching.sizeEstimateOnly || fetching.lazy
   const { targets, executable } = laidOut ? { targets: new Map(), executable: new Map() } : fixes()
 
   const vfs = new Vfs()
-  if (!hoisted) makeDirs(vfs, 'node_modules/.pnpm')
+  if (!hoisted && makesVirtualStore(major >= 12 ? installing : lockfile)) makeDirs(vfs, 'node_modules/.pnpm')
   const stats = { projects: manifests.size, snapshots: Object.keys(lockfile.packages).length, installed: byDir.size, skipped: left.size, incompatible: incompatible.difference(left).size, tarballs, patched: [...byDir.values()].filter((node) => node.pkg.patchHash !== undefined).length, files: 0, bytes: 0, links: links.size }
   const listed = []
   const entryOf = (node) => installedOf(node, dev(node), patched, fetching.sizeEstimateOnly)
-  const since = (version) => compareVersions(host.pnpm, version) >= 0
-  const composing = { major, keepsEmptied: major === 11 || (major === 10 && since('10.2.1')), renames: major < 12 || since('12.15.0'), modes: major < 12 || since('12.11.0'), checkPatched: createPatchedCheck({ host, settings }) }
+  const composing = { major, keepsEmptied: major === 11 || (major === 10 && compareVersions(host.pnpm, '10.2.1') >= 0), checkPatched: createPatchedCheck({ host, settings }) }
   // Each node is let go once written, so a package's files go with its last; `lazy` keeps them to unpack
   for (const node of byDir.values()) {
     if (!fetching.lazy) byDir.delete(node.dir)

@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import { DeptreeError, buildPnpmTree } from '../pnpm.js'
 import { buildNpmTree } from '../npm.js'
 import { buildYarn1Tree } from '../yarn1.js'
+import { unwalkedEdges } from '../src/pnpm/production.js'
 import { dep, lockfileOf, entry as packageOf } from './helpers.js'
 import { HOST, stubRegistry, tarball, url } from './registry.js'
 
@@ -99,7 +100,7 @@ describe('buildPnpmTree with production', () => {
     assert.equal(full.vfs.readlink('/node_modules/is-number'), '.pnpm/is-number@7.0.0/node_modules/is-number')
   })
 
-  // From pnpm 11.28 and 12.7.0, supports-color is only there for an
+  // From pnpm 11.28, supports-color is only there for an
   // optional peer of debug, which the root lists among its devDependencies.
   for (const pnpm of ['11.28.9', '12.7.0', '12.8.1', '12.16.1']) {
     it(`leaves out, for pnpm ${pnpm}, a devDependency only there to satisfy an optional peer`, async () => {
@@ -119,23 +120,6 @@ describe('buildPnpmTree with production', () => {
     })
   }
 
-  // pnpm 12 before 12.7.0 walks debug's edge to supports-color, and installs
-  // it as pnpm 10 does: pnpm's bug, refused where it installs otherwise.
-  // Where the root lists supports-color among its dependencies, walking the
-  // edge installs the same, and that is taken.
-  it('refuses, for pnpm 12 before 12.7.0, a lockfile that walking such an edge installs otherwise', async () => {
-    const refused = /^DeptreeError: snapshots\["debug@4\.3\.7\(supports-color@8\.1\.1\)"\]: pnpm 12 before 12\.7\.0 walks its edge to its optional peer "supports-color", which pnpm 12\.7\.0 on does not, and installs otherwise with devDependencies left out, which is not supported$/u
-    for (const pnpm of ['12.0.0', '12.6.0']) {
-      await assert.rejects(build(pnpm), refused, pnpm)
-      assert.ok((await build(pnpm, { production: false })).vfs.isDirectory('/node_modules/.pnpm/supports-color@8.1.1/node_modules/supports-color'), pnpm)
-    }
-    const listed = locked({ '.': { dependencies: [...DEBUG_ROOT.dependencies, dep('supports-color', '8.1.1')], devDependencies: [dep('is-number', '7.0.0')] } }, DEBUG_GRAPH, DEBUG_PEER)
-    const manifests = { '.': JSON.stringify({ name: 'root', version: '1.0.0', dependencies: { debug: '4.3.7', 'is-odd': '3.0.1', 'supports-color': '8.1.1' }, devDependencies: { 'is-number': '7.0.0' } }) }
-    const fixed = layout((await build('12.8.1', { lockfile: listed, manifests })).vfs)
-    assert.ok(fixed.includes('node_modules/supports-color -> .pnpm/supports-color@8.1.1/node_modules/supports-color'))
-    for (const pnpm of ['12.0.0', '12.6.0']) assert.deepEqual(layout((await build(pnpm, { lockfile: listed, manifests })).vfs), fixed, pnpm)
-  })
-
   // ajv-formats asks for ajv as its own dependency and as an optional peer,
   // which it resolved as its own: the root has it only by another alias.
   const AJV = {
@@ -148,12 +132,67 @@ describe('buildPnpmTree with production', () => {
   }
   const KEPT = ['node_modules/.pnpm/ajv-formats@3.0.1/node_modules/ajv -> ../../ajv@8.17.1/node_modules/ajv', 'node_modules/.pnpm/ajv-formats@3.0.1/node_modules/ajv-formats/', 'node_modules/.pnpm/ajv@8.17.1/node_modules/ajv/', 'node_modules/.pnpm/node_modules/ajv -> ../ajv@8.17.1/node_modules/ajv', 'node_modules/ajv-formats -> .pnpm/ajv-formats@3.0.1/node_modules/ajv-formats']
   const DROPPED = ['node_modules/.pnpm/ajv-formats@3.0.1/node_modules/ajv-formats/', 'node_modules/ajv-formats -> .pnpm/ajv-formats@3.0.1/node_modules/ajv-formats']
-  for (const [pnpm, expected] of [['10.33.4', KEPT], ['11.27.1', KEPT], ['11.28.6', DROPPED], ['11.28.7', KEPT], ['12.6.0', KEPT], ['12.14.0', DROPPED], ['12.15.0', KEPT]]) {
+  for (const [pnpm, expected] of [['10.33.4', KEPT], ['11.27.1', KEPT], ['11.28.6', DROPPED], ['11.28.7', KEPT], ['12.6.0', KEPT], ['12.15.0', KEPT]]) {
     it(`takes, for pnpm ${pnpm}, a dependency by an optional peer's name for one to it ${expected === KEPT ? 'only where the key binds it' : 'whatever the key binds'}`, async () => {
       const { vfs } = await build(pnpm, AJV)
       assert.deepEqual(layout(vfs), expected)
     })
   }
+
+  it('refuses, for pnpm 12, an edge left out that a hashed key has as its own, not as its optional peer', async () => {
+    const own = AJV.lockfile.replace(/version: 3\.0\.1$|^ {2}ajv-formats@3\.0\.1(?=:\n {4}dependencies:)/gmu, '$&(2083576c5af8054927640b4788059806)')
+    await assert.rejects(build('12.31.0', { ...AJV, lockfile: own }), /^DeptreeError: "ajv-formats@3\.0\.1\([\da-f]{32}\)": not supported: "ajv" is a dependency of its own and an optional peer, which pnpm 12 installs with devDependencies left out by what the hash in its key stands for$/u)
+    const bound = own.replace('    dependencies:\n      ajv:', '    optionalDependencies:\n      ajv:')
+    assert.deepEqual((await build('12.31.0', { ...AJV, lockfile: bound })).installed.map(({ name }) => name), ['ajv-formats'])
+  })
+
+  // With dedupePeers a key has a patched peer's version alone.
+  it('takes for pnpm 12 a patched package for the optional peer a key records without its patch', () => {
+    const [f, ajv] = ['f@1.0.0(ajv@8.17.1)', 'ajv@8.17.1(patch_hash=h)']
+    const pkg = { dependencies: {}, optionalDependencies: {}, peerDependencies: {} }
+    const packages = { [f]: { ...pkg, optionalDependencies: { ajv }, peerDependencies: { ajv: '*' }, peerDependenciesMeta: { ajv: { optional: true } } }, [ajv]: pkg }
+    const importers = { '.': { dependencies: { f }, devDependencies: { ajv }, optionalDependencies: {} } }
+    assert.deepEqual([...unwalkedEdges({ importers, packages }, { pnpm: '12.31.0', major: 12 }).keys()], [f])
+    assert.equal(unwalkedEdges({ importers, packages }, { pnpm: '11.29.1', major: 11 }).size, 0)
+  })
+
+  it('makes no .pnpm where pnpm leaves none, as it installs nothing', async () => {
+    const lockfile = locked({ '.': { devDependencies: [dep('ms', '2.1.3')] } }, { 'ms@2.1.3': {} }, {})
+    const manifests = { '.': JSON.stringify({ name: 'root', version: '1.0.0', devDependencies: { ms: '2.1.3' } }) }
+    const made = ['node_modules/.pnpm/ (empty)']
+    for (const [pnpm, forDev] of [['10.34.10', made], ['11.29.1', made], ['12.31.0', []]]) {
+      assert.deepEqual(layout((await build(pnpm, { lockfile, manifests })).vfs), forDev, pnpm)
+      const none = { lockfile: locked({ '.': {} }, {}, {}), manifests: { '.': JSON.stringify({ name: 'root', version: '1.0.0' }) } }
+      assert.deepEqual(layout((await build(pnpm, none)).vfs), [], pnpm)
+    }
+  })
+
+  // mac, which the host cannot run, requires tool and mac-tool, neither optional in the lockfile, as
+  // devDependencies are them too, and packages/b takes mac-tool where the host can run it.
+  it('leaves out what only an optional package the host cannot run reaches, as each pnpm does', async () => {
+    const mac = { manifest: { os: ['darwin'] } }
+    const tarballs = await Promise.all([tarball('mac', '1.0.0', {}, mac), tarball('mac-tool', '1.0.0', {}, mac), tarball('tool', '1.0.0'), tarball('leaf', '1.0.0')])
+    const lockfile = lockfileOf({
+      '.': { devDependencies: [dep('tool')], optionalDependencies: [dep('mac')] },
+      'packages/a': { devDependencies: [dep('mac-tool')] },
+      'packages/b': { optionalDependencies: [dep('mac-tool')] },
+    }, tarballs.map((t) => packageOf(t, t.name.startsWith('mac') ? '    os: [darwin]\n' : '')), {
+      'mac@1.0.0': '    dependencies:\n      mac-tool: 1.0.0\n      tool: 1.0.0\n    optional: true\n',
+      'mac-tool@1.0.0': { leaf: '1.0.0' },
+      'tool@1.0.0': {},
+      'leaf@1.0.0': {},
+    })
+    const manifests = {
+      '.': JSON.stringify({ name: 'root', devDependencies: { tool: '1.0.0' }, optionalDependencies: { mac: '1.0.0' } }),
+      'packages/a': JSON.stringify({ name: 'a', devDependencies: { 'mac-tool': '1.0.0' } }),
+      'packages/b': JSON.stringify({ name: 'b', optionalDependencies: { 'mac-tool': '1.0.0' } }),
+    }
+    for (const [pnpm, expected] of [['10.34.10', ['leaf', 'mac-tool', 'tool']], ['11.29.1', ['leaf', 'tool']], ['12.31.0', []]]) {
+      stubRegistry(tarballs)
+      const { installed } = await buildPnpmTree({ lockfile, manifests, workspace: 'packages:\n  - packages/*\n', host: { ...HOST, pnpm }, production: true })
+      assert.deepEqual(installed.map(({ name }) => name).sort(), expected, pnpm)
+    }
+  })
 
   const top = (...names) => names.map((name) => `node_modules/${name}/`)
 

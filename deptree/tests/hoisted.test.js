@@ -25,6 +25,8 @@ const TARBALLS = await Promise.all([
   tarball('mac', '2.0.0'),
   tarball('needs-mac', '1.0.0', {}, { manifest: { dependencies: { mac: '2.0.0' } } }),
   tarball('needs-zzz', '1.0.0', {}, { manifest: { dependencies: { zzz: '1.0.0' } } }),
+  tarball('bin-darwin-x64', '1.0.0'),
+  tarball('needs-bin', '1.0.0', {}, { manifest: { dependencies: { 'bin-darwin-x64': '1.0.0' } } }),
   tarball('lone', '1.0.0', { 'bin/k.js': '#!k\n' }, { manifest: { bin: '', directories: { bin: 'bin' }, scripts: { postinstall: 'node -e 0' } } }),
   tarball('is-number', '6.0.0'),
   tarball('is-number', '7.0.0'),
@@ -562,6 +564,8 @@ describe('buildPnpmTree with pnpm 12\'s hoisted linker', () => {
     const eleven = await build11({ projects, graph })
     assert.deepEqual(eleven.vfs.readdir('/node_modules'), ['mac', 'needs-old-mac'])
     assert.deepEqual([eleven.stats.skipped, eleven.stats.incompatible], [0, 1])
+    const named = await build12({ projects: { '.': { optionalDependencies: { 'needs-bin': 'needs-bin@1.0.0' } } }, graph: { 'needs-bin@1.0.0': { dependencies: { 'bin-darwin-x64': 'bin-darwin-x64@1.0.0' }, optional: true }, 'bin-darwin-x64@1.0.0': { optional: true } } })
+    assert.deepEqual(named.vfs.readdir('/node_modules'), ['needs-bin'])
   })
 
   it('patches every copy in place, and makes its bins executable with no CRLF made LF', async () => {

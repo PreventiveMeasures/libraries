@@ -142,6 +142,14 @@ describe('applyPatch', () => {
     assert.deepEqual([...apply(nested(), `${deletion('a/b/c.js')}${create('a/b/d.js')}`, 12).keys()].sort(), ['a/b/d.js', 'd/e.js', 'd/f/g.js', 'package.json'])
   })
 
+  it('leaves a file\'s end as it is, with a newline or none, where the patch marks no line deleted or added', () => {
+    const at = (before, hunk) => text(apply(pkg({ 'lib/x.js': before }), MODIFY.replace(/@@[^]*$/u, hunk)), 'lib/x.js')
+    const mark = '\\ No newline at end of file\n'
+    assert.equal(at('a\nb', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n'), 'A\nb')
+    assert.equal(at('a\nb\n', `@@ -1,2 +1,2 @@\n-a\n+A\n b\n${mark}`), 'A\nb\n')
+    assert.throws(() => at('a\nb', `@@ -1,2 +1,3 @@\n a\n b\n+c\n${mark}`), /the hunk at line 1 does not apply/u)
+  })
+
   it('takes a carriage return in a hunk\'s lines as the file\'s own', () => {
     assert.equal(text(apply(crlf(), MODIFY_CRLF), 'lib/x.js'), FILE.replaceAll('\n', '\r\n').replace('four', 'FOUR'))
     assert.equal(text(apply(pkg(), MODIFY.replace('+FOUR\n', '+FOUR\r\n')), 'lib/x.js'), FILE.replace('four', 'FOUR\r'))
@@ -336,17 +344,9 @@ describe('compose', () => {
     assert.equal(composed(node, patches, { major: 10, keepsEmptied: false }), twelve)
   })
 
-  it('refuses a patch that sets a mode where pnpm 12 before 12.11 does not: a mode change, or an executable created', () => {
-    const patched = (patch, modes) => composed(nodeOf(pkg()), patchesOf(patch), { major: 12, modes })
-    const change = 'diff --git a/lib/x.js b/lib/x.js\nold mode 100644\nnew mode 100755\n'
-    assert.equal(patched(change, true).get('lib/x.js').mode, 0o755)
-    for (const patch of [change, CREATE]) assert.throws(() => patched(patch, false), /^DeptreeError: "p@1\.0\.0": the patch "patches\/p\.patch" sets a file's mode, which pnpm 12 before 12\.11 does not, which is not supported$/u)
-    assert.equal(patched(CREATE.replace('100755', '100644'), false).get('new.js').mode, 0o644)
-  })
-
-  it('refuses a rename where pnpm 12 before 12.15 fails one', () => {
-    const patched = (renames) => composed(nodeOf(pkg()), patchesOf(MOVE), { major: 12, renames })
-    assert.equal(text(patched(true), 'docs/gone b.js'), 'a\nb\n')
-    assert.throws(() => patched(false), /^DeptreeError: "p@1\.0\.0": the patch "patches\/p\.patch" renames a file, which pnpm 12 before 12\.15 fails, which is not supported$/u)
+  it('changes a mode, and renames, on pnpm 12', () => {
+    const patched = (patch) => composed(nodeOf(pkg()), patchesOf(patch), { major: 12 })
+    assert.equal(patched('diff --git a/lib/x.js b/lib/x.js\nold mode 100644\nnew mode 100755\n').get('lib/x.js').mode, 0o755)
+    assert.equal(text(patched(MOVE), 'docs/gone b.js'), 'a\nb\n')
   })
 })

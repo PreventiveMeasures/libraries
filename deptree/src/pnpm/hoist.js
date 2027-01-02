@@ -88,7 +88,8 @@ export function hoist(nodes, direct, { hoistPattern, publicHoistPattern }, proje
   }
   const starts = [...direct.values()].flatMap((children) => [...children].filter(([, dir]) => nodes.has(dir)))
   const rootAliases = [...direct.get('.')?.keys() ?? []]
-  if (major < 11) return hoistGraph(nodes, starts, new Set(rootAliases), typeOf, { projects })
+  // pnpm 10 hoists nothing where it installs no package.
+  if (major < 11) return nodes.size === 0 ? new Map() : hoistGraph(nodes, starts, new Set(rootAliases), typeOf, { projects })
   const takenByDependencies = new Set(starts.map(([alias]) => alias.toLowerCase()))
   const hoistedProjects = [...projects].filter(([, name]) => typeOf(name) !== undefined && !takenByDependencies.has(name.toLowerCase()))
   const taken = new Set([...rootAliases, ...hoistedProjects.map(([, name]) => name)].map((alias) => alias.toLowerCase()))

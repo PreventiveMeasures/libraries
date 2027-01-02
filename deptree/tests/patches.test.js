@@ -35,11 +35,13 @@ describe('checkPeerPatches', () => {
   it('takes a patched peer that names the hash of its patch', () => {
     checkPeerPatches(keys(['a@1.0.0(b@2.0.0(patch_hash=h))', 'b@2.0.0(patch_hash=h)', 'c@1.0.0(d@1.0.0)']), b)
     checkPeerPatches(keys(['a@1.0.0(b@2.0.0)'], true), b)
+    // b and a are each a peer of the other, which pnpm writes as a version alone in one.
+    checkPeerPatches(keys(['a@1.0.0(b@2.0.0)', 'b@2.0.0(patch_hash=h)(a@1.0.0)']), b)
   })
 
   const unpicked = (key, peer) => `"${key}": the patch hash "${peer}" names is not the one of the patch pnpm picks for it, which pnpm 11 refuses a frozen install for`
   const refused = [
-    ['a patched peer that names no hash', 'a@1.0.0(b@2.0.0)', unpicked('a@1.0.0(b@2.0.0)', 'b@2.0.0')],
+    ['a patched peer that names no hash', 'a@1.0.0(b@2.0.0(d@1.0.0))', unpicked('a@1.0.0(b@2.0.0(d@1.0.0))', 'b@2.0.0(d@1.0.0)')],
     ['a patched peer that names another hash', 'a@1.0.0(b@2.0.0(patch_hash=x))', unpicked('a@1.0.0(b@2.0.0(patch_hash=x))', 'b@2.0.0(patch_hash=x)')],
     ['a peer that names a hash no patch picks', 'a@1.0.0(c@1.0.0(patch_hash=h))', unpicked('a@1.0.0(c@1.0.0(patch_hash=h))', 'c@1.0.0(patch_hash=h)')],
     ['a peer whose hash is not where pnpm reads it', 'a@1.0.0(b@2.0.0(d@1.0.0)(patch_hash=h))', '"a@1.0.0(b@2.0.0(d@1.0.0)(patch_hash=h))": "b@2.0.0(d@1.0.0)(patch_hash=h)" is patched in a way pnpm 11 cannot check against patchedDependencies, which a frozen install refuses'],

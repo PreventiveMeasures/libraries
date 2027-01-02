@@ -13,6 +13,7 @@ const [APP, P1, Q] = await Promise.all([
   tarball('p', '1.0.0'),
   tarball('q', '1.0.0'),
 ])
+const WORKSPACE = 'packages:\n  - packages/*\n'
 // The overrides as the lockfile and pnpm-workspace.yaml have them, which pnpm
 // 10 reads from the package.json here.
 const overridesOf = (overrides) => `overrides:\n${Object.entries(overrides).map(([name, spec]) => `  ${name}: ${spec}\n`).join('')}`
@@ -124,6 +125,16 @@ describe('buildPnpmTree with an override to a directory', () => {
     assert.equal(vfs.readdir('/node_modules/.pnpm/foo@1.0.0/node_modules/foo').includes('node_modules'), false)
     assert.equal(vfs.readText('/node_modules/foo/index.js'), 'foo')
   })
+
+  it('takes what fills a peer where an override names a directory for the dependency of that name', async () => {
+    const ui = await tarball('ui', '1.0.0', {}, { manifest: { dependencies: { p: '^1.0.0' }, peerDependencies: { p: '^1.0.0' } } })
+    stubRegistry([P1, ui])
+    const overrides = { 'ui>p': 'link:vendor/foo' }
+    const manifest = rootOf({ p: '1.0.0', ui: '1.0.0' }, { pnpm: { overrides } })
+    const locked = lockfileOf([dep('p'), dep('ui', '1.0.0(p@1.0.0)', '1.0.0')], [entry(P1), entry(ui, '    peerDependencies:\n      p: ^1.0.0\n')], { 'p@1.0.0': {}, 'ui@1.0.0(p@1.0.0)': { p: '1.0.0' } }, { fields: overridesOf(overrides) })
+    const { vfs } = await buildPnpmTree({ lockfile: locked, manifests: { '.': manifest }, host: HOST, project: createVfs({ 'package.json': manifest, ...vendored }) })
+    assert.equal(vfs.realpath('/node_modules/.pnpm/ui@1.0.0_p@1.0.0/node_modules/p'), '/node_modules/.pnpm/p@1.0.0/node_modules/p')
+  })
 })
 
 // pnpm installs a directory a `file:` override names as a package, of
@@ -139,10 +150,10 @@ describe('buildPnpmTree with a file: override', () => {
   // foo's entry has `fooFields`, and its snapshot depends on `foo`.
   const copied = ({ fooFields = HAS_BIN, foo = {}, fields = OVERRIDES } = {}) => lockfileOf([dep('app'), dep('foo', 'file:vendor/foo')], [entry(APP), `${DIRECTORY}${fooFields}`], { 'app@1.0.0': { foo: 'file:vendor/foo' }, 'foo@file:vendor/foo': foo }, { fields })
   // The tree of a project with `files` beside foo's own or over them, put in
-  // it by `mount`.
-  const buildCopied = ({ host = HOST, manifest = rootWith(inManifest(host, TO_FOO)), workspace = inWorkspace(host, TO_FOO), files, mount = false, ...options } = {}) => {
+  // it by `mount`, and with the manifests of more `projects`.
+  const buildCopied = ({ host = HOST, manifest = rootWith(inManifest(host, TO_FOO)), workspace = inWorkspace(host, TO_FOO), projects, files, mount = false, ...options } = {}) => {
     const project = createVfs({ 'package.json': manifest, ...vendored, ...files })
-    return buildPnpmTree({ lockfile: copied(), manifests: { '.': manifest }, workspace, host, project, vfs: mount ? project : undefined, ...options })
+    return buildPnpmTree({ lockfile: copied(), manifests: { '.': manifest, ...projects }, workspace, host, project, vfs: mount ? project : undefined, ...options })
   }
 
   it('installs the files npm-packlist picks, as pnpm 10 and 11 do', async () => {
@@ -167,6 +178,28 @@ describe('buildPnpmTree with a file: override', () => {
     await assert.rejects(buildCopied({ files }), /^DeptreeError: "foo@file:vendor\/foo": package\.json's libc is not the lockfile's$/u)
     const { vfs } = await buildCopied({ files, lockfile: copied({ fooFields: `    libc: [glibc]\n${HAS_BIN}` }) })
     assert.deepEqual(vfs.readdir(FOO), ['cli.js', 'index.js', 'package.json'])
+  })
+
+  it('links an optional directory the host cannot run itself, by its name alone, as pnpm 10 and 11 do, and leaves it out as pnpm 12 does', async () => {
+    const app = await tarball('app', '1.0.0', {}, { manifest: { optionalDependencies: { al: '1.0.0', foo: '^1.0.0' } } })
+    stubRegistry([app])
+    const overrides = { al: 'file:./vendor/foo', ...TO_FOO }
+    const locked = lockfileOf({ '.': { dependencies: [dep('app')], optionalDependencies: [dep('foo', 'file:vendor/foo')] } }, [entry(app), `${DIRECTORY}    os: [darwin]\n${HAS_BIN}`], {
+      'app@1.0.0': '    optionalDependencies:\n      al: foo@file:vendor/foo\n      foo: file:vendor/foo\n',
+      'foo@file:vendor/foo': '    optional: true\n',
+    }, { fields: overridesOf(overrides) })
+    for (const [host, links] of [[HOST, ['foo']], [HOST_11, ['foo']], [HOST_12, []]]) {
+      const { vfs, stats } = await buildCopied({
+        host,
+        lockfile: locked,
+        manifest: rootOf({ app: '1.0.0' }, { optionalDependencies: { foo: '^1.0.0' }, ...inManifest(host, overrides) }),
+        workspace: inWorkspace(host, overrides),
+        files: { 'vendor/foo/package.json': JSON.stringify({ ...MANIFEST, os: ['darwin'] }) },
+        mount: true,
+      })
+      assert.deepEqual([vfs.readdir('/node_modules'), vfs.readdir('/node_modules/.pnpm/app@1.0.0/node_modules'), stats.skipped], [['.pnpm', 'app', ...links], ['app', ...links], 1], host.pnpm)
+      for (const name of links) assert.equal(vfs.realpath(`/node_modules/${name}`), '/vendor/foo', host.pnpm)
+    }
   })
 
   // As ExodusOSS/bytes has pnpm install its own directory: `files` beside
@@ -203,17 +236,11 @@ describe('buildPnpmTree with a file: override', () => {
   const EXTENSION = `${OVERRIDES}packageExtensions:\n  foo:\n    dependencies:\n      app: 1.0.0\n`
   const EXTENDED = `${OVERRIDES}\npackageExtensionsChecksum: sha256-U/+Ow0dcju0RusOvTeXCpsV2MEkAumq8ugy5MllMp5I=\n`
 
-  // As real installs have it: pnpm 12.8.1 and 12.16.1 refuse, frozen, the
-  // lockfile they wrote of one, and 12.17.0 and 12.18.0 install it.
-  it('extends a directory, but for pnpm 12 before 12.17.0, which holds it to its package.json without the extension', async () => {
+  it('extends a directory', async () => {
     stubRegistry([APP])
-    const extended = (host) => buildCopied({ host, lockfile: copied({ foo: { app: '1.0.0' }, fields: EXTENDED }), manifest: rootWith(), workspace: EXTENSION })
-    for (const host of [HOST, HOST_11, { ...HOST, pnpm: '12.17.0' }]) {
-      const { vfs } = await extended(host)
+    for (const host of [HOST, HOST_11, HOST_12]) {
+      const { vfs } = await buildCopied({ host, lockfile: copied({ foo: { app: '1.0.0' }, fields: EXTENDED }), manifest: rootWith(), workspace: EXTENSION })
       assert.equal(vfs.realpath('/node_modules/.pnpm/foo@file+vendor+foo/node_modules/app'), '/node_modules/.pnpm/app@1.0.0/node_modules/app', host.pnpm)
-    }
-    for (const pnpm of ['12.8.1', '12.16.1']) {
-      await assert.rejects(extended({ ...HOST, pnpm }), /^DeptreeError: "foo@file:vendor\/foo": a package extension names it, and pnpm 12 before 12\.17\.0 holds a directory to its package\.json without one, which is not supported$/u, pnpm)
     }
   })
 
@@ -316,7 +343,7 @@ describe('buildPnpmTree with a file: override', () => {
     stubRegistry([APP])
     const built = (fields) => buildCopied({ host: HOST_12, files: { 'vendor/foo/package.json': JSON.stringify({ ...MANIFEST, ...fields }) } })
     await built({})
-    await assert.rejects(built({ peerDependencies: { p: '*' } }), /^DeptreeError: "foo@file:vendor\/foo": the lockfile is not up to date with its package\.json, which a frozen install of pnpm 12 refuses: its peerDependencies are not the lockfile's: "p" is "\*" in its package\.json and nothing in the lockfile$/u)
+    await assert.rejects(built({ peerDependencies: { p: '*' } }), /^DeptreeError: "foo@file:vendor\/foo": the lockfile is not up to date with its package\.json, which a frozen install of pnpm 12\.8\.1 refuses: its peer "p" is not in the lockfile$/u)
   })
 
   // As real installs have it, 11.28.6 installs a stale directory snapshot and
@@ -331,8 +358,9 @@ describe('buildPnpmTree with a file: override', () => {
       { 'app@1.0.0': { foo: 'file:vendor/foo' }, 'foo@file:vendor/foo': foo, 'p@1.0.0': {} },
       { fields: overridesOf({ ...TO_FOO, ...overrides }) },
     )
+    const P_OPTIONAL = locked({ foo: '    optionalDependencies:\n      p: 1.0.0\n' }).replace('  p@1.0.0: {}\n', '  p@1.0.0:\n    optional: true\n')
     // foo's package.json has `fields` more.
-    const built = (pnpm, fields, { lockfile: given = locked(), overrides, more, dependencies = { app: '1.0.0', foo: '^1.0.0' }, autoInstallPeers = true } = {}) => {
+    const built = (pnpm, fields, { lockfile: given = locked(), overrides, more, dependencies = { app: '1.0.0', foo: '^1.0.0' }, projects, autoInstallPeers = true } = {}) => {
       stubRegistry([APP, P1, Q])
       const host = at(pnpm)
       const all = { ...TO_FOO, ...overrides }
@@ -340,18 +368,21 @@ describe('buildPnpmTree with a file: override', () => {
         host,
         lockfile: given.replace('autoInstallPeers: true', `autoInstallPeers: ${autoInstallPeers}`),
         manifest: rootOf(dependencies, inManifest(host, all)),
-        workspace: `autoInstallPeers: ${autoInstallPeers}\n${inWorkspace(host, all) ?? ''}`,
+        projects,
+        workspace: `${projects ? WORKSPACE : ''}autoInstallPeers: ${autoInstallPeers}\n${inWorkspace(host, all) ?? ''}`,
         files: { 'vendor/foo/package.json': JSON.stringify({ ...MANIFEST, ...fields }), ...more },
       })
     }
     const PHRASES = {
       pnpm: (pnpm) => `which a frozen install of pnpm ${pnpm} refuses`,
-      12: () => 'which a frozen install of pnpm 12 refuses',
       strict: (pnpm) => `as no lockfile pnpm writes is, though a frozen install of pnpm ${pnpm} may take it`,
     }
     const PNPM_11 = ['11.28.7', '11.28.9', '11.28.11']
-    const refused = (pnpm, why, { key = 'foo@file:vendor/foo', by = PNPM_11.includes(pnpm) || pnpm === '11.28.10' ? 'pnpm' : 'strict' } = {}) => new RegExp(`^${RegExp.escape(`DeptreeError: ${JSON.stringify(key)}: the lockfile is not up to date with its package.json, ${PHRASES[by](pnpm)}: ${why}`)}$`, 'u')
+    const refused = (pnpm, why, { key = 'foo@file:vendor/foo', by = STRICT.includes(pnpm) ? 'strict' : 'pnpm' } = {}) => new RegExp(`^${RegExp.escape(`DeptreeError: ${JSON.stringify(key)}: the lockfile is not up to date with its package.json, ${PHRASES[by](pnpm)}: ${why}`)}$`, 'u')
     const STRICT = ['10.33.4', '11.28.2', '11.28.6']
+    // Of a lockfile `locked` gives, p linked to `dir` for foo, and in no package.
+    const linking = (alias, dir, options) => locked({ foo: { [alias]: `link:${dir}` }, ...options }).replace(`${entry(P1)}\n`, '').replace('\n  p@1.0.0: {}\n', '')
+    const linkOf = ({ vfs }, alias) => vfs.readlink(`/node_modules/.pnpm/foo@file+vendor+foo/node_modules/${alias}`)
 
     it('takes the lockfile each pnpm writes', async () => {
       for (const pnpm of [...STRICT, ...PNPM_11, '12.8.1']) {
@@ -361,8 +392,7 @@ describe('buildPnpmTree with a file: override', () => {
     })
 
     it('refuses a dependency its package.json no longer asks for, as pnpm does from 11.28.7', async () => {
-      for (const pnpm of [...STRICT, ...PNPM_11]) await assert.rejects(built(pnpm, {}), refused(pnpm, 'dependencies.p is not one it asks for'), pnpm)
-      await assert.rejects(built('12.8.1', {}), refused('12.8.1', 'dependencies.p is not one it asks for', { by: 12 }))
+      for (const pnpm of [...STRICT, ...PNPM_11, '12.8.1']) await assert.rejects(built(pnpm, {}), refused(pnpm, 'dependencies.p is not one it asks for'), pnpm)
     })
 
     it('holds each dependency to what it asks for', async () => {
@@ -383,7 +413,7 @@ describe('buildPnpmTree with a file: override', () => {
     it('refuses a git or URL dependency for pnpm 12', async () => {
       const commit = (length) => `#${'a'.repeat(length)}`
       for (const spec of [`github:p/p${commit(40)}`, `git+https://github.com/p/p.git${commit(64)}`, 'p/p', 'git@github.com:p/p.git', 'https://example.com/p-1.0.0.tgz']) {
-        for (const pnpm of ['12.8.1', '12.30.0']) await assert.rejects(built(pnpm, { dependencies: { p: spec } }), /^DeptreeError: "foo@file:vendor\/foo": a git or URL dependency, "p", of a directory pnpm 12 holds to the lockfile is not supported$/u, `${pnpm} ${spec}`)
+        for (const pnpm of ['12.8.1', '12.30.0']) await assert.rejects(built(pnpm, { dependencies: { p: spec } }), /^DeptreeError: "foo@file:vendor\/foo": dependencies\.p is ".*", which is no version, range or tag, and a directory's dependency of another sort that pnpm 12 holds to the lockfile is not supported$/u, `${pnpm} ${spec}`)
       }
       await built('12.30.0', { dependencies: { p: 'latest' } })
     })
@@ -399,7 +429,7 @@ describe('buildPnpmTree with a file: override', () => {
         await assert.rejects(built(pnpm, { dependencies: { p: '1.0.0' }, peerDependencies: { q: '*' } }), refused(pnpm, 'its peer "q" is not in the lockfile'), pnpm)
         await built(pnpm, { dependencies: { p: '1.0.0' }, peerDependencies: { p: '*' } })
       }
-      await assert.rejects(built('12.8.1', { dependencies: { p: '1.0.0' }, peerDependencies: { p: '*' } }), refused('12.8.1', 'its peerDependencies are not the lockfile\'s: "p" is "*" in its package.json and nothing in the lockfile', { by: 12 }))
+      await assert.rejects(built('12.8.1', { dependencies: { p: '1.0.0' }, peerDependencies: { p: '*' } }), refused('12.8.1', 'its peer "p" is not in the lockfile'))
       await built('12.8.1', { dependencies: { p: '1.0.0' }, peerDependencies: { p: '*' }, peerDependenciesMeta: { p: { optional: true } } })
       await built('12.8.1', { dependencies: { p: '1.0.0' }, peerDependencies: { p: '*' } }, { autoInstallPeers: false })
     })
@@ -408,18 +438,20 @@ describe('buildPnpmTree with a file: override', () => {
     it('takes the lockfile pnpm 12 writes of an optional peer, or of a dependency in both lists', async () => {
       const metaOnly = locked({ fooFields: OPTIONAL_Q("'*'") })
       const meta = { dependencies: { p: '1.0.0' }, peerDependenciesMeta: { q: { optional: true } } }
-      const peers = (why) => refused('12.8.1', `its peerDependencies are not the lockfile's: ${why}`, { by: 12 })
       await built('12.8.1', meta, { lockfile: metaOnly })
-      await assert.rejects(built('12.8.1', meta, { lockfile: metaOnly.replace("q: '*'", 'q: ^1.0.0') }), peers('"q" is "*" in its package.json and "^1.0.0" in the lockfile'))
-      await assert.rejects(built('12.8.1', meta), peers('"q" is "*" in its package.json and nothing in the lockfile'))
+      await assert.rejects(built('12.8.1', meta, { lockfile: metaOnly.replace("q: '*'", 'q: ^1.0.0') }), refused('12.8.1', 'its peer "q" is "*", and "^1.0.0" in the lockfile'))
+      await assert.rejects(built('12.8.1', meta), refused('12.8.1', 'its peer "q" is not in the lockfile'))
       // A peer the root provides, among the optional dependencies.
       const provided = lockfileOf([dep('foo', 'file:vendor/foo(q@1.0.0)', 'file:vendor/foo'), dep('q')], [`${DIRECTORY}${HAS_BIN}${OPTIONAL_Q("'*'")}`, entry(Q)], { 'foo@file:vendor/foo(q@1.0.0)': '    optionalDependencies:\n      q: 1.0.0\n', 'q@1.0.0': {} }, { fields: OVERRIDES })
       for (const pnpm of ['10.33.4', '11.28.11', '12.8.1']) await built(pnpm, { peerDependencies: { q: '*' }, peerDependenciesMeta: { q: { optional: true } } }, { lockfile: provided, dependencies: { foo: '^1.0.0', q: '1.0.0' } })
       // Optional, at the dependency's range.
-      const inBoth = locked({ foo: '    optionalDependencies:\n      p: 1.0.0\n' }).replace('  p@1.0.0: {}\n', '  p@1.0.0:\n    optional: true\n')
-      for (const pnpm of ['10.33.4', '11.28.11', '12.8.1']) await built(pnpm, { dependencies: { p: '^1.0.0' }, optionalDependencies: { p: '^2.0.0' } }, { lockfile: inBoth })
-      await assert.rejects(built('12.8.1', { dependencies: { p: '^2.0.0' }, optionalDependencies: { p: '^1.0.0' } }, { lockfile: inBoth }), refused('12.8.1', 'optionalDependencies.p is not resolved as it asks', { by: 12 }))
-      await assert.rejects(built('12.8.1', { dependencies: { p: '1.0.0' }, optionalDependencies: { p: '1.0.0' } }), refused('12.8.1', 'dependencies.p is not one it asks for', { by: 12 }))
+      for (const pnpm of ['10.33.4', '11.28.11', '12.8.1']) await built(pnpm, { dependencies: { p: '^1.0.0' }, optionalDependencies: { p: '^2.0.0' } }, { lockfile: P_OPTIONAL })
+      await assert.rejects(built('12.8.1', { dependencies: { p: '^2.0.0' }, optionalDependencies: { p: '^1.0.0' } }, { lockfile: P_OPTIONAL }), refused('12.8.1', 'optionalDependencies.p resolved to "p@1.0.0", which is not in "^2.0.0"'))
+      await assert.rejects(built('12.8.1', { dependencies: { p: '1.0.0' }, optionalDependencies: { p: '1.0.0' } }), refused('12.8.1', 'optionalDependencies.p is among the lockfile\'s dependencies'))
+      // A dependency that is a peer too is left to the peer.
+      await built('12.8.1', { optionalDependencies: { p: '1.0.0' }, peerDependencies: { p: '1' } }, { lockfile: P_OPTIONAL })
+      const left = lockfileOf([dep('foo', 'file:vendor/foo(p@1.0.0)', 'file:vendor/foo')], [`${DIRECTORY}${HAS_BIN}    peerDependencies:\n      p: '1'\n`, entry(P1)], { 'foo@file:vendor/foo(p@1.0.0)': { p: '1.0.0' }, 'p@1.0.0': {} }, { fields: OVERRIDES })
+      await built('12.8.1', { dependencies: { p: '^2.0.0' }, peerDependencies: { p: '1' } }, { lockfile: left, dependencies: { foo: '^1.0.0' } })
     })
 
     it('walks into a directory a directory asks for by file:', async () => {
@@ -438,26 +470,77 @@ describe('buildPnpmTree with a file: override', () => {
 
     it('holds a directory only a registry package depends on, as pnpm does from 11.28.10', async () => {
       const options = { lockfile: locked().replace(dep('foo', 'file:vendor/foo'), ''), dependencies: { app: '1.0.0' } }
-      for (const [pnpm, by] of [['11.28.6', 'strict'], ['11.28.9', 'strict'], ['11.28.10', 'pnpm'], ['11.28.11', 'pnpm'], ['12.8.1', 'strict']]) {
+      for (const [pnpm, by] of [['11.28.6', 'strict'], ['11.28.9', 'strict'], ['11.28.10', 'pnpm'], ['11.28.11', 'pnpm'], ['12.8.1', 'pnpm']]) {
         await built(pnpm, { dependencies: { p: '1.0.0' } }, options)
         await assert.rejects(built(pnpm, {}, options), refused(pnpm, 'dependencies.p is not one it asks for', { by }), pnpm)
       }
     })
 
-    // From 11.28.7 pnpm refuses even the lockfile it writes for this; before,
-    // the link has to be where the path leads.
-    it('refuses a link to a path alone an override gives, as pnpm does from 11.28.7', async () => {
-      const linked = (pnpm, spec) => built(pnpm, { dependencies: { p: '1.0.0' } }, {
-        lockfile: locked({ foo: { p: 'link:vendor/p' }, overrides: { p: spec } }).replace(`${entry(P1)}\n`, '').replace('\n  p@1.0.0: {}\n', ''),
-        overrides: { p: spec },
-        more: { 'vendor/p/package.json': '{"name":"p","version":"3.0.0"}' },
-      })
-      const linkOf = (result) => result.vfs.readlink('/node_modules/.pnpm/foo@file+vendor+foo/node_modules/p')
-      for (const pnpm of STRICT) assert.equal(linkOf(await linked(pnpm, './vendor/p')), '../../../../vendor/p', pnpm)
-      for (const pnpm of PNPM_11) {
-        await assert.rejects(linked(pnpm, './vendor/p'), refused(pnpm, 'dependencies.p is linked to "vendor/p", and pnpm 11 holds "../p", which is neither link: nor file:, to a package the lockfile resolves, refusing even the lockfile it writes'), pnpm)
-        assert.equal(linkOf(await linked(pnpm, 'link:./vendor/p')), '../../../../vendor/p', pnpm)
+    it('takes a link to a path alone an override gives, or by link:', async () => {
+      const more = { 'vendor/p/package.json': '{"name":"p","version":"3.0.0"}', 'vendor/q/package.json': '{"name":"p"}' }
+      const linked = (pnpm, spec) => built(pnpm, { dependencies: { p: '1.0.0' } }, { lockfile: linking('p', 'vendor/p', { overrides: { p: spec } }), overrides: { p: spec }, more })
+      for (const pnpm of [...STRICT, ...PNPM_11, '12.8.1']) {
+        for (const spec of ['./vendor/p', 'link:./vendor/p']) assert.equal(linkOf(await linked(pnpm, spec), 'p'), '../../../../vendor/p', `${pnpm} ${spec}`)
       }
+      for (const pnpm of ['11.29.1', '12.31.0']) await assert.rejects(linked(pnpm, './vendor/q'), refused(pnpm, 'dependencies.p is "link:vendor/p" in the lockfile, which is not where "../q" leads'), pnpm)
+    })
+
+    it('links a path of the directory\'s own from it, and as pnpm 10 does from the lockfile\'s', async () => {
+      const more = Object.fromEntries(['p', 'vendor/foo/p'].map((path) => [`${path}/package.json`, '{"name":"p","version":"3.0.0"}']))
+      const linked = async (pnpm, spec, to) => linkOf(await built(pnpm, { dependencies: { p: spec } }, { lockfile: linking('p', to), more }), 'p')
+      for (const [pnpm, spec, to] of [['10.33.4', './p', 'p'], ['11.29.1', './p', 'vendor/foo/p'], ['12.31.0', 'link:p', 'vendor/foo/p']]) assert.equal(await linked(pnpm, spec, to), `../../../../${to}`, pnpm)
+      for (const pnpm of ['11.29.1', '12.31.0']) await assert.rejects(linked(pnpm, './p', 'p'), refused(pnpm, 'dependencies.p is "link:p" in the lockfile, which is not where "./p" leads'), pnpm)
+      await assert.rejects(built('12.31.0', { dependencies: { p: './p' } }), refused('12.31.0', 'dependencies.p is "p@1.0.0" in the lockfile, which is not where "./p" leads'))
+    })
+
+    it('takes a dependency linkWorkspacePackages: deep links to a project it is in the range of', async () => {
+      const linked = (pnpm, spec) => built(pnpm, { dependencies: { c: spec } }, { lockfile: linking('c', 'packages/c').replace('importers:\n', 'importers:\n\n  packages/c: {}\n'), projects: { 'packages/c': '{"name":"c","version":"1.2.0"}' } })
+      for (const pnpm of ['10.33.4', '11.29.1', '12.31.0']) {
+        for (const spec of ['^1.0.0', 'latest']) assert.equal(linkOf(await linked(pnpm, spec), 'c'), '../../../../packages/c', pnpm)
+        await assert.rejects(linked(pnpm, '^2.0.0'), refused(pnpm, 'dependencies.c is linked to "packages/c", which is no project that "^2.0.0" takes'), pnpm)
+      }
+    })
+
+    // pnpm leaves out an optional one it cannot resolve, and 10 the directory itself; 11 takes one at "" for required.
+    it('takes a directory without a dependency, or with one that is optional, where a frozen install does', async () => {
+      const optional = { dependencies: { p: '1.0.0' }, optionalDependencies: { q: '^2.0.0' } }
+      const itself = { dependencies: { p: '1.0.0', foo: '^1.0.0' } }
+      const empty = { optionalDependencies: { p: '' } }
+      const [noQ, noFoo, inOptional] = ['optionalDependencies.q is not in the lockfile', 'dependencies.foo is not in the lockfile', 'dependencies.p is among the lockfile\'s optionalDependencies']
+      for (const [fields, given, whys] of [[optional, locked(), [undefined, undefined, noQ]], [itself, locked(), [undefined, noFoo, noFoo]], [empty, P_OPTIONAL, [undefined, inOptional, undefined]]]) {
+        for (const [index, pnpm] of ['10.33.4', '11.29.1', '12.31.0'].entries()) {
+          const taken = built(pnpm, fields, { lockfile: given })
+          await (whys[index] === undefined ? taken : assert.rejects(taken, refused(pnpm, whys[index]), pnpm))
+        }
+      }
+    })
+
+    // The root provides foo's optional peer, and not packages/x, which pnpm 12 walks to foo from only by way of
+    // another directory.
+    it('takes a dependency that is an optional peer too as the peer the lockfile resolves', async () => {
+      const fields = { dependencies: { p: '^1.0.0' }, peerDependencies: { p: '1' }, peerDependenciesMeta: { p: { optional: true } } }
+      const mid = await tarball('mid', '1.0.0', {}, { manifest: { dependencies: { bar: '^1.0.0' } } })
+      const through = (name, version) => `    dependencies:\n      ${name}: ${version}\n    transitivePeerDependencies:\n      - p\n`
+      const run = (t, packages, graph) => {
+        stubRegistry([t, P1])
+        const overrides = { ...TO_FOO, bar: 'file:./vendor/bar' }
+        return buildCopied({
+          host: at('12.31.0'),
+          lockfile: lockfileOf({ '.': { dependencies: [dep('foo', 'file:vendor/foo(p@1.0.0)', 'file:vendor/foo'), dep('p')] }, 'packages/x': { dependencies: [dep(t.name, '1.0.0(p@1.0.0)', '1.0.0')] } }, [
+            entry(t), ...packages, `${DIRECTORY}${HAS_BIN}    peerDependencies:\n      p: '1'\n    peerDependenciesMeta:\n      p:\n        optional: true\n`, entry(P1),
+          ], { ...graph, 'foo@file:vendor/foo(p@1.0.0)': '    optionalDependencies:\n      p: 1.0.0\n', 'p@1.0.0': {} }, { fields: overridesOf(overrides) }),
+          manifest: rootOf({ foo: '^1.0.0', p: '1.0.0' }),
+          projects: { 'packages/x': JSON.stringify({ dependencies: { [t.name]: '1.0.0' } }) },
+          workspace: `${WORKSPACE}${overridesOf(overrides)}`,
+          files: { 'vendor/foo/package.json': JSON.stringify({ ...MANIFEST, ...fields }), 'vendor/bar/package.json': '{"name":"bar","version":"1.0.0","dependencies":{"foo":"1.0.0"}}' },
+        })
+      }
+      const { vfs } = await run(APP, [], { 'app@1.0.0(p@1.0.0)': through('foo', 'file:vendor/foo(p@1.0.0)') })
+      assert.equal(vfs.realpath('/node_modules/.pnpm/foo@file+vendor+foo_p@1.0.0/node_modules/p'), '/node_modules/.pnpm/p@1.0.0/node_modules/p')
+      await assert.rejects(run(mid, ['  bar@file:vendor/bar:\n    resolution: {directory: vendor/bar, type: directory}\n'], {
+        'bar@file:vendor/bar(p@1.0.0)': through('foo', 'file:vendor/foo(p@1.0.0)'),
+        'mid@1.0.0(p@1.0.0)': through('bar', 'file:vendor/bar(p@1.0.0)'),
+      }), refused('12.31.0', 'dependencies.p is among the lockfile\'s optionalDependencies', { key: 'foo@file:vendor/foo(p@1.0.0)' }))
     })
 
     it('holds a directory to what a package extension adds to it', async () => {

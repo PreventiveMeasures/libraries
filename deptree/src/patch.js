@@ -183,7 +183,11 @@ export function parsePatch(text, where) {
   })
 }
 
-function applyTo(text, { hunks, blocks, where }) {
+// `pnpm patch-commit` may write a file's last line with a newline it has not, or without the one it has: pnpm leaves
+// the file's end as it is, but where a line deleted or added is marked as having none.
+function applyTo(given, { hunks, blocks, where }) {
+  const bare = given !== '' && !given.endsWith('\n') && hunks.every((hunk) => hunk.lines.every((line) => line.text.endsWith('\n')))
+  const text = bare ? `${given}\n` : given
   const records = text.split(/(?<=\n)/u)
   let end = 0
   for (const hunk of hunks) {
@@ -196,11 +200,13 @@ function applyTo(text, { hunks, blocks, where }) {
       throw new DeptreeError(`the hunk at line ${hunk.oldStart + 1} ends a line with no newline away from the file's end, where pnpm drops the file's last newline instead, which is not supported`, where)
     }
     for (const [index, line] of kept.entries()) {
-      if (records[hunk.oldStart + index] !== line.text) throw new DeptreeError(`the hunk at line ${hunk.oldStart + 1} does not apply`, where)
+      const record = records[hunk.oldStart + index]
+      if (record !== line.text && !(line === hunk.lines.at(-1) && line.tag === ' ' && record === `${line.text}\n`)) throw new DeptreeError(`the hunk at line ${hunk.oldStart + 1} does not apply`, where)
     }
     end = hunk.oldStart + kept.length
   }
-  return applyChangeSet(text, blocks)
+  const applied = applyChangeSet(text, blocks)
+  return bare ? applied.replace(/\n$/u, '') : applied
 }
 
 function bytesOf(text, where) {

@@ -196,6 +196,7 @@ describe('readSettings', () => {
     assert.deepEqual(read({ workspace: `${on}${set}`, major: 12 }).recorded, { ...recorded, autoDedupe: true, dedupeInjectedDeps: false, dedupePeerDependents: false, linkWorkspacePackages: 'deep' })
     assert.deepEqual(read({ workspace: set, major: 12 }).recorded, recorded)
     assert.deepEqual(read({ workspace: 'addMissingPeerTypes: true\nprojectScopedOptionalPeers: true\n' }).recorded, { addMissingPeerTypes: true, projectScopedOptionalPeers: true })
+    assert.deepEqual(read({ workspace: 'projectScopedOptionalPeers: true\ndedupePeerDependents: false\n', major: 12 }).recorded, recorded)
     for (const workspace of ['lockfile: true\n', 'lockfile:\n  includeResolutionSettings: false\n  integrityTarget: resource\n  format: v9\n']) assert.deepEqual(read({ workspace }), DEFAULTS)
     for (const [workspace, where] of [['lockfile: false\n', 'lockfile'], ['lockfile:\n  integrityTarget: tar\n', 'lockfile.integrityTarget'], ['lockfile:\n  format: v13\n', 'lockfile.format'], ['lockfile:\n  other: 1\n', 'lockfile.other']]) {
       assert.throws(() => read({ workspace }), new RegExp(`^DeptreeError: pnpm-workspace\\.yaml: ${RegExp.escape(where)}: .* is not supported`, 'u'))

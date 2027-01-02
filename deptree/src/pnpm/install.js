@@ -1,13 +1,15 @@
 // Which snapshots a frozen install leaves out. pnpm 10 walks depth first (@pnpm/lockfile.filtering),
-// the first reach deciding, the projects in lockfile order; pnpm 11 breadth first by edge kind.
+// the first reach deciding, the projects in inReadOrder; pnpm 11 breadth first by edge kind.
 
-import { satisfies, validRange } from '@preventive/upstream/semver.js'
+import { satisfies } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
-import { depthFirst } from './nm-hoist.js'
+import { readRange } from '../npm/versions.js'
+import { depthFirst, reachable } from './nm-hoist.js'
+import { prodEdgesOf } from './production.js'
 
 // pnpm's checkList. pnpm 10 counts the exclusions over every value the host
 // is taken to be, so a list of them alone takes nothing where there is more
-// than one. pnpm 12 takes, of each value, the first item that names it.
+// than one.
 function checkList(values, list, major) {
   if (list.length === 1 && list[0] === 'any') return true
   let match = false
@@ -17,10 +19,7 @@ function checkList(values, list, major) {
       if (item.startsWith('!')) {
         if (item.slice(1) === value) return false
         excluded++
-      } else if (item === value) {
-        match = true
-        if (major >= 12) break
-      }
+      } else if (item === value) match = true
     }
   }
   return match || (major >= 11 ? list.every((item) => item.startsWith('!')) : excluded === list.length)
@@ -54,15 +53,10 @@ const current = (value, supported) => (supported ?? ['current']).map((item) => (
 const takesPlatform = (pkg, host, supported) => ['os', 'cpu', 'libc'].every((key) => (key === 'libc' && host.libc === 'unknown')
   || checkList(current(host[key], supported?.[key]), pkg[key] ?? ['any'], host.major))
 
-// A Node unknown (host.node left out, and none in the settings) takes any.
-const takesEngine = (engines, node) => !engines.node || node === undefined || satisfies(node, engines.node, { includePrerelease: true })
+const inRange = (version, range, { major }) => satisfies(version, readRange(range, { ordered: major >= 11 }), { includePrerelease: true })
 
-// pnpm 12 drops what of a range it cannot parse, where npm's semver takes
-// none of it, and reads a `-` range with an `x` as taking nothing.
-function checkSure12(range, where, what = 'its engines.node') {
-  if (typeof range !== 'string' || (validRange(range) !== null && !(/\s-\s/u.test(range) && /[*xX]/u.test(range)))) return
-  throw new DeptreeError(`${what}, ${quote(range)}, pnpm 12 reads otherwise than npm's semver, which is not supported`, where)
-}
+// A Node unknown (host.node left out, and none in the settings) takes any.
+const takesEngine = (engines, node, host) => !engines.node || node === undefined || inRange(node, engines.node, host)
 
 const nodeOf = ({ host, settings }) => settings.nodeVersion ?? settings.runtimeNodeVersion ?? host.node
 
@@ -71,7 +65,7 @@ const nodeOf = ({ host, settings }) => settings.nodeVersion ?? settings.runtimeN
 const patchedLater = ({ host, settings }) => host.major >= 11 && settings.engineStrict === true
 
 // A package.json's os, cpu or libc as pnpm's checkList reads one.
-function platformList(value, where) {
+export function platformList(value, where) {
   if (value == null) return undefined
   if (typeof value === 'string') return [value]
   if (Array.isArray(value)) return value.filter((item) => typeof item === 'string')
@@ -81,14 +75,12 @@ function platformList(value, where) {
 // pnpm 12 holds every project to its engines, as from 12.19: its engines.pnpm always, its engines.node with engineStrict.
 function checkEngines12(manifest, where, context) {
   const { pnpm, node: range } = manifest.engines ?? {}
-  if (typeof pnpm === 'string' && pnpm !== '') {
-    checkSure12(pnpm, where, 'its engines.pnpm')
-    if (!satisfies(context.host.pnpm, pnpm, { includePrerelease: true })) throw new DeptreeError(`its engines.pnpm, ${quote(pnpm)}, does not take pnpm ${context.host.pnpm}, which pnpm refuses`, where)
+  if (typeof pnpm === 'string' && pnpm !== '' && !inRange(context.host.pnpm, pnpm, context.host)) {
+    throw new DeptreeError(`its engines.pnpm, ${quote(pnpm)}, does not take pnpm ${context.host.pnpm}, which pnpm refuses`, where)
   }
   if (!context.settings.engineStrict || typeof range !== 'string' || range === '') return
   const node = nodeOf(context)
-  checkSure12(range, where)
-  if (!takesEngine({ node: range }, node)) throw new DeptreeError(`its engines.node, ${quote(range)}, does not take Node ${node}, which engineStrict refuses`, where)
+  if (!takesEngine({ node: range }, node, context.host)) throw new DeptreeError(`its engines.node, ${quote(range)}, does not take Node ${node}, which engineStrict refuses`, where)
 }
 
 // As pnpm's packageIsInstallable: a platform the host is not only warns, and
@@ -104,10 +96,10 @@ export function checkProject(manifest, where, { host, settings }) {
   const { engines } = manifest
   if (engines == null) return
   const node = nodeOf({ host, settings })
-  if (engines.pnpm && !satisfies(host.pnpm, engines.pnpm, { includePrerelease: true })) {
+  if (engines.pnpm && !inRange(host.pnpm, engines.pnpm, host)) {
     throw new DeptreeError(`its engines.pnpm, ${quote(String(engines.pnpm))}, does not take pnpm ${host.pnpm}, which pnpm refuses`, where)
   }
-  if (settings.engineStrict && !takesEngine(engines, node)) throw new DeptreeError(`its engines.node, ${quote(String(engines.node))}, does not take Node ${node}, which engineStrict refuses`, where)
+  if (settings.engineStrict && !takesEngine(engines, node, host)) throw new DeptreeError(`its engines.node, ${quote(String(engines.node))}, does not take Node ${node}, which engineStrict refuses`, where)
 }
 
 // True where the host can run a snapshot, false where it is optional and cannot, null where it is
@@ -120,16 +112,15 @@ function createCheck(context) {
   return (key, pkg, optional = pkg.optional, walking = false) => {
     const platform = takesPlatform(host.major >= 11 && optional ? effectivePlatform(pkg) : pkg, host, settings.supportedArchitectures)
     const engines = later && !(walking && host.major >= 12) && pkg.patchHash !== undefined ? {} : pkg.engines
-    if (host.major >= 12 && platform && (optional || settings.engineStrict)) checkSure12(engines.node, quote(key))
-    if (platform && takesEngine(engines, node)) return true
+    if (platform && takesEngine(engines, node, host)) return true
     if (optional) return false
     if (settings.engineStrict && (host.major >= 12 || !pkg.optional)) throw new DeptreeError(`the host does not take its ${platform ? 'engines.node' : 'os, cpu or libc'}, which engineStrict refuses`, quote(key))
     return null
   }
 }
 
-// pnpm 12's hoisted walk checks each copy again (presence.rs), by the os, cpu and libc the lockfile has, none
-// inferred, and leaves out one the host cannot run that only optional dependencies reach, though an installed
+// pnpm 12's hoisted walk checks each copy again (presence.rs),
+// and leaves out one the host cannot run that only optional dependencies reach, though an installed
 // package requires it; with engineStrict, a patched one's engines passed over. Whether it leaves out `key`
 export function createWalkerCheck(context) {
   const { host, settings } = context
@@ -138,8 +129,7 @@ export function createWalkerCheck(context) {
   return (key, pkg) => {
     if (!pkg.optional) return false
     const engines = later && pkg.patchHash !== undefined ? {} : pkg.engines
-    checkSure12(engines.node, quote(key))
-    return !(takesPlatform(pkg, host, settings.supportedArchitectures) && takesEngine(engines, node))
+    return !(takesPlatform(effectivePlatform(pkg), host, settings.supportedArchitectures) && takesEngine(engines, node, host))
   }
 }
 
@@ -151,8 +141,7 @@ export function createPatchedCheck(context) {
   const node = host.major >= 12 ? settings.nodeVersion ?? host.node : nodeOf(context)
   return (manifest, where) => {
     if (manifest.engines == null) return
-    if (host.major >= 12) checkSure12(manifest.engines.node, where, 'the engines.node of its package.json, patched')
-    if (takesEngine(manifest.engines, node)) return
+    if (takesEngine(manifest.engines, node, host)) return
     throw new DeptreeError(`its package.json, patched, has an engines.node, ${quote(String(manifest.engines.node))}, that does not take Node ${node}, which pnpm ${host.major} refuses with engineStrict, or removes the package for where it is optional`, where)
   }
 }
@@ -198,7 +187,9 @@ function checkEach(keys, check, skipped = new Set()) {
 // pnpm 11's filterLockfileByImportersAndEngine, breadth first by edge kind:
 // an optional edge to a snapshot the host cannot run is not taken, a
 // required one is, with a warning; each reachable one not taken is left out.
-function skippedSnapshots11(lockfile, check) {
+function skippedSnapshots11(lockfile, check, scanned) {
+  // pnpm 12 finds what is required in what it installs alone, less what --prod leaves out.
+  const { packages } = scanned ?? lockfile
   const edgesOf = (deps, optional) => Object.values(deps).filter((target) => !target.startsWith('link:')).map((key) => ({ key, optional }))
   const queue = Object.values(lockfile.importers).flatMap((importer) => [...edgesOf(importer.dependencies, false), ...edgesOf(importer.devDependencies, false), ...edgesOf(importer.optionalDependencies, true)])
   const starts = queue.map(({ key }) => key)
@@ -209,7 +200,7 @@ function skippedSnapshots11(lockfile, check) {
     const { key, optional } = queue[i]
     if (!optional) required.add(key)
     if (installed.has(key)) continue
-    const pkg = lockfile.packages[key]
+    const pkg = packages[key]
     if (!reached.has(key)) reached.set(key, optional && check(key, pkg, true, true) === false)
     if (optional && reached.get(key)) continue
     installed.add(key)
@@ -217,19 +208,20 @@ function skippedSnapshots11(lockfile, check) {
     for (const edge of [...edgesOf(pkg.dependencies, false), ...edgesOf(pkg.optionalDependencies, true)]) queue.push(edge)
   }
   const checked = checkEach(reached.keys(), (key) => check(key, lockfile.packages[key], !installed.has(key) || !required.has(key)))
-  const seen = new Set(starts)
-  for (const key of seen) {
-    const pkg = lockfile.packages[key]
-    if (!installed.has(key) && pkg.optional) checked.skipped.add(key)
-    for (const edge of [...edgesOf(pkg.dependencies), ...edgesOf(pkg.optionalDependencies)]) seen.add(edge.key)
+  const next = (key) => prodEdgesOf(lockfile.packages[key])
+  const isLeft = (key) => !installed.has(key) && check(key, lockfile.packages[key], true) === false
+  // pnpm 11 keeps what only a snapshot left out reaches, where a devDependency --prod leaves out requires it.
+  const kept = scanned && reachable(starts, next, isLeft)
+  for (const key of reachable(starts, next)) {
+    if (kept ? !kept.has(key) : isLeft(key) || (!installed.has(key) && lockfile.packages[key].optional)) checked.skipped.add(key)
   }
   return checked
 }
 
 // The snapshots left out, and those installed that the host cannot run.
-export function skippedSnapshots(lockfile, context) {
+export function skippedSnapshots(lockfile, context, scanned = lockfile) {
   const check = createCheck(context)
-  if (context.host.major >= 11) return skippedSnapshots11(lockfile, check)
+  if (context.host.major >= 11) return skippedSnapshots11(lockfile, check, context.host.major >= 12 ? scanned : undefined)
   const ids = Object.keys(lockfile.importers)
   const walked = new Set(ids)
   const picked = new Set()
