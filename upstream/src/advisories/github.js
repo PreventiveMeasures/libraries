@@ -6,7 +6,7 @@ import { isGone } from '../github/client.js'
 import { HttpError, recover } from '../http.js'
 import { pool } from '../pool.js'
 import { compareVersions, readRange } from '../rubygems/version.js'
-import { absorbInto, advisoryUrl, covered, coveredBy, detailsOf, isText, mayBeInRange, metrics, npmRange, order } from './common.js'
+import { absorbInto, advisoryUrl, covered, coveredBy, detailsOf, isReadable, isText, mayBeInRange, metrics, npmRange, order } from './common.js'
 import { withStatedVector } from './dos-only.js'
 import { boundGemRange, boundSemverRange } from './patched.js'
 import { podRepos, soldeerRepos } from './repos.js'
@@ -77,7 +77,7 @@ async function listAdvisories(github, repo, cache) {
   return { repo: found.repo, advisories }
 }
 
-export const bySemver = (covers) => (asked, range) => covered(asked, npmRange(range), covers)
+export const bySemver = (covers) => (asked, range) => (isReadable(range) ? covered(asked, npmRange(range), covers) : [...asked])
 
 // A maintainer's `none` is no version affected, not one semver can't read:
 // smallvec's GHSA-5h7v-3586-wm8c, of a branch never published.
@@ -90,7 +90,13 @@ const andLater = (range) => {
   const found = AND_LATER.exec(range.trim())
   return found ? `>= ${found[1]}` : range
 }
+// `=> 1.0.0` is meant as `>= 1.0.0`: twig's CVE-2022-39261.
+const withOperators = (range) => range.replaceAll(/=>=?/gu, '>=').replaceAll('=<', '<=')
 const patchedFrom = (patched) => patched?.split(',').map((part) => part.trim().replace(AND_LATER, '$1')).join(', ')
+
+// A maintainer's `1.4.0, 1.4.1` is either, as no version is both.
+const VERSIONS = /^(?:(?:^|,)[\s=]*v?\d[^\s,|<>=!~^*]*\s*)+$/iu
+const eachOf = (range) => (VERSIONS.test(range) ? range.split(',') : [range])
 
 function fromRepository(repo, name, advisory, range, versions, details) {
   return withStatedVector({
@@ -117,9 +123,10 @@ export async function repositoryAdvisories(github, asked, { repoOf, takes = () =
       for (const { range: written, patched, ...pkg } of advisory.ranges) {
         if (isNone(written)) continue
         const taken = names.filter((candidate) => takes(candidate, pkg))
-        const ranges = taken.length > 0 ? bound(andLater(written), patchedFrom(patched)) : []
+        const ranges = taken.length > 0 ? bound(withOperators(andLater(written)), patchedFrom(patched)) : []
         for (const [name, range] of taken.flatMap((each) => ranges.map((one) => [each, one]))) {
-          rows.set(`${name} ${advisory.ghsa} ${range}`, fromRepository(repo, name, advisory, range, versionsIn(asked.get(name), range), details))
+          const versions = asked.get(name).filter((version) => eachOf(range).some((one) => versionsIn([version], one).length > 0))
+          rows.set(`${name} ${advisory.ghsa} ${range}`, fromRepository(repo, name, advisory, range, versions, details))
         }
       }
     }

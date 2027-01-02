@@ -1,8 +1,7 @@
-import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 import { assertArgs, assertPackage, assertPackageName, isPlainObject, isSha, optional } from '../args.js'
-import { assertCache, assertCacheOptions } from '../cache.js'
+import { assertCache, assertCacheOptions, homeOrNowhere } from '../cache.js'
 import { verifiedDownload } from '../download.js'
 import { NPM_REGISTRY, decode } from '../http.js'
 import { contentPath, readNpmCached } from './cacache.js'
@@ -16,16 +15,16 @@ const DIR = 'npm/tarballs' // No expiry: the registry never takes a version twic
 // and before defaulted to %APPDATA%, later ones to %LOCALAPPDATA%.
 function npmCacheDirs() {
   const configured = process.env.npm_config_cache || process.env.NPM_CONFIG_CACHE
-  if (configured) return [resolve(configured.replace(/^~(?=[/\\])/u, homedir()))]
-  if (process.platform !== 'win32') return [join(homedir(), '.npm')]
-  return [process.env.LOCALAPPDATA, process.env.APPDATA].map((dir) => join(dir || homedir(), 'npm-cache'))
+  if (configured) return [resolve(configured.replace(/^~(?=[/\\])/u, homeOrNowhere()))]
+  if (process.platform !== 'win32') return [join(homeOrNowhere(), '.npm')]
+  return [process.env.LOCALAPPDATA, process.env.APPDATA].map((dir) => join(dir || homeOrNowhere(), 'npm-cache'))
 }
 
 // npm 5+ (cacache) files a tarball by its sha512, npm 4 and before as
 // <name>/<version>/package.tgz; ~/.audit as <org>:<name>-<version>.tgz.
 function localPaths(name, version, integrity) {
   const npm = npmCacheDirs().flatMap((root) => [contentPath(join(root, '_cacache'), integrity.slice('sha512-'.length)), join(root, name, version, 'package.tgz')])
-  return [...npm, join(homedir(), '.audit/cache/tgz', `${name.replace(/^@/u, '').replace('/', ':')}-${version}.tgz`)]
+  return [...npm, join(homeOrNowhere(), '.audit/cache/tgz', `${name.replace(/^@/u, '').replace('/', ':')}-${version}.tgz`)]
 }
 
 const own = (object, key) => (Object.hasOwn(object, key) ? object[key] : undefined)

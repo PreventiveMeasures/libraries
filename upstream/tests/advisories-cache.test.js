@@ -147,7 +147,7 @@ describe("a repository's listing, through the cache", () => {
     assert.equal((await audit()).length, 1)
     await assert.rejects(audit({ details: true }), /advisories: malformed details in GHSA-aaaa-aaaa-aaaa/u)
     assert.deepEqual(calls, [OZ, OZ])
-    assert.deepEqual(await inDir(), ['github'])
+    assert.deepEqual(await inDir(), ['github', 'osv'])
     assert.deepEqual(await readdir(join(dir, 'github')), ['public'], 'no listing: only that the repository is public')
   })
 
@@ -206,11 +206,11 @@ describe("a caller's store", () => {
     let calls = stubUrls({ [OZ]: LIST })
     const fresh = await audit({ cache: store, details: true })
     assert.deepEqual(calls, [OZ])
-    // Beside the listing, and asked at once: that the repository is public, under its name in lowercase too.
+    // Beside the listing, and asked at once: that the repository is public, under its name in lowercase too, and OSV's names.
     const logOf = (type) => store.log.filter((entry) => entry[1] === type)
     assert.deepEqual(logOf(TYPE), [['read', TYPE, KEY], ['write', TYPE, KEY]])
     assert.deepEqual(logOf('github/public'), [['read', 'github/public', KEY], ['write', 'github/public', KEY]])
-    assert.equal(store.log.length, 4)
+    assert.equal(store.log.length, 6)
     assert.equal(store.get('github/public', KEY).public, true)
     const entry = store.get(TYPE, KEY)
     assert.deepEqual([entry.name, entry.v, entry.advisories.map(({ ghsa }) => ghsa)], ['openzeppelin/openzeppelin-contracts', 3, ['GHSA-aaaa-aaaa-aaaa']])

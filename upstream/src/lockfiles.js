@@ -34,7 +34,10 @@ export const FORMATS = {
     projects: ['environment.yml', 'environment.yaml', 'meta.yaml', 'pyproject.toml'],
   },
   // A gemspec, whose dependencies a Gemfile's `gemspec` takes.
-  bundler: { lockfiles: ['Gemfile.lock', 'gems.locked'], projects: ['Gemfile', 'gems.rb', /^.+\.gemspec$/u] },
+  bundler: {
+    lockfiles: ['Gemfile.lock', 'gems.locked', /^(?<locks>Gemfile.+|.+\.gemfile)\.lock$/u],
+    projects: ['Gemfile', 'gems.rb', /^.+\.gemfile$/u, /^.+\.gemspec$/u],
+  },
   composer: { lockfiles: ['composer.lock'], projects: ['composer.json'] },
   cargo: { lockfiles: ['Cargo.lock'], projects: ['Cargo.toml'] },
   soldeer: { lockfiles: ['soldeer.lock'], projects: ['soldeer.toml', 'foundry.toml'] },

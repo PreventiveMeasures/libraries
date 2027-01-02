@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { afterEach, describe, it } from 'node:test'
 
 import { advisories } from '../advisories.js'
-import { BATCH, REFS, VULN, github, listing, listings, osv, queried, repoAdvisory, restoreFetch, stubFetch, urlsOf, vuln } from './advisories-stub.js'
+import { ACTIONS_LIST, BATCH, REFS, VULN, github, listing, listings, osv, queried, repoAdvisory, restoreFetch, stubFetch, urlsOf, vuln } from './advisories-stub.js'
 import { mapStore } from './cache-store.js'
 
 afterEach(restoreFetch)
@@ -15,10 +15,10 @@ const refsOf = (name) => `https://github.com/${name}.git/info/refs?service=git-u
 // repo's listing; and github.com, each repo's ref advertisement, served to
 // anyone (200) but where `refs` answers otherwise, with a status or an
 // Error to fail with.
-function stubAll({ records = [], listings: byRepo, refs = {} } = {}) {
+function stubAll({ records = [], listings: byRepo, refs = {}, spelled } = {}) {
   const hits = {}
   for (const { id, affected: [{ package: { name } }] } of records) (hits[name] ??= []).push(id)
-  return stubFetch(osv(hits, records), listings(byRepo), ({ url }) => {
+  return stubFetch(osv(hits, records, spelled), listings(byRepo), ({ url }) => {
     const name = REFS.exec(url)?.[1]
     if (name === undefined) return undefined
     const answer = refs[name] ?? 200
@@ -114,8 +114,33 @@ describe('github, from OSV of GitHub Actions', () => {
     const calls = stubAll({ listings: { 'Azure/setup-kubectl': [] } })
     await advisories([repo('Azure/setup-kubectl', ['v3']), repo('azure/Setup-Kubectl', ['v4'])], { github })
     assert.deepEqual(queried(calls), ['Azure/setup-kubectl'])
-    stubFetch(({ url }) => (url === BATCH ? { results: [{ vulns: [{ id: '../x' }] }] } : []))
+    stubFetch(({ url }) => (url === BATCH ? { results: [{ vulns: [{ id: '../x' }] }] } : (url === ACTIONS_LIST ? new Response('') : [])))
     await assert.rejects(advisories([repo('acme/action', ['v1'])], { github }), /advisories: malformed OSV result for acme\/action/u)
+  })
+})
+
+describe('github, as OSV spells it and as a moving tag', () => {
+  it("asks OSV by each spelling its records have of a name, and answers by the name asked", async () => {
+    const [ID, OTHER] = ['GHSA-5xq9-5g24-4g6f', 'GHSA-aaaa-aaaa-aaaa']
+    const calls = stubAll({
+      records: [record(ID, 'SonarSource/scan', fixedIn('6.0.0')), record(OTHER, 'sonarsource/scan', fixedIn('5.4.0'))],
+      listings: { 'sonarsource/Scan': [] },
+      spelled: [ID, OTHER],
+    })
+    const found = await advisories([repo('sonarsource/Scan', ['v5.3.0'])], { github })
+    assert.deepEqual(queried(calls), ['SonarSource/scan', 'sonarsource/scan'])
+    assert.deepEqual(found.map(({ name, id, range }) => [name, id, range]), [['sonarsource/Scan', ID, '< 6.0.0'], ['sonarsource/Scan', OTHER, '< 5.4.0']])
+  })
+
+  it("takes a moving tag as the releases of its line alone, in its repository's own ranges too", async () => {
+    stubAll({
+      records: [record('GHSA-aaaa-aaaa-aaaa', 'acme/action', fixedIn('9.0.0'))],
+      listings: { 'acme/action': [repoAdvisory('GHSA-bbbb-bbbb-bbbb', [vuln('actions', 'acme/action', '<= 8.0.7')])] },
+    })
+    // Longer than any number semver takes.
+    const DATE = '20260101123456789012'
+    const found = await advisories([repo('acme/action', [DATE, 'main', 'v8', 'v8.1', 'v9'])], { github })
+    assert.deepEqual(found.map(({ id, versions }) => [id, versions]), [['GHSA-aaaa-aaaa-aaaa', ['v8', 'v8.1']], ['GHSA-bbbb-bbbb-bbbb', [DATE, 'main', 'v8']]])
   })
 })
 

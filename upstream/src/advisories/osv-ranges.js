@@ -1,6 +1,6 @@
 import { allows, normalize } from '@preventive/lockfile/composer-semver.js'
 
-import { compareVersions as comparePypiVersions, isVersion as isPypiVersion } from '../pypi/version.js'
+import { compareToBound as compareToPypiBound, isVersion as isPypiVersion } from '../pypi/version.js'
 import { compareVersions as compareGemVersions, isVersion as isGemVersion } from '../rubygems/version.js'
 import { compareVersions as compareSemver, isExactVersion } from '../semver.js'
 
@@ -21,7 +21,7 @@ const ORDERS = {
   npm: semverMeets,
   'crates.io': semverMeets,
   SwiftURL: semverMeets,
-  PyPI: meetsBy(isPypiVersion, comparePypiVersions),
+  PyPI: meetsBy(isPypiVersion, compareToPypiBound),
   RubyGems: meetsBy(isGemVersion, compareGemVersions),
   Packagist: composerMeets,
 }

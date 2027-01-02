@@ -676,6 +676,21 @@ describe('npm, with a GitHub client', () => {
     ])
   })
 
+  it("takes a range in words as every version, one of versions alone as each of them, and `=>` as `>=`", async () => {
+    const versions = ['1.0.0', '1.4.0', '1.4.1', '1.5.0']
+    for (const [range, written, affected] of [
+      ['before 1.5.0', 'before 1.5.0', versions],
+      ['>= 1.0.0 and later', '>= 1.0.0 and later', versions],
+      ['1.4.0, = 1.4.1', '1.4.0, = 1.4.1', ['1.4.0', '1.4.1']],
+      ['=> 1.4.0', '>= 1.4.0, < 1.5.0', ['1.4.0', '1.4.1']],
+      ['=>= 1.0.0, =< 1.4.0', '>= 1.0.0, <= 1.4.0', ['1.0.0', '1.4.0']],
+    ]) {
+      stubNpm({ repos: { 'mono-a': 'acme/mono' }, answers: { [MONO]: [repoAdvisory('GHSA-aaaa-aaaa-aaaa', [vuln('npm', 'mono-a', range, '1.5.0')])] } })
+      const [found] = await advisories([npm('mono-a', versions)], options)
+      assert.deepEqual([found.range, found.versions], [written, affected])
+    }
+  })
+
   it('ends a range with no end of its own below the version GitHub names as patched', async () => {
     stubNpm({
       repos: { 'mono-a': 'acme/mono' },

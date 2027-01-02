@@ -1,14 +1,15 @@
 // Package-relative coordinates keep this inventory independent of installation
 // roots, pnpm layouts, display-prefix stripping, and graph package grouping.
 const babelConfig = { package: '@babel/core', path: /^lib\/config\//u }
-const babelPlugins = { package: '@babel/core', path: /^lib\/config\/files\/(?:module-types|plugins)\.js$/u }
+// Babel 8 loads both from files/index.js, which in Babel 7 loads neither.
+const babelPlugins = { package: '@babel/core', path: /^lib\/config\/files\/(?:index|module-types|plugins)\.js$/u }
 
 export const weakEdges = Object.freeze([
   {
     id: 'react-native-codegen-discovery',
     reason: 'Codegen discovers package metadata and React Native configuration.',
-    from: { package: 'react-native', path: /^scripts\/codegen\/generate-artifacts-executor\.js$/u },
-    to: { path: /(?:^|\/)(?:package\.json|react-native\.config\.js)$/u },
+    from: { package: 'react-native', path: /^scripts\/codegen\/generate-artifacts-executor(?:\/[^/]+)?\.js$/u },
+    to: { path: /(?:^|\/)(?:package\.json|react-native\.config\.c?js)$/u },
   },
   {
     id: 'react-native-release-version',

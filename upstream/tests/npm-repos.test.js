@@ -85,7 +85,7 @@ describe('getGitHub', () => {
       { homepage: 'https://evil.example/github.com/acme/app' }, { homepage: 'https://github.com.evil.example/acme/app' },
     ]],
     ['a URL that points INTO a repo, or at an owner, rather than at a repo', [
-      { repository: 'https://github.com/acme/widget/tree/main/pkg' }, { repository: 'https://github.com/acme' },
+      { repository: 'https://github.com/acme/widget/blob/main/pkg' }, { repository: 'https://github.com/acme' },
       { homepage: 'https://github.com/acme/app/issues' }, { homepage: 'https://github.com/acme' },
     ]],
     // Dots in the first segment are the tell: this is a domain with a
@@ -149,7 +149,7 @@ describe('getGitHub — where in the repo the package sits', () => {
 describe('the npm → GitHub repo cache', () => {
   // lodash's file: the entry a write leaves there now, with `changes` to
   // it, or the text given.
-  const file = (changes) => plant(join(REPOS, 'lodash.json'), typeof changes === 'string' ? changes : JSON.stringify({ at: Date.now(), v: 4, name: 'lodash', github: 'lodash/lodash', directory: '', ...changes }))
+  const file = (changes) => plant(join(REPOS, 'lodash.json'), typeof changes === 'string' ? changes : JSON.stringify({ at: Date.now(), v: 5, name: 'lodash', github: 'lodash/lodash', directory: '', ...changes }))
 
   it('reads back what it wrote: a directory, a root package as an empty one, and one whose place is unknown as none', async () => {
     assert.equal(await writePackageRepoCache('@babel/core', 'babel/babel', 'packages/babel-core'), true)
@@ -197,6 +197,8 @@ describe('the npm → GitHub repo cache', () => {
       { v: 1 }, { v: 2 },
       // v3 wrote `''` for a package that declared no directory as for one at the root.
       { v: 3 },
+      // v4 passed over an owner like `Qix-`.
+      { v: 4 },
       // Before `directory` existed. Read leniently, it would answer with
       // the repo and no directory, and a monorepo package would quietly
       // link to the repo root for a month rather than being looked up once.

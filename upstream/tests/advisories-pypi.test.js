@@ -35,20 +35,22 @@ describe("pypi, OSV's ranges", () => {
   it('orders them as PEP 440 does, a release candidate in the line it begins, of the package in any spelling', async () => {
     const ecosystem = (...events) => ({ type: 'ECOSYSTEM', events })
     stubAll({
-      hits: { 'Django@5.0rc1': ['GHSA-qrw5-5h28-6cmg'], 'typing_extensions@4.0.0': ['GHSA-aaaa-aaaa-aaaa'] },
+      hits: { 'Django@5.0rc1': ['GHSA-qrw5-5h28-6cmg'], 'typing_extensions@4.0.0': ['GHSA-aaaa-aaaa-aaaa'], 'torch@2.12.1+cpu': ['GHSA-rrmf-rvhw-rf47'] },
       records: [
         ghsa('GHSA-qrw5-5h28-6cmg', {
           aliases: [],
           affected: [{ package: { name: 'django', ecosystem: 'PyPI' }, ranges: [ecosystem({ introduced: '0' }, { fixed: '4.2.16' }), ecosystem({ introduced: '5.0a1' }, { fixed: '5.0.9' }), ecosystem({ introduced: '5.1a1' }, { fixed: '5.1.1' })] }],
         }),
         ghsa('GHSA-aaaa-aaaa-aaaa', { aliases: [], affected: [{ package: { name: 'typing-extensions', ecosystem: 'PyPI' }, ranges: [ecosystem({ introduced: '0' }, { fixed: '4.1.0' })] }, { package: { name: 'typing-extension', ecosystem: 'PyPI' }, ranges: [ecosystem({ introduced: '0' }, { fixed: '9.0.0' })] }] }),
+        ghsa('GHSA-rrmf-rvhw-rf47', { aliases: [], affected: [{ package: { name: 'torch', ecosystem: 'PyPI' }, ranges: [ecosystem({ introduced: '0' }, { fixed: '2.13.0' })], database_specific: { last_known_affected_version_range: '<= 2.12.1' } }] }),
       ],
     })
     // Asked as `Django` and `typing_extensions`, OSV's records naming them
     // `django` and `typing-extensions`.
-    const found = await advisories([pkg('Django', ['5.0rc1']), pkg('typing_extensions', ['4.0.0'])])
+    const found = await advisories([pkg('Django', ['5.0rc1']), pkg('typing_extensions', ['4.0.0']), pkg('torch', ['2.12.1+cpu'])])
     assert.deepEqual(found.map(({ name, id, range, versions }) => [name, id, range, versions]), [
       ['Django', 'GHSA-qrw5-5h28-6cmg', '>= 5.0a1, < 5.0.9', ['5.0rc1']],
+      ['torch', 'GHSA-rrmf-rvhw-rf47', '<= 2.12.1', ['2.12.1+cpu']],
       ['typing_extensions', 'GHSA-aaaa-aaaa-aaaa', '< 4.1.0', ['4.0.0']],
     ])
   })
@@ -118,6 +120,13 @@ describe('pypi, with a GitHub client', () => {
     assert.deepEqual(urlsOf(calls, PYPI), [`${PYPI}Django/4.2.11/json`])
   })
 
+  it('holds a local version to a range by its release, unless the range names a local part', async () => {
+    const ranges = ['<= 2.7.1', '> 2.7.1', '= 2.7.1+cu118', '= 2.7.1+cpu'].map((range) => vuln('pip', 'torch', range))
+    stubAll({ listings: { 'pytorch/pytorch': [repoAdvisory('GHSA-aaaa-aaaa-aaaa', ranges)] } })
+    const [found] = await advisories([pkg('torch', ['2.7.1+cu118'], { github: 'pytorch/pytorch' })], options)
+    assert.equal(found.range, '<= 2.7.1 || = 2.7.1+cu118')
+  })
+
   it("takes a link of the project's source first, then its homepage, home_page, then any other in a repository's tree; none, or no such version, asks no repository", async () => {
     const calls = stubAll({
       projects: {
@@ -137,10 +146,10 @@ describe('pypi, with a GitHub client', () => {
     ])
   })
 
-  it("asks PyPI of a local version and an epoch's, escaped, as of any other", async () => {
-    const calls = stubAll({ projects: { 'torch/1.13.0+cpu': { project_urls: { Source: 'https://github.com/pytorch/pytorch' } } }, listings: { 'pytorch/pytorch': [] } })
+  it("asks PyPI of a local version by its release, and of an epoch's, escaped", async () => {
+    const calls = stubAll({ projects: { 'torch/1.13.0': { project_urls: { Source: 'https://github.com/pytorch/pytorch' } } }, listings: { 'pytorch/pytorch': [] } })
     assert.deepEqual(await advisories([pkg('torch', ['1.13.0+cpu']), pkg('epochal', ['1!2.0'])], options), [])
-    assert.deepEqual(urlsOf(calls, PYPI).toSorted(), [`${PYPI}epochal/1%212.0/json`, `${PYPI}torch/1.13.0%2Bcpu/json`])
+    assert.deepEqual(urlsOf(calls, PYPI).toSorted(), [`${PYPI}epochal/1%212.0/json`, `${PYPI}torch/1.13.0/json`])
     assert.ok(calls.some(({ url }) => url === listing('pytorch/pytorch')))
   })
 

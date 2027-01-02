@@ -2,12 +2,13 @@ import { assertRepo, assertion, isRefName, isSha } from '../args.js'
 import { GITHUB_WEB, HttpError, buildUrl, send } from '../http.js'
 import { valid, validRange } from '../semver.js'
 import { inRange, overlap, publicOnly } from './common.js'
-import { bySemver, coversPlaceholder, repositoryAdvisories } from './github.js'
-import { RECORDS_AT_ONCE, isEntryOf, packageRecords, toAdvisory } from './osv.js'
+import { bySemver, repositoryAdvisories } from './github.js'
+import { RECORDS_AT_ONCE, askedAsOsv, isEntryOf, packageRecords, toAdvisory } from './osv.js'
 
 const ACTIONS = 'GitHub Actions'
 
-const isPartial = (tag) => /^\d+(?:\.\d+)?$/u.test(tag)
+// Semver throws on a longer number.
+const isPartial = (tag) => /^\d{1,15}(?:\.\d{1,15})?$/u.test(tag)
 // OSV's `1.2` is 1.2.0, not semver's 1.2.x.
 const full = (version) => (isPartial(version) ? `${version}.0.0`.split('.').slice(0, 3).join('.') : version)
 
@@ -45,14 +46,17 @@ function covers(version, { listed, range, open, all }) {
   const tag = version.replace(/^v/iu, '')
   if (version === '0.0.0' || (!isPartial(tag) && valid(tag, { loose: true }) === null)) return open
   if (all) return true
-  if (isPartial(tag)) return [...listed].some((listedVersion) => inRange(listedVersion, `${tag}.x`)) || (range !== null && overlap(range, `${tag}.x`))
+  // Not `4.x`, which begins at 4.0.0's pre-releases.
+  if (isPartial(tag)) return [...listed].some((listedVersion) => inRange(listedVersion, `~${tag}`)) || (range !== null && overlap(range, `~${tag}`))
   return listed.has(tag) || (range !== null && inRange(tag, range))
 }
 
-async function actionRows(asked, details) {
+async function actionRows(asked, details, cache) {
+  if (asked.size === 0) return []
+  const askedAs = await askedAsOsv(ACTIONS, asked, cache)
   const rows = []
-  for (const { record, names } of await packageRecords(ACTIONS, [...asked.keys()])) {
-    for (const name of names) {
+  for (const { record, names } of await packageRecords(ACTIONS, [...askedAs.keys()])) {
+    for (const name of new Set([...names].map((osvName) => askedAs.get(osvName)))) {
       const entries = (record.affected ?? []).filter(isEntryOf(ACTIONS, name)).map(readAffected)
       const versions = asked.get(name).filter((version) => entries.some((entry) => covers(version, entry)))
       if (versions.length > 0) rows.push(toAdvisory(ACTIONS, name, versions, record, details))
@@ -80,6 +84,9 @@ async function servesAnyone(repo) {
 // Kept by the name in lowercase, as GitHub takes it in any case.
 const PUBLIC = { dir: 'github/public', atOnce: RECORDS_AT_ONCE, serves: servesAnyone, key: (name) => name.toLowerCase() }
 
+// As one of OSV's ranges, left open: a branch may be in any.
+const inRepositoryRange = (version, range) => covers(version, { listed: new Set(), range, open: true })
+
 // A repository's own advisories count every range they list, whichever package it names.
 export const GITHUB = {
   repositoryOnly: true,
@@ -90,8 +97,8 @@ export const GITHUB = {
     const external = new Map(asked)
     for (const name of internal) external.delete(name)
     return (await Promise.all([
-      publicOnly(external, cache, PUBLIC).then((open) => actionRows(open, details)),
-      repositoryAdvisories(github, asked, { repoOf: (repo) => repo, versionsIn: bySemver(coversPlaceholder), details, cache }),
+      publicOnly(external, cache, PUBLIC).then((open) => actionRows(open, details, cache)),
+      repositoryAdvisories(github, asked, { repoOf: (repo) => repo, versionsIn: bySemver(inRepositoryRange), details, cache }),
     ])).flat()
   },
 }

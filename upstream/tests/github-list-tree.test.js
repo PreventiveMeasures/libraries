@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 
+import { objectId } from '../src/tree.js'
 import { forbidRequests } from './fetch-stub.js'
 import { API, SHA, SHA2, blob, client, deepOf, json, pathsOf, stubGitHub, stubTrees, treeOf } from './github-stub.js'
+import { LISTINGS, TREE_LIB } from './tree-fixtures.js'
 
 const list = (options) => client().listRepoTree({ repo: 'acme/app', sha: SHA, ...options })
 const byPath = (a, b) => (a.path < b.path ? -1 : 1)
@@ -32,6 +34,15 @@ describe('listRepoTree', () => {
     assert.deepEqual(await list(), { entries: DEEP, cut: false })
     assert.deepEqual(pathsOf(calls), [`/git/commits/${SHA}`, `/git/trees/${REPO.tree}?recursive=1`])
     assert.deepEqual(await list({ paths: [] }), { entries: DEEP, cut: false })
+  })
+
+  it("takes a tree with a zero before its subtree's mode, cut short or not", async () => {
+    const tree = objectId('tree', Buffer.concat([Buffer.from('040000 lib\0'), Buffer.from(TREE_LIB, 'hex')])).toString('hex')
+    const listings = { ...LISTINGS, [tree]: [{ path: 'lib', mode: '040000', type: 'tree', sha: TREE_LIB }] }
+    for (const truncated of [[], [tree]]) {
+      stubTrees({ tree, listings }, { truncated })
+      assert.equal((await list()).entries.length, 1 + LISTINGS[TREE_LIB].length)
+    }
   })
 
   it('lists a tree GitHub cuts short by its own listing, then each tree in it the same way', async () => {

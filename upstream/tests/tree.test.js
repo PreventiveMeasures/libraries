@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { describe, it } from 'node:test'
 
-import { gitTreeOfListing, gitTreeOfTarball } from '../src/tree.js'
+import { gitTreeOfListing, gitTreeOfTarball, objectId } from '../src/tree.js'
 import { COMMIT_TGZ, CRLF, CRLF_ANDROID, CRLF_TGZ, EMPTIES, EMPTIES_D, EMPTIES_N, EMPTIES_TGZ, EMPTY, INJECTED_TGZ, LISTINGS, MIXED, MIXED_TGZ, SUBMODULE, SUBMODULE_COMMIT, SUBMODULE_TGZ, TREE, TREE_LIB, TREE_TGZ } from './tree-fixtures.js'
 
 // A header's checksum, over the header with the field itself read as spaces.
@@ -218,6 +218,17 @@ describe('gitTreeOfTarball', () => {
     for (const n of [[{ path: 'm', type: 'blob', sha: 'b'.repeat(40) }], [tree('m', EMPTY), tree('k', EMPTY)], [tree('m', 42)], [null], []]) {
       assertOther(await gitTreeOfTarball(EMPTIES_TGZ, { expected: EMPTIES, list: (sha) => (sha === EMPTIES_N ? n : list(sha)) }), EMPTIES, JSON.stringify(n))
     }
+  })
+
+  // Trees of `a`, `b` and `c`, each a directory with one file.
+  it("is the id of a tree with a zero before each subtree's mode, or each but one's, and of none under it", async () => {
+    const [all, butB, onlyB] = ['f9f0c8da4306f1f2e6fe47bb9efce229a16f49f5', 'b0cc9100bb0bfbbf50991216b0f0ce2ce9544195', 'f6affaa235060385f057dd54599c5acc30b91203']
+    const holding = (dir) => tarball(TOP, ...['a', 'b', 'c'].map((name) => file(`${dir}/${name}/h`, 'h\n')))
+    for (const id of [all, butB]) assert.equal(await gitTreeOfTarball(holding('top'), { expected: id }), id)
+    assertOther(await gitTreeOfTarball(holding('top'), { expected: onlyB }), onlyB)
+    const above = objectId('tree', Buffer.concat([Buffer.from('40000 d\0'), Buffer.from(butB, 'hex')])).toString('hex')
+    const list = () => [{ path: 'd', type: 'tree', sha: butB }]
+    assert.equal(await gitTreeOfTarball(holding('top/d'), { expected: above, list }), above)
   })
 
   it('puts back no subtree a file is in, where the tarball has it or not', async () => {

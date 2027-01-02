@@ -12,7 +12,8 @@ export const isPlainObject = (value) => value != null && [Object.prototype, null
 // Lone surrogates make encodeURIComponent throw.
 const isString = (value, max, allowed = '') => typeof value === 'string' && value.length <= max && value.isWellFormed()
   && ![...value].some((char) => isControl(char) && !allowed.includes(char))
-const isLogin = matches(/^(?=.{1,39}$)[a-z\d](?:-?[a-z\d])*$/iu)
+// An older login may end in `-` or have `--` in it; an Enterprise Managed User's ends in `_` and a shortcode.
+const isLogin = matches(/^(?=.{1,39}$)[\dA-Za-z][\dA-Za-z-]*(?:_[\dA-Za-z]{3,8})?$/u)
 const isRepoName = matches(/^(?!\.\.?$)[\w.-]{1,100}$/u)
 // `.git` is never in a repo's tree, and no commit should write into it.
 export const isRepoPath = (value) => isString(value, 4096) && value.split('/').every((part) => !['', '.', '..', '.git'].includes(part.toLowerCase()))
