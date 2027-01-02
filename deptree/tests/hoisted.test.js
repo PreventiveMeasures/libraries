@@ -33,6 +33,11 @@ const TARBALLS = await Promise.all([
   tarball('uses-ms', '1.0.0', {}, { manifest: { peerDependencies: { ms: '^2.1.0' } } }),
   tarball('wraps', '1.0.0', {}, { manifest: { dependencies: { 'uses-ms': '1.0.0' } } }),
   tarball('needs-tool', '1.0.0', {}, { manifest: { dependencies: { tool: '1.0.0' } } }),
+  tarball('has-ms', '1.0.0', {}, { manifest: { dependencies: { ms: '2.1.3' }, peerDependencies: { ms: '^2.1.0' } } }),
+  tarball('reads-ms', '1.0.0', {}, { manifest: { peerDependencies: { ms: '*', 'ms-next': 'npm:ms@*' } } }),
+  tarball('holds', '1.0.0', {}, { manifest: { dependencies: { 'reads-ms': '1.0.0' } } }),
+  tarball('bundles', '1.0.0', { 'node_modules/tool/package.json': '{"name":"a tool","version":"x","bin":{"x":"cli.js"}}', 'node_modules/tool/cli.js': CRLF_BIN, 'node_modules/bare/cli.js': CRLF_BIN }, { manifest: { dependencies: { ms: '2.0.0' } } }),
+  tarball('has-cli', '1.0.0', { 'node_modules/tool/package.json': '{"name":"zz-tool","version":"x","bin":{"x":"cli.js"}}', 'node_modules/tool/cli.js': CRLF_BIN }, { manifest: { dependencies: { cli: 'npm:tool@1.0.0' } } }),
 ])
 const byKey = new Map(TARBALLS.map((t) => [`${t.name}@${t.version}`, t]))
 // What each version's document says of its size.
@@ -44,6 +49,8 @@ const FIELDS = {
   'zzz@1.0.0': '    hasBin: true\n',
   'mac@1.0.0': '    os: [darwin]\n',
   'uses-ms@1.0.0': "    peerDependencies:\n      ms: '^2.1.0'\n",
+  'has-ms@1.0.0': "    peerDependencies:\n      ms: '^2.1.0'\n",
+  'reads-ms@1.0.0': "    peerDependencies:\n      ms: '*'\n      ms-next: 'npm:ms@*'\n",
 }
 
 const WORKSPACE = 'packages:\n  - packages/*\n'
@@ -62,7 +69,7 @@ const ref = (alias, key) => (key.startsWith(`${alias}@`) ? key.slice(alias.lengt
 // package patched by `patch`, whose hash its keys have. pnpm 10 reads its
 // settings from .npmrc, and what it patches from the root's package.json,
 // and pnpm 11 and 12 both from pnpm-workspace.yaml, with more `settings`.
-function given({ projects, graph, patched, patch = PATCH, host = HOST, importMethod = 'copy', packages = WORKSPACE, settings = '', ...options }) {
+function given({ projects, graph, patched, patch = PATCH, host = HOST, importMethod = 'copy', packages = WORKSPACE, settings = '', autoInstallPeers = true, ...options }) {
   const ten = host.pnpm.startsWith('10.')
   const manifests = {}
   const importers = {}
@@ -91,7 +98,7 @@ function given({ projects, graph, patched, patch = PATCH, host = HOST, importMet
     importers,
     [...new Set(Object.keys(graph).map(baseOf))].map((base) => entry(byKey.get(base), FIELDS[base])),
     Object.fromEntries(Object.entries(graph).map(([key, fields]) => [key, snapshot(fields)])),
-    { fields: patched && `patchedDependencies:\n  ${patched}:${ten ? `\n    hash: ${sha256(patch)}\n    path: patches/p.patch` : ` ${sha256(patch)}`}\n` },
+    { fields: patched && `patchedDependencies:\n  ${patched}:${ten ? `\n    hash: ${sha256(patch)}\n    path: patches/p.patch` : ` ${sha256(patch)}`}\n`, autoInstallPeers },
   )
   const configured = ten
     ? { npmrc: `node-linker=hoisted\npackage-import-method=${importMethod}\n`, workspace: Object.keys(projects).length > 1 ? packages : undefined }
@@ -219,6 +226,33 @@ describe('buildPnpmTree with the hoisted linker', () => {
       assert.deepEqual(vfs.readdir('/node_modules'), ['needs-tool', 'tool', 'zz'])
       assert.equal(vfs.stat('/node_modules/tool/cli.js').mode, 0o755)
       assert.equal(vfs.readText('/node_modules/tool/cli.js'), '#!/usr/bin/env node\nconsole.log(1)\r\n')
+    }
+  })
+
+  // pnpm puts ms 2.0.0 in the node_modules bundles came with where the root has another.
+  it('fixes the commands of what a package came with, whatever its package.json', async () => {
+    for (const ms of ['2.0.0', '2.1.3']) {
+      const spec = { projects: { '.': { dependencies: { bundles: 'bundles@1.0.0', ms: `ms@${ms}` } } }, graph: { 'bundles@1.0.0': { dependencies: { ms: 'ms@2.0.0' } }, 'ms@2.0.0': {}, [`ms@${ms}`]: {} } }
+      for (const builder of [build, build11]) {
+        const lazy = await builder({ ...spec, lazy: true })
+        await lazy.unpack(['node_modules/bundles'])
+        for (const { vfs } of [await builder(spec), lazy]) {
+          assert.deepEqual(['tool', 'bare'].map((name) => vfs.stat(`/node_modules/bundles/node_modules/${name}/cli.js`).mode), [0o755, 0o644])
+        }
+      }
+    }
+  })
+
+  // has-cli comes with a zz-tool, which the lockfile does not say, and which is linked for x rather than cli.
+  it('reads the commands a package came with for those put beside them, with lazy in any order', async () => {
+    const spec = { projects: { '.': { dependencies: { cli: 'zzz@1.0.0', 'has-cli': 'has-cli@1.0.0' } } }, graph: { 'zzz@1.0.0': {}, 'has-cli@1.0.0': { dependencies: { cli: 'tool@1.0.0' } }, 'tool@1.0.0': {} } }
+    for (const builder of [build, build11]) {
+      const full = await builder(spec)
+      assert.equal(full.vfs.stat('/node_modules/has-cli/node_modules/cli/cli.js').mode, 0o644)
+      const lazy = await builder({ ...spec, lazy: true })
+      await lazy.unpack(['node_modules/has-cli/node_modules/cli'])
+      await lazy.unpack(lazy.installed.map(({ path }) => path))
+      assert.deepEqual(contents(lazy.vfs), contents(full.vfs))
     }
   })
 
@@ -362,10 +396,6 @@ describe('buildPnpmTree with the hoisted linker and a patch', () => {
     assert.equal(stats.patched, 2)
   })
 
-  it('refuses a patched package in two places before 10.21, which patches one alone', async () => {
-    await assert.rejects(build({ ...LEAVES, host: { ...HOST, pnpm: '10.20.0' } }), /^DeptreeError: "ms@2\.0\.0\(patch_hash=[\da-f]+\)": pnpm 10 before 10\.21 patches one of its copies alone, and leaves the others as they were, which is not supported$/u)
-  })
-
   // pnpm 10.21 to 11.24 put a copy of hardlinks in place of each other copy,
   // made with no node_modules: packages/b's debug would resolve its ms to
   // 2.1.3. Which copy it builds is not followed: either may lose its own.
@@ -433,6 +463,12 @@ describe('buildPnpmTree with pnpm 11\'s hoisted linker', () => {
     assert.equal(version('packages/b/node_modules/debug'), '4.3.4')
   })
 
+  // has-ms depends on the ms it takes as a peer too, and its key binds none.
+  it('hoists a dependency its package declares as a peer too, with autoInstallPeers false', async () => {
+    const { version } = await build11({ projects: { '.': { dependencies: { 'has-ms': 'has-ms@1.0.0' } } }, graph: { 'has-ms@1.0.0': { dependencies: { ms: 'ms@2.1.3' } }, 'ms@2.1.3': {} }, autoInstallPeers: false, settings: 'autoInstallPeers: false\n' })
+    assert.equal(version('node_modules/ms'), '2.1.3')
+  })
+
   // From 11.25 pnpm links the built copy's files into each other copy in
   // place, and keeps its node_modules; before, as pnpm 10 from 10.21, it
   // drops them.
@@ -498,17 +534,29 @@ describe('buildPnpmTree with pnpm 12\'s hoisted linker', () => {
     assert.deepEqual(['node_modules/ms', 'node_modules/uses-ms/node_modules/ms'].map(eleven.version), ['2.0.0', '2.1.3'])
   })
 
+  // holds takes ms and ms-next as peers through reads-ms, and its key records the provider of each as an ms.
+  it('has a package depend on the one of two providers of a name that its dependencies bind', async () => {
+    const both = '(ms@2.0.0)(ms@2.1.3)'
+    const projects = { '.': { dependencies: { ms: 'ms@2.0.0', 'ms-next': 'ms@2.1.3', holds: `holds@1.0.0${both}` } } }
+    const graph = { 'ms@2.0.0': {}, 'ms@2.1.3': {}, [`holds@1.0.0${both}`]: { dependencies: { 'reads-ms': `reads-ms@1.0.0${both}` }, transitive: ['ms', 'ms-next'] }, [`reads-ms@1.0.0${both}`]: { dependencies: { ms: 'ms@2.0.0', 'ms-next': 'ms@2.1.3' } } }
+    const { vfs, version } = await build12({ projects, graph })
+    assert.deepEqual(['ms', 'ms-next'].map((path) => version(`node_modules/${path}`)), ['2.0.0', '2.1.3'])
+    assert.equal(vfs.isDirectory('/node_modules/holds/node_modules'), false)
+  })
+
   // inner, in outer's directory, is outer's in the tree: its ms 2.1.3 is not
   // the root's, as outer's ms 2.0.0 would shadow it, and its debug 2.6.9 not
-  // outer's, as pnpm 12 hoists out of it to the root alone.
+  // outer's, as pnpm hoists out of it to the root alone.
   it('keeps a project nested in another from what that one shadows, and hoists out of it to the root alone', async () => {
     const projects = { '.': { dependencies: { ms: 'ms@2.1.3', debug: 'debug@4.3.4' } }, 'packages/outer': { dependencies: { ms: 'ms@2.0.0' } }, 'packages/outer/inner': { dependencies: { ms: 'ms@2.1.3', debug: 'debug@2.6.9' } } }
-    const { vfs, version } = await build12({ projects, graph: DEBUGS, packages: `${WORKSPACE}  - packages/*/inner\n` })
-    assert.deepEqual(vfs.readdir('/node_modules'), ['debug', 'inner', 'ms', 'outer'])
-    assert.deepEqual(vfs.readdir('/packages/outer/node_modules'), ['ms'])
-    assert.deepEqual(vfs.readdir('/packages/outer/inner/node_modules'), ['debug', 'ms'])
-    const inner = ['ms', 'debug', 'debug/node_modules/ms'].map((path) => version(`packages/outer/inner/node_modules/${path}`))
-    assert.deepEqual([version('packages/outer/node_modules/ms'), ...inner], ['2.0.0', '2.1.3', '2.6.9', '2.0.0'])
+    for (const builder of [build11, build12]) {
+      const { vfs, version } = await builder({ projects, graph: DEBUGS, packages: `${WORKSPACE}  - packages/*/inner\n` })
+      assert.deepEqual(vfs.readdir('/node_modules'), ['debug', 'inner', 'ms', 'outer'])
+      assert.deepEqual(vfs.readdir('/packages/outer/node_modules'), ['ms'])
+      assert.deepEqual(vfs.readdir('/packages/outer/inner/node_modules'), ['debug', 'ms'])
+      const inner = ['ms', 'debug', 'debug/node_modules/ms'].map((path) => version(`packages/outer/inner/node_modules/${path}`))
+      assert.deepEqual([version('packages/outer/node_modules/ms'), ...inner], ['2.0.0', '2.1.3', '2.6.9', '2.0.0'])
+    }
   })
 
   it('keeps each project\'s copy where the root has another, and links its workspace dependencies and the named projects', async () => {
@@ -581,10 +629,9 @@ describe('buildPnpmTree with pnpm 12\'s hoisted linker', () => {
     }
   })
 
-  it('refuses a pnpm 12 before 12.23.0, and settings that hoist otherwise', async () => {
+  it('refuses settings that hoist otherwise', async () => {
     const projects = { '.': { dependencies: { ms: 'ms@2.1.3' } } }
     const graph = { 'ms@2.1.3': {} }
-    await assert.rejects(build12({ projects, graph, host: { ...HOST, pnpm: '12.22.0' } }), /^DeptreeError: nodeLinker: pnpm 12\.22\.0's hoisted layout is not supported: pnpm 12's is built for from 12\.23\.0 on, as pnpm replaced its hoister in 12\.23\.0$/u)
     await assert.rejects(build12({ projects, graph, settings: 'hoistingLimits: workspaces\n' }), /^DeptreeError: hoistingLimits: "workspaces" is not supported with pnpm 12's hoisted layout/u)
     await assert.rejects(build12({ projects, graph, settings: 'externalDependencies:\n  - ms\n' }), /^DeptreeError: externalDependencies: not supported with pnpm 12's hoisted layout/u)
     await assert.rejects(build12({ projects, graph, importMethod: 'hardlink' }), /^DeptreeError: packageImportMethod: "hardlink" is not supported with the hoisted layout/u)
@@ -628,6 +675,20 @@ describe('hoistedTree', () => {
     const tree = hoistedTree(locked({ a: 'a@1.0.0' }, { 'a@1.0.0': pkg('a', '1.0.0', { a: 'a@1.0.0' }) }), true, undefined, { pnpm12: true })
     assert.deepEqual(names(tree.dependencies), ['a a@1.0.0'])
     assert.equal([...tree.dependencies][0].dependencies.size, 0)
+  })
+
+  // d has f 2.0.0 for f-alias too, the one of the two peers m's key may record it for.
+  it('takes a provider that may be another peer\'s only where no dependency binds one, for pnpm 12', () => {
+    const taking = (name, dependencies, peers, transitivePeerDependencies = []) => ({ ...pkg(name, '1.0.0', dependencies), peerDependencies: Object.fromEntries(peers.map((peer) => [peer, '*'])), transitivePeerDependencies })
+    const tree = hoistedTree(locked({ m: 'm@1.0.0(f@2.0.0)(f@3.0.0)' }, {
+      'c@1.0.0(f@3.0.0)': taking('c', { f: 'f@3.0.0' }, ['f']),
+      'd@1.0.0(f@2.0.0)': taking('d', { f: 'f@2.0.0', 'f-alias': 'f@2.0.0' }, ['f', 'f-alias']),
+      'f@2.0.0': pkg('f', '2.0.0'),
+      'f@3.0.0': pkg('f', '3.0.0'),
+      'm@1.0.0(f@2.0.0)(f@3.0.0)': taking('m', { d: 'd@1.0.0(f@2.0.0)', w: 'w@1.0.0(f@3.0.0)' }, [], ['f', 'f-alias']),
+      'w@1.0.0(f@3.0.0)': taking('w', { c: 'c@1.0.0(f@3.0.0)' }, [], ['f']),
+    }), true, undefined, { pnpm12: true })
+    assert.ok(names(tree.dependencies).includes('f f@3.0.0'))
   })
 
   // A snapshot that depends on itself, by its name or another alias, which

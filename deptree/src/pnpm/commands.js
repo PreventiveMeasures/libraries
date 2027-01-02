@@ -5,7 +5,7 @@ import { compareVersions, valid } from '@preventive/upstream/semver.js'
 import { basename, compareNames, join, normalize } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { checkNesting, isMapping } from '../manifest.js'
-import { within } from '../mount.js'
+import { parentsOf, spelledIn, within } from '../mount.js'
 
 // A package whose directory has no package.json is still linked by these names
 // by pnpm 10, to the runtime's binary inside it.
@@ -40,6 +40,15 @@ function binTarget(dir, rel, where) {
   if (path === '' || ROOTED.test(path)) return undefined
   if (path.endsWith('/')) throw new DeptreeError(`${quote(rel)} ends in a slash, which is not supported`, where)
   return `${dir}/${path}`
+}
+
+const spellings = new WeakMap()
+
+// How the package at `base` spells a path in it, which macOS (`folded`) finds in any case.
+function speller(files, base, folded) {
+  if (!folded || files === undefined) return (path) => path
+  if (!spellings.has(files)) spellings.set(files, spelledIn({ files, dirs: files.keys().flatMap(parentsOf) }, folded))
+  return (path) => (path === base ? path : `${base}/${spellings.get(files)(path.slice(base.length + 1))}`)
 }
 
 // As tinyglobby's `**` finds them, which pnpm 12 does too from 12.23.
@@ -82,7 +91,7 @@ const safeName = (name) => name === '$' || (name !== '.' && name !== '..' && /^[
 
 // pnpm 12 reads a package's own package.json from its store where it has the
 // package, which drops a null `bin`, and as fetched otherwise.
-function commands12(dir, manifest, files, base, where) {
+function commands12(dir, manifest, files, base, where, spell) {
   const name = typeof manifest.name === 'string' ? manifest.name : undefined
   const common = { pkgName: name ?? '', pkgVersion: manifest.version, owner: base }
   const { bin } = manifest
@@ -97,15 +106,16 @@ function commands12(dir, manifest, files, base, where) {
       const unscoped = command[0] === '@' && command.includes('/') ? command.slice(command.indexOf('/') + 1) : command
       if (!safeName(unscoped)) continue
       const target = binTarget(dir, rel, where)
-      if (target !== undefined) commands.push({ ...common, name: unscoped, target })
+      if (target !== undefined) commands.push({ ...common, name: unscoped, target: spell(target) })
     }
     return commands
   }
   const binDir = manifest.directories?.bin
   if (typeof binDir !== 'string') return []
-  const root = inPackage(dir, binDir, where)
-  if (root === undefined || binDir.startsWith('/')) return []
+  const given = inPackage(dir, binDir, where)
+  if (given === undefined || binDir.startsWith('/')) return []
   if (files === undefined) return [UNKNOWN]
+  const root = spell(given)
   return filesAsCommands(filesUnder(files, base, root).filter((path) => safeName(basename(path))), root, common)
 }
 
@@ -113,8 +123,9 @@ const uriSafe = (name) => name === encodeURIComponent(name) || name === '$'
 
 // `files` are the holding package's (itself, or the one bundling it), by path
 // under `base`; both are undefined for a project or `link:` target.
-export function commandsOf(dir, manifest, files, base, where, major) {
-  if (major >= 12) return commands12(dir, manifest, files, base, where)
+export function commandsOf(dir, manifest, files, base, where, major, folded = false) {
+  const spell = speller(files, base, folded)
+  if (major >= 12) return commands12(dir, manifest, files, base, where, spell)
   const common = { pkgName: manifest.name, pkgVersion: manifest.version, owner: base }
   if (typeof manifest.bin === 'string' && !manifest.name) throw new DeptreeError('it has a bin and no name, which pnpm fails on', where)
   if (downloadsNode(manifest.engines?.runtime, where)) {
@@ -132,15 +143,16 @@ export function commandsOf(dir, manifest, files, base, where, major) {
         throw new DeptreeError(`a bin named ${quote(name)} is not supported`, where)
       }
       const target = major >= 11 ? binTarget(dir, rel, where) : inPackage(dir, rel, where)
-      if (target !== undefined) commands.push({ ...common, name, target })
+      if (target !== undefined) commands.push({ ...common, name, target: spell(target) })
     }
     return commands
   }
   const binDir = manifest.directories?.bin
   if (!binDir) return []
-  const root = inPackage(dir, binDir, where)
-  if (root === undefined) return []
+  const given = inPackage(dir, binDir, where)
+  if (given === undefined) return []
   if (files === undefined) return [UNKNOWN]
+  const root = spell(given)
   // pnpm 11 passes over a file whose name is no command's, as pnpm 12 does.
   const found = filesUnder(files, base, root)
   return filesAsCommands(major >= 11 ? found.filter((path) => uriSafe(basename(path))) : found, root, common)
@@ -203,8 +215,9 @@ export function parseManifest(file, where) {
 }
 
 // For a bundled package with no package.json, pnpm 11 reads the bins of any
-// directory above it, up to /, whose publishConfig.directory it is.
-export function bundledCommands(node, where, major) {
+// directory above it, up to /, whose publishConfig.directory it is; but not where it fills a node_modules of
+// the hoisted layout (`filling`), for which pnpm 10 and 11 read each unnormalized.
+export function bundledCommands(node, where, major, { filling = false } = {}) {
   const commands = []
   for (const name of bundledIn(node.files)) {
     const here = `${where}: node_modules/${name}`
@@ -212,8 +225,10 @@ export function bundledCommands(node, where, major) {
     const dir = `${node.dir}/node_modules/${name}`
     if (file !== undefined) {
       const manifest = parseManifest(file, here)
-      for (const command of commandsOf(dir, major >= 12 ? manifest : normalized(manifest, here), node.files, node.dir, here, major)) commands.push(command)
-    } else if (major === 11) {
+      for (const command of commandsOf(dir, major >= 12 || filling ? manifest : normalized(manifest, here), node.files, node.dir, here, major, node.folded)) commands.push(command)
+    } else if (filling && ['package.json5', 'package.yaml'].some((base) => node.files.has(`node_modules/${name}/${base}`))) {
+      throw new DeptreeError('it bundles a package whose bins pnpm reads from its package.json5 or package.yaml, which is not supported', here)
+    } else if (major === 11 && !filling) {
       throw new DeptreeError('it bundles a package with no package.json, whose bins pnpm 11 looks for above it', here)
     } else if (major < 11 && name in RUNTIMES) {
       commands.push({ name, target: `${dir}/${RUNTIMES[name]}`, owner: node.dir, own: true, pkgName: '', pkgVersion: '' })
@@ -226,7 +241,7 @@ export function bundledCommands(node, where, major) {
 export function binsOf(node, manifest, files, major) {
   const where = quote(node.key)
   const bins = new Map()
-  for (const { target, name, pkgName, pkgVersion } of [...commandsOf(node.dir, manifest, files, node.dir, where, major), ...bundledCommands({ ...node, files }, where, major)]) {
+  for (const { target, name, pkgName, pkgVersion } of [...commandsOf(node.dir, manifest, files, node.dir, where, major, node.folded), ...bundledCommands({ ...node, files }, where, major)]) {
     const path = target.slice(node.dir.length + 1)
     bins.set(path, [...bins.get(path) ?? [], JSON.stringify([name, pkgName, pkgVersion])].sort())
   }
