@@ -2,13 +2,16 @@
 // packs, more than pnpm holds it to: a dependency the lockfile left out would be found wherever it is hoisted
 
 import { packageKeyOf } from '@preventive/lockfile/pnpm.js'
-import { compareVersions } from '@preventive/upstream/semver.js'
+import { compareVersions, satisfies } from '@preventive/upstream/semver.js'
 import { normalize } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
-import { checkNesting, isMapping } from '../manifest.js'
+import { checkNesting, isMapping, own } from '../manifest.js'
 import { isInside } from '../mount.js'
-import { fetchTarball, sameFile } from '../tarball.js'
+import { fetchTarball, isPublishedAs, sameFile } from '../tarball.js'
+import { parseSpec } from './frozen.js'
+import { platformList } from './install.js'
 import { localOf } from './overrides.js'
+import { isHashed, peerGroupsOf } from './production.js'
 
 function nameOf(stored) {
   const slash = stored.indexOf('/')
@@ -64,7 +67,7 @@ function hasBin({ bin, directories }, major) {
 // taken: redlock@5.0.0-beta.2's package.json says `v5.0.0-beta.2`. pnpm 10's
 // and 11's equalOrSemverEqual takes `=1.0.0` and ` 1.0.0 ` too, which pnpm 12
 // refuses, and `1.0.0+build`, which is not supported.
-const sameVersion = (version, wanted) => version === wanted || version === `v${wanted}`
+const sameVersion = (version, wanted) => typeof version === 'string' && isPublishedAs(version.replace(/^v/u, ''), wanted)
 
 function readManifest(files, pkg, where) {
   const file = files.get('package.json')
@@ -86,7 +89,7 @@ function readManifest(files, pkg, where) {
 export function checkManifest(manifest, pkg, where, major, registry = false) {
   for (const field of ['os', 'cpu', 'libc']) {
     if (registry && field === 'libc' && pkg.libc === undefined) continue
-    if (!same(manifest[field], pkg[field])) throw new DeptreeError(`package.json's ${field} is not the lockfile's`, where)
+    if (!same(platformList(manifest[field], `${where}: package.json: ${field}`), pkg[field])) throw new DeptreeError(`package.json's ${field} is not the lockfile's`, where)
   }
   const has = hasBin(manifest, major)
   if (has !== undefined && has !== pkg.hasBin) throw new DeptreeError(`package.json ${pkg.hasBin ? 'has no bins, and the lockfile says it has' : 'has bins, and the lockfile says it has none'}`, where)
@@ -109,18 +112,28 @@ export function createPeerDrop({ pnpm, major }, autoInstallPeers) {
   return (read, name) => drops && Object.hasOwn(read.peerDependencies ?? {}, name) && read.peerDependenciesMeta?.[name]?.optional === true
 }
 
+// Whether a dependency is on the very version of the package it is of, as a fork's on what it wraps is where an
+// override puts the fork in its place.
+function isItself(pkg, name, spec) {
+  const wanted = parseSpec(spec, name)
+  return wanted.name === pkg.name && satisfies(pkg.version, wanted.range)
+}
+
 // `read` is the package.json as hook.js's hook has it, and `packages` the
 // lockfile's, by which a `file:` target is the directory it resolves to.
 function checkDependencies(manifest, read, pkg, packages, where, drops) {
   const bundled = bundledOf(manifest)
   const given = new Set([...names(pkg.dependencies), ...names(pkg.optionalDependencies)])
-  for (const name of [...names(read.dependencies).filter((dependency) => !drops(read, dependency)), ...names(read.optionalDependencies)]) {
+  for (const name of names(read.dependencies).filter((dependency) => !drops(read, dependency))) {
     if (bundled === true || (Array.isArray(bundled) && bundled.includes(name)) || given.has(name)) continue
+    // pnpm leaves out of a snapshot an optional one it cannot resolve too.
+    if (own(read.optionalDependencies, name) !== undefined || isItself(pkg, name, read.dependencies[name])) continue
     throw new DeptreeError(`package.json asks for ${quote(name)}, which the lockfile does not give it`, where)
   }
   for (const [name, spec] of [...Object.entries(read.dependencies ?? {}), ...Object.entries(read.optionalDependencies ?? {})]) {
     const target = pkg.dependencies[name] ?? pkg.optionalDependencies[name]
-    if (target === undefined) continue
+    // One that is a peer too may be what fills the peer.
+    if (target === undefined || own(read.peerDependencies, name) !== undefined) continue
     const local = localOf(spec, `${where}: package.json`)
     if (local === undefined || target === `link:${local.dir}` || (local.protocol === 'file:' && packages[target]?.resolution.directory === local.dir)) continue
     throw new DeptreeError(`the lockfile gives it ${quote(name)} as ${quote(target)}, and its package.json, overridden, names ${quote(local.dir)}`, where)
@@ -136,15 +149,19 @@ function checkDependencies(manifest, read, pkg, packages, where, drops) {
 // What is held of a package's files once fetched, for one of its snapshots:
 // its package.json, as the hook has it, asks for what the snapshot gives it,
 // as `lockfile` has it, though the tree has fewer of its edges.
-export function checkFetched(node, got, { lockfile, hook, fresh, drops }) {
+export function checkFetched(node, got, { lockfile, hook, drops, major }) {
   if (got.manifest === undefined) return
   got.read ??= hook(got.manifest, `${quote(packageKeyOf(node.key))}: package.json`)
-  checkDependencies(got.manifest, got.read, lockfile.packages[node.key], lockfile.packages, quote(node.key), drops)
-  fresh?.(node, got.read)
+  const { dependencies } = lockfile.packages[node.key]
+  // directories.js holds a directory's.
+  if (!got.local) checkDependencies(got.manifest, got.read, lockfile.packages[node.key], lockfile.packages, quote(node.key), drops)
+  // What --prod left out by a hash in its key, which pnpm 12 may recover the peers from.
+  const doubtful = major >= 12 && isHashed(peerGroupsOf(node.key)) ? names(dependencies).find((name) => !(name in node.pkg.dependencies) && own(got.read.dependencies, name) !== undefined) : undefined
+  if (doubtful !== undefined) throw new DeptreeError(`not supported: ${quote(doubtful)} is a dependency of its own and an optional peer, which pnpm 12 installs with devDependencies left out by what the hash in its key stands for`, quote(node.key))
 }
 
 export async function fetchPackage(pkg, where, major, fetching) {
-  const { entries, about } = await fetchTarball(pkg.name, pkg.version, pkg.resolution.integrity, where, fetching)
+  const { entries, about } = await fetchTarball(pkg.name, pkg.version, pkg.resolution.integrity, where, fetching, pkg.resolution.tarball)
   const files = filesOf(entries, where, major)
   const manifest = readManifest(files, pkg, where)
   checkManifest(manifest, pkg, where, major, true)

@@ -106,10 +106,14 @@ export function parseSpec(spec, alias) {
   return { name: alias, range: spec }
 }
 
-const inRange = (version, range) => range === '*' || range === '^' || range === '~' || (typeof version === 'string' && satisfies(version, range, { loose: true }))
+const ANY_VERSION = new Set(['', '*', '^', '~'])
+const inRange = (version, range, loose = true) => range === version || ANY_VERSION.has(range) || (typeof version === 'string' && satisfies(version, range, { loose }))
 
 // version-selector-type's tag: a name that is no version or range.
-const isTag = (range) => valid(range, { loose: true }) === null && validRange(range, { loose: true }) === null && encodeURIComponent(range) === range
+export const isTag = (range) => valid(range, { loose: true }) === null && validRange(range, { loose: true }) === null && encodeURIComponent(range) === range
+
+// resolveWorkspaceRange, of a project's name too.
+export const isPicked = (project, { name, range }) => project?.name === name && inRange(project.version, range, false)
 
 export const KINDS = ['optionalDependencies', 'dependencies', 'devDependencies']
 
@@ -138,21 +142,47 @@ export function checkLinkTargets({ id, manifest, importer }, where) {
   }
 }
 
-// pnpm 11 links a project from its publishConfig.directory too.
-export function indexProjects(projects) {
-  const byName = new Map()
+// pnpm 11 and 12 link a project from its publishConfig.directory too.
+export function projectsByDir(projects) {
   const byDir = new Map()
   for (const [dir, project] of projects) {
     byDir.set(dir, project)
     const directory = project.publishConfig?.directory
     if (typeof directory === 'string' && project.publishConfig.linkDirectory !== false) byDir.set(join(dir, directory), project)
+  }
+  return byDir
+}
+
+export function indexProjects(projects) {
+  const byName = new Map()
+  for (const [dir, project] of projects) {
     if (!project.name) continue
     if (!byName.has(project.name)) byName.set(project.name, new Map())
     const version = project.version ?? '0.0.0'
     if (byName.get(project.name).has(version)) throw new DeptreeError(`${quote(String(project.name))} at ${quote(String(version))} is another project's name and version too, which leaves which pnpm 11 checks a dependency against to the order it finds them in`, `manifests[${quote(dir)}]`)
     byName.get(project.name).set(version, dir)
   }
-  return { projects, byName, byDir }
+  return { projects, byName, byDir: projectsByDir(projects) }
+}
+
+// pnpm 12's check_importer_link_freshness, less the paths, which checkLinkTargets checks. One member of a
+// `workspace:` range that takes any version makes the whole take a prerelease too.
+export function checkLinkedProjects({ importer, byDir, linkWorkspacePackages }, where) {
+  for (const kind of KINDS) {
+    for (const [alias, target] of Object.entries(importer[kind])) {
+      const spec = importer.specifiers[alias]
+      if (!target.startsWith('link:') || pathOf(spec) !== undefined) continue
+      const workspace = spec.startsWith('workspace:')
+      const wanted = parseSpec(spec, alias)
+      if (workspace && wanted.range.split('||').some((member) => ANY_VERSION.has(member.trim()))) wanted.range = '*'
+      if (workspace ? isTag(wanted.range) : !linkWorkspacePackages || validRange(wanted.range) === null) continue
+      const dir = target.slice('link:'.length)
+      const project = byDir.get(dir)
+      if (project === undefined) throw new DeptreeError(`it is linked to ${quote(dir)}, which is no project, and whose package.json pnpm 12 reads`, `${where}.${kind}.${alias}`)
+      if (isPicked(project, wanted)) continue
+      throw new DeptreeError(`the lockfile is not up to date with this package.json, which pnpm 12 refuses a frozen install for: ${alias} is linked to ${quote(dir)}, which is ${quote(`${project.name ?? ''}@${project.version ?? ''}`)}, not ${quote(spec)}`, where)
+    }
+  }
 }
 
 // checkLinkedPackagesAreUpToDate on the hooked package.json, less the

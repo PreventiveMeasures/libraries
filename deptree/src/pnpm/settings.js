@@ -134,7 +134,8 @@ function derive(get) {
     // What pnpm 12 records in the lockfile: the first two where on, the rest where it is to.
     recorded: {
       addMissingPeerTypes: get('addMissingPeerTypes') || undefined,
-      projectScopedOptionalPeers: get('projectScopedOptionalPeers') || undefined,
+      // dedupePeerDependents off leaves it no effect, and pnpm does not record it.
+      projectScopedOptionalPeers: (get('dedupePeerDependents') !== false && get('projectScopedOptionalPeers')) || undefined,
       ...(get('lockfile')?.includeResolutionSettings && {
         autoDedupe: get('autoDedupe') ?? false,
         dedupeInjectedDeps: get('dedupeInjectedDeps') ?? true,

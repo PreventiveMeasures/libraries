@@ -96,6 +96,7 @@ describe('checkProjects', () => {
     assert.throws(() => check({ ...MANIFEST, engines: { node: '<10' } }, { engineStrict: true }), /its engines\.node, "<10", does not take Node 24\.15\.0, which engineStrict refuses/u)
     check({ ...MANIFEST, os: ['win32'], engines: { pnpm: '>=11' } })
     check({ ...MANIFEST, os: 'linux' })
+    check({ ...MANIFEST, engines: { pnpm: '>=10.x.0' } })
   })
 
   it('holds a project to no engines.node for a Node unknown, but to a nodeVersion the settings name', () => {
@@ -158,12 +159,9 @@ describe('checkProjects', () => {
     }
   })
 
-  it('refuses an ill-formed range, which pnpm 12 reads loosely before 12.22', async () => {
+  it('holds no version to an ill-formed range', async () => {
     for (const spec of ['^1.0.0 || ', '1.2.0beta', '^1.0.0 foo']) {
-      for (const pnpm of ['10.14.0', '12.21.0', '12.30.0']) {
-        const lockfile = await locked('q', spec, '1.2.0')
-        assert.throws(() => check({ dependencies: { q: spec } }, { lockfile, host: hostOf(pnpm) }), /^DeptreeError: manifests\["\."\]: not supported: "q" asks for ".+", an ill-formed range, which pnpm 12 reads loosely before 12\.22$/u)
-      }
+      for (const host of [HOST_10, HOST_11, HOST_12]) check({ dependencies: { q: spec } }, { lockfile: await locked('q', spec, '2.0.0'), host })
     }
   })
 
@@ -191,6 +189,7 @@ describe('checkProjects for pnpm 11', () => {
   it('holds a project to its engines whatever its platform', () => {
     assert.throws(() => check11({ ...MANIFEST, os: ['win32'], engines: { pnpm: '>=12' } }), /^DeptreeError: manifests\["\."\]: its engines\.pnpm, ">=12", does not take pnpm 11\.28\.2, which pnpm refuses$/u)
     assert.throws(() => check11({ ...MANIFEST, cpu: ['s390x'], engines: { node: '<10' } }, { engineStrict: true }), /^DeptreeError: manifests\["\."\]: its engines\.node, "<10"/u)
+    assert.throws(() => check11({ ...MANIFEST, engines: { pnpm: '>=10.x.0' } }), /its engines\.pnpm, ">=10\.x\.0", does not take pnpm 11\.28\.2/u)
     // pnpm 10 passes over the engines of a project of another platform.
     check({ ...MANIFEST, os: ['win32'], engines: { pnpm: '>=12' } })
   })
@@ -225,6 +224,7 @@ describe('checkProjects for pnpm 11', () => {
     check11(runtime('<24'), { runtimeOnFail: 'ignore' })
     check11(runtime('<24'), { host: { ...HOST_11, node: undefined } })
     check(runtime('<24'))
+    assert.throws(() => check11(runtime('>=20.x.0')), /">=20\.x\.0" is not a range for Node, which pnpm 11 refuses/u)
     assert.throws(() => check11({ ...MANIFEST, devEngines: { runtime: { name: 'bun', version: '1', onFail: 'error' } } }), /the bun it runs on is checked by pnpm 11/u)
   })
 
@@ -259,6 +259,35 @@ describe('checkProjects with package extensions', () => {
   })
 })
 
+describe('checkProjects with a linked project', () => {
+  const [ONE, TWO, RC, BARE] = [{ name: 'a', version: '1.5.0' }, { name: 'a', version: '2.0.0' }, { name: 'a', version: '1.0.0-rc.1' }, { name: 'a' }]
+  const OTHER = { name: 'c', version: '1.5.0' }
+  // What each links by the range it asks for, but where pnpm 11 and pnpm 12, in turn, do not.
+  const cases = [
+    ['workspace:^1.0.0', ONE], ['workspace:^1.0.0', TWO, false, false], ['workspace:^1.0.0', BARE, false, false],
+    ['workspace:>=1.0.0 <2.0.0', ONE], ['workspace:>=1.0.0 <2.0.0', TWO, false, false],
+    ['workspace:', RC], ['workspace:*', BARE], ['workspace:^3.0.0 || ~', RC, false], ['workspace:>=0', RC, false, false],
+    ['workspace:~', OTHER, true, false], ['workspace:c@^1.0.0', OTHER], ['workspace:c@^2.0.0', OTHER, false, false], ['workspace:c@*', ONE, true, false],
+    ['workspace:./a', OTHER], ['workspace:latest', TWO], ['^1.0.0', TWO, false, false],
+  ]
+  const holds = async (spec, project, pnpm, version = 'link:a') => {
+    const { lockfile } = await parsePnpmLockfile(lockfileOf({ '.': { dependencies: [dep('a', version, `'${spec}'`)] }, a: {} }, [], {}))
+    const manifests = new Map([['.', { dependencies: { a: spec } }], ['a', project]])
+    checkProjects(lockfile, manifests, { hook: PLAIN, host: hostOf(pnpm), settings: { ...SETTINGS, linkWorkspacePackages: true } })
+  }
+
+  it('holds it to its name and to the range it is linked by', async () => {
+    for (const [spec, project, ...takes] of cases) {
+      for (const [i, pnpm] of ['11.29.1', '12.31.0'].entries()) {
+        const what = JSON.stringify([pnpm, spec, project])
+        if (takes[i] ?? true) await assert.doesNotReject(holds(spec, project, pnpm), what)
+        else await assert.rejects(holds(spec, project, pnpm), /^DeptreeError: manifests\["\."\]: the lockfile is not up to date with this package\.json, which pnpm 1[12] refuses a frozen install for: /u, what)
+      }
+    }
+    await assert.rejects(holds('workspace:*', ONE, '12.31.0', 'link:c'), /\.a: it is linked to "c", which is no project, and whose package\.json pnpm 12 reads$/u)
+  })
+})
+
 describe('checkProjects for pnpm 12', () => {
   const check12 = (manifest, options) => check(manifest, { host: HOST_12, ...options })
   // `project` goes at packages/x, which the lockfile has no importer for.
@@ -272,8 +301,8 @@ describe('checkProjects for pnpm 12', () => {
     check12({ ...MANIFEST, engines: { pnpm: '>=12', node: '<10' } })
     assert.throws(() => check12({ ...MANIFEST, os: ['win32'], engines: { pnpm: '>=13' } }), /^DeptreeError: manifests\["\."\]: its engines\.pnpm, ">=13", does not take pnpm 12\.8\.1, which pnpm refuses$/u)
     assert.throws(() => check12({ ...MANIFEST, os: ['win32'], engines: { node: '<10' } }, { engineStrict: true }), /^DeptreeError: manifests\["\."\]: its engines\.node, "<10", does not take Node 24\.15\.0, which engineStrict refuses$/u)
-    assert.throws(() => check12({ ...MANIFEST, engines: { node: 'node >= 0.8' } }, { engineStrict: true }), /pnpm 12 reads otherwise than npm's semver/u)
-    assert.throws(() => check12({ ...MANIFEST, engines: { pnpm: 'pnpm >= 12' } }), /its engines\.pnpm, "pnpm >= 12", pnpm 12 reads otherwise than npm's semver/u)
+    assert.throws(() => check12({ ...MANIFEST, engines: { node: 'node >= 0.8' } }, { engineStrict: true }), /its engines\.node, "node >= 0\.8", does not take Node 24\.15\.0/u)
+    assert.throws(() => check12({ ...MANIFEST, engines: { pnpm: 'pnpm >= 12' } }), /its engines\.pnpm, "pnpm >= 12", does not take pnpm 12\.8\.1/u)
     run({ engines: { node: '<10' } })
     assert.throws(() => run({ engines: { pnpm: '>=13' } }), /^DeptreeError: manifests\["packages\/x"\]: its engines\.pnpm, ">=13", does not take pnpm 12\.8\.1, which pnpm refuses$/u)
     assert.throws(() => run({ os: ['win32'], engines: { node: '<10' } }, { engineStrict: true }), /^DeptreeError: manifests\["packages\/x"\]: its engines\.node, "<10", does not take Node 24\.15\.0/u)
@@ -314,16 +343,28 @@ describe('checkProjects for pnpm 12', () => {
     assert.throws(() => check12(manifest, { lockfile: cataloged('1.2.0', '1.3.0'), host: hostOf('12.26.0') }), stale('r'))
   })
 
-  // pnpm compares dependenciesMeta whole, and the lockfile reader refuses either flag in it.
-  it('refuses dependenciesMeta.*.optional from pnpm 12.29.0, and .tool from 12.30.0', () => {
+  it('refuses a peer the importer records that is an ignored optional dependency too', () => {
+    const manifest = { ...MANIFEST, dependencies: { r: 'npm:q@1.2.0' }, optionalDependencies: { q: '2.0.0' }, peerDependencies: { q: '^1.0.0' } }
+    const hooked = (overrides, host) => ({ hook: createHook({ overrides: listOverrides(overrides, {}, 12), ignored: ['q'], major: host.major }), host })
+    assert.throws(() => check(manifest, hooked({}, HOST_12)), /the specifiers differ: "q" is "\^1\.0\.0" in the lockfile and nothing in package\.json$/u)
+    check(manifest, hooked({}, HOST_11))
+    // An override that removes the dependency does so before it can be ignored.
+    check(manifest, hooked({ 'q@2': '-' }, HOST_12))
+  })
+
+  it('holds dependenciesMeta to the importer, with what pnpm only copies', () => {
+    const lockfile = cloned()
+    lockfile.importers['.'].dependenciesMeta = { q: { injected: false, node: undefined, optional: true, built: false, unplugged: true } }
+    const meta = (item) => check({ ...MANIFEST, dependenciesMeta: { q: item } }, { lockfile })
+    meta({ optional: true, built: false, unplugged: true })
+    for (const item of [{ built: false, unplugged: true }, { optional: true, unplugged: true }, { optional: true, built: false }]) assert.throws(() => meta(item), /dependenciesMeta differs$/u)
+  })
+
+  it('refuses dependenciesMeta.*.optional and .tool', () => {
     const flagged = (flags) => ({ ...MANIFEST, dependenciesMeta: { q: flags } })
     const unsupported = (flag, why) => new RegExp(`^DeptreeError: manifests\\["\\."\\]\\.dependenciesMeta\\["q"\\]\\.${flag}: not supported: ${why}$`, 'u')
-    assert.throws(() => check12(flagged({ optional: true }), { host: hostOf('12.28.0') }), /which a frozen install refuses: dependenciesMeta differs$/u)
-    for (const optional of [true, false]) {
-      assert.throws(() => check12(flagged({ optional }), { host: hostOf('12.29.0') }), unsupported('optional', 'pnpm 12\\.29 and later make a direct dependency optional by it'))
-    }
-    assert.throws(() => check12(flagged({ tool: true }), { host: hostOf('12.29.0') }), /which a frozen install refuses: dependenciesMeta differs$/u)
-    assert.throws(() => check12(flagged({ tool: true }), { host: hostOf('12.30.0') }), unsupported('tool', 'pnpm 12\\.30 and later link a direct dependency it marks under node_modules/\\.pnpm-tools, and hoist it nowhere'))
-    check12({ ...MANIFEST, dependenciesMeta: {} }, { host: hostOf('12.30.0') })
+    for (const optional of [true, false]) assert.throws(() => check12(flagged({ optional })), unsupported('optional', 'pnpm 12 makes a direct dependency optional by it'))
+    assert.throws(() => check12(flagged({ tool: true })), unsupported('tool', 'pnpm 12 links a direct dependency it marks under node_modules/\\.pnpm-tools, and hoists it nowhere'))
+    check12({ ...MANIFEST, dependenciesMeta: {} })
   })
 })

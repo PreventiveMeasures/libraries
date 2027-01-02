@@ -27,8 +27,8 @@ async function lockfile({ root, graph, meta = {}, optional = [] }) {
 }
 
 // What pnpm `major` leaves out, and what it installs that the host cannot run.
-const checked = (lock, major, settings = {}) => {
-  const { skipped, incompatible } = skippedSnapshots(lock, { host: { ...HOST, major }, settings })
+const checked = (lock, major, settings = {}, node = HOST.node) => {
+  const { skipped, incompatible } = skippedSnapshots(lock, { host: { ...HOST, major, node }, settings })
   return { skipped: [...skipped], incompatible: [...incompatible] }
 }
 
@@ -108,20 +108,20 @@ describe('skippedSnapshots for pnpm 12', () => {
     assert.deepEqual(checked(lock, 12), installed)
   })
 
-  it('takes the first entry of a list that names the host\'s', async () => {
+  it('leaves out what a list excludes, though it names the host\'s first', async () => {
     const lock = await optionalM("    cpu: [x64, '!x64']\n")
-    assert.deepEqual(checked(lock, 12), TAKEN)
-    assert.deepEqual(checked(lock, 11), LEFT_OUT)
+    for (const major of [11, 12]) assert.deepEqual(checked(lock, major), LEFT_OUT, String(major))
   })
 
-  it('refuses an engines.node npm\'s semver does not read where it decides what is installed', async () => {
-    for (const [range, before] of [['node >= 0.8', LEFT_OUT], ['1.2.3 - x', TAKEN]]) {
+  // The semver of pnpm 11 and 12 takes no number after a wildcard.
+  it('reads engines.node as each pnpm does', async () => {
+    for (const [range, node, ten, later] of [
+      ['node >= 0.8', '24.15.0', LEFT_OUT, LEFT_OUT], ['1.2.3 - x', '24.15.0', TAKEN, TAKEN], ['^24.x.x', '24.15.0', TAKEN, TAKEN],
+      ['>=10.x.0', '24.15.0', TAKEN, LEFT_OUT], ['>=24.x.5', '24.0.4', TAKEN, LEFT_OUT],
+    ]) {
       const lock = await optionalM(`    engines: {node: '${range}'}\n`)
-      assert.throws(() => checked(lock, 12), /^DeptreeError: "m@1\.0\.0": its engines\.node, ".+", pnpm 12 reads otherwise than npm's semver, which is not supported$/u, range)
-      assert.deepEqual(checked(lock, 11), before, range)
+      for (const major of [10, 11, 12]) assert.deepEqual(checked(lock, major, {}, node), major === 10 ? ten : later, `${major} ${range}`)
     }
-    const required = await lockfile({ root: { dependencies: ['m'] }, graph: { 'm@1.0.0': {} }, meta: { 'm@1.0.0': "    engines: {node: 'node >= 0.8'}\n" } })
-    assert.deepEqual(checked(required, 12), { skipped: [], incompatible: ['m@1.0.0'] }, 'it only warns of one installed anyway')
   })
 })
 
@@ -182,6 +182,12 @@ describe('hoist', () => {
     const lock = await lockfile({ root: { dependencies: ['a', 'b', 'u'], optionalDependencies: ['s'] }, graph, optional: ['s@1.0.0'] })
     const links = await hoisted(lock, { skipped: new Set(['o@1.0.0', 's@1.0.0']), projects: new Map([['packages/x', 'Q']]) })
     assert.deepEqual(links, { Q: 'packages/x', l: 'l@1.0.0', o: 'o@2.0.0', q: 'q@1.0.0', s: 's@2.0.0' })
+  })
+
+  it('hoists no project for pnpm 10 where no package is installed', async () => {
+    const lock = await optionalM('')
+    const [skipped, projects] = [new Set(['m@1.0.0']), new Map([['packages/x', 'x']])]
+    for (const major of [10, 11, 12]) assert.deepEqual(await hoisted(lock, { major, skipped, projects }), major === 10 ? {} : { x: 'packages/x' }, String(major))
   })
 
   // pnpm recurses down each, and would run out of stack; these do not.

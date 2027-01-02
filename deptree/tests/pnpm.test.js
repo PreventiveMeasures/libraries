@@ -541,6 +541,19 @@ describe('buildPnpmTree reads a package.json as pnpm writes the lockfile', () =>
     await assert.rejects(only([n], { fields: '    os: [linux]\n    libc: [glibc]\n' }), /^DeptreeError: "n@1\.0\.0": package\.json's libc is not the lockfile's$/u)
   })
 
+  it('takes an os, cpu or libc given as a string, or with a null', async () => {
+    const s = await tarball('s', '1.0.0', {}, { manifest: { os: 'linux', cpu: ['x64', null], libc: 'glibc' } })
+    const { vfs } = await only([s], { fields: '    os: linux\n    cpu: [x64, null]\n    libc: glibc\n' })
+    assert.ok(vfs.isFile('/node_modules/s/package.json'))
+  })
+
+  // pnpm leaves it out of the snapshot.
+  it('passes over a dependency on the very version it is', async () => {
+    const asking = async (dependencies) => only([await tarball('b', '1.0.0', {}, { manifest: { dependencies } })])
+    await asking({ b: '^1.0.0', wrapped: 'npm:b@1.0.0' })
+    for (const dependencies of [{ b: '^2.0.0' }, { b: 'npm:c@^1.0.0' }]) await assert.rejects(asking(dependencies), /^DeptreeError: "b@1\.0\.0": package\.json asks for "b", which the lockfile does not give it$/u)
+  })
+
   it('passes over the specifier of a dependency it bundles', async () => {
     const m = await tarball('m', '1.0.0', { 'node_modules/x/package.json': '{"name":"x","version":"1.0.0"}' }, { manifest: { dependencies: { x: 'file:../../x' }, bundledDependencies: ['x'] } })
     const { vfs } = await only([m], { fields: '    bundledDependencies: [x]\n' })
@@ -643,6 +656,16 @@ describe('buildPnpmTree refuses', () => {
       await refuses({ lockfile: await other({ name: 'b', version }) }, new RegExp(`^"b@1\\.0\\.0": package.json is for ${RegExp.escape(JSON.stringify(`b@${version}`))}$`, 'u'))
     }
     assert.equal((await buildResult({ lockfile: await other({ name: 'b', version: 'v1.0.0' }) })).stats.installed, 8)
+  })
+
+  it('but takes one of an old version, named after it as published', async () => {
+    const old = await tarball('b', '1.0.0-rc5', { 'index.js': 'old' }, { manifest: { version: '1.0.0rc5' } })
+    const url = 'https://registry.npmjs.org/b/-/b-1.0.0rc5.tgz'
+    const calls = stubRegistry([{ ...old, dist: { tarball: url } }], () => url)
+    const locked = lockfileOf([dep('b', old.version)], [entry(old).replace('}', `, tarball: ${url}}`)], { 'b@1.0.0-rc5': {} })
+    const { vfs } = await buildPnpmTree({ lockfile: locked, manifests: { '.': rootOf({ b: old.version }) }, host: HOST })
+    assert.equal(vfs.readText('/node_modules/b/index.js'), 'old')
+    assert.deepEqual(calls.toSorted(), [url, 'https://registry.npmjs.org/b/1.0.0-rc5'])
   })
 
   // pnpm passes over a symlink, and npm packs none: a tarball with one was
@@ -1001,15 +1024,13 @@ describe('buildPnpmTree for pnpm 12', () => {
   })
 
   // A file a patch creates has the mode the patch gives it, as pnpm 11.x and
-  // 12.21.0 install it; pnpm 12 before 12.11.0 writes it at 0o644, its bug, so
-  // an executable created is refused there.
+  // 12.21.0 install it.
   it('writes a file a patch creates at the mode the patch gives it', async () => {
     stubRegistry(TARBALLS)
     const created = (path, mode, line) => `diff --git a/${path} b/${path}\nnew file mode ${mode}\nindex 0000000..2222222\n--- /dev/null\n+++ b/${path}\n@@ -0,0 +1 @@\n+${line}\n`
     const patch = `${PATCH}${created('run.sh', '100755', '#!/bin/sh')}${created('plain.txt', '100644', 'plain')}`
     const patched = (options) => built({ lockfile: flatLockfile({ patchHash: sha256(patch) }), patches: { 'patches/p.patch': patch }, ...options })
     const modes = (vfs) => ['run.sh', 'plain.txt'].map((path) => vfs.stat(`/node_modules/p/${path}`).mode)
-    await assert.rejects(patched({ host: { ...HOST, pnpm: '12.10.1' } }), /the patch "patches\/p\.patch" sets a file's mode, which pnpm 12 before 12\.11 does not, which is not supported$/u)
     for (const pnpm of ['12.11.0', '12.21.0', '11.28.2']) {
       const host = { ...HOST, pnpm }
       assert.deepEqual(modes((await patched({ host })).vfs), [0o755, 0o644], pnpm)
@@ -1041,6 +1062,34 @@ describe('buildPnpmTree with a workspace', () => {
     stubRegistry(TARBALLS)
     const { installed } = await buildResult({ lockfile: withImporter('packages/x', [dep('e')]), manifests: manifests({ name: '@w/x', dependencies: { e: '1.0.0' } }), workspace: WORKSPACE })
     assert.equal(installed.find(({ name }) => name === 'e').dev, false)
+  })
+
+  // t's optional u is left out where t is first reached through mac, which is.
+  it('takes the projects as pnpm 10 is done reading their .npmrc files, but for the hoisted layout', async () => {
+    const [mac, t, u] = await Promise.all([
+      tarball('mac', '1.0.0', {}, { manifest: { os: ['darwin'], dependencies: { t: '1.0.0' } } }),
+      tarball('t', '1.0.0', {}, { manifest: { optionalDependencies: { u: '1.0.0' } } }),
+      tarball('u', '1.0.0'),
+    ])
+    stubRegistry([mac, t, u])
+    const files = {
+      'package.json': rootOf({ t: '1.0.0' }),
+      'packages/x/package.json': '{"optionalDependencies":{"mac":"1.0.0"}}',
+      'pnpm-lock.yaml': lockfileOf({ '.': { dependencies: [dep('t')] }, 'packages/x': { optionalDependencies: [dep('mac')] } }, [entry(mac, '    os: [darwin]\n'), entry(t), entry(u)], {
+        'mac@1.0.0': '    dependencies:\n      t: 1.0.0\n    optional: true\n',
+        't@1.0.0': '    optionalDependencies:\n      u: 1.0.0\n',
+        'u@1.0.0': '    optional: true\n',
+      }),
+    }
+    for (const [more, settings, installed] of [
+      [{}, '', ['t', 'u']],
+      [{ '.npmrc': '' }, '', ['t']],
+      [{ '.npmrc': '', 'packages/x/.npmrc': '' }, '', ['t', 'u']],
+      [{ '.npmrc': '' }, 'nodeLinker: hoisted\npackageImportMethod: copy\n', ['t', 'u']],
+    ]) {
+      const tree = await buildPnpmTree({ project: createVfs({ ...files, 'pnpm-workspace.yaml': `${WORKSPACE}${settings}`, ...more }), host: HOST })
+      assert.deepEqual(tree.installed.map(({ name }) => name), installed, JSON.stringify([more, settings]))
+    }
   })
 
   it('hoists a project over a package of its name', async () => {
@@ -1712,11 +1761,14 @@ describe('buildPnpmTree with package extensions', () => {
       for (const pnpm of ['11.28.6', '11.28.11', '12.14.0', '12.18.0']) await assert.rejects(without(BOTH, { host: { ...HOST, pnpm } }), asks, pnpm)
     })
 
-    it('takes none without it where the peer is not optional or is in peerDependenciesMeta alone, or the dependency is optional', async () => {
+    it('takes none without it where the peer is not optional or is in peerDependenciesMeta alone', async () => {
       const required = '    peerDependencies:\n      c: ^2.0.0\n'
       await assert.rejects(without({ dependencies: { c: '^2.0.0' }, peerDependencies: { c: '^2.0.0' } }, { fields: required }), asks)
-      await assert.rejects(without({ optionalDependencies: { c: '^2.0.0' }, ...PEER }), asks)
       await assert.rejects(without({ dependencies: { c: '^2.0.0' }, peerDependenciesMeta: PEER.peerDependenciesMeta }, { fields: '' }), asks)
+    })
+
+    it('takes one without an optional dependency, which pnpm leaves out where it cannot resolve it', async () => {
+      for (const dependencies of [undefined, { c: '^2.0.0' }]) assert.equal((await without({ dependencies, optionalDependencies: { c: '^2.0.0' } }, { fields: '' })).stats.installed, 1)
     })
 
     it('takes one where an extension adds the dependency, or the peer', async () => {

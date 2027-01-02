@@ -4,6 +4,7 @@ import { parsePnpmLockfile } from '@preventive/lockfile/pnpm.js'
 import { listExtensions } from '../src/pnpm/extensions.js'
 import { checkLocalChildren } from '../src/pnpm/local.js'
 import { listOverrides, parseSelector } from '../src/pnpm/overrides.js'
+import { inTime } from './helpers.js'
 
 // As pnpm 10 parses them (@pnpm/parse-overrides): a parent ends at a `>`
 // that follows anything but a space, `|` or `@`.
@@ -124,6 +125,37 @@ ${links ? '' : '\n  t@file:vendor/t: {}\n'}`)).lockfile
     for (const selector of ['a@1>t', '*@1>t*']) check(await locked({ links: 'link:vendor/t' }), { [selector]: 'link:vendor/t/' })
     check(await locked(), { t: 'file:./vendor/t' })
     check(await locked({ links: 'link:vendor/t' }), {}, { 'a@1': { dependencies: { t: 'link:vendor/t' } } })
+  })
+
+  const pkg = (name, dependencies = {}, fields = {}) => ({ name, version: '1.0.0', resolution: {}, dependencies, optionalDependencies: {}, peerDependencies: {}, peerDependenciesMeta: {}, ...fields })
+  const importer = (dependencies) => ({ dependencies, devDependencies: {}, optionalDependencies: {} })
+  const directory = (name, dependencies) => pkg(name, dependencies, { resolution: { type: 'directory', directory: name } })
+  // react and host are directories, and dom has react as a peer.
+  const [react, dom, app, host] = ['react@file:react', 'dom@1.0.0(react@file:react)', 'app@1.0.0', 'host@file:host']
+  const PEERED = { [react]: directory('react'), [dom]: pkg('dom', { react }, { peerDependencies: { react: '*' } }), [app]: pkg('app', { dom, react }), [host]: directory('host', { dom, react }) }
+
+  it('takes a directory package for a peer where each project that reaches it has it, or an override gives it one it reaches', () => {
+    const run = (root, inner = {}) => check({ importers: { '.': importer(root), 'packages/p': importer(inner) }, packages: PEERED }, { 'app>react': 'file:react' })
+    for (const each of [[{ react, dom }], [{ host }], [{ app }], [{ host }, { react, dom }]]) run(...each)
+    for (const each of [[{ dom }], [{ react }, { dom }], [{ app }, { dom }]]) {
+      assert.throws(() => run(...each), /^DeptreeError: snapshots\["dom@1\.0\.0\(react@file:react\)"\]: its "react" is the directory "react", which no project, override or package extension gives it, and which pnpm 11 and 12 refuse$/u, JSON.stringify(each))
+    }
+  })
+
+  it('takes time linear in the projects and the packages each reaches', () => {
+    const chain = Array.from({ length: 2000 }, (_, i) => [`c${i}@1.0.0`, pkg(`c${i}`, i < 1999 ? { next: `c${i + 1}@1.0.0` } : { app })])
+    const importers = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [`p/${i}`, importer({ c: 'c0@1.0.0' })]))
+    inTime(() => check({ importers, packages: { ...PEERED, ...Object.fromEntries(chain) } }, { 'app>react': 'file:react' }))
+  })
+
+  it('refuses a peer an override made a `workspace:` path, where it is resolved as one', () => {
+    const run = (key, spec) => check({ importers: { 'packages/react': importer({}) }, packages: { [key]: pkg('dom', { react: 'link:packages/react' }, { peerDependencies: { react: spec } }) } })
+    const path = 'workspace:/w/packages/react'
+    for (const key of ['dom@1.0.0(react@packages+react)', `dom@1.0.0(${'a'.repeat(32)})`]) {
+      assert.throws(() => run(key, path), /^DeptreeError: packages\["dom@1\.0\.0"\]: its peer "react" is a path, "workspace:\/w\/packages\/react", which pnpm 11 and 12 refuse$/u, key)
+      run(key, 'workspace:*')
+    }
+    run('dom@1.0.0(x@1.0.0(react@packages+react))', path)
   })
 
   it('refuses any other', async () => {

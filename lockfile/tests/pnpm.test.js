@@ -262,6 +262,8 @@ describe('what else pnpm writes is read', () => {
     assert.deepEqual(plain(pkg.peerDependenciesMeta), { c: { optional: true } })
     assert.deepEqual(plain(pkg.engines), { 0: 'node >=0.6.0', node: '>=18' })
     assert.deepEqual([pkg.os, pkg.cpu, pkg.libc, pkg.deprecated, pkg.hasBin, pkg.bundledDependencies], [['linux', '!win32'], ['x64'], ['musl'], 'gone', true, ['x', '@s/y']])
+    const loose = (await read(['  b@1.0.0:\n', '  b@1.0.0:\n    os: linux\n    cpu: [x64, null]\n    libc: [null]\n'])).packages[B]
+    assert.deepEqual([loose.os, loose.cpu, loose.libc], [['linux'], ['x64'], []])
     assert.equal((await read(['  b@1.0.0:\n', '  b@1.0.0:\n    bundledDependencies: true\n'])).packages[B].bundledDependencies, true)
   })
 
@@ -772,7 +774,7 @@ describe('a package is held to what pnpm writes', () => {
   it('with what the manifest says in the shape pnpm writes it', async () => {
     const add = (lines) => edit(['  b@1.0.0:\n', `  b@1.0.0:\n${lines}`])
     await refuses(add('    hasBin: false\n'), 'expected true, found the boolean false', 'packages["b@1.0.0"].hasBin')
-    await refuses(add('    os: linux\n'), 'expected a sequence, found the string "linux"', 'packages["b@1.0.0"].os')
+    await refuses(add('    os: {linux: true}\n'), 'expected a sequence, found a mapping', 'packages["b@1.0.0"].os')
     await refuses(add("    cpu: ['']\n"), 'expected a non-empty string', 'packages["b@1.0.0"].cpu[0]')
     await refuses(add('    engines: {node: 18}\n'), 'expected a string, found the number 18', 'packages["b@1.0.0"].engines.node')
     await refuses(add('    deprecated: false\n'), 'expected a string, found the boolean false', 'packages["b@1.0.0"].deprecated')

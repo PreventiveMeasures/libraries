@@ -5,8 +5,9 @@ import { compareVersions, isExactVersion, satisfies, valid, validRange } from '@
 import { DeptreeError, difference, quote } from '../error.js'
 import { isMapping, own, readManifest } from '../manifest.js'
 import { createMatcher } from '../matcher.js'
+import { readRange } from '../npm/versions.js'
 import { extensionsOf } from './extensions.js'
-import { KINDS, checkCatalogResolutions, checkLinkTargets, checkLinkedPackages, indexProjects, resolvedOf, sameSpecifier } from './frozen.js'
+import { KINDS, checkCatalogResolutions, checkLinkTargets, checkLinkedPackages, checkLinkedProjects, indexProjects, projectsByDir, resolvedOf, sameSpecifier } from './frozen.js'
 import { checkProject } from './install.js'
 import { validForOldPackages } from './overrides.js'
 import { checkProjectId } from './workspace.js'
@@ -45,13 +46,7 @@ function wantedOf(manifest, autoInstallPeers, unresolved) {
 
 // As the lockfile reader hands dependenciesMeta back: `injected` false where
 // it is not set.
-const metaOf = (meta) => JSON.stringify(Object.entries(meta).map(([name, item]) => [name, item?.injected === true, item?.node]).sort())
-
-// Strictly invalid but taken loosely, or with an empty `||` member beside another, which pnpm 12 drops.
-function illFormed(spec) {
-  const members = spec.split('||')
-  return (validRange(spec) === null && validRange(spec, { loose: true }) !== null) || (members.some((member) => member.trim() === '') && members.some((member) => member.trim() !== ''))
-}
+const metaOf = (meta) => JSON.stringify(Object.entries(meta).map(([name, item]) => [name, item?.injected === true, item?.node, item?.optional === true, item?.built, item?.unplugged]).sort())
 
 // Whether pnpm holds a resolved version to `spec`: no range before pnpm 10.15, an any-version range too before
 // 11.28.11, 12.18 for `*` alone and 12.30 for the rest, but never an empty one in pnpm 12.
@@ -64,7 +59,7 @@ function holdsTo(spec, { pnpm, major }) {
   return !spec.split('||').every((member) => member.trim() === '') && !since(spec === '*' ? '12.18.0' : '12.30.0')
 }
 
-function checkKind(importer, kinds, kind, unresolved, host, where) {
+function checkKind(importer, kinds, kind, unresolved, host) {
   const { major } = host
   const locked = importer[kind]
   const wanted = kind === 'devDependencies' ? kinds[kind] : omit(kinds[kind], unresolved)
@@ -75,7 +70,6 @@ function checkKind(importer, kinds, kind, unresolved, host, where) {
   for (const name of names) {
     if (!locked[name] || !sameSpecifier(importer.specifiers[name], wanted[name], major)) return `${kind}.${name} is not what package.json asks for`
     const spec = importer.specifiers[name]
-    if (illFormed(spec)) throw new DeptreeError(`not supported: ${quote(name)} asks for ${quote(spec)}, an ill-formed range, which pnpm 12 reads loosely before 12.22`, where)
     if (!holdsTo(spec, host)) continue
     const version = resolvedOf(name, locked[name])
     if (valid(version) !== null && !satisfies(version, spec)) return `${kind}.${name} resolved to ${quote(version)}, which is not in ${quote(spec)}`
@@ -83,10 +77,10 @@ function checkKind(importer, kinds, kind, unresolved, host, where) {
   return undefined
 }
 
-// The flags of dependenciesMeta that pnpm reads from a version on, refused as not supported.
+// The flags of dependenciesMeta that pnpm 12 reads, refused as not supported.
 const META_FLAGS = [
-  ['optional', '12.29.0', 'pnpm 12.29 and later make a direct dependency optional by it'],
-  ['tool', '12.30.0', 'pnpm 12.30 and later link a direct dependency it marks under node_modules/.pnpm-tools, and hoist it nowhere'],
+  ['optional', 'pnpm 12 makes a direct dependency optional by it'],
+  ['tool', 'pnpm 12 links a direct dependency it marks under node_modules/.pnpm-tools, and hoists it nowhere'],
 ]
 
 // Why pnpm finds `importer` out of date: of the specifiers, the first
@@ -107,13 +101,13 @@ function mismatch(importer, manifest, autoInstallPeers, host, where) {
   const meta = manifest.dependenciesMeta ?? {}
   if (!isMapping(meta)) throw new DeptreeError('expected a mapping', `${where}.dependenciesMeta`)
   for (const [alias, item] of Object.entries(meta)) {
-    for (const [flag, since, why] of META_FLAGS) {
-      if (own(item, flag) !== undefined && compareVersions(host.pnpm, since) >= 0) throw new DeptreeError(`not supported: ${why}`, `${where}.dependenciesMeta[${quote(alias)}].${flag}`)
+    for (const [flag, why] of META_FLAGS) {
+      if (own(item, flag) !== undefined && major >= 12) throw new DeptreeError(`not supported: ${why}`, `${where}.dependenciesMeta[${quote(alias)}].${flag}`)
     }
   }
   if (metaOf(importer.dependenciesMeta) !== metaOf(meta)) return 'dependenciesMeta differs'
   for (const kind of KINDS) {
-    const reason = checkKind(importer, kinds, kind, unresolved, host, where)
+    const reason = checkKind(importer, kinds, kind, unresolved, host)
     if (reason !== undefined) return reason
   }
   return undefined
@@ -230,8 +224,9 @@ function checkRuntimes(manifest, where, { host, root, onFail }) {
       checked.add(item.name)
       if ((onFail ?? item.onFail) !== 'error') continue
       if (item.name !== 'node') throw new DeptreeError(`the ${item.name} it runs on is checked by pnpm 11, and is not known here`, here)
-      if (!item.version || validRange(item.version) === null) throw new DeptreeError(`${quote(String(item.version))} is not a range for Node, which pnpm 11 refuses`, here)
-      if (host.node !== undefined && !satisfies(host.node, item.version, { includePrerelease: true })) throw new DeptreeError(`Node ${host.node} is not in ${quote(item.version)}, which pnpm 11 refuses to install with`, here)
+      const range = readRange(item.version, { ordered: host.major >= 11 })
+      if (!range || validRange(range) === null) throw new DeptreeError(`${quote(String(item.version))} is not a range for Node, which pnpm 11 refuses`, here)
+      if (host.node !== undefined && !satisfies(host.node, range, { includePrerelease: true })) throw new DeptreeError(`Node ${host.node} is not in ${quote(item.version)}, which pnpm 11 refuses to install with`, here)
     }
   }
 }
@@ -248,7 +243,7 @@ function dependsOn(manifest, ignored) {
 export function checkProjects(lockfile, manifests, { hook, extensions = [], host, settings, env, directories }) {
   checkPackageManager(manifests.get('.'), host, settings, env)
   const ignored = createMatcher(settings.ignoredOptionalDependencies ?? [])
-  let index
+  let byDir, index
   for (const [id, manifest] of manifests) {
     const where = `manifests[${quote(id)}]`
     const root = id === '.'
@@ -260,7 +255,10 @@ export function checkProjects(lockfile, manifests, { hook, extensions = [], host
       if (dependsOn(manifest, ignored)) throw new DeptreeError('the lockfile has no importer for this project, which has dependencies, and pnpm 12 refuses it', where)
       continue
     }
-    const hooked = hook(manifest, where, { dir: id })
+    const dropped = new Set()
+    const hooked = hook(manifest, where, { dir: id, dropped })
+    // pnpm 12 counts no peer that is an ignored optional dependency too, and refuses the lockfile it writes with it.
+    if (host.major >= 12) for (const name of dropped) delete hooked.peerDependencies?.[name]
     const reason = mismatch(importer, hooked, settings.autoInstallPeers, host, where)
     if (reason !== undefined) throw new DeptreeError(`the lockfile is not up to date with this package.json, which a frozen install refuses: ${reason}`, where)
     checkLinkTargets({ id, manifest: hooked, importer }, where)
@@ -268,6 +266,10 @@ export function checkProjects(lockfile, manifests, { hook, extensions = [], host
     if (host.major === 11) {
       index ??= indexProjects(manifests)
       checkLinkedPackages({ manifest: hooked, importer, index, linkWorkspacePackages: settings.linkWorkspacePackages }, where)
+    }
+    if (host.major >= 12) {
+      byDir ??= projectsByDir(manifests)
+      checkLinkedProjects({ importer, byDir, linkWorkspacePackages: settings.linkWorkspacePackages }, where)
     }
     directories?.(hooked, importer)
   }

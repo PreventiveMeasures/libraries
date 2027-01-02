@@ -1,4 +1,4 @@
-// pnpm 11's check, from 11.28.7, of each directory snapshot a project reaches
+// pnpm 11's check, from 11.28.7, and 12's of each directory snapshot a project reaches
 // against the directory's package.json (localDirectoryDepIsUpToDate), and a
 // stricter walk of every path for any pnpm, which each lockfile pnpm writes passes.
 
@@ -6,13 +6,12 @@ import { packageKeyOf } from '@preventive/lockfile/pnpm.js'
 import { compareVersions, satisfies, valid, validRange } from '@preventive/upstream/semver.js'
 import { DeptreeError, quote } from '../error.js'
 import { own } from '../manifest.js'
-import { KINDS, specPath } from './frozen.js'
+import { KINDS, isPicked, isRemoteSpec, isTag, parseSpec, projectsByDir, specPath } from './frozen.js'
 import { manifestAt } from './local.js'
 import { reachable } from './nm-hoist.js'
-import { catalogEntry, catalogOf } from './overrides.js'
+import { BARE_PATH, catalogEntry, catalogOf } from './overrides.js'
 
 const TARBALL = /\.(?:tgz|tar\.gz|tar|tar\.bz2|tbz2|tbz)$/u
-const BARE_PATH = /^(?:[./]|~\/)/u
 const RUNTIMES = new Set(['node', 'deno', 'bun'])
 const keysOf = (deps) => Object.keys(deps ?? {})
 
@@ -43,45 +42,50 @@ function peersOf(read, others = []) {
   return peers
 }
 
-// recordedPeersMatch.
-function peersDiffer(read, pkg, catalogs) {
+// The peers a dependency of the same name is left to: those pnpm installs or one above provides.
+const providedPeers = (ctx, read, scope) => new Set(keysOf(read.peerDependencies).filter((peer) => (ctx.autoInstallPeers && read.peerDependenciesMeta?.[peer]?.optional !== true) || scope.has(peer)))
+
+// recordedPeersMatch. pnpm 12 records a peer a dependency is left to too.
+function peersDiffer(ctx, read, pkg, scope) {
   const declared = peersOf(read)
-  const unrecorded = [...peersOf(read, keysOf(read.dependencies)).keys()].find((name) => !Object.hasOwn(pkg.peerDependencies, name))
+  const provided = ctx.major >= 12 ? providedPeers(ctx, read, scope) : new Set()
+  const unrecorded = [...peersOf(read, keysOf(read.dependencies).filter((name) => !provided.has(name))).keys()].find((name) => !Object.hasOwn(pkg.peerDependencies, name))
   if (unrecorded !== undefined) return `its peer ${quote(unrecorded)} is not in the lockfile`
   for (const [name, recorded] of Object.entries(pkg.peerDependencies)) {
     const peer = declared.get(name)
     if (peer === undefined) return `the lockfile's peer ${quote(name)} is not one of its peers`
-    if (recorded !== peer.range && recorded !== fromCatalog(catalogs, name, peer.range)) return `its peer ${quote(name)} is ${quote(peer.range)}, and ${quote(recorded)} in the lockfile`
+    if (recorded !== peer.range && recorded !== fromCatalog(ctx.catalogs, name, peer.range)) return `its peer ${quote(name)} is ${quote(peer.range)}, and ${quote(recorded)} in the lockfile`
     const optional = own(pkg.peerDependenciesMeta, name)?.optional === true
     if (peer.optional !== optional) return `its peer ${quote(name)} is ${peer.optional ? '' : 'not '}optional, and ${optional ? '' : 'not '}optional in the lockfile`
   }
   return undefined
 }
 
-// getNonDevWantedDependencies of prepareDependencyManifest: a dependency that
-// is a peer pnpm installs or one above provides is left to the peer.
+// getNonDevWantedDependencies of prepareDependencyManifest.
 function childrenOf(ctx, read, scope, where) {
   let deps = read.dependencies
   if (deps && read.peerDependencies) {
-    const shadowed = new Set(keysOf(read.peerDependencies).filter((peer) => (ctx.autoInstallPeers && read.peerDependenciesMeta?.[peer]?.optional !== true) || scope.has(peer)))
+    const shadowed = providedPeers(ctx, read, scope)
     deps = Object.fromEntries(Object.entries(deps).filter(([name]) => !shadowed.has(name)))
   }
   const runtime = [read.engines?.runtime ?? []].flat().find((item) => RUNTIMES.has(item?.name) && item.onFail === 'download' && typeof item.version === 'string' && !own(deps, item.name))
-  if (!ctx.strict && runtime !== undefined) throw new DeptreeError(`a ${runtime.name} runtime pnpm 11 would hold it to is not supported`, where)
+  if (!ctx.strict && runtime !== undefined) throw new DeptreeError(`a ${runtime.name} runtime pnpm ${ctx.major} would hold it to is not supported`, where)
   const optional = read.optionalDependencies ?? {}
   let bundled = read.bundledDependencies ?? read.bundleDependencies
   if (bundled === true) bundled = keysOf(deps)
   const left = new Set(Array.isArray(bundled) ? bundled : [])
-  return Object.entries({ ...optional, ...deps }).filter(([alias]) => !left.has(alias)).map(([alias, spec]) => ({ alias, spec, optional: Boolean(own(optional, alias)) }))
+  return Object.entries({ ...optional, ...deps }).filter(([alias]) => !left.has(alias)).map(([alias, spec]) => ({ alias, spec, optional: ctx.major === 11 && !ctx.strict ? Boolean(own(optional, alias)) : own(optional, alias) !== undefined }))
 }
 
+// pnpm 10 reads a path from the lockfile's directory too, but for a `file:` one.
+const leadsTo = (ctx, dir, spec, to, where) => (ctx.major < 11 && !spec.startsWith('file:') ? [dir, '.'] : [dir]).some((base) => specPath(base, spec.replace(/^(?:file|link):/u, ''), where) === specPath('.', to, where))
+
 // lockedVersionSatisfies, which checks only a range strict semver reads; the
-// strict walk checks a loose one too. pnpm refuses even the link it wrote for a
-// path alone an override gives; pnpm 10 reads that path from the lockfile's.
-function registryChild(ctx, { kind, alias }, spec, to, { dir, where }) {
+// strict walk checks a loose one too. A link is to a project linkWorkspacePackages: deep picks.
+function registryChild(ctx, { kind, alias }, spec, to, { where }) {
   if (to.startsWith('link:')) {
-    if (!ctx.strict) return `${kind}.${alias} is linked to ${quote(to.slice(5))}, and pnpm 11 holds ${quote(spec)}, which is neither link: nor file:, to a package the lockfile resolves, refusing even the lockfile it writes`
-    return BARE_PATH.test(spec) && [dir, '.'].some((base) => specPath(base, spec, where) === to.slice(5)) ? undefined : `${kind}.${alias} is linked to ${quote(to.slice(5))}, which is not where ${quote(spec)} leads`
+    const { name, range } = parseSpec(spec, alias)
+    return isPicked(ctx.projects.get(to.slice(5)), { name, range: isTag(range) ? '*' : range }) ? undefined : `${kind}.${alias} is linked to ${quote(to.slice(5))}, which is no project that ${quote(spec)} takes`
   }
   let wanted = { name: alias, range: spec }
   if (spec.startsWith('npm:')) {
@@ -89,8 +93,8 @@ function registryChild(ctx, { kind, alias }, spec, to, { dir, where }) {
     const at = raw.lastIndexOf('@')
     wanted = at <= 0 ? { name: raw, range: '*' } : { name: raw.slice(0, at), range: raw.slice(at + 1) }
   } else if (valid(spec, { loose: true }) === null && validRange(spec, { loose: true }) === null && encodeURIComponent(spec) !== spec) {
-    if (ctx.strict) return undefined
-    throw new DeptreeError(`${kind}.${alias} is ${quote(spec)}, which is no version, range or tag, and a directory's dependency of another sort that pnpm 11 holds to the lockfile is not supported`, where)
+    if (ctx.strict || (ctx.major >= 12 && !isRemoteSpec(spec))) return undefined
+    throw new DeptreeError(`${kind}.${alias} is ${quote(spec)}, which is no version, range or tag, and a directory's dependency of another sort that pnpm ${ctx.major} holds to the lockfile is not supported`, where)
   }
   const locked = ctx.packages[to]
   if (locked.name !== wanted.name) return `${kind}.${alias} resolved to ${quote(to)}, which is not ${quote(wanted.name)}`
@@ -102,17 +106,19 @@ function registryChild(ctx, { kind, alias }, spec, to, { dir, where }) {
 function localChild(ctx, { kind, alias }, spec, to, { dir, where }) {
   if (spec.startsWith('workspace:')) {
     if (ctx.strict) return undefined
-    throw new DeptreeError(`a workspace: dependency, ${quote(alias)}, of a directory pnpm 11 holds to the lockfile is not supported`, where)
+    throw new DeptreeError(`a workspace: dependency, ${quote(alias)}, of a directory pnpm ${ctx.major} holds to the lockfile is not supported`, where)
   }
   const path = to.startsWith('link:') ? to.slice(5) : spec.startsWith('file:') ? filePathOf(to) : undefined
-  if (path === undefined || specPath(dir, spec.slice(5), where) !== specPath('.', path, where)) return `${kind}.${alias} is ${quote(to)} in the lockfile, which is not where ${quote(spec)} leads`
+  if (path === undefined || !leadsTo(ctx, dir, spec, path, where)) return `${kind}.${alias} is ${quote(to)} in the lockfile, which is not where ${quote(spec)} leads`
   return undefined
 }
 
-// A frozen install lets an optional one go unresolved, and `ctx.drops` says
+// A frozen install lets an optional one go unresolved, but for pnpm 12, and `ctx.drops` says
 // where pnpm leaves out one that is an optional peer too (package.js).
 function missing(ctx, { kind, alias, optional }, pkg, read) {
-  if (optional ? own(pkg.dependencies, alias) === undefined : ctx.drops(read, alias)) return undefined
+  if (optional ? ctx.major < 12 && own(pkg.dependencies, alias) === undefined : ctx.drops(read, alias)) return undefined
+  // Resolved as the optional peer it is too, which another path to the directory provides.
+  if (ctx.strict && !optional && own(pkg.optionalDependencies, alias) !== undefined && own(pkg.peerDependenciesMeta, alias)?.optional === true) return undefined
   const other = optional ? 'dependencies' : 'optionalDependencies'
   return own(pkg[other], alias) === undefined ? `${kind}.${alias} is not in the lockfile` : `${kind}.${alias} is among the lockfile's ${other}`
 }
@@ -134,8 +140,10 @@ function walkChildren(ctx, { key, pkg, dir, read }, scope, visited) {
   for (const child of children) {
     const dep = { ...child, kind: child.optional ? 'optionalDependencies' : 'dependencies' }
     const to = own(pkg[dep.kind], child.alias)
+    // pnpm 10 leaves out a directory's dependency on itself.
+    if (to === undefined && ctx.major < 11 && child.spec.startsWith('file:') && specPath(dir, child.spec.slice(5), where) === specPath('.', dir, where)) continue
     const spec = to === undefined ? undefined : fromCatalog(ctx.catalogs, child.alias, child.spec)
-    const local = spec !== undefined && /^(?:link|file|workspace):/u.test(spec)
+    const local = spec !== undefined && (/^(?:link|file|workspace):/u.test(spec) || BARE_PATH.test(spec))
     const why = to === undefined ? missing(ctx, dep, pkg, read)
       : spec === undefined ? `${dep.kind}.${child.alias}, ${quote(child.spec)}, names no catalog entry pnpm takes`
       : (local ? localChild : registryChild)(ctx, dep, spec, to, { dir, where })
@@ -145,11 +153,10 @@ function walkChildren(ctx, { key, pkg, dir, read }, scope, visited) {
 }
 
 // Hooked with the directory as `dir`, so a path an override gives is read
-// from it; `plain`, as for any package.
-function readOf(ctx, key, dir, plain = false) {
-  const reads = plain ? ctx.plain : ctx.reads
-  if (!reads.has(dir)) reads.set(dir, ctx.hook(manifestAt(ctx.project, dir, quote(key)), `${quote(packageKeyOf(key))}: package.json`, plain ? {} : { dir }))
-  return reads.get(dir)
+// from it.
+function readOf(ctx, key, dir) {
+  if (!ctx.reads.has(dir)) ctx.reads.set(dir, ctx.hook(manifestAt(ctx.project, dir, quote(key)), `${quote(packageKeyOf(key))}: package.json`, { dir }))
+  return ctx.reads.get(dir)
 }
 
 // `scope` is the aliases above the snapshot; it is passed when reached again
@@ -164,7 +171,7 @@ function walk(ctx, key, scope, visited) {
   const scopes = visited.get(key) ?? new Set()
   if (scopes.has(taken)) return
   visited.set(key, scopes.add(taken))
-  const why = peersDiffer(read, pkg, ctx.catalogs)
+  const why = peersDiffer(ctx, read, pkg, scope)
   if (why !== undefined) throw outdated(why, ctx, quote(key))
   walkChildren(ctx, { key, pkg, dir, read }, scope, visited)
 }
@@ -173,9 +180,11 @@ function walk(ctx, key, scope, visited) {
 // keying by those that are any directory's peers holds every path it may take.
 const among = (scope, names) => [...new Set(names)].filter((name) => scope.has(name)).sort().join('\0')
 
+const targetsOf = (importer) => KINDS.flatMap((kind) => Object.values(importer[kind]))
+
 // findNestedDirectoryPackages: each directory a package not from a directory
-// depends on, with the packages above it and the aliases they depend by.
-function nestedOf(packages) {
+// depends on, with the packages above it, the aliases they depend by, and the first project that reaches it.
+function nestedOf({ packages, importers }) {
   const isDirectory = (key) => packages[key].resolution.type === 'directory'
   const edges = (pkg) => [...Object.entries(pkg.dependencies), ...Object.entries(pkg.optionalDependencies)].filter(([, to]) => !to.startsWith('link:'))
   const nested = new Set()
@@ -190,7 +199,8 @@ function nestedOf(packages) {
   const parentsOf = (key) => parents.get(key) ?? []
   return [...nested].map((key) => {
     const above = reachable(parentsOf(key), parentsOf, (parent) => parent === key)
-    return { key, above, aliases: [...above].flatMap((parent) => edges(packages[parent]).map(([alias]) => alias)) }
+    const lowest = Object.keys(importers).sort().find((id) => targetsOf(importers[id]).some((to) => to === key || above.has(to)))
+    return { key, above, lowest: importers[lowest], aliases: [...above].flatMap((parent) => edges(packages[parent]).map(([alias]) => alias)) }
   })
 }
 
@@ -206,40 +216,33 @@ function startsOf(manifest, importer, nested) {
       if (own(manifest[kind], alias) && !to.startsWith('link:') && direct) starts.push({ key: to, scope, direct: true })
     }
   }
-  const reached = new Set(KINDS.flatMap((kind) => Object.values(importer[kind])))
-  for (const { key, above, aliases } of nested) {
-    if (reached.has(key) || [...above].some((parent) => reached.has(parent))) starts.push({ key, scope: new Set([...aliases, ...scope]), direct: false })
+  const reached = new Set(targetsOf(importer))
+  for (const { key, above, lowest, aliases } of nested) {
+    if (reached.has(key) || [...above].some((parent) => reached.has(parent))) starts.push({ key, scope: new Set([...aliases, ...scope]), direct: false, isLowest: lowest === importer })
   }
   return starts
 }
 
-// `fresh` is pnpm 12's own check (local.js), run first for its message.
 // Gives no check where no package is from a directory, as only those are held to one.
-export function createDirectoryCheck(lockfile, { host, hook, project, installed, settings, fresh, drops }) {
+export function createDirectoryCheck(lockfile, { host, hook, project, projects, installed, settings, drops }) {
   const since = (version) => compareVersions(host.pnpm, version) >= 0
   const { packages } = lockfile
   if (!Object.values(packages).some((pkg) => pkg.resolution.type === 'directory')) return undefined
-  const ctx = { packages, hook, project, installed, drops, pnpm: host.pnpm, autoInstallPeers: settings.autoInstallPeers, catalogs: settings.catalogs, reads: new Map(), plain: new Map() }
+  const ctx = { packages, hook, project, projects: projectsByDir(projects), installed, drops, ...host, autoInstallPeers: settings.autoInstallPeers, catalogs: settings.catalogs, reads: new Map() }
   const recorded = [...new Set(Object.values(packages).flatMap((pkg) => keysOf(pkg.peerDependencies)))]
   const directories = Object.entries(packages).filter(([, pkg]) => pkg.resolution.type === 'directory' && installed.has(pkg.resolution.directory))
   let everyPeer, nested
   const everyPeerOf = () => (everyPeer ??= [...recorded, ...directories.flatMap(([key, pkg]) => keysOf(readOf(ctx, key, pkg.resolution.directory).peerDependencies))])
   const pnpmWalk = { ...ctx, keyOf: (read, scope) => among(scope, [...keysOf(read.peerDependencies), ...recorded]) }
   const strictWalk = { ...ctx, strict: true, keyOf: (read, scope) => among(scope, everyPeerOf()) }
+  // pnpm 12 walks from the first project that reaches it a directory a package not from one depends on.
+  const isHeld = ({ direct, isLowest }) => (host.major >= 12 ? direct || isLowest : host.major === 11 && since(direct ? '11.28.7' : '11.28.10'))
   return (manifest, importer) => {
-    nested ??= nestedOf(packages)
+    nested ??= nestedOf(lockfile)
     const starts = startsOf(manifest, importer, nested)
-    if (host.major === 11 && since('11.28.7')) {
-      // Before 11.28.9 each dependency of a project has a walk of its own.
-      const shared = new Map()
-      for (const { key, scope, direct } of starts) {
-        if (direct || since('11.28.10')) walk(pnpmWalk, key, scope, direct && !since('11.28.9') ? new Map() : shared)
-      }
-    }
-    for (const { key, direct } of fresh === undefined ? [] : starts) {
-      const { resolution } = packages[key]
-      if (direct && resolution.type === 'directory' && installed.has(resolution.directory)) fresh({ key }, readOf(ctx, key, resolution.directory, true))
-    }
+    // Before 11.28.9 each dependency of a project has a walk of its own.
+    const shared = new Map()
+    for (const { key, scope, direct } of starts.filter(isHeld)) walk(pnpmWalk, key, scope, direct && !since('11.28.9') ? new Map() : shared)
     const every = new Map()
     for (const { key, scope } of starts) walk(strictWalk, key, scope, every)
   }

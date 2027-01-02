@@ -95,7 +95,7 @@ function parseKey(key) {
 
 // pnpm 11's checkPatchedDepPaths (@pnpm/lockfile.fs) checks hashes down through
 // a key's peers too: a peer that names one, or, unless dedupePeers leaves
-// versions out, a version of a patched package.
+// versions out, a version of a patched package, but alone, as a cycle is cut.
 export function checkPeerPatches(lockfile, hashes) {
   const groups = group(Object.keys(hashes))
   const carried = lockfile.settings.dedupePeers !== true
@@ -118,7 +118,7 @@ export function checkPeerPatches(lockfile, hashes) {
       if (segment.startsWith(PATCH)) continue
       const peer = segment.slice(1, -1)
       const parsed = parseKey(peer)
-      if (segment.includes(PATCH) || (carried && version !== undefined && parsed.version !== undefined && groups.has(parsed.name))) peers.push(peer)
+      if (segment.includes(PATCH) || (carried && version !== undefined && parsed.version !== undefined && groups.has(parsed.name) && packageKeyOf(peer) !== peer)) peers.push(peer)
     }
     return peers
   }
