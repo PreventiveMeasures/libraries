@@ -157,6 +157,10 @@ function lockfilesOf(dir) {
   }
 }
 
+// Babel's own modules, which it requires as it first needs each, in whichever run: it requires a plugin by its full path.
+const BABEL_CORE = `${sep}@babel${sep}core${sep}`
+const LAZY = new Set()
+
 // Through Module's require, as a plugin's factory does; loaded or not.
 function requiresOf(run) {
   const required = new Set()
@@ -164,7 +168,8 @@ function requiresOf(run) {
     function (id) {
       // Not found, the require fails as it would.
       const path = attempt(() => Module._resolveFilename(id, this))
-      if (path !== null && isAbsolute(path)) required.add(path)
+      const own = !isAbsolute(id) && (this.filename?.includes(BABEL_CORE) || LAZY.has(this.filename))
+      if (path !== null && isAbsolute(path)) (own ? LAZY : required).add(path)
       return require.call(this, id)
     }
   patched(Module.prototype, ['require'], wrap, run)
@@ -184,14 +189,13 @@ function lookingOnce(looked, load) {
 export function configKeyOf(core, options, modules) {
   const { cwd = process.cwd(), root, caller, envName } = options
   const takenBy = (path) => memo(TAKEN, path, () => [...(modules[path]?.children ?? []).map(({ filename }) => filename), ...(IMPORTS.get(path) ?? [])])
-  const isCovered = (path, covered) => covered.has(path) || covered.has(manifestOf(path))
   // A digest of the code of the modules at `paths` and of those they require or import, transitively, per `modules`
-  // (require.cache) and IMPORTS, but of `covered` packages: once a run.
+  // (require.cache) and IMPORTS, but of those `covered`: once a run.
   const codes = new Map()
   const code = (paths, covered) =>
     memo(codes, paths.join('\0'), () => {
       const reached = new Set(paths)
-      for (const each of reached) for (const child of takenBy(each)) if (!isCovered(child, covered)) reached.add(child)
+      for (const each of reached) for (const child of takenBy(each)) if (!covered.has(child)) reached.add(child)
       return digest(JSON.stringify(withDependencies([...reached]).toSorted().map((each) => [each, fileDigest(each)])))
     })
   // Each item of a config's, with its id: its type, name, file and options, digested once a run, as Babel
@@ -218,7 +222,7 @@ export function configKeyOf(core, options, modules) {
       const factory = typeof item.value === 'function' ? (...args) => item.value(...args) : item.value
       const alone = createItem(item.options === undefined ? factory : [factory, item.options], { dirname: item.dirname, type })
       const paths = requiresOf(() => core.loadOptionsSync({ cwd, root, caller, envName, babelrc: false, configFile: false, [`${type}s`]: [alone] }))
-      return code(paths.filter((path) => !isCovered(path, covered)), covered)
+      return code(paths.filter((path) => !covered.has(path)), covered)
     })
   const looked = new Map()
   // Most files have no .babelrc, which Babel would look for in each directory up to its package's for each.

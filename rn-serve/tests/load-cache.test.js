@@ -474,20 +474,24 @@ describe('configKeyOf', () => {
     const { root, cleanup } = writeTree({
       'package.json': { name: 'app' },
       ...linked('@babel/core'),
-      'babel.config.js': "module.exports = { plugins: [() => ({ visitor: {} })], overrides: [{ test: './esm', plugins: ['./own.mjs'] }, { test: './given', plugins: [() => require('./given.cjs')] }, { test: './package', plugins: ['own'] }] }\n",
+      'babel.config.js': "module.exports = { plugins: [() => ({ visitor: {} })], overrides: [{ test: './esm', plugins: ['./own.mjs'] }, { test: './given', plugins: [() => require('./given.cjs')] }, { test: './package', plugins: ['own'] }, { test: './shared', plugins: [() => require('shared')('./other')] }] }\n",
       'own.mjs': "import plugin from './made.mjs'\nexport default () => plugin\n",
       'made.mjs': 'export default { visitor: {} }\n',
       'given.cjs': 'module.exports = { visitor: {} }\n',
       'node_modules/babel-plugin-own/package.json': { name: 'babel-plugin-own', main: 'index.js' },
       'node_modules/babel-plugin-own/index.js': "module.exports = () => require('./made')\n",
       'node_modules/babel-plugin-own/made.js': 'module.exports = { visitor: {} }\n',
+      'node_modules/shared/package.json': { name: 'shared' },
+      'node_modules/shared/index.js': 'module.exports = (name) => require(name)\n',
+      'node_modules/shared/other.js': 'module.exports = { visitor: {} }\n',
     })
-    const DIRS = ['esm', 'given', 'package']
+    const DIRS = ['esm', 'given', 'package', 'shared']
     let keys = []
     // The files of keys other than before an edit.
     const changed = (edited) => {
       if (edited !== null) appendFileSync(join(root, edited), '\n')
-      const covered = new Set([join(root, 'babel.config.js'), ...withDependencies([createRequire(import.meta.url).resolve('@babel/core')])])
+      // As where the root config requires `shared` too, for another of its files.
+      const covered = new Set([...['babel.config.js', 'node_modules/shared/package.json', 'node_modules/shared/index.js'].map((path) => join(root, path)), ...withDependencies([createRequire(import.meta.url).resolve('@babel/core')])])
       const key = configKeyOf(createRequire(join(root, 'index.js'))('@babel/core'), { cwd: root, root }, modules)
       const before = keys
       keys = DIRS.map((dir) => key(join(root, dir, 'a.js'), covered))
@@ -495,8 +499,8 @@ describe('configKeyOf', () => {
     }
     try {
       for (const path of Object.keys(modules)) if (path.includes(BABEL_CORE)) delete modules[path]
-      const edits = [null, null, 'made.mjs', 'given.cjs', 'node_modules/babel-plugin-own/made.js', 'node_modules/babel-plugin-own/package.json']
-      assert.deepEqual(edits.map(changed), [DIRS, [], ['esm'], ['given'], ['package'], ['package']])
+      const edits = [null, null, 'made.mjs', 'given.cjs', 'node_modules/babel-plugin-own/made.js', 'node_modules/babel-plugin-own/package.json', 'node_modules/shared/other.js']
+      assert.deepEqual(edits.map(changed), [DIRS, [], ['esm'], ['given'], ['package'], ['package'], ['shared']])
     } finally {
       cleanup()
     }
