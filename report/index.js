@@ -30,8 +30,8 @@ export { isHttpUrl } from './src/md-text.js'
 const MARKDOWN_FORMATS = [
   ['deepview-md', parseDeepviewMarkdown],
   ['markdown-generic', parseGenericMarkdown],
-  ['deepsec', parseDeepsecFindings],
   ['piolium', parsePioliumFindings],
+  ['deepsec', parseDeepsecFindings],
   ['claude-security', parseMarkdownFindings],
 ]
 
@@ -55,7 +55,7 @@ export function detectFormat(content, filename) {
 export function readReport(content) {
   let jsonError
   try {
-    const data = JSON.parse(content)
+    const data = JSON.parse(String(content).replace(/^\uFEFF/u, ''))
     const entries = reportEntries(data)
     if (entries) {
       for (const finding of flattenFindings(entries)) normalizeFindingSeverity(finding)

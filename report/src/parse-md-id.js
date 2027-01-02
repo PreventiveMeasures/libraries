@@ -65,15 +65,17 @@ function parseSections(sectionsText) {
 
 function parseMeta(metaText) {
   const meta = {}
-  for (const m of metaText.matchAll(/\*\*([^:]+):\*\*\s*(.+)/gu)) {
-    meta[m[1].trim().toLowerCase()] = m[2].trim()
+  // As `/\*\*([^:]+):\*\*\s*(.+)/gu` matches, in linear time.
+  for (const m of metaText.matchAll(/\*\*([^:]+)(?::(?:\*\*\s*(.+))?|$)/gu)) {
+    if (m[2] !== undefined) meta[m[1].trim().toLowerCase()] = m[2].trim()
   }
   return meta
 }
 
 function parseLocation(loc) {
   let file = '', line = '?', locationLink = ''
-  const linkMatch = loc.match(/\[([^\]]+)\]\(([^)]+)\)/u)
+  // As `/\[([^\]]+)\]\(([^)]+)\)/u` matches, in linear time.
+  const linkMatch = [...loc.matchAll(/\[([^\]]+)(?:\](?:\(([^)]+)(\)|$))?|$)/gu)].find((m) => m[3])
   if (linkMatch) {
     file = linkMatch[1].trim()
     locationLink = linkMatch[2]

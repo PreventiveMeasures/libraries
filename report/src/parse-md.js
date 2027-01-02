@@ -3,8 +3,8 @@
 
 import { frozenIdBasis } from './parse-md-id.js'
 import { normalizeFindingSeverity } from './severity.js'
-import { SEVERITIES } from './finding.js'
-import { LIST_MARKER_RE, findMdLink, labelledValues, normalizeNewlines, splitHeadingLine, splitUnfenced, unescapeMd } from './md-structure.js'
+import { SEVERITIES, labelledParagraph } from './finding.js'
+import { LIST_MARKER_RE, closedFences, findMdLink, inFence, labelledValues, normalizeNewlines, splitHeadingLine, splitUnfenced, unescapeMd, unfencedMatches } from './md-structure.js'
 
 const VALID_SEVERITIES = new Set([...SEVERITIES, 'informative'])
 
@@ -28,7 +28,7 @@ function parseBlock(block) {
 
   const { sectionsText, metaText } = splitBody(body)
   const sections = parseSections(sectionsText)
-  const meta = labelledValues(metaText, /\*\*([^:]+):\*\*\s*(.+)/gu)
+  const meta = labelledValues(metaText, /\*\*([^:*\n]+):\*\*[^\S\n]*(\S.*)/gu)
   const evidence = evidenceRows(sections.evidence || '')
   // The first `## Evidence` row is the primary site by the format's convention.
   const { file, line, locationLink } = parseLocation(sections.location || evidence[0]?.ref || '')
@@ -61,19 +61,18 @@ function parseBlock(block) {
 }
 
 function splitBody(body) {
-  const dashRe = /^---\s*$/mu
-  const dashMatch = dashRe.exec(body)
-  if (!dashMatch) return { sectionsText: body, metaText: '' }
-  const sectionsText = body.slice(0, dashMatch.index).trim()
-  const rest = body.slice(dashMatch.index + dashMatch[0].length).replace(/^\n/u, '')
-  const next = dashRe.exec(rest)
-  const metaText = next ? rest.slice(0, next.index) : rest
-  return { sectionsText, metaText }
+  const [rule, next] = unfencedMatches(body, /^---\s*$/gmu, closedFences(body))
+  if (!rule) return { sectionsText: body, metaText: '' }
+  return { sectionsText: body.slice(0, rule.index).trim(), metaText: body.slice(rule.index + rule[0].length, next?.index) }
 }
 
 function parseSections(sectionsText) {
-  const parts = sectionsText.split(/^## /mu).slice(1).map((part) => splitHeadingLine(part))
-  return Object.fromEntries(parts.filter((p) => p.title).map((p) => [p.title.toLowerCase(), p.body.trim()]))
+  const parts = splitUnfenced(sectionsText, /^## /gmu, closedFences(sectionsText)).slice(1).map((part) => splitHeadingLine(part))
+  // Evidence keeps its first line's indent, which tells an item of its list from one nested in it.
+  return Object.fromEntries(parts.filter((p) => p.title).map(({ title, body }) => {
+    const name = title.toLowerCase()
+    return [name, name === 'evidence' ? body.trimEnd() : body.trim()]
+  }))
 }
 
 // Without a link the raw text stands in for the url, which finding-id.js keys off without a fileHash.
@@ -118,6 +117,9 @@ function normalizeStepList(text) {
   const read = steps === null ? [body]
     : steps.length === 1 ? [steps[0].step]
       : steps.map(({ number, step }) => `${number}. ${step}`)
+  // A lone step is no list item now, so what it held loses its indent, which would make a fence indented code.
+  const margin = read.length > 1 ? 0 : LIST_MARKER_RE.exec(lines[at])[0].length
+  for (let i = at + 1; i < lines.length && !/\S/u.test(lines[i].slice(0, margin)); i++) lines[i] = lines[i].slice(margin)
   lines.splice(at, 1, ...read)
   return lines.join('\n')
 }
@@ -143,13 +145,21 @@ function runInSteps(text) {
 }
 
 // Without markers, a single line or the first line with a link is the row; other prose stays in the description.
-const EVIDENCE_ITEM_RE = /^[ \t]*(?:\d+[.)]|[-*+])\s+/u
+const EVIDENCE_ITEM_RE = /^([ \t]*)(?:\d+[.)]|[-*+])\s+/u
 
+const width = (s) => s.replaceAll('\t', '    ').length
+
+// An item nested in a row, or a line of a snippet such as a diff, is the row's note.
 function evidenceRows(text) {
   const rows = []
+  const fences = closedFences(text)
+  let pos = 0
   for (const line of text.split('\n')) {
-    if (EVIDENCE_ITEM_RE.test(line)) rows.push({ ref: line.replace(EVIDENCE_ITEM_RE, '').trim(), note: [] })
-    else if (rows.length > 0 && line.trim()) rows.at(-1).note.push(line.trim())
+    const item = inFence(fences, pos) ? null : EVIDENCE_ITEM_RE.exec(line)
+    pos += line.length + 1
+    const row = rows.at(-1)
+    if (item && !(width(item[1]) >= row?.indent)) rows.push({ ref: line.replace(EVIDENCE_ITEM_RE, '').trim(), indent: width(item[0]), note: [] })
+    else if (row && line.trim()) row.note.push(line.trim())
   }
   if (rows.length === 0) {
     const bare = text.split('\n').map((l) => l.trim()).filter(Boolean)
@@ -174,7 +184,7 @@ function evidenceEntry({ ref, note }) {
 function buildDescription(title, sections, hasEvidenceRows) {
   const bodyParts = [title]
   if (sections.details) bodyParts.push(sections.details)
-  if (sections.evidence && !hasEvidenceRows) bodyParts.push(`**Evidence:**\n${sections.evidence}`)
-  if (sections.impact) bodyParts.push(`**Impact:** ${sections.impact}`)
+  if (sections.evidence && !hasEvidenceRows) bodyParts.push(`**Evidence:**\n${sections.evidence.trim()}`)
+  if (sections.impact) bodyParts.push(labelledParagraph('Impact', sections.impact))
   return bodyParts.join('\n\n')
 }

@@ -51,7 +51,7 @@ function csvRecords(header, rows) {
 }
 
 export function parseCodexCsvToScans(text) {
-  const rows = parseCsvRows(text)
+  const rows = parseCsvRows(text.replace(/^\uFEFF/u, ''))
   if (rows.length < 2) throw new Error('Codex CSV: empty or missing header row')
   const [header, ...body] = rows
   for (const required of REQUIRED_COLUMNS) {

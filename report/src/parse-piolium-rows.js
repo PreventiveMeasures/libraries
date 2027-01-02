@@ -1,13 +1,14 @@
 import { cellValue, parseCodeRef, stripBold, tableObjects } from './md-structure.js'
-import { frozenIdBasis } from './parse-piolium-id.js'
+import { fingerprintOf } from './finding-id.js'
+import { frozenCells, frozenIdBasis, frozenIdCell } from './parse-piolium-id.js'
 import { normalizeFindingSeverity } from './severity.js'
 import {
   idCell, leadingId, leadingLink, mapSeverity, resolveSeverity, severityFromId, slugTitle,
 } from './parse-piolium-tokens.js'
 
-export function indexRowOf(obj) {
+function indexRowOf(obj, idOf) {
   return {
-    id: idCell(obj.id),
+    id: idOf(obj.id),
     title: cellValue(obj.title),
     severity: cellValue(obj.severity),
     pocStatus: cellValue(obj['poc status'] || obj.poc),
@@ -15,6 +16,26 @@ export function indexRowOf(obj) {
     parent: idCell(cellValue(obj.parent)),
     location: cellValue(obj.location),
   }
+}
+
+// Each with `before`, the row as the ids have it.
+export function indexRows(text) {
+  const before = tableObjects(text, frozenCells)
+  return tableObjects(text).map((obj, i) => ({ ...indexRowOf(obj, idCell), before: indexRowOf(before[i] ?? obj, frozenIdCell) }))
+    .filter((row) => row.id || row.title)
+}
+
+export function createIndex(rows) {
+  const byId = (list) => new Map(list.filter((row) => row.id).map((row) => [row.id, row]))
+  return { rows: byId(rows), before: byId(rows.map((row) => row.before)) }
+}
+
+// A row already in the index only gets what it leaves empty.
+export function addToIndex(index, row) {
+  const known = index.rows.get(row.id)
+  if (known) for (const key of Object.keys(known)) known[key] ||= row[key]
+  else if (row.id) index.rows.set(row.id, row)
+  if (row.before.id && !index.before.has(row.before.id)) index.before.set(row.before.id, row.before)
 }
 
 function copyRowFields(finding, row) {
@@ -25,6 +46,7 @@ function copyRowFields(finding, row) {
 export function fromIndexRow(row, sevFallback) {
   const { severity, identitySeverity } = resolveSeverity(mapSeverity(row.severity), sevFallback, severityFromId(row.id))
   const finding = locatedFinding({ ref: row.location, id: row.id, severity, identitySeverity, description: stripBold(row.title || row.id) })
+  if (row.before) finding._idBasis = fromIndexRow(row.before, sevFallback)._idBasis
   copyRowFields(finding, row)
   return normalizeFindingSeverity(finding)
 }
@@ -40,11 +62,14 @@ export function locatedFinding({ ref, lineBullet = '', id, severity, identitySev
   return finding
 }
 
+// `No rate limiting on login` is a finding: what there is none of has to be findings, by some name, or a tier.
+const NOTHING_RE = /^(?:none\b|n\/a\b|no (?:(?!(?:of|in|on|for|to|from|against)\b)[\w/,-]+ ){0,6}(?:findings?|issues?|vulnerabilit(?:y|ies)|variants?|weakness(?:es)?|bugs?|candidates|risks|problems|exploits|flaws|defects|results|entries|items)\b|no (?:(?:critical|high|medium|low|informational|or|and)\b[\s/,]*)+(?:[.;:(]|$))/iu
+
 // Each item a `[<id>-<slug>](.../report.md)` link or a bold id and a summary, as the mode outline asks.
 export function listFindings(body, sev, index) {
   const out = []
   for (const line of body.split('\n')) {
-    const m = /^\s{0,3}(?:[-*+]|\d{1,3}[.)])\s+(.+)$/u.exec(line)
+    const m = /^\s{0,3}(?:[-*+]|\d{1,3}[.)])\s(.+)$/u.exec(line)
     if (!m) continue
     let text = m[1].trim()
     if (/^\*\*[^:*]+:\*\*/u.test(text)) continue
@@ -54,10 +79,10 @@ export function listFindings(body, sev, index) {
     if (linked) {
       text = linked.text
     } else {
-      const bold = /^\*\*([^*]+)\*\*\s*[:\u2014\u2013-]*\s*(.*)$/u.exec(text)
+      const bold = /^\*\*([^*]+)\*\*(?:\s*[:\u2014\u2013-]+)?\s*(\S.*)?$/u.exec(text)
       if (bold) text = bold[2] ? `${bold[1].trim()} ${bold[2].trim()}` : bold[1].trim()
     }
-    if (/^(?:none\b|no |n\/a\b)/iu.test(text)) continue
+    if (NOTHING_RE.test(text.replaceAll(/[*_`]/gu, ''))) continue
 
     const lead = leadingId(text)
     const id = lead?.id ?? ''
@@ -67,14 +92,15 @@ export function listFindings(body, sev, index) {
       title = slugT && lead.rest ? `${slugT}\n\n${lead.rest}` : (lead.rest || slugT || lead.id)
     }
 
-    const row = index.get(id)
-    const { severity, identitySeverity } = resolveSeverity(mapSeverity(row?.severity), sev, severityFromId(id))
-    const finding = { file: 'unknown', line: '?', severity, description: stripBold(title) }
+    const row = index.rows.get(id)
+    const tiersOf = (r) => resolveSeverity(mapSeverity(r?.severity), sev, severityFromId(id))
+    const finding = { file: 'unknown', line: '?', severity: tiersOf(row).severity, description: stripBold(title) }
     if (id) finding.location = `piolium:${id}`
     else if (link) finding.location = link
     if (link.endsWith('report.md')) finding.reportPath = link
     copyRowFields(finding, row)
-    out.push({ id, finding: normalizeFindingSeverity(finding, identitySeverity) })
+    finding._idBasis = fingerprintOf({ ...finding, severity: tiersOf(index.before.get(id)).identitySeverity })
+    out.push({ id, finding: normalizeFindingSeverity(finding) })
   }
   return out
 }
@@ -82,11 +108,9 @@ export function listFindings(body, sev, index) {
 // Registered as index rows, so a variant's own `#### <id>` entry adopts their fields.
 export function variantFindings(tableText, index, parentId, sevFallback) {
   const out = []
-  for (const obj of tableObjects(tableText)) {
-    const row = indexRowOf(obj)
-    if (!row.id && !row.title) continue
+  for (const row of indexRows(tableText)) {
     if (!row.parent && parentId) row.parent = parentId
-    if (row.id && !index.has(row.id)) index.set(row.id, row)
+    addToIndex(index, row)
     out.push({ id: row.id, finding: fromIndexRow(row, sevFallback) })
   }
   if (out.length > 0) return out

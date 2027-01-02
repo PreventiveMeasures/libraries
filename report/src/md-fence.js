@@ -84,8 +84,17 @@ function quotedText(line, paragraph) {
   return text.trim() !== '' && !opens && /^ */u.exec(text)[0].length < 4
 }
 
+// Leaves out a fence nothing closes, to which a splitter would lose the rest of its text.
+export function closedFences(text) {
+  const { ranges, dangling } = readFences(text)
+  return dangling ? ranges.slice(0, -1) : ranges
+}
+
 // `closer` is the line that would close a fence or HTML block the text leaves open, at its item's margin, or null.
-export function readFences(text) {
+// `rewrite` changes a line outside fences before it is read, as it can decide whether the next ones are in one; the
+// ranges are of the `text` returned.
+export function readFences(text, rewrite = (line) => line) {
+  const lines = []
   const ranges = []
   // The fence or HTML block that is open, as `opener` gives it, with where its line starts and the margin of the item
   // it sits in, 0 at the top level.
@@ -100,14 +109,16 @@ export function readFences(text) {
   // ends: an item starts with one blank line at most.
   let fresh = false
   let pos = 0
-  for (const line of text.split('\n')) {
+  for (let line of text.split('\n')) {
+    const indent = /^ */u.exec(line)[0].length
+    // A fence or HTML block in a list item ends with it: a non-blank line left of the item's text has left the
+    // item, and is read afresh below, so a snippet missing its closing fence doesn't take the headings after it.
+    const left = open?.inside > 0 && line.trim() !== '' && indent < open.inside
+    if (left || !open?.fence) line = rewrite(line)
+    lines.push(line)
     const start = pos
     pos += line.length + 1
-    const indent = /^ */u.exec(line)[0].length
     if (open) {
-      // A fence or HTML block in a list item ends with it: a non-blank line left of the item's text has left the
-      // item, and is read afresh below, so a snippet missing its closing fence doesn't take the headings after it.
-      const left = open.inside > 0 && line.trim() !== '' && indent < open.inside
       // A closing fence sits within three columns of the margin, whatever the opening one's indent, and its run
       // must match, so a ``` in a ~~~ or ```` block is content.
       const closes = open.html ? open.html.test(line) : indent <= open.inside + 3 && closesFence(open.fence, line)
@@ -143,9 +154,9 @@ export function readFences(text) {
     quoted = /^ {0,3}>/u.test(rest)
     lazy = quoted ? quotedText(rest, inQuote) : !opens && !fresh && /^ */u.exec(rest)[0].length < 4
   }
-  if (open?.fence) ranges.push([open.start, text.length])
+  if (open?.fence) ranges.push([open.start, pos - 1])
   const close = open?.fence ?? open?.close
-  return { ranges, closer: close ? ' '.repeat(open.inside) + close : null }
+  return { ranges, closer: close ? ' '.repeat(open.inside) + close : null, dangling: Boolean(open?.fence), text: lines.join('\n') }
 }
 
 // Indentation is the caller's.

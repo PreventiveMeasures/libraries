@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { analyzeReport, backfillFindingIds, detectFormat, loadFindings, readReport, reportEntries, writeMarkdown } from '../index.js'
+import { analyzeReport, backfillFindingIds, detectFormat, loadFindings, readReport, repoDirectory, reportEntries, reportRepoGithub, writeMarkdown } from '../index.js'
 import { CLAUDE_SECURITY, DEEPSEC, PIOLIUM, finding } from './helpers.js'
 
 const JSON_REPORT = JSON.stringify({
@@ -26,6 +26,7 @@ describe('readReport — dispatch', () => {
     assert.equal(format, 'json')
     assert.equal(reason, null)
     assert.equal(data.findings.length, 2)
+    assert.equal(readReport(`\uFEFF${JSON_REPORT}`).format, 'json')
   })
 
   it('takes a pre-deduplicated dump off `groups`', () => {
@@ -40,6 +41,19 @@ describe('readReport — dispatch', () => {
       assert.equal(format, name)
       assert.equal(data.source, name)
     }
+  })
+
+  // The ids are golden, from when a counted tier made the report DeepSec's.
+  it('takes a Piolium report with counted tiers as Piolium\'s, its ids as they were', async () => {
+    const { format, findings } = await loadFindings([
+      '# Security Audit Report: x', '', '## HIGH (2)', '',
+      '### p10-001 — Title', '', '- **Key code:** `src/a.js:12`', '', '**Recommendation:** ```js', 'escape(x)', '',
+      '### Title', '', '- **File:** `src/b.js`', '', '```js', 'run(x)', '```',
+    ].join('\n'))
+    assert.equal(format, 'piolium')
+    assert.deepEqual(findings.map((f) => [f.file, f.id]), [
+      ['src/a.js', '1947d5b9-05ca-4767-a88e-904032d53e1b'], ['src/b.js', '6db8699a-3b96-4c8c-8990-b23919a3135e'],
+    ])
   })
 
   // The document the library writes is a format of its own, marked
@@ -228,4 +242,30 @@ describe('reportEntries — the entries, either way a report names them', () => 
     assert.deepEqual(reportEntries(data).map((entry) => entry.map((f) => f.id)), [['g1', 'g2']])
     assert.equal(analyzeReport(md).count, 1, 'one entry, two cases')
   })
+})
+
+describe('readReport — a run of markup is read once', () => {
+  const run = (unit) => unit.repeat(32_768 / unit.length)
+  const deepview = (tier, location) => readReport(`<!-- DeepView findings export -->\n\n## ${tier}\n\n### 1. T\n\n- **Location:** ${location}`)
+  const piolium = (...lines) => readReport(['# Security Audit Report: x', '## Technical Findings Detail', '### [H1] T', ...lines].join('\n'))
+  for (const [name, read] of Object.entries({
+    'asterisks in Claude Security metadata': () => readReport(`# T\n---\n${run('*')}`),
+    'brackets in its location': () => readReport(`# T\n## Location\n${run('[')}`),
+    'backticks in a DeepView location': () => deepview('High', `${run('`')}x`),
+    'dots and backticks there': () => deepview('High', `${run(` \u00B7 ${'`'.repeat(125)}`)}x`),
+    'spaces in a DeepView tier': () => deepview(`a${run(' ')}x`, '`a.js`'),
+    'blank lines in a Piolium report': () => readReport(`# Security Audit Report: x${run('\n')}x`),
+    'dashes in a Piolium heading': () => piolium(`### ${run('-')}x`),
+    'brackets in a Piolium reference': () => piolium(`**File:** ${run('[')}`),
+    'spaces behind a Piolium label': () => piolium(`**File:**${run(' ')}x\u2028y`),
+    'slashes in a repository': () => repoDirectory({ directory: `a${run('/')}b` }),
+    'slashes in its name': () => reportRepoGithub({ repo: { github: `a${run('/')}b` } }) ?? true,
+  })) {
+    it(name, () => {
+      const started = process.cpuUsage()
+      assert.ok(read())
+      const { user, system } = process.cpuUsage(started)
+      assert.ok(user + system < 200_000, `${user + system}us of CPU`)
+    })
+  }
 })

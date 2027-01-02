@@ -194,6 +194,19 @@ describe('parseDeepsecFindings — a finding\'s fields', () => {
     })
   })
 
+  // The id is golden, from when every bold bullet was a field and an empty one took the line under it.
+  it('reads the list a finding opens on alone, and an empty value as none', async () => {
+    const f = read(
+      '### Missing auth', '',
+      '- **File:**\u00A0`src/a.ts`', '- **Lines:** ', '- **Slug:** no-auth', '',
+      'Two problems:', '- **No check**: anyone can call it.', '',
+      '**Recommendation:** Patch both:', '- **File:** `src/b.ts` too',
+    )
+    assert.deepEqual([f.file, f.line, f.slug], ['src/a.ts', '?', 'no-auth'])
+    assert.equal(f.description, 'Missing auth\n\nTwo problems:\n- No check: anyone can call it.')
+    assert.equal(await deriveFindingId(f), '3bc5e768-3321-485d-bc03-1b38998576bc')
+  })
+
   it('uses the first line from a comma-separated Lines value', () => {
     assert.equal(read('### F', '', '- **Lines:** 12, 24, 36').line, '12')
   })
@@ -288,5 +301,15 @@ describe('parseDeepsecFindings — a `### ` line in fenced code', () => {
   it('takes a line opening on inline code for text, not a fence', () => {
     const md = build('HIGH (2)', ['### A', '', '- **File:** `a.js`', '', '```x``` is called on input.', '', '---', '', '### B', '', '- **File:** `b.js`'].join('\n'))
     assert.deepEqual(parseDeepsecFindings(md).findings.map((f) => f.file), ['a.js', 'b.js'])
+  })
+
+  it('ends a snippet that starts on its label\'s line with its fence, or with its finding where it has none', () => {
+    for (const value of [
+      '**Recommendation:** ```md\n### Usage\n```', '**Recommendation:** - ```md\n  ### Usage\n  ```',
+      '- **Reasoning:** ~~~\nhit(x)\n~~~', '**Recommendation:** ```js\nescape(x)',
+    ]) {
+      const { findings } = parseDeepsecFindings(build('HIGH (2)', `### A\n\n${value}\n\n---\n\n### B`))
+      assert.deepEqual(findings.map((f) => f.description.split('\n')[0]), ['A', 'B'], value)
+    }
   })
 })

@@ -102,6 +102,11 @@ test('splits the generic Markdown example by product and matches IDs, not ordina
   assert.equal(loaded.data.repo, undefined, 'a multi-product document has no single report-level repo')
 })
 
+test('reads an escaped pipe in the summary as its cell\'s', () => {
+  const [report] = parseGenericMarkdownToReports(document.replaceAll('Product A', 'Product A\\|B'))
+  assert.equal(report.displayName, 'Product A|B')
+})
+
 test('evidence read at different commits, or at a branch, names no audited commit', () => {
   const [a, b] = findingsOf(document.replace('blob/abcdef012345/f/g/h.js', 'blob/0123456789ab/f/g/h.js'))
   assert.equal(a.auditedCommit, 'abcdef012345')
@@ -194,6 +199,14 @@ test('common directories decode URL components once before comparing references'
     assert.equal(report.data.findings[0].evidence[0].url, url)
     assert.equal(report.data.findings[0]._idBasis.section, firstSection(text))
   }
+})
+
+test('names a file by its path decoded, but for a name that is none then', () => {
+  for (const [path, file] of [
+    ['app/%28main%29/%5Bid%5D.ts', 'app/(main)/[id].ts'],
+    ['%5Bid%5D/bad%', '[id]/bad%'],
+    ['%5Bid%5D/a%2Fb.js', '[id]/a%2Fb.js'],
+  ]) assert.equal(findingsOf(document.replace('c/d/e.js', path))[0].file, file)
 })
 
 test('rejects malformed or ambiguous encoded directories', () => {

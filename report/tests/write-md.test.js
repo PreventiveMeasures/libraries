@@ -13,6 +13,7 @@ import { describe, it } from 'node:test'
 
 import { parseCodexCsvToScans, writeMarkdown } from '../index.js'
 import { anchorSlug, cell, code, formatTimestamp, indentUnder, link, prose, unescapeHeadings } from '../src/md-text.js'
+import { tableCells } from '../src/md-structure.js'
 import { DOCUMENT_MARKER } from '../src/write-md.js'
 import { parseDeepsecFindings } from '../src/parse-deepsec.js'
 import { parseMarkdownFindings } from '../src/parse-md.js'
@@ -238,6 +239,12 @@ describe('writeMarkdown — summary and index', () => {
   it('keeps a title with a pipe or a line break on one table row', () => {
     const md = page({ title: 'a | b\nc' })
     assert.ok(md.includes('[a \\| b c](#1-a--b-c)'), md)
+    assert.deepEqual(headings(md, '### '), ['### 1. a | b c'])
+  })
+
+  it('escapes a title\'s brackets where they aren\'t code', () => {
+    const md = page({ title: 'Read `buf[i]` in [C1] ``a[`]`` \\`b](https://evil.example)`' })
+    assert.ok(md.includes('| [Read `buf[i]` in \\[C1\\] ``a[`]`` \\`b\\](https://evil.example)`](#'), md)
   })
 
   it('shows the confidence column only when something has a confidence', () => {
@@ -412,6 +419,7 @@ describe('writeMarkdown — a finding\'s narrative', () => {
     // when the name is a title field too.
     assert.equal(sections(page({ description: `${long}\n\nThe body.` })), `${cut}${long}\n\nThe body.\n`)
     assert.equal(sections(page({ title: long, description: 'The body.' })), `${cut}${long}\n\nThe body.\n`)
+    assert.ok(page({ title: `${'A'.repeat(118)}\u{1F600} and more` }).isWellFormed())
   })
 
   it('keeps a description that opens on a fence whole', () => {
@@ -599,6 +607,7 @@ describe('writeMarkdown — every format the library reads', () => {
 describe('md-text helpers', () => {
   it('escapes a table cell and quotes code', () => {
     assert.equal(cell('a | b\n  c'), 'a \\| b c')
+    assert.deepEqual(tableCells(`| ${cell('`a \\| b` c')} | d |`), ['`a \\| b` c', 'd'])
     assert.equal(code('src/a.js'), '`src/a.js`')
     assert.equal(code('a `b` c'), '``a `b` c``')
     assert.equal(code('`tick'), '`` `tick ``')
@@ -617,6 +626,9 @@ describe('md-text helpers', () => {
     assert.equal(anchorSlug('Twice', taken), 'twice')
     assert.equal(anchorSlug('Twice', taken), 'twice-1')
     assert.equal(anchorSlug('Twice', taken), 'twice-2')
+    // Of the rendered text: emphasis and tags aren't in it, code and the tags GFM shows as text are.
+    assert.equal(anchorSlug('__proto__ `__proto__` foo__bar__ Array<string> `Array<string>` Map<K, V>', taken), 'proto-__proto__-foo__bar__-array-arraystring-mapk-v')
+    assert.equal(anchorSlug('<script> <iframe src=x> \\<b> <img alt="a b">', taken), 'script-iframe-srcx-b-')
   })
 
   it('closes a dangling fence with its own marker, and leaves closed ones alone', () => {

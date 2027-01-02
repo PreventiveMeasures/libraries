@@ -86,6 +86,28 @@ describe('piolium finding ids — the frozen fingerprint', () => {
     })
   }
 
+  const table = (...rows) => ['# Security Audit Report: x', '## Summary of Findings', '| ID | Title | Severity | Location |', '|---|---|---|---|', ...rows, ''].join('\n')
+  const block = (...body) => ['# Security Audit Report: x', '## Technical Findings Detail', '### [M1] Title', '', ...body].join('\n')
+  const at = { file: 'src/a.js', line: '3', severity: 'medium' }
+  for (const [name, md, id, fields] of [
+    ['a pipe behind one backslash or two', table('| [M1] | Bits `A \\| B` or `C \\\\| D` | HIGH | src/a.js:3 |'),
+      'b16f2ada-d732-4bad-8347-c3c7f36872be', { ...at, severity: 'high', description: 'Bits `A | B` or `C \\| D`' }],
+    ['an id in emphasis', `${table('| **M1** | Title | HIGH | |')}${block('**File:** src/a.js:3')}`,
+      'df1ea761-bf36-492c-9fab-ef88d52882eb', { ...at, severity: 'high', description: 'Title' }],
+    ['a location from a second table', `${table('| [M1] | Title | LOW | |')}## Findings by Severity\n### High\n| ID | Location |\n|---|---|\n| [M1] | src/a.js:3 |`,
+      'b3c3d180-41a8-49f2-a8e8-ac1d4339ffb8', { ...at, severity: 'low', description: 'Title' }],
+    ['a label after inline code, not one in a fence', block('```x``` is called.', '', '````md', '```', '**Severity:** HIGH', '```', '````', '', '**File:** src/a.js:3'),
+      '3fcb31ec-f8c5-4d42-a8f0-2ee55c62c0d9', { ...at, description: 'Title\n\n```x``` is called.\n\n````md\n```\n**Severity:** HIGH\n```\n````' }],
+    ['a snippet under its label', block('**File:** src/a.js:3', '**Steps:**', '```sh', 'curl /a', '```'),
+      'e557b463-907b-451c-a049-9e5eb6c3c414', { ...at, description: 'Title\n\n**Steps:**\n```sh\ncurl /a\n```' }],
+  ]) {
+    it(`reads ${name}, and keeps the id from when it did not`, async () => {
+      const { findings: [{ _idBasis, ...f }, ...rest] } = parsePioliumFindings(md)
+      assert.deepEqual([f, ...rest], [fields])
+      assert.equal(await deriveFindingId({ _idBasis }), id)
+    })
+  }
+
   it('stamps a basis on a finding with no reference, and on one whose reference is not a link', () => {
     assert.deepEqual(first('')._idBasis, { ...BASIS, location: 'piolium:H1' })
     assert.deepEqual(first('src/bare.ts:9')._idBasis, { ...BASIS, file: 'src/bare.ts', line: '9' })

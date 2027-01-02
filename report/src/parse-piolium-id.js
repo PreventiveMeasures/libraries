@@ -1,11 +1,12 @@
 // Frozen: the id fingerprint of a Piolium finding's location, parseCodeRef (md-structure.js) as it read before a
 // path with brackets (`app/(main)/[id]/page.ts`) was fixed, stamped as `_idBasis`. Every byte is in stored uuids:
-// change nothing, share nothing; tests/finding-id-piolium.test.js pins it. Severity and description come in live.
+// change nothing, share nothing; tests/finding-id-piolium.test.js pins it. The rest is read by the parts at the end.
 
 function frozenCodeRef(raw) {
   let text = (raw || '').trim()
   let locationLink = ''
-  const link = /\[([^\]]+)\]\(([^)]+)\)/u.exec(text)
+  // As `/\[([^\]]+)\]\(([^)]+)\)/u` matches, in linear time.
+  const link = [...text.matchAll(/\[([^\]]+)(?:\](?:\(([^)]+)(\)|$))?|$)/gu)].find((m) => m[3])
   if (link) {
     text = link[1].trim()
     locationLink = link[2].trim()
@@ -39,4 +40,22 @@ export function frozenIdBasis({ severity, description, ref, lineBullet = '', id 
   return location
     ? { severity, description, location }
     : { severity, description, file, line }
+}
+
+export function frozenCells(row) {
+  return row.replace(/^\|/u, '').replace(/\|$/u, '').split('|').map((c) => c.trim())
+}
+
+export function frozenIdCell(s) {
+  const v = (s || '').trim()
+  const link = /^\[([^\]]+)\]\([^)]*\)$/u.exec(v)
+  return (link ? link[1] : v).trim().replace(/^\[(.+)\]$/u, '$1').trim().toUpperCase()
+}
+
+export function frozenFences(text) {
+  return [...text.matchAll(/(?<=^|\n) {0,3}(```|~~~)[^\n]*(?:\n(?! {0,3}\1)[^\n]*)*(?:\n[^\n]*)?/gu)].map((m) => [m.index, m.index + m[0].length])
+}
+
+export function frozenParagraph(label, body) {
+  return `**${label}:** ${body}`
 }
