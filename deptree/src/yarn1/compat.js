@@ -59,6 +59,7 @@ export function incompatibility(manifest, host, where, { ignoreEngines, ignorePl
     if (name === 'iojs') name = 'node'
     const known = Object.hasOwn(versions, name)
     if (!known && !REPORTED.has(name)) continue
+    if (known && typeof range !== 'string') return `its engines.${name} is not a string`
     if (typeof range !== 'string') throw new DeptreeError(`engines.${name} is not a string, which yarn fails on`, where)
     if (host.node === undefined && (name === 'node' || !known)) continue
     if (!known) throw new DeptreeError(`yarn checks engines.${name} against the Node it runs on, which is not known here`, where)

@@ -362,4 +362,13 @@ describe('buildYarn1Tree with production', () => {
     assert.deepEqual(layout(vfs), ['node_modules/a -> ../packages/a', 'node_modules/b -> ../packages/b', 'node_modules/is-number/', 'node_modules/is-odd/'])
     assert.equal(JSON.parse(vfs.readText('/node_modules/is-number/package.json')).version, '6.0.0')
   })
+
+  it('installs a devDependency of a root with workspaces that is a peer of it too', async () => {
+    const manifest = { name: 'root', version: '1.0.0', private: true, devDependencies: { 'is-number': '7.0.0' }, peerDependencies: { 'is-number': '>=6' } }
+    const w = { 'packages/w': JSON.stringify({ name: 'w', version: '1.0.0' }) }
+    for (const [workspaces, manifests, paths] of [[['packages/*'], w, ['node_modules/is-number']], [undefined, {}, []]]) {
+      const { installed } = await build({ '.': JSON.stringify({ ...manifest, workspaces }), ...manifests }, lockfile(entry('is-number@7.0.0', 'is-number@7.0.0')))
+      assert.deepEqual(installed.map(({ path }) => path), paths)
+    }
+  })
 })

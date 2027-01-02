@@ -11,7 +11,8 @@ const LOCAL = '0.0.0-use.local'
 
 // yarn joins an entry's keys, unique and sorted, with ", ", and splits them at / *, */.
 function readDescriptors(key) {
-  const descriptors = key.split(/ *, */u)
+  // A run of spaces from its start alone, as otherwise in quadratic time.
+  const descriptors = key.split(/(?<! ) *, */u)
   if ([...new Set(descriptors)].sort().join(', ') !== key) throw new LockfileError('is not descriptors as yarn joins them', at('', key))
   return descriptors
 }

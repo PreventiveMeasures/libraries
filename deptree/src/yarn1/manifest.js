@@ -2,6 +2,7 @@
 
 import { join } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
+import { matchesGlob } from '../glob.js'
 
 // yarn's cleanDependencies: a name in several of these lists is kept in the
 // first, at its first range that is neither '' nor '*'.
@@ -58,11 +59,18 @@ function rebased(value, dir) {
 export const resolveRelative = (manifest, dir) => mapRanges(manifest, RELATIVE, (range) => rebased(range, dir))
 
 // yarn's extractWorkspaces passes over a `packages` that is not a list, which the lockfile reader refuses.
-export function globsOf({ workspaces }) {
+export function globsOf({ name, version, workspaces }) {
   const globs = Array.isArray(workspaces) ? workspaces : workspaces?.packages ?? []
   if (!Array.isArray(globs)) throw new DeptreeError('expected a sequence of globs, where yarn takes no workspaces at all', 'manifests["."].workspaces.packages')
-  return globs.map((glob) => String(glob).replace(/^(?:\.\/)+|\/+$/gu, ''))
+  return globs.map(String).flatMap((item) => {
+    // The lookbehind keeps a run of `/` from being tried again at each.
+    const glob = item.split('/').filter((segment) => segment !== '.').join('/').replace(/(?<!\/)\/+$/u, '')
+    if (name && version && (glob === '' || matchesGlob(glob, ''))) throw new DeptreeError(`${quote(item)} takes the root for a workspace too, which is not supported`, 'manifests["."].workspaces')
+    return glob === '' && item.startsWith('.') ? [] : [glob]
+  })
 }
+
+export const hasNohoist = ({ workspaces }) => Array.isArray(workspaces?.nohoist) && workspaces.nohoist.length > 0
 
 // What normalize-manifest fails on in the root's name and version, which the lockfile reader does not read.
 const NAME = /[/@\s+%:]/u
@@ -79,6 +87,5 @@ export function checkRoot(root) {
   }
   if (root.installConfig?.pnp) throw new DeptreeError('Plug\'n\'Play is not supported', 'manifests["."].installConfig.pnp')
   if (root.flat) throw new DeptreeError('a flat install is not supported', 'manifests["."].flat')
-  const nohoist = root.workspaces?.nohoist
-  if (Array.isArray(nohoist) && nohoist.length > 0) throw new DeptreeError('nohoist is not supported', 'manifests["."].workspaces.nohoist')
+  if (hasNohoist(root)) throw new DeptreeError('nohoist is not supported', 'manifests["."].workspaces.nohoist')
 }

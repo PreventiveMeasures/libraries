@@ -96,10 +96,17 @@ function readResolutions(value, where, semver) {
   return rules
 }
 
-// yarn writes no pattern that nothing asks for, a resolution among what asks.
+// Nothing installs a pattern that nothing asks for, a resolution among what asks.
 function checkReached(importers, packages, rules) {
   const stray = unreached([rules.map((rule) => rule.pattern).filter((pattern) => pattern in packages), ...listsOf(importers, KINDS)], packages)
   if (stray !== undefined) throw new LockfileError('nothing asks for it: no manifest, no package and no resolution', at('', stray))
+}
+
+// One with nothing left, such as `.`, takes the root alone.
+function compileGlob(glob, where) {
+  // A run of `/` tried from its start alone, as otherwise in quadratic time.
+  const plain = glob.split('/').filter((segment) => segment !== '.').join('/').replace(/(?<!\/)\/+$/u, '')
+  return plain === '' && glob.startsWith('.') ? [] : compile(plain, where)
 }
 
 // yarn's extractWorkspaces: globs, or `packages` and `nohoist` lists of them.
@@ -116,8 +123,7 @@ function readGlobs(root, where) {
   }
   const globs = texts(list, listAt)
   if (globs.length > 0 && root.private !== true) throw new LockfileError('expected true, as yarn has workspaces in a private project alone', at(where, 'private'))
-  // A run of `/` tried from its start alone, as otherwise in quadratic time.
-  return globs.map((glob, index) => compile(glob.replace(/^(?:\.\/)+/u, '').replace(/(?<!\/)\/+$/u, ''), `${listAt}[${index}]`))
+  return globs.map((glob, index) => compileGlob(glob, `${listAt}[${index}]`))
 }
 
 const TYPOS = {

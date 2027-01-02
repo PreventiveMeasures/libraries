@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { cpuUsage } from 'node:process'
 import { beforeEach, describe, it } from 'node:test'
 import { compress, decompress } from '@preventive/archive/compression.js'
 import { createVfs } from '@preventive/vfs'
@@ -41,6 +42,7 @@ const TARBALLS = await Promise.all([
   tarball('loop1', '2.0.0', { 'run.js': { data: 'r', mode: 0o600 }, 'more.js': { data: 'm', mode: 0o600 } }, { manifest: { bin: { loop1: 'run.js', more: 'more.js/' }, dependencies: { loop2: '1.1.0' } } }),
   tarball('loop2', '1.1.0', {}, { manifest: { dependencies: { loop1: '^2.0.0' } } }),
   tarball('dotbin', '1.0.0', { '.bin': 'x', 'cli.js': 'c' }, { manifest: { bin: 'cli.js' } }),
+  tarball('cased', '1.0.0', { 'bin/x.js': 'x' }, { manifest: { bin: { x: 'Bin/X.js' } } }),
   tarball('inner', '1.0.0', {}, { manifest: { bin: 'node_modules/b/index.js', dependencies: { b: '^1.0.0' } } }),
   tarball('shadow', '1.0.0', { 'Node_Modules/b/index.js': 'b' }, { manifest: { dependencies: { b: '^1.0.0' } } }),
   tarball('p', '1.0.0', {}, { manifest: { peerDependencies: { b: '^2.0.0' } } }),
@@ -97,6 +99,10 @@ const project = (files = {}) => projectOf({ 'yarn.lock': LOCKFILE, 'package.json
 // A project of a lockfile of `entries`, its package.json's `fields` beside a
 // name and version, and `files`.
 const locked = (entries, fields, files = {}) => projectOf({ 'yarn.lock': lockfile(...entries), 'package.json': { name: 'root', version: '1.0.0', ...fields }, ...files })
+const workspacesOf = (entries, fields, manifests) => {
+  const files = Object.entries(manifests).map(([name, manifest]) => [`packages/${name}/package.json`, { name, version: '1.0.0', ...manifest }])
+  return locked(entries, { private: true, workspaces: ['packages/*'], ...fields }, Object.fromEntries(files))
+}
 const build = (options = {}) => buildYarn1Tree({ project: project(), host: HOST, ...options })
 // b@^1.0.0 by an entry as yarn writes one where the registry had no sha512:
 // a sha1 of its shasum for the integrity; `of` the tarball whose hashes it has.
@@ -273,12 +279,56 @@ describe('buildYarn1Tree', () => {
     assert.equal(stats.links, 1)
   })
 
+  it('leaves out what yarn hoists beneath a workspace linked in another\'s node_modules', async () => {
+    const at = (nested, dependencies, entries) => build({
+      project: workspacesOf([entry('b@^1.0.0', 'b@1.0.0'), entry('d@1.0.0', 'd@1.0.0'), ...entries], { devDependencies: { d: '1.0.0' } }, { d: { version: '2.0.0', dependencies }, u: { dependencies }, v: { dependencies: { ...nested, d: '^2.0.0' } } }),
+    })
+    const { installed } = await at({ b: '^2.0.0' }, { b: '^1.0.0' }, [entry('b@^2.0.0', 'b@2.0.0')])
+    assert.deepEqual(installed.map(({ path }) => path), ['node_modules/b', 'node_modules/d', 'packages/v/node_modules/b'])
+    await assert.rejects(at({ a: 'npm:b@2.0.0' }, { a: '^1.0.0' }, [A, entry('"a@npm:b@2.0.0"', 'b@2.0.0')]), { name: 'DeptreeError', message: /yarn fails on finding no copy of "a" at "packages\/d\/node_modules\/a" to link the bins of$/u })
+  })
+
+  it('refuses a workspace with bins that yarn does not find, where its directory has another name', async () => {
+    const at = (dir) => build({
+      project: workspacesOf([entry('b@1.0.0', 'b@1.0.0'), entry('d@1.0.0', 'd@1.0.0')], { dependencies: { b: '1.0.0', d: '1.0.0' } }, { [dir]: { name: 'b', version: '2.0.0', bin: 'cli.js' }, d: { version: '2.0.0', dependencies: { b: '^2.0.0' } }, u: { dependencies: { b: '^2.0.0', d: '^2.0.0' } } }),
+    })
+    await assert.rejects(at('lib'), { name: 'DeptreeError', message: '"node_modules/u/node_modules/d": yarn finds no copy of "b" to link the bins of' })
+    assert.equal((await at('b')).vfs.readlink('/packages/u/node_modules/b'), '../../b')
+  })
+
+  it('refuses a workspace linked in a package\'s node_modules, unless a package is copied there too', async () => {
+    const at = async (dependencies, asks, ...entries) => {
+      const r = await tarball('r', '1.0.0', {}, { manifest: { dependencies, peerDependencies: { d: '^2.0.0' } } })
+      stubRegistry([...TARBALLS, r])
+      return build({ project: workspacesOf([entry('b@2.0.0', 'b@2.0.0'), entry('d@1.0.0', 'd@1.0.0'), entryOf('r@1.0.0', r, asks), ...entries], { dependencies: { b: '2.0.0', d: '1.0.0' } }, { d: { version: '2.0.0' }, u: { dependencies: { d: '^2.0.0', r: '1.0.0' } }, v: { dependencies: { r: '1.0.0' } } }) })
+    }
+    await assert.rejects(at(), { name: 'DeptreeError', message: /^"node_modules\/r\/node_modules\/d": yarn keeps this link to a workspace or deletes it, /u })
+    const { vfs } = await at({ b: '^1.0.0' }, ASKS_B, entry('b@^1.0.0', 'b@1.0.0'))
+    assert.deepEqual(vfs.readdir('/node_modules/r/node_modules'), ['b', 'd'])
+  })
+
   // node-glob's `**` takes no name as well as several, so a glob may spell
   // a dot directory right below where it starts.
   it('finds a workspace in a dot directory a glob spells, as yarn does', () => {
     const root = { name: 'root', version: '1.0.0', private: true, workspaces: ['**/.packages/*'] }
     const files = projectOf({ 'package.json': root, '.packages/w/package.json': '{}', 'x/.packages/v/package.json': '{}', '.other/.packages/u/package.json': '{}' })
     assert.deepEqual(findYarn1Workspaces({ project: files }), ['.', '.packages/w', 'x/.packages/v'])
+  })
+
+  it('finds a workspace by a glob with a `.` segment, as yarn does', async () => {
+    for (const [glob, dir] of [['packages/./*', 'packages/w'], ['./packages/.//', 'packages']]) {
+      const { vfs } = await build({ project: locked([], { private: true, workspaces: [glob] }, { [`${dir}/package.json`]: { name: 'w', version: '1.0.0' } }) })
+      assert.equal(vfs.readlink('/node_modules/w'), `../${dir}`)
+    }
+  })
+
+  it('refuses a workspaces glob not read here, or that takes a root with a name and a version too', async () => {
+    const files = (glob, version) => locked([], { private: true, workspaces: [glob, 'packages/*'], version }, { 'packages/w/package.json': { name: 'w', version: '1.0.0' } })
+    const root = 'takes the root for a workspace too, which is not supported'
+    for (const [glob, why] of [['packages/{v,w}', 'is a glob not read here'], ['packages//w', 'is a glob not read here'], ['packages/../x', 'is a glob not read here'], ['./', root], ['./**/.', root]]) {
+      assert.throws(() => findYarn1Workspaces({ project: files(glob, '1.0.0') }), { name: 'DeptreeError', message: `manifests["."].workspaces: "${glob}" ${why}` })
+    }
+    assert.deepEqual((await build({ project: files('**') })).vfs.readdir('/node_modules'), ['w'])
   })
 
   it('refuses workspaces.packages that is no sequence', () => {
@@ -291,6 +341,14 @@ describe('buildYarn1Tree', () => {
   it('gives a dependency a resolution applies to the resolution\'s package', async () => {
     const { vfs } = await build({ project: locked([A, entry('b@2.0.0, b@^1.0.0, b@^2.0.0', 'b@2.0.0')], { dependencies: { a: '^1.0.0', b: '^2.0.0' }, resolutions: { 'a/b': '2.0.0' } }) })
     assert.deepEqual(vfs.readdir('/node_modules/a'), ['bin', 'package.json', 'x.sh'])
+  })
+
+  it('gives a workspace\'s dependency on another the resolution\'s package, where one applies', async () => {
+    const at = (path) => build({ project: workspacesOf([entry('b@1.0.0', 'b@1.0.0')], { resolutions: { [path]: '1.0.0' } }, { b: { version: '2.0.0' }, t: { dependencies: { b: '^2.0.0' } } }) })
+    const { vfs } = await at('**/t/b')
+    assert.equal(vfs.readlink('/node_modules/b'), '../packages/b')
+    assert.equal(vfs.readText('/packages/t/node_modules/b/index.js'), 'b1')
+    await assert.rejects(at('b'), { name: 'DeptreeError', message: '"b@2.0.0": yarn installs either the workspace or "b@1.0.0", which a resolution gives it, by the order it fetches them in, which is not set' })
   })
 
   // yarn copies a directory whole, each file's mode as it is, into its cache,
@@ -372,6 +430,10 @@ describe('buildYarn1Tree', () => {
     await assert.rejects(served('1.0.1'), /^DeptreeError: "b@\^1\.0\.0": package\.json is for "b@1\.0\.1"$/u)
     const local = locked([FILE_B], { dependencies: { b: 'file:./local/b' } }, { 'local/b/package.json': { name: 'b', version: 'v1.5.0' } })
     assert.equal((await build({ project: local })).installed[0].version, '1.5.0')
+    const old = await tarball('b', '1.0.0-rc5', {}, { manifest: { version: '1.0.0rc5' } })
+    stubRegistry([{ ...old, dist: { tarball: 'https://registry.npmjs.org/b/-/b-1.0.0rc5.tgz' } }], () => 'https://registry.npmjs.org/b/-/b-1.0.0rc5.tgz')
+    const { installed } = await build({ project: locked([entryOf('b@1.0.0-rc5', old, '', { url: () => yarnpkg('b', '1.0.0rc5') })], { dependencies: { b: '1.0.0-rc5' } }) })
+    assert.equal(installed[0].version, '1.0.0-rc5')
   })
 
   // yarn's workspace aggregator asks again for what the root does: for a
@@ -472,6 +534,14 @@ describe('buildYarn1Tree', () => {
     assert.equal(stats.packages, 2)
   })
 
+  it('leaves out an optional package whose engines have no string for a range, as yarn does', async () => {
+    const odd = await tarball('odd', '1.0.0', {}, { manifest: { engines: { node: null } } })
+    stubRegistry([odd])
+    const at = (kind) => build({ project: locked([entryOf('odd@1.0.0', odd)], { [kind]: { odd: '1.0.0' } }) })
+    assert.equal((await at('optionalDependencies')).stats.skipped, 1)
+    await assert.rejects(at('dependencies'), { name: 'DeptreeError', message: '"odd@1.0.0": its engines.node is not a string, and it is not optional, which yarn fails on' })
+  })
+
   // loop1@latest makes a second reference of loop1 2.0.0, placed where
   // the first would go, which has no bins, so yarn links none of loop1's;
   // its fetcher has made their targets executable all the same, a `/`
@@ -484,6 +554,17 @@ describe('buildYarn1Tree', () => {
     const { vfs } = await build({ project: locked(entries, { dependencies: { loop2: '^1.0.0' }, devDependencies: { loop1: 'latest' } }) })
     assert.equal(vfs.lstat('/node_modules/loop1/run.js').mode, 0o755)
     assert.equal(vfs.lstat('/node_modules/loop1/more.js').mode, 0o755)
+  })
+
+  it('makes a bin named in another case than its file executable on macOS', async () => {
+    const files = locked([entry('cased@1.0.0', 'cased@1.0.0'), '"local@file:./local":\n  version "1.0.0"\n'], { dependencies: { cased: '1.0.0', local: 'file:./local' } }, {
+      'local/package.json': { name: 'local', version: '1.0.0', directories: { bin: 'Tools' } },
+      'local/tools/y.js': 'y',
+    })
+    for (const [os, mode] of [['darwin', 0o755], ['linux', 0o644]]) {
+      const { vfs } = await build({ project: files, host: { ...HOST, os } })
+      assert.deepEqual(['cased/bin/x.js', 'local/tools/y.js'].map((path) => vfs.lstat(`/node_modules/${path}`).mode), [mode, mode], os)
+    }
   })
 
   // The aggregator asks for d@latest and the workspace's p@latest at once:
@@ -521,6 +602,21 @@ describe('buildYarn1Tree', () => {
       '.npmrc': '//registry.npmjs.org/:_authToken=${TOKEN}\npackage-lock=false\nlegacy-peer-deps=true\n',
     }
     assert.deepEqual(listing((await build({ project: project(files) })).vfs), TREE)
+    const defaults = { '.yarnrc': 'production false\nbin-links: true\nworkspaces-experimental false\n', '.npmrc': 'production=false\n' }
+    assert.deepEqual(listing((await build({ project: project(defaults) })).vfs), TREE)
+  })
+
+  it('reads a .yarnrc as yarn\'s parser does', async () => {
+    for (const yarnrc of [
+      '"ignore-engines":true # why\n',
+      'registry "https://registry.npmjs.org" ignore-engines true\r\n',
+      '\uFEFFignore-engines true\n',
+      '# c\rproduction true\nignore-engines true\n',
+      ' # c\nignore-engines true\n  # yarn reads no further\nproduction true\n',
+    ]) {
+      const { vfs } = await build({ project: locked([entry('eng@1.0.0', 'eng@1.0.0')], { dependencies: { eng: '1.0.0' } }, { '.yarnrc': yarnrc }) })
+      assert.equal(vfs.isDirectory('/node_modules/eng'), true, yarnrc)
+    }
   })
 })
 
@@ -742,6 +838,17 @@ describe('buildYarn1Tree refuses', () => {
     await refuses(at('shadow', [entry('shadow@1.0.0', 'shadow@1.0.0', ASKS_B), entry('b@^1.0.0', 'b@1.0.0')]), /^DeptreeError: "shadow@1\.0\.0": "package\/Node_Modules\/b\/index\.js" is in the package's own node_modules, where yarn installs its dependencies, which is not supported$/u)
   })
 
+  it('a file with a setuid bit, or a manifest in the package\'s own .yarn-metadata.json', async () => {
+    const at = async (files) => {
+      const d = await tarball('d', '1.0.0', files)
+      stubRegistry([d])
+      return { project: locked([entryOf('d@1.0.0', d)], { dependencies: { d: '1.0.0' } }) }
+    }
+    await refuses(await at({ 'run.sh': { data: 'd', mode: 0o4755 } }), /^DeptreeError: "d@1\.0\.0": "package\/run\.sh" has a setuid, setgid or sticky bit, which is not supported$/u)
+    await refuses(await at({ '.yarn-metadata.json': '{"manifest":{}}' }), /^DeptreeError: "d@1\.0\.0": its \.yarn-metadata\.json has a manifest, which yarn takes for its package\.json, and which is not supported$/u)
+    await build(await at({ '.yarn-metadata.json': '{}', 'test/.yarn-metadata.json': '{"manifest":{}}' }))
+  })
+
   it('a package the host cannot run, where it is not optional', async () => {
     const root = { ...ROOT, dependencies: { ...ROOT.dependencies, mac: '1.0.0' }, optionalDependencies: undefined }
     await refuses({ project: project({ 'package.json': root }) }, /^DeptreeError: "mac@1\.0\.0": its os, \["darwin"\], does not take "linux", and it is not optional, which yarn fails on$/u)
@@ -791,6 +898,30 @@ describe('buildYarn1Tree refuses', () => {
       await refuses({ project: project({ '.yarnrc': `${key} true\n` }) }, new RegExp(`^DeptreeError: \\.yarnrc:1: "${key.replace('.', '\\.')}" is a setting not supported here`, 'u'))
     }
     await refuses({ project: project({ '.yarnrc': 'global-folder "."\n' }) }, /^DeptreeError: \.yarnrc:1: "global-folder" is a setting not supported here/u)
+    for (const line of ['production: true', 'registry "x" production true']) {
+      await refuses({ project: project({ '.yarnrc': line }) }, /^DeptreeError: \.yarnrc:1: "production" is a setting not supported here/u)
+    }
+    await refuses({ project: project({ '.yarnrc': 'workspaces-experimental false', 'package.json': { ...ROOT, private: true, workspaces: ['packages/*'] } }) }, /^DeptreeError: \.yarnrc:1: "workspaces-experimental" is a setting not supported here/u)
+  })
+
+  it('a .yarnrc yarn reads otherwise', async () => {
+    const yaml = 'yarn\'s parser stops at this line, and yarn may read the file as YAML, where "ignore-engines" is not supported'
+    for (const [yarnrc, line, why] of [
+      ['save-prefix ""\rproduction true', 1, 'a carriage return in a line, which ends one to yarn, is not supported'],
+      ['{production: true}', 1, 'expected a setting and its value'],
+      ['registry https://registry.npmjs.org\nignore-engines true', 1, yaml],
+      ['ignore-engines true\n \n', 2, yaml],
+      ['"" x\nignore-engines true', 1, yaml],
+    ]) await refuses({ project: project({ '.yarnrc': yarnrc }) }, exactly(`DeptreeError: .yarnrc:${line}: ${why}`))
+    await build({ project: project({ '.yarnrc': 'registry https://registry.npmjs.org\n' }) })
+  })
+
+  it('an unclosed quote in a .yarnrc, or a run of `/` in a glob, in linear time', async () => {
+    const start = cpuUsage()
+    await refuses({ project: project({ 'package.json': { ...ROOT, private: true, workspaces: [`a${'/'.repeat(20_000)}b`] } }) }, /is a glob not read here$/u)
+    await refuses({ project: project({ '.yarnrc': `"${'\\"'.repeat(20_000)}` }) }, /^DeptreeError: \.yarnrc:1: expected a setting and its value$/u)
+    const { user, system } = cpuUsage(start)
+    assert.ok(user + system < 200_000)
   })
 
   it('a yarn this does not build for, or another than the project pins', async () => {
@@ -811,6 +942,7 @@ describe('buildYarn1Tree refuses', () => {
   it('what yarn would read beyond the files given', async () => {
     await refuses({ project: project({ 'yarn.json': '{}' }) }, /^DeptreeError: yarn\.json: a yarn\.json, which yarn reads as a manifest too, is not supported$/u)
     await refuses({ project: project({ '.yarnrc.yml': 'yarnPath: .yarn/releases/yarn.cjs\n' }) }, /^DeptreeError: \.yarnrc\.yml: a \.yarnrc\.yml, whose yarnPath yarn 1\.22 runs in its stead, is not supported$/u)
+    await refuses({ project: project({ '.yarnclean': '*.md\n' }) }, /^DeptreeError: \.yarnclean: a \.yarnclean, by which yarn deletes files of the packages it has installed, is not supported$/u)
     const root = { ...ROOT, private: true, workspaces: ['packages/*'] }
     await refuses({ project: project({ 'package.json': root, 'packages/node_modules/package.json': '{}' }) }, /^DeptreeError: "packages\/node_modules": yarn would read this node_modules as a workspace/u)
   })
@@ -819,5 +951,8 @@ describe('buildYarn1Tree refuses', () => {
     await refuses({ project: project({ 'node_modules/x': '' }), vfs: projectOf({ 'node_modules/x': '' }) }, DeptreeError)
     await refuses({ project: project({ 'package.json': { ...ROOT, name: '.root' } }) }, /^DeptreeError: manifests\["\."\]\.name: "\.root" is a name yarn fails on$/u)
     await refuses({ project: project({ 'package.json': { ...ROOT, workspaces: { packages: [], nohoist: ['**'] } } }) }, /nohoist is not supported/u)
+    const nohoist = (fields) => ({ host: HOST, project: workspacesOf([], {}, { w: { workspaces: { nohoist: ['b'] }, ...fields } }) })
+    await refuses(nohoist({ private: true }), /^DeptreeError: "w@1\.0\.0": nohoist is not supported$/u)
+    await build(nohoist())
   })
 })

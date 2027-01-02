@@ -18,8 +18,8 @@ import { semver } from './semver.js'
 // request a resolution rewrites and one it does not, a resolution's
 // tarball given to a dependency it does not apply to, and two entries of
 // one name and version, beside resolutions to tarballs it applies to
-// wherever they are asked for. scripts/record-yarn1.js builds them; its
-// header says what is in them.
+// wherever they are asked for, or that a dependency asks for as well.
+// scripts/record-yarn1.js builds them; its header says what is in them.
 
 const FIXTURES = new URL('fixtures/', import.meta.url)
 const parse = (text, manifests) => parseYarn1Lockfile(text, { manifests, semver })
@@ -222,10 +222,6 @@ describe('what yarn installs otherwise than it says is refused', () => {
     )
   })
 
-  it('a resolution\'s tarball, which a dependency asks for as well', () => {
-    refuses('yarn-1.22.22-resolution-shared', '["num@file:./vendor/is-number-6.0.0.tgz"]: asks for what the resolution "is-number" resolves to, as a dependency of its own', `["is-number@^6.0.0"]: ${unresolved}`)
-  })
-
   it('two entries of is-number 7.0.0, of which yarn gives the registry\'s range whichever it resolves first', () => {
     refuses('yarn-1.22.22-race', '["is-number@file:./vendor/is-number-7.0.0.tgz"]: is is-number 7.0.0, as "is-number@^7.0.0" is, and yarn gives "is-number@^7.0.0" whichever it resolves first')
   })
@@ -247,6 +243,11 @@ describe('resolutions to tarballs, where yarn applies them to every request', ()
   it('a URL for is-even\'s is-odd alone', () => {
     assert.equal(packages['is-even@1.0.0'].dependencies['is-odd'], 'is-odd@^0.1.2')
     assert.deepEqual([packages['is-odd@^0.1.2'].version, packages['is-odd@^0.1.2'].resolution.tarball], ['3.0.1', 'https://registry.npmjs.org/is-odd/-/is-odd-3.0.1.tgz'])
+  })
+
+  it('one for is-number, which the project asks for as num as well, an entry apart', () => {
+    const shared = read('yarn-1.22.22-resolution-shared').packages
+    assert.deepEqual(shared['num@file:./vendor/is-number-6.0.0.tgz'].resolution, shared['is-number@^6.0.0'].resolution)
   })
 
   it('without the manifests, refused, as it cannot say what is a resolution', () => {
