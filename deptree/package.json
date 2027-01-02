@@ -98,7 +98,6 @@
     "src/pnpm/extensions.js",
     "src/pnpm/filename.js",
     "src/pnpm/frozen.js",
-    "src/pnpm/gitignore.js",
     "src/pnpm/glob.js",
     "src/pnpm/graph.js",
     "src/pnpm/hoist.js",
