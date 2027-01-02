@@ -27,7 +27,8 @@
 //
 // pip: `pip lock` of registry packages, a directory, a git commit, and an
 // sdist and a wheel by URL. pdm: PDM's export of a project with extras and
-// groups, whose markers test `dependency_groups`.
+// groups, whose markers test `dependency_groups`; it cannot run with every
+// version it allows of what it needs, so with those its `locked` extra pins.
 //
 // uv's runs exclude what was uploaded after 2026-09-30; the others resolve
 // against PyPI as it is, and record what it has that day.
@@ -42,7 +43,7 @@ const TESTS = fileURLToPath(new URL('../tests/', import.meta.url))
 const UV = '0.12.21'
 
 const quiet = process.env.VERBOSE ? 'inherit' : 'ignore'
-const tool = (name, version, args, cwd) => execFileSync('uvx', ['--quiet', '--from', `${name}==${version}`, name, ...args], { cwd, stdio: ['ignore', quiet, quiet] })
+const tool = (name, version, args, cwd) => execFileSync('uvx', ['--quiet', '--from', `${name}==${version}`, name.replace('[locked]', ''), ...args], { cwd, stdio: ['ignore', quiet, quiet] })
 
 const SIX = 'https://files.pythonhosted.org/packages/d9/5a/e7c31adbe875f2abbb91bd84cf2dc52d792b5a01506781dbcf25c91daf11/six-1.16.0-py2.py3-none-any.whl'
 const PEPPERCORN = 'https://files.pythonhosted.org/packages/e4/77/93085de7108cdf1a0b092ff443872a8f9442c736d7ddebdf2f27627935f4/peppercorn-0.6.tar.gz'
@@ -258,8 +259,8 @@ const RUNS = {
   },
   'pdm-2.29.2': (dir, name) => {
     writeFileSync(join(dir, 'pyproject.toml'), PDM)
-    tool('pdm', '2.29.2', ['lock'], dir)
-    tool('pdm', '2.29.2', ['export', '--format', 'pylock', '--output', 'pylock.toml'], dir)
+    tool('pdm[locked]', '2.29.2', ['lock'], dir)
+    tool('pdm[locked]', '2.29.2', ['export', '--format', 'pylock', '--output', 'pylock.toml'], dir)
     keep('pylock/fixtures', join(dir, 'pylock.toml'), `${name}.toml`)
   },
 }

@@ -28,11 +28,24 @@ function refuseControl(src, char, where) {
 const atLineEnd = (src) => src.pos >= src.text.length || src.text[src.pos] === '\n' || src.text.startsWith('\r\n', src.pos)
 
 // TOML forbids C0 controls but tab, and DEL, in comments and strings: that is
-// \p{Cc} less tab and C1, as this and RUN spell it.
-const COMMENT = /#[^[\p{Cc}--[\t\u0080-\u009F]]]*/vy
+// \p{Cc} less tab and C1. What ends either is searched for, as a loop over
+// millions of characters runs V8's regex engine out of stack, a RangeError.
+const STOP = {
+  __proto__: null,
+  '#': /[\p{Cc}--[\t\u0080-\u009F]]/gv,
+  '"': /["\\[\p{Cc}--[\t\u0080-\u009F]]]/gv,
+  "'": /['[\p{Cc}--[\t\u0080-\u009F]]]/gv,
+}
+function takeRun(src, kind) {
+  const start = src.pos
+  STOP[kind].lastIndex = start
+  src.pos = STOP[kind].exec(src.text)?.index ?? src.text.length
+  return src.text.slice(start, src.pos)
+}
+
 function skipComment(src) {
   if (src.text[src.pos] !== '#') return
-  take(src, COMMENT)
+  takeRun(src, '#')
   if (!atLineEnd(src)) refuseControl(src, src.text[src.pos], 'a comment')
 }
 
@@ -52,11 +65,6 @@ function skipBlank(src) {
 }
 
 const ESCAPES = { __proto__: null, b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', '"': '"', '\\': '\\' }
-const RUN = {
-  __proto__: null,
-  '"': /[^"\\[\p{Cc}--[\t\u0080-\u009F]]]*/vy,
-  "'": /[^'[\p{Cc}--[\t\u0080-\u009F]]]*/vy,
-}
 const UNICODE = /u([\dA-Fa-f]{4})|U([\dA-Fa-f]{8})/uy
 
 function readEscape(src) {
@@ -71,12 +79,12 @@ function readEscape(src) {
 
 // A backslash that ends a line trims the whitespace after it, line breaks
 // and all; any other is an escape.
-const CONTINUATION = /[\t ]*\r?\n(?:[\t ]|\r?\n)*/uy
 function readMultilineEscape(src) {
-  const m = take(src, CONTINUATION)
-  if (m === null) return readEscape(src)
-  src.line += m[0].split('\n').length - 1
-  return ''
+  const { pos, line } = src
+  do skipSpaces(src); while (takeNewline(src))
+  if (src.line > line) return ''
+  src.pos = pos
+  return readEscape(src)
 }
 
 const tripled = (src, quote) => src.text[src.pos + 1] === quote && src.text[src.pos + 2] === quote
@@ -91,7 +99,7 @@ function readString(src, quote) {
   if (multiline) takeNewline(src)
   let value = ''
   for (;;) {
-    value += take(src, RUN[quote])[0]
+    value += takeRun(src, quote)
     if (multiline && takeNewline(src)) {
       value += '\n'
       continue

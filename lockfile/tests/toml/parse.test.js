@@ -329,6 +329,16 @@ describe('what it costs', () => {
     const took = cpuMs(start)
     assert.ok(took < 2000, `${Math.round(took)} ms`)
   })
+
+  // V8's regex engine runs out of stack, a RangeError, looping that often.
+  it('a comment, a string, a trimmed line end and a number of millions of characters', () => {
+    const long = 2 ** 23 + 2 ** 10
+    const run = 'x'.repeat(long)
+    assert.equal(parseToml(`# ${run}\na = "${run}"\n`).a.length, long)
+    assert.equal(parseToml(`a = """\\${'\n'.repeat(long)}b"""\n`).a, 'b')
+    refuses(`a = 0x${'0'.repeat(long)}\n`, `expected a value, found "0x${'0'.repeat(62)}"...`, 0)
+    assert.throws(() => new TomlFloat(`1.${'0'.repeat(long)}`), TypeError)
+  })
 })
 
 describe('a table is written once', () => {

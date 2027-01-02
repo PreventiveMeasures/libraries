@@ -4,7 +4,7 @@
 import { LockfileError, at, quote } from '../error.js'
 import { LINKS, isPlatform } from './package.js'
 import { lower } from './php.js'
-import { WHERE } from './root.js'
+import { GUESSED, WHERE } from './root.js'
 import { DEFAULT_BRANCH_ALIAS, exactly, matches, normalizeBranch, parseNumericAliasPrefix, parseStability } from './semver.js'
 
 export const STABILITIES = { stable: 0, RC: 5, beta: 10, alpha: 15, dev: 20 }
@@ -13,23 +13,23 @@ export const STABILITIES = { stable: 0, RC: 5, beta: 10, alpha: 15, dev: 20 }
 function aliasOf(base, version, pretty, root) {
   const links = Object.create(null)
   const isSelf = (link) => link.pretty === 'self.version'
-  const own = (link) => ({ ...link, constraint: exactly(version) })
+  const own = (link) => ({ ...link, pretty, constraint: exactly(version) })
   for (const field of Object.keys(LINKS)) {
     const both = field === 'conflict' || field === 'provide' || field === 'replace'
     links[field] = both ? [...base.links[field], ...base.links[field].filter(isSelf).map(own)] : base.links[field].map((link) => (isSelf(link) ? own(link) : link))
   }
   const selfVersionRequires = base.links.require.some(isSelf)
-  return { name: base.name, version, exact: exactly(version), pretty, stability: parseStability(version), links, alias: root ? 'root' : 'branch', base, selfVersionRequires, where: base.where }
+  return { name: base.name, version, exact: exactly(version), pretty, stability: parseStability(version), links, alias: root ? 'root' : 'branch', base, root: base.root, selfVersionRequires, where: base.where }
 }
 
 // ArrayLoader::getBranchAlias.
 function branchAlias(pkg, where) {
   const { version } = pkg
-  if (!version.startsWith('dev-') && !version.endsWith('-dev')) return undefined
+  if (!version?.startsWith('dev-') && !version?.endsWith('-dev')) return undefined
   const aliases = pkg.extra?.['branch-alias']
   if (typeof aliases === 'object' && aliases !== null) {
-    for (const source of Object.keys(aliases)) {
-      const target = aliases[source]
+    // The root's is a Map, in the order written, as Composer takes the first of the version.
+    for (const [source, target] of aliases instanceof Map ? aliases : Object.entries(aliases)) {
       if (typeof target !== 'string') throw new LockfileError('expected a string, as Composer reads a branch alias of a dev version', at(at(at(where, 'extra'), 'branch-alias'), source))
       if (!target.endsWith('-dev')) continue
       const validated = target === DEFAULT_BRANCH_ALIAS ? target : normalizeBranch(target.slice(0, -4))
@@ -44,6 +44,12 @@ function branchAlias(pkg, where) {
   return undefined
 }
 
+// ArrayLoader::load.
+function branchAliasesOf(base) {
+  const version = branchAlias(base.pkg, base.where)
+  return version === undefined ? [] : [aliasOf(base, version, version.replaceAll(/(?:\.9{7})+/gu, '.x'), false)]
+}
+
 // BasePackage::getNames.
 function namesOf(entry, withProvides) {
   const names = new Set([entry.name])
@@ -53,11 +59,16 @@ function namesOf(entry, withProvides) {
 }
 
 // Pool::match. The root's version is any where composer.json gives none.
-function provides(entry, name, constraint) {
-  if (entry.name === name) return entry.exact === undefined || matches(constraint, entry.exact)
-  const meets = (link) => link.target === name && matches(constraint, link.constraint)
+function provides(entry, name, constraint, match) {
+  if (entry.name === name) return match(constraint, entry.exact)
+  const meets = (link) => link.target === name && match(constraint, link.constraint)
   return entry.links.provide.some(meets) || entry.links.replace.some(meets)
 }
+
+// Of a version Composer guesses, a conflict is one only with every version, `*` or `* || ^1.0`:
+// roave/security-advisories lists the older versions of an application.
+const isAny = (c) => c.all === true || (c.conjunctive ? c.multi.every(isAny) : c.multi?.some(isAny) === true)
+const conflicts = (constraint, other) => (constraint === GUESSED || other === GUESSED ? isAny(constraint) && isAny(other) : matches(constraint, other))
 
 function poolOf(entries) {
   const byName = new Map()
@@ -70,13 +81,13 @@ function poolOf(entries) {
 const named = (pool, name) => pool.byName.get(name) ?? []
 
 // Pool::whatProvides.
-function whatProvides(pool, link) {
-  if (!pool.provided.has(link)) pool.provided.set(link, named(pool, link.target).filter((entry) => provides(entry, link.target, link.constraint)))
+function whatProvides(pool, link, match = matches) {
+  if (!pool.provided.has(link)) pool.provided.set(link, named(pool, link.target).filter((entry) => provides(entry, link.target, link.constraint, match)))
   return pool.provided.get(link)
 }
 
 function describe(entry) {
-  if (entry.root) return 'the root'
+  if (entry.root) return entry.alias === undefined ? 'the root' : `the root as its alias ${entry.pretty}`
   return `${entry.base?.pkg.name ?? entry.pkg.name} ${entry.alias === undefined ? entry.pkg.version : `${entry.pretty}, an alias of ${entry.base.pkg.version}`}`
 }
 
@@ -122,7 +133,7 @@ function checkConflicts(pool) {
   for (const entry of pool.entries) {
     for (const link of entry.links.conflict) {
       if (isPlatform(link.target) || !owned.has(link.target)) continue
-      const other = whatProvides(pool, link).find((match) => match !== entry && (match.alias === undefined || match.name === link.target))
+      const other = whatProvides(pool, link, conflicts).find((match) => match !== entry && (match.alias === undefined || match.name === link.target))
       if (other !== undefined) throw new LockfileError(`conflicts with ${describe(other)}, which ${other.root ? 'composer.json is' : 'the lockfile has'}`, at(at(entry.where, 'conflict'), link.target))
     }
   }
@@ -149,8 +160,9 @@ function edgesOf(entry, pool) {
 // `aliases` the root's; `root` what readComposerJson reads, or undefined.
 export function resolve(items, aliases, minimumStability, stabilityFlags, root) {
   const bases = items.map(({ pkg, links, where }) => ({ name: lower(pkg.name), exact: exactly(pkg.normalized), stability: pkg.stability, links, pkg, where }))
-  const rooted = root === undefined ? [] : [{ ...root, exact: root.version === undefined ? undefined : exactly(root.version), where: WHERE, root: true }]
+  const rooted = root === undefined ? [] : [{ ...root, exact: root.version === undefined ? GUESSED : exactly(root.version), where: WHERE, root: true }]
   checkNames([...rooted, ...bases])
+  rooted.push(...rooted.flatMap(branchAliasesOf))
   const byName = new Map(bases.map((entry) => [entry.name, entry]))
   const entries = []
   const aliasesOf = new Map(bases.map((base) => [base, []]))
@@ -160,8 +172,7 @@ export function resolve(items, aliases, minimumStability, stabilityFlags, root) 
   }
   for (const base of bases) {
     entries.push(base)
-    const version = branchAlias(base.pkg, base.where)
-    if (version !== undefined) add(aliasOf(base, version, version.replaceAll(/(?:\.9{7})+/gu, '.x'), false))
+    branchAliasesOf(base).forEach(add)
   }
   for (const alias of aliases) add(aliasOf(byName.get(alias.package), alias.aliasNormalized, alias.alias, true))
   for (const entry of entries) {
@@ -180,8 +191,8 @@ export function resolve(items, aliases, minimumStability, stabilityFlags, root) 
   if (root !== undefined) {
     checkRequires(nonDev, production, 'that composer install --no-dev installs', all)
     checkRequires(entries.filter(isDev), all, 'in the lockfile', all)
-    checkRoot(rooted[0], production, 'require')
-    checkRoot(rooted[0], all, 'requireDev')
+    checkRoot(rooted.at(-1), production, 'require')
+    checkRoot(rooted.at(-1), all, 'requireDev')
   }
   return bases.map((base) => ({
     ...base.pkg,

@@ -98,7 +98,7 @@ function readResolutions(value, where, semver) {
 
 // yarn writes no pattern that nothing asks for, a resolution among what asks.
 function checkReached(importers, packages, rules) {
-  const stray = unreached([rules.map((rule) => rule.pattern).filter((pattern) => pattern in packages), ...listsOf(importers, KINDS)], packages)
+  const [stray] = unreached([rules.map((rule) => rule.pattern).filter((pattern) => pattern in packages), ...listsOf(importers, KINDS)], packages)
   if (stray !== undefined) throw new LockfileError('nothing asks for it: no manifest, no package and no resolution', at('', stray))
 }
 

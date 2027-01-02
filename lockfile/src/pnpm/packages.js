@@ -80,26 +80,30 @@ export const byName = (fields, read) => (value, where) => mapping(orEmpty(value)
 const readPeersMeta = byName(['optional'], (item, here) => ({ optional: flag(item.optional, at(here, 'optional')) }))
 
 // A `link:` is written relative to `base`, and handed back relative to the lockfile's directory.
-export function target(ref, alias, base, snapshots, where) {
+export function target(ref, alias, base, snapshots, where, gaps) {
   if (ref.startsWith('link:')) return `link:${joinRelative(base, readRelative(ref.slice(5), where))}`
   const key = refToKey(ref, alias)
-  if (!(key in snapshots)) throw new LockfileError(`${quote(ref)} leads to ${quote(key)}, which is not in snapshots`, where)
-  return key
+  if (key in snapshots) return key
+  if (gaps) return undefined
+  throw new LockfileError(`${quote(ref)} leads to ${quote(key)}, which is not in snapshots`, where)
 }
 
 // A snapshot's links are read from the lockfile's directory, as pnpm's installer reads them, though its writer
 // leaves one a directory dependency asks for as written. One into the package's own directory, `link:<root>/`, is
 // refused, as no directory from the lockfile's names it; an importer's is a directory named `<root>`.
-const readTargets = (value, where, snapshots) => mapping(orEmpty(value), where, (ref, here, alias) => {
+const readTargets = (value, where, snapshots, gaps) => mapping(orEmpty(value), where, (ref, here, alias) => {
   const read = text(ref, here)
   if (read === 'link:<root>' || read.startsWith('link:<root>/')) throw new LockfileError(`${quote(read)} leads into the package that asks for it, which is not supported`, here)
-  return target(read, checkName(alias, here), '.', snapshots, here)
+  return target(read, checkName(alias, here), '.', snapshots, here, gaps)
 })
 
-function readSnapshot(entry, where, snapshots) {
+function readSnapshot(entry, where, snapshots, current) {
   record(entry, where, SNAPSHOT)
+  // An install with `--no-optional` drops an optional dependency's snapshot, and leaves the reference to it.
+  const lists = readLists(entry, where, (value, here) => readTargets(value, here, snapshots, current && value === entry.optionalDependencies))
+  for (const [alias, to] of Object.entries(lists.optionalDependencies)) if (to === undefined) delete lists.optionalDependencies[alias]
   return {
-    ...readLists(entry, where, (value, here) => readTargets(value, here, snapshots)),
+    ...lists,
     optional: flag(entry.optional, at(where, 'optional')),
     transitivePeerDependencies: field(entry, 'transitivePeerDependencies', where, names) ?? [],
   }
@@ -134,14 +138,15 @@ const DEEPEST = 32
 function mergedInto(key, into, packages, depth = 0) {
   if (key === into) return true
   const [merged, kept] = [variantOf(key), variantOf(into)]
-  if (depth > DEEPEST || merged === undefined || kept === undefined || merged.unpeered !== kept.unpeered) return false
+  if (depth > DEEPEST || merged === undefined || kept === undefined) return false
+  // A key names a peer as pnpm first resolved it, and a dependency leads to the last, which may be another version.
+  if (merged.unpeered !== kept.unpeered) return depth > 0 && nameOf(merged.unpeered) === nameOf(kept.unpeered)
   if (merged.peers === undefined || kept.peers === undefined) return true
-  const { dependencies, optionalDependencies } = packages[into]
+  const { dependencies, optionalDependencies } = packages[into] ?? {}
   return merged.peers.entries().every(([name, peer]) => {
     if (!kept.peers.has(name)) return false
-    const to = dependencies[name] ?? optionalDependencies[name]
-    if (to === undefined) return peer === kept.peers.get(name)
-    return !to.startsWith('link:') && mergedInto(peer, to, packages, depth + 1)
+    const to = dependencies?.[name] ?? optionalDependencies?.[name] ?? kept.peers.get(name)
+    return mergedInto(peer, to, packages, depth + 1)
   })
 }
 
@@ -224,14 +229,12 @@ export function readPackages(doc, prefix, patches, current) {
   let named
   const known = () => (named ??= new Set([...Object.keys(snapshots), ...infos.keys(), ...infos.values().map((info) => `${info.name}@${info.version}`)]))
   const seen = new Set()
-  const used = new Set()
   const merges = []
   const packages = mapping(snapshots, snapshotsAt, (entry, where, key) => {
     const { base, patchHash, peers } = splitSnapshotKey(key, where)
     const info = infos.get(base)
     if (info === undefined) throw new LockfileError(`${quote(base)} is not in packages`, where)
     const selector = patchOf(info, patches, where)
-    if (selector !== undefined) used.add(selector)
     const expected = selector === undefined ? undefined : patches.get(selector).hash
     if (expected !== patchHash) {
       const wanted = selector === undefined ? 'none, as patchedDependencies patches no such package' : `${quote(expected)}, of patchedDependencies[${quote(selector)}]`
@@ -239,15 +242,13 @@ export function readPackages(doc, prefix, patches, current) {
     }
     seen.add(base)
     if (key.includes(':')) versioned.delete(base)
-    const snapshot = readSnapshot(entry, where, snapshots)
+    const snapshot = readSnapshot(entry, where, snapshots, current)
     checkPeers(peers, snapshot, info, infos, known, merges, where, current)
     return { ...info, patchHash, ...snapshot }
   })
   checkMerges(merges, packages)
   const unseen = infos.keys().find((key) => !seen.has(key))
   if (unseen !== undefined) throw new LockfileError('no snapshot is of this package', at(packagesAt, unseen))
-  const unused = patches.keys().find((selector) => !used.has(selector))
-  if (unused !== undefined) throw new LockfileError('patches no package in the lockfile, which pnpm refuses to install with', at(at(prefix, 'patchedDependencies'), unused))
   const [versionedAt] = versioned.values()
   if (versionedAt !== undefined) throw new LockfileError('a registry package has its version in its key, except where a snapshot of it has a source in its peers', versionedAt)
   return { packages, snapshots }

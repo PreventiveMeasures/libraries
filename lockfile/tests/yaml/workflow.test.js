@@ -204,6 +204,8 @@ describe('workflow: what it still refuses', () => {
     // What YAML refuses in a plain scalar, on any of its lines.
     ['run: echo "a: b"', /unexpected ": b\\"" after the value/u, 0],
     ['a: b\n  c: d', /unexpected ": d" after the value/u, 0],
+    ['a: b\n  c:\n\n    d', /unexpected ":\\nd" after the value/u, 0],
+    ['a: -\n\n  b', /expected a scalar, found "-\\nb"/u, 0],
     ['a: b # c\n  d', /bad indentation at line 2/u, 1],
     // Block scalars still past `|` and `>`, and a comment with no space.
     ['a: |#c\n  x', /unsupported block scalar "\|#c"/u, 0],
@@ -357,6 +359,13 @@ describe('options', () => {
 })
 
 describe('workflow: what it costs', () => {
+  it('a plain scalar of past 2^22 characters over its lines, in a flow collection too, refused', () => {
+    const line = `  ${'x'.repeat(2 ** 20 - 3)}\n`
+    refuses(`a:\n${line.repeat(5)}`, /^a value of more than 4194304 characters over its lines at line 6$/u, 5)
+    refuses(`a: [\n${line.repeat(5)}]\n`, /^a value of more than 4194304 characters over its lines at line 6$/u, 5)
+    assert.equal(parse(`a: [\n${line.replace('\n', ',\n').repeat(5)}]\n`).a.length, 5)
+  })
+
   // As without it: lines read as the parser gets to them, a run of blank ones
   // inside a block or a plain scalar counted rather than kept.
   it('millions of blank and comment lines, in a heap of 64 MiB', () => {

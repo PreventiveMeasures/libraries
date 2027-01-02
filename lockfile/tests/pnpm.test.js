@@ -200,7 +200,15 @@ describe('what else pnpm writes is read', () => {
 
   it('the Node executable a dependency\'s bins run with', async () => {
     const lock = await read(['    devDependencies:', '    dependenciesMeta:\n      d:\n        node: /usr/local/bin/node18\n        injected: false\n    devDependencies:'])
-    assert.deepEqual(plain(lock.importers['.'].dependenciesMeta), { d: { injected: false, node: '/usr/local/bin/node18' } })
+    assert.deepEqual(plain(lock.importers['.'].dependenciesMeta), { d: { injected: false, node: '/usr/local/bin/node18', optional: false, built: undefined, unplugged: undefined } })
+  })
+
+  it('a dependency optional, built or unplugged by its meta', async () => {
+    const lock = await read(['    devDependencies:', '    dependenciesMeta:\n      d:\n        optional: true\n        built: false\n      \'@s/f@1.0.0\':\n        unplugged: true\n    devDependencies:'])
+    assert.deepEqual(plain(lock.importers['.'].dependenciesMeta), {
+      d: { injected: false, node: undefined, optional: true, built: false, unplugged: undefined },
+      '@s/f@1.0.0': { injected: false, node: undefined, optional: false, built: undefined, unplugged: true },
+    })
   })
 
   it('the version of a registry package in a field too, where a snapshot of it has a source in its peers', async () => {
@@ -389,21 +397,21 @@ snapshots:
     dependencies:
       a: 1.0.0(${peer})${transitive}
 `
-    // Without b; and with an r without s, itself merged into the r with it.
-    for (const peer of ['n@1.0.0(r@1.0.0(q@1.0.0)(s@1.0.0))', 'n@1.0.0(r@1.0.0(q@1.0.0))']) {
+    // Without b; and with an r without s, itself merged into the r with it;
+    // and with an r, or an r's q, of another version.
+    for (const peer of ['n@1.0.0(r@1.0.0(q@1.0.0)(s@1.0.0))', 'n@1.0.0(r@1.0.0(q@1.0.0))', 'n@1.0.0(r@2.0.0)', 'n@1.0.0(r@1.0.0(q@2.0.0))']) {
       assert.equal((await parse(doc(peer))).packages[`a@1.0.0(${peer})`].dependencies.n, into, peer)
     }
+    // Where n has its r for a peer of another, r's q is held to that of the r in n's key.
+    await parse(replaced(doc('n@1.0.0(r@1.0.0(q@2.0.0))'), ['      r: 1.0.0(q@1.0.0)(s@1.0.0)\n', '    transitivePeerDependencies:\n      - r\n']))
     // w resolves n for a alone, which it says it does, by its name.
     const resolved = 'n@1.0.0(r@1.0.0(q@1.0.0))'
     for (const transitive of ['', '\n    transitivePeerDependencies:\n      - x']) {
       await refuses(doc(resolved, transitive), unresolved(resolved), `snapshots["w@1.0.0(${resolved})"]`)
     }
-    // pnpm merges a snapshot into one of its package with a peer of every
-    // name it has one of, each resolved alike: not one of another version,
-    // nor one with a peer of another name, nor one whose r, or r's q, is of
-    // another version, which leads elsewhere, nor one whose r has a peer the
-    // r n has does not, which no r in the lockfile has both of.
-    for (const peer of ['n@2.0.0(r@1.0.0(q@1.0.0)(s@1.0.0))', 'n@1.0.0(x@1.0.0)', 'n@1.0.0(r@2.0.0)', 'n@1.0.0(r@1.0.0(q@2.0.0))', 'n@1.0.0(r@1.0.0(z@1.0.0))']) {
+    // pnpm merges a snapshot into one of its package with a peer of every name it has one of: not one of another
+    // version, nor with a peer of another name, nor whose r has a peer n's r has not.
+    for (const peer of ['n@2.0.0(r@1.0.0(q@1.0.0)(s@1.0.0))', 'n@1.0.0(x@1.0.0)', 'n@1.0.0(r@1.0.0(z@1.0.0))']) {
       await refuses(doc(peer), unresolved(peer), `snapshots["a@1.0.0(${peer})"]`)
     }
   })
@@ -441,6 +449,24 @@ snapshots:
     const importer = lock.importers['packages/p']
     assert.deepEqual(plain(importer.dependencies), { up: 'link:.', out: 'link:../x', side: 'link:packages/q', self: 'link:packages/p' })
     assert.deepEqual([importer.publishDirectory, importer.linkDirectory], ['dist', false])
+  })
+
+  it('a patch of no package', async () => {
+    const lock = await read([`  b@1.0.0: ${P}`, `  b@1.0.0: ${P}\n  x@9.9.9: ${P2}`])
+    assert.deepEqual(plain(lock.patchedDependencies), { 'b@1.0.0': { hash: P, path: undefined }, 'x@9.9.9': { hash: P2, path: undefined } })
+  })
+
+  it('no snapshot an importer does not lead to', async () => {
+    // Nor B, which `a` alone leads to, in a cycle.
+    const lock = await read(['      a:\n        specifier: ^1.0.0\n        version: 1.0.0(c@2.0.0)\n', ''], [`  ${B}: {}`, `  ${B}:\n    dependencies:\n      a: 1.0.0(c@2.0.0)`])
+    assert.deepEqual(['a@1.0.0(c@2.0.0)', B].filter((key) => key in lock.packages), [])
+  })
+
+  it('an importer\'s publishDirectory, in any form', async () => {
+    for (const directory of ['./dist', 'dist/', '.', '../dist']) {
+      const lock = await read(['    devDependencies:', `    publishDirectory: ${directory}\n    devDependencies:`])
+      assert.equal(lock.importers['.'].publishDirectory, directory)
+    }
   })
 
   // pnpm writes a path by path.relative, empty from a directory to itself.
@@ -577,10 +603,9 @@ describe('the header is held to what pnpm writes', () => {
     await refuses(patches(`  b@1.0.0:\n    hash: ${P}\n    path: p\n    extra: 1`), 'unsupported field "extra"', 'patchedDependencies["b@1.0.0"]')
     await refuses(patches(`  b@1.0.0: ${P2}`), `expected the patch hash "${P2}", of patchedDependencies["b@1.0.0"], found "${P}"`, `snapshots["${B}"]`)
     // As pnpm finds a package's patch: by its name and version, else its
-    // name; a package with none patched, and a patch of no package, refused.
+    // name; a package with none patched refused.
     assert.equal((await parse(patches(`  b: ${P}`))).packages[B].patchHash, P)
     await refuses(edit([`b: 1.0.0(patch_hash=${P})`, 'b: 1.0.0'], [`  b@1.0.0(patch_hash=${P}): {}`, '  b@1.0.0: {}']), `expected the patch hash "${P}", of patchedDependencies["b@1.0.0"], found none`, 'snapshots["b@1.0.0"]')
-    await refuses(patches(`  b@1.0.0: ${P}\n  x@9.9.9: ${P}`), 'patches no package in the lockfile, which pnpm refuses to install with', 'patchedDependencies["x@9.9.9"]')
     await refuses(patches(`  x@9.9.9: ${P}`), `expected the patch hash none, as patchedDependencies patches no such package, found "${P}"`, `snapshots["${B}"]`)
     await refuses(patches(`  b@^1.0.0: ${P}`), '"b@^1.0.0" is not a name and a version, or a name alone, which is not supported', 'patchedDependencies["b@^1.0.0"]')
   })
@@ -816,11 +841,6 @@ describe('snapshots and the graph are held together', () => {
     const literal = await parse(edit(['        specifier: link:../l\n        version: link:../l\n', '        specifier: link:./<root>/l\n        version: link:<root>/l\n']))
     assert.equal(literal.importers['.'].dependencies.l, 'link:<root>/l')
   })
-
-  it('every snapshot is reached from an importer', async () => {
-    await refuses(edit(['      a:\n        specifier: ^1.0.0\n        version: 1.0.0(c@2.0.0)\n', '']), 'no importer depends on it, directly or not', 'snapshots["a@1.0.0(c@2.0.0)"]')
-    await refuses(edit([`      b: 1.0.0(patch_hash=${P})\n`, '']), 'no importer depends on it, directly or not', `snapshots["${B}"]`)
-  })
 })
 
 describe('an importer is held to what pnpm writes', () => {
@@ -837,7 +857,9 @@ describe('an importer is held to what pnpm writes', () => {
     await refuses(adding('    dependenciesMeta:\n      d:\n        node: 18'), 'expected a string, found the number 18', 'importers["."].dependenciesMeta.d.node')
     await refuses(adding('    dependenciesMeta:\n      d:\n        injected: yes'), 'expected true or false, found the string "yes"', 'importers["."].dependenciesMeta.d.injected')
     await refuses(adding('    linkDirectory: true'), 'expected false, the only value pnpm writes', 'importers["."].linkDirectory')
-    await refuses(adding('    publishDirectory: ../../x/../y'), '"../../x/../y" is not a relative path in normal form', 'importers["."].publishDirectory')
+    for (const directory of ['../../x/../y', '/']) {
+      await refuses(adding(`    publishDirectory: ${directory}`), `"${directory}" is not a relative path in normal form`, 'importers["."].publishDirectory')
+    }
   })
 
   it('its dependencies, each once, with a specifier and a target', async () => {
@@ -962,6 +984,15 @@ describe("pnpm's current lockfile, with `current`", () => {
     // t installed, as w's dependency: no install left it out.
     const installed = ['\n  w@1.0.0:', `\n  t@1.0.0:\n    resolution: {integrity: ${I}}\n\n  w@1.0.0:`]
     await refusesPeer(editCurrent(installed, ['      a: 1.0.0(t@1.0.0)\n', '      a: 1.0.0(t@1.0.0)\n      t: 1.0.0\n'], ['  w@1.0.0(t@1.0.0):', '  t@1.0.0: {}\n\n  w@1.0.0(t@1.0.0):']), 'a@1.0.0(t@1.0.0)', 't@1.0.0')
+  })
+
+  it('leaves out what an install without optional dependencies dropped', async () => {
+    const text = editCurrent(['  a@1.0.0(t@1.0.0): {}', '  a@1.0.0(t@1.0.0):\n    optionalDependencies:\n      b: 1.0.0(n@1.0.0(t@1.0.0))(t@1.0.0)\n      f: 2.3.3'])
+    const { lockfile } = await parsePnpmLockfile(text, { current: true })
+    assert.deepEqual(plain(lockfile.packages['a@1.0.0(t@1.0.0)'].optionalDependencies), { b: 'b@1.0.0(n@1.0.0(t@1.0.0))(t@1.0.0)' })
+    const missing = '"2.3.3" leads to "f@2.3.3", which is not in snapshots'
+    await refuses(text, missing, 'snapshots["a@1.0.0(t@1.0.0)"].optionalDependencies.f')
+    await refuses(replaced(text, ['    optionalDependencies:', '    dependencies:']), missing, 'snapshots["a@1.0.0(t@1.0.0)"].dependencies.f', { current: true })
   })
 
   it('is an option of a boolean, among no others', async () => {

@@ -31,7 +31,7 @@ function reach(packages, starts, through) {
 
 export function unreached(starts, packages) {
   const { keys } = reach(packages, starts, ['dependencies', 'optionalDependencies'])
-  return Object.keys(packages).find((key) => !keys.has(key))
+  return Object.keys(packages).filter((key) => !keys.has(key))
 }
 
 // The flags npm writes; by package, so that its keys share them.

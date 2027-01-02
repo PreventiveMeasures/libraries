@@ -1,3 +1,4 @@
+import { MAX_LINE } from '../lines.js'
 import { assert, excerpt } from './error.js'
 
 const DECIMAL = /^[+-]?(?:0|[1-9](?:_?\d)*)$/u
@@ -11,6 +12,8 @@ const SAFE = BigInt(Number.MAX_SAFE_INTEGER)
 const DIGITS = { __proto__: null, x: 16, o: 21, b: 63 }
 
 export function readInteger(token, src) {
+  // Past MAX_LINE, digits could run V8's regex engine out of stack, a RangeError.
+  if (token.length > MAX_LINE) return undefined
   const decimal = DECIMAL.test(token)
   if (!decimal && !RADIX.test(token)) return undefined
   const digits = token.replaceAll('_', '')
@@ -25,7 +28,7 @@ const SPECIAL = { __proto__: null, inf: Infinity, '+inf': Infinity, '-inf': -Inf
 
 // undefined: not a float; null: a float a double cannot hold.
 function floatOf(text) {
-  if (typeof text !== 'string' || !FLOAT.test(text)) return undefined
+  if (typeof text !== 'string' || text.length > MAX_LINE || !FLOAT.test(text)) return undefined
   if (text in SPECIAL) return SPECIAL[text]
   const value = Number(text.replaceAll('_', ''))
   const zero = !/[1-9]/u.test(text.split(/[Ee]/u)[0])

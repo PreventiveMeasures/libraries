@@ -288,6 +288,7 @@ describe('a package', () => {
     refuses(source({ reference: 'main..x' }), '"main..x" is not a branch or tag name git takes', 'packages[0].source.reference')
     refuses(source({ type: 'perforce' }), '"https://example.com/a/app.git" is not a Perforce port, [tcp|ssl:][host:]port, as Composer takes one', 'packages[0].source.url')
     refuses(dist({ shasum: 'A'.repeat(40) }), `"${'A'.repeat(40)}" is not a sha1 in lowercase hex, which Composer compares the download's with`, 'packages[0].dist.shasum')
+    assert.equal(parseComposerLock(dist({ reference: '' })).packages['a/app'].dist.reference, '')
     refuses(dist({ type: 'git' }), 'expected path or one of zip, tar, gzip, xz, rar, phar, file, which Composer installs from', 'packages[0].dist.type')
     refuses(edit((doc) => (doc.packages[2].dist.url = 'https://example.com/c')), '"https://example.com/c" is a URL, of https:, and not a path', 'packages[2].dist.url')
     // Of a scheme, which FileDownloader opens by PHP's stream wrappers.
@@ -354,6 +355,11 @@ describe('a package', () => {
     refuses(app({ 'target-dir': 'x\\..\\y' }), '"x\\\\..\\\\y" is not written as Composer writes a target-dir, "x/y"', 'packages[0]["target-dir"]')
     refuses(app({ 'target-dir': '\\x' }), '"\\\\x" is of the drive\'s root on Windows, and not under the package\'s directory', 'packages[0]["target-dir"]')
     refuses(app({ 'target-dir': 'C:\\x' }), '"C:/x" is an absolute path, of the machine the lockfile was written on', 'packages[0]["target-dir"]')
+  })
+
+  it('a license of a type and a URL, as asset-packagist.org\'s packages have one', () => {
+    const mit = { type: 'MIT', url: 'https://example.com/LICENSE' }
+    for (const license of [mit, [mit]]) assert.deepEqual(plainJson(parseComposerLock(app({ license })).packages['a/app'].license), [mit])
   })
 
   it('a time as DATE_RFC3339 writes it, of a real date', () => {
@@ -463,6 +469,23 @@ describe('with composer.json', () => {
     refusesRoot(root((json) => (json.replace = { 'c/new': '*' })), '"c/new" is replaced by of the root, and its name too, which Composer installs neither of', 'packages[2]')
   })
 
+  it('takes a version composer.json does not give to conflict with nothing but every version', () => {
+    const conflict = (constraint) => tool({ conflict: { 'fixture/root': constraint, 'z/part': '<6.4' } })
+    withRoot(conflict('<=1.12.4'), root((json) => Object.assign(json, { replace: { 'z/part': 'self.version' }, conflict: { 'c/new': 'self.version' } })))
+    refuses(conflict('* || ^1.0'), 'conflicts with the root, which composer.json is', 'packages-dev[0].conflict["fixture/root"]', { composerJson: JSON_ })
+  })
+
+  it('takes the root at the alias of its branch too', () => {
+    const at2 = (more, alias = '2.0.x-dev') => root((json) => Object.assign(json, { version: 'dev-main', extra: { 'branch-alias': { 'dev-main': alias, x: 2 } }, ...more }))
+    const requires = edit((doc) => ['fixture/root', 'z/part'].forEach((name) => link(doc['packages-dev'][0], 'require', name, '^2.0')))
+    withRoot(requires, at2({ replace: { 'z/part': 'self.version' } }))
+    refuses(tool({ conflict: { 'fixture/root': '>=2.0' } }), 'conflicts with the root as its alias 2.0.x-dev, which composer.json is', 'packages-dev[0].conflict["fixture/root"]', { composerJson: at2() })
+    refusesRoot(at2({ require: { 'b/lib': 'self.version' } }, '2.1.x-dev'), 'nothing in the lockfile that composer install --no-dev installs meets it, which composer install refuses', 'composerJson.require["b/lib"]')
+    // The first of the version's as written, where JavaScript puts "1" first.
+    withRoot(TEXT, at2().replace('"x":2', '"1":2'))
+    withRoot(edit((doc) => link(doc['packages-dev'][0], 'require', 'fixture/root', '9999999-dev')), root((json) => Object.assign(json, { version: 'dev-main', 'default-branch': true })))
+  })
+
   it('refuses a composer.json Composer does not load', () => {
     refusesRoot('{"name": "x/y"', `not JSON: "Expected ',' or '}' after property value in JSON at position 14 (line 1 column 15)"`, 'composerJson')
     refusesRoot('{"extra": {"n": [1, -1e400]}}', 'a number past what a double holds, which Composer refuses of the file', 'composerJson.extra.n[1]')
@@ -503,6 +526,7 @@ describe('with composer.json', () => {
     refusesJson({ version: 'master' }, '"master" is not as Composer\'s schema has it', 'composerJson.version')
     refusesJson({ 'minimum-stability': 'Stable' }, 'expected one of "dev", "alpha", "beta", "rc", "RC", "stable", found the string "Stable"', 'composerJson["minimum-stability"]')
     refusesJson({ 'prefer-stable': 'yes' }, 'expected true or false, found the string "yes"', 'composerJson["prefer-stable"]')
+    refusesJson({ 'default-branch': 1 }, 'expected true or false, found the bigint 1', 'composerJson["default-branch"]')
     refusesJson({ extra: 'x' }, 'expected a mapping or a sequence, found the string "x"', 'composerJson.extra')
     refusesJson({ config: { platform: { php: 3 } } }, 'expected a string or true or false, found the bigint 3', 'composerJson.config.platform.php')
     refusesJson({ config: { platform: null } }, 'expected a mapping, found null', 'composerJson.config.platform')

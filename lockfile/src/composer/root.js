@@ -12,6 +12,9 @@ import { normalize, parseConstraints } from './semver.js'
 
 export const WHERE = 'composerJson'
 
+// The root's version where composer.json gives none.
+export const GUESSED = Object.freeze({ all: true })
+
 // Locker::getContentHash: of these keys, and config.platform.
 const RELEVANT = ['name', 'version', 'require', 'require-dev', 'conflict', 'replace', 'provide', 'minimum-stability', 'prefer-stable', 'repositories', 'extra']
 
@@ -48,7 +51,7 @@ function readLinks(config, key, name, version) {
     const where = at(at(WHERE, key), written)
     if (!isPlatform(written)) checkRootName(written, where)
     plain(string(constraint, where), where)
-    const parsed = constraint === 'self.version' ? (version === undefined ? { all: true } : parseConstraints(version.pretty)) : parseConstraints(constraint)
+    const parsed = constraint === 'self.version' ? (version === undefined ? GUESSED : parseConstraints(version.pretty)) : parseConstraints(constraint)
     if (parsed === undefined) throw new LockfileError(`${quote(constraint)} is not a version constraint Composer reads`, where)
     if (key === 'require' || key === 'require-dev') {
       const alias = ALIAS.exec(constraint)
@@ -77,5 +80,6 @@ export function readComposerJson(text) {
   const version = pretty === undefined ? undefined : { pretty, normalized: readVersion(pretty, at(WHERE, 'version')) }
   const links = Object.create(null)
   for (const [field, key] of Object.entries(LINKS)) links[field] = readLinks(config, key, name, version)
-  return { contentHash: contentHash(config), name, version: version?.normalized, links }
+  const pkg = { version: pretty, extra: { 'branch-alias': config.get('extra')?.get?.('branch-alias') }, defaultBranch: config.get('default-branch') }
+  return { contentHash: contentHash(config), name, version: version?.normalized, links, pkg }
 }

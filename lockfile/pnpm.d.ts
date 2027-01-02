@@ -16,7 +16,8 @@ export interface PnpmOptions {
   /**
    * Read pnpm's current lockfile, node_modules/.pnpm/lock.yaml, rather than a pnpm-lock.yaml (default:
    * false): from pnpm 11.28 and 12.7.0, after an install without devDependencies, a snapshot's key there
-   * may keep an optional peer whose snapshot is dropped
+   * may keep an optional peer whose snapshot is dropped; and after one with `--no-optional`, a dropped
+   * dependency is left out of `optionalDependencies`
    */
   current?: boolean;
 }
@@ -53,9 +54,15 @@ export interface PnpmImporter {
   dependencies: Record<string, Target>;
   devDependencies: Record<string, Target>;
   optionalDependencies: Record<string, Target>;
-  /** `injected`: copied rather than linked; `node`: the Node its bins run on */
-  dependenciesMeta: Record<string, { injected: boolean; node: string | undefined }>;
-  /** The subdirectory linked in its place, unless `linkDirectory` is false */
+  /** `injected`: copied rather than linked; `node`: the Node its bins run on; `built`, `unplugged`: Yarn's; a key may have a version */
+  dependenciesMeta: Record<string, {
+    injected: boolean;
+    node: string | undefined;
+    optional: boolean;
+    built: boolean | undefined;
+    unplugged: boolean | undefined;
+  }>;
+  /** The subdirectory linked in its place, unless `linkDirectory` is false; as the manifest has it, `./dist` too */
   publishDirectory: string | undefined;
   linkDirectory: boolean;
 }
@@ -140,7 +147,7 @@ export interface PnpmLockfile {
   time: Record<string, string>;
   /** By directory from the lockfile's, `.` for its own */
   importers: Record<string, PnpmImporter>;
-  /** By snapshot key: a package with two sets of peers is two entries */
+  /** By snapshot key: a package with two sets of peers is two entries; one that nothing leads to is left out */
   packages: Record<string, PnpmPackage>;
 }
 

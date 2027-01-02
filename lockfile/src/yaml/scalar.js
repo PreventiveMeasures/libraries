@@ -2,9 +2,9 @@ import { take } from '../lines.js'
 import { YamlError, excerpt } from './error.js'
 
 // A plain scalar opens with anything but an indicator (`-`, `?` and `:` before a non-space), has no `: ` or ` #`, and
-// ends before trailing spaces, or in a flow collection at `,[]{}`. Only a space is whitespace, tabs refused earlier and
-// a Unicode space ordinary to YAML; a `#` is reached only after a non-space, so past the first character it is content.
-const plain = (end) => new RegExp(`(?:[^ ?:,[\\]{}#&*!|>'"%@\`-]|[-?:](?=[^${end}]))(?:[^:${end}]|:(?=[^${end}])| +(?=[^#:${end}]|:[^${end}]))*`, 'uy')
+// ends before trailing spaces, or in a flow collection at `,[]{}`. Only a space, or a line break workflow.js folds an
+// empty line to, is whitespace: tabs are refused earlier, a Unicode space is ordinary, and a `#` past the first is content.
+const plain = (end) => new RegExp(`(?:[^ ?:,[\\]{}#&*!|>'"%@\`-]|[-?:](?=[^\n${end}]))(?:[^:${end}]|:(?=[^\n${end}])| +(?=[^#:${end}]|:[^\n${end}]))*`, 'uy')
 const PLAIN = { block: plain(' '), flow: plain(' ,[\\]{}') }
 const SINGLE = /'((?:[^']|'')*)'/uy
 const DOUBLE = /"((?:[^"\\]|\\.)*)"/uy
@@ -34,7 +34,7 @@ export function unescapeDouble(raw, line) {
 // digits, `-0`, 0 to js-yaml and -0 to JSON.parse, and a date or timestamp, which js-yaml reads as a Date.
 const KNOWN = { __proto__: null, true: true, false: false, null: null }
 const NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[Ee][+-]?\d+)?$/u
-const TYPED = /^(?:~|null|true|false|\.nan|[+-]?(?:\.inf|0[box][\d_a-f]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.[\d_]+)(?:e[+-]?\d+)?))$/iu
+const TYPED = /^(?:~|null|true|false|\.nan|[+-]?(?:\.inf|0b[01_]+|0o[0-7_]+|0x[\d_a-f]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.[\d_]+)(?:e[+-]?\d+)?))$/iu
 const DATE = /^\d{4}-(?:\d\d-\d\d|\d\d?-\d\d?(?:[Tt]| +)\d\d?:\d\d:\d\d(?:\.\d*)?(?: *(?:Z|[+-]\d\d?(?::\d\d)?))?)$/u
 
 function resolve(text, src) {
@@ -95,7 +95,7 @@ function readFlow(src, closer) {
         const item = readItem(src)
         if (closer === ']') collection.push(item)
         else if (take(src, PAIR) === null) throw new YamlError(`expected ": " after the key, found ${found(src)}`, src.line)
-        else setKey(collection, item, readItem(src), src.line)
+        else setKey(collection, item, readItem(src, true), src.line)
       }
       take(src, SPACES)
     } while (take(src, COMMA) !== null)
@@ -106,9 +106,11 @@ function readFlow(src, closer) {
   return collection
 }
 
-function readItem(src) {
+// pnpm writes whatever is under a key named `cpu`, `engines`, `libc`, `os` or `resolution` on one line, even the
+// mappings of a project in `engines/`.
+function readItem(src, nested = src.workflow) {
   const char = src.text[src.pos]
-  if (src.workflow && (char === '[' || char === '{')) return readFlow(src, char === '[' ? ']' : '}')
+  if (nested && (char === '[' || char === '{')) return readFlow(src, char === '[' ? ']' : '}')
   return readScalar(src, 'flow')
 }
 

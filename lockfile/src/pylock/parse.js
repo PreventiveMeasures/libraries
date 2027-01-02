@@ -1,5 +1,4 @@
 import { LockfileError, at, quote } from '../error.js'
-import { checkHttpUrl } from '../python/files.js'
 import { checkSpecifiers, checkVersion, versionKeyOf } from '../python/pep440.js'
 import { checkMarker, checkName, checkNormalName } from '../python/pep508.js'
 import { field } from '../shape.js'
@@ -8,7 +7,7 @@ import { TomlFloat } from '../toml/number.js'
 import { parseToml } from '../toml/parse.js'
 import { array, arrayOf, string, stringsOf, table, text } from '../toml/shape.js'
 import { isTable } from '../toml/value.js'
-import { readArchive, readAttestations, readDirectory, readSdist, readVcs, readWheels } from './package.js'
+import { checkIndex, readArchive, readAttestations, readDirectory, readSdist, readVcs, readWheels } from './package.js'
 
 const TOP = ['lock-version', 'environments', 'requires-python', 'extras', 'dependency-groups', 'default-groups', 'created-by', 'packages', 'tool']
 const PACKAGE = ['name', 'version', 'marker', 'requires-python', 'dependencies', 'vcs', 'directory', 'archive', 'index', 'sdist', 'wheels', 'attestation-identities', 'tool']
@@ -30,7 +29,7 @@ function readOrigin(value, where, pkg) {
     vcs: field(value, 'vcs', where, readVcs),
     directory: field(value, 'directory', where, readDirectory),
     archive: field(value, 'archive', where, readArchive),
-    index: field(value, 'index', where, checkHttpUrl),
+    index: field(value, 'index', where, checkIndex),
     sdist,
     wheels,
   }

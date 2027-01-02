@@ -135,6 +135,17 @@ describe('where a package comes from', () => {
     assert.equal(parsePylock(edit(['wheels/b-1.0-py3', 'wheels/b-1.0.0-py3'])).packages[1].wheels[0].name, 'b-1.0.0-py3-none-any.whl')
   })
 
+  it('a wheel of one name from two places', () => {
+    const wheel = `{ path = "wheels/b-1.0-py3-none-any.whl", hashes = { sha256 = "${H}" } }`
+    assert.equal(parsePylock(edit([wheel, `${wheel}, ${wheel}`])).packages[1].wheels.length, 2)
+  })
+
+  it('an index by an http(s) URL, or a file: one', () => {
+    const index = (url) => edit(['index = "https://pypi.org/simple"', `index = "${url}"`])
+    assert.equal(parsePylock(index('file:///home/u/links')).packages[0].index, 'file:///home/u/links')
+    refuses(index('ftp://example.com/simple'), '"ftp://example.com/simple" is not a URL of https, http, file', 'packages[0].index')
+  })
+
   it('takes a file\'s name over its path\'s and its URL\'s', () => {
     refuses(edit(['{ name = "a-1.0.0-py3-none-any.whl", url', '{ name = "a-2.0-py3-none-any.whl", url']), '"a-2.0-py3-none-any.whl" is not of version "1.0.0"', 'packages[0].wheels[0]')
   })

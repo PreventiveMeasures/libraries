@@ -71,11 +71,11 @@ export interface GemfileLock {
   /** By name: the keys of `specs` locked under it, one for each platform, all from one source */
   gems: Record<string, string[]>;
   /**
-   * Sorted; `ruby` where gems of no platform are locked. Each gem's platform is one of these takes:
+   * Sorted; gems of no platform may be locked without `ruby`. Each other gem's platform is one of these takes:
    * `x86_64-linux-gnu` of `x86_64-linux`, `arm64-darwin` of `arm64-darwin-23`.
    */
   platforms: string[];
-  /** What the Gemfile asks for, by name; one for a platform not locked has no gem */
+  /** What the Gemfile asks for, by name; one for a platform not locked has no gem, or one that may not meet it */
   dependencies: Record<string, BundlerDependency>;
   /**
    * Whether there is a CHECKSUMS section, which Bundler 2.6 and later write where asked, and 4.0 for a new

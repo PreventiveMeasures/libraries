@@ -12,7 +12,14 @@ export function checkUrl(value, where, schemes = ['https:', 'http:', 'file:']) {
   if (url === null || url.href !== whatwg(value) || !schemes.includes(url.protocol)) {
     throw new LockfileError(`${quote(value)} is not a URL in normal form, of ${schemes.map((scheme) => scheme.slice(0, -1)).join(', ')}`, where)
   }
-  if (url.username !== '' || url.password !== '') throw new LockfileError(`${quote(value)} has credentials in it, which uv does not write`, where)
+  return url
+}
+
+// Of an index or a repository, whose credentials alone uv leaves out, but for the user of `ssh://git@host`.
+export function checkBareUrl(value, where, schemes) {
+  const url = checkUrl(value, where, schemes)
+  const user = url.protocol === 'ssh:' && url.username === 'git' ? '' : url.username
+  if (user !== '' || url.password !== '') throw new LockfileError(`${quote(value)} has credentials in it, which uv does not write`, where)
   return url
 }
 
