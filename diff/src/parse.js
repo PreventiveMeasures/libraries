@@ -1,5 +1,5 @@
 import { splitRecords } from './compare.js'
-import { CONTEXT_FENCE, CONTEXT_NEW, CONTEXT_OLD, MARKERS, NORMAL_COMMAND, UNIFIED_HUNK } from './markers.js'
+import { CONTEXT_FENCE, CONTEXT_NEW, CONTEXT_OLD, MARKERS, NORMAL_COMMAND, UNIFIED_HUNK, opensHunk } from './markers.js'
 
 export class PatchError extends Error {
   constructor(detail, line) {
@@ -16,12 +16,12 @@ const rangeStart = (start, count) => (count === 0 ? Number(start) : Number(start
 const isNoNewline = (line) => line?.startsWith('\\')
 const chop = (text) => text.replace(/\n$/u, '')
 
-// A hunk's line at `i`, its text past the `width` its mark takes. A bare newline is a context line whose
-// blanks were stripped.
+// A hunk's line at `i`, its text past the `width` its mark takes. --suppress-blank-empty leaves an empty line its
+// mark alone, or a context line a bare newline.
 function readLine(lines, i, width) {
   const raw = lines[i]
   if (raw === undefined) throw new PatchError('the patch ends inside a hunk', i)
-  const [mark, text] = raw === '\n' ? [' ', raw] : [raw[0], raw.slice(width)]
+  const [mark, text] = raw === '\n' ? [' ', raw] : [raw[0], raw.slice(raw[1] === '\n' ? 1 : width)]
   return isNoNewline(lines[i + 1]) ? { mark, text: chop(text), next: i + 2 } : { mark, text, next: i + 1 }
 }
 
@@ -40,7 +40,7 @@ export function parseDiff(text) {
       i++
       continue
     }
-    const format = MARKERS.find(([, marker]) => marker.test(line))?.[0]
+    const format = MARKERS.find((marker) => opensHunk(marker, lines, i))?.[0]
     if (format === undefined) { i++; continue }
     const hunks = []
     const read = READERS[format]
@@ -60,7 +60,7 @@ function fileHeader(line, starred) {
   const git = /^diff --git (\S+) (\S+)\n?$/u.exec(line)
   if (git) return { old: git[1], new: git[2] }
   if (CONTEXT_OLD.test(line) || CONTEXT_NEW.test(line)) return null
-  const m = /^(\*\*\* |--- |\+\+\+ )(.*?)(?:\t.*)?\n?$/u.exec(line)
+  const m = /^(\*\*\* |--- |\+\+\+ )([^\t\n]*)(?:\t[^\n]*)?(?<!\r)\n?$/u.exec(line)
   if (!m) return null
   const slot = m[1] === '*** ' || (m[1] === '--- ' && !starred) ? 'old' : 'new'
   return { [slot]: m[2] }
@@ -167,7 +167,7 @@ function newShown(lines, at, newHead, oldShown, old) {
   if (!oldShown || old.both) return true
   const context = old.lines.filter((l) => l.tag === ' ').length
   if (newHead[2] !== undefined) return sideCount(newHead, at) > context
-  return context === 0 && /^[!+] /u.test(lines[at + 1] ?? '')
+  return context === 0 && /^[!+][ \n]/u.test(lines[at + 1] ?? '')
 }
 
 function readSide(lines, at, count, tag) {
