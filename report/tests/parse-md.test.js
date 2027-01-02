@@ -142,6 +142,10 @@ describe('parseMarkdownFindings — sections', () => {
       recommendation: 'Use **safeMerge()**.',
     })
   })
+
+  it('starts an Impact opening on a snippet on a line of its own', () => {
+    assert.equal(first('# T\n\n## Impact\n```sh\nls\n```\n').description, 'T\n\n**Impact:**\n```sh\nls\n```')
+  })
 })
 
 describe('parseMarkdownFindings — location parsing', () => {
@@ -223,6 +227,9 @@ describe('parseMarkdownFindings — evidence section', () => {
       [{ file: 'src/a.ts', line: '10', url: 'https://example.com/a.ts' }]],
     ['accepts bulleted rows', [`- ${A10}`, '- [src/b.ts:20](https://example.com/b.ts#L20)'],
       [CITED, { file: 'src/b.ts', line: '20', url: 'https://example.com/b.ts#L20' }]],
+    ['keeps a snippet and a list under a row in its note, the whole list indented or not', [
+      `   1. ${A10}`, '      ```diff', '      - run(a)', '      ```', '\t\t- the body', '   2. src/b.ts:20',
+    ], [{ ...CITED, text: '```diff\n- run(a)\n```\n- the body' }, { file: 'src/b.ts', line: '20' }]],
     ['never takes a row\'s prose as the location', [`1. ${A10}`, '   Prose under the row, not a reference.'],
       [{ ...CITED, text: 'Prose under the row, not a reference.' }]],
     ['reads a lone unmarked reference line', [A10], [CITED]],
@@ -288,6 +295,10 @@ describe('parseMarkdownFindings — metadata', () => {
       status: 'Open',
       category: 'Insufficient Verification of Data Authenticity',
     })
+  })
+
+  it('reads an empty value as none, and one behind a no-break space', () => {
+    assert.deepEqual(first('# T\n\n---\n**Status:**\n**Severity:**\u00A0high\n'), { file: 'unknown', line: '?', severity: 'high', description: 'T' })
   })
 
   it('reports the security category at the report level, whatever the findings are filed under', () => {
@@ -491,6 +502,11 @@ describe('parseMarkdownFindings — reproduction steps', () => {
   it('keeps the lines under the item it rewrote', () => {
     assert.equal(repro('1. 1) A 2) B\nTrailing prose.'), '1. A\n2. B\nTrailing prose.')
   })
+
+  it('takes what a lone step holds out of the item with it', () => {
+    assert.equal(repro('10. Run:\n\n    ```sh\n      a\n    ```\nDone:\n\n    b'), 'Run:\n\n```sh\n  a\n```\nDone:\n\n    b')
+    assert.equal(repro('1. 1) A 2) Run:\n   ```sh\n   ```'), '1. A\n2. Run:\n   ```sh\n   ```')
+  })
 })
 
 // A `# comment` in a fenced shell or Python snippet is code. Read as a
@@ -527,6 +543,13 @@ describe('parseMarkdownFindings — a `# ` line in fenced code', () => {
       },
       { file: 'unknown', line: '?', severity: 'low', description: 'Second finding' },
     ])
+  })
+
+  it('keeps a `---` or `## ` line there in its section, and the severity where the fence never closes', () => {
+    for (const details of ['```yaml\n---\na: 1\n## b\n```', '```yaml\na: 1']) {
+      assert.deepEqual(first(`# T\n\n## Details\n${details}\n\n---\n**Severity:** high\n`),
+        { file: 'unknown', line: '?', severity: 'high', description: `T\n\n${details}` })
+    }
   })
 
   for (const [name, section] of [

@@ -3,7 +3,7 @@
 
 import { fenceRanges, inFence } from './md-fence.js'
 
-export { LIST_MARKER_RE, closesFence, fenceRanges, inFence, readFences } from './md-fence.js'
+export { LIST_MARKER_RE, closedFences, closesFence, fenceRanges, inFence, readFences } from './md-fence.js'
 
 export function normalizeNewlines(text) {
   return String(text ?? '').replaceAll(/\r\n?/gu, '\n')
@@ -22,13 +22,12 @@ export function isCommitHash(s) {
   return /^[0-9a-f]{7,64}$/iu.test(s)
 }
 
-function unfencedMatches(text, re) {
-  const ranges = fenceRanges(text)
+export function unfencedMatches(text, re, ranges = fenceRanges(text)) {
   return [...text.matchAll(re)].filter((m) => !inFence(ranges, m.index))
 }
 
-export function splitUnfenced(text, re) {
-  const marks = unfencedMatches(text, re)
+export function splitUnfenced(text, re, ranges = fenceRanges(text)) {
+  const marks = unfencedMatches(text, re, ranges)
   return [text.slice(0, marks[0]?.index), ...marks.map((m, i) => text.slice(m.index + m[0].length, marks[i + 1]?.index))]
 }
 
@@ -50,12 +49,17 @@ export function splitHeadingLine(block) {
   return { title: block.slice(0, nl).trim(), body: block.slice(nl + 1) }
 }
 
+// GitHub's renderer takes one backslash off before any pipe, so `\\|` is a cell's own `\|`.
+export function tableCells(row) {
+  return row.trim().replace(/^\|/u, '').replace(/(?<!\\)\|$/u, '').split(/(?<!\\)\|/u).map((c) => c.replaceAll('\\|', '|').trim())
+}
+
 // A re-stated header (a concatenated section's) is skipped. The delimiter test is one character class, as a
 // `[\s:|-]*\|?\s*$` shape backtracks quadratically on a padded cell.
-export function tableObjects(text) {
+export function tableObjects(text, cellsOf = tableCells) {
   const rows = text.split('\n').map((line) => line.trim())
     .filter((row) => row.startsWith('|') && !(/^[\s:|-]+$/u.test(row) && row.includes('-')))
-    .map((row) => row.replace(/^\|/u, '').replace(/\|$/u, '').split('|').map((c) => c.trim()))
+    .map((row) => cellsOf(row))
   if (rows.length < 2) return []
   const header = rows[0].map((h) => h.toLowerCase())
   return rows.slice(1)
@@ -69,13 +73,13 @@ export function labelledValues(text, re) {
 
 // A value runs to the next label, heading, table row, rule or blank line, so it keeps its wrapped lines but not the
 // paragraph under it.
-export function parseLabelledFields(body) {
+export function parseLabelledFields(body, fences = fenceRanges(body)) {
   const fields = Object.create(null)
   const labels = Object.create(null)
   const proseLines = []
   let keyLabel = ''
   let buf = []
-  let fence = ''
+  let pos = 0
   const setField = (label, value) => {
     const k = label.toLowerCase()
     if (!k || k in fields) return
@@ -89,10 +93,9 @@ export function parseLabelledFields(body) {
   }
   const keep = (line) => { (keyLabel ? buf : proseLines).push(line) }
   for (const line of body.split('\n')) {
-    const fm = /^ {0,3}(```|~~~)/u.exec(line)
-    const delimiter = fm !== null && (!fence || fm[1] === fence)
-    if (delimiter) fence = fence ? '' : fm[1]
-    if (delimiter || fence) {
+    const fenced = inFence(fences, pos)
+    pos += line.length + 1
+    if (fenced) {
       keep(line)
       continue
     }
@@ -101,11 +104,11 @@ export function parseLabelledFields(body) {
       else proseLines.push(line)
       continue
     }
-    const label = /^\s*(?:[-*] +)?\*\*([^:*]+):\*\*\s*(.*)$/u.exec(line)
+    const label = /^\s*(?:[-*] +)?\*\*([^:*]+):\*\*\s*(\S.*)?$/u.exec(line)
     if (label) {
       flush()
       let k = label[1].trim()
-      let rest = label[2]
+      let rest = label[2] ?? ''
       let seg
       while ((seg = /(?<=\s)[\u00B7\u2022]\s+\*\*([^:*]+):\*\*\s*/u.exec(rest)) !== null) {
         setField(k, rest.slice(0, seg.index))

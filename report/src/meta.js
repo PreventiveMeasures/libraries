@@ -22,7 +22,8 @@ export function isRepoSlug(s) {
 export function reportRepoGithub(data) {
   const raw = data?.repo?.github
   if (typeof raw !== 'string') return null
-  const trimmed = raw.trim().replace(/\/+$/u, '')
+  // The lookbehind keeps a long run of slashes linear.
+  const trimmed = raw.trim().replace(/(?<!\/)\/+$/u, '')
   if (!trimmed) return null
   const url = GITHUB_URL_RE.exec(trimmed)
   const slug = (url ? `${url[1]}/${url[2]}` : trimmed).replace(/\.git$/u, '')
@@ -33,7 +34,7 @@ export function reportRepoGithub(data) {
 // for anything a link would break on.
 export function repoDirectory(repo) {
   const raw = typeof repo?.directory === 'string' ? repo.directory.trim() : ''
-  const path = raw.replace(/^(?:\.\/)+/u, '').replaceAll(/^\/+|\/+$/gu, '').replaceAll(/\/{2,}/gu, '/')
+  const path = raw.replace(/^(?:\.\/)+/u, '').replaceAll(/^\/+|(?<!\/)\/+$/gu, '').replaceAll(/\/{2,}/gu, '/')
   if (!path || path === '.') return ''
   if (/[?#]/u.test(path) || path.split('/').includes('..')) return ''
   return path

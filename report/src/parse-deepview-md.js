@@ -6,12 +6,10 @@ import { H2_RE, H3_RE, H4_RE, H5_RE, normalizeNewlines, splitByHeading, splitLea
 import { FACT_RE, applyFact, buildDescription, narrativeSplit, readAnalyzer, readEvidence, readRepository, splitFacts, tierOf } from './parse-deepview-fields.js'
 import { unescapeHeadings } from './md-text.js'
 import { normalizeFindingSeverity } from './severity.js'
+import { CASE_RE, OWN_SECTIONS } from './write-md-finding.js'
 
 const MARKER_RE = /^<!--\s*DeepView findings export\b[^>]*-->/u
-const CASE_RE = /^Case \d+ of \d+(?:\s|$)/u
 const HEADER_FACT_RE = new RegExp(FACT_RE.source, 'gmu')
-
-const OWN_SECTIONS = new Set(['evidence', 'severity correction', 'comment'])
 
 export function parseDeepviewMarkdown(content) {
   const text = normalizeNewlines(content).trim()
@@ -28,8 +26,7 @@ export function parseDeepviewMarkdown(content) {
 
 // A section named after no tier passes its name through; the fact line under each finding is authoritative.
 function sectionTier(heading) {
-  const m = /^(.*?)\s*\(\d+\)\s*$/u.exec(heading.trim())
-  return tierOf(m ? m[1] : heading)
+  return tierOf(heading.trim().replace(/\(\d+\)$/u, ''))
 }
 
 function readHeader(head) {

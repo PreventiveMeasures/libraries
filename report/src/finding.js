@@ -152,14 +152,19 @@ export function titledDescription(f) {
 // (`label` null), so their spacing survives.
 const SECTION_LABEL_RE = /^\*\*([^*\n]+):\*\*[ \t]*/u
 
-export function descriptionSections(body) {
+// A fence has to start a line, so a body opening on one goes under the label.
+export function labelledParagraph(label, body) {
+  return `**${label}:**${fenceRanges(body)[0]?.[0] === 0 ? '\n' : ' '}${body}`
+}
+
+export function descriptionSections(body, isProse = () => false) {
   const sections = []
   // Blank lines outside a fence only: a snippet's own blank line would tear it in two, leaving each half a bare
   // fence marker.
   for (const para of splitUnfenced(body || '', /\n{2,}/gu)) {
     if (!para.trim()) continue
     const m = SECTION_LABEL_RE.exec(para)
-    if (m) {
+    if (m && !isProse(m[1].trim())) {
       sections.push({ label: m[1].trim(), body: para.slice(m[0].length).trim() })
       continue
     }
@@ -172,7 +177,7 @@ export function descriptionSections(body) {
 
 // A `10-20` range prints whole; '?', an import's unknown line, not at all.
 export function locationLabel(x) {
-  return Number.isFinite(parseInt(x?.line, 10)) ? `${x.file}:${x.line}` : (x?.file ?? '')
+  return x?.file && Number.isFinite(parseInt(x.line, 10)) ? `${x.file}:${x.line}` : (x?.file ?? '')
 }
 
 // `text` as parse-md.js writes it, or `observation` as a JSON report may call it.

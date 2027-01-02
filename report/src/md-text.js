@@ -1,5 +1,8 @@
 import { fenceRanges, inFence, normalizeNewlines, readFences } from './md-structure.js'
 
+// What `code` writes. The lookarounds take a run of backticks whole, or a long one would be quadratic.
+export const CODE_SPAN_RE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/gu
+
 // What is linked comes from reports and the user's notes, where other schemes are useless (file:) or dangerous
 // (javascript:, data:).
 export function isHttpUrl(s) {
@@ -8,9 +11,13 @@ export function isHttpUrl(s) {
   return protocol === 'http:' || protocol === 'https:'
 }
 
+export function oneLine(text) {
+  return String(text ?? '').split(/[\n\r\u2028\u2029]/u).map((line) => line.trim()).filter(Boolean).join(' ')
+}
+
 // A `|` is escaped in a code span too, where GitHub still reads it as a column break.
 export function cell(text) {
-  return String(text ?? '').replaceAll(/\s*\n\s*/gu, ' ').replaceAll('|', '\\|').trim()
+  return oneLine(text).replaceAll('|', '\\|')
 }
 
 // Padded where the content starts or ends on a backtick, which would otherwise merge with the fence.
@@ -23,10 +30,17 @@ export function code(text) {
   return `${fence}${pad}${s}${pad}${fence}`
 }
 
+// A backslash escape, a code span, or the text between them.
+const TOKEN_RE = new RegExp(`\\\\.|${CODE_SPAN_RE.source}|[^\\\\\`]+`, 'gu')
+
+function outsideCode(text, fn) {
+  return String(text ?? '').replaceAll(TOKEN_RE, (s) => (/^[\\`]/u.test(s) ? s : fn(s)))
+}
+
 // Square brackets in a link's text would open a nested link. Code spans need no escaping, as they bind tighter
-// than the brackets, so this is for plain-text labels.
+// than the brackets.
 export function escapeBrackets(text) {
-  return String(text ?? '').replaceAll(/[[\]]/gu, '\\$&')
+  return outsideCode(text, (s) => s.replaceAll(/[[\]]/gu, '\\$&'))
 }
 
 export function link(label, url) {
@@ -39,10 +53,14 @@ export function autolink(s) {
   return isHttpUrl(s) ? `<${s}>` : String(s ?? '')
 }
 
-// GitHub's heading anchor, which GitLab and most editors read too. `taken` holds the anchors the document has
-// handed out.
+// GFM shows the tags left out here as text.
+const TAG_RE = /<(?!\/?(?:title|textarea|style|xmp|iframe|noembed|noframes|script|plaintext)\b)\/?[a-z][\da-z-]*(?:[\s/][^<>]*)?>/giu
+const EMPHASIS_RE = /(?<![\p{L}\p{N}_])(__?)(?=[^\s_])(.*?[^\s_])\1(?![\p{L}\p{N}_])/gu
+
+// GitHub's heading anchor, which GitLab and most editors read too, made of the heading as rendered. `taken` holds
+// the anchors the document has handed out.
 export function anchorSlug(text, taken) {
-  const base = String(text ?? '').toLowerCase()
+  const base = outsideCode(text, (s) => s.replaceAll(TAG_RE, '').replaceAll(EMPHASIS_RE, '$2')).toLowerCase()
     .replaceAll(/[^\p{L}\p{N}\p{M}\s_-]/gu, '')
     .replaceAll(/\s/gu, '-')
   let slug = base
@@ -86,8 +104,7 @@ const HEADING_LINE_RE = /^( {0,3})(\\*#)/u
 export function prose(text) {
   const s = normalizeNewlines(text).trim()
   if (!s) return ''
-  const escaped = mapProseLines(s, (line) => line.replace(HEADING_LINE_RE, '$1\\$2'))
-  const { closer } = readFences(escaped)
+  const { text: escaped, closer } = readFences(s, (line) => line.replace(HEADING_LINE_RE, '$1\\$2'))
   return closer === null ? escaped : `${escaped}\n${closer}`
 }
 

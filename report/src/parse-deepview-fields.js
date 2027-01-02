@@ -1,10 +1,10 @@
 // Each reader is the inverse of a write-md-finding.js writer (readLocation of locationText, and so on).
 
-import { REVALIDATE_KINDS, firstLine } from './finding.js'
+import { REVALIDATE_KINDS, firstLine, labelledParagraph } from './finding.js'
 import { SEVERITY_LABELS, SOURCE_LABELS } from './labels.js'
 import { FILE_LINE_RE, fenceRanges, findMdLink, inFence, isCommitHash } from './md-structure.js'
-import { isHttpUrl, unescapeHeadings } from './md-text.js'
-import { CODE_FIELDS, PLAIN_FIELDS, NARRATIVE as WRITTEN_NARRATIVE } from './write-md-finding.js'
+import { CODE_SPAN_RE, isHttpUrl, unescapeHeadings } from './md-text.js'
+import { CODE_FIELDS, PLAIN_FIELDS, NARRATIVE as WRITTEN_NARRATIVE, cutHeading } from './write-md-finding.js'
 
 const SEVERITY_KEYS = new Map(Object.entries(SEVERITY_LABELS).map(([k, v]) => [v.toLowerCase(), k]))
 const SOURCE_KEYS = new Map(Object.entries(SOURCE_LABELS).map(([k, v]) => [v.toLowerCase(), k]))
@@ -12,7 +12,7 @@ const SOURCE_KEYS = new Map(Object.entries(SOURCE_LABELS).map(([k, v]) => [v.toL
 // Less the padding md-text.js `code` adds by a backtick. Its fence outruns any run inside, so the first run of its
 // length closes it.
 function codeSpan(s) {
-  const m = /(`+)(.+?)\1(?!`)/u.exec(s)
+  const [m] = s.matchAll(CODE_SPAN_RE)
   if (!m) return null
   const inner = m[2]
   if (inner.length > 2 && inner.startsWith(' ') && inner.endsWith(' ')) {
@@ -53,10 +53,10 @@ export function tierOf(label) {
 function readLocation(value) {
   const out = {}
   let s = value
-  const named = / \u00B7 (`+)(.+?)\1$/u.exec(s)
-  if (named) {
-    Object.assign(out, exportNames(codeSpan(named[0])))
-    s = s.slice(0, named.index)
+  const last = [...s.matchAll(CODE_SPAN_RE)].at(-1)
+  if (last && s.endsWith(` \u00B7 ${last[0]}`)) {
+    Object.assign(out, exportNames(codeSpan(last[0])))
+    s = s.slice(0, last.index - 3)
   }
   const link = readLink(s)
   const label = codeSpan(link ? link.label : s)
@@ -86,7 +86,7 @@ function readSeverity(value) {
 }
 
 // The closed vocabularies of a run's line (finding.js runMetaLine), which let it be read back word by word.
-const EFFORTS = new Set(['max', 'xhigh', 'high', 'medium', 'low', 'minimal'])
+const EFFORTS = new Set(['max', 'xhigh', 'high', 'medium', 'low', 'minimal', 'manual'])
 const IMPORT_MODES = new Set(['list', 'isolate'])
 
 // A model's pretty name carries a version (`opus 5`, `gpt 5.5`) or a family, where a mode (`security`) carries
@@ -238,9 +238,8 @@ export function narrativeSplit(sections) {
 export function buildDescription(title, lead, paragraphs) {
   const parts = []
   const first = firstLine(lead)
-  const cut = title.endsWith('\u2026') ? title.slice(0, -1).trimEnd() : ''
-  if (!title || first === title || (cut && first.startsWith(cut))) parts.push(lead)
+  if (!title || first === title || cutHeading(first) === title) parts.push(lead)
   else parts.push(title, lead)
-  for (const { label, body } of paragraphs) parts.push(body ? `**${label}:** ${body}` : `**${label}:**`)
+  for (const { label, body } of paragraphs) parts.push(body ? labelledParagraph(label, body) : `**${label}:**`)
   return parts.filter(Boolean).join('\n\n')
 }

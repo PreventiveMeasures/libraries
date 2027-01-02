@@ -1,12 +1,19 @@
-import { isCommitHash, normalizeNewlines } from './md-structure.js'
+import { tableCells as cells, isCommitHash, normalizeNewlines } from './md-structure.js'
 
 const SOURCE = 'markdown-generic'
 const HEADERS = ['#', 'id', 'product', 'priority', 'vulnerability']
 const FIELDS = ['title', 'description', 'root cause', 'code references', 'attack scenario', 'steps to reproduce', 'impact', 'patch']
 const FIELD_RE = /^(?:#{3,6}[ \t]+)?(?:\*\*)?(Title|Description|Root Cause|Code references|Attack Scenario|Steps to Reproduce(?:[ \t]+.*?)?|Impact|Patch):?(?:\*\*)?(?:[ \t]+#+)?[ \t]*$/gimu
 const SEVERITY = { P0: 'critical', P1: 'high', P2: 'medium', P3: 'low', P4: 'informational' }
-const cells = (line) => line.trim().slice(1, -1).split('|').map((cell) => cell.trim())
+const isPathPart = (part) => part === part.trim() && !/[\\/:?#\p{Cc}]/u.test(part)
 function requireSupported(ok, detail) { if (!ok) throw new Error(`Markdown (generic): unsupported ${detail}`) }
+
+// A name that is none once decoded (`a%2Fb.js`) stays encoded.
+function fileName(part) {
+  let name = part
+  try { name = decodeURIComponent(part) } catch { /* stays encoded */ }
+  return isPathPart(name) ? name : part
+}
 
 function links(text) {
   return [...new Set(text.split('\n').map((line) => line.trim()).filter(Boolean))].map((raw) => {
@@ -21,8 +28,8 @@ function links(text) {
     const anchor = /^#L(\d+)(?:-L?(\d+))?$/u.exec(url.hash)
     let directory = kind === 'blob' ? path.slice(0, -1) : kind === 'tree' ? path : []
     try { directory = directory.map(decodeURIComponent) } catch { requireSupported(false, 'repository directory encoding') }
-    requireSupported(directory.every((part) => part === part.trim() && !/[\\/:?#\p{Cc}]/u.test(part)), 'repository directory')
-    return { repo, ref, directory, ...(kind === 'blob' && path.length && { evidence: { file: path.join('/'), line: anchor ? anchor.slice(1).filter(Boolean).join('-') : '?', url: raw } }) }
+    requireSupported(directory.every(isPathPart), 'repository directory')
+    return { repo, ref, directory, ...(kind === 'blob' && path.length && { evidence: { file: [...directory, fileName(path.at(-1))].join('/'), line: anchor ? anchor.slice(1).filter(Boolean).join('-') : '?', url: raw } }) }
   })
 }
 

@@ -705,6 +705,13 @@ describe('parsePioliumFindings — Findings by Severity layout', () => {
     ), [{ file: 'src/http/errors.js', line: '9', severity: 'medium', description: 'Verbose error responses' }])
   })
 
+  it('takes a list item opening on "No" for a finding, unless it says there is none', () => {
+    const titles = ['No authentication on the admin API', 'No validation of findings']
+    const none = ['No findings.', 'No high, medium or low-severity issues were confirmed.', 'No **HIGH** candidates survived.', 'No critical or high.']
+    const findings = reported('## Findings by Severity', '', '### High', '', ...[...titles, ...none].map((item) => `- ${item}`))
+    assert.deepEqual(findings.map((f) => f.description), titles)
+  })
+
   for (const [name, section] of [
     ['accepts a severity group promoted to the section level', '## Critical Findings'],
     ['accepts #### findings directly under a findings section', '## Findings'],

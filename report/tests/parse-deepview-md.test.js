@@ -118,6 +118,7 @@ describe('parseDeepviewMarkdown — the header, at the report level', () => {
     const run = (extra) => parseDeepviewMarkdown(exportOf({ findings: [finding(extra)] }))
     assert.deepEqual(run({ type: 'correctness' }), { type: 'correctness', findings: [finding()] })
     assert.deepEqual(run({ model: 'anthropic/claude-opus-5', effort: 'max' }), { model: 'opus 5', effort: 'max', findings: [finding()] })
+    assert.deepEqual(run({ model: 'anthropic/claude-opus-5', effort: 'manual' }), { model: 'opus 5', effort: 'manual', findings: [finding()] })
   })
 
   it('reads the repository, a slug or a URL', () => {
@@ -257,6 +258,12 @@ describe('parseDeepviewMarkdown — the narrative', () => {
     assertKept({ description: `${long}\n\nWith a body.\n\n**Root Cause:** Boom.` })
   })
 
+  it('takes no name for a cut one that isn\'t', () => {
+    const description = 'Loading spinner hides the token.\n\nMore.'
+    assert.equal(one({ title: 'Loading\u2026', description }).description, `Loading\u2026\n\n${description}`)
+    assert.equal(one({ title: 'First half\nsecond half', description }).description, `First half second half\n\n${description}`)
+  })
+
   it('keeps a description that opens on a fence, and a fence holding heading lines, whole', () => {
     assertKept({ description: '```md\n#### not a section\n\n## nor a tier\n```\n\nProse under it.' })
     assertKept({ description: 'Lead.\n\n```sh\n### 2. not a finding\n```' })
@@ -279,6 +286,9 @@ describe('parseDeepviewMarkdown — the narrative', () => {
     }
     assertKept({ impact: '## not a section\n\nreally', evidence: [{ file: 'a.js', line: '1', text: '### nor here' }] })
     assertKept({ impact: '\\## kept', evidence: [{ file: 'a.js', line: '1', text: '\\### kept' }] })
+    // Escaped, `## Fix` no longer ends the item, and the page leaves a fence open.
+    const torn = 'T\n\n- item\n## Fix\n  ```sh\n## build\nmake\n  ```\n\nThe rest.'
+    assert.deepEqual(one({ description: torn }), finding({ description: `${torn}\n\`\`\`` }))
     // A case's own title too.
     const groups = [[finding({ description: 'The name' }), finding({ id: 'f2', description: '## Another name' })]]
     assert.deepEqual(parseDeepviewMarkdown(exportOf({ groups })), { groups })
@@ -300,6 +310,16 @@ describe('parseDeepviewMarkdown — the narrative', () => {
     assertKept({ description: 'Lead.\n\n**Impact:** From the prose.', impact: 'From the field.' })
     // A label with nothing under it, and prose after a labelled paragraph.
     assertKept({ description: 'Lead.\n\n**PoC:**\n\n**Note:** Trailing.\n\nMore.' })
+    // A snippet under its label, which holds one of its own.
+    assertKept({ description: 'Lead.\n\n**PoC:**\n```js\nload()\n\n// **Note:** run\n```\n\n**Note:** Trailing.' })
+  })
+
+  it('keeps a paragraph labelled as one of the document\'s own sections in the description, as it is written', () => {
+    for (const label of ['Evidence', 'Comment', 'Severity correction', 'Case 1 of 2']) {
+      const description = `Lead.\n\n**${label}:**\n- a\n- b\n\n**Root Cause:** B.\n\n**${label}:** Again.`
+      assertKept({ description, evidence: [{ file: 'src/b.js', line: '3' }] })
+      assert.ok(exportOf({ findings: [finding({ description })] }).includes(`\n**${label}:**\n- a\n`), label)
+    }
   })
 
   it('reads the evidence rows, notes and all', () => {

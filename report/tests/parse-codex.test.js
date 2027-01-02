@@ -100,6 +100,10 @@ describe('parseCodexCsvToScans — row → finding mapping', () => {
     })
   }
 
+  it('reads past a byte order mark', () => {
+    assert.deepEqual(parseCodexCsvToScans(`\uFEFF${csv(row())}`), SCANS)
+  })
+
   it('makes no phantom finding of a second newline at end of file', () => {
     assert.deepEqual(parseCodexCsvToScans(`${csv(row())}\n`), SCANS)
   })
