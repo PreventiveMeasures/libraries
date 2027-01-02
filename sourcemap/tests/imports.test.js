@@ -288,5 +288,7 @@ describe('what is not read', () => {
     assert.deepEqual(result.failed.map(({ file }) => file.path), ['flow.js'])
     assert.equal(typeof result.failed[0].error, 'string')
     assert.deepEqual(shown(result.edges), ['flow.js -> ok.js [require]', 'ok.js -> flow.js [import]'])
+    const { edges } = importEdges(sources({ 'a.js': "typeof import('./b.js'); let cut = (", 'b.js': '' }))
+    assert.deepEqual(shown(edges), ['a.js -> b.js [dynamic-import]'], 'which in plain JavaScript is no type')
   })
 })

@@ -80,6 +80,14 @@ for (const [door, read] of DOORS) {
       assert.deepEqual(shown(read, map, code), ['a.js -> b.js', 'a.js -> c.js', 'a.js -> d.js'])
     })
 
+    it('ids inlined with the padding Metro keeps the columns by, an import()\'s among them', () => {
+      const [map, code] = bundle([
+        ['a.js', '__d(function(g,r,i,a,m,e,d){r(1    );r(2  )(3  ,d.paths);f(4,x.paths)},0);'],
+        ...['b.js', 'asyncRequire.js', 'lazy.js', 'c.js'].map((file, i) => [file, `__d(function(){},${i + 1});`]),
+      ])
+      assert.deepEqual(shown(read, map, code), ['a.js -> b.js', 'a.js -> asyncRequire.js', 'a.js -> lazy.js'])
+    })
+
     it('names a module by the file most of its code maps to, in a flat map too', () => {
       // The factory's first line maps to a helper's file; most of it, to m.js.
       const [map, code] = bundle([
@@ -212,6 +220,27 @@ for (const [door, read] of DOORS) {
         'logo.png -> node_modules/react-native/Libraries/Image/AssetRegistry.js',
         'node_modules/pkg/lib/module/index.js -> node_modules/pkg/lib/module/View.js',
       ])
+    })
+
+    it('a CommonJS module\'s helpers, named with no digit, and none for a name of the source\'s own', () => {
+      const helpers = ['classCallCheck', 'getPrototypeOf', 'possibleConstructorReturn', 'isNativeReflectConstruct', 'get', 'interopRequireDefault'].map((name) => `node_modules/@babel/runtime/helpers/${name}.js`)
+      const map = metroMap([
+        ['__prelude__', ''],
+        ['/app/a.js', '', ['_classCallCheck', '_callSuper', '_isNativeReflectConstruct']],
+        ['/app/b.js', 'module.exports = { _get() {} }', ['_get', '_currentValue2', '_constructor2']],
+        ...helpers.map((file) => [`/app/${file}`, '']),
+      ])
+      assert.deepEqual(shown(read, map), helpers.slice(0, 3).map((file) => `a.js -> ${file}`))
+    })
+
+    it('an asset\'s registry by its file, where other code required it before the first asset', () => {
+      const map = metroMap([['__prelude__', ''], ['/app/node_modules/@react-native/assets-registry/registry.js', ''], ['/app/logo.png', ''], ['/app/theme.js', '']])
+      assert.deepEqual(shown(read, map), ['logo.png -> node_modules/@react-native/assets-registry/registry.js'])
+    })
+
+    it('`typeof import()` as a request in an expression, and none in a type', () => {
+      const map = metroMap([['__prelude__', ''], ['a.js', "typeof import('./c')"], ['b.ts', "let b: typeof import('./c')"], ['d.ts', "const d = typeof import('./c')"], ['c.js', '']])
+      assert.deepEqual(shown(read, map), ['a.js -> c.js', 'd.ts -> c.js'])
     })
   })
 }

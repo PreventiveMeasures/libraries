@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { bundleEdges } from '@preventive/sourcemap/edges.js'
 import { bundle as fixture } from './fixtures.js'
-import { handWritten, shown } from './helpers.js'
+import { handWritten, minified, shown } from './helpers.js'
 
 // A scope-hoisted bundle has no imports left between the files it holds,
 // only names: code from one file naming a declaration from another. The
@@ -34,6 +34,7 @@ describe('the fixture project (see fixtures.js), as bundled', () => {
     // rollup inlines side.js's statement with no name to it, and maps
     // nothing of the shims its commonjs plugin writes around cjsdep.
     assert.deepEqual(shown(bundleEdges(...fixture('rollup')).edges), [
+      'node_modules/cjsdep/index.js -> node_modules/cjsdep/inner.js [reference]',
       'node_modules/dep/index.js -> node_modules/dep/util.js [reference]',
       'src/a.js -> src/b.js [reference]',
       'src/index.js -> (ext, package ext) [import]',
@@ -130,6 +131,22 @@ describe('a name is the declaration its scope makes it', () => {
   })
 })
 
+it('on one line, a declaration esbuild leaves unmapped is not the file\'s before it, but the one\'s all in it is', () => {
+  assert.deepEqual(shown(bundleEdges(...minified([
+    ['first.js', 'var '],
+    ['first.js', 'a=1'],
+    [null, ',b=w(n=>{'],
+    ['second.js', 'n.x=2'],
+    [null, '});var c=w(n=>{'],
+    ['third.js', 'n.x=b()'],
+    [null, '});(function(g){'],
+    // After a function a minifier inlined, still in the statement its segment covers.
+    ['user.js', 'var u=function(t){return t}(c(g));'],
+    ['last.js', 'u(a)'],
+    [null, '})();'],
+  ])).edges), ['last.js -> first.js [reference]', 'last.js -> user.js [reference]', 'third.js -> second.js [reference]', 'user.js -> third.js [reference]'])
+})
+
 describe('what a bundle leaves to the runtime is an edge from the file naming it', () => {
   it('kept imports, by their bindings or their own place; require() and import() of no declared require, a computed one\'s too', () => {
     assert.deepEqual(shown(generated([
@@ -141,6 +158,13 @@ describe('what a bundle leaves to the runtime is an edge from the file naming it
       'top.js -> (side-effect, package side-effect) [import]', 'use.js -> () [dynamic-import]', 'use.js -> () [require]', 'use.js -> (kept, package kept) [import]',
       'use.js -> (lazy, package lazy) [dynamic-import]', 'use.js -> (node:fs, builtin) [require]', 'use.js -> (null, package null) [require]',
     ])
+  })
+
+  it('what esbuild\'s ES module output requires by its stand-in for `require`', () => {
+    assert.deepEqual(shown(generated([
+      [null, 'var r=(n=>typeof require<"u"?require:n)(function(n){if(typeof require<"u")return require.apply(this,arguments);throw Error("Dynamic require")});'],
+      ['use.js', 'r("ext"); (r => r("own"))(x)'],
+    ]).edges), ['use.js -> (ext, package ext) [require]'])
   })
 
   it('throws for a bundle that does not parse', () => {

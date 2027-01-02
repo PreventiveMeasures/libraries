@@ -14,6 +14,17 @@ describe('a source becomes a path', () => {
     assert.equal(sourcePath('webpack:///./node_modules/x/i.js', 'dist/main.js.map'), 'node_modules/x/i.js')
     assert.equal(sourcePath('webpack-internal:///./src/a.js'), 'src/a.js')
     assert.equal(sourcePath('webpack://fx/external module "ext"'), 'external module "ext"')
+    // A scoped package's name, or a scope alone.
+    assert.equal(sourcePath('webpack://@fx/app/./src/a.js'), 'src/a.js')
+    assert.equal(sourcePath('webpack://@fx/webpack/webpack/bootstrap'), 'webpack/bootstrap')
+    assert.equal(sourcePath('webpack://@fx/webpack/bootstrap'), 'webpack/bootstrap')
+    assert.equal(sourcePath('webpack://@fx/external module "a/b"'), 'external module "a/b"')
+  })
+
+  it('undoes esbuild\'s escapes of webpack\'s sources, where a name of webpack\'s own shows them, and of no others', () => {
+    const paths = (...sources) => readSourceMap({ version: 3, sources, mappings: '' }).files.map((file) => file.path)
+    assert.deepEqual(paths('webpack://@s/app/external%20%22a%22', 'webpack://app/./a%20b.js?c=%20d', 'https://cdn.example/a%2Fb.js'), ['external "a"', 'a b.js?c=%20d', 'https://cdn.example/a%2Fb.js'])
+    assert.deepEqual(paths('webpack://app/external "a"', 'webpack://app/./a%20b.js'), ['external "a"', 'a%20b.js'])
   })
 
   it('reads a file:// URL as the path it is', () => {
@@ -84,6 +95,7 @@ describe('a path through node_modules names its package', () => {
   it('by the last node_modules on it', () => {
     assert.deepEqual(pkg('node_modules/dep/index.js'), ['dep', null, 'node_modules/dep', 'index.js'])
     assert.deepEqual(pkg('../node_modules/@scope/dep/lib/a.js'), ['@scope/dep', null, '../node_modules/@scope/dep', 'lib/a.js'])
+    assert.deepEqual(pkg('node_modules/@_s/_dep/a.js'), ['@_s/_dep', null, 'node_modules/@_s/_dep', 'a.js'])
     assert.deepEqual(pkg('/app/node_modules/a/node_modules/b/x/y.js'), ['b', null, '/app/node_modules/a/node_modules/b', 'x/y.js'])
     // A URL's by its path, a query its file's own.
     assert.deepEqual(pkg('https://cdn.example/node_modules/dep/a.js?v=1'), ['dep', null, 'https://cdn.example/node_modules/dep', 'a.js?v=1'])
