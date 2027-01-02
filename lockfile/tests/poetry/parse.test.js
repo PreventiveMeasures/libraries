@@ -207,6 +207,20 @@ describe('packages', () => {
     refuses(edit(['socks = ["PySocks (>=1.5.6,!=1.5.7)"]', 'socks = ["PySocks (>=1.5.6"]']), '"PySocks (>=1.5.6" is not a requirement', 'package[0].extras.socks[0]')
   })
 
+  it('an extra\'s union of versions, in brackets alone', () => {
+    const extra = (requirement) => edit(['"PySocks (>=1.5.6,!=1.5.7)"', JSON.stringify(requirement)])
+    const union = 'coverage[toml] (>=5.0,<6.0.dev0 || >=6.2.dev0)'
+    assert.deepEqual(parsePoetryLock(extra(union)).packages[0].extras.socks, [union])
+    for (const requirement of ['a (>=1 || )', 'a >=1 || >=3']) refuses(extra(requirement), `"${requirement}" is not a requirement`, 'package[0].extras.socks[0]')
+  })
+
+  it('the marker `<empty>`, of a package and of a dependency', () => {
+    const text = edit(['markers = {dev = "sys_platform == \\"win32\\""}', 'markers = {dev = "<empty>"}'], ['markers = "extra == \\"socks\\""', 'markers = "<empty>"'])
+    const [requests, second] = parsePoetryLock(text).packages
+    assert.deepEqual([requests.dependencies.PySocks[0].markers, second.markers.dev], ['<empty>', '<empty>'])
+    assert.equal(parsePoetryLock(edit(['markers = {dev = "sys_platform == \\"win32\\""}', 'markers = "<empty>"'])).packages[1].markers.main, '<empty>')
+  })
+
   it('a root extra of a package Poetry left unlocked, as no Python the project takes meets its markers', () => {
     assert.deepEqual(plainJson(parsePoetryLock(edit(['git = ["b"]', 'git = ["b", "futures"]'])).extras), { git: ['b', 'futures'] })
     refuses(edit(['git = ["b"]', 'git = ["e e"]']), '"e e" is not a package name', 'extras.git[0]')

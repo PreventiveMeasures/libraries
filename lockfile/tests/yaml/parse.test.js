@@ -37,6 +37,7 @@ describe('the shapes pnpm writes', () => {
     assert.deepEqual(parse("e: {'0': node >=0.6.0, node: ^20.19.0 || >=22.12.0}\n"), { e: { 0: 'node >=0.6.0', node: '^20.19.0 || >=22.12.0' } })
     assert.deepEqual(parse("o: ['!win32', \"x\"]\nn: [1, true, null]\n"), { o: ['!win32', 'x'], n: [1, true, null] })
     assert.deepEqual(parse('a: [x,y]\nb: [1 2]\n'), { a: ['x', 'y'], b: ['1 2'] })
+    assert.deepEqual(parse('os: {a: {}, b: [x, y], c: {d: 1}}\n'), { os: { a: {}, b: ['x', 'y'], c: { d: 1 } } })
   })
 
   it('quoted scalars', () => {
@@ -79,6 +80,7 @@ describe('the shapes pnpm writes', () => {
     assert.deepEqual(parse('a: true\nb: false\nc: null\n'), { a: true, b: false, c: null })
     assert.deepEqual(parse('a: 0\nb: -1\nc: 1.5\nd: 1e3\ne: 1E-2\nf: -0.5\ng: 5.4\nh: 9007199254740991\n'), { a: 0, b: -1, c: 1.5, d: 1000, e: 0.01, f: -0.5, g: 5.4, h: 9007199254740991 })
     assert.deepEqual(parse("a: 'true'\nb: \"1\"\nc: 18.2.0\nd: 1.0.1\ne: 1e5x\nf: Infinity\ng: NaN\nh: yes\ni: no\nj: on\nk: off\n"), { a: 'true', b: '1', c: '18.2.0', d: '1.0.1', e: '1e5x', f: 'Infinity', g: 'NaN', h: 'yes', i: 'no', j: 'on', k: 'off' })
+    assert.deepEqual(parse('a: 0bb4d6\nb: 0b12\nc: 0o18\n'), { a: '0bb4d6', b: '0b12', c: '0o18' })
     assert.ok(Object.is(parseYaml('a: -0.0').a, -0))
     // Close to a date, but not one to js-yaml either.
     assert.deepEqual(parse("a: 2001-1-1\nb: 2001-12-14x\nc: 20011-12-14\nd: 2001-12-14T21:59\ne: '2001-12-14'\n"), { a: '2001-1-1', b: '2001-12-14x', c: '20011-12-14', d: '2001-12-14T21:59', e: '2001-12-14' })
@@ -136,6 +138,7 @@ describe('the shapes pnpm writes', () => {
     assert.deepEqual(parse('- |-\n  x\n- y\n'), ['x', 'y'])
     assert.deepEqual(parse('- a: |\n    x\n  b: 1\n'), [{ a: 'x\n', b: 1 }])
     assert.deepEqual(parse('a:\n  b: |-\n    x\n  c: 1\nd: 2\n'), { a: { b: 'x', c: 1 }, d: 2 })
+    assert.deepEqual(parse('a: |\n    x\n    # text\n  # c\nb: 1\n'), { a: 'x\n# text\n', b: 1 })
   })
 
   it('literal block scalars take their indentation from blank lines too, as js-yaml does', () => {
@@ -224,10 +227,11 @@ describe('what it refuses', () => {
     ['a: |0\n  text', /unsupported block scalar/u, 0],
     ['a: |\n  x\n y', /bad indentation in the block scalar at line 3/u, 2],
     ['a: |2\n x', /bad indentation in the block scalar/u, 1],
+    ['a: |\n    x\n  # c\n    y', /^bad indentation at line 4$/u, 3],
     ['a: |\n    \n  x', /bad indentation in the block scalar at line 3/u, 2],
-    // Flow collections: one line, one level, scalars only, no trailing comma.
+    // Flow collections: one line, in a sequence scalars only, no trailing comma.
     ['a: {b: 1,\n  c: 2}', /expected a scalar, found the end of the line/u, 0],
-    ['a: {b: {c: 1}}', /expected a scalar, found "\{c: 1\}\}"/u, 0],
+    ['a: [{b: 1}]', /expected a scalar, found "\{b: 1\}\]"/u, 0],
     ['a: [[1]]', /expected a scalar, found "\[1\]\]"/u, 0],
     ['a: [1, 2,]', /expected a scalar, found "\]"/u, 0],
     ['a: {b: 1} c', /unexpected " c" after the value/u, 0],

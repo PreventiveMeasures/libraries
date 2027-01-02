@@ -26,7 +26,7 @@ export interface UvConflictItem {
  * Where a package comes from: paths are from the workspace root, `/` between segments, and a subdirectory
  * or a git source's `path` is within the repository or the archive. `id` is the source as uv shows it:
  * `registry+URL`, `git+URL`, `direct+URL`, a subdirectory added as `#subdirectory=`, or the kind, `+`,
- * and the path.
+ * and the path. A directory above, which uv writes `../`, is `..`.
  */
 export type UvSource =
   /** A registry by its index URL, or a local one by its directory */
@@ -43,7 +43,7 @@ export type UvSource =
     lfs: boolean;
     id: string;
   }
-  /** An archive, an sdist or a wheel, by URL */
+  /** An archive, an sdist or a wheel, by URL, with any credentials it was given */
   | { type: 'url'; url: string; subdirectory: string | undefined; id: string }
   /** An archive by path */
   | { type: 'path'; path: string; id: string }
@@ -92,8 +92,8 @@ export interface UvDependency {
 }
 
 /**
- * A registry's file by `url`, a local registry's by `path` from its directory; a URL's, a path's or a git
- * archive's by neither
+ * A registry's file by `url`, with any credentials it has, a local registry's by `path` from its directory;
+ * a URL's, a path's or a git archive's by neither
  */
 export interface UvSdist {
   url: string | undefined;
@@ -129,7 +129,12 @@ export interface UvPackage {
   optionalDependencies: Record<string, UvDependency[]>;
   /** By group: what each adds */
   devDependencies: Record<string, UvDependency[]>;
+  /** What uv installs by default; undefined for `dev`, and of a revision before 5, which does not say */
+  defaultGroups: string[] | 'all' | undefined;
+  /** By group, the Python it and the groups it includes need, as specifiers; none of a revision before 5 */
+  groupRequiresPython: Record<string, string>;
   sdist: UvSdist | undefined;
+  /** A name may be listed more than once */
   wheels: UvWheel[];
   metadata: UvMetadata;
 }
@@ -158,6 +163,9 @@ export interface UvManifest {
   excludes: string[];
   buildConstraints: UvRequirement[];
   dependencyGroups: Record<string, UvRequirement[]>;
+  /** As a package's, of a workspace root that is no package */
+  defaultGroups: string[] | 'all' | undefined;
+  groupRequiresPython: Record<string, string>;
   /** Metadata given in place of a package's own; `requiresDist` in PEP 508's text */
   dependencyMetadata: {
     name: string;
@@ -171,7 +179,7 @@ export interface UvManifest {
 export interface UvLockfile {
   version: 1;
   /** 0 where none is written, as by uv 0.5 and older */
-  revision: 0 | 1 | 2 | 3;
+  revision: 0 | 1 | 2 | 3 | 5;
   requiresPython: string;
   /** The forks the resolution split into, as markers */
   resolutionMarkers: string[];
@@ -189,7 +197,7 @@ export interface UvLockfile {
 }
 
 /**
- * Read a uv.lock of `version = 1`, revision 3 or older
+ * Read a uv.lock of `version = 1`, revision 5 or older, but for 4, a preview
  *
  * Refuses a field uv would drop, a name, extra, group or version not in the normal form uv writes, an
  * absolute path, a git source without its commit, a file without the hash uv writes of it, a package

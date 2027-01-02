@@ -29,7 +29,7 @@ export interface PylockVcs {
   subdirectory: string | undefined;
 }
 
-/** A source tree, by path from the lockfile's directory */
+/** A source tree, by path from the lockfile's directory; one above it, which uv writes `../`, is `..` */
 export interface PylockDirectory {
   path: string;
   editable: boolean;
@@ -70,8 +70,10 @@ export interface PylockPackage {
   vcs: PylockVcs | undefined;
   directory: PylockDirectory | undefined;
   archive: PylockArchive | undefined;
+  /** An http(s) URL, or a `file:` one */
   index: string | undefined;
   sdist: PylockDistribution | undefined;
+  /** A name may be listed more than once, of which packaging takes the first */
   wheels: PylockDistribution[];
   /** Each as written, with its `kind` */
   attestationIdentities: TomlTable[];

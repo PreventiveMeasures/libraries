@@ -190,6 +190,7 @@ function readLiteral(doc, header, indent, owner) {
   let more = null
   for (let line = doc.line; line !== undefined && (line.text === '' || line.indent > indent); line = advance(doc)) {
     if (!known) inner = Math.max(inner, line.indent)
+    if (known && line.indent < inner && line.text.startsWith('#')) break
     known ||= line.text !== ''
     if (line.text !== '' && line.indent < inner) throw new YamlError('bad indentation in the block scalar', line.number)
     const content = `${' '.repeat(Math.max(line.indent - inner, 0))}${line.text}`

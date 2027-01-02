@@ -2,7 +2,7 @@ import { LockfileError, at } from '../error.js'
 import { checkName, checkRelative } from '../names.js'
 import { KINDS } from '../graph.js'
 import { boolean, field, mapping, orEmpty, record, string, text } from '../shape.js'
-import { byName, target } from './packages.js'
+import { target } from './packages.js'
 
 const FIELDS = [...KINDS, 'dependenciesMeta', 'publishDirectory', 'linkDirectory']
 export const ENV_KINDS = ['configDependencies', 'packageManagerDependencies']
@@ -26,7 +26,20 @@ function readDependencies(importer, kinds, id, where, snapshots) {
   return result
 }
 
-const readMeta = byName(['injected', 'node'], (item, here) => ({ injected: field(item, 'injected', here, boolean) ?? false, node: field(item, 'node', here, text) }))
+// pnpm copies the manifest's, Yarn's `built` and `unplugged` among it, and the version `yarn unplug` puts in a key.
+const readMeta = (value, where) => mapping(orEmpty(value), where, (item, here, key) => {
+  record(item, here, ['injected', 'node', 'optional', 'built', 'unplugged'])
+  checkName(key.replace(/(?<=.)@.*/su, ''), here)
+  const is = (name) => field(item, name, here, boolean)
+  return { injected: is('injected') ?? false, node: field(item, 'node', here, text), optional: is('optional') ?? false, built: is('built'), unplugged: is('unplugged') }
+})
+
+// pnpm copies the manifest's, `./dist` and `dist/` too.
+function readDirectory(value, where) {
+  const segments = text(value, where).split('/').filter((segment) => segment !== '' && segment !== '.')
+  checkRelative(value.startsWith('/') ? value : segments.join('/') || '.', where)
+  return value
+}
 
 function readImporter(importer, id, where, snapshots) {
   record(importer, where, FIELDS)
@@ -36,7 +49,7 @@ function readImporter(importer, id, where, snapshots) {
   return {
     ...readDependencies(importer, KINDS, id, where, snapshots),
     dependenciesMeta: readMeta(importer.dependenciesMeta, at(where, 'dependenciesMeta')),
-    publishDirectory: field(importer, 'publishDirectory', where, checkRelative),
+    publishDirectory: field(importer, 'publishDirectory', where, readDirectory),
     linkDirectory: importer.linkDirectory !== false,
   }
 }

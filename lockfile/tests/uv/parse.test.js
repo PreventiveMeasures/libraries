@@ -111,10 +111,10 @@ describe('the graph', () => {
 })
 
 describe('the format', () => {
-  it('refuses another version, a revision past 3, and the format of uv 0.2', () => {
+  it('refuses another version, a revision uv writes only as a preview, and the format of uv 0.2', () => {
     refuses(edit(['version = 1\n', 'version = 2\n']), 'unsupported version: expected 1, found the integer 2', 'version')
     refuses(edit(['version = 1\n', '']), 'no `version`: a lockfile of uv 0.2 or older, which is not read here', 'version')
-    refuses(edit(['revision = 3', 'revision = 4']), 'unsupported revision: expected 1, 2 or 3, found the integer 4', 'revision')
+    refuses(edit(['revision = 3', 'revision = 4']), 'unsupported revision: expected 1, 2, 3 or 5, found the integer 4', 'revision')
     refuses(edit(['[[package]]\nname = "b"', '[[distribution]]\nname = "b"']), '`distribution` is what uv 0.2 and older wrote for `package`, which is not read here', 'distribution')
     assert.equal(parseUvLock(edit(['revision = 3\n', ''])).revision, 0)
   })
@@ -153,6 +153,19 @@ describe('sources', () => {
   it('refuses a path that is absolute or out of normal form', () => {
     refuses(sourceOfProject('virtual = "/home/x"'), '"/home/x" is absolute, and only reads on the machine that wrote it', 'package[4].source.virtual')
     refuses(sourceOfProject('virtual = "a/./b"'), '"a/./b" is not a relative path in normal form', 'package[4].source.virtual')
+  })
+
+  it('a directory above, which alone uv ends with a slash', () => {
+    assert.equal(parseUvLock(sourceOfProject('virtual = "../../"')).packages['project==0.1.0 @ virtual+../..'].source.path, '../..')
+    refuses(sourceOfProject('virtual = "../c/"'), '"../c/" is not a relative path in normal form', 'package[4].source.virtual')
+  })
+
+  it('a repository by ssh with the user `git`, and no other', () => {
+    const git = (url) => sourceOfB(`git = "${url}?tag=v2#${C}"`)
+    assert.ok(parseUvLock(git('ssh://git@github.com/o/b')).packages[`b==2.0.0 @ git+ssh://git@github.com/o/b?tag=v2#${C}`])
+    for (const url of ['ssh://me@github.com/o/b', 'https://git@github.com/o/b']) {
+      refuses(git(url), `"${url}?tag=v2#${C}" has credentials in it, which uv does not write`, 'package[1].source.git')
+    }
   })
 
   it('refuses a URL out of normal form, or with credentials', () => {
@@ -217,6 +230,12 @@ describe('files', () => {
     const [a] = Object.values(parseUvLock(text).packages)
     assert.deepEqual([a.source.url, a.wheels[0].url], [url, url])
     refuses(text.replaceAll('a^b', 'a%5Eb').replace('a%5Eb', 'a^b'), '"https://files.example.com/a%5Eb/a-1.0.0-py3-none-any.whl" is not the URL the source names', 'package[0].wheels[0].url')
+  })
+
+  it('a file by the URL uv was given, with its credentials, and one name twice', () => {
+    const url = 'https://user:pw@files.example.com/a-1.0.0-py3-none-any.whl'
+    const { wheels } = parseUvLock(edit([WHEEL, `${WHEEL}, { url = "${url}", hash = "sha256:${H}" }`])).packages[A]
+    assert.deepEqual([wheels[0].filename, wheels[1].url], [wheels[1].filename, url])
   })
 
   it('refuses the file of a URL without its hash', () => {
@@ -308,6 +327,18 @@ dev = [{ name = "b", git = "https://github.com/o/b?tag=v2" }]
     assert.equal(lock.manifest.dependencyGroups.dev[0].source.commit, undefined)
   })
 
+  it('of revision 5, the default groups and the Python each group needs, of a package and of a root that is none', () => {
+    const lock = parseUvLock(replaced(
+      among('\n[manifest]\ndefault-groups = "all"\n\n[manifest.group-requires-python]\ndev = ">=3.13"\n'),
+      ['revision = 3', 'revision = 5'],
+      ['source = { virtual = "." }', 'source = { virtual = "." }\ndefault-groups = ["lint"]'],
+      ['[package.metadata]', '[package.group-requires-python]\nlint = ">=3.12"\n\n[package.metadata]'],
+    ))
+    const project = lock.packages[PROJECT]
+    assert.deepEqual([lock.revision, lock.manifest.defaultGroups, project.defaultGroups], [5, 'all', ['lint']])
+    assert.deepEqual([lock.manifest, project].map((item) => ({ ...item.groupRequiresPython })), [{ dev: '>=3.13' }, { lint: '>=3.12' }])
+  })
+
   it('conflicts of whole packages, as uv writes for workspace members, and none of no package', () => {
     const conflicts = (sets) => among(`conflicts = ${sets}\n`)
     const lock = parseUvLock(conflicts('[[{ package = "a" }, { package = "b" }]]'))
@@ -326,7 +357,8 @@ dev = [{ name = "b", git = "https://github.com/o/b?tag=v2" }]
     refuses(among('\n[manifest]\nmembers = ["other"]\n'), '"other" is no package of a directory in the lockfile', 'manifest.members[0]')
   })
 
-  it('refuses an override of one package\'s dependencies, and a requirement of two sources', () => {
+  it('refuses an override or an exclusion of one package\'s dependencies, and a requirement of two sources', () => {
+    refuses(among('\n[manifest]\nexcludes = [{ package = { name = "a" }, dependencies = ["e"] }]\n'), 'an exclusion of one package\'s dependencies, which is not read here', 'manifest.excludes[0]')
     refuses(among('\n[manifest]\noverrides = [{ package = { name = "a" }, dependencies = [] }]\n'), 'an override of one package\'s dependencies, which is not read here', 'manifest.overrides[0]')
     refuses(edit(['{ name = "a", extras = ["x"] }', '{ name = "a", extras = ["x"], specifier = ">=1", path = "a" }']), 'more than one source: path, specifier', 'package[4].metadata["requires-dist"][0]')
   })

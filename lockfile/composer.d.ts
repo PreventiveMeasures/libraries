@@ -15,8 +15,8 @@ export interface ComposerOptions {
   /**
    * The text of the project's composer.json, which Composer holds the lockfile to: its name, version,
    * requirements, conflicts, provides and replaces. A version it does not give, Composer guesses from git;
-   * here any meets a constraint on it. One Composer refuses to load is refused, its `where` under
-   * `composerJson`.
+   * here any meets a requirement, and none a conflict but with `*`. One Composer refuses to load is
+   * refused, its `where` under `composerJson`.
    */
   composerJson?: string;
 }
@@ -111,7 +111,8 @@ export interface ComposerPackage {
   archive: { name: string | undefined; exclude: string[] };
   /** By event: what the package runs on it, which Composer does of the root's alone */
   scripts: Record<string, string[]>;
-  license: string[];
+  /** By name, or as asset-packagist.org's packages may have one, a mapping of `type` and `url` */
+  license: (string | Record<string, unknown>)[];
   authors: ComposerJson | undefined;
   description: string | undefined;
   homepage: string | undefined;

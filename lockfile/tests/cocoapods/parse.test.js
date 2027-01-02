@@ -388,6 +388,8 @@ describe('external sources', () => {
     assert.deepEqual(plain(git.external), { type: 'http', url: URL, fileType: 'zip', flatten: false, sha1: undefined, sha256: undefined, headers: ['Accept: */*', 'X-Token: a+b'] })
     assert.deepEqual(plain(git.checkout), plain(git.external))
     assert.deepEqual(plain(await gitOf(described(`{type: "zip", http: "${URL}", flatten: false, headers: ["Accept: */*", "X-Token: a+b"]}`))), plain(git))
+    const symbol = { http: URL, type: ':zip' }
+    assert.equal((await gitOf(external(symbol, `\`{:http=>"${URL}", :type=>:zip}\``, symbol))).external.fileType, 'zip')
     for (const inspected of [`{:http=>"${URL}", type: "zip", :flatten=>false, :headers=>["Accept: */*", "X-Token: a+b"]}`, `{:http=>"${URL}", :type=>"zip", :headers=>["Accept: */*", "X-Token: a+b"]}`]) {
       await refuses(described(inspected), `${JSON.stringify(`from \`${inspected}\``)} is not the options of EXTERNAL SOURCES, as Ruby's Hash#inspect writes them, as CocoaPods describes the external source`, 'DEPENDENCIES[2]')
     }

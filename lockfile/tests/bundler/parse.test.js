@@ -264,6 +264,7 @@ describe('sources', () => {
 describe('gems', () => {
   it('refuses a name, a version or a platform not as RubyGems writes it', () => {
     refuses(edit(['    a (1.2.0)', '    _a (1.2.0)']), '"_a" is not a gem name', 'specs["_a-1.2.0"]')
+    refuses(edit(['    a (1.2.0)', `    a (1.${'2'.repeat(1023)})`]), `"1.${'2'.repeat(198)}…" is not a version as RubyGems writes one`, `specs["a-1.${'2'.repeat(196)}…"]`)
     refuses(edit(['    a (1.2.0)', '    a (v1.2.0)']), '"v1.2.0" is not a version as RubyGems writes one', 'specs["a-v1.2.0"]')
     refuses(edit(['    a (1.2.0)', '    a (1.2.0-ruby)']), 'the platform ruby, which Bundler leaves out of a gem of no platform', 'specs["a-1.2.0"]')
     refuses(edit(['    a (1.2.0)', '    a (1.2.0-i686-linux)']), '"i686-linux" is not a platform as RubyGems writes one', 'specs["a-1.2.0-i686-linux"]')
@@ -291,6 +292,12 @@ describe('gems', () => {
     refuses(edit(['      a (~> 1.0)\n', '      b\n      a (~> 1.0)\n']), 'after "b", where Bundler sorts a gem\'s dependencies by name', 'specs["g-1.0.0"].dependencies.a')
     refuses(edit(['      a (~> 1.0)\n', '      a (~> 1.0)\n      a\n']), 'listed twice, where Bundler sorts a gem\'s dependencies by name', 'specs["g-1.0.0"].dependencies.a')
     assert.deepEqual(parsed(['(>= 1.0, < 2)', '(>= 0, < 2)']).specs['app-0.1.0'].dependencies.a, ['>= 0', '< 2'])
+  })
+
+  it('a name a gem depends on twice, as treetop 1.4.15 on polyglot, by both requirements', () => {
+    const twice = (second) => edit(['      a (~> 1.0)\n', `      a (>= 1, < 4)\n      ${second}\n`])
+    assert.deepEqual(parseGemfileLock(twice('a (>= 0.3.1)')).specs['g-1.0.0'].dependencies.a, ['>= 1', '< 4', '>= 0.3.1'])
+    refuses(twice('a (>= 1, < 4)'), 'listed twice, where Bundler sorts a gem\'s dependencies by name', 'specs["g-1.0.0"].dependencies.a')
   })
 
   it('what the Gemfile names no source of, from one default source, as Bundler takes it', () => {
@@ -342,6 +349,10 @@ describe('the graph', () => {
     const lock = parsed(['      a (~> 1.0)\n', '      a (~> 1.0)\n      bundler (>= 99)\n'], ['  app!\n', '  app!\n  bundler (>= 99)\n'])
     assert.deepEqual(lock.specs['g-1.0.0'].dependencies.bundler, ['>= 99'])
     assert.equal(lock.gems.bundler, undefined)
+  })
+
+  it('the Gemfile\'s for a platform not locked, which a gem another depends on need not meet', () => {
+    assert.deepEqual(parsed(['  app!\n', '  a (~> 0.6.0)\n  app!\n']).dependencies.a.requirements, ['~> 0.6.0'])
   })
 
   it('every gem reached from what the Gemfile asks for, and each name from one source', () => {

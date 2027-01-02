@@ -74,6 +74,9 @@ function isMarker(text) {
 
 export const checkMarker = checker(isMarker, 'an environment marker')
 
+// Poetry writes the marker no environment meets as `<empty>`.
+export const checkPoetryMarker = (value, where) => (value === '<empty>' ? value : checkMarker(value, where))
+
 // After a URL, PEP 508 wants a space before the `;`.
 const REQUIREMENT = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?[ \t]*(?:\[([^\]]*)\])?[ \t]*(.*)$/su
 
@@ -96,3 +99,6 @@ function isRequirement(text) {
 }
 
 export const checkRequirementText = checker(isRequirement, 'a requirement')
+
+// Poetry writes versions in brackets as a union too, `(>=5.0,<6.0.dev0 || >=6.2.dev0)`.
+export const checkPoetryRequirement = checker((text) => isRequirement(text.replace(/\([^()]*\)/u, (versions) => versions.replaceAll('||', ','))), 'a requirement')

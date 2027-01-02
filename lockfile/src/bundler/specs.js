@@ -2,8 +2,11 @@ import { LockfileError, at, quote } from '../error.js'
 import { fail } from '../lines.js'
 import { isGemName, isPlatform } from '../rubygems/gem.js'
 import { compareVersions, isVersion, parseRequirement } from '../rubygems/version.js'
-import { stringChecker as checker } from '../shape.js'
+import { stringChecker } from '../shape.js'
 import { splitLockName } from './syntax.js'
+
+// V8 hashes a string past 16383 characters by its length alone, so a table of many such keys takes quadratic time.
+const checker = (is, what) => stringChecker((text) => text.length <= 1024 && is(text), what)
 
 const checkGemName = checker(isGemName, 'a gem name')
 export const checkVersion = checker(isVersion, 'a version as RubyGems writes one')
@@ -31,15 +34,24 @@ function readRequirements(list, where) {
   return list
 }
 
-export function readNamed(list, where, what, read = (requirements) => requirements) {
+const written = (requirements) => requirements.join(', ') || '>= 0'
+
+// A gem may depend on one name twice, by two requirements. Bundler sorts the two by these in the order the gem gives
+// them, which the lockfile does not keep, so the least of the first is held to the greatest of the second.
+const isSecond = ({ requirements: first }, { requirements: second }) => written(first) !== written(second) && written(first.toReversed()) < written(second)
+
+export function readNamed(list, where, what, read = (requirements) => requirements, twice = false) {
   const named = Object.create(null)
   let prior
   for (const item of list) {
     const here = at(where, item.name)
     checkGemName(item.name, here)
-    if (prior !== undefined && item.name <= prior) throw new LockfileError(`${item.name === prior ? 'listed twice' : `after ${quote(prior)}`}, where Bundler sorts ${what} by name`, here)
-    prior = item.name
-    named[item.name] = read(readRequirements(item.requirements, here), item)
+    const again = twice && item.name === prior?.name && isSecond(prior, item)
+    if (prior !== undefined && item.name <= prior.name && !again) throw new LockfileError(`${item.name === prior.name ? 'listed twice' : `after ${quote(prior.name)}`}, where Bundler sorts ${what} by name`, here)
+    prior = item
+    const requirements = readRequirements(item.requirements, here)
+    if (again) for (const text of requirements) named[item.name].push(text)
+    else named[item.name] = read(requirements, item)
   }
   return named
 }
@@ -57,7 +69,7 @@ export function readSpecs(raw, local) {
       if (prior !== undefined && key < prior) throw new LockfileError(`after ${quote(prior)}, where Bundler sorts a source's gems by full name`, where)
       prior = key
       if (index === local) throw new LockfileError(`from sources[${index}], which has no remote: Bundler takes it from the gems installed where it runs`, where)
-      specs[key] = { name, version, platform, source: index, dependencies: readNamed(item.dependencies, at(where, 'dependencies'), 'a gem\'s dependencies'), checksum: undefined }
+      specs[key] = { name, version, platform, source: index, dependencies: readNamed(item.dependencies, at(where, 'dependencies'), 'a gem\'s dependencies', undefined, true), checksum: undefined }
     }
   }
   return specs

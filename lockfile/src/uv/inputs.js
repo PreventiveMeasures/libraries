@@ -5,7 +5,7 @@ import { checkNormalVersion, checkSpecifiers } from '../python/pep440.js'
 import { field } from '../shape.js'
 import { arrayOf, checker, string, stringsOf, table } from '../toml/shape.js'
 import { isTable } from '../toml/value.js'
-import { byName, checkTime, checkUrl, names } from './shape.js'
+import { byName, checkBareUrl, checkTime, checkUrl, names } from './shape.js'
 import { readGit } from './source.js'
 
 // `package` alone, uv writes for workspace members that conflict.
@@ -30,7 +30,7 @@ function readRequirementSource(value, where) {
     return {
       type,
       specifier: field(value, 'specifier', where, checkSpecifiers),
-      index: field(value, 'index', where, checkUrl) && value.index,
+      index: field(value, 'index', where, checkBareUrl) && value.index,
       conflict: field(value, 'conflict', where, readConflictItem),
     }
   }
@@ -66,14 +66,19 @@ function readStaticMetadata(value, where) {
   }
 }
 
-// uv 0.12 writes an override of one package's dependencies as a table of
-// `package` and `dependencies`.
-const overrides = arrayOf((item, where) => {
-  if (isTable(item) && Object.hasOwn(item, 'package')) throw new LockfileError('an override of one package\'s dependencies, which is not read here', where)
-  return readRequirement(item, where)
+// uv 0.12 writes an override or an exclusion of one package's dependencies as
+// a table of `package` and `dependencies`.
+const ofEvery = (what, read) => arrayOf((item, where) => {
+  if (isTable(item) && Object.hasOwn(item, 'package')) throw new LockfileError(`${what} of one package's dependencies, which is not read here`, where)
+  return read(item, where)
 })
+const overrides = ofEvery('an override', readRequirement)
+const excludes = ofEvery('an exclusion', checkNormalName)
 
-const MANIFEST = ['members', 'requirements', 'constraints', 'overrides', 'excludes', 'build-constraints', 'dependency-groups', 'dependency-metadata']
+export const readDefaultGroups = (value, where) => (value === 'all' ? value : names(value, where))
+export const readGroupPythons = (value, where) => byName(value, where, checkSpecifiers)
+
+const MANIFEST = ['members', 'default-groups', 'requirements', 'constraints', 'overrides', 'excludes', 'build-constraints', 'dependency-groups', 'group-requires-python', 'dependency-metadata']
 
 export function readManifest(value = Object.create(null)) {
   const where = 'manifest'
@@ -84,9 +89,11 @@ export function readManifest(value = Object.create(null)) {
     requirements: list('requirements', requirements),
     constraints: list('constraints', requirements),
     overrides: list('overrides', overrides),
-    excludes: list('excludes', names),
+    excludes: list('excludes', excludes),
     buildConstraints: list('build-constraints', arrayOf(readBuildConstraint)),
     dependencyGroups: groupsOf(value['dependency-groups'], at(where, 'dependency-groups')),
+    defaultGroups: field(value, 'default-groups', where, readDefaultGroups),
+    groupRequiresPython: readGroupPythons(value['group-requires-python'], at(where, 'group-requires-python')),
     dependencyMetadata: list('dependency-metadata', arrayOf(readStaticMetadata)),
   }
 }

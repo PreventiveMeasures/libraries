@@ -205,7 +205,8 @@ function checkDistUrl(value, where, type) {
   return url
 }
 
-// FileDownloader holds what it fetches to the sha1 where one is given.
+// FileDownloader holds what it fetches to the sha1 where one is given, and
+// needs no reference.
 function readDist(value, where) {
   ordered(value, where, ['type', 'url', 'reference', 'shasum', 'mirrors'])
   const type = string(value.type, at(where, 'type'))
@@ -216,7 +217,7 @@ function readDist(value, where) {
   return {
     type,
     url: check(value.url, at(where, 'url')),
-    reference: field(value, 'reference', where, notOption),
+    reference: field(value, 'reference', where, (reference, here) => (reference === '' ? '' : notOption(reference, here))),
     shasum: shasum || undefined,
     mirrors: field(value, 'mirrors', where, (mirrors, here) => readMirrors(mirrors, here, check)) ?? [],
   }
@@ -259,6 +260,10 @@ const readScripts = (value, where) => mapping(value, where, (listeners, here) =>
   if (!Array.isArray(listeners)) throw refuse('a sequence, as Composer writes even one listener', listeners, here)
   return arrayOf(string)(listeners, here)
 })
+
+// A mapping is bower.json's or an old package.json's, `{ type, url }`, which
+// Composer passes on.
+const readLicense = (value, where) => (isMapping(value) ? [value] : strings(value, where, (item, here) => (isMapping(item) ? item : string(item, here))))
 
 function readKeywords(value, where) {
   const keywords = strings(value, where)
@@ -347,7 +352,7 @@ export function readPackage(value, where, dev) {
     phpExt: free('php-ext'),
     archive: field(value, 'archive', where, readArchive) ?? { name: undefined, exclude: [] },
     scripts: field(value, 'scripts', where, readScripts) ?? Object.create(null),
-    license: field(value, 'license', where, strings) ?? [],
+    license: field(value, 'license', where, readLicense) ?? [],
     authors: free('authors'),
     description: field(value, 'description', where, filled),
     homepage: field(value, 'homepage', where, filled),
