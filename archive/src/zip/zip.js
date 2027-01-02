@@ -5,7 +5,7 @@ import { DEFAULT_MODE, checkEntry, wireName } from '../entry.js'
 import { ArchiveError } from '../error.js'
 import { Names, cleanNames } from '../names.js'
 import { quote } from '../text.js'
-import { CENTRAL, END, LOCAL, TYPE_BITS, deflate, record, toDos } from './format.js'
+import { CENTRAL, DOS_EPOCH, END, LOCAL, TYPE_BITS, deflate, record, toDos } from './format.js'
 
 // Laid out as Info-ZIP does: a Unix maker with the mode in the external attributes, a symlink stored
 // with its target as data, an extended timestamp, and each file deflated only where that is smaller
@@ -14,7 +14,6 @@ const METHODS = new Set(['deflate', 'store'])
 
 const MADE_BY = (3 << 8) | 20 // Unix, spec 2.0
 const UTF8_NAME = 0x800
-const DOS_EPOCH = 315532800 // 1980-01-01T00:00:00Z
 const LAST_STAMP = 0x7fffffff // the extended timestamp is signed 32-bit
 // 0xffff entries or 0xffffffff bytes send a reader to zip64
 const MAX_ENTRIES = 0xfffe

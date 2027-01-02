@@ -67,15 +67,16 @@ function walk(source) {
   }
 }
 
-// The last 22 bytes and the comment they count, read with the 20 before, where a zip64 locator would be
+// The last 22 bytes and the comment they count, read with the 20 before, where a zip64 locator would be.
+// The last signature decides, even one in the comment, as it does for unzip and Python.
 async function findEnd(source) {
   const { size } = source
   const r = await source.window(Math.max(0, size - 22 - 0xffff - 20), size)
   for (let at = size - 22; at >= Math.max(0, size - 22 - 0xffff); at--) {
-    if (r.u32(at) === END && at + 22 + r.u16(at + 20) === size) {
-      if (at >= 20 && r.u32(at - 20) === ZIP64_LOCATOR) throw new ArchiveError('zip64 is not supported', at - 20)
-      return { end: at, r }
-    }
+    if (r.u32(at) !== END) continue
+    if (at + 22 + r.u16(at + 20) !== size) break
+    if (at >= 20 && r.u32(at - 20) === ZIP64_LOCATOR) throw new ArchiveError('zip64 is not supported', at - 20)
+    return { end: at, r }
   }
   throw new ArchiveError('no end of central directory record')
 }
@@ -85,15 +86,25 @@ function extras(raw, at) {
   const fields = []
   const r = reader(raw)
   for (let pos = 0; pos < raw.length;) {
+    if (pos + 4 > raw.length || pos + 4 + r.u16(pos + 2) > raw.length) throw new ArchiveError('an extra field runs past its room', at)
     const id = r.u16(pos)
     const size = r.u16(pos + 2)
-    if (pos + 4 + size > raw.length) throw new ArchiveError('an extra field runs past its room', at)
     if (id === ZIP64_EXTRA) throw new ArchiveError('zip64 is not supported', at)
     if (id === UNICODE_PATH_EXTRA) throw new ArchiveError('an entry carries a second name in a Unicode path extra field', at)
     fields.push({ id, data: raw.slice(pos + 4, pos + 4 + size) })
     pos += 4 + size
   }
   return fields
+}
+
+// The mtime of the last extended timestamp, which is the one unzip sets
+function stampOf(fields, at) {
+  let stamp
+  for (const { data } of fields.filter(({ id }) => id === TIMESTAMP_EXTRA)) {
+    if (data[0] & 1 && data.length < 5) throw new ArchiveError('an extended timestamp is cut short', at)
+    stamp = data[0] & 1 ? view(data).getInt32(1, true) : undefined
+  }
+  return stamp
 }
 
 async function readCentral(read, at) {
@@ -125,11 +136,8 @@ async function readCentral(read, at) {
   if (entry.csize === 0xffffffff || entry.usize === 0xffffffff || entry.offset === 0xffffffff) throw new ArchiveError('zip64 is not supported', at)
   entry.mtime = fromDos(entry.date, entry.time, at) // a valid DOS time even where the extended one is kept
   entry.extra = extras(r.range(at + 46 + nameLength, extraLength), at)
-  const stamp = entry.extra.find((field) => field.id === TIMESTAMP_EXTRA)?.data
-  if (stamp !== undefined && stamp[0] & 1) {
-    if (stamp.length < 5) throw new ArchiveError('an extended timestamp is cut short', at)
-    entry.mtime = view(stamp).getInt32(1, true)
-  }
+  entry.stamp = stampOf(entry.extra, at)
+  entry.mtime = entry.stamp ?? entry.mtime
   return entry
 }
 
@@ -146,7 +154,8 @@ async function readLocal(read, entry) {
   for (const [field, key, what] of SHARED) {
     if (r.u16(at + field) !== entry[key]) throw new ArchiveError(`the local header has ${what}`, at)
   }
-  extras(r.range(at + 30 + nameLength, extraLength), at)
+  const stamp = stampOf(extras(r.range(at + 30 + nameLength, extraLength), at), at)
+  if (stamp !== undefined && entry.stamp !== undefined && stamp !== entry.stamp) throw new ArchiveError('the local header has a different extended timestamp', at)
   const described = entry.flags & DESCRIBED
   const agrees = (field, value) => r.u32(at + field) === value || (described && r.u32(at + field) === 0)
   if (!agrees(14, entry.crc) || !agrees(18, entry.csize) || !agrees(22, entry.usize)) throw new ArchiveError('the local header disagrees with the central directory', at)
@@ -178,7 +187,7 @@ function typeOf(entry, rawName, mode) {
   throw new ArchiveError(`the mode of ${quote(rawName)} (${mode.toString(8)}) is not one this package reads`, entry.at)
 }
 
-async function entryOf(source, entry, names) {
+async function entryOf(source, entry, names, leadingSlash) {
   const { at, method, csize, usize } = entry
   const rawName = decodeUtf8(entry.name, 'entry name', at)
   const mode = entry.madeBy >> 8 === 3 ? entry.attributes >>> 16 : 0 // only a Unix maker's carry one
@@ -192,7 +201,7 @@ async function entryOf(source, entry, names) {
   if (crc32(body) !== entry.crc) throw new ArchiveError('the data does not match its CRC-32', at)
   const target = type === 'symlink' ? decodeUtf8(body, 'symlink target', at) : ''
   const out = {
-    ...located(() => cleanNames(rawName, type, target, names.above), at),
+    ...located(() => cleanNames(leadingSlash ? rawName.replace(/^\//u, './') : rawName, type, target, names.above), at),
     type, mode: mode === 0 ? DEFAULT_MODE[type] : mode & 0o7777, mtime: entry.mtime, data: type === 'file' ? body : EMPTY, storedName: rawName,
     system: entry.madeBy >> 8, version: entry.version, flags: entry.flags, internalAttributes: entry.internal, attributes: entry.attributes, extra: entry.extra,
   }
@@ -201,10 +210,11 @@ async function entryOf(source, entry, names) {
 }
 
 // The layout is checked whole before the first entry is read
-async function* entries(source, { limit = Infinity, symlinksAbove, symlinkChains = false } = {}, keep = false) {
+async function* entries(source, { limit = Infinity, symlinksAbove, symlinkChains = false, leadingSlash = false } = {}, keep = false) {
   if (limit !== Infinity && !(Number.isSafeInteger(limit) && limit >= 0)) throw new ArchiveError(`limit ${String(limit)} is not a whole number of bytes`)
   if (typeof symlinkChains !== 'boolean') throw new ArchiveError(`symlinkChains ${String(symlinkChains)} is not a boolean`)
   if (symlinkChains && !keep) throw new ArchiveError('symlinkChains is taken by unzip() alone, which answers no entry before every one is read')
+  if (typeof leadingSlash !== 'boolean') throw new ArchiveError(`leadingSlash ${String(leadingSlash)} is not a boolean`)
   const names = new Names(keep, symlinksAbove, symlinkChains)
   const { end, r } = await findEnd(source)
   const count = r.u16(end + 8)
@@ -241,7 +251,7 @@ async function* entries(source, { limit = Infinity, symlinksAbove, symlinkChains
     expected = await readLocal(locals, entry)
   }
   if (expected !== start) throw new ArchiveError('bytes belong to no entry', expected)
-  for (const entry of list) yield await entryOf(source, entry, names)
+  for (const entry of list) yield await entryOf(source, entry, names, leadingSlash)
   names.settle()
 }
 

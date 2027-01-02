@@ -130,6 +130,11 @@ describe('buildSoldeerTree', () => {
     assert.equal(await modeOf(dependency('dup-pkg', '1.0.1', entries.toReversed())), 0o644)
   })
 
+  it('drops the slash an old zip starts every name with, as Soldeer does', async () => {
+    const { vfs } = await build([dependency('forge-std', '1.9.2', [{ name: '/src/Test.sol', data: 'test' }, { name: '/.git/config', data: 'c' }])])
+    assert.deepEqual(vfs.readdir('/dependencies/forge-std-1.9.2'), ['src'])
+  })
+
   it('reads foundry.toml where it has a [dependencies] table, else soldeer.toml', async () => {
     const zip = dependency('solady', '0.0.238', [{ name: 'src/A.sol', data: 'a' }])
     const tree = { dependencies: 'dir 755', 'dependencies/solady-0.0.238': 'dir 755', 'dependencies/solady-0.0.238/src': 'dir 755', 'dependencies/solady-0.0.238/src/A.sol': '644 a' }
@@ -246,6 +251,7 @@ describe('buildSoldeerTree', () => {
       assert.equal(githubRepoOf(url), 'acme/lib', url)
     }
     assert.equal(githubRepoOf('https://github.com/OpenZeppelin/openzeppelin-contracts.git'), 'OpenZeppelin/openzeppelin-contracts')
+    for (const repo of ['Zod-/jsVideoUrlParser', 'chris--young/LA', 'mona-cat_octo/lib']) assert.equal(githubRepoOf(`https://github.com/${repo}.git`), repo)
     // Soldeer has git refuse http and git://; another host, a path past the
     // repo, a user, or an owner or name GitHub does not take is no repo.
     for (const url of ['http://github.com/acme/lib.git', 'git://github.com/acme/lib.git', 'https://gitlab.com/acme/lib.git', 'https://github.com.evil/acme/lib', 'https://github.com/acme/lib/tree/main', 'https://user@github.com/acme/lib.git', 'https://github.com/acme', 'https://github.com/acme/..', 'https://github.com/-acme/lib', 'file:///repos/acme/lib.git']) {

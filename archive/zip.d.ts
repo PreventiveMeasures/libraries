@@ -57,6 +57,8 @@ export interface UnzipOptions extends SymlinkOptions {
    * Each chain is followed once every entry is read, and held to the same rules. `unzipStream()` refuses this.
    */
   symlinkChains?: boolean;
+  /** Take a name with one leading slash as the one after it, as Info-ZIP's `unzip` does (default: refused) */
+  leadingSlash?: boolean;
 }
 
 /** An extra field of an entry's central directory record */
@@ -72,7 +74,7 @@ export interface Entry {
   type: EntryType;
   /** Permission bits, or the default where the maker recorded none */
   mode: number;
-  /** Whole seconds since the epoch: exact from an extended timestamp, else DOS time read as UTC */
+  /** Whole seconds since the epoch: exact from an extended timestamp, else DOS time read as UTC, 1980-01-01 where unset */
   mtime: number;
   /** A symlink's target, as stored, else `''` */
   linkname: string;
