@@ -19,6 +19,8 @@ export const ANTHROPIC_SYSTEM_CACHE = { type: 'ephemeral', ttl: '1h' }
 export function chatCompletionsSystemMessage(model, systemPrompt) {
   const marker = isAnthropicRoute(model) ? { cache_control: ANTHROPIC_SYSTEM_CACHE } : prefixMarker(model)
   if (!marker) return { role: 'system', content: systemPrompt }
+  // A marker on an empty block is a 400 on Anthropic.
+  if (!systemPrompt) return null
   return { role: 'system', content: [{ type: 'text', text: systemPrompt, ...marker }] }
 }
 

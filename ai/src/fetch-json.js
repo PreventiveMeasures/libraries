@@ -5,9 +5,9 @@ export const RETRIES = 2
 
 const delay = (ms) => new Promise((resolve) => { setTimeout(resolve, ms) })
 
-// The hard ceiling on in-flight model requests, which every fetchJSON passes: a caller's own queue
-// cannot cap the fan-out inside one of its slots.
-let queue = new Queue(Infinity)
+// The hard ceiling on in-flight model requests, which every fetchJSON and chrome turn passes: a caller's
+// own queue cannot cap the fan-out inside one of its slots.
+export let queue = new Queue(Infinity)
 
 export function setFetchConcurrency(limit) {
   queue = new Queue(limit)

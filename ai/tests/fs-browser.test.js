@@ -35,6 +35,11 @@ function fileHandle(dir, name, withMove) {
     handle.move = async (destOrName, maybeName) => {
       const target = typeof destOrName === 'string' ? dir : destOrName
       const newName = typeof destOrName === 'string' ? destOrName : maybeName
+      // As Chrome refuses it, while another move is replacing the destination.
+      if (target.locked.has(newName)) throw new DOMException('The destination is locked.', 'NoModificationAllowedError')
+      target.locked.add(newName)
+      await new Promise(setImmediate)
+      target.locked.delete(newName)
       target.files.set(newName, dir.files.get(name))
       dir.files.delete(name)
     }
@@ -46,6 +51,7 @@ function directory(withMove) {
   const dir = {
     kind: 'directory',
     files: new Map(),
+    locked: new Set(),
     dirs: new Map(),
     async getDirectoryHandle(name, { create = false } = {}) {
       // OPFS refuses a traversal segment outright; the fake does too, so a test cannot rely on one.
@@ -84,7 +90,7 @@ async function loadFs(withMove) {
   const root = directory(withMove)
   const previous = globalThis.navigator
   Object.defineProperty(globalThis, 'navigator', {
-    value: { ...previous, storage: { getDirectory: async () => root } },
+    value: { ...previous, locks: previous.locks, storage: { getDirectory: async () => root } },
     configurable: true,
     writable: true,
   })
@@ -123,6 +129,18 @@ for (const withMove of [true, false]) {
       await fs.writeAtomic('a/key.md', 'text')
       const names = (await fs.readDirOrEmpty('a')).map((d) => d.name)
       assert.deepEqual(names, ['key.md'])
+    })
+
+    it('takes two writes of one entry at once', async () => {
+      await fs.writeAtomic('a/key.md', 'before')
+      await Promise.all([fs.writeAtomic('a/key.md', 'one'), fs.writeAtomic('a/key.md', 'two')])
+      assert.match(await fs.readText('a/key.md'), /^(?:one|two)$/u)
+    })
+
+    it('leaves no temp file behind a write that fails', async () => {
+      await fs.writeAtomic('a/key.md', 'before')
+      await assert.rejects(fs.writeAtomic('a/key.md', { toString() { throw new Error('over quota') } }), /over quota/u)
+      assert.deepEqual((await fs.readDirOrEmpty('a')).map((d) => d.name), ['key.md'])
     })
 
     it('replaces an entry rather than appending to it', async () => {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { it } from 'node:test'
 
-import { getFallback, setCache, setFallback, setPartial } from '../src/cache.js'
+import { getCached, getFallback, setCache, setFallback, setPartial } from '../src/cache.js'
 import { listCacheEntries, rehashCache } from '../src/cache-scan.js'
 import { ownCacheDir, uniqueCacheOpts } from './helpers.js'
 
@@ -105,6 +105,20 @@ suite('rehashCache: a fallback record', () => {
     assert.deepEqual(await rehashCache(opts.model), { scanned: 1, renamed: 1, unchanged: 0, skipped: 0, errors: 0 })
     assert.deepEqual(await getFallback('current', opts), { retries: 5, reason: 'Empty response' })
     assert.equal(await getFallback('stale', opts), null)
+  })
+})
+
+suite('rehashCache: a key already taken', () => {
+  it('keeps the answer that is there, or the first to move there', async (t) => {
+    t.mock.method(console, 'log', () => {})
+    const opts = ownModelOpts()
+    for (const [stored, asked] of [['asked', 'asked'], ['stale', 'asked'], ['stale 1', 'moved'], ['stale 2', 'moved']]) {
+      const request = { system: [{ type: 'text', text: opts.systemPrompt }], messages: [{ role: 'user', content: asked }] }
+      await setCache(stored, `answer of ${stored}`, [{ request, response: { content: [] }, toolCalls: [], results: [] }], opts)
+    }
+    assert.deepEqual(await rehashCache(opts.model), { scanned: 4, renamed: 1, unchanged: 1, skipped: 2, errors: 0 })
+    assert.equal((await getCached('asked', opts)).text, 'answer of asked')
+    assert.equal((await getCached('stale', opts)).text, 'answer of stale')
   })
 })
 

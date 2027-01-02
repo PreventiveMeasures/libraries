@@ -185,6 +185,34 @@ suite('chat: compaction', 'gateway', () => {
   })
 })
 
+suite('chat: a refusal', 'gateway', () => {
+  const usage = { input_tokens: 10, output_tokens: 2 }
+  // A turn with text and a whole tool call, in each wire format, which the vendor's filter ends when `refused`.
+  for (const [model, turn] of [
+    ['anthropic/claude-opus-5.6', (text, refused) => ({
+      content: [{ type: 'text', text }, { type: 'tool_use', id: 'tu_1', name: 'probe', input: {} }],
+      stop_reason: refused ? 'refusal' : 'tool_use', usage,
+    })],
+    ['openai/gpt-6-sol', (text, refused) => ({
+      output: [{ type: 'message', content: [{ type: 'output_text', text }] }, { type: 'function_call', call_id: 'c1', name: 'probe', arguments: '{}' }],
+      ...(refused ? { status: 'incomplete', incomplete_details: { reason: 'content_filter' } } : { status: 'completed' }), usage,
+    })],
+    [MODEL, (text, refused) => ({
+      choices: [{ message: { ...TOOL_CALL.choices[0].message, content: text }, finish_reason: refused ? 'content_filter' : 'tool_calls' }],
+      usage: TOOL_CALL.usage,
+    })],
+  ]) {
+    it(`answers with no text, and runs none of its tool calls: ${model}`, async () => {
+      let ran = 0
+      const handleToolCall = () => { ran++; return 'probed' }
+      const result = await run('refusal', { model, handleToolCall }, [turn('looking', false), turn('half', true)])
+      assert.equal(result.text, '')
+      assert.equal(result.error, undefined)
+      assert.equal(ran, 1)
+    })
+  }
+})
+
 suite('chat: the `partial` option', 'openrouter', () => {
   it('writes the running history after every turn, under the caller\'s cache options', async () => {
     const cacheOpts = opts('_test-chat-partial')
@@ -276,6 +304,16 @@ suite('chat: resuming a partial', 'openrouter', () => {
     const retry = await run('resume-C', { partial: cacheOpts })
     assert.equal(requests.length, 2)
     assert.equal(retry.history.length, 2)
+  })
+
+  it('starts over after a run that stopped at the cap, unless the cap is higher now', async () => {
+    const cacheOpts = opts('_test-chat-resume-capped')
+    for (const [asked, maxToolTurns, turns] of [['resume-G', 2, 1], ['resume-H', 3, 3]]) {
+      await setPartial(asked, [savedToolTurn(asked), savedToolTurn(asked)], cacheOpts)
+      const result = await run(asked, { partial: cacheOpts, maxToolTurns }, [])
+      assert.equal(result.text, 'done')
+      assert.equal(result.history.length, turns)
+    }
   })
 
   it('drops a partial another provider wrote instead of replaying its shapes', async () => {

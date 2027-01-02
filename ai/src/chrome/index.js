@@ -3,9 +3,10 @@ import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { env } from '#env'
 import { assert } from '#assert'
+import { queue } from '../fetch-json.js'
 import { baseModelFor, modelVersionFor } from '../models.js'
 import { chromePreflight, findModelDir, graftPlan } from './model.js'
-import { claimProfile, dropProfile, pruneProfileRoot } from './profile.js'
+import { claimProfile, dropProfile, pruneProfileRoot, wasSignalled } from './profile.js'
 import { CHROME_SHAPE, explainCreateFailure, toChatCompletions } from './wire.js'
 
 // Chrome's built-in Prompt API (developer.chrome.com/docs/ai/prompt-api) over CDP, via
@@ -222,10 +223,25 @@ function ensureSession(baseModel, debug) {
     // A rejected promise left in the map would be handed to every later turn, failing the rest of
     // the run instantly.
     const pending = launch(baseModel, debug)
-    pending.catch(() => sessions.delete(baseModel))
+    pending.then((live) => dropOnceLost(baseModel, pending, live), () => sessions.delete(baseModel))
     sessions.set(baseModel, pending)
   }
   return sessions.get(baseModel)
+}
+
+// Not after a signal: playwright closes Chrome on SIGTERM without ending the process, and a new
+// browser for each turn left would keep the run going.
+function dropOnceLost(baseModel, pending, { browser, tab, profile }) {
+  const lost = () => {
+    if (sessions.get(baseModel) !== pending || wasSignalled()) return
+    sessions.delete(baseModel)
+    trackTurn(async () => {
+      await browser.close().catch(() => {})
+      dropProfile(profile)
+    })
+  }
+  tab.once('close', lost)
+  tab.once('crash', lost)
 }
 
 export async function closeChrome() {
@@ -326,9 +342,12 @@ export async function sendChromeTurn(model, body, { debug, label } = {}) {
   // The launch counts as pending too: a cold one takes longer than the idle window, so a browser
   // that had just come up would close before its first turn reached it.
   return await trackTurn(async () => {
-    const { tab } = await ensureSession(baseModel, debug)
+    const slots = queue
+    await slots.claim()
     if (debug && label) console.debug(`[debug] ${label}`)
-    const result = await tab.evaluate(turnInPage, turnRequest(body))
+    const result = await ensureSession(baseModel, debug)
+      .then(({ tab }) => tab.evaluate(turnInPage, turnRequest(body)))
+      .finally(() => slots.release())
     if (result.error?.availability) explainCreateFailure(result.error, model, baseModel)
     if (debug) {
       console.debug(`[chrome] create=${result.createMs ?? '-'}ms prompt=${result.promptMs ?? '-'}ms`)

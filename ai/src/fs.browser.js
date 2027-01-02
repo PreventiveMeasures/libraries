@@ -78,15 +78,15 @@ export async function writeAtomic(path, data) {
   const unique = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)
   const tmpName = `${name}.${++tmpSeq}-${unique}.tmp`
   const tmp = await dir.getFileHandle(tmpName, { create: true })
-  await writeInto(tmp, data)
   try {
-    await tmp.move(name)
-    canMove = true
+    await writeInto(tmp, data)
+    // Chrome refuses a move onto a file another move, in any tab, is replacing.
+    await navigator.locks.request(`@preventive/ai:${path}`, () => tmp.move(name))
   } catch (err) {
-    if (canMove) throw err
+    await dir.removeEntry(tmpName).catch(() => {})
+    if (canRetitle(tmp)) throw err
     // No move() in this engine.
     canMove = false
-    await dir.removeEntry(tmpName).catch(() => {})
     await writeAtomic(path, data)
   }
 }

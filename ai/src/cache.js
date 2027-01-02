@@ -1,6 +1,6 @@
 import { assert } from '#assert'
 import { serializeHistory, serializeInvalid } from './cache-history.js'
-import { ensureDir, join, move, moveIfExists, readTextOrNull, removeBestEffort, removeIfExists, writeAtomic } from '#fs'
+import { ensureDir, join, moveIfExists, readTextOrNull, removeBestEffort, removeIfExists, writeAtomic } from '#fs'
 
 // Where entries live is the caller's to decide: no default and no environment variable, which would
 // put a run's entries where nobody chose and read every earlier one as a miss. A caller that
@@ -149,19 +149,24 @@ async function resolveCachePaths(userContent, { type, model, systemPrompt, think
 async function readEntry(userContent, opts) {
   const { subdir, dir, key } = await resolveCachePaths(userContent, opts)
   const mdPath = join(dir, `${key}.md`)
+  const readMd = async () => {
+    const text = await tryRead(mdPath)
+    return text ? { userContent, text, json: await readCachedJSON(dir, key), key } : null
+  }
 
-  const fromMd = await tryRead(mdPath)
-  if (fromMd) return { userContent, text: fromMd, json: await readCachedJSON(dir, key), key }
+  const entry = await readMd()
+  if (entry) return entry
 
   const legacyPath = join(cacheDir(), 'old', subdir, `${key}.md`)
   const result = await tryRead(legacyPath)
   if (result) {
     await ensureDir(dir)
-    await move(legacyPath, mdPath)
+    await moveIfExists(legacyPath, mdPath)
     return { userContent, text: result, json: null, key }
   }
 
-  return null
+  // Another lookup may have moved it here between the two reads.
+  return await readMd()
 }
 
 export async function getCached(userContent, opts, { validate } = {}) {
@@ -217,8 +222,8 @@ const taken = new Set()
 // Once per process: the run that takes a partial overwrites it turn by turn, so a retry after an
 // answer it rejected would be handed back the answer it just threw away.
 export async function takePartial(userContent, opts) {
-  const { subdir, dir, key } = await resolveCachePaths(userContent, opts)
-  const id = `${subdir}/${key}`
+  const { dir, key } = await resolveCachePaths(userContent, opts)
+  const id = join(dir, key)
   if (taken.has(id)) return null
   taken.add(id)
   return await readPartial(dir, key)

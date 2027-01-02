@@ -99,6 +99,8 @@ const EXIT_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP']
 function onSignal(signal) {
   removeAllProfiles()
   setExitCleanup(false)
+  // Playwright closes Chrome on the same signal, and Chrome writes its profile back as it goes.
+  process.once('exit', removeAllProfiles)
   // Only with nothing left listening. An application's own handler already had this signal; sending
   // it again would run that a second time. With ours gone and no other, re-sending is what restores
   // the default.
@@ -107,6 +109,9 @@ function onSignal(signal) {
 
 const signalHandlers = new Map(EXIT_SIGNALS.map((signal) => [signal, () => onSignal(signal)]))
 let exitHookInstalled = false
+
+// While a profile of ours exists, only a signal takes the hook off.
+export const wasSignalled = () => !exitHookInstalled
 
 function setExitCleanup(install) {
   if (exitHookInstalled === install) return

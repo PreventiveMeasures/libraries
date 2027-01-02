@@ -8,6 +8,7 @@ import { CHROME_ADAPTER, IGNORED_DEFAULT_ARGS, closeChrome, launchArgs, launchOp
 import { chromePreflight, findModelDir, graftPlanIn, identifiesAs, localStateFor, portableGuide, rootOwning } from '../src/chrome/model.js'
 import { CHROME_SHAPE, explainCreateFailure, toChatCompletions, toolConstraint, toolInstructions } from '../src/chrome/wire.js'
 import { claimProfile, dropProfile, isScratchProfile, pruneProfileRoot, removeProfileDir, sweepStaleProfiles } from '../src/chrome/profile.js'
+import { setFetchConcurrency } from '../src/fetch-json.js'
 import { baseModelFor, calculateCost, getMaxTokens, modelVersionFor, specNamesFor } from '../src/models.js'
 import { getProvider, providerStamp, setProvider, turnCost } from '../src/providers.js'
 import { setEnv } from './helpers.js'
@@ -223,6 +224,13 @@ describe('chrome profile graft', () => {
 })
 
 describe('chrome missing model', () => {
+  it('is looked for wherever a variable may have put Chrome on Linux, once each', { skip: process.platform !== 'linux' }, async (t) => {
+    const usual = join(homedir(), '.config', 'google-chrome')
+    t.after(setEnv({ CHROME_USER_DATA_DIR: usual, CHROME_CONFIG_HOME: '/chrome', XDG_CONFIG_HOME: '/xdg' }))
+    const { USER_DATA_DIRS } = await import('../src/chrome/model.js?moved')
+    assert.deepEqual(USER_DATA_DIRS.filter((dir) => dir.endsWith('google-chrome')), [usual, '/chrome/google-chrome', '/xdg/google-chrome'])
+  })
+
   it('sends the caller to chrome://on-device-internals rather than downloading', (t) => {
     // The provider does not download, and neither may the browser it
     // launches, so a model Chrome has not got is a stop with somewhere to go.
@@ -331,6 +339,17 @@ describe('chrome inherited prefs', () => {
     // profile does not have, which is the fetch all of this exists to stop.
     assert.deepEqual(portableGuide(GUIDE, '/tmp/borrowed/weights'), {})
     assert.deepEqual(portableGuide(GUIDE, undefined), {})
+  })
+
+  it('inherits nothing from a Chrome that does not hold the model, though the row names one', { skip: process.platform !== 'linux' }, async (t) => {
+    const root = tempDir(t)
+    const own = join(root, 'OptGuideManifestModel', 'hash2b')
+    mkdirSync(own, { recursive: true })
+    writeFileSync(join(root, 'Local State'), JSON.stringify({ optimization_guide: GUIDE }))
+    t.after(setEnv({ CHROME_USER_DATA_DIR: root }))
+    const model = await import('../src/chrome/model.js?ledger')
+    assert.ok(model.localStateFor(own, 'gemma4_2b').optimization_guide)
+    assert.equal(model.localStateFor('/tmp/borrowed/weights', 'gemma4_2b').optimization_guide, undefined)
   })
 
   it('writes the internals toggle and nothing about which model to run', () => {
@@ -736,6 +755,16 @@ describe('chrome tool schema helpers', () => {
     assert.deepEqual(listDir.properties.arguments, TOOLS[1].input_schema)
   })
 
+  it('keeps the references of a tool\'s schema inside it, whatever its draft', () => {
+    const schema = { $ref: '#/definitions/Range', definitions: { Range: { type: 'object' } } }
+    const [first, second] = toolConstraint([
+      { name: 'first', input_schema: { $schema: 'http://json-schema.org/draft-07/schema#', ...schema } },
+      { name: 'second', input_schema: { $id: 'https://example.com/own', ...schema } },
+    ]).properties.tool_calls.items.anyOf
+    assert.deepEqual(first.properties.arguments, { $id: 'tool:///0', ...schema })
+    assert.deepEqual(second.properties.arguments, { $id: 'https://example.com/own', ...schema })
+  })
+
   it('cannot be satisfied by an empty object', () => {
     // `{}` validating would become a successful turn with no text and no
     // tool calls — a silent dead end rather than an answer.
@@ -781,6 +810,67 @@ describe('chrome launch failure', () => {
   })
 })
 
+describe('chrome turns, over a stand-in for the browser', async () => {
+  let chromium
+  try { ({ chromium } = await import('playwright-core')) } catch { /* optional dep */ }
+  const skip = chromium ? false : 'needs playwright-core'
+
+  // The tab of each launch, answering a turn by `evaluate`.
+  function launches(t, evaluate) {
+    t.after(closeChrome)
+    t.after(isolateTmpdir('ai-chrome-test-turns-'))
+    selectChrome(t)
+    const tabs = []
+    t.mock.method(chromium, 'launchPersistentContext', (profile) => {
+      const tab = { profile, closed: false, goto() {}, evaluate, once(event, listener) { tab[event] = listener } }
+      tabs.push(tab)
+      return { newPage: () => tab, close: () => { tab.closed = true; return Promise.resolve() } }
+    })
+    return tabs
+  }
+  const turn = async () => (await sendChromeTurn('chrome/gemini-nano-v3', {})).choices[0].message.content
+
+  it('launches again once the tab is closed or has crashed', { skip }, async (t) => {
+    const tabs = launches(t, () => ({ text: `browser ${tabs.length}` }))
+    assert.equal(await turn(), 'browser 1')
+    tabs[0].close()
+    assert.equal(await turn(), 'browser 2')
+    tabs[1].crash()
+    assert.equal(await turn(), 'browser 3')
+    await closeChrome()
+    assert.deepEqual(tabs.map((tab) => tab.closed && !existsSync(tab.profile)), [true, true, true])
+  })
+
+  it('launches none for the turns after a signal, which would keep the run going', { skip }, async (t) => {
+    const tabs = launches(t, () => ({ text: `browser ${tabs.length}` }))
+    // Playwright's own, which closes Chrome and leaves the process running.
+    const handler = () => tabs[0].close()
+    process.on('SIGTERM', handler)
+    t.after(() => process.removeListener('SIGTERM', handler))
+    const others = process.listeners('SIGTERM')
+    await turn()
+    // Called, as a signal would reach the browser of the cases further down too.
+    process.listeners('SIGTERM').find((listener) => !others.includes(listener))()
+    handler()
+    assert.equal(await turn(), 'browser 1')
+  })
+
+  it('runs no more turns at once than setFetchConcurrency allows', { skip }, async (t) => {
+    t.after(() => setFetchConcurrency(Infinity))
+    setFetchConcurrency(2)
+    let inFlight = 0
+    let most = 0
+    launches(t, async () => {
+      most = Math.max(most, ++inFlight)
+      await new Promise(setImmediate)
+      inFlight--
+      return { text: 'ok' }
+    })
+    await Promise.all([turn(), turn(), turn(), turn()])
+    assert.equal(most, 2)
+  })
+})
+
 describe('chrome exit cleanup', () => {
   // Ctrl+C for real, in a process of its own: nothing else can say whether
   // the handler is wired to the signal rather than merely correct.
@@ -807,12 +897,15 @@ describe('chrome exit cleanup', () => {
     // handler already had the original, and would run its shutdown twice.
     const out = join(tempDir(t), 'report')
     const child = spawnSync(process.execPath, ['--input-type=module', '--eval', `
-      import { appendFileSync, writeFileSync } from 'node:fs'
+      import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs'
       import { claimProfile } from ${JSON.stringify(new URL('../src/chrome/profile.js', import.meta.url).href)}
-      writeFileSync(process.env.PROFILE_OUT, claimProfile('/nowhere'))
+      const profile = claimProfile('/nowhere')
+      writeFileSync(process.env.PROFILE_OUT, profile)
       let seen = 0
       process.on('SIGINT', () => {
         appendFileSync(process.env.PROFILE_OUT, \`\nseen \${++seen}\`)
+        // As Chrome does on its way out, playwright closing it on the same signal.
+        mkdirSync(profile, { recursive: true })
         // Long enough for a second delivery to land if one is coming.
         if (seen === 1) setTimeout(() => process.exit(0), 300)
       })

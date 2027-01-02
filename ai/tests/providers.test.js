@@ -12,6 +12,7 @@ import {
   countCompactions,
   extractResponseText,
   extractToolCalls,
+  isMaxTokensTruncation,
   normalizeOneUsage,
   setProvider,
   turnCost,
@@ -205,6 +206,18 @@ describe('checkResponse', () => {
       assert.equal(checkResponse(healthy), null)
       assert.equal(checkResponse(failed), 'API error: boom')
       assert.equal(checkResponse(truncated), `Response truncated: hit ${capField} limit`)
+    })
+  }
+
+  for (const [provider, response, error] of [
+    ['anthropic', { stop_reason: 'model_context_window_exceeded' }, 'Response truncated: the context window is full'],
+    ['openrouter', { choices: [{ finish_reason: 'error', error: { message: 'boom' } }] }, 'API error: boom'],
+    ['openrouter', { choices: [{ finish_reason: 'error' }] }, 'API error: unknown'],
+  ]) {
+    it(`${provider}: ${error}, which a retry with a task budget could not help`, () => {
+      setProvider(provider)
+      assert.equal(checkResponse(response), error)
+      assert.equal(isMaxTokensTruncation(error), false)
     })
   }
 })
@@ -427,6 +440,13 @@ describe('buildRequestBody — provider-specific shapes', () => {
     for (const model of ['openai/gpt-5.5', 'google/gemini-3.1-pro-preview', 'moonshotai/kimi-k3', 'x-ai/grok-5']) {
       assert.equal(systemOf(model), 'sys', model)
     }
+  })
+
+  it('leaves out an empty system prompt where it would be a marked block', () => {
+    setProvider('anthropic')
+    assert.equal(buildRequestBody('anthropic/claude-opus-4.7', 1000, '', MESSAGES).system, undefined)
+    setProvider('openrouter')
+    assert.deepEqual(buildRequestBody('anthropic/claude-opus-4.7', 1000, '', MESSAGES).messages, MESSAGES)
   })
 
   it('openai (Responses): no breakpoint reaches the request, even on gpt-5.6', () => {
@@ -754,20 +774,21 @@ describe('task_budget — body shape and headers (anthropic only)', () => {
   })
 
   it('opus 4.7 + taskBudget: emits output_config.task_budget keyed by maxTokens', () => {
-    const body = bodyFor('anthropic', 'anthropic/claude-opus-4.7', { taskBudget: true }, 12345)
-    assert.deepEqual(body.output_config, { task_budget: { type: 'tokens', total: 12345 } })
+    const body = bodyFor('anthropic', 'anthropic/claude-opus-4.7', { taskBudget: true }, 23456)
+    assert.deepEqual(body.output_config, { task_budget: { type: 'tokens', total: 23456 } })
   })
 
+  // Under 20,000 tokens the API refuses a budget, so the smaller `maxTokens` of the cases below ask for that.
   it('opus 5 + think=false + taskBudget: task_budget lands without an effort that would reject the disabled form', () => {
     const body = bodyFor('anthropic', 'anthropic/claude-opus-5', { taskBudget: true }, 2000)
     assert.deepEqual(body.thinking, { type: 'disabled' })
-    assert.deepEqual(body.output_config, { task_budget: { type: 'tokens', total: 2000 } })
+    assert.deepEqual(body.output_config, { task_budget: { type: 'tokens', total: 20_000 } })
   })
 
   it('opus 4.7 + taskBudget + think+effort: merges task_budget alongside the adaptive-thinking effort field', () => {
     const body = bodyFor('anthropic', 'anthropic/claude-opus-4.7', { think: true, effort: 'high', taskBudget: true })
     assert.deepEqual(body.thinking, { type: 'adaptive' })
-    assert.deepEqual(body.output_config, { effort: 'high', task_budget: { type: 'tokens', total: 1000 } })
+    assert.deepEqual(body.output_config, { effort: 'high', task_budget: { type: 'tokens', total: 20_000 } })
   })
 
   it('taskBudget against an anthropic model off the beta throws', () => {
@@ -1086,7 +1107,7 @@ describe('gateway — Anthropic and OpenAI natively, everything else like openro
     // This route is the first non-anthropic provider the beta can reach, and
     // the body field and the header have to travel together or the API rejects
     // the request — which is why the beta id lives in one place.
-    assert.deepEqual(gatewayBody(CLAUDE, { taskBudget: true }).output_config, { task_budget: { type: 'tokens', total: 1000 } })
+    assert.deepEqual(gatewayBody(CLAUDE, { taskBudget: true }).output_config, { task_budget: { type: 'tokens', total: 20_000 } })
     assert.equal(gw.buildRequestHeaders({ model: CLAUDE, taskBudget: true })['anthropic-beta'], 'task-budgets-2026-03-13')
     // No other route gets either half.
     assert.equal(gw.buildRequestHeaders({ model: 'openai/gpt-5.5', taskBudget: true })['anthropic-beta'], undefined)
@@ -1246,6 +1267,10 @@ describe('ollama adapter — local builds, addressed by tag', () => {
         reasoning_effort: 'high',
       })
     }
+  })
+
+  it('turns thinking off by name, as a build left to its default may think', () => {
+    assert.equal(bodyFor('ollama', 'qwen/qwen3.6-27b-q4_k_m').reasoning_effort, 'none')
   })
 
   it('refuses a model it has no local build for, naming the ones it has', () => {

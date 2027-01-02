@@ -27,6 +27,8 @@ export function toAnthropicModel(model) {
 export const anthropicAuthHeader = (key) => ({ 'x-api-key': key, 'anthropic-version': '2023-06-01' })
 
 const TASK_BUDGET_BETA = 'task-budgets-2026-03-13'
+// Under this total the API answers 400.
+const MIN_TASK_BUDGET = 20_000
 const COMPACTION_BETA = 'compact-2026-01-12'
 
 // `modelId`: api.anthropic.com takes the bare hyphenated name; a gateway matches on the namespaced
@@ -34,7 +36,8 @@ const COMPACTION_BETA = 'compact-2026-01-12'
 export function anthropicShape(modelId) {
   return {
     buildRequestBody(model, maxTokens, systemPrompt, messages, { think = false, effort, tools, taskBudget = false, turn = 0 } = {}) {
-      const systemContent = [{ type: 'text', text: systemPrompt, cache_control: ANTHROPIC_SYSTEM_CACHE }]
+      // The API refuses an empty text block.
+      const systemContent = systemPrompt ? [{ type: 'text', text: systemPrompt, cache_control: ANTHROPIC_SYSTEM_CACHE }] : undefined
       const body = { model: modelId(model), max_tokens: maxTokens, system: systemContent, messages: [...messages] }
       if (tools) body.tools = tools
       // Compaction for a session with tools, from its first turn on, as on the Responses route. Once
@@ -70,7 +73,7 @@ export function anthropicShape(modelId) {
       // (the docs set the two together). Its `anthropic-beta` header is extraHeaders' to add.
       if (taskBudget) {
         if (!canTaskBudget(model)) throw new Error(`Model ${model} does not support task_budget`)
-        body.output_config = { ...body.output_config, task_budget: { type: 'tokens', total: maxTokens } }
+        body.output_config = { ...body.output_config, task_budget: { type: 'tokens', total: Math.max(maxTokens, MIN_TASK_BUDGET) } }
       }
       return body
     },
@@ -87,8 +90,12 @@ export function anthropicShape(modelId) {
     checkResponse(json) {
       if (json.type === 'error') return `API error: ${json.error?.message ?? 'unknown'}`
       if (json.stop_reason === 'max_tokens') return truncationError('max_tokens')
+      // Not a truncationError, which is retried with a task budget: that leaves the window no more room.
+      if (json.stop_reason === 'model_context_window_exceeded') return 'Response truncated: the context window is full'
       return null
     },
+
+    isRefusal: (json) => json.stop_reason === 'refusal',
 
     extractResponseText(json) {
       return (json.content ?? []).filter((b) => b.type === 'text').map((b) => b.text).join('')
@@ -122,10 +129,15 @@ export function anthropicShape(modelId) {
 export function chatCompletionsBase(maxTokensField) {
   return {
     checkResponse(json) {
-      if (json.error) return `API error: ${json.error.message ?? 'unknown'}`
-      if (json.choices?.[0]?.finish_reason === 'length') return truncationError(maxTokensField)
+      const choice = json.choices?.[0]
+      // OpenRouter leaves a provider's failure partway through on the choice, beside the text so far.
+      const error = json.error ?? choice?.error
+      if (error || choice?.finish_reason === 'error') return `API error: ${error?.message ?? 'unknown'}`
+      if (choice?.finish_reason === 'length') return truncationError(maxTokensField)
       return null
     },
+
+    isRefusal: (json) => json.choices?.[0]?.finish_reason === 'content_filter',
 
     extractResponseText(json) {
       return json.choices?.[0]?.message?.content ?? ''
