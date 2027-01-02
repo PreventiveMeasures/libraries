@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { compareKeys } from '../../src/yarn4/syntax.js'
 import { LockfileError, parseYarn4Lockfile } from '../../yarn4.js'
-import { plain } from '../helpers.js'
+import { inTime, plain } from '../helpers.js'
 import { semver } from '../yarn1/semver.js'
 
 // Entries copied verbatim from real lockfiles, their project after each, and entries built as yarn's
@@ -293,6 +293,11 @@ describe('what a key asks for, against what it resolves to', () => {
     refuses(lockfile([ROOT, hard('a@npm:real@file:./x', 'real@file:./x#./x::hash=abcdef&locator=root%40workspace%3A.')]), '["a@npm:real@file:./x"]', /which is not what it asks for/u)
   })
 
+  it('refused where aliases nest deeper than is read', () => {
+    const key = `a@${'npm:a@'.repeat(11)}npm:^1.0.0`
+    refuses(lockfile([ROOT, npm(key, 'a', '1.0.0')]), `["${key}"]`, /is an alias of an alias deeper than is read here/u)
+  })
+
   it('refused where it resolves to a package of another name', () => {
     refuses(lockfile([ROOT, npm('a@npm:^1.0.0', 'b', '1.0.0')]), '["a@npm:^1.0.0"]', /asks for "a", and resolves to "b"/u)
     const git = `https://github.com/x/a.git#commit=${COMMIT}`
@@ -319,6 +324,11 @@ describe('what a key asks for, against what it resolves to', () => {
     const { packages, workspaces } = parse(lockfile([root, ...directories.map((directory, i) => workspace(`w${i}`, directory))]))
     assert.deepEqual(Object.keys(workspaces), ['.', ...directories])
     assert.equal(packages['root@workspace:.'].dependencies.w2, 'w2@workspace:packages/a%20b')
+  })
+
+  it('a workspace beside the root, out of its directory', () => {
+    const { workspaces } = parse(lockfile([ROOT, workspace('b', '../b')]))
+    assert.deepEqual(plain(workspaces), { '.': 'root@workspace:.', '../b': 'b@workspace:../b' })
   })
 
   it('refused where two workspaces share a name', () => {
@@ -454,6 +464,11 @@ describe('the root\'s resolutions and the catalogs, which rewrite what is asked 
     refuses(text, 'resolutions["**/a"]', /is not a resolution yarn reads/u, { resolutions: { '**/a': '1.0.0' } })
   })
 
+  it('a resolution of `@scope/*`, which yarn takes for the name of no package', () => {
+    const text = lockfile([root({ '@s/a': 'npm:^1.0.0' }), npm('@s/a@npm:^1.0.0', '@s/a', '1.0.0')])
+    assert.equal(parse(text, { resolutions: { '@s/*': '2.0.0' } }).packages['@s/a@npm:^1.0.0'].version, '1.0.0')
+  })
+
   it('a resolution to a path, bound to the root', () => {
     const lock = parse(lockfile([root({ b: 'npm:^1.0.0' }), b, soft('a@link:./a::locator=root%40workspace%3A.')]), { resolutions: { a: 'link:./a' } })
     assert.equal(lock.packages['b@npm:^1.0.0'].dependencies.a, 'a@link:./a::locator=root%40workspace%3A.')
@@ -490,5 +505,14 @@ describe('the syntax yarn writes', () => {
       [text.replace('  languageName: node\n  linkType: hard', '  linkType: hard\n  languageName: node'), /^expected " {2}languageName: node", as yarn writes it, found " {2}linkType: hard"/u],
     ]
     for (const [document, message] of cases) refuses(document, undefined, message)
+  })
+})
+
+it('a key is read in time linear in its length', () => {
+  inTime(1000, () => {
+    for (const range of [`npm:^1.0.0${' '.repeat(60000)}x,y`, ...['https://github.com/', 'https://example.com/', 'git@example.com:'].map((url) => `${url}${'x/'.repeat(30000)}.a`)]) {
+      const key = `? ${JSON.stringify(`a@${range}`)}\n`
+      assert.throws(() => parse(lockfile([ROOT, npm('a@npm:1.0.0', 'a', '1.0.0').replace(/^.*(?=:\n)/u, key)])), LockfileError)
+    }
   })
 })

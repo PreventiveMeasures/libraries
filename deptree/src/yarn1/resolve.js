@@ -91,7 +91,10 @@ class Resolver {
     this.again = 0
   }
 
+  // yarn asks for a workspace at the top, where no resolution applies, and beneath, where one of its name does.
   addPattern(pattern, ref) {
+    const other = this.patterns.get(pattern)
+    if (other !== undefined && other.loc !== ref.loc) throw new DeptreeError(`yarn installs either the workspace or ${quote((ref.kind === 'workspace' ? other : ref).patterns[0])}, which a resolution gives it, by the order it fetches them in, which is not set`, quote(pattern))
     ref.patterns.push(pattern)
     this.patterns.set(pattern, ref)
     if (!this.byName.has(ref.name)) this.byName.set(ref.name, [])

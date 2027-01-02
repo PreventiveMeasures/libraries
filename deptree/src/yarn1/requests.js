@@ -34,7 +34,8 @@ export function workspacesOf(manifests) {
 export function aggregatorOf(root, workspaces) {
   const dependencies = { ...root.dependencies }
   for (const workspace of workspaces.values()) dependencies[workspace.name] = workspace.version
-  const manifest = { name: AGGREGATOR, version: '1.0.0', dependencies, devDependencies: { ...root.devDependencies }, optionalDependencies: { ...root.optionalDependencies } }
+  // yarn reads the root's package.json for it once its dependencies are resolved, peers and all.
+  const manifest = { name: AGGREGATOR, version: '1.0.0', dependencies, devDependencies: { ...root.devDependencies }, optionalDependencies: { ...root.optionalDependencies }, peerDependencies: root.peerDependencies }
   return { name: AGGREGATOR, dir: '.', version: '1.0.0', manifest: cleanDependencies(manifest), aggregator: true }
 }
 

@@ -1,22 +1,61 @@
 // yarn's resolution-map.js. yarn gives what a resolution resolves to to any
-// request of that name and version: each must be one the resolution matches.
+// request of that name and version: each must be one the resolution matches,
+// or one that asks for that very source itself.
 
 import { LockfileError, at, quote } from '../error.js'
 import { KINDS } from '../graph.js'
 import { orEmpty } from '../shape.js'
 import { accepts, close, step } from '../glob.js'
 import { WHERE } from './importers.js'
-import { checkLists } from './packages.js'
+import { checkLists, differing, isRange } from './packages.js'
 
 // yarn asks for a workspace's dependencies via `workspace-aggregator-<uuid>`.
 const AGGREGATOR = 'workspace-aggregator-00000000-0000-0000-0000-000000000000'
 
+// Without semver, a version is known to be in no range but its own.
+const takes = (wanted, version, semver) => wanted === '' || wanted === version || !isRange(wanted, semver) || semver?.satisfies(version, wanted) === true
+
+// `alike`: the patterns that ask for what a rule gives them too. `anew`: those
+// yarn reads the dependencies of at each request, as it matches a source, an
+// alias or a tag, but for a directory, to no package it has resolved.
+function askedOf(packages, patterns, explained, semver) {
+  const keysOf = (filter) => new Set(patterns.filter(filter).map(({ key }) => key))
+  return {
+    alike: keysOf(({ key, range, alias }) => takes(alias?.range ?? range, packages[key].version, semver) && explained.get(packages[key])?.sources.has(key) !== false),
+    anew: keysOf(({ source, range }) => source !== 'file' && !isRange(range, semver)),
+  }
+}
+
+// yarn asks for a resolution's own pattern from the root, where no other
+// rewrites it, though a range may be given a source of its version there.
+function checkOwn(rules, packages, explained, semver) {
+  for (const { pattern, range, where } of rules) {
+    const mixed = explained.get(packages[pattern])
+    if (mixed === undefined || mixed.sources.has(pattern) || (!mixed.apart && isRange(range, semver))) continue
+    throw new LockfileError(`${quote(pattern)} is given what the resolution ${quote(mixed.rule.path)} resolves to, which yarn applies to no resolution's own`, where)
+  }
+}
+
+// yarn writes no entry for what a workspace's version answers, and gives each
+// request of one pattern one thing alone.
+function answering(requests, refuse) {
+  const asked = new Map(requests.map(({ targets }) => [targets, new Map()]))
+  for (const { targets, name, pattern } of requests) asked.get(targets).set(name, pattern)
+  const answers = new Map()
+  return (node, kind, alias, rule) => {
+    const pattern = asked.get(node[kind]).get(alias)
+    const answer = rule?.target ?? node[kind][alias]
+    const earlier = answers.get(pattern) ?? answer
+    if (earlier !== answer) throw refuse(node, kind, alias, `leads to both ${quote(earlier)} and ${quote(answer)}, by where resolutions apply, and yarn gives each request for ${quote(pattern)} one of them`)
+    answers.set(pattern, answer)
+  }
+}
+
 // Each request, on each path yarn may make it by, leads where the first rule
 // to match resolves it.
-function checkApplied(packages, { importers, workspaces, rules, aggregated }, explained) {
+function checkApplied(packages, patterns, { importers, workspaces, rules, aggregated, requests }, explained, semver) {
   const tests = rules.map((rule) => rule.tests)
   const consume = (masks, name) => name.split('/').reduce((states, segment) => states.map((mask, i) => step(tests[i], mask, segment)), masks)
-  const lead = (target) => (target.startsWith('link:') ? importers[target.slice(5)] : packages[target])
   const refuse = (node, kind, alias, detail) => {
     const place = node.patterns === undefined ? at(WHERE, Object.keys(importers).find((dir) => importers[dir] === node)) : at('', node.patterns[0])
     return new LockfileError(`${quote(node[kind][alias])} ${detail}`, at(at(place, kind), alias))
@@ -25,21 +64,25 @@ function checkApplied(packages, { importers, workspaces, rules, aggregated }, ex
   const queue = []
   const plain = new Set()
   const rewritten = new Map()
+  const answer = answering(requests, refuse)
+  const { alike, anew } = askedOf(packages, patterns, explained, semver)
   // yarn writes one entry for a pattern, so cannot give it one thing where
   // a rule rewrites it to another pattern and another where none does.
   const mark = (node, kind, alias, rule) => {
     const target = node[kind][alias]
+    if (target.startsWith('link:')) return answer(node, kind, alias, rule)
     const unwritten = rule === undefined || rule.pattern === target
     const other = unwritten ? rewritten.get(target) : plain.has(target) ? rule : undefined
-    if (other !== undefined) throw refuse(node, kind, alias, `is asked for both where the resolution ${quote(other.path)} applies and where none does, and yarn writes one entry for both`)
+    if (other !== undefined && !alike.has(target)) throw refuse(node, kind, alias, `is asked for both where the resolution ${quote(other.path)} applies and where none does, and yarn writes one entry for both`)
     if (unwritten) plain.add(target)
     else rewritten.set(target, rule)
   }
   // yarn reads a package's dependencies once, from the first request of it
   // it resolves, and none from a request a rule rewrites.
   let first = new Set()
-  const enqueue = (node, masks) => {
-    if (first.has(node)) return
+  const enqueue = (target, masks) => {
+    const node = target.startsWith('link:') ? importers[target.slice(5)] : packages[target]
+    if (first.has(node) && !anew.has(target)) return
     const states = seen.get(node) ?? new Set()
     const id = masks.join()
     if (states.has(id)) return
@@ -51,7 +94,7 @@ function checkApplied(packages, { importers, workspaces, rules, aggregated }, ex
   const aggregator = consume(initial, AGGREGATOR)
   const own = new Map()
   const linked = []
-  const gives = (rule, entry) => packages[rule.target] === entry || explained.get(entry)?.sources[0] === rule.target
+  const gives = (rule, entry) => packages[rule.target] === entry || explained.get(entry)?.sources.has(rule.target)
   const request = (node, kind, alias, masks) => {
     const target = node[kind][alias]
     const next = consume(masks, alias)
@@ -67,18 +110,20 @@ function checkApplied(packages, { importers, workspaces, rules, aggregated }, ex
       // yarn applies no resolution to the root's own, nor says so where one
       // would apply, and installs the two by the order it resolves them in;
       // the root may ask for what the resolution names itself.
-      if (mixed !== undefined && !mixed.sources.includes(target)) throw refuse(node, kind, alias, `is given what ${by}, which yarn applies to no dependency of the root's own`)
+      if (mixed !== undefined && !mixed.sources.has(target)) throw refuse(node, kind, alias, `is given what ${by}, which yarn applies to no dependency of the root's own`)
       if (rule !== undefined && !gives(rule, entry)) throw refuse(node, kind, alias, `is not given ${quote(rule.pattern)} as the resolution ${quote(rule.path)} says, which yarn ignores for the root's own dependencies`)
       mark(node, kind, alias, undefined)
-      return enqueue(lead(target), next)
+      return enqueue(target, next)
     }
-    if (rule !== undefined && !gives(rule, entry)) throw refuse(node, kind, alias, `is not given ${quote(rule.pattern)}, which the resolution ${quote(rule.path)} resolves it to`)
-    if (mixed?.sources.includes(target)) throw refuse(node, kind, alias, `asks for what ${by}, as a dependency of its own`)
-    if (mixed !== undefined && !mixed.sources.includes(rule?.target)) throw refuse(node, kind, alias, `is given what ${by}, which yarn does not apply to it here`)
+    // With no entry for it, the lockfile cannot say that a resolution gives a
+    // workspace's own dependency something else than the workspace answering it.
+    const unsaid = node.patterns === undefined && target.startsWith('link:')
+    if (rule !== undefined && !unsaid && !gives(rule, entry)) throw refuse(node, kind, alias, `is not given ${quote(rule.pattern)}, which the resolution ${quote(rule.path)} resolves it to`)
+    if (mixed !== undefined && !mixed.sources.has(target) && !mixed.sources.has(rule?.target)) throw refuse(node, kind, alias, `is given what ${by}, which yarn does not apply to it here`)
     mark(node, kind, alias, rule)
     if (node === root && rule !== undefined) own.set(target, rule)
-    if (rule === undefined) enqueue(lead(target), next)
-    else if (rule.target.startsWith('link:')) linked.push([node[kind], alias, rule.target])
+    if (rule === undefined) enqueue(target, next)
+    else if (unsaid || mixed?.apart) linked.push([node[kind], alias, rule.target])
   }
   const drain = () => {
     while (queue.length > 0) {
@@ -90,37 +135,39 @@ function checkApplied(packages, { importers, workspaces, rules, aggregated }, ex
   for (const item of rules) {
     if (!(item.pattern in packages)) continue
     plain.add(item.pattern)
-    enqueue(packages[item.pattern], consume(initial, item.name))
+    enqueue(item.pattern, consume(initial, item.name))
   }
   drain()
   first = new Set(seen.keys())
   for (const kind of KINDS) for (const alias of Object.keys(root[kind])) request(root, kind, alias, initial)
-  for (const [name, { dir }] of workspaces) enqueue(importers[dir], consume(aggregator, name))
+  for (const [name, { dir }] of workspaces) enqueue(`link:${dir}`, consume(aggregator, name))
   drain()
   for (const [targets, alias, target] of linked) targets[alias] = target
   return { plain, own }
 }
 
 // yarn takes an entry whose version a range of it does not satisfy as
-// outdated, where no resolution applies, or where it asks before one does.
+// outdated, where no resolution applies, or where it asks before one does;
+// but holds an alias a resolution rewrites to no range.
 function checkRanges(packages, patterns, applied, semver, manifests) {
   for (const { key, range, source, alias } of patterns) {
     const rule = applied?.own.get(key)
-    if (source !== 'registry' || (rule === undefined && applied?.plain.has(key) === false)) continue
+    if (source !== 'registry' || (rule === undefined ? applied?.plain.has(key) === false : alias !== undefined)) continue
     const wanted = alias?.range ?? range
     const { version } = packages[key]
-    if (wanted === '' || semver.satisfies(version, wanted) || semver.validRange(wanted) === null) continue
+    if (takes(wanted, version, semver)) continue
     let why = manifests ? 'and no resolution gives it' : 'which only a resolution may excuse, as the manifests would say'
     if (rule !== undefined) why = `which the root asks for before the resolution ${quote(rule.path)} applies, so yarn takes it as outdated`
     throw new LockfileError(`${version} does not satisfy ${quote(wanted)}, ${why}`, at('', key))
   }
 }
 
-// yarn writes a request a resolution gives a workspace as an entry of the
-// workspace's version and dependencies, resolving nothing, but links it.
-function standsIn(pkg, project, where) {
+// yarn writes a request a resolution gives a workspace, or a `link:`, as an
+// entry of its version and dependencies, resolving nothing, but links it. The
+// `link:` itself it may write as 0.0.0, whatever its version.
+function standsIn(pkg, packages, project, where) {
   const workspace = project?.workspaces.get(pkg.name)
-  if (workspace === undefined) return undefined
+  if (workspace === undefined) return project?.rules.find((item) => item.name === pkg.name && item.range.startsWith('link:') && differing(pkg, packages[item.target]) === undefined)
   const rule = project.rules.find((item) => item.target === `link:${workspace.dir}`)
   if (rule === undefined) return undefined
   const of = `than the workspace ${quote(workspace.dir)}, which the resolution ${quote(rule.path)} gives it`
@@ -132,22 +179,22 @@ function standsIn(pkg, project, where) {
 
 export function checkResolutions({ packages, patterns, mixed }, project, semver) {
   const explained = new Map()
-  for (const { pkg, registry, sources, other } of mixed) {
+  for (const { pkg, registry, sources, own = [], refusal } of mixed) {
     const where = at('', pkg.patterns[0])
     if (sources.length === 0) {
-      const rule = standsIn(pkg, project, where)
-      if (rule === undefined) throw new LockfileError(`${quote(registry)} asks for the registry, and resolves to nothing, ${project === undefined ? 'which only a resolution to a workspace may, as the manifests would say' : 'as for a directory'}`, where)
-      explained.set(pkg, { sources: [rule.target], rule })
+      const rule = standsIn(pkg, packages, project, where)
+      if (rule === undefined) throw refusal ?? new LockfileError(`${quote(registry)} asks for the registry, and resolves to nothing, ${project === undefined ? 'which only a resolution to a workspace or a link: may, as the manifests would say' : 'as for a directory'}`, where)
+      explained.set(pkg, { sources: new Set([rule.target]), rule, apart: true })
       continue
     }
-    if (project === undefined) throw new LockfileError(`${quote(registry)} asks for the registry, and is given what ${quote(sources[0])} names, which only a resolution may, as the manifests would say`, where)
-    const unnamed = sources.find((source) => !project.rules.some((rule) => rule.pattern === source))
-    if (unnamed !== undefined) throw new LockfileError(`${quote(registry)} asks for the registry, and is given what ${quote(unnamed)} names, which no resolution does`, where)
-    const rule = project.rules.find((item) => sources.includes(item.pattern))
-    if (other !== undefined) throw new LockfileError(`asks for what the resolution ${quote(rule.path)} resolves to, as a dependency of its own`, at('', other.patterns[0]))
-    explained.set(pkg, { sources, rule })
+    if (project === undefined) throw refusal ?? new LockfileError(`${quote(registry)} asks for the registry, and is given what ${quote(sources[0])} names, which only a resolution may, as the manifests would say`, where)
+    const names = [sources, own].find((keys) => project.rules.some((item) => keys.includes(item.pattern)))
+    const rule = project.rules.find((item) => names?.includes(item.pattern))
+    if (rule === undefined) throw refusal ?? new LockfileError(`${quote(registry)} asks for the registry, and is given what ${quote(sources[0])} names, which no resolution does`, where)
+    explained.set(pkg, { sources: new Set(names), rule })
   }
-  const applied = project !== undefined && project.rules.length > 0 ? checkApplied(packages, project, explained) : undefined
+  if (project !== undefined) checkOwn(project.rules, packages, explained, semver)
+  const applied = project !== undefined && project.rules.length > 0 ? checkApplied(packages, patterns, project, explained, semver) : undefined
   if (semver !== undefined) checkRanges(packages, patterns, applied, semver, project !== undefined)
-  for (const [pkg, { sources }] of explained) if (sources[0].startsWith('link:')) delete packages[pkg.patterns[0]]
+  for (const [pkg, { apart }] of explained) if (apart) delete packages[pkg.patterns[0]]
 }

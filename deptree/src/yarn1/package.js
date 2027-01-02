@@ -10,6 +10,7 @@ import { normalize } from '@preventive/vfs/path.js'
 import { DeptreeError, quote } from '../error.js'
 import { sha1Hex } from '../hash.js'
 import { readManifest } from '../manifest.js'
+import { spelledIn } from '../mount.js'
 import { decodeUtf8, readBytes, typeOf } from '../project.js'
 import { fetchTarball, fromMirror, isModules, ownTarball, sameFile, withDirs } from '../tarball.js'
 import { fixLists } from './manifest.js'
@@ -39,6 +40,7 @@ function entriesOf(entries, where) {
     }
     if (entry.type !== 'file' && entry.type !== 'contiguous-file') throw new DeptreeError(`${quote(entry.storedName)} is a ${entry.type}, which is not supported`, where)
     if (path === '') throw new DeptreeError(`${quote(entry.storedName)} is a file at the top of the tarball`, where)
+    if ((entry.mode & 0o7000) !== 0) throw new DeptreeError(`${quote(entry.storedName)} has a setuid, setgid or sticky bit, which is not supported`, where)
     const file = { data: entry.data, mode: (entry.mode | 0o644) & ~UMASK & 0o777 }
     const earlier = files.get(path)
     if (earlier !== undefined && !sameFile(earlier, file)) throw new DeptreeError(`${quote(path)} is in the tarball twice`, where)
@@ -94,9 +96,9 @@ export async function checkShared({ name, version, integrity, sha1: pinned }, he
 
 // One the lockfile gives no sha512 is fetched by the registry's, as
 // fetchTarball takes it unpinned.
-export async function fetchYarnPackage({ name, version, integrity, sha1: pinned }, where, times, fetching) {
+export async function fetchYarnPackage({ name, version, integrity, tarball, sha1: pinned }, where, times, fetching, folded) {
   if (pinned !== undefined) await checkPublished({ name, version }, where, times)
-  const fetched = await fetchTarball(name, version, integrity, where, fetching)
+  const fetched = await fetchTarball(name, version, integrity, where, fetching, tarball)
   const sha1 = await sha1Hex(fetched.bytes)
   checkSha1(pinned, sha1, where)
   const { files, dirs } = entriesOf(fetched.entries, where)
@@ -110,12 +112,12 @@ export async function fetchYarnPackage({ name, version, integrity, sha1: pinned 
   }
   const manifest = readManifest(text, `${where}: package.json`)
   if (manifest.name !== name || versionOf(manifest) !== version) throw new DeptreeError(`package.json is for ${quote(`${manifest.name}@${manifest.version}`)}`, where)
-  return { ...withBins({ files, dirs }, fixLists({ ...manifest, version }), where), sha1, integrity: fetched.integrity, about: fetched.about }
+  return { ...withBins({ files, dirs }, fixLists({ ...manifest, version }), where, folded), sha1, integrity: fetched.integrity, about: fetched.about }
 }
 
 // Read from the project as yarn reads it at every install, modes as they are; its package.json is held to
 // the name, version and lists its lockfile entry has, which yarn would install whatever they are.
-export function readYarnDirectory(project, { name, version, entry, dir }, where) {
+export function readYarnDirectory(project, { name, version, entry, dir }, where, folded) {
   if (typeOf(project, `/${dir}`, false) !== 'directory') throw new DeptreeError(`${quote(dir)} is not a directory of the project`, where)
   const files = new Map()
   const dirs = new Set()
@@ -147,17 +149,21 @@ export function readYarnDirectory(project, { name, version, entry, dir }, where)
     const locked = Object.values(entry[kind] ?? {}).sort()
     if (listed.join('\n') !== locked.join('\n')) throw new DeptreeError(`package.json's ${kind} are not the lockfile's, ${why}`, where)
   }
-  return withBins(withDirs(files, where, dirs), fixed, where)
+  return withBins(withDirs(files, where, dirs), fixed, where, folded)
 }
 
 // As yarn's fetcher leaves a package in its cache (base-fetcher.js): each
 // bin's target chmod 755, and a .bin made for the links.
-function withBins({ files, dirs }, manifest, where) {
-  const bins = binsOf(manifest, { files, dirs })
-  if (bins.size > 0 && files.has('.bin')) throw new DeptreeError('.bin is a file, where yarn fails to make a directory for the bins', where)
+function withBins({ files, dirs }, manifest, where, folded) {
+  const metadata = files.get('.yarn-metadata.json')
+  // A package published from yarn's cache has it.
+  if (metadata !== undefined && readManifest(decodeUtf8(metadata.data, '.yarn-metadata.json is not UTF-8', where), `${where}: .yarn-metadata.json`).manifest !== undefined) throw new DeptreeError('its .yarn-metadata.json has a manifest, which yarn takes for its package.json, and which is not supported', where)
+  const spell = spelledIn({ files, dirs }, folded)
+  const bins = binsOf(manifest, { files, dirs, spell })
+  if (bins.size > 0 && files.has(spell('.bin'))) throw new DeptreeError('.bin is a file, where yarn fails to make a directory for the bins', where)
   for (const target of bins.values()) {
     if (isModules(target.split('/')[0])) throw new DeptreeError(`its bin ${quote(target)} is in its own node_modules, where yarn installs its dependencies, which is not supported`, where)
-    const script = files.get(target.replace(/\/$/u, ''))
+    const script = files.get(spell(target.replace(/\/$/u, '')))
     if (script !== undefined) script.mode = 0o755
   }
   return { files, dirs, manifest, hasBins: bins.size > 0 }
@@ -169,7 +175,7 @@ const VALID_BIN_KEYS = /^(?!\.{0,2}$)[a-z0-9._-]+$/iu
 
 const outside = (path) => path.startsWith('/') || path === '..' || path.startsWith('../')
 
-function binsOf(manifest, { files, dirs }) {
+export function binsOf(manifest, { files, dirs, spell }) {
   let { bin } = manifest
   if (typeof manifest.name === 'string' && typeof bin === 'string' && bin.length > 0) bin = { [manifest.name.replace(/^@[^/]+\//u, '')]: bin }
   const bins = new Map()
@@ -184,7 +190,7 @@ function binsOf(manifest, { files, dirs }) {
   }
   const binDir = manifest.directories?.bin
   if (typeof binDir === 'string' && binDir) {
-    const dir = normalize(binDir).replace(/(?<=.)\/$/u, '')
+    const dir = spell(normalize(binDir).replace(/(?<=.)\/$/u, ''))
     if (outside(dir)) throw new DeptreeError(`directories.bin, ${quote(binDir)}, is outside the package, which is not supported`, quote(manifest.name))
     if (files.has(dir)) throw new DeptreeError(`directories.bin, ${quote(binDir)}, is a file, which yarn fails to read as a directory`, quote(manifest.name))
     const prefix = dir === '.' ? '' : `${dir}/`

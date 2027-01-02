@@ -4,15 +4,15 @@ import { compareNames, dirname, relative } from '@preventive/vfs/path.js'
 import { clean, satisfies, valid, validRange } from '@preventive/upstream/semver.js'
 import { eachConcurrently } from '../concurrent.js'
 import { DeptreeError, quote } from '../error.js'
-import { checkNoModules, checkTarget, isInside, makeDirs, mount, writeFiles, writeLink } from '../mount.js'
+import { checkNoModules, checkTarget, isInside, makeDirs, mount, parentsOf, writeFiles, writeLink } from '../mount.js'
 import { productionOf, typeOf } from '../project.js'
 import { fetchingOf } from '../tarball.js'
 import { checkBinLinks } from './bins.js'
 import { incompatibility } from './compat.js'
 import { Hoister } from './hoist.js'
 import { checkHost, inputsOf } from './inputs.js'
-import { checkRoot, fixLists, resolveRelative } from './manifest.js'
-import { checkSha1, checkShared, fetchYarnPackage, readYarnDirectory, registryTarball } from './package.js'
+import { checkRoot, fixLists, hasNohoist, resolveRelative } from './manifest.js'
+import { binsOf, checkSha1, checkShared, fetchYarnPackage, readYarnDirectory, registryTarball } from './package.js'
 import { resolvePeers } from './peers.js'
 import { AGGREGATOR, aggregatorOf, rulesOf, topRequests, workspacesOf } from './requests.js'
 import { resolve, splitPattern } from './resolve.js'
@@ -29,12 +29,12 @@ function fetchedName(ref) {
 }
 
 // The first of each place in `first` is fetched, and every entry held to it.
-async function fetchAll(refs, first, fetching) {
+async function fetchAll(refs, first, fetching, folded) {
   const fetched = new Map()
   const times = new Map()
   const tarballs = new Map(refs.map((ref) => [ref, registryTarball(ref.entry, fetchedName(ref), whereOf(ref))]))
   await eachConcurrently(first.values(), async (ref) => {
-    fetched.set(ref, await fetchYarnPackage(tarballs.get(ref), whereOf(ref), times, fetching))
+    fetched.set(ref, await fetchYarnPackage(tarballs.get(ref), whereOf(ref), times, fetching, folded))
   }, whereOf)
   for (const ref of refs) {
     const head = first.get(ref.loc)
@@ -45,14 +45,14 @@ async function fetchAll(refs, first, fetching) {
 
 // Each file: directory, read from the project. yarn copies one into a place
 // of its cache of its own each time it is asked for, as another package.
-function readDirectories(order, project, fetched) {
+function readDirectories(order, project, fetched, folded) {
   const read = new Set()
   for (const ref of order) {
     if (ref.kind !== 'directory') continue
     if (project === undefined) throw new DeptreeError('a file: directory is read from the project, which is not given', whereOf(ref))
     if (read.has(ref.dir)) throw new DeptreeError(`${quote(ref.dir)} is asked for by another pattern too, which yarn copies as another package, and which is not supported`, whereOf(ref))
     read.add(ref.dir)
-    fetched.set(ref, readYarnDirectory(project, ref, whereOf(ref)))
+    fetched.set(ref, readYarnDirectory(project, ref, whereOf(ref), folded))
   }
   return read.size
 }
@@ -85,12 +85,13 @@ function resolveProject(inputs, host, production) {
 // place only the first is fetched; the rest have their lockfile entry for package.json, with no peers,
 // bins, platforms or engines, and are held to the first's tarball.
 async function fetchChecked(resolved, host, settings, project, fetching) {
+  const folded = host.os === 'darwin'
   const order = [...new Set(resolved.patterns.values())]
   const registry = order.filter((ref) => ref.kind === 'registry')
   const first = new Map()
   for (const ref of registry) if (!first.has(ref.loc)) first.set(ref.loc, ref)
-  const fetched = await fetchAll(registry, first, fetching)
-  const directories = readDirectories(order, project, fetched)
+  const fetched = await fetchAll(registry, first, fetching, folded)
+  const directories = readDirectories(order, project, fetched, folded)
   const manifestOf = new Map()
   for (const ref of order) {
     let manifest = ref.workspace?.manifest
@@ -103,9 +104,13 @@ async function fetchChecked(resolved, host, settings, project, fetching) {
     } else if (ref.kind === 'directory') {
       ref.hasBins = fetched.get(ref).hasBins
       manifest = fetched.get(ref).manifest
+    } else {
+      // Its directories.bin goes unread, as what is in it may not be given.
+      ref.hasBins = binsOf({ ...manifest, directories: undefined }, {}).size > 0
     }
     const bundled = manifest.bundleDependencies ?? manifest.bundledDependencies
     if (bundled && !(Array.isArray(bundled) && bundled.length === 0)) throw new DeptreeError('a package with bundled dependencies is not supported', whereOf(ref))
+    if (manifest.private && hasNohoist(manifest)) throw new DeptreeError('nohoist is not supported', whereOf(ref))
     manifestOf.set(ref, manifest)
   }
   for (const ref of order) {
@@ -141,27 +146,45 @@ function writeTree(placed, fetched) {
   const vfs = new Vfs()
   makeDirs(vfs, 'node_modules')
   const links = new Map()
+  const linked = new Map()
   const locations = new Map()
   const copies = new Map()
-  const counted = { files: 0, bytes: 0 }
+  const counted = { installed: 0, files: 0, bytes: 0 }
   for (const { loc, info } of placed) {
     const { ref } = info
-    const dest = realOf(links, loc)
+    // yarn looks for a link by the hoister's place for it, so misses one beneath another workspace's: what it copies
+    // there it deletes to make the link.
+    const at = realOf(linked, loc)
+    const dest = realOf(links, at)
     if (!locations.has(ref)) locations.set(ref, [])
     if (!locations.get(ref).includes(dest)) locations.get(ref).push(dest)
     if (ref.kind === 'workspace') {
       // readManifests has each workspace in the project.
       if (!isInside(ref.workspace.dir)) throw new DeptreeError('links out of the project', whereOf(ref))
+      if (at !== dest) throw new DeptreeError(`yarn links it at ${quote(at)}, beneath another link it makes at once, which is not supported`, whereOf(ref))
+      linked.set(loc, ref.workspace.dir)
       links.set(dest, ref.workspace.dir)
+      locations.get(ref).push(ref.workspace.dir)
       writeLink(vfs, dest, relative(`/${dirname(dest)}`, `/${ref.workspace.dir}`) || '.')
       continue
     }
+    if (at !== dest) continue
+    counted.installed++
     const earlier = copies.get(dest)
     if (earlier?.[0].ref === ref) earlier.push(info)
     else copies.set(dest, [info])
     writeFiles(vfs, dest, fetched.get(ref), counted, skipped)
   }
   return { vfs, links, locations, copies, ...counted }
+}
+
+// yarn makes a link's directory as it plans what to copy: a package it then finds in place has that deleted, unless
+// another is copied there too. Which it comes to first varies.
+function checkNestedLinks(links, copies) {
+  const filled = new Set(copies.keys().flatMap(parentsOf))
+  for (const path of links.keys()) {
+    if (!filled.has(dirname(path)) && parentsOf(path).some((dir) => copies.has(dir))) throw new DeptreeError('yarn keeps this link to a workspace or deletes it, by what it comes to first, which varies, and which is not supported', quote(path))
+  }
 }
 
 const said = (about) => Object.fromEntries(Object.entries(about).filter(([, value]) => value !== undefined))
@@ -195,14 +218,13 @@ export async function buildYarn1Tree(options) {
   const { workspaces, asked, resolved } = resolveProject(inputs, host, production)
   const { packages, fetched, manifestOf } = await fetchChecked(resolved, host, inputs.settings, inputs.project, fetching)
   const { placed, hoister } = layout({ resolved, manifestOf, asked, workspaces })
-  const { vfs, links, locations, copies, files, bytes } = writeTree(placed, fetched)
-  checkBinLinks({ placed, patterns: resolved.patterns, locations, realOf: (path) => realOf(links, path) })
+  const { vfs, links, locations, copies, ...counted } = writeTree(placed, fetched)
+  checkNestedLinks(links, copies)
+  checkBinLinks({ placed, patterns: resolved.patterns, locations, copies, realOf: (path) => realOf(links, path) })
   const stats = {
     packages,
     skipped: manifestOf.keys().filter((ref) => ref.incompatible).toArray().length,
-    installed: placed.filter(({ info }) => info.ref.kind !== 'workspace').length,
-    files,
-    bytes,
+    ...counted,
     links: links.size,
   }
   const installed = listInstalled(copies, fetched, asked, hoister)
