@@ -3,6 +3,7 @@
 
 import { Buffer } from 'node:buffer'
 
+import { createClient } from '../github.js'
 import { gitTreeOfListing, objectId } from '../src/tree.js'
 import { serve } from './fetch-stub.js'
 
@@ -10,6 +11,8 @@ export const SHA = '3f786850e387550fdab836ed7e6dc881de23001b'
 export const SHA2 = '89e6c98d92887913cadf06b2adb97f26cde4849b'
 
 export const API = 'https://api.github.com/repos/acme/app'
+
+export const client = () => createClient({ token: 't0ken' })
 
 export const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', ...headers } })
 

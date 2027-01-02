@@ -6,19 +6,17 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 
 import { pack } from '@preventive/archive/tar.js'
 
-import { createClient } from '../github.js'
 import { setCacheDir } from '../npm.js'
 import { gitTreeOfTarball } from '../src/tree.js'
 import { forbidRequests } from './fetch-stub.js'
 import { clear, namesIn, ownDir } from './files.js'
-import { API, SHA, json, pathsOf, stubGitHub } from './github-stub.js'
+import { API, SHA, client, json, pathsOf, stubGitHub } from './github-stub.js'
 import { CRLF, CRLF_ANDROID, CRLF_TGZ, EMPTIES, EMPTIES_D, EMPTIES_N, EMPTIES_TGZ, LISTINGS, NESTED, NESTED_LIB, NESTED_TGZ, SUBMODULE, SUBMODULE_COMMIT, SUBMODULE_TGZ, TREE, TREE_LIB, TREE_TGZ } from './tree-fixtures.js'
 
 const CACHE_DIR = ownDir('github-tree')
 setCacheDir(CACHE_DIR)
 const TREES = join(CACHE_DIR, 'github', 'trees')
 
-const client = () => createClient({ token: 't0ken' })
 const treeTarball = (tree, options) => client().getRepoTreeTarball({ repo: 'acme/app', tree, ...options })
 const gzip = (bytes) => new Response(bytes, { headers: { 'content-type': 'application/x-gzip' } })
 
