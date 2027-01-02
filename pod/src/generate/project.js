@@ -44,13 +44,17 @@ function definitionsOf(name, type) {
   return [`${definition}=1`, ...(type === 'debug' ? ['DEBUG=1'] : []), '$(inherited)']
 }
 
+// Those Xcodeproj makes whatever the app's are.
+const MADE = { Release: 'release', Debug: 'debug' }
 const configurationList = (project, settingsOf) => ({
   isa: 'XCConfigurationList',
-  buildConfigurations: Object.entries(project.configurations).map(([name, type]) => ({ isa: 'XCBuildConfiguration', name, buildSettings: settingsOf(type, name) })),
+  buildConfigurations: Object.entries({ ...MADE, ...project.configurations }).map(([name, type]) => ({ isa: 'XCBuildConfiguration', name, buildSettings: settingsOf(type, name) })),
   defaultConfigurationIsVisible: '0',
   defaultConfigurationName: 'Release',
 })
 export const configurationsOf = (target) => target.buildConfigurationList.buildConfigurations
+// Those the app has too, which alone are based on an .xcconfig.
+export const sharedConfigurationsOf = (project, target) => configurationsOf(target).filter(({ name }) => Object.hasOwn(project.configurations, name))
 export function setAll(target, key, value) {
   for (const configuration of configurationsOf(target)) configuration.buildSettings[key] = value
 }
@@ -58,7 +62,7 @@ export function setAll(target, key, value) {
 // `configurations` are the app's, each `debug` or `release` by name; `dir` is the directory of the .xcodeproj.
 export function newProject(dir, configurations, objectVersion, deploymentTarget) {
   const mainGroup = { isa: 'PBXGroup', children: [], sourceTree: '<group>', _real: dir }
-  const project = { dir, objectVersion: String(objectVersion), configurations, mainGroup, refs: new Map(), targets: [] }
+  const project = { dir, objectVersion: String(objectVersion), configurations, deploymentTarget, mainGroup, refs: new Map(), targets: [] }
   project.root = {
     isa: 'PBXProject',
     attributes: { LastSwiftUpdateCheck: '1600', LastUpgradeCheck: '1600' },
@@ -124,6 +128,8 @@ export function sortProject(project) {
   for (const target of project.targets) {
     configurationsOf(target).sort(lower)
     target.dependencies.sort((a, b) => compare(a.name, b.name))
+    // Xcodeproj sorts all that an aggregate target has.
+    if (target.isa === 'PBXAggregateTarget') for (const all of [target.buildPhases, target.dependencies]) all.sort(lower)
     for (const phase of target.buildPhases) phase.files?.sort((a, b) => byName(a.fileRef, b.fileRef, (one) => one._real))
   }
 }
@@ -152,11 +158,11 @@ function commonSettings(type, productType, deploymentTarget) {
 export const isOldFormat = (objectVersion) => Number(objectVersion) < 50
 
 // CocoaPods builds for 64 bits alone from iOS 11 on, in a project of a format before Xcode 9.3's.
-const only64Bit = (deploymentTarget, objectVersion) => compareVersions(deploymentTarget, '11.0') >= 0 && isOldFormat(objectVersion)
+export const only64Bit = (deploymentTarget, objectVersion) => compareVersions(deploymentTarget, '11.0') >= 0 && isOldFormat(objectVersion)
 
 // What CocoaPods sets on every target it adds, over Xcodeproj's settings.
-export const targetDefaults = (deploymentTarget, objectVersion) => ({
-  ...(only64Bit(deploymentTarget, objectVersion) ? { ARCHS: '$(ARCHS_STANDARD_64_BIT)' } : {}),
+export const targetDefaults = (archs) => ({
+  ...(archs.length > 0 ? { ARCHS: archs } : {}),
   ENABLE_USER_SCRIPT_SANDBOXING: 'NO',
   ENABLE_MODULE_VERIFIER: 'NO',
   'CODE_SIGN_IDENTITY[sdk=appletvos*]': '',
@@ -176,9 +182,11 @@ export function newTarget(project, name, productType, productFile, settings, dep
   const product = { isa: 'PBXFileReference', explicitFileType: productType === 'bundle' ? 'wrapper.cfbundle' : FILE_TYPES[extname(productFile).slice(1)], includeInIndex: '0', name, path: productFile, sourceTree: 'BUILT_PRODUCTS_DIR' }
   productsGroup(project).children.push(product)
   const stem = posix.basename(productFile, posix.extname(productFile))
+  // ProjectHelper.new_resources_bundle makes these two of no type and for no deployment target.
+  const common = (type, configuration) => (productType === 'bundle' && Object.hasOwn(MADE, configuration) ? commonSettings(undefined, productType) : commonSettings(type, productType, deploymentTarget))
   const target = {
     isa: 'PBXNativeTarget',
-    buildConfigurationList: configurationList(project, (type) => ({ ...commonSettings(productType === 'bundle' ? undefined : type, productType, deploymentTarget), ...settings })),
+    buildConfigurationList: configurationList(project, (type, configuration) => ({ ...common(type, configuration), ...settings })),
     buildPhases: PHASES[productType].map((kind) => newPhase(kind)),
     buildRules: [],
     dependencies: [],

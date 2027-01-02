@@ -3,6 +3,7 @@
 
 import { compareVersions } from '../order.js'
 import { publicSearchPaths } from './headers.js'
+import { DEVELOPER_FRAMEWORKS } from './settings-pod.js'
 import { BUILD_DIR, COMMON, configOf, libraryHeaders, linkerFlags, mergedXcconfigs, swiftFlags, uniqueSorted } from './settings.js'
 
 // BuildSettings#_ld_runpath_search_paths, of iOS.
@@ -10,6 +11,7 @@ function runpaths(aggregate, pods) {
   const dynamic = pods.some((pod) => !pod.static || pod.settings.vendored.dynamicFrameworks.length + pod.settings.vendored.dynamicLibraries.length > 0 || pod.settings.xcframeworks.some((one) => one.framework && one.dynamic))
   if (!dynamic) return undefined
   const paths = pods.some((pod) => pod.usesSwift) ? ['/usr/lib/swift'] : []
+  if (paths.length > 0 && ['unit_test_bundle', 'ui_test_bundle'].includes(aggregate.userTarget.productType)) paths.push(DEVELOPER_FRAMEWORKS)
   paths.push("'@executable_path/Frameworks'", "'@loader_path/Frameworks'")
   if (aggregate.requiresHostTarget) paths.push("'@executable_path/../../Frameworks'")
   return paths
@@ -32,7 +34,8 @@ function settingsOf(aggregate, pods, sandbox) {
   const moduleMaps = uniqueSorted(pods.map((pod) => pod.settings.moduleMapFileToImport).filter((file) => file !== undefined))
   const usesSwift = pods.some((pod) => pod.usesSwift)
   const embedsSwift = !aggregate.requiresHostTarget && usesSwift
-  const modern = aggregate.swiftVersion === undefined || compareVersions(aggregate.swiftVersion, '2.3') >= 0
+  // A target with no SWIFT_VERSION is of version 0 to CocoaPods.
+  const modern = aggregate.swiftVersion !== undefined && compareVersions(aggregate.swiftVersion, '2.3') >= 0
   // The public headers of every pod, whichever app target takes it; none where this one's are all frameworks.
   const headerPaths = aggregate.framework && pods.every((pod) => pod.shouldBuild) ? [] : publicSearchPaths(sandbox.pods)
   headerPaths.push(...pods.filter((pod) => pod.framework && pod.shouldBuild).map((pod) => pod.settings.frameworkHeaderSearchPath))

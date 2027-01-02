@@ -7,6 +7,7 @@ import { PodError, quote } from '../error.js'
 import { byBytes, maxVersion } from '../order.js'
 import { listPod } from '../pathlist.js'
 import { accessorOf } from './files.js'
+import { only64Bit } from './project.js'
 import { consumerOf, deploymentTarget, rootOf, specNamed, supports } from './spec.js'
 
 function fail(detail, where) {
@@ -29,6 +30,8 @@ function platformOf(specs, name, framework) {
   if (framework) targets.push('8.0')
   return { name, target: maxVersion(targets) }
 }
+
+const ARCHS_64_BIT = ['$(ARCHS_STANDARD_64_BIT)']
 
 // A pod's target, of load.js's `pod`; `options` is what the config says of it.
 function podTarget(pod, platformName, options) {
@@ -53,7 +56,7 @@ function podTarget(pod, platformName, options) {
     builtDynamic: shouldBuild && !isStatic,
     platform: platformOf(specs, platformName, framework),
     version: shortVersion(root.version),
-    swiftVersion: root.swiftVersions.length === 0 ? options.swiftVersions[0] : maxVersion(root.swiftVersions),
+    swiftVersion: root.swiftVersions.length === 0 ? undefined : maxVersion(root.swiftVersions),
     inhibitWarnings: options.inhibitWarnings,
     local: pod.local,
     dir: pod.dir,
@@ -64,8 +67,24 @@ function podTarget(pod, platformName, options) {
     // uses_modular_headers?(false): no spec maps its headers into directories.
     plainHeaders: consumers.every((consumer) => !consumer.header_mappings_dir && !consumer.header_dir),
     dependencyNames: [...new Set(consumers.flatMap((consumer) => consumer.dependencies.map((name) => name.split('/')[0])))].filter((name) => name !== pod.name),
+    archs: [],
     extensionApiOnly: false,
   }
+}
+
+// What a pod has of the app's targets that take it themselves, in the project's order, as the Podfile's is not known.
+function takenBy(target, aggregates) {
+  if (aggregates.length === 0) return
+  const users = aggregates.map((aggregate) => aggregate.userTarget)
+  target.archs = aggregates.every(({ archs }) => archs === ARCHS_64_BIT) ? ARCHS_64_BIT : [...new Set(users.flatMap((user) => user.archs))].sort(byBytes)
+  target.extensionApiOnly = users.some((user) => EXTENSIONS.has(user.productType) || user.extensionApiOnly)
+  target.forDistribution = users.some((user) => user.forDistribution)
+  if (target.swiftVersion !== undefined) return
+  const given = users.map((user) => user.swiftVersion)
+  // TargetValidator#verify_swift_pods_swift_version counts no blank one.
+  const versions = new Set(given.filter((version) => version?.trim()))
+  if (target.usesSwift && versions.size !== 1) fail(`its podspec names no Swift version, and the targets that take it set none, or more than one: SWIFT_VERSION is ${users.map((user, i) => `${quote(given[i] ?? '')} for ${quote(user.name)}`).join(', ')}`, target.where)
+  target.swiftVersion = given.find((version) => version !== undefined)
 }
 
 // Each target's dependencies, direct and all of them, the nearest first.
@@ -88,11 +107,11 @@ function wire(podTargets, byName) {
 }
 
 // Analyzer#embedded_target_pod_targets_by_host: the pods of targets embedded in `host` that it has to have too.
-// Under frameworks, those built dynamic, loaded from the host's bundle; else a static library's, which it links.
+// Under frameworks, those built dynamic, loaded from the host's bundle; else a library's or a framework's, which it links.
 function embeddedPods(host, aggregates) {
   if (host.requiresHostTarget) return []
   const own = new Set(host.podTargets)
-  const embedded = aggregates.filter((one) => one.requiresHostTarget && host.userTarget.dependencies.includes(one.userTarget.id) && (one.framework || one.userTarget.productType === 'static_library'))
+  const embedded = aggregates.filter((one) => one.requiresHostTarget && host.userTarget.dependencies.includes(one.userTarget.id) && (one.framework || ['framework', 'static_library'].includes(one.userTarget.productType)))
   return [...new Set(embedded.flatMap((one) => one.podTargets.filter((target) => !own.has(target) && !(one.framework && target.static))))]
 }
 
@@ -102,10 +121,11 @@ export function analyze(pods, user, config) {
   const platformName = config.platform.name
   const integrated = user.targets.filter((target) => target.label !== undefined)
   if (integrated.length === 0) fail('the app\'s project has no target that takes pods: none has a Pods-<name> xcconfig for its configurations')
-  const swiftVersions = [...new Set(integrated.map((target) => target.swiftVersion).filter((version) => version !== undefined))]
+  for (const [name, { pods: names }] of Object.entries(config.targets)) {
+    if (names?.length !== 0 && !integrated.some((target) => target.name === name)) fail('takes no pods in the app\'s project: it has no target of the name whose configurations are based on a Pods-<name> xcconfig', `pod.config.json: targets[${quote(name)}]`)
+  }
   const podTargets = pods.map((pod) => podTarget(pod, platformName, {
     linkage: config.frameworks,
-    swiftVersions,
     // TargetDefinition#build_pod_as_module? and #inhibits_warnings_for_pod?: what is said of the pod, else of all.
     modularHeaders: config.pods[pod.name]?.modularHeaders ?? config.modularHeaders,
     inhibitWarnings: config.pods[pod.name]?.inhibitWarnings ?? config.inhibitWarnings,
@@ -127,10 +147,10 @@ export function analyze(pods, user, config) {
       requiresHostTarget: HOSTED.has(userTarget.productType),
       swiftVersion: userTarget.swiftVersion,
     }
-  }).sort((a, b) => byBytes(a.label, b.label))
-  for (const aggregate of aggregates) {
-    if (EXTENSIONS.has(aggregate.userTarget.productType) || aggregate.userTarget.extensionApiOnly) for (const target of aggregate.podTargets) target.extensionApiOnly = true
-  }
+  })
+  for (const aggregate of aggregates) aggregate.archs = only64Bit(aggregate.platform.target, user.objectVersion) ? ARCHS_64_BIT : aggregate.userTarget.archs
+  for (const target of podTargets) takenBy(target, aggregates.filter((aggregate) => aggregate.podTargets.includes(target)))
+  aggregates.sort((a, b) => byBytes(a.label, b.label))
   const embedded = new Map(aggregates.map((aggregate) => [aggregate, embeddedPods(aggregate, aggregates)]))
   for (const aggregate of aggregates) aggregate.podTargets = [...aggregate.podTargets, ...embedded.get(aggregate)]
   // TargetInspector#compute_build_configurations: the integrated targets' configurations, Debug as debug and

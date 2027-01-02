@@ -1,9 +1,9 @@
 // What `pod install` generates in Pods/ beside the pods, all worked out before anything is written.
 
 import { existsSync } from 'node:fs'
-import { join, posix } from 'node:path'
+import { basename, join, posix } from 'node:path'
 
-import { PodError } from '../error.js'
+import { PodError, quote } from '../error.js'
 import { compareVersions } from '../order.js'
 import { headersOf } from './headers.js'
 import { writeProject } from './pbxproj.js'
@@ -25,14 +25,21 @@ function moduleMapLink(target) {
   return `Headers/${store}/${target.moduleName}/${target.label}.modulemap`
 }
 
-// PodTargetInstaller#install!: a module map is written for a built target that defines a module unless a spec
+// PodTargetInstaller#install!: a module map is written for a built target that defines a module unless a spec itself
 // says none is, and an umbrella header with it unless the module map is the pod's own.
 function prepare(target) {
   target.headerLinks = headersOf(target)
   target.customModuleMap = target.accessors.map((accessor) => accessor.moduleMap).find((path) => path !== undefined)
   target.moduleMapLink = moduleMapLink(target)
-  target.writesModuleMap = target.shouldBuild && target.definesModule && target.consumers.every((consumer) => consumer.module_map !== false)
+  target.writesModuleMap = target.shouldBuild && target.definesModule && target.consumers.every((consumer) => consumer.spec.attributes.module_map !== false)
   target.settings = podSettings(target)
+}
+
+// PodsProjectGenerator#install_pod_targets: libraries of one module name are linked in one directory, where a module
+// map excludes the umbrella headers that are not its own.
+function otherUmbrellas(target, podTargets) {
+  const dir = posix.dirname(target.moduleMapLink)
+  return podTargets.filter((other) => other !== target && other.shouldBuild && other.definesModule && posix.dirname(other.moduleMapLink) === dir).map((other) => `${other.label}-umbrella.h`)
 }
 
 function podfileRef(project, dir) {
@@ -71,6 +78,33 @@ function checkStaticDependencies(aggregates) {
   }
 }
 
+// TargetValidator#verify_no_duplicate_framework_and_library_names: case aside, no two of an app target are of one name.
+function checkNames(aggregates) {
+  for (const { podTargets, where } of aggregates) {
+    const vendored = (key) => [...new Set(podTargets.flatMap(({ dir, accessors }) => accessors.flatMap((accessor) => accessor[key].map((path) => join(dir, path)))))].map((path) => basename(path))
+    const built = (framework, key) => podTargets.filter((target) => target.shouldBuild && target.framework === framework).map((target) => target[key])
+    const names = { frameworks: [...vendored('vendoredFrameworks'), ...new Set(built(true, 'moduleName'))], libraries: [...vendored('vendoredLibraries'), ...built(false, 'productName')] }
+    for (const [kind, all] of Object.entries(names)) {
+      const twice = [...Map.groupBy(all, (name) => name.toLowerCase()).values()].find((found) => found.length > 1)
+      if (twice !== undefined) throw new PodError(`its pods have ${kind} of one name, case aside: ${twice.map(quote).join(' and ')}`, where)
+    }
+  }
+}
+
+// TargetValidator#verify_swift_pods_have_module_dependencies and PodTargetInstaller#validate_xcframeworks.
+function checkBuilt({ where, usesSwift, dependencies, settings }) {
+  const plain = usesSwift ? dependencies.filter((other) => other.shouldBuild && !other.definesModule).map((other) => quote(other.name)) : []
+  if (plain.length > 0) throw new PodError(`it is in Swift and depends on ${plain.join(', ')}, built as a static library with no module map to import it by: \`modularHeaders\` of pod.config.json gives it one`, where)
+  for (const { dir, slices } of settings.xcframeworks) {
+    const holds = (what) => new PodError(`${quote(basename(dir))} holds ${what}`, where)
+    const kinds = [...new Set(slices.map((slice) => `${slice.dynamic ? 'dynamic' : 'static'} ${slice.framework ? 'frameworks' : 'libraries'}`))]
+    const names = [...new Set(slices.map((slice) => quote(basename(slice.binary))))]
+    if (kinds.length > 1) throw holds(`both ${kinds.join(' and ')}`)
+    if (kinds[0] === 'dynamic libraries') throw holds('dynamic libraries, which are linked only as frameworks')
+    if (names.length > 1) throw holds(`libraries of different names, ${names.join(' and ')}, which are linked by one`)
+  }
+}
+
 // TargetIntegrator's EMBED_FRAMEWORK_TARGET_TYPES, by user-project.js's names where it has them.
 const EMBEDS = new Set(['application', 'unit_test_bundle', 'ui_test_bundle', 'watch2_extension', 'com.apple.product-type.application.on-demand-install-capable', 'com.apple.product-type.application.messages'])
 
@@ -94,7 +128,10 @@ export function generate(input) {
   const { dir, sandbox, config, user } = input
   const { podTargets, aggregates, configurations } = analyze(input.pods, user, config)
   for (const target of podTargets) prepare(target)
+  for (const target of podTargets) target.otherUmbrellas = otherUmbrellas(target, podTargets)
+  checkNames(aggregates)
   checkStaticDependencies(aggregates)
+  for (const target of podTargets.filter((one) => one.shouldBuild)) checkBuilt(target)
   for (const target of podTargets) target.configText = configText(target.settings.config)
   const lowest = aggregates.map((aggregate) => aggregate.platform.target).reduce((least, target) => (compareVersions(target, least) < 0 ? target : least))
   if (lowest === undefined) throw new PodError('no deployment target is given, by `platform` or by the app\'s targets', 'pod.config.json')

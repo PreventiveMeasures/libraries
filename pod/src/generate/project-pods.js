@@ -7,7 +7,7 @@ import { PodError, quote } from '../error.js'
 import { compareVersions } from '../order.js'
 import { SOURCES as SOURCE_EXTENSIONS, developerFiles } from './files.js'
 import { COMPILED, addDataModel, addKnownRegions, addLocalized, allowablePaths, isLproj, mergeDocc, resourceRefs } from './project-resources.js'
-import { addFile, addSystemFramework, configurationsOf, groupNamed, isOldFormat, newAggregateTarget, newFile, newGroup, newPhase, newTarget, phaseOf, setAll, targetDefaults } from './project.js'
+import { addFile, addSystemFramework, configurationsOf, groupNamed, isOldFormat, newAggregateTarget, newFile, newGroup, newPhase, newTarget, phaseOf, setAll, sharedConfigurationsOf, targetDefaults } from './project.js'
 import { intermediate } from './settings.js'
 import { deploymentTarget } from './spec.js'
 import * as support from './support.js'
@@ -127,9 +127,10 @@ function addSources(project, native, target) {
 }
 
 // The settings CocoaPods gives a pod's target over Xcodeproj's.
-function targetSettings(target, objectVersion) {
+function targetSettings(target) {
+  const { CFBundleIdentifier: identifier } = target.root.infoPlist
   return {
-    ...targetDefaults(target.platform.target, objectVersion),
+    ...targetDefaults(target.archs),
     ...(target.framework ? {} : { OTHER_LDFLAGS: '', OTHER_LIBTOOLFLAGS: '', PRIVATE_HEADERS_FOLDER_PATH: '', PUBLIC_HEADERS_FOLDER_PATH: '' }),
     ...(target.framework && target.static ? { MACH_O_TYPE: 'staticlib' } : {}),
     PRODUCT_NAME: target.productBasename,
@@ -138,18 +139,20 @@ function targetSettings(target, objectVersion) {
     GENERATE_INFOPLIST_FILE: 'NO',
     SWIFT_INSTALL_OBJC_HEADER: 'YES',
     ...(target.swiftVersion === undefined ? {} : { SWIFT_VERSION: target.swiftVersion }),
+    ...(identifier === undefined ? {} : { PRODUCT_BUNDLE_IDENTIFIER: identifier }),
   }
 }
 
 // What the specs' pod_target_xcconfig sets is left to the target's .xcconfig.
-function leaveToXcconfig(native, target) {
-  for (const configuration of configurationsOf(native)) for (const key of Object.keys(target.settings.merged)) delete configuration.buildSettings[key]
+function leaveToXcconfig(project, native, target) {
+  for (const configuration of sharedConfigurationsOf(project, native)) for (const key of Object.keys(target.settings.merged)) delete configuration.buildSettings[key]
 }
 
 // A target for each resource bundle. Two specs with a bundle of one name are refused: CocoaPods writes both
 // under one id.
 function addBundles(project, target, addSupport) {
   const bundles = []
+  const swift = target.swiftVersion !== undefined && target.accessors.some((accessor) => accessor.sourceFiles.some((path) => extname(path) === '.swift'))
   const named = target.accessors.flatMap((accessor) => Object.keys(accessor.resourceBundles).map((name) => [name, accessor.spec.name]))
   const [twice] = named.find(([name], at) => named.findIndex(([other]) => other === name) !== at) ?? []
   if (twice !== undefined) {
@@ -158,7 +161,7 @@ function addBundles(project, target, addSupport) {
   }
   for (const accessor of target.accessors) {
     for (const [name, paths] of Object.entries(accessor.resourceBundles)) {
-      const bundle = newTarget(project, `${target.label}-${name}`, 'bundle', `${name}.bundle`, {}, undefined)
+      const bundle = newTarget(project, `${target.label}-${name}`, 'bundle', `${name}.bundle`, {}, project.deploymentTarget)
       const { compiled, copied } = resourceRefs(project, target, paths)
       for (const ref of [...copied, ...compiled]) addFile(bundle, 'Resources', ref)
       const plist = `ResourceBundle-${name}-${target.label}-Info.plist`
@@ -172,9 +175,11 @@ function addBundles(project, target, addSupport) {
           IBSC_MODULE: target.moduleName,
           CODE_SIGNING_ALLOWED: 'NO',
           TARGETED_DEVICE_FAMILY: '1,2',
+          // For the classes Xcode generates of a Core Data model.
+          ...(swift && compiled.length > 0 ? { SWIFT_VERSION: target.swiftVersion } : {}),
         })
       }
-      leaveToXcconfig(bundle, target)
+      leaveToXcconfig(project, bundle, target)
       bundles.push(bundle)
     }
   }
@@ -199,21 +204,28 @@ function addScriptPhases(native, target, addSupport, lists) {
   // PodTargetIntegrator#add_copy_dsyms_script_phase.
   const { dsyms, bcsymbolmaps } = target.settings.vendored
   const copied = [...dsyms, ...bcsymbolmaps]
-  if (copied.length > 0) runs('[CP] Copy dSYMs', `${target.label}-copy-dsyms`, support.dsymsScript(dsyms, bcsymbolmaps), copied, copied.map((path) => `\${DWARF_DSYM_FOLDER_PATH}/${posix.basename(path)}`))
+  const scripts = target.consumers.flatMap((consumer) => consumer.script_phases)
+  // PodsProjectGenerator#integrate_targets passes over a pod that has .bcsymbolmap files and nothing else to run.
+  const idle = dsyms.length + target.settings.xcframeworks.length + scripts.length === 0
+  if (copied.length > 0 && idle) addSupport(`${target.label}-copy-dsyms.sh`, support.dsymsScript(dsyms, bcsymbolmaps))
+  else if (copied.length > 0) runs('[CP] Copy dSYMs', `${target.label}-copy-dsyms`, support.dsymsScript(dsyms, bcsymbolmaps), copied, copied.map((path) => `\${DWARF_DSYM_FOLDER_PATH}/${posix.basename(path)}`))
   const xcframeworks = target.settings.xcframeworks
   if (xcframeworks.length > 0) {
     const base = `${target.label}-xcframeworks`
     const fromSandbox = (one) => posix.join(target.sandboxPath, posix.relative(target.dir, one.dir))
     const inputs = [scriptOf(base), ...xcframeworks.map((one) => `\${PODS_ROOT}/${fromSandbox(one)}`)]
     const outputs = xcframeworks.map((one) => `${intermediate(one)}/${one.name}.framework`)
-    move(runs('[CP] Copy XCFrameworks', base, support.xcframeworksScript(xcframeworks, fromSandbox), inputs, outputs), 'Headers', true)
+    move(runs('[CP] Copy XCFrameworks', base, support.xcframeworksScript(xcframeworks, fromSandbox), inputs, outputs), 'Sources', true)
   }
-  for (const script of target.consumers.flatMap((consumer) => consumer.script_phases)) {
+  for (const script of scripts) {
     const optional = { inputPaths: script.input_files, outputPaths: script.output_files, inputFileListPaths: script.input_file_lists, outputFileListPaths: script.output_file_lists, dependencyFile: script.dependency_file, alwaysOutOfDate: script.always_out_of_date }
-    const phase = newPhase('ShellScript', { name: `[CP-User] ${script.name}`, shellPath: script.shell_path ?? '/bin/sh', shellScript: script.script })
-    for (const [key, value] of Object.entries(optional)) if (value !== undefined && value !== null) phase[key] = value
+    // TargetIntegrator#create_or_update_user_script_phases: a script is written over the phase of one of its name.
+    const name = `[CP-User] ${script.name}`
+    let phase = native.buildPhases.find((one) => one.name === name)
+    if (phase === undefined) native.buildPhases.push(phase = newPhase('ShellScript', { name }))
+    Object.assign(phase, { shellPath: script.shell_path ?? '/bin/sh', shellScript: script.script })
+    for (const [key, value] of Object.entries(optional)) phase[key] = value ?? undefined
     if (script.show_env_vars_in_log === '0') phase.showEnvVarsInLog = '0'
-    native.buildPhases.push(phase)
     const position = script.execution_position
     if (position !== 'any') move(phase, position.endsWith('compile') ? 'Sources' : 'Headers', position.startsWith('before'))
   }
@@ -267,7 +279,7 @@ export function addPodTarget(project, target, write) {
     const from = `\${PODS_ROOT}/Target Support Files/${target.label}/${base}`
     return { inputFileListPaths: [`${from}-input-files.xcfilelist`], outputFileListPaths: [`${from}-output-files.xcfilelist`] }
   }
-  const settings = targetSettings(target, project.objectVersion)
+  const settings = targetSettings(target)
   if (!target.shouldBuild) {
     const placeholder = newAggregateTarget(project, target.label, { ENABLE_USER_SCRIPT_SANDBOXING: 'NO', ...(settings.ARCHS === undefined ? {} : { ARCHS: settings.ARCHS }) }, target.platform.target)
     // A pod with nothing to build still has its resource bundles built.
@@ -277,22 +289,25 @@ export function addPodTarget(project, target, write) {
   }
   const native = newTarget(project, target.label, target.framework ? 'framework' : 'static_library', target.productName, settings, target.platform.target)
   if (target.framework) addSystemFramework(project, native, 'Foundation')
-  leaveToXcconfig(native, target)
+  leaveToXcconfig(project, native, target)
   const bundles = addBundles(project, target, addSupport)
   addSources(project, native, target)
   if (target.writesModuleMap) {
     const custom = target.customModuleMap
-    addSupport(`${target.label}.modulemap`, custom === undefined ? support.moduleMap(target) : ownModuleMap(target, custom))
+    addSupport(`${target.label}.modulemap`, custom === undefined ? support.moduleMap(target, target.otherUmbrellas) : ownModuleMap(target, custom))
     setAll(native, 'MODULEMAP_FILE', target.moduleMapLink)
     if (custom === undefined) addFile(native, 'Headers', addSupport(`${target.label}-umbrella.h`, support.umbrellaHeader(target, support.umbrellaImports(target))), { ATTRIBUTES: [target.framework ? 'Public' : 'Project'] })
   }
-  if (target.framework) {
+  // PodTargetInstaller#skip_info_plist?
+  if (target.framework && target.settings.merged.INFOPLIST_FILE === undefined) {
     addSupport(`${target.label}-Info.plist`, support.infoPlist(target.version, 'FMWK', target.root.infoPlist))
     setAll(native, 'INFOPLIST_FILE', `Target Support Files/${target.label}/${target.label}-Info.plist`)
-    if (target.consumers.some((consumer) => consumer.header_mappings_dir)) native.buildPhases.push(newPhase('ShellScript', { name: 'Create Symlinks to Header Folders', inputFileListPaths: [], inputPaths: [], outputFileListPaths: [], outputPaths: [], shellPath: '/bin/sh', shellScript: SYMLINK_HEADERS }))
+  }
+  if (target.framework && target.consumers.some((consumer) => consumer.header_mappings_dir)) {
+    native.buildPhases.push(newPhase('ShellScript', { name: 'Create Symlinks to Header Folders', inputFileListPaths: [], inputPaths: [], outputFileListPaths: [], outputPaths: [], shellPath: '/bin/sh', shellScript: SYMLINK_HEADERS }))
   }
   if (!target.framework && target.usesSwift) native.buildPhases.push(compatibilityHeaderPhase(target))
-  if (target.consumers.every((consumer) => consumer.prefix_header_file !== false)) {
+  if (target.root.prefixHeader) {
     addSupport(`${target.label}-prefix.pch`, support.prefixHeader(target))
     setAll(native, 'GCC_PREFIX_HEADER', `Target Support Files/${target.label}/${target.label}-prefix.pch`)
   }
