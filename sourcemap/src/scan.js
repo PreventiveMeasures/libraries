@@ -9,6 +9,8 @@ const LINE_ENDS = '\n\r\u2028\u2029'
 const LINE_END = new RegExp(`[${LINE_ENDS}]`, 'gu')
 const LINE_BREAK = new RegExp(`[${LINE_ENDS}]`, 'u')
 const WORD = /[[\w$\u0080-\uFFFF]--\s]+/vy
+// JSX's, no regular expression `<` compares with.
+const CLOSING_TAG = /(?<=<)\/[\w$.:\-\s\u0080-\uFFFF]*>/uy
 // After these a `/` starts a regular expression, not a division; and
 // after the `)` that closes the head of these, `if (a) /re/.test(b)`, and
 // the `}` that closes a block, not an object.
@@ -39,6 +41,11 @@ function regexAllowed(previous) {
   if (previous.value === ')') return previous.control
   if (previous.value === '}') return !previous.object
   return previous.type === 'punctuator' && !['++', '--', ']', '.'].includes(previous.value)
+}
+
+function matchesAt(pattern, text, at) {
+  pattern.lastIndex = at
+  return pattern.test(text)
 }
 
 // An escaped line's end, `\r\n` too, continues a string.
@@ -131,7 +138,7 @@ function lex(text) {
       tokens.push({ type: 'string', cooked: whole ? cooked(text.slice(i + 1, end - 1)) : null })
       if (braces.length > depth) tokens.push({ type: 'punctuator', value: '${' })
       i = end
-    } else if (c === '/' && regexAllowed(tokens.at(-1)) && text[i - 1] !== '<') {
+    } else if (c === '/' && regexAllowed(tokens.at(-1)) && !matchesAt(CLOSING_TAG, text, i)) {
       i = regexEnd(text, i)
       tokens.push({ type: 'regex' })
     } else if (WORD.test(text)) {

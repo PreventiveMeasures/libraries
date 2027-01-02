@@ -97,6 +97,8 @@ describe('a source\'s module requests, read with no parser', () => {
       ["export { type A as ',', type B } from 'types-only'"],
       ["export { a }\nx = 'from'\n'no-module'"],
       ["x = '='\n{ a }\n/require('in-a-regex')/.test(x)"],
+      ["x</require('in-a-regex')/.test(s)"],
+      ["const e = <a.b-c></a.b-c\n>; const f = <></>; require('b')", 'require b'],
     ]) assert.deepEqual(scanned(text), found, text)
   })
 
