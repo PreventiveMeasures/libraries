@@ -10,7 +10,7 @@ import { after, before } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
-import { ASSET_REGISTRY, png, writeTree } from './fixtures.js'
+import { ASSET_REGISTRY, linked, png, writeTree } from './fixtures.js'
 
 // The apps and helpers of rn-serve's tests, which their files share.
 const BIN = fileURLToPath(new URL('../bin/rn-serve.js', import.meta.url))
@@ -173,3 +173,22 @@ export const APP = {
   [`${POLYFILLS}/index.js`]: "module.exports = () => [require.resolve('./polyfill.js')]\n",
   [POLYFILL]: "'use strict'\n;(global.order ??= []).push('polyfill')\n",
 }
+
+// A project's Babel config that makes its modules CommonJS, and what it runs of.
+export const COMMON_JS = {
+  ...linked('metro-runtime', '@babel/core', '@babel/plugin-transform-modules-commonjs'),
+  'babel.config.js': "module.exports = { plugins: ['@babel/plugin-transform-modules-commonjs'] }\n",
+}
+
+// A Babel config of `plugin`, which writes the name of each file it transforms,
+// a line each, to transformed.log beside it.
+export const loggingConfig = (plugin) => [
+  "const { appendFileSync } = require('node:fs')",
+  "const { basename, join } = require('node:path')",
+  'module.exports = (api) => {',
+  '  api.cache(true)',
+  "  const logged = () => ({ pre(file) { appendFileSync(join(__dirname, 'transformed.log'), `${basename(file.opts.filename)}\\n`) } })",
+  `  return { plugins: ['${plugin}', logged] }`,
+  '}',
+  '',
+].join('\n')

@@ -4,21 +4,12 @@ import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
 
 import { linked, run, runApp, writeTree } from './fixtures.js'
-import { APP, POLYFILL, fetchRaw, fetchText, hotOf, positionOf, serve, serving, socket, symbolicated, until } from './rn-serve-app.js'
+import { APP, POLYFILL, fetchRaw, fetchText, hotOf, loggingConfig, positionOf, serve, serving, socket, symbolicated, until } from './rn-serve-app.js'
 
 describe('rn-serve, with a Babel config', () => {
   const { root, server } = serving({
     'package.json': { name: 'app' },
-    'babel.config.js': [
-      "const { appendFileSync } = require('node:fs')",
-      "const { basename, join } = require('node:path')",
-      'module.exports = (api) => {',
-      '  api.cache(true)',
-      "  const logged = () => ({ pre(file) { appendFileSync(join(__dirname, 'transformed.log'), `${basename(file.opts.filename)}\\n`) } })",
-      "  return { plugins: ['@babel/plugin-transform-react-jsx', logged] }",
-      '}',
-      '',
-    ].join('\n'),
+    'babel.config.js': loggingConfig('@babel/plugin-transform-react-jsx'),
     'index.ts': "import { fail } from './lib/fail'\nimport { other } from './lib/other'\ntype T = { a: number }\nconst t: T = { a: 1 }\n;(globalThis as any).result = [t, other]\n;(globalThis as any).fail = fail\n",
     'lib/fail.ts': [
       '// A comment, and a type, which esbuild takes off before Babel.',

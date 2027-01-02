@@ -9,7 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { stripVTControlCharacters } from 'node:util'
 
 import { ASSET_REGISTRY, linked, png, run, runApp, writeTree } from './fixtures.js'
-import { APP, POLYFILL, ended, fetchRaw, fetchText, hotOf, positionOf, refusedAt, serve, serving, socket, symbolicated, until, upgradeStatus } from './rn-serve-app.js'
+import { APP, COMMON_JS, POLYFILL, ended, fetchRaw, fetchText, hotOf, positionOf, refusedAt, serve, serving, socket, symbolicated, until, upgradeStatus } from './rn-serve-app.js'
 
 // The machine's own names, as a Host has them.
 const MACHINE = [hostname().toLowerCase(), `${hostname().toLowerCase().replace(/\.local$/u, '')}.local`]
@@ -397,8 +397,7 @@ describe("rn-serve, of rn.config.json's development and production", () => {
   const marking = (name) => `module.exports = () => ({ name: ${JSON.stringify(name)}, visitor: { Program: { exit(path) { path.traverse({ StringLiteral(literal) { if (literal.node.value === 'MARKS') literal.node.value += ${JSON.stringify(name)} } }) } } } })\n`
   const { server } = serving({
     ...APP,
-    ...linked('metro-runtime', '@babel/core', '@babel/plugin-transform-modules-commonjs'),
-    'babel.config.js': "module.exports = { plugins: ['@babel/plugin-transform-modules-commonjs'] }\n",
+    ...COMMON_JS,
     'rn.config.json': { development: { babel: { './mark-a.js': true } }, production: { babel: { './mark-b.js': true }, esm: true } },
     'mark-a.js': marking('a'),
     'mark-b.js': marking('b'),
@@ -421,8 +420,7 @@ describe("rn-serve, of rn.config.json's development and production", () => {
 describe('rn-serve --esm', () => {
   const { server } = serving({
     ...APP,
-    ...linked('metro-runtime', '@babel/core', '@babel/plugin-transform-modules-commonjs'),
-    'babel.config.js': "module.exports = { plugins: ['@babel/plugin-transform-modules-commonjs'] }\n",
+    ...COMMON_JS,
     'esm.js': "import make, { named } from './lib/cjs'\nimport { used } from './lib/named'\nconst esm = require('./lib/esm')\nglobalThis.result = { made: make(), named, used, esm: [esm.default, esm.value] }\n",
     'lib/cjs.js': "module.exports = () => 'made'\nmodule.exports.named = 'named'\n",
     'lib/named.js': "export const used = 'used'\nexport const unused = 'UNUSED-EXPORT'\n",
@@ -455,8 +453,7 @@ describe('rn-serve --esm', () => {
 describe("rn-serve, with rn.config.json's inlineRequires", () => {
   const { root, server } = serving({
     ...APP,
-    ...linked('metro-runtime', '@babel/core', '@babel/plugin-transform-modules-commonjs'),
-    'babel.config.js': "module.exports = { plugins: ['@babel/plugin-transform-modules-commonjs'] }\n",
+    ...COMMON_JS,
     'rn.config.json': { inlineRequires: true },
     // An import of what lib/b.js doesn't export.
     'lazy.js': "import { run } from './lib/a'\nimport { nope } from './lib/b'\nconst log = (globalThis.log ??= [])\nlog.push('index')\nrun(nope)\nglobalThis.result = log\n",
