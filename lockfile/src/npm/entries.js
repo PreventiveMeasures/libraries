@@ -37,6 +37,8 @@ const specs = (value, where) => textMap(filled(value, where), where, checkName)
 const readName = (value, where) => checkName(text(value, where), where)
 const names = (value, where) => texts(filled(value, where), where, checkName)
 const strings = (value, where) => texts(filled(value, where), where)
+// npm takes one string for a list of it.
+const platforms = (value, where) => (typeof value === 'string' ? [text(value, where)] : strings(value, where))
 
 // A sequence of what `item` reads, or else what `read` does.
 const listOr = (item, read) => (value, where) => (Array.isArray(value) ? arrayOf(item)(filled(value, where), where) : read(value, where))
@@ -88,14 +90,15 @@ const READERS = Object.entries({
   acceptDependencies: specs,
   bundleDependencies: names,
   funding: readFunding,
-  // Engines in a sequence npm finds none in.
-  engines: stringsOr((value, where) => textMap(filled(value, where), where)),
-  os: strings,
-  cpu: strings,
-  libc: strings,
+  // Engines in a sequence or a string npm finds none in.
+  engines: stringsOr((value, where) => (typeof value === 'string' ? [text(value, where)] : textMap(filled(value, where), where))),
+  os: platforms,
+  cpu: platforms,
+  libc: platforms,
   license: readLicense,
   bin: filledMapping(readBin),
-  deprecated: text,
+  // The registry has `true` for a few, which npm prints as the message.
+  deprecated: (value, where) => (value === true ? 'true' : text(value, where)),
   workspaces: readWorkspaces,
 })
 
@@ -131,7 +134,7 @@ export function readResolution(entry, where, name, version) {
   const integrity = field(entry, 'integrity', where, readIntegrity)
   if (resolved === undefined) return integrity === undefined ? undefined : { type: 'tarball', tarball: undefined, integrity }
   if (GIT_PROTOCOL.test(resolved)) {
-    if (integrity !== undefined) throw new LockfileError('an integrity, which npm does not check for a git repository', at(where, 'integrity'))
+    // npm may write an integrity of a repository, and checks nothing with it.
     const sep = resolved.lastIndexOf('#')
     if (sep === -1 || !isCommit(resolved.slice(sep + 1))) throw new LockfileError(`expected a full commit hash after the "#" of ${quote(resolved)}`, resolvedAt)
     return { type: 'git', repo: checkRepo(resolved.slice(0, sep), resolvedAt), commit: resolved.slice(sep + 1) }
@@ -156,16 +159,18 @@ export function readEntry(entry, where, kindOf, folder) {
   if (kindOf === 'importer' && folder !== undefined && read.bundleDependencies !== undefined) {
     throw new LockfileError('a bundle of a directory, which is not supported', at(where, 'bundleDependencies'))
   }
-  const name = field(entry, 'name', where, readName)
-  if (name !== undefined && name === folder) throw new LockfileError('the name of its folder, which npm leaves out', at(where, 'name'))
+  // npm installs the project and a directory by no name, so they may have any, and a directory its folder's.
+  const name = field(entry, 'name', where, kindOf === 'package' ? readName : text)
+  if (kindOf === 'package' && name === folder) throw new LockfileError('the name of its folder, which npm leaves out', at(where, 'name'))
   const version = field(entry, 'version', where, kindOf === 'package' ? checkVersion : text)
   // npm leaves out the version of a repository's package.json that has none.
-  if (kindOf === 'package' && version === undefined && !GIT_PROTOCOL.test(entry.resolved ?? '')) {
+  if (kindOf === 'package' && version === undefined && !GIT_PROTOCOL.test(field(entry, 'resolved', where, text) ?? '')) {
     throw new LockfileError('expected a version, which only a package from a git repository is read without', at(where, 'version'))
   }
   const pkg = { name: name ?? folder, version, ...read, hasInstallScript: flag(entry.hasInstallScript, at(where, 'hasInstallScript')), flags: readFlags(entry, where) }
   if (kindOf === 'package') {
     pkg.resolution = readResolution(entry, where, pkg.name, version)
+    pkg.integrity = entry.integrity
     pkg.inBundle = flag(entry.inBundle, at(where, 'inBundle'))
   }
   return pkg

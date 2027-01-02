@@ -117,7 +117,7 @@ export type NpmLazyOptions = NpmTreeOptions & { lazy: true; sizeEstimateOnly?: f
 /** What findNpmWorkspaces reads */
 export interface NpmWorkspacesOptions {
   project: NpmProject;
-  /** `darwin` matches the globs whatever the case, as npm's glob does on macOS */
+  /** `darwin` refuses a workspace a glob has in another case, which npm may find on macOS */
   os?: string;
 }
 
@@ -154,7 +154,7 @@ export interface NpmInstalled {
   repository: string | PackageRepository | undefined;
   homepage: string | undefined;
   bugs: string | PackageBugs | undefined;
-  /** Whether only dev dependencies reach it, as --omit=dev leaves out; none with `production` */
+  /** Whether only dev dependencies reach it, as --omit=dev leaves out; with `production`, only in a nameless workspace */
   dev: boolean;
   /** Whether only optional dependencies reach it, as --omit=optional leaves out */
   optional: boolean;

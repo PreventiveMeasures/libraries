@@ -1,5 +1,5 @@
 import { LockfileError, quote } from '../error.js'
-import { checkOptions, checkSemver, flag, kind, record, refuse, text } from '../shape.js'
+import { checkOptions, checkSemver, field, flag, kind, record, refuse, text } from '../shape.js'
 import { checkBundles } from './bundles.js'
 import { FLAGS, withDevOptional } from './entries.js'
 import { checkFlags } from './flags.js'
@@ -42,11 +42,11 @@ function readVersion(doc) {
 function readHeader(doc, root) {
   const name = text(doc.name, 'name')
   if (root.name !== undefined && root.name !== name) throw new LockfileError(`expected the project's, ${quote(root.name)}`, 'name')
-  if (doc.version !== root.version) {
-    throw new LockfileError(root.version === undefined ? 'a version, where the project has none' : `expected the project's, ${quote(root.version)}`, 'version')
-  }
-  const other = FLAGS.find((key) => flag(doc[key], key) !== root.flags[key])
-  if (other !== undefined) throw new LockfileError(`expected ${root.flags[other] ? 'true' : 'none'}, as the project's in packages`, other)
+  // npm leaves here what the project had in the lockfile it read, and has no longer.
+  const version = field(doc, 'version', '', text)
+  if (root.version !== undefined && root.version !== version) throw new LockfileError(`expected the project's, ${quote(root.version)}`, 'version')
+  const missing = FLAGS.find((key) => !flag(doc[key], key) && root.flags[key])
+  if (missing !== undefined) throw new LockfileError('expected true, as the project\'s in packages', missing)
   return { name, version: root.version }
 }
 
@@ -89,9 +89,9 @@ export function parseNpmLockfile(source, options = {}) {
   }
   const nodes = readNodes(doc.packages)
   const root = nodes.get('')
-  const workspaces = readWorkspaces(nodes)
+  const workspaces = readWorkspaces(nodes, text(doc.name, 'name'))
   loadGraph(nodes, workspaces, legacyPeerDeps)
-  applyOverrides(nodes, rules, semver, forwards)
+  applyOverrides(nodes, rules, semver, forwards, npm)
   checkEdges(nodes, semver)
   checkFlags(nodes, npm)
   checkBundles(nodes)

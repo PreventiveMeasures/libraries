@@ -216,10 +216,27 @@ describe('read from a project', () => {
     await refuses({ project: linked, host: HOST }, 'a link where npm looks for workspaces is not supported', '"packages/u"')
   })
 
-  it('found whatever the case on macOS, as glob finds them there', () => {
-    const vfs = project({ 'packages/w/package.json': undefined, 'Packages/W/package.json': json(WORKSPACE) })
-    assert.deepEqual(findNpmWorkspaces({ project: vfs }), ['.'])
-    assert.deepEqual(findNpmWorkspaces({ project: vfs, os: 'darwin' }), ['.', 'Packages/W'])
+  it('with a workspace glob that ends in a "/", which npm takes as without', async () => {
+    const root = { ...ROOT, workspaces: ['packages/*/'] }
+    const lock = LOCK()
+    lock.packages[''].workspaces = root.workspaces
+    const { vfs } = await buildNpmTree({ project: project({ 'package.json': json(root), 'package-lock.json': write(lock) }), host: HOST })
+    assert.deepEqual(listing(vfs), NPM_11)
+  })
+
+  it('refused for a glob not read here', () => {
+    for (const glob of ['!packages/x', 'packages//x', 'packages/*/.', '.']) {
+      const vfs = project({ 'package.json': json({ ...ROOT, workspaces: ['packages/*', glob] }) })
+      assert.throws(() => findNpmWorkspaces({ project: vfs }), { name: 'DeptreeError', message: `manifests["."].workspaces: "${glob}" is a glob not read here` })
+    }
+  })
+
+  it('refused on macOS in another case than a glob has it, but past a `**`', () => {
+    const found = (glob, os) => findNpmWorkspaces({ os, project: project({ 'package.json': json({ ...ROOT, workspaces: [glob] }), 'packages/w/package.json': undefined, 'Packages/W/package.json': json(WORKSPACE) }) })
+    assert.deepEqual(found('packages/*'), ['.'])
+    assert.throws(() => found('packages/*', 'darwin'), { name: 'DeptreeError', message: '"Packages/W": a workspace in another case than "packages/*" has it is not supported' })
+    assert.deepEqual(found('Packages/w*', 'darwin'), ['.'])
+    assert.deepEqual(found('**/w*', 'darwin'), ['.', 'Packages/W'])
   })
 
   it('not given with it', async () => {
@@ -274,6 +291,18 @@ describe('the host', () => {
     assert.equal((await build({ lock, host: DARWIN })).stats.skipped, 2, 'left out with its dependency for Node 24.15.0')
     assert.equal((await build({ lock, host: { ...DARWIN, node: undefined } })).stats.skipped, 0)
     await refusesType(given({ host: { ...HOST, node: '' } }), 'host.node must be a non-empty string, or left out')
+  })
+
+  // npm 11.17 bundles a semver that takes these for no range.
+  it('a number after a wildcard in engines, by the semver of host.npm', async () => {
+    for (const [npm, node, count] of [['11.16.0', '>=10.x.0', 0], ['11.17.0', '>=10.x.0', 2], ['11.17.0', '^24.x.0', 0], ['11.17.0', '10.x.0 - 24.x.0', 0]]) {
+      const lock = LOCK()
+      lock.packages['node_modules/mac'].engines = { node }
+      assert.equal((await build({ lock, host: { ...DARWIN, npm } })).stats.skipped, count, `${npm} ${node}`)
+    }
+    const dev = (npm) => given({ root: { ...ROOT, devEngines: { runtime: { name: 'node', version: '>=20.x.0' } } }, host: { ...HOST, npm } })
+    await buildNpmTree(dev('11.16.0'))
+    await refuses(dev('11.17.0'), 'the host\'s runtime is not one it takes, which npm fails on', 'manifests["."].devEngines.runtime')
   })
 
   it('the root\'s devEngines', async () => {
@@ -377,6 +406,7 @@ describe('the project held to the lockfile', () => {
     await refuses(given({ lock, root, host: NPM10 }), 'overrides, which npm 10 applies otherwise than npm 11, are not supported with npm 10', 'manifests["."].overrides')
     await build({ root: { ...ROOT, overrides: {} } })
     await build({ root: { ...ROOT, overrides: { '.': '1.0.0' } }, host: NPM10 })
+    await build({ root: { ...ROOT, overrides: { '@_ts/max': '1.0.0', '@s/_b@1': '1.0.0' } } })
     // npm 11.14 and later pass them on to a workspace at times, where a@2.0.0 meets none.
     const ref = { ...ROOT, overrides: { a: '$a' } }
     await build({ root: ref })
@@ -398,7 +428,7 @@ describe('the project held to the lockfile', () => {
     const at = (overrides, message, key) => refuses(given({ root: { ...ROOT, overrides } }), message, `manifests["."].overrides${key === undefined ? '' : `[${JSON.stringify(key)}]`}`)
     await at('1.0.0', 'expected a mapping of names to specs, which npm reads otherwise')
     await at({ b: { '.': '1.0.0' } }, 'a nested override, which npm\'s releases apply otherwise, is not supported', 'b')
-    await at({ '.b': '1.0.0' }, '".b" is not a package name, which npm fails on', '.b')
+    for (const name of ['.b', '_b']) await at({ [name]: '1.0.0' }, `"${name}" is not a package name, which npm fails on`, name)
     await at({ 'b@latest': '1.0.0' }, '"latest" is a range npm compares no version with, and fails on', 'b@latest')
     await at({ 'b@1.x.0': '1.0.0' }, '"1.x.0" has a wildcard before a number, which npm\'s releases read otherwise', 'b@1.x.0')
     await at({ b: '1.x.0' }, '"1.x.0" has a wildcard before a number, which npm\'s releases read otherwise', 'b')
@@ -420,6 +450,9 @@ describe('the packages', () => {
     await refuses(swapped('node_modules/b', (b) => (b.integrity = 'sha1-2jmj7l5rSw0yVb/vlWAYkK/YBwk=')), 'a tarball with no sha512 integrity is not supported', 'packages["node_modules/b"]')
     const mirrored = swapped('node_modules/@s/same', (s) => (s.resolved = 'https://registry.yarnpkg.com/@s%2fsame/-/same-1.0.0.tgz'))
     assert.deepEqual(listing((await buildNpmTree(mirrored)).vfs), NPM_11)
+    const old = 'https://registry.npmjs.org/b/-/b@1.0.0.tgz'
+    stubRegistry(TARBALLS.map((t) => (t.name === 'b' ? { ...t, dist: { tarball: old } } : t)), (name, version) => (name === 'b' ? old : url(name, version)))
+    assert.deepEqual(listing((await buildNpmTree(swapped('node_modules/b', (b) => (b.resolved = old)))).vfs), NPM_11)
   })
 
   // The lockfile, and the links, npm 11.12.1 writes of these.
@@ -447,6 +480,10 @@ describe('the packages', () => {
     self.packages[''].dependencies = { ...ROOT.dependencies, proj: 'file:.' }
     self.packages['node_modules/proj'] = { resolved: '', link: true }
     await refuses(given({ lock: self, root: { ...ROOT, dependencies: self.packages[''].dependencies } }), 'a link to the project is not supported', 'packages["node_modules/proj"]')
+    const own = LOCK()
+    own.packages[''].workspaces = ['.', 'packages/*']
+    own.packages['node_modules/proj'] = { resolved: '', link: true }
+    await refuses(given({ lock: own, root: { ...ROOT, workspaces: ['.', 'packages/*'] } }), 'the project as a workspace of its own, which npm links in its node_modules, is not supported', 'manifests["."].workspaces')
   })
 
   // The project with `bytes` as b's tarball, and `fields` in b's entry of the lockfile.
@@ -586,12 +623,23 @@ describe('the packages', () => {
     }
   })
 
+  it('refused: a drive letter right after the package\'s directory', async () => {
+    const at = (name) => raw([{ name: 'package/package.json', data: MANIFEST }, { name, data: '' }])
+    await refuses(await at('package/c:index.js'), '"package/c:index.js" has a drive letter after its top directory, which tar\'s releases read otherwise', 'packages["node_modules/b"]')
+    await buildNpmTree(await at('package/lib/c:x.js'))
+  })
+
   it('refused: bins npm fails on, or does not leave as here', async () => {
     await refuses(await packed({ 'b.js': 'x' }, { bin: { b: 'b.js/x' } }), '"b.js/x" runs through a file, which npm fails on', 'packages["node_modules/b"].bin')
     await refuses(await packed({ 'lib/x.js': 'x' }, { bin: { b: 'lib' } }), '"lib" is a directory, which is not supported', 'packages["node_modules/b"].bin')
     await refuses(await packed({}, { bin: { b: 'node_modules/c/c.js' } }), '"node_modules/c/c.js" is in the package\'s own node_modules, where npm installs its dependencies, which is not supported', 'packages["node_modules/b"].bin')
     await refuses(await packed({}, { bin: { b: 'NODE_MODULES/c/c.js' } }), '"NODE_MODULES/c/c.js" is in the package\'s own node_modules, where npm installs its dependencies, which is not supported', 'packages["node_modules/b"].bin')
     await refuses(await packed({ 'b.js': { data: new Uint8Array([0x23, 0x21, 0x78, 0x0d, 0x0a, 0xff]) } }, { bin: { b: 'b.js' } }), 'a bin with a CRLF shebang that is not UTF-8, which npm rewrites with replacement characters, is not supported', 'packages["node_modules/b"].bin')
+  })
+
+  it('a bin in another case than its file, which npm finds on macOS', async () => {
+    const options = await packed({ 'bin/b.js': 'b' }, { bin: { b: 'Bin/b.js' } })
+    for (const [host, mode] of [[DARWIN, 0o755], [HOST, 0o644]]) assert.equal((await buildNpmTree({ ...options, host })).vfs.lstat('/node_modules/b/bin/b.js').mode, mode)
   })
 
   // npm finds a child whatever the case of its name: b's optional peer W is
@@ -641,6 +689,23 @@ describe('the root\'s lists', () => {
     assert.equal(recalculates(JSON.parse('{"dependencies":{"a":"1.0.0"}}'), edges), false)
     assert.equal(recalculates(JSON.parse('{"dependencies":{"a":"1.0.0"},"peerDependenciesMeta":{"constructor":{"optional":true}}}'), edges), false)
     assert.equal(recalculates(JSON.parse('{"dependencies":{"a":"1.0.0"},"peerDependencies":{"b":"1"}}'), edges), true)
+    const workspace = new Map([['w', { type: 'workspace', spec: 'file:packages/w' }]])
+    assert.equal(recalculates({ workspaces: ['packages/*', 'apps/*/'] }, workspace), false)
+    assert.equal(recalculates({ workspaces: ['packages/*/', 'apps/*'] }, workspace), true)
+  })
+
+  it('walked by npm 10 in package.json\'s order, not the lockfile\'s', async () => {
+    const lists = (...dev) => ({ dependencies: { a: '*', b: '*', c: '*' }, devDependencies: Object.fromEntries(dev.map((name) => [name, '*'])) })
+    const packages = {
+      '': lists('a', 'c'),
+      'node_modules/a': entry('a@1.0.0', { devOptional: true, optionalDependencies: { c: '*' } }),
+      'node_modules/b': entry('b@1.0.0', { optionalDependencies: { a: '*' } }),
+      'node_modules/c': entry('c@1.0.0', { devOptional: true, dependencies: { b: '*' } }),
+    }
+    const at = (host, ...dev) => buildNpmTree({ lockfile: write({ name: 'r', lockfileVersion: 3, requires: true, packages }), manifests: { '.': json(lists(...dev)) }, host })
+    await at(NPM10, 'a', 'c')
+    await at(HOST, 'c', 'a')
+    await assert.rejects(at(NPM10, 'c', 'a'), { name: 'LockfileError', message: 'packages["node_modules/c"].dev: expected true, as npm 10.9.9 sets it from what depends on it' })
   })
 })
 

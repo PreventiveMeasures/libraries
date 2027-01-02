@@ -22,12 +22,12 @@ function globsOf(root) {
   const { workspaces = [] } = root
   const globs = Array.isArray(workspaces?.packages) ? workspaces.packages : workspaces
   if (!Array.isArray(globs) || globs.some((glob) => typeof glob !== 'string')) throw new DeptreeError('expected a sequence of globs, which npm fails without', 'manifests["."].workspaces')
-  return globs.map((glob) => glob.replace(/^\.?\/+/u, ''))
+  return globs.map((glob) => glob.replace(/^\.?\/+/u, '').replace(/(?<!\/)\/+$/u, ''))
 }
 
 // As map-workspaces globs.
 function findWorkspaces(project, globs, nocase) {
-  return walkWorkspaces(project, globs, { manager: 'npm', fold: nocase ? (path) => path.toLowerCase() : undefined, skip: (name) => name === 'node_modules' })
+  return walkWorkspaces(project, globs, { manager: 'npm', nocase: nocase && 'names', skip: (name) => name === 'node_modules' })
 }
 
 const where = (dir) => `manifests[${quote(dir)}]`
