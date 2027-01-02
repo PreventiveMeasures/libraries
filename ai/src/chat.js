@@ -5,7 +5,7 @@ import { claimPrefix, prefixKey } from './prefix-gate.js'
 import { flattenUserContent } from './prompt-cache.js'
 import {
   appendToolResults, buildInitialUserMessage, countCompactions, extractResponseText, extractToolCalls,
-  providerStamp, turnCost, unhandledOutputTypes, usageSteps,
+  providerStamp, refusalOf, turnCost, unhandledOutputTypes, usageSteps,
 } from './providers.js'
 import { issueTurn, resolveTaskBudget } from './task-budget.js'
 
@@ -125,18 +125,24 @@ export async function ask({ model, maxTokens, systemPrompt, userContent, think =
     const unhandled = unhandledOutputTypes(response)
     if (unhandled.length > 0) console.warn(`[chat] ${label} (turn ${turn}): the response carries output items this client does not read: ${unhandled.join(', ')}`)
 
-    const fail = async (toolCalls, failure) => {
-      history.push({ request, response, messages: preMessages, toolCalls, results: [], error: failure, provider: stamp })
+    const end = async (toolCalls, outcome) => {
+      history.push({ request, response, messages: preMessages, toolCalls, results: [], error: outcome.error, provider: stamp })
       await savePartial()
-      return { text: null, error: failure, usage: totalUsage, history }
+      return { ...outcome, usage: totalUsage, history }
     }
-    if (error) return await fail([], error)
+    if (error) return await end([], { text: null, error })
+
+    // Not an answer, whatever came with it: text cut off at the decline can still look complete, and
+    // a call in it was never finished. So no text, the earlier turns' included, and no call is run.
+    // Not an `error` either: asking again can work, which is the caller's to decide.
+    const refusal = refusalOf(response)
+    if (refusal) return await end([], { text: '', refusal })
 
     texts.push(extractResponseText(response))
 
     const toolCalls = extractToolCalls(response)
     const malformed = toolCalls.find((tc) => tc.argsError)
-    if (malformed) return await fail(toolCalls, malformed.argsError)
+    if (malformed) return await end(toolCalls, { text: null, error: malformed.argsError })
 
     if (debugRequests && toolCalls.length > 0) console.log(`[debug] ${label} calling tool: ${JSON.stringify(toolCalls)}`)
     const results = handleToolCall ? await Promise.all(toolCalls.map((tc) => handleToolCall(tc))) : []
@@ -157,7 +163,7 @@ async function resumeFrom(keyContent, partial, stamp, { debug, label }) {
   const history = await takePartial(keyContent, partial)
   if (!history) return null
   if (!isResumableHistory(history, { provider: stamp })) {
-    if (debug) console.warn(`[chat] partial for ${label} is malformed or cross-provider; starting fresh`)
+    if (debug) console.warn(`[chat] partial for ${label} is malformed, cross-provider or ends in a refusal; starting fresh`)
     // Out of service, so the next process doesn't load it under a wrong shape too.
     await invalidateCacheEntry(keyContent, partial)
     return null
@@ -166,14 +172,14 @@ async function resumeFrom(keyContent, partial, stamp, { debug, label }) {
   return history
 }
 
-// Blocks are adapter-shaped, hence `provider`. The last entry needs no `error` and a result per
-// tool call, or a resume re-surfaces, or masks, the failure.
+// Blocks are adapter-shaped, hence `provider`. The last entry needs no `error`, no refusal and a
+// result per tool call, or a resume re-surfaces, or masks, the failure.
 export function isResumableHistory(history, { provider } = {}) {
   if (!Array.isArray(history) || history.length === 0) return false
   if (!history.every((e) => e && typeof e === 'object' && e.response && typeof e.response === 'object' && Array.isArray(e.messages))) return false
   if (provider !== undefined && !history.every((e) => e.provider === provider)) return false
   const last = history.at(-1)
-  if (last.error) return false
+  if (last.error || refusalOf(last.response)) return false
   const tc = Array.isArray(last.toolCalls) ? last.toolCalls : []
   const rs = Array.isArray(last.results) ? last.results : []
   return tc.length === 0 || tc.length === rs.length

@@ -6,7 +6,7 @@ import { ollamaOrigin, resolveOllamaTag } from './ollama.js'
 import { calculateCost, canThink, compactThresholdFor, effortsFor, needsExplicitNoThink, ollamaModels, ollamaTagFor, reasoningModeFor, resolveModel, sumUsage, wireModelFor } from './models.js'
 import { anthropicAuthHeader, anthropicShape, chatCompletionsBase, parseArgs, stripNamespace, toAnthropicModel, truncationError } from './wire-formats.js'
 
-export { isMaxTokensTruncation } from './wire-formats.js'
+export { isMaxTokensTruncation, refusalOf } from './wire-formats.js'
 import { cachesConversation, chatCompletionsInitialUserMessage, chatCompletionsSystemMessage, isAnthropicRoute, responsesInitialUserMessage } from './prompt-cache.js'
 
 // A function tool's fields: chat completions nests them under `function: {...}`, the OpenAI

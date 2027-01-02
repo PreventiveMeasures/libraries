@@ -110,6 +110,51 @@ suite('chat: the tool loop', 'openrouter', () => {
   })
 })
 
+// As OpenRouter documents one, with a whole answer's worth of text and a call ahead of the decline.
+const REFUSED = {
+  choices: [{ message: { ...TOOL_CALL.choices[0].message, content: 'cut off', refusal: 'why' }, finish_reason: 'content_filter' }],
+  usage: { prompt_tokens: 10, completion_tokens: 2, cost: 0 },
+}
+
+suite('chat: a refusal', 'openrouter', () => {
+  it('ends the conversation with no text and no call run', async () => {
+    const calls = []
+    const result = await run('refused-A', { handleToolCall: (call) => { calls.push(call); return '' } }, [REFUSED])
+    assert.equal(result.text, '')
+    assert.deepEqual(result.refusal, { category: null, message: 'why' })
+    assert.equal(result.error, undefined)
+    assert.deepEqual(calls, [])
+    assert.equal(requests.length, 1)
+    // Kept for whoever reads the history, and paid for.
+    assert.deepEqual(result.history[0].response, REFUSED)
+    assert.deepEqual(result.history[0].toolCalls, [])
+    assert.equal(result.usage.input, 10)
+  })
+
+  it('drops the text of the turns before it too', async () => {
+    const said = structuredClone(TOOL_CALL)
+    said.choices[0].message.content = 'looking'
+    const result = await run('refused-B', {}, [said, REFUSED])
+    assert.equal(result.text, '')
+    assert.ok(result.refusal)
+    assert.equal(result.history.length, 2)
+  })
+
+  it('is not set on an answer', async () => {
+    assert.equal('refusal' in await run('refused-C'), false)
+  })
+
+  it('is not resumed as the answer', async () => {
+    // Stopped after the refusal was written and before the caller asked again.
+    const cacheOpts = opts('_test-chat-refused')
+    await run('refused-D', { partial: cacheOpts }, [TOOL_CALL, REFUSED])
+    assert.equal((await getPartial('refused-D', cacheOpts)).length, 2)
+    const result = await run('refused-D', { partial: cacheOpts })
+    assert.equal(requests.length, 2)
+    assert.equal(result.text, 'done')
+  })
+})
+
 suite('chat: compaction', 'gateway', () => {
   const session = (userContent, responses, extra) => run(userContent, { model: 'openai/gpt-6-astra', think: true, ...extra }, responses)
   const callTurn = (n, inputTokens, extra = []) => ({

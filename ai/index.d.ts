@@ -116,16 +116,26 @@ export interface AskOptions {
   retries?: number | undefined;
 }
 
+/** Why a response was refused, by the model or by a content filter around it */
+export interface Refusal {
+  /** Anthropic's name for the reason, such as `cyber`; null where the provider gives none */
+  category: string | null;
+  /** The provider's or the model's own words */
+  message: string | null;
+}
+
 /**
  * How a conversation ended
  *
  * `usage` and `history` are whole whether or not it failed, so what it spent can be counted and cached.
  */
 export interface AskResult {
-  /** Every turn's text, joined by newlines; null exactly when `error` is set */
+  /** Every turn's text, joined by newlines; null exactly when `error` is set, and empty when `refusal` is */
   text: string | null;
   /** An error or truncated response, tool arguments that are not JSON, or the `maxToolTurns` cap */
   error?: string | undefined;
+  /** Set where the last response was a refusal; what text it carried is in `history` alone */
+  refusal?: Refusal | undefined;
   /** What this call's requests cost; turns resumed from a partial are not counted again */
   usage: Usage;
   history: HistoryEntry[];
@@ -257,8 +267,8 @@ export declare function validateModel(model: string, opts?: { free?: boolean | u
 /**
  * One conversation: a request, then one per round of tool calls, until the model answers without one
  *
- * An error or truncated response ends it with `error` set; a request still failing after its retries
- * throws.
+ * An error or truncated response ends it with `error` set, and a refused one with `refusal`, its tool calls
+ * not run; a request still failing after its retries throws.
  */
 export declare function ask(options: AskOptions): Promise<AskResult>;
 
@@ -297,6 +307,9 @@ export declare function providerStamp(model: string): string | undefined;
 
 /** A stored response's text, read as the active provider shapes it */
 export declare function extractResponseText(response: unknown): string;
+
+/** Why a stored response, of any provider's, is a refusal; null for one that is not */
+export declare function refusalOf(response: unknown): Refusal | null;
 
 /** One request's cost in dollars: 0 on a provider that runs on this machine, else `calculateCost`'s */
 export declare function turnCost(model: string, usage: Usage): number | null;
